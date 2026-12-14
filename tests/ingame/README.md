@@ -295,12 +295,12 @@ An `expect` is retried every frame until it holds or times out. It can check:
 | Check | Fields |
 |---|---|
 | A menu slot | `slot`, `item` (`air` for empty), optional `count`, `components` (types present) and `absent` (types not present) |
-| An entity | `entity` (kind), optional `variant` (asset name, e.g. `cold`, or a painting's, e.g. `kebab`), `name`, `baby`, `glowing`, `villager_type`, `profession` and `item` (what an item frame holds or a thrown item shows) |
+| An entity | `entity` (kind), optional `variant` (asset name, e.g. `cold`, or a painting's, e.g. `kebab`), `name`, `baby`, `glowing`, `creepy` (an enderman is screaming), `climbing` (a spider's climbing flag), `lit` (a creeper's fuse is lit), `villager_type`, `profession` and `item` (what an item frame holds or a thrown item shows) |
 | A dropped item | `item_entity`, optional `count` |
 | An advancement | `advancement` (id) |
 | A chat line | `chat` (text it contains) |
 | The recipe book | `recipes`: `at_least` (that many recipes known), `highlighted` (that many still marked new) |
-| A block | `block` (state name, e.g. `air`), `at`, optional `block_entity` (type) |
+| A block | `block` (state name, e.g. `air`), `at`, optional `block_entity` (type) and `state` (every property, sorted, e.g. `facing=south,half=bottom`) |
 | A biome | `biome` (name, e.g. `swamp`), `at` |
 | Settled terrain | `terrain = "settled"`: every loaded column meshed and uploaded (none waiting for pool space nearer than the eviction frontier, or while another arena fits), and no two of the chunk arenas' ranges overlapping; `terrain = "compacted"` also waits for no chunk arena left to drain or free, and `terrain = "evicted"` for far columns waiting for room with the eye's own column drawn |
 | The glyph atlas | `font_atlas = { at_least = N }`: the grayscale glyph atlas holds at least N pages (Pomme-only) |

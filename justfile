@@ -45,6 +45,12 @@ chunk-bench rd="16" *args: openal
 chunk-bench-windowed rd="16" *args: openal
     @cargo run --release -p pomme-client -- --chunk-bench {{ rd }} {{ args }}
 
+# Profile-guided build (scripts/pgo.sh): instrumented build, headless training
+# runs in cage, merge, rebuild with the profile. Slow; install.sh uses the
+# result if it exists. Needs `rustup component add llvm-tools`.
+pgo:
+    @scripts/pgo.sh
+
 # Records a CPU profile of the release client with samply (`cargo install
 # samply`) and opens it in the browser, e.g. `just profile --chunk-bench 32
 # --headless` or `just profile --cpu-bench mesh`.

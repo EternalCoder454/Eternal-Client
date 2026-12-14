@@ -12,7 +12,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-just client-build --release
+# Eternal: ETERNAL_NATIVE=1 tunes the build for this machine
+# (-C target-cpu=native) in its own target dir. It's off by default: measured,
+# it gave no frame-rate gain and meshed glass about 20% slower.
+if [ -n "${ETERNAL_NATIVE:-}" ] && [ "${ETERNAL_NATIVE}" != 0 ]; then
+  GAME_TARGET=target/native
+  echo "Native build: tuned for this CPU."
+  CARGO_TARGET_DIR=target/native RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=native" just client-build --release
+else
+  GAME_TARGET=target
+  just client-build --release
+fi
 # The launcher is a workspace of its own (GPUI's freetype clashes with the
 # client's).
 cargo build --release --manifest-path eternal-launcher/Cargo.toml
@@ -30,7 +40,7 @@ VERSION="$(cargo metadata --no-deps --format-version 1 \
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
 if ! git diff --quiet HEAD 2>/dev/null; then COMMIT="${COMMIT}+changes"; fi
 BUILD="${COMMIT} $(date -u +%Y-%m-%d\ %H:%M)"
-install -m 755 target/release/pomme-client "$DIST_DIR/eternal-client-game.new"
+install -m 755 "${GAME_TARGET}/release/pomme-client" "$DIST_DIR/eternal-client-game.new"
 mv -f "$DIST_DIR/eternal-client-game.new" "$DIST_DIR/eternal-client-game"
 printf '{\n  "version": "%s",\n  "build": "%s"\n}\n' "$VERSION" "$BUILD" > "$DIST_DIR/build.json"
 

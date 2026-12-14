@@ -3,4 +3,4 @@
 # options and to match SteelMC's pin, whose library crates gate on nightly
 # features. Bump deliberately, SteelMC first.
 channel = "nightly-2026-11-17"
-components = ["clippy", "rustfmt", "rust-analyzer", "rust-src"]
+components = ["clippy", "rustfmt", "rust-analyzer", "rust-src", "llvm-tools"]

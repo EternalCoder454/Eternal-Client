@@ -612,9 +612,17 @@ fn run_script(
     let _ = std::fs::remove_file(game_dir.join("config").join("zoom.json"));
     let log_path = out.join("client.log");
     let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
-    let client =
-        Path::new("target/debug").join(format!("pomme-client{}", std::env::consts::EXE_SUFFIX));
+    // Eternal: INGAME_TEST_CLIENT runs another build of the client (a release
+    // or PGO variant) instead of target/debug, for timing runs.
+    let client = std::env::var_os("INGAME_TEST_CLIENT").map_or_else(
+        || Path::new("target/debug").join(format!("pomme-client{}", std::env::consts::EXE_SUFFIX)),
+        std::path::PathBuf::from,
+    );
     let frames = out.join("frames.bin");
+    // Eternal: worlds an earlier script made ("New World HC", "New World NETH")
+    // would sort ahead of the fixture and open instead, cheats off. Every
+    // script starts with an empty saves folder.
+    let _ = std::fs::remove_dir_all(game_dir.join("saves"));
     let save = script_save(script)?
         .map(|name| {
             let to = game_dir.join("saves").join(&name);

@@ -79,6 +79,11 @@ codegen-units = 1
 [profile.release.package.steel-registry]
 codegen-units = 16
 
+# Eternal: the PGO build (`just pgo`): the release build with fat LTO.
+[profile.pgo]
+inherits = "release"
+lto = "fat"
+
 # The release build with symbols, for `just profile`.
 [profile.samply]
 inherits = "release"

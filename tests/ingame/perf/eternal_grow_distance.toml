@@ -1,0 +1,48 @@
+# Eternal: a timing run, not a check. Settle at render distance 8, then raise it
+# to 32 while flying, so the section meta, indirect and visibility buffers grow
+# under load. The report's `max` is the worst frame, and the 1% low is what a
+# growth stall drags down.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 32, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s -120 130 160 45 15"
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+frame_times = { ms = 8000 }
+
+[[step]]
+option = { render_distance = 32 }
+
+[[step]]
+frame_times = { ms = 40000 }
+
+[[step]]
+chat = "/tp @s 1400 130 1600 45 15"
+
+[[step]]
+frame_times = { ms = 40000 }
+
+[[step]]
+option = { render_distance = 8 }
+
+[[step]]
+frame_times = { ms = 10000 }
+
+[[step]]
+key_up = { action = "key.forward" }
