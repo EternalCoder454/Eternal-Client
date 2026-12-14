@@ -4,6 +4,10 @@ Eternal Client is a personal fork of [Pomme](https://github.com/PommeMC/Client)
 (GPL-3.0-or-later). It adds joining Minecraft 26.4 servers and has its own
 launcher. Pomme's own README describes the client underneath.
 
+It targets Linux and Windows alike. Platform-specific work (thread priority,
+timers, file I/O) comes with the other platform's equivalent or a `cfg`
+fallback, and performance work should help both.
+
 ## Install (Linux)
 
 You need the build dependencies in [BUILDING.md](./BUILDING.md). Then run:
