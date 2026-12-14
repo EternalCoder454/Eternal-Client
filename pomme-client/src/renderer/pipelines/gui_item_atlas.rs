@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::renderer::rhi;
 
@@ -107,9 +107,9 @@ impl DynamicAtlasAllocator {
         Some((slot, state))
     }
 
-    fn has_space_for_all(&self, keys: &HashSet<String>) -> bool {
+    fn has_space_for_all<V>(&self, keys: &HashMap<String, V>) -> bool {
         let mut total = self.used_by_key.len();
-        for key in keys {
+        for key in keys.keys() {
             if !self.used_by_key.contains_key(key) {
                 total += 1;
             }
@@ -117,9 +117,9 @@ impl DynamicAtlasAllocator {
         total <= self.slots.len()
     }
 
-    fn reclaim_space_for(&mut self, keys: &HashSet<String>) -> bool {
+    fn reclaim_space_for<V>(&mut self, keys: &HashMap<String, V>) -> bool {
         let preexisting = keys
-            .iter()
+            .keys()
             .filter(|k| self.used_by_key.contains_key(*k))
             .count();
         if preexisting == keys.len() {
@@ -127,7 +127,7 @@ impl DynamicAtlasAllocator {
         }
         let mut needed = keys.len() - preexisting;
         self.free_slot_if(|key, _| {
-            if needed == 0 || keys.contains(key) {
+            if needed == 0 || keys.contains_key(key) {
                 false
             } else {
                 needed -= 1;
@@ -139,6 +139,14 @@ impl DynamicAtlasAllocator {
 
     fn end_frame(&mut self) {
         self.free_slot_if(|_, slot| slot.discard_after_frame);
+    }
+
+    /// Eternal: every slot holds some other layout's pixels, so a bake into
+    /// it clears first.
+    fn mark_all_stale(&mut self) {
+        for slot in &mut self.slots {
+            slot.fresh = false;
+        }
     }
 
     fn invalidate_all(&mut self) {
@@ -181,6 +189,16 @@ pub struct GuiItemAtlas {
 
 impl GuiItemAtlas {
     pub fn new(device: &rhi::backend::Device, slot_px: u32) -> Self {
+        Self::new_on(device, slot_px, None)
+    }
+
+    /// Eternal: with `encoder`, the first clear is recorded on it, in place
+    /// of a submission of its own.
+    pub fn new_on(
+        device: &rhi::backend::Device,
+        slot_px: u32,
+        encoder: Option<&rhi::backend::CommandEncoder>,
+    ) -> Self {
         let atlas_px = atlas_px_for_slot(slot_px);
         let slots_per_side = atlas_px / slot_px;
 
@@ -207,7 +225,10 @@ impl GuiItemAtlas {
             ),
         );
 
-        init_color_clear_and_transition(device, color.handle());
+        match encoder {
+            Some(encoder) => record_color_clear_and_transition(encoder, color.handle()),
+            None => init_color_clear_and_transition(device, color.handle()),
+        }
 
         let sampler = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
 
@@ -219,6 +240,21 @@ impl GuiItemAtlas {
             atlas_px,
             allocator: DynamicAtlasAllocator::new(slots_per_side, slots_per_side),
         }
+    }
+
+    /// Eternal: moves to `slot_px` slots. When the atlas is the same size the
+    /// texture stays and every slot goes stale (rebaked, after a clear);
+    /// returns false. When it isn't, nothing changes and this returns true:
+    /// the caller builds a new atlas.
+    pub fn retarget(&mut self, slot_px: u32) -> bool {
+        if atlas_px_for_slot(slot_px) != self.atlas_px {
+            return true;
+        }
+        let per_side = self.atlas_px / slot_px;
+        self.slot_px = slot_px;
+        self.allocator = DynamicAtlasAllocator::new(per_side, per_side);
+        self.allocator.mark_all_stale();
+        false
     }
 
     pub fn slot_px(&self) -> u32 {
@@ -242,11 +278,11 @@ impl GuiItemAtlas {
             .get_or_allocate(item_name, discard_after_frame)
     }
 
-    pub fn has_space_for_all(&self, keys: &HashSet<String>) -> bool {
+    pub fn has_space_for_all<V>(&self, keys: &HashMap<String, V>) -> bool {
         self.allocator.has_space_for_all(keys)
     }
 
-    pub fn reclaim_space_for(&mut self, keys: &HashSet<String>) -> bool {
+    pub fn reclaim_space_for<V>(&mut self, keys: &HashMap<String, V>) -> bool {
         self.allocator.reclaim_space_for(keys)
     }
 
@@ -361,19 +397,24 @@ fn init_color_clear_and_transition(
     device: &rhi::backend::Device,
     image: rhi::backend::TextureHandle,
 ) {
-    device.submit(|encoder| {
-        encoder.transition_textures(&[rhi::backend::TextureTransition::color(
-            image,
-            rhi::TextureUse::Undefined,
-            rhi::TextureUse::CopyDst,
-        )]);
-        encoder.clear_texture(image, rhi::TextureRange::BASE, [0.0; 4]);
-        encoder.transition_textures(&[rhi::backend::TextureTransition::color(
-            image,
-            rhi::TextureUse::CopyDst,
-            rhi::TextureUse::ShaderRead,
-        )]);
-    });
+    device.submit(|encoder| record_color_clear_and_transition(encoder, image));
+}
+
+fn record_color_clear_and_transition(
+    encoder: &rhi::backend::CommandEncoder,
+    image: rhi::backend::TextureHandle,
+) {
+    encoder.transition_textures(&[rhi::backend::TextureTransition::color(
+        image,
+        rhi::TextureUse::Undefined,
+        rhi::TextureUse::CopyDst,
+    )]);
+    encoder.clear_texture(image, rhi::TextureRange::BASE, [0.0; 4]);
+    encoder.transition_textures(&[rhi::backend::TextureTransition::color(
+        image,
+        rhi::TextureUse::CopyDst,
+        rhi::TextureUse::ShaderRead,
+    )]);
 }
 
 #[cfg(test)]

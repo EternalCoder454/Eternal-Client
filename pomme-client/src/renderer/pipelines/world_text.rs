@@ -191,6 +191,7 @@ impl WorldTextPipeline {
         }
     }
 
+    #[allow(dead_code)] // Eternal: `rebind_font_retiring` replaces it.
     pub fn rebind_font(
         &mut self,
         device: &rhi::backend::Device,

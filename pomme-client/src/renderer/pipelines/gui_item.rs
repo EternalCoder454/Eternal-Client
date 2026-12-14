@@ -119,6 +119,7 @@ impl GuiItemPipeline {
         self.atlas_px = atlas_px;
     }
 
+    #[allow(dead_code)] // Eternal: the atlas's targets never change format.
     pub fn recreate_pipeline(
         &mut self,
         device: &rhi::backend::Device,

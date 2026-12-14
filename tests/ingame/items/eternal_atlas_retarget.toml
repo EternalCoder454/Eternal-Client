@@ -1,0 +1,103 @@
+# Eternal: the GUI item atlas follows the GUI scale without waiting for the
+# device: the chest of glinting items open at scales 1, 2, 6 (a bigger atlas
+# texture), then 3 again. One screenshot each; every icon is drawn.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 1 }
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+chat = '/setblock 0 -60 3 minecraft:chest{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:1b,id:"minecraft:diamond_pickaxe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:2b,id:"minecraft:diamond_axe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:3b,id:"minecraft:iron_sword",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:4b,id:"minecraft:golden_apple",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:5b,id:"minecraft:bow",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:6b,id:"minecraft:trident",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:7b,id:"minecraft:crossbow",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:8b,id:"minecraft:diamond_helmet",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:9b,id:"minecraft:diamond_chestplate",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:10b,id:"minecraft:diamond_leggings",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:11b,id:"minecraft:diamond_boots",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:12b,id:"minecraft:netherite_sword",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:13b,id:"minecraft:netherite_pickaxe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:14b,id:"minecraft:enchanted_book",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:15b,id:"minecraft:fishing_rod",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:16b,id:"minecraft:shield",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:17b,id:"minecraft:elytra",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:18b,id:"minecraft:iron_axe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:19b,id:"minecraft:iron_pickaxe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:20b,id:"minecraft:stone",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:21b,id:"minecraft:golden_sword",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:22b,id:"minecraft:golden_pickaxe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:23b,id:"minecraft:mace",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:24b,id:"minecraft:netherite_axe",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:25b,id:"minecraft:stone_sword",count:1,components:{"minecraft:enchantment_glint_override":true}},{Slot:26b,id:"minecraft:bow",count:1,components:{"minecraft:enchantment_glint_override":true}}]}'
+
+[[step]]
+expect = { block = "chest", at = [0, -60, 3], block_entity = "chest" }
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:diamond_sword[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:enchanted_book"
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:golden_apple[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.3 with minecraft:bow[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.4 with minecraft:diamond_pickaxe[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.5 with minecraft:trident[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.6 with minecraft:diamond_boots[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.7 with minecraft:shield[enchantment_glint_override=true]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.8 with minecraft:stone[enchantment_glint_override=true]"
+
+[[step]]
+look_at = [0.5, -59.5, 3.0]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "generic_9x3" }
+
+[[step]]
+option = { gui_scale = 1 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "scale_1"
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "scale_2"
+
+[[step]]
+option = { gui_scale = 6 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "scale_6"
+
+[[step]]
+option = { gui_scale = 3 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "scale_3"
+

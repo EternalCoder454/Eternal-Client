@@ -338,13 +338,14 @@ impl PostEffects {
     }
 
     /// Sets the effect to run, freeing the spider's targets once it stops.
-    pub fn set(&mut self, device: &rhi::backend::Device, effect: Option<PostEffect>) {
+    /// Eternal: the spider's targets retire once no frame in flight can read
+    /// them, rather than waiting for the device.
+    pub fn set(&mut self, effect: Option<PostEffect>, retired: &mut util::Retired) {
         self.effect = effect;
         if effect != Some(PostEffect::Spider)
             && let Some(mut spider) = self.spider.take()
         {
-            device.wait_idle();
-            spider.destroy(device);
+            retired.defer(move |device| spider.destroy(device));
         }
     }
 

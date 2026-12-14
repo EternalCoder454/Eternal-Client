@@ -1949,6 +1949,8 @@ impl MenuOverlayPipeline {
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
         frame: usize,
+        // Eternal: the grown-out textures and groups retire here.
+        retired: &mut util::Retired,
     ) -> bool {
         let Some(gm) = &self.geometry.mc_glyph_map else {
             return false;
@@ -1983,7 +1985,7 @@ impl MenuOverlayPipeline {
                 continue;
             }
             let desc = font_texture_desc(name, format, GLYPH_ATLAS_SIZE, wanted);
-            match grow_font_texture(device, &mut font.texture, &desc, *layers) {
+            match grow_font_texture(device, encoder, &mut font.texture, &desc, *layers, retired) {
                 Ok(()) => {
                     tracing::info!("Grew {name} to {wanted} layers");
                     *layers = wanted;
@@ -2002,7 +2004,7 @@ impl MenuOverlayPipeline {
         if grown {
             self.tex_slots[3] = self.mc_font.slot();
             self.tex_slots[8] = self.mc_font_color.slot();
-            self.rebind_textures(device);
+            self.rebind_textures_retiring(device, retired);
         }
         self.upload_glyphs(device, encoder, frame);
         grown
@@ -2172,6 +2174,32 @@ impl MenuOverlayPipeline {
     ) {
         self.tex_slots[slot] = (texture, sampler);
         self.rebind_textures(device);
+    }
+
+    /// Eternal: [`Self::rebind_textures`] for a group frames in flight may
+    /// still use; the old one is retired.
+    fn rebind_textures_retiring(
+        &mut self,
+        device: &rhi::backend::Device,
+        retired: &mut util::Retired,
+    ) {
+        let group =
+            device.create_bind_group(self.tex_layout, &texture_slot_bindings(&self.tex_slots));
+        let old = std::mem::replace(&mut self.tex_set, group);
+        retired.defer(move |device| old.destroy(device));
+    }
+
+    /// Eternal: [`Self::set_item_atlas`] for a swap mid-frame; the old group
+    /// is retired.
+    pub fn set_item_atlas_retiring(
+        &mut self,
+        device: &rhi::backend::Device,
+        texture: rhi::backend::TextureHandle,
+        sampler: rhi::backend::Sampler,
+        retired: &mut util::Retired,
+    ) {
+        self.tex_slots[2] = (texture, sampler);
+        self.rebind_textures_retiring(device, retired);
     }
 
     fn rebind_textures(&mut self, device: &rhi::backend::Device) {
@@ -5496,56 +5524,53 @@ fn font_texture_desc(
 }
 
 /// Replaces a glyph atlas `texture` with one of `desc`, copying its `kept`
-/// pages. Arrays grow by doubling, so this rarely runs; it waits for the
-/// device and copies on its own submission, freeing the old texture at once.
+/// pages. Arrays grow by doubling, so this rarely runs. Eternal: the copy is
+/// recorded on the frame's `encoder` and the old texture retires once no
+/// frame in flight can read it, so nothing waits for the device.
 fn grow_font_texture(
     device: &rhi::backend::Device,
+    encoder: &rhi::backend::CommandEncoder,
     texture: &mut rhi::backend::Texture,
     desc: &rhi::TextureDesc<'_>,
     kept: u32,
+    retired: &mut util::Retired,
 ) -> Result<(), String> {
     let grown = rhi::backend::Texture::try_new(device, desc)?;
-    device.wait_idle();
     let (old, new) = (texture.handle(), grown.handle());
-    let copied = device.try_submit(|encoder| {
-        encoder.transition_textures(&[
-            pages_transition(
-                old,
-                kept,
-                rhi::TextureUse::ShaderRead,
-                rhi::TextureUse::CopySrc,
-            ),
-            pages_transition(
-                new,
-                desc.layers,
-                rhi::TextureUse::Undefined,
-                rhi::TextureUse::CopyDst,
-            ),
-        ]);
-        let size = [desc.width, desc.height];
-        encoder.blit(
+    encoder.transition_textures(&[
+        pages_transition(
             old,
-            new,
-            &rhi::Blit {
-                src_level: 0,
-                src_size: size,
-                dst_level: 0,
-                dst_size: size,
-                layers: kept,
-            },
-        );
-        encoder.transition_textures(&[pages_transition(
+            kept,
+            rhi::TextureUse::ShaderRead,
+            rhi::TextureUse::CopySrc,
+        ),
+        pages_transition(
             new,
             desc.layers,
+            rhi::TextureUse::Undefined,
             rhi::TextureUse::CopyDst,
-            rhi::TextureUse::ShaderRead,
-        )]);
-    });
-    if let Err(error) = copied {
-        grown.destroy(device);
-        return Err(error);
-    }
-    std::mem::replace(texture, grown).destroy(device);
+        ),
+    ]);
+    let size = [desc.width, desc.height];
+    encoder.blit(
+        old,
+        new,
+        &rhi::Blit {
+            src_level: 0,
+            src_size: size,
+            dst_level: 0,
+            dst_size: size,
+            layers: kept,
+        },
+    );
+    encoder.transition_textures(&[pages_transition(
+        new,
+        desc.layers,
+        rhi::TextureUse::CopyDst,
+        rhi::TextureUse::ShaderRead,
+    )]);
+    let old = std::mem::replace(texture, grown);
+    retired.defer(move |device| old.destroy(device));
     Ok(())
 }
 

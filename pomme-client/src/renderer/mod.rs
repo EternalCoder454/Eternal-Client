@@ -7,7 +7,8 @@ pub mod dynamic_lights;
 // Eternal: OptiFine custom animations.
 pub mod custom_anim;
 pub(crate) mod distant;
-mod held_memo;
+mod gui_item_scratch;
+mod held_memo; // Eternal
 // Eternal: resource reloads build their CPU half on a worker.
 pub(crate) mod async_reload;
 pub mod entity_model;
@@ -44,7 +45,7 @@ const AMBIENT_HAZE_END: f32 = 1024.0;
 /// outlives a suspend; Android takes the native window away.
 const KEEPS_SURFACE_WHEN_SUSPENDED: bool = cfg!(target_os = "ios");
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -452,6 +453,8 @@ pub struct Renderer {
     sign_layouts: pipelines::sign_text::SignLayouts,
     gui_item_pipeline: pipelines::gui_item::GuiItemPipeline,
     gui_item_atlas: pipelines::gui_item_atlas::GuiItemAtlas,
+    /// Eternal: the GUI item pass's per-frame collections, reused.
+    gui_item_scratch: gui_item_scratch::GuiItemScratch,
     /// Force Unicode Font also evens the Auto GUI scale the item atlas is sized
     /// for.
     font_options: FontOptions,
@@ -880,6 +883,7 @@ impl Renderer {
             sign_layouts: Default::default(),
             gui_item_pipeline,
             gui_item_atlas,
+            gui_item_scratch: Default::default(),
             font_options,
             chunk_buffers,
             distant: None,
@@ -954,7 +958,10 @@ impl Renderer {
         };
         let encoder = frames.begin(&ctx.device)?;
         let frame = frames.index();
-        menu.flush_glyph_uploads(&ctx.device, &encoder, frame);
+        // Eternal: anything a growth retires goes once the splash frame is
+        // idle.
+        let mut retired = util::Retired::default();
+        menu.flush_glyph_uploads(&ctx.device, &encoder, frame, &mut retired);
 
         let mut pass = encoder.begin_render_pass(
             &ctx.device,
@@ -965,6 +972,7 @@ impl Renderer {
         swapchain.ready_to_present(&encoder, image_index);
         frames.submit_and_present(encoder, ctx, swapchain, image_index)?;
         ctx.device.wait_idle();
+        retired.destroy_all(&ctx.device);
 
         Ok(())
     }
@@ -1646,7 +1654,7 @@ impl Renderer {
 
     /// The spectator view effect the world frame runs, if any.
     pub fn set_post_effect(&mut self, effect: Option<PostEffect>) {
-        self.post_effects.set(&self.ctx.device, effect);
+        self.post_effects.set(effect, &mut self.retired);
     }
 
     pub fn set_view_bob(&mut self, walk_dist: f32, bob: f32, enabled: bool) {
@@ -3330,7 +3338,11 @@ impl Renderer {
             RenderMode::World { overlay, .. } => overlay.as_mut_slice(),
             RenderMode::MainMenu { elements, .. } => elements.as_mut_slice(),
         };
-        let mut unique_items: HashMap<String, pipelines::menu_overlay::ItemIcon> = HashMap::new();
+        // Eternal: the collections come out of the renderer for the frame and
+        // go back after the menu mesh is built.
+        let mut scratch = std::mem::take(&mut self.gui_item_scratch);
+        scratch.begin_frame();
+        let unique_items = &mut scratch.unique_items;
         let mut add_item = |name: &str, tints: &[u32]| {
             unique_items
                 .entry(pipelines::menu_overlay::item_icon_atlas_key(name, tints))
@@ -3439,52 +3451,61 @@ impl Renderer {
             self.font_options.uniform,
         );
         if target_slot_px != self.gui_item_atlas.slot_px() {
-            // Mid-cmd-recording wait_idle: this cmd buffer is unsubmitted so
-            // holds no in-flight references, and `Device::submit` inside the
-            // rebuild uses a separate primary cmd from the same pool.
-            self.ctx.device.wait_idle();
-            self.gui_item_atlas.destroy(&self.ctx.device);
-            self.gui_item_atlas =
-                build_gui_item_atlas(&self.ctx.device, &mut self.menu_pipeline, target_slot_px);
-            self.gui_item_pipeline
-                .recreate_pipeline(&self.ctx.device, self.gui_item_atlas.targets());
+            // Eternal: no wait for the device. The same size atlas is
+            // reused with every slot stale; a new size is cleared on this
+            // frame's encoder and the old one retires.
+            if self.gui_item_atlas.retarget(target_slot_px) {
+                let atlas = pipelines::gui_item_atlas::GuiItemAtlas::new_on(
+                    &self.ctx.device,
+                    target_slot_px,
+                    Some(&encoder),
+                );
+                self.menu_pipeline.set_item_atlas_retiring(
+                    &self.ctx.device,
+                    atlas.color_texture(),
+                    atlas.sampler(),
+                    &mut self.retired,
+                );
+                let mut old = std::mem::replace(&mut self.gui_item_atlas, atlas);
+                self.retired.defer(move |device| old.destroy(device));
+            }
+            // The targets' formats are the same, so the pipelines stay.
             self.gui_item_pipeline
                 .set_atlas_px(self.gui_item_atlas.atlas_px());
         }
 
-        let unique_keys: HashSet<String> = unique_items.keys().cloned().collect();
-        if !self.gui_item_atlas.has_space_for_all(&unique_keys)
-            && !self.gui_item_atlas.reclaim_space_for(&unique_keys)
+        if !self.gui_item_atlas.has_space_for_all(unique_items)
+            && !self.gui_item_atlas.reclaim_space_for(unique_items)
         {
             tracing::warn!(
                 "gui_item_atlas: out of slots for {} unique items; some icons will not render",
                 unique_items.len()
             );
         }
-        let mut item_atlas_uvs: HashMap<String, [f32; 4]> = HashMap::new();
-        struct BakeJob {
-            slot: pipelines::gui_item_atlas::Slot,
-            name: String,
-            item_tints: Vec<u32>,
-            display: crate::world::block::model::DisplayTransform,
-            needs_clear: bool,
-            /// Eternal: baked with the glint over it.
-            glint: bool,
-        }
-        let mut bake_list: Vec<BakeJob> = Vec::new();
-        for (key, (name, item_tints)) in &unique_items {
+        use gui_item_scratch::BakeJob;
+        let gui_item_scratch::GuiItemScratch {
+            unique_items,
+            atlas_uvs,
+            bake_list,
+        } = &mut scratch;
+        for (key, (name, item_tints)) in unique_items.iter() {
             let (name, glint) = pipelines::item_glint::split_glint(name);
-            let name = &name.to_owned();
             let discard = pipelines::gui_item_atlas::is_animated_item(name) || glint;
             if let Some((slot, state)) = self.gui_item_atlas.get_or_allocate(key, discard) {
-                item_atlas_uvs.insert(key.clone(), self.gui_item_atlas.slot_uv(&slot));
+                let uv = self.gui_item_atlas.slot_uv(&slot);
+                match atlas_uvs.get_mut(key) {
+                    Some(old) => *old = uv,
+                    None => {
+                        atlas_uvs.insert(key.clone(), uv);
+                    }
+                }
                 if !matches!(state, pipelines::gui_item_atlas::SlotState::Ready) {
                     if !name.starts_with(HEAD_SKIN_ITEM_PREFIX) {
                         self.ensure_item_mesh(name);
                     }
                     bake_list.push(BakeJob {
                         slot,
-                        name: name.clone(),
+                        name: name.to_owned(),
                         item_tints: item_tints.clone(),
                         display: self.render_assets.get_item_gui_transform(
                             if name.starts_with(HEAD_SKIN_ITEM_PREFIX) {
@@ -3497,8 +3518,14 @@ impl Renderer {
                         glint,
                     });
                 }
+            } else {
+                // Out of slots: no icon, as before the UVs were kept across
+                // frames (an old slot may hold another item now).
+                atlas_uvs.remove(key);
             }
         }
+        scratch.retain_on_screen();
+        let bake_list = &scratch.bake_list;
         if !bake_list.is_empty() {
             let mut bake = self
                 .gui_item_atlas
@@ -3512,7 +3539,7 @@ impl Renderer {
                 bake_list.len() + bake_list.iter().filter(|job| job.glint).count(),
                 required_tint_colors,
             );
-            for job in &bake_list {
+            for job in bake_list.iter() {
                 if job.needs_clear {
                     self.gui_item_atlas.clear_slot_color(&bake, &job.slot);
                 }
@@ -3661,16 +3688,21 @@ impl Renderer {
             pre_blur,
             below,
             above,
-        } = PreparedMenu::new(&mut self.menu_pipeline, menu_elements, &item_atlas_uvs);
-        if self
-            .menu_pipeline
-            .flush_glyph_uploads(&self.ctx.device, &encoder, frame)
-        {
-            self.world_text_pipeline.rebind_font(
+        } = PreparedMenu::new(&mut self.menu_pipeline, menu_elements, &scratch.atlas_uvs);
+        self.gui_item_scratch = scratch;
+        if self.menu_pipeline.flush_glyph_uploads(
+            &self.ctx.device,
+            &encoder,
+            frame,
+            &mut self.retired,
+        ) {
+            // Eternal: retired, not waited out.
+            self.world_text_pipeline.rebind_font_retiring(
                 &self.ctx.device,
                 self.menu_pipeline.mc_font_texture(),
                 self.menu_pipeline.mc_font_color_texture(),
                 self.menu_pipeline.mc_font_sampler(),
+                &mut self.retired,
             );
         }
         let pack_drawn = self.render_pack_world(&encoder, frame, &mode);
