@@ -685,8 +685,16 @@ fn summarize(samples: &[FrameSample]) -> String {
                 .join(", "),
         )
     };
+    // Eternal: spread of the frame interval, for pacing runs.
+    let mean_interval = mean(|s| s.interval_ms);
+    let interval_sd = (samples
+        .iter()
+        .map(|s| (s.interval_ms - mean_interval).powi(2))
+        .sum::<f32>()
+        / samples.len() as f32)
+        .sqrt();
     format!(
-        "{} frames: {:.1} fps, 1% low {:.1} fps, max {:.1} ms; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles",
+        "{} frames: {:.1} fps, 1% low {:.1} fps, max {:.1} ms, sd {interval_sd:.2} ms; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles",
         samples.len(),
         1000.0 / mean(|s| s.interval_ms),
         1000.0 / low,
@@ -1620,7 +1628,7 @@ wait_ms = 1"
             .collect();
         assert_eq!(
             summarize(&samples),
-            "200 frames: 96.2 fps, 1% low 20.0 fps, max 50.0 ms; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles"
+            "200 frames: 96.2 fps, 1% low 20.0 fps, max 50.0 ms, sd 3.98 ms; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles"
         );
     }
 }

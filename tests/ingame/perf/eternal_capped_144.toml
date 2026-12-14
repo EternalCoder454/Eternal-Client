@@ -1,0 +1,30 @@
+# Eternal: a frame-pacing run, not a check. Vsync off, `max_framerate` 144:
+# the `frame_times` line's fps should sit on 144 with a small `sd` and `max`.
+# Compare `sd` and 1% low before and after a limiter change.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 144 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s -120 130 160 45 15"
+
+[[step]]
+wait_ms = 30000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+frame_times = { ms = 10000 }
+
+[[step]]
+screenshot = "out"
