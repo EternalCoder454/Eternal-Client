@@ -1,7 +1,7 @@
 # Eternal: a world made with the Example Terrain server plugin (chosen in Create
 # World's More > Plugins) generates different terrain than the same seed
 # without it, and the next plain world with that seed is vanilla again (same surface
-# height at the origin), so nothing the plugin hooked outlives its world.
+# ground height at the origin), so nothing the plugin hooked outlives its world.
 # Pixels are compared by eye, not matched: Steel's tree and mushroom
 # decoration varies a little between runs of one seed.
 pomme_only = true
@@ -163,13 +163,15 @@ wait_ms = 700
 wait_ms = 8000
 
 [[step]]
-chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-expect = { player = { position = [0.5, 76.0, 0.5] } }
+# The ground at the origin (leaves and plants don't count; Steel's tree
+# placement varies between runs).
+expect = { player = { position = [0.5, 71.0, 0.5] } }
 
 [[step]]
 screenshot = "plain_a"
@@ -368,13 +370,15 @@ wait_ms = 700
 wait_ms = 8000
 
 [[step]]
-chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-expect = { player = { position_min = [0.0, 77.0, 0.0], position_max = [1.0, 400.0, 1.0] } }
+# Example Terrain lifts land by continentalness, which is low here, so
+# the origin rises by only two blocks (71 to 73).
+expect = { player = { position = [0.5, 73.0, 0.5] } }
 
 [[step]]
 screenshot = "plugin"
@@ -516,13 +520,15 @@ wait_ms = 700
 wait_ms = 8000
 
 [[step]]
-chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-expect = { player = { position = [0.5, 76.0, 0.5] } }
+# The ground at the origin (leaves and plants don't count; Steel's tree
+# placement varies between runs).
+expect = { player = { position = [0.5, 71.0, 0.5] } }
 
 [[step]]
 screenshot = "plain_b"

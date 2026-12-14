@@ -19,8 +19,8 @@ pub(crate) use equipment_break::slot_for_event as equipment_break_slot;
 mod plugin_hooks;
 pub(crate) use plugin_hooks::{scroll_world, sync_plugins};
 pub mod level_load;
-pub(crate) mod phantom;
 pub mod online_host; // Eternal
+pub(crate) mod phantom;
 pub mod phases;
 mod sniffer;
 pub mod state_slot;

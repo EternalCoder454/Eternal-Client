@@ -318,6 +318,9 @@ pub trait ServerPlugin: Send + Sync + Sized + 'static {
 }
 
 #[doc(hidden)]
+// The host calls these through the vtable's `extern "C" fn` pointers with
+// pointers it made, so they stay safe-typed for the table.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub mod glue {
     use super::*;
 

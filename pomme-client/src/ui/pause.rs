@@ -267,7 +267,11 @@ fn build_main(
             btn_h,
             gs,
             fs,
-            if lan_open { "Close to LAN" } else { "Open to LAN" },
+            if lan_open {
+                "Close to LAN"
+            } else {
+                "Open to LAN"
+            },
             true,
         )
         && clicked
@@ -275,7 +279,16 @@ fn build_main(
         action = PauseAction::ToggleLan;
     }
     if common::push_button(
-        elements, cursor, friends_x, row_y(3), friends_w, btn_h, gs, fs, "Friends", true,
+        elements,
+        cursor,
+        friends_x,
+        row_y(3),
+        friends_w,
+        btn_h,
+        gs,
+        fs,
+        "Friends",
+        true,
     ) && clicked
     {
         action = PauseAction::OpenFriends;

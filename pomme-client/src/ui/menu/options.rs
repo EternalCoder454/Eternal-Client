@@ -1595,15 +1595,9 @@ impl MainMenu {
                 "Visibility: Limited",
                 "Friends can see when you're online, but not what you're playing.",
             ),
-            (
-                "Visibility: Full",
-                "Friends can see what you're playing.",
-            ),
+            ("Visibility: Full", "Friends can see what you're playing."),
         ];
-        let disabled = &[
-            "Realms Notifications:",
-            "Allow Server Listings:",
-        ];
+        let disabled = &["Realms Notifications:", "Allow Server Listings:"];
         self.build_options_grid(
             sw,
             sh,

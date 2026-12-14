@@ -2542,13 +2542,6 @@ impl AppCore {
     /// Vanilla `DownloadedPackSource.configureForServerControl` from
     /// `ConnectScreen`. A world keeps `cleanupAfterDisconnect`'s state, as
     /// one without a `resources.zip` does.
-    /// Eternal: the address of the server this session joined, for the test
-    /// harness's `{server_host}` and `{server_port}` in chat.
-    #[cfg(feature = "test-harness")]
-    pub(crate) fn joined_address(&self) -> Option<&str> {
-        self.joined_server.as_ref().map(|s| s.address.as_str())
-    }
-
     pub(crate) fn begin_server_packs(&mut self, server: Option<JoinedServer>) {
         self.pack_prompt_status = match server.as_ref().map(|server| server.pack_status) {
             Some(ServerPackStatus::Enabled) => PackPromptStatus::Allowed,

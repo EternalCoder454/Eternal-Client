@@ -137,7 +137,11 @@ mod tests {
 
     #[test]
     fn keybind_component_unknown_ids_use_translation_or_raw_id() {
-        for key in ["unknown.keybind.test", "key.advancements", "key.debug.crash"] {
+        for key in [
+            "unknown.keybind.test",
+            "key.advancements",
+            "key.debug.crash",
+        ] {
             let component = Component::new(Content::Keybind(key.into()));
             assert_eq!(
                 component.plain_text(),

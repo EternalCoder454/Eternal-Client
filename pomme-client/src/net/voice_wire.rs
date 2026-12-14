@@ -13,7 +13,10 @@ pub(super) fn handle_raw_voice_packet(packet_id: u32, payload: &[u8]) -> Option<
     )
 }
 
-fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<Option<(String, Vec<u8>)>>> {
+/// A plugin message: its channel and payload.
+type Payload = (String, Vec<u8>);
+
+fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<Option<Payload>>> {
     if name != "custom_payload" {
         return None;
     }

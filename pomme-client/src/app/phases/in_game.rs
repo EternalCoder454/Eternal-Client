@@ -5979,11 +5979,14 @@ pub fn update_game(
             sw,
             sh,
             gs,
-            Some((gfx.renderer.locator_projection(), gfx.renderer.camera_render_position())),
+            Some((
+                gfx.renderer.locator_projection(),
+                gfx.renderer.camera_render_position(),
+            )),
             &|id| {
-                store.player_by_uuid(id).map(|e| {
-                    glam::DVec3::new(e.position.x, e.position.y + 2.45, e.position.z)
-                })
+                store
+                    .player_by_uuid(id)
+                    .map(|e| glam::DVec3::new(e.position.x, e.position.y + 2.45, e.position.z))
             },
             &|t, s| gfx.renderer.menu_text_width(t, s),
         );

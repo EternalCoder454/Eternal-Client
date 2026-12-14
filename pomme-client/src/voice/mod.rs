@@ -60,6 +60,9 @@ pub struct Voice {
     capture_kind: Option<SourceKind>,
     /// A fake microphone for tests, replacing the device.
     fake_mic: Option<SourceKind>,
+    /// The speakers' playback sources go at the next frame (set on reset,
+    /// which has no audio handle).
+    clear_output: bool,
     sent_disabled: bool,
     pub test_mic: bool,
     loaded: bool,
@@ -83,6 +86,7 @@ impl Default for Voice {
             capture: None,
             capture_kind: None,
             fake_mic: None,
+            clear_output: false,
             sent_disabled: false,
             test_mic: false,
             loaded: false,
@@ -162,16 +166,12 @@ impl Voice {
         self.bank = SpeakerBank::default();
         self.states.clear();
         self.speaking.clear();
+        self.clear_output = true;
         self.sent_disabled = false;
         self.status = Status::Unavailable;
         if let Some(c) = &self.capture {
             *c.shared.tx.lock().expect("voice sender") = None;
         }
-    }
-
-    /// Tests: feed the microphone a tone (or silence) instead of a device.
-    pub fn set_fake_mic(&mut self, kind: Option<SourceKind>) {
-        self.fake_mic = kind;
     }
 
     pub fn save(&self) {
@@ -201,12 +201,6 @@ impl Voice {
         self.capture.as_ref().map_or(0, |c| {
             c.shared.frames.load(std::sync::atomic::Ordering::Relaxed)
         })
-    }
-
-    pub fn is_speaking(&self, player: &Uuid) -> bool {
-        self.speaking
-            .get(player)
-            .is_some_and(|t| t.elapsed() < SPEAKING_HOLD)
     }
 
     pub fn speakers(&self) -> impl Iterator<Item = Uuid> + '_ {
@@ -325,6 +319,9 @@ impl Voice {
 
     /// Once a frame: the plugin messages, the UDP session, the microphone.
     pub fn frame(&mut self, ctx: &FrameCtx) {
+        if std::mem::take(&mut self.clear_output) {
+            ctx.audio.clear_voice();
+        }
         let messages = std::mem::take(
             &mut *INBOX
                 .lock()

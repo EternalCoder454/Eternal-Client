@@ -13,9 +13,9 @@ pub(crate) mod disk_writer;
 mod eternal;
 mod friends_layout;
 mod friends_screen;
-mod presence; // Eternal
 pub(crate) mod helpers;
 mod main_screen;
+mod presence; // Eternal
 // Eternal: the Modrinth pack browser's screens.
 pub(crate) mod modrinth;
 // Eternal: a shader pack's settings screen.

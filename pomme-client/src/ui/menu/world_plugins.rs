@@ -125,7 +125,7 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: left,
                 y: y + (btn_h - fs) / 2.0,
-                text: format!("{} {}", manifest.name, manifest.version).into(),
+                text: format!("{} {}", manifest.name, manifest.version),
                 scale: fs,
                 color: WHITE,
                 centered: false,
@@ -211,7 +211,7 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: cx,
                 y: y + i as f32 * (fs + 3.0 * gs),
-                text: text.into(),
+                text,
                 scale: fs,
                 color,
                 centered: true,

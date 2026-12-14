@@ -51,7 +51,7 @@ impl VoiceOut {
         if chunk.pcm.is_empty() {
             return;
         }
-        if !self.speakers.contains_key(&chunk.key) {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.speakers.entry(chunk.key) {
             let source = match context.create_source() {
                 Ok(source) => source,
                 Err(e) => {
@@ -59,14 +59,11 @@ impl VoiceOut {
                     return;
                 }
             };
-            self.speakers.insert(
-                chunk.key,
-                Speaker {
-                    source,
-                    queued: VecDeque::new(),
-                    last_chunk: Instant::now(),
-                },
-            );
+            e.insert(Speaker {
+                source,
+                queued: VecDeque::new(),
+                last_chunk: Instant::now(),
+            });
         }
         let speaker = self.speakers.get_mut(&chunk.key).expect("inserted above");
         speaker.last_chunk = Instant::now();

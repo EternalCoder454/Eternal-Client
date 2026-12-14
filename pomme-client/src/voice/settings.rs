@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use pomme_voice::gate::Activation;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,13 +13,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn activation(self) -> Activation {
-        match self {
-            Self::PushToTalk => Activation::PushToTalk,
-            Self::Voice => Activation::Voice,
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Self::PushToTalk => "Push to Talk",
