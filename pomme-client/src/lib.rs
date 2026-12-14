@@ -49,7 +49,9 @@ mod recipe;
 mod renderer;
 pub(crate) mod resources;
 // Eternal: shrinks collections left mostly empty by an unload.
-mod server_plugins; // Eternal
+// Eternal: opening a world's plugins is singleplayer-only.
+#[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
+mod server_plugins;
 mod shaderpack;
 mod shrink;
 mod singleplayer;
