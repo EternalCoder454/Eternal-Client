@@ -808,6 +808,15 @@ Screenshots and inventory:
 Not supported yet: gradients (drawn as their first colour), SVG and decoded
 images, and path drawing. Blurred shadows are drawn as three layers.
 
+## Open work
+
+- **FPS has been getting worse** (user report, 2026-12-14). Measure before
+  changing anything: run the same `perf/*` in-game scenes and `--chunk-bench`
+  on recent commits and an older baseline, and bisect any drop. Suspects from
+  recent work: the row-by-row depth copy for shader packs
+  (`copy_depth_flipped`, every shader frame), the custom-model settle passes,
+  and the late text, item and crack passes over a shader pack.
+
 ## Layout
 
 | Path | What it is |
