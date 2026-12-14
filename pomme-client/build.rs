@@ -75,47 +75,17 @@ fn main() {
     )
     .expect("failed to write distant_consts.glsl");
 
-    let compiler = shaderc::Compiler::new().expect("failed to create shaderc compiler");
-    let mut options = shaderc::CompileOptions::new().expect("failed to create compile options");
-    options.set_target_env(
-        shaderc::TargetEnv::Vulkan,
-        shaderc::EnvVersion::Vulkan1_0 as u32,
-    );
-    options.set_source_language(shaderc::SourceLanguage::GLSL);
-
-    // Includes resolve from the shader dir, falling back to OUT_DIR for
-    // generated headers (packing.glsl).
-    let include_dir = shader_dir.to_path_buf();
-    let generated_dir = Path::new(&out_dir).to_path_buf();
-    options.set_include_callback(move |requested, _ty, _requesting, _depth| {
-        let mut path = include_dir.join(requested);
-        if !path.exists() {
-            path = generated_dir.join(requested);
-        }
-        let content = fs::read_to_string(&path)
-            .map_err(|e| format!("failed to read shader include {requested}: {e}"))?;
-        Ok(shaderc::ResolvedInclude {
-            resolved_name: path.to_string_lossy().into_owned(),
-            content,
-        })
-    });
-    for include in [
-        "fog.glsl",
-        "camera_ubo.glsl",
-        "atlas_sprite.glsl",
-        "item_tint.glsl",
-        "item_instance.glsl",
-        "lightmap.glsl",
-        "light.glsl",
-        "distant_models.glsl",
-        "distant_section.glsl",
-        "end_portal.glsl",
-        "world_text.glsl",
-    ] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            shader_dir.join(include).display()
-        );
+    // Eternal: every `.glsl` include in the folder, so a new one (or one
+    // left off a hand-kept list, as `dyn_light.glsl` was) still rebuilds the
+    // shaders that include it.
+    let mut includes: Vec<_> = fs::read_dir(shader_dir)
+        .expect("failed to read the shader dir")
+        .map(|entry| entry.expect("failed to read a shader dir entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "glsl"))
+        .collect();
+    includes.sort();
+    for include in includes {
+        println!("cargo:rerun-if-changed={}", include.display());
     }
 
     let shaders = [
@@ -219,22 +189,65 @@ fn main() {
         ("world_border.frag", shaderc::ShaderKind::Fragment),
     ];
 
-    for (file, kind) in &shaders {
-        let path = shader_dir.join(file);
-        println!("cargo:rerun-if-changed={}", path.display());
-
-        let source = fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
-
-        let artifact = compiler
-            .compile_into_spirv(&source, *kind, file, "main", Some(&options))
-            .unwrap_or_else(|e| panic!("failed to compile {file}: {e}"));
-
-        let out_name = format!("{file}.spv");
-        let out_path = Path::new(&out_dir).join(&out_name);
-        fs::write(&out_path, artifact.as_binary_u8())
-            .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
+    // Eternal: compiled across threads (at most 8, the memory budget's job
+    // count), each with its own compiler; the output is the same.
+    for (file, _) in &shaders {
+        println!("cargo:rerun-if-changed={}", shader_dir.join(file).display());
     }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let per_thread = shaders.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        for batch in shaders.chunks(per_thread) {
+            let out_dir = &out_dir;
+            scope.spawn(move || {
+                let compiler = shaderc::Compiler::new().expect("failed to create shaderc compiler");
+                let options = shader_options(shader_dir, out_dir);
+                for (file, kind) in batch {
+                    let path = shader_dir.join(file);
+                    let source = fs::read_to_string(&path)
+                        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+
+                    let artifact = compiler
+                        .compile_into_spirv(&source, *kind, file, "main", Some(&options))
+                        .unwrap_or_else(|e| panic!("failed to compile {file}: {e}"));
+
+                    let out_name = format!("{file}.spv");
+                    let out_path = Path::new(out_dir).join(&out_name);
+                    fs::write(&out_path, artifact.as_binary_u8())
+                        .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
+                }
+            });
+        }
+    });
+}
+
+/// Eternal: one compiler's options; each shader thread makes its own, since
+/// shaderc's options aren't shared across threads.
+fn shader_options(shader_dir: &Path, out_dir: &str) -> shaderc::CompileOptions<'static> {
+    let mut options = shaderc::CompileOptions::new().expect("failed to create compile options");
+    options.set_target_env(
+        shaderc::TargetEnv::Vulkan,
+        shaderc::EnvVersion::Vulkan1_0 as u32,
+    );
+    options.set_source_language(shaderc::SourceLanguage::GLSL);
+
+    // Includes resolve from the shader dir, falling back to OUT_DIR for
+    // generated headers (packing.glsl).
+    let include_dir = shader_dir.to_path_buf();
+    let generated_dir = Path::new(out_dir).to_path_buf();
+    options.set_include_callback(move |requested, _ty, _requesting, _depth| {
+        let mut path = include_dir.join(requested);
+        if !path.exists() {
+            path = generated_dir.join(requested);
+        }
+        let content = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read shader include {requested}: {e}"))?;
+        Ok(shaderc::ResolvedInclude {
+            resolved_name: path.to_string_lossy().into_owned(),
+            content,
+        })
+    });
+    options
 }
 
 /// `distant_consts.glsl`: the `uint` constants as `u` literals; plain those
@@ -293,13 +306,21 @@ fn compress_block_data(out_dir: &Path) {
     fs::create_dir_all(&out).expect("failed to create the block data dir");
     for entry in fs::read_dir(data_dir).expect("failed to read the block data dir") {
         let path = entry.expect("failed to read a block data entry").path();
+        let out_path = out.join(path.file_name().expect("block data file name"));
+        // Eternal: deflated once; a later build script run keeps an output
+        // newer than its JSON instead of deflating it again at level 9.
+        let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+        if let (Some(src), Some(dst)) = (modified(&path), modified(&out_path))
+            && dst >= src
+        {
+            continue;
+        }
         let json =
             fs::read(&path).unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
         let mut deflated = Vec::new();
         flate2::read::DeflateEncoder::new(&json[..], flate2::Compression::best())
             .read_to_end(&mut deflated)
             .expect("failed to deflate block data");
-        let out_path = out.join(path.file_name().expect("block data file name"));
         fs::write(&out_path, deflated)
             .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
     }
