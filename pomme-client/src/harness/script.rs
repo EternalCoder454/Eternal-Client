@@ -50,6 +50,9 @@ struct ScriptFile {
     /// `tools/ingame-test` reads them.
     #[serde(default, rename = "server_properties")]
     _server_properties: Option<toml::Value>,
+    /// Eternal: the options file the runner writes before launch.
+    #[serde(default, rename = "options_json")]
+    _options_json: Option<String>,
     /// The singleplayer save the script opens; `tools/ingame-test` copies it
     /// in.
     #[serde(default, rename = "save")]

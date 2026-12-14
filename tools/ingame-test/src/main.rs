@@ -366,6 +366,19 @@ fn script_properties(script: &Path) -> Result<String, String> {
         .collect()
 }
 
+/// Eternal: a script's `options_json`, the options file the client starts
+/// with, as if an earlier session had saved it.
+fn script_options_json(script: &Path) -> Result<Option<String>, String> {
+    match script_table(script)?.remove("options_json") {
+        None => Ok(None),
+        Some(toml::Value::String(json)) => Ok(Some(json)),
+        Some(_) => Err(format!(
+            "{}: options_json must be a string",
+            script.display()
+        )),
+    }
+}
+
 /// A script's `save`: the name of the `fixtures/saves` world it opens.
 fn script_save(script: &Path) -> Result<Option<String>, String> {
     match script_table(script)?.remove("save") {
@@ -607,6 +620,10 @@ fn run_script(
     )?;
     // Options a script saved would otherwise start the next one.
     let _ = std::fs::remove_file(game_dir.join("options.json"));
+    // Eternal: or a script's `options_json` starts it, as a restart would.
+    if let Some(options) = script_options_json(script)? {
+        std::fs::write(game_dir.join("options.json"), options).map_err(|e| e.to_string())?;
+    }
     // Eternal: so are plugins turned off, and the zoom's settings.
     let _ = std::fs::remove_file(game_dir.join("config").join("plugins.json"));
     let _ = std::fs::remove_file(game_dir.join("config").join("zoom.json"));

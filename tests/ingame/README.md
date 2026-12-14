@@ -80,6 +80,11 @@ A script that needs other server settings sets `server_properties`, a table of
 server of its own, like a resource pack's, and `just ingame-server <script>` starts
 the server with them for the vanilla comparison.
 
+A script that needs options from an earlier session sets `options_json`, the
+`options.json` the client starts with (it needs at least `gui_scale`,
+`render_distance` and `simulation_distance`); otherwise every script starts with
+none.
+
 A `chat` step can name the server it joined: `{server_host}` and `{server_port}` become
 its host and port (`chat = "/transfer {server_host} {server_port}"`).
 

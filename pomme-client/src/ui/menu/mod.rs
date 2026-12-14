@@ -20,6 +20,7 @@ pub(crate) mod modrinth;
 // Eternal: a shader pack's settings screen.
 mod keybind_filter;
 mod options;
+mod pack_memory; // Eternal: enabled resource packs survive restarts
 mod shader_keys; // Eternal
 mod shader_settings; // Eternal
 // Eternal: reconnecting from the Disconnected screen.
@@ -269,6 +270,10 @@ struct Settings {
     /// The Direct Connect address, as it was when the screen last closed.
     #[serde(default)]
     last_server: String,
+    /// Eternal: the enabled resource packs by location id (`file/<name>`),
+    /// low to high, as vanilla's `resourcePacks` option keeps them.
+    #[serde(default)]
+    resource_packs: Vec<String>,
 }
 
 fn default_fov() -> u32 {
@@ -569,6 +574,7 @@ impl Default for Settings {
             force_unicode_font: false,
             japanese_glyph_variants: default_japanese_glyph_variants(),
             last_server: String::new(),
+            resource_packs: Vec::new(),
         }
     }
 }
@@ -1128,6 +1134,8 @@ pub struct MainMenu {
     /// The add or edit server screen's `CycleButton`.
     edit_pack_status: ServerPackStatus,
     last_mp_ip: String,
+    // Eternal: enabled resource packs by location id, saved in options.
+    saved_resource_packs: Vec<String>,
     ping_results: PingResults,
     ping_generation: PingGeneration,
     access_token: Option<String>,
@@ -1450,6 +1458,7 @@ impl MainMenu {
             edit_name: TextFieldState::new(MAX_NAME),
             edit_address: TextFieldState::new(MAX_ADDRESS),
             edit_pack_status: ServerPackStatus::default(),
+            saved_resource_packs: settings.resource_packs.clone(), // Eternal
             last_mp_ip: settings.last_server,
             ping_results,
             ping_generation: Default::default(),
@@ -1963,6 +1972,7 @@ impl MainMenu {
                 force_unicode_font: self.force_unicode_font,
                 japanese_glyph_variants: self.japanese_glyph_variants,
                 last_server: self.last_mp_ip.clone(),
+                resource_packs: self.saved_resource_packs.clone(), // Eternal
             },
         )
         .is_err();

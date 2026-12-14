@@ -1,0 +1,30 @@
+# Eternal: enabled resource packs survive a restart
+# (`ui/menu/pack_memory.rs`, `restore_resource_packs` in `app/core.rs`). The
+# client starts with an options file that an earlier session saved with
+# `eternal_entity_features` enabled, and no step enables it. The creepers
+# still wear that pack's purple-headed model (compare `entities/cem_model`).
+# `gui_scale`, `render_distance` and `simulation_distance` are the fields the
+# options file can't do without.
+
+options_json = '{ "gui_scale": 0, "render_distance": 12, "simulation_distance": 12, "resource_packs": ["file/eternal_entity_features"] }'
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 10"
+
+[[step]]
+chat = '/summon minecraft:creeper -1 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[150f,0f]}'
+
+[[step]]
+expect = { entity = "creeper" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "restored"

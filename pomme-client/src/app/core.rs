@@ -1441,9 +1441,49 @@ impl AppCore {
         self.folder_resources.set_paths(vec![root], Some(cache));
         self.set_resource_theme(self.menu.theme());
         self.set_resource_installation();
+        self.restore_resource_packs(); // Eternal: packs enabled last session
         self.reload_resources();
         self.complete_resource_selection();
         self.menu.pick_splash();
+    }
+
+    /// Eternal: enables the packs saved in the options, low to high, at their
+    /// default edge as the screen's toggle does. Missing ones are skipped.
+    fn restore_resource_packs(&mut self) {
+        let saved = self.menu.saved_resource_packs().to_vec();
+        if saved.is_empty() {
+            return;
+        }
+        self.resource_repository.reload();
+        self.resource_repository
+            .set_enabled(&self.active_resource_ids);
+        for location in &saved {
+            let id = self
+                .resource_repository
+                .available_packs()
+                .find(|pack| pack.location().id == *location)
+                .map(|pack| pack.id().clone());
+            match id {
+                Some(id) => {
+                    self.resource_repository.select_pack(&id);
+                }
+                None => tracing::warn!(pack = %location, "Saved resource pack not found"),
+            }
+        }
+        self.active_resource_ids = self.resource_repository.enabled_ids().to_vec();
+    }
+
+    /// Eternal: saves the enabled packs (not server packs) by location id.
+    fn remember_resource_packs(&mut self) {
+        let ids = self
+            .completed_custom_resource_ids
+            .iter()
+            .filter(|id| !self.completed_server_resource_ids.contains(id))
+            .filter_map(|id| self.resource_repository.get_pack(id))
+            .map(|pack| pack.location().id.clone())
+            .collect();
+        self.menu
+            .remember_resource_packs(ids, &self.input.key_bindings);
     }
 
     /// Points the vanilla pack at the version's install, once it's complete.
@@ -1596,6 +1636,7 @@ impl AppCore {
             .collect();
         self.completed_server_resource_ids = self.server_resource_ids.values().cloned().collect();
         self.resource_completion_revision = self.resource_completion_revision.wrapping_add(1);
+        self.remember_resource_packs(); // Eternal
     }
 
     pub(crate) fn reload_resource_selection(
