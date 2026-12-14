@@ -803,6 +803,12 @@ pub fn create_sampler(device: &Device, desc: &SamplerDesc) -> Sampler {
 pub(crate) static MAX_ANISOTROPY: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
+/// Eternal: whether `D32Sfloat` images blit in both directions here, which
+/// [`CommandEncoder::copy_depth_flipped`] then uses for one flipped blit in
+/// place of a copy region per row. Set as the device is made.
+pub(crate) static DEPTH_BLIT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler, String> {
     // Eternal: anisotropic filtering, where asked for and supported.
     let device_max = f32::from_bits(MAX_ANISOTROPY.load(std::sync::atomic::Ordering::Relaxed));
@@ -1564,8 +1570,8 @@ impl CommandEncoder {
 
     /// Eternal: like [`Self::copy_depth`], with the rows in reverse order: a
     /// shader pack draws bottom-up (OpenGL), the swapchain top-down. One
-    /// region per row, since a copy cannot flip and a depth blit needs a
-    /// format feature not every device has.
+    /// flipped nearest blit where the device blits depth (a blit can mirror;
+    /// a copy cannot), else one copy region per row.
     pub fn copy_depth_flipped(&self, src: TextureHandle, dst: TextureHandle, extent: Extent) {
         let layers = vk::ImageSubresourceLayers {
             aspect_mask: vk::ImageAspectFlags::Depth,
@@ -1573,6 +1579,42 @@ impl CommandEncoder {
             base_array_layer: 0,
             layer_count: 1,
         };
+        if DEPTH_BLIT.load(std::sync::atomic::Ordering::Relaxed) {
+            let (width, height) = (extent.width as i32, extent.height as i32);
+            self.cmd.blit_image(
+                src.image,
+                TextureUse::DepthCopySrc.layout(),
+                dst.image,
+                TextureUse::DepthCopyDst.layout(),
+                &[vk::ImageBlit {
+                    src_subresource: layers,
+                    src_offsets: [
+                        vk::Offset3D { x: 0, y: 0, z: 0 },
+                        vk::Offset3D {
+                            x: width,
+                            y: height,
+                            z: 1,
+                        },
+                    ],
+                    dst_subresource: layers,
+                    // Bottom edge first: the rows come out reversed.
+                    dst_offsets: [
+                        vk::Offset3D {
+                            x: 0,
+                            y: height,
+                            z: 0,
+                        },
+                        vk::Offset3D {
+                            x: width,
+                            y: 0,
+                            z: 1,
+                        },
+                    ],
+                }],
+                vk::Filter::Nearest,
+            );
+            return;
+        }
         let regions: Vec<_> = (0..extent.height)
             .map(|y| vk::ImageCopy {
                 src_subresource: layers,
