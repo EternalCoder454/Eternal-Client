@@ -925,6 +925,8 @@ pub struct MeshDispatcher {
     foliage_colormap: Arc<Colormap>,
     dry_foliage_colormap: Arc<Colormap>,
     biome_climate: Arc<HashMap<u32, BiomeClimate>>,
+    /// Eternal: `biome_climate` by id, which the mesher's snapshots read.
+    climate_table: Arc<[BiomeClimate]>,
     /// The dimension's face-shade table; a dimension change builds a new
     /// dispatcher.
     cardinal_lighting: CardinalLighting,
@@ -1073,6 +1075,7 @@ impl MeshDispatcher {
             grass_colormap,
             foliage_colormap,
             dry_foliage_colormap,
+            climate_table: climate_table(&biome_climate),
             biome_climate,
             cardinal_lighting,
             pack: None,
@@ -1117,6 +1120,7 @@ impl MeshDispatcher {
     }
 
     pub fn set_biome_climate(&mut self, climate: Arc<HashMap<u32, BiomeClimate>>) {
+        self.climate_table = climate_table(&climate);
         self.biome_climate = climate;
         self.moving_meshes.clear();
     }
@@ -1358,21 +1362,17 @@ impl MeshDispatcher {
         ChunkStoreSnapshot {
             block_state_table: self.render_view.block_state_table(),
             block_tags: Arc::clone(self.render_view.tags()),
-            chunks: chunk::column_neighborhood(pos)
-                .map(|p| (p, chunk_store.get_chunk(&p)))
-                .collect(),
-            light: chunk::column_neighborhood(pos)
-                .filter_map(|p| {
-                    chunk_store
-                        .light_data
-                        .get(&(p.x, p.z))
-                        .map(|ld| ((p.x, p.z), Arc::clone(ld)))
-                })
-                .collect(),
+            // Eternal: indexed `(dx + 1) * 3 + (dz + 1)`, which is the order
+            // `column_neighborhood` walks.
+            center: pos,
+            chunks: neighbourhood_array(pos, |p| chunk_store.get_chunk(&p)),
+            light: neighbourhood_array(pos, |p| {
+                chunk_store.light_data.get(&(p.x, p.z)).map(Arc::clone)
+            }),
             grass_colormap: Arc::clone(&self.grass_colormap),
             foliage_colormap: Arc::clone(&self.foliage_colormap),
             dry_foliage_colormap: Arc::clone(&self.dry_foliage_colormap),
-            biome_climate: Arc::clone(&self.biome_climate),
+            biome_climate: Arc::clone(&self.climate_table),
             cardinal_lighting: self.cardinal_lighting,
             pack: self.pack.clone(),
             min_y: chunk_store.min_y(),
@@ -1660,15 +1660,41 @@ pub(crate) fn lower_current_thread_priority() {
     // TODO: lower priority on non-Windows (libc::nice / pthread_setschedparam).
 }
 
+/// Eternal: `f` of each column of `pos`'s 3x3, indexed
+/// `(dx + 1) * 3 + (dz + 1)`.
+fn neighbourhood_array<T>(
+    pos: ChunkPos,
+    mut f: impl FnMut(ChunkPos) -> Option<T>,
+) -> [Option<T>; 9] {
+    std::array::from_fn(|i| {
+        f(ChunkPos::new(
+            pos.x + i as i32 / 3 - 1,
+            pos.z + i as i32 % 3 - 1,
+        ))
+    })
+}
+
+/// Eternal: the climates by biome id, in a flat table the mesher reads
+/// instead of hashing every lookup.
+fn climate_table(map: &HashMap<u32, BiomeClimate>) -> Arc<[BiomeClimate]> {
+    let len = map.keys().max().map_or(0, |max| *max as usize + 1);
+    (0..len as u32)
+        .map(|id| map.get(&id).copied().unwrap_or_default())
+        .collect()
+}
+
 struct ChunkStoreSnapshot {
     block_state_table: BlockStateTable,
     block_tags: Arc<BlockTags>,
-    chunks: Vec<(ChunkPos, Option<Arc<parking_lot::RwLock<chunk::Chunk>>>)>,
-    light: std::collections::HashMap<(i32, i32), Arc<crate::world::chunk::ChunkLightData>>,
+    /// Eternal: the column the 3x3 below is centred on.
+    center: ChunkPos,
+    chunks: [Option<Arc<parking_lot::RwLock<chunk::Chunk>>>; 9],
+    light: [Option<Arc<crate::world::chunk::ChunkLightData>>; 9],
     grass_colormap: Arc<Colormap>,
     foliage_colormap: Arc<Colormap>,
     dry_foliage_colormap: Arc<Colormap>,
-    biome_climate: Arc<HashMap<u32, BiomeClimate>>,
+    /// Eternal: by biome id; an id past the end reads as the default.
+    biome_climate: Arc<[BiomeClimate]>,
     cardinal_lighting: CardinalLighting,
     pack: Option<Arc<PackBlockIds>>,
     min_y: i32,
@@ -1793,8 +1819,8 @@ struct BlockSlice {
 }
 
 impl BlockSlice {
-    fn build(
-        chunks: &[(ChunkPos, Option<Arc<parking_lot::RwLock<chunk::Chunk>>>)],
+    fn build<'a>(
+        chunks: impl Iterator<Item = (ChunkPos, &'a Arc<parking_lot::RwLock<chunk::Chunk>>)>,
         pos: ChunkPos,
         min_y: i32,
         ys: std::ops::Range<i32>,
@@ -1805,7 +1831,6 @@ impl BlockSlice {
         let [size_x, size_y, size_z] = blocks.size;
         let y_end = min_y_box + size_y;
         for (chunk_pos, chunk) in chunks {
-            let Some(chunk) = chunk else { continue };
             let chunk = chunk.read();
             let span = |chunk_min: i32, box_min: i32, box_size: i32| {
                 chunk_min.max(box_min)..(chunk_min + 16).min(box_min + box_size)
@@ -1871,6 +1896,24 @@ impl BlockSlice {
 }
 
 impl ChunkStoreSnapshot {
+    /// Eternal: where column `(cx, cz)` sits in the 3x3 arrays, `None` past
+    /// it.
+    #[inline]
+    fn neighbour_slot(&self, cx: i32, cz: i32) -> Option<usize> {
+        let dx = cx.wrapping_sub(self.center.x).wrapping_add(1);
+        let dz = cz.wrapping_sub(self.center.z).wrapping_add(1);
+        ((0..3).contains(&dx) && (0..3).contains(&dz)).then(|| (dx * 3 + dz) as usize)
+    }
+
+    /// Eternal: the loaded columns of the 3x3 with their positions.
+    fn columns(&self) -> impl Iterator<Item = (ChunkPos, &Arc<parking_lot::RwLock<chunk::Chunk>>)> {
+        let center = self.center;
+        self.chunks.iter().enumerate().filter_map(move |(i, c)| {
+            let (dx, dz) = (i as i32 / 3 - 1, i as i32 % 3 - 1);
+            Some((ChunkPos::new(center.x + dx, center.z + dz), c.as_ref()?))
+        })
+    }
+
     /// Whether the block at `pos` draws its face toward `direction`
     /// ([`should_render_face`] against the neighbour there).
     fn face_shown(&self, pos: [i32; 3], direction: Direction) -> bool {
@@ -1959,14 +2002,10 @@ impl ChunkStoreSnapshot {
         if let Some(state) = self.blocks.as_ref().and_then(|b| b.get(x, y, z)) {
             return state;
         }
-        let chunk_pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
-        let chunk_lock = self
-            .chunks
-            .iter()
-            .find(|(p, _)| *p == chunk_pos)
-            .and_then(|(_, c): &(ChunkPos, _)| c.as_ref());
-
-        let Some(chunk_lock) = chunk_lock else {
+        let Some(chunk_lock) = self
+            .neighbour_slot(x.div_euclid(16), z.div_euclid(16))
+            .and_then(|slot| self.chunks[slot].as_ref())
+        else {
             return pomme_block::BlockState::AIR;
         };
 
@@ -1983,13 +2022,10 @@ impl ChunkStoreSnapshot {
     }
 
     fn get_biome(&self, x: i32, y: i32, z: i32) -> u32 {
-        let chunk_pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
-        let chunk_lock = self
-            .chunks
-            .iter()
-            .find(|(p, _)| *p == chunk_pos)
-            .and_then(|(_, c)| c.as_ref());
-        let Some(chunk_lock) = chunk_lock else {
+        let Some(chunk_lock) = self
+            .neighbour_slot(x.div_euclid(16), z.div_euclid(16))
+            .and_then(|slot| self.chunks[slot].as_ref())
+        else {
             return 0;
         };
         chunk_lock
@@ -2027,7 +2063,10 @@ impl ChunkStoreSnapshot {
     }
 
     fn biome_climate_of(&self, biome: u32) -> BiomeClimate {
-        self.biome_climate.get(&biome).copied().unwrap_or_default()
+        self.biome_climate
+            .get(biome as usize)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn grass_color_at(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
@@ -2092,7 +2131,10 @@ impl ChunkStoreSnapshot {
         let levels = || {
             let lx = x.rem_euclid(16);
             let lz = z.rem_euclid(16);
-            match self.light.get(&(x.div_euclid(16), z.div_euclid(16))) {
+            match self
+                .neighbour_slot(x.div_euclid(16), z.div_euclid(16))
+                .and_then(|slot| self.light[slot].as_ref())
+            {
                 Some(light) => {
                     LightLevels::new(
                         light.get_sky_light(lx, y, lz),
@@ -2158,7 +2200,7 @@ fn mesh_chunk_snapshot(
     let by_end = min_y + range.end * 16;
 
     snapshot.blocks = Some(BlockSlice::build(
-        &snapshot.chunks,
+        snapshot.columns(),
         pos,
         min_y,
         by_start..by_end,

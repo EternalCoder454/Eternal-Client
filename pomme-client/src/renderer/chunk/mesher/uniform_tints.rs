@@ -65,10 +65,8 @@ fn uniform_biome(
     for cz in z0.div_euclid(16)..=z1.div_euclid(16) {
         for cx in x0.div_euclid(16)..=x1.div_euclid(16) {
             let chunk = snapshot
-                .chunks
-                .iter()
-                .find(|(p, _)| *p == ChunkPos::new(cx, cz))
-                .and_then(|(_, c)| c.as_ref());
+                .neighbour_slot(cx, cz)
+                .and_then(|slot| snapshot.chunks[slot].as_ref());
             // Biome cells are 4x4 blocks in X/Z and Y.
             let cells = |lo: i32, hi: i32, base: i32| {
                 let first = lo.max(base).div_euclid(4) * 4;
@@ -119,7 +117,6 @@ mod tests {
 
 #[cfg(test)]
 mod edge_tests {
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use super::super::{ChunkStoreSnapshot, Colormap};
@@ -148,23 +145,20 @@ mod edge_tests {
 
     /// Every column of the 3x3 around (0, 0) is biome 0 (colour 0.0).
     fn snapshot() -> ChunkStoreSnapshot {
-        let chunks = (-1..=1)
-            .flat_map(|x| (-1..=1).map(move |z| ChunkPos::new(x, z)))
-            .map(|p| {
-                let chunk = Chunk::empty(SECTIONS);
-                (p, Some(Arc::new(parking_lot::RwLock::new(chunk))))
-            })
-            .collect();
+        let chunks = std::array::from_fn(|_| {
+            Some(Arc::new(parking_lot::RwLock::new(Chunk::empty(SECTIONS))))
+        });
         let map = || Arc::new(Colormap::from_pixels(vec![[10, 20, 30]; 256 * 256]));
         ChunkStoreSnapshot {
             block_state_table: BlockStateTable::native(),
             block_tags: Arc::default(),
+            center: ChunkPos::new(0, 0),
             chunks,
-            light: HashMap::new(),
+            light: Default::default(),
             grass_colormap: map(),
             foliage_colormap: map(),
             dry_foliage_colormap: map(),
-            biome_climate: Arc::new(HashMap::from([(0, climate(0.0)), (1, climate(1.0))])),
+            biome_climate: Arc::new([climate(0.0), climate(1.0)]),
             cardinal_lighting: CardinalLighting::DEFAULT,
             pack: None,
             min_y: MIN_Y,
@@ -183,10 +177,8 @@ mod edge_tests {
     fn set_cell(snapshot: &ChunkStoreSnapshot, x: i32, y: i32, z: i32) {
         let pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
         let chunk = snapshot
-            .chunks
-            .iter()
-            .find(|(p, _)| *p == pos)
-            .and_then(|(_, c)| c.as_ref())
+            .neighbour_slot(pos.x, pos.z)
+            .and_then(|slot| snapshot.chunks[slot].as_ref())
             .expect("in the 3x3");
         let mut chunk = chunk.write();
         let section = &mut chunk.sections[((y - MIN_Y) / 16) as usize];
