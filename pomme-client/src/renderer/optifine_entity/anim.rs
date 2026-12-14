@@ -1098,6 +1098,8 @@ impl Animations {
                 .map
                 .retain(|_, (_, used)| used.elapsed() < Duration::from_secs(20));
         }
+        // Eternal: how long its variables have sat unused, for `settle`.
+        let idle = store.map.get(&id).map(|(_, used)| used.elapsed());
         let vars = store
             .map
             .entry(id)
@@ -1105,6 +1107,29 @@ impl Animations {
         vars.1 = Instant::now();
         let mut rng =
             (id as u32).wrapping_mul(0x9E37_79B9) ^ inputs.0[Param::Age as usize].to_bits();
+        // Eternal: catch the smoothed variables up before the first frame.
+        if super::settle::needed(idle, inputs.0[Param::Age as usize]) {
+            let rest = state.to_vec();
+            let mut quiet = *inputs;
+            quiet.set(Param::FrameTime, super::settle::STEP);
+            let now = inputs.0[Param::FrameCounter as usize];
+            let mut scratch = rest.clone();
+            for pass in 0..super::settle::PASSES {
+                quiet.set(
+                    Param::FrameCounter,
+                    now - (super::settle::PASSES - pass) as f32,
+                );
+                scratch.copy_from_slice(&rest);
+                for step in &self.steps {
+                    let v = run(&step.code, &quiet, &vars.0, &scratch, &mut rng);
+                    match step.target {
+                        Target::Var(slot) => vars.0[slot] = v,
+                        Target::Ignore => {}
+                        Target::Part(slot, p) => write(&mut scratch[slot], p, v),
+                    }
+                }
+            }
+        }
 
         for step in &self.steps {
             let v = run(&step.code, inputs, &vars.0, state, &mut rng);
@@ -1576,6 +1601,40 @@ mod tests {
             anim.rotation.iter().find(|r| r.0 == head).unwrap().1.x
         };
         assert_eq!((rx(1.0), rx(1.0), rx(2.0), rx(1.0)), (1.0, 2.0, 1.0, 3.0));
+    }
+
+    /// A variable that eases toward the entity (`drag`) starts at the
+    /// entity's value for a model first drawn after it spawned, rather than
+    /// at 0 and a second of catching up; a fresh spawn is left to the pack.
+    #[test]
+    fn smoothed_variables_start_settled() {
+        let vanilla = bake_pig_model();
+        let jem = cem::parse_jem(
+            r#"{"models": [{"part": "head", "id": "head", "invertAxis": "xy", "translate": [0, -12, 6],
+                "animations": [{"var.drag": "pos_y*min(1,frame_time*16) +var.drag*max(0,1-frame_time*16)",
+                                "this.rx": "var.drag"}]}]}"#,
+            &|_| None,
+        )
+        .unwrap();
+        let model = cem::apply(&jem, &vanilla).unwrap();
+        let anims = compile(&jem, &model).unwrap();
+        let head = cem::resolve_part(&model.parts, "head").unwrap();
+        let rx = |id: f32, age: f32| {
+            let mut inputs = Inputs::default();
+            inputs.set(Param::Id, id);
+            inputs.set(Param::Age, age);
+            inputs.set(Param::PosY, 64.0);
+            inputs.set(Param::FrameTime, 0.01);
+            inputs.set(Param::FrameCounter, 500.0);
+            let mut anim = PartAnim::default();
+            anims.apply(&model, &mut anim, &inputs);
+            anim.rotation.iter().find(|r| r.0 == head).unwrap().1.x
+        };
+        let settled = rx(1.0, 100.0);
+        assert!((settled - 64.0).abs() < 0.5, "{settled}");
+        // Just spawned: the pack's own `age < 9` branch is what snaps it.
+        let spawned = rx(2.0, 2.0);
+        assert!(spawned < 64.0 * 0.2, "{spawned}");
     }
 
     #[test]

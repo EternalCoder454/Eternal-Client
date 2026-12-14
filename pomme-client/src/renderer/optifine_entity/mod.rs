@@ -17,6 +17,8 @@ pub mod random;
 pub mod rot;
 // Eternal: a pseudo `root` part that parents the whole model.
 mod root;
+// Eternal: variables settled before a model's first frame.
+mod settle;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
