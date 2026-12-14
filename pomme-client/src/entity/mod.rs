@@ -898,6 +898,9 @@ pub struct LivingEntity {
     pub carried_block: Option<u32>,
     /// Zombie-family conversion (drowning / villager cure) — body-yaw shake.
     pub is_converting: bool,
+    /// Eternal: which conversions run, bit 0 drowning (or a zombie
+    /// villager's cure) and bit 1 freezing; `is_converting` is any of them.
+    pub converting_bits: u8,
     /// Tamable (wolf/cat) state from the flags byte; `is_tame` is also the
     /// equine flag byte's tamed bit.
     pub is_sitting: bool,
@@ -1451,6 +1454,7 @@ impl LivingEntity {
             is_climbing: false,
             carried_block: None,
             is_converting: false,
+            converting_bits: 0,
             is_sitting: false,
             is_tame: false,
             is_trusting: false,
@@ -2810,9 +2814,29 @@ impl EntityStore {
             (EntityKind::Enderman, 16, OptionalBlockState(state)) => entity.carried_block = state,
             (EntityKind::Enderman, 17, Bool(b)) => entity.is_creepy = b,
             (EntityKind::Spider, 16, Byte(f)) => entity.is_climbing = f & 1 != 0, // Eternal
-            // Zombie-family underwater conversion / zombie villager curing.
-            (EntityKind::Zombie | EntityKind::Husk | EntityKind::Drowned, 18, Bool(b))
-            | (EntityKind::ZombieVillager, 19, Bool(b)) => entity.is_converting = b,
+            // Zombie-family underwater conversion (18) and, on 26.4, freezing
+            // conversion (19, `DATA_FROSTBITE_CONVERSION_ID`); the zombie
+            // villager's cure follows them at 20. Eternal: any of them shakes.
+            (
+                EntityKind::Zombie
+                | EntityKind::Husk
+                | EntityKind::Drowned
+                | EntityKind::ZombieVillager,
+                index @ 18..=20,
+                Bool(b),
+            ) => {
+                let bit = match (kind, index) {
+                    (EntityKind::ZombieVillager, 20) | (_, 18) => 1,
+                    (_, 19) => 2,
+                    _ => 0,
+                };
+                if b {
+                    entity.converting_bits |= bit;
+                } else {
+                    entity.converting_bits &= !bit;
+                }
+                entity.is_converting = entity.converting_bits != 0;
+            }
             (
                 EntityKind::Villager | EntityKind::WanderingTrader | EntityKind::Panda,
                 18,
@@ -4835,6 +4859,30 @@ mod tests {
         }
         assert!(items.items[&1].position.y < start.y);
         assert_eq!(items.items[&2].position.y, start.y);
+    }
+
+    /// Eternal: 26.4 zombies sync a freezing conversion at 19, so the
+    /// zombie villager's cure moved to 20; either conversion shakes.
+    #[test]
+    fn zombie_conversions_follow_the_26_4_indices() {
+        let mut store = EntityStore::new();
+        spawn(&mut store, 1, EntityKind::Zombie, Position::default());
+        spawn(
+            &mut store,
+            2,
+            EntityKind::ZombieVillager,
+            Position::default(),
+        );
+        store.apply_entity_data(1, 19, MetaValue::Bool(true));
+        store.apply_entity_data(1, 18, MetaValue::Bool(true));
+        store.apply_entity_data(1, 19, MetaValue::Bool(false));
+        assert!(store.living[&1].is_converting, "still drowning");
+        store.apply_entity_data(1, 18, MetaValue::Bool(false));
+        assert!(!store.living[&1].is_converting);
+        store.apply_entity_data(2, 20, MetaValue::Bool(true));
+        assert!(store.living[&2].is_converting, "being cured");
+        store.apply_entity_data(2, 20, MetaValue::Bool(false));
+        assert!(!store.living[&2].is_converting);
     }
 
     #[test]

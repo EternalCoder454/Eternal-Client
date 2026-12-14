@@ -190,8 +190,10 @@ fn send_data_value(
         (19 | 20, Value::Variant(Variant::Cat, v)) => variant(EntityKind::Cat, *v),
         (22 | 23, Value::Variant(Variant::Wolf, v)) => variant(EntityKind::Wolf, *v),
         // Villagers at 19 (18 on 1.21.9-1.21.11), zombie villagers at 20.
+        // Eternal: and at 21 where zombies sync a frostbite conversion flag
+        // (26.4's `DATA_FROSTBITE_CONVERSION_ID`).
         (
-            18..=20,
+            18..=21,
             Value::VillagerData {
                 kind,
                 profession,
