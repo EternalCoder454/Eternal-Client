@@ -71,7 +71,7 @@ screenshot = "redone"
 press = { key = "key.keyboard.page.down" }
 
 [[step]]
-expect = { menu = "book_edit", title = "Page 2 of 2" }
+expect = { menu = "book_edit", title = "Page 3 of 3" }
 
 [[step]]
 text = "second"
@@ -80,7 +80,7 @@ text = "second"
 press = { key = "key.keyboard.page.up" }
 
 [[step]]
-expect = { menu = "book_edit", title = "Page 1 of 2" }
+expect = { menu = "book_edit", title = "Page 1 of 3" }
 
 [[step]]
 cursor_to_button = "Insert Page"
@@ -92,7 +92,7 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-expect = { menu = "book_edit", title = "Page 2 of 3" }
+expect = { menu = "book_edit", title = "Page 2 of 4" }
 
 [[step]]
 screenshot = "inserted"
@@ -107,7 +107,7 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-expect = { menu = "book_edit", title = "Page 2 of 2" }
+expect = { menu = "book_edit", title = "Page 2 of 3" }
 
 [[step]]
 screenshot = "deleted"

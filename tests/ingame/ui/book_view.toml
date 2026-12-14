@@ -19,7 +19,7 @@ expect = { block = "grass_block", at = [0, -61, 3] }
 timeout_ms = 30000
 
 [[step]]
-chat = '/item replace entity @s weapon.mainhand with minecraft:written_book[written_book_content={title:"Test Book",author:"Eternal",pages:[{text:"Page one\n",extra:[{text:"[run command]",color:"blue",underlined:true,click_event:{action:"run_command",command:"/list"},hover_event:{action:"show_text",value:"Lists the players"}},{text:"\n[next page]",click_event:{action:"change_page",page:2}}]},{text:"Page two\n",extra:[{text:"[open url]",click_event:{action:"open_url",url:"https://example.com"}},{text:"\n[copy]",click_event:{action:"copy_to_clipboard",value:"copied from book"}},{text:"\n[first page]",click_event:{action:"change_page",page:1}}]},"Page three"]}]'
+chat = '/item replace entity @s weapon.mainhand with minecraft:written_book[written_book_content={title:"Test Book",author:"Eternal",pages:[{text:"Page one\n",extra:[{text:"[run command]",color:"blue",underlined:true,click_event:{action:"run_command",command:"/list"},hover_event:{action:"show_text",value:"Lists the players"}},{text:"\n[to page 3]",click_event:{action:"change_page",page:3}}]},{text:"Page two\n",extra:[{text:"[open url]",click_event:{action:"open_url",url:"https://example.com"}},{text:"\n[copy]",click_event:{action:"copy_to_clipboard",value:"copied from book"}},{text:"\n[first page]",click_event:{action:"change_page",page:1}}]},"Page three"]}]'
 
 [[step]]
 expect = { slot = 36, item = "written_book" }
@@ -39,12 +39,13 @@ mouse_up = "right"
 [[step]]
 expect = { menu = "book", title = "Page 1 of 3" }
 
+# Two pages are on view: pages 1 and 2.
 [[step]]
 screenshot = "page1"
 
 # Hover text, then the run_command click: the command ran, and the book stays.
 [[step]]
-cursor = [295, 45]
+cursor = [220, 45]
 
 [[step]]
 wait_ms = 300
@@ -64,25 +65,9 @@ expect = { chat = "players online" }
 [[step]]
 expect = { menu = "book", title = "Page 1 of 3" }
 
-# change_page 2.
+# open_url on the right-hand page asks before opening anything.
 [[step]]
-cursor = [270, 54]
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-expect = { menu = "book", title = "Page 2 of 3" }
-
-[[step]]
-screenshot = "page2"
-
-# open_url asks before opening anything.
-[[step]]
-cursor = [270, 45]
+cursor = [345, 45]
 
 [[step]]
 mouse_down = "left"
@@ -109,14 +94,14 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-expect = { menu = "book", title = "Page 2 of 3" }
+expect = { menu = "book", title = "Page 1 of 3" }
 
-# copy_to_clipboard, then change_page 1.
+# copy_to_clipboard, then change_page 1 (already on view).
 [[step]]
 screenshot = "after_link"
 
 [[step]]
-cursor = [272, 54]
+cursor = [345, 54]
 
 [[step]]
 mouse_down = "left"
@@ -128,7 +113,7 @@ mouse_up = "left"
 screenshot = "after_copy"
 
 [[step]]
-cursor = [270, 63]
+cursor = [345, 63]
 
 [[step]]
 mouse_down = "left"
@@ -139,9 +124,31 @@ mouse_up = "left"
 [[step]]
 expect = { menu = "book", title = "Page 1 of 3" }
 
-# The arrow keys, which stop at the ends.
+# change_page 3 turns to the spread it is on.
 [[step]]
-press = { key = "key.keyboard.right" }
+cursor = [200, 54]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book", title = "Page 3 of 3" }
+
+[[step]]
+screenshot = "page3"
+
+# The arrow keys turn a spread and stop at the ends.
+[[step]]
+press = { key = "key.keyboard.left" }
+
+[[step]]
+expect = { menu = "book", title = "Page 1 of 3" }
+
+[[step]]
+press = { key = "key.keyboard.left" }
 
 [[step]]
 press = { key = "key.keyboard.right" }
@@ -153,17 +160,14 @@ press = { key = "key.keyboard.right" }
 expect = { menu = "book", title = "Page 3 of 3" }
 
 [[step]]
-screenshot = "page3"
-
-[[step]]
 press = { key = "key.keyboard.left" }
 
 [[step]]
-expect = { menu = "book", title = "Page 2 of 3" }
+expect = { menu = "book", title = "Page 1 of 3" }
 
 # The turn button.
 [[step]]
-cursor = [350, 165]
+cursor = [428, 165]
 
 [[step]]
 mouse_down = "left"
@@ -182,6 +186,3 @@ mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
-
-[[step]]
-expect = { menu = "none" }

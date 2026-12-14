@@ -1,0 +1,47 @@
+# Dyed books: books with minecraft:dyed_color are tinted in the hotbar and in the hand.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:writable_book[dyed_color=16711680]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:written_book[dyed_color=255,written_book_content={title:\"Blue\",author:\"Eternal\",pages:[\"x\"]}]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:book[dyed_color=5635925]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.3 with minecraft:writable_book"
+
+[[step]]
+expect = { slot = 38, item = "book" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "hotbar"
+
+[[step]]
+open_inventory = true
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "inventory"

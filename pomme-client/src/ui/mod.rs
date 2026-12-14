@@ -2,6 +2,9 @@
 pub mod anim;
 pub mod anvil;
 pub mod book_extras; // Eternal: book undo and search
+pub mod book_files; // Eternal: book export, import and page splitting
+pub mod book_format; // Eternal: § formatting codes in book pages
+pub mod book_spread; // Eternal: the two-page spread and its toolbar
 pub mod boss_bar;
 pub mod brewing_stand;
 pub mod camera_overlays; // Eternal: powder snow and spyglass overlays

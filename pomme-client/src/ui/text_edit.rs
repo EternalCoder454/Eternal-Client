@@ -700,6 +700,36 @@ impl MultilineField {
         self.selecting = selecting;
     }
 
+    /// Eternal: where the selection started (the end that stays put).
+    pub fn anchor(&self) -> usize {
+        self.select_cursor
+    }
+
+    /// Eternal: selects from `anchor` to `cursor`, snapped to characters.
+    pub fn set_selection(&mut self, anchor: usize, cursor: usize) {
+        self.select_cursor = floor_char_boundary(&self.value, anchor.min(self.value.len()));
+        self.cursor = floor_char_boundary(&self.value, cursor.min(self.value.len()));
+        self.cursor_dirty = true;
+    }
+
+    /// Eternal: replaces the whole text with `value` if it fits both limits,
+    /// keeping the caret where `cursor` says. Whether it was taken.
+    pub fn replace_all(
+        &mut self,
+        value: &str,
+        anchor: usize,
+        cursor: usize,
+        width_fn: &dyn Fn(&str) -> f32,
+    ) -> bool {
+        if utf16_len(value) > self.character_limit || self.overflows_line_limit(value, width_fn) {
+            return false;
+        }
+        self.value = value.to_owned();
+        self.reflow(width_fn);
+        self.set_selection(anchor, cursor);
+        true
+    }
+
     pub fn set_focused(&mut self, focused: bool) {
         if focused {
             self.focused_time = Instant::now();

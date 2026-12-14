@@ -1033,8 +1033,21 @@ pub fn bake_item_models(
                 ),
             }
             // Checked when the definition decoded.
-            let part_tints =
+            let mut part_tints =
                 parse_item_tint_sources(&part.tints, &grass_colormap).unwrap_or_default();
+            // Eternal: a book with `minecraft:dyed_color` is drawn dyed, as
+            // leather armour is; undyed ones stay white. Vanilla's own
+            // definitions have no tints for books, so this is only for those.
+            if part_tints.is_empty()
+                && matches!(
+                    name,
+                    "book" | "writable_book" | "written_book" | "enchanted_book"
+                )
+            {
+                part_tints.push(ItemTintSource::Dye {
+                    default: 0xFFFF_FFFF,
+                });
+            }
             let tint_base = item_tints.len() as u32;
             if all_flat {
                 // Layer N tints from palette entry N, so each part's tints

@@ -62,6 +62,16 @@ impl BookScreen {
         }
     }
 
+    /// Eternal: Escape closes an import list or the signing pane before the
+    /// screen. Whether it did.
+    pub fn escape(&mut self) -> bool {
+        match self {
+            Self::Edit(edit) => edit.escape(),
+            Self::View(view) => view.escape(),
+            Self::Lectern(lectern) => lectern.view.escape(),
+        }
+    }
+
     /// The harness's name for the screen.
     #[cfg(feature = "test-harness")]
     pub fn harness_name(&self) -> &'static str {
@@ -140,6 +150,11 @@ impl GameState {
         if let Some(BookScreen::Lectern(lectern)) = &mut self.book_screen {
             lectern.page = page;
         }
+    }
+
+    /// Eternal: Escape on a book screen; whether a part of it took it.
+    pub fn book_escape(&mut self) -> bool {
+        self.book_screen.as_mut().is_some_and(BookScreen::escape)
     }
 
     /// `Screen.onClose` for a book screen. A lectern's close reaches the
@@ -234,6 +249,7 @@ pub fn build_book_screen(
     let mut lectern_button = None;
     match game.book_screen.as_mut().expect("checked") {
         BookScreen::View(view) => {
+            view.set_dir(&core.data_dirs.game_dir);
             let out = view.build(
                 elements,
                 sw,
@@ -251,6 +267,7 @@ pub fn build_book_screen(
             (close, command, url, turned) = (out.close, out.command, out.url, out.turned);
         }
         BookScreen::Lectern(lectern) => {
+            lectern.view.set_dir(&core.data_dirs.game_dir);
             let out = lectern.view.build(
                 elements,
                 sw,
@@ -269,6 +286,7 @@ pub fn build_book_screen(
             (close, command, url) = (out.close, out.command, out.url);
         }
         BookScreen::Edit(edit) => {
+            edit.set_context(&core.data_dirs.game_dir, core.input.left_held());
             let typed = edit.handle_text_input(text_events, &width);
             let out = edit.build(elements, sw, sh, gs, cursor, clicked, &width);
             turned = out.turned;

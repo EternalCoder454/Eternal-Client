@@ -41,7 +41,7 @@ expect = { menu = "book", title = "Page 1 of 4" }
 press = { key = "key.keyboard.end" }
 
 [[step]]
-expect = { menu = "book", title = "Page 4 of 4" }
+expect = { menu = "book", title = "Page 3 of 4" }
 
 [[step]]
 press = { key = "key.keyboard.home" }
@@ -59,7 +59,7 @@ text = "needle"
 press = { key = "key.keyboard.enter" }
 
 [[step]]
-expect = { menu = "book", title = "Page 4 of 4" }
+expect = { menu = "book", title = "Page 3 of 4" }
 
 [[step]]
 screenshot = "search_text"
@@ -92,7 +92,7 @@ text = "2"
 press = { key = "key.keyboard.enter" }
 
 [[step]]
-expect = { menu = "book", title = "Page 2 of 4" }
+expect = { menu = "book", title = "Page 1 of 4" }
 
 [[step]]
 screenshot = "search_page"

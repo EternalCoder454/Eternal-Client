@@ -338,8 +338,11 @@ impl InputState {
                         game.close_sign_editor(&connection.packet_tx);
                         should_apply_cursor_grab = true;
                     } else if game.book_screen.is_some() {
-                        // Eternal: Escape closes a book without saving.
-                        game.close_book_screen();
+                        // Eternal: Escape closes a book without saving, or
+                        // the import list or search it has open.
+                        if !game.book_escape() {
+                            game.close_book_screen();
+                        }
                         should_apply_cursor_grab = true;
                     } else if game.chunk_load_bench.is_some() {
                         // Cancel a running benchmark instead of opening the

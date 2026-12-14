@@ -1,0 +1,239 @@
+# The book editor's selection and formatting: select all, double click a word,
+# drag, the toolbar's buttons and colours, Ctrl+B, and signing with the codes.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/item replace entity @s weapon.mainhand with minecraft:writable_book"
+
+[[step]]
+expect = { slot = 36, item = "writable_book" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 1" }
+
+[[step]]
+text = "The quick brown fox jumps over the lazy dog"
+
+[[step]]
+press = { key = "key.keyboard.a", ctrl = true }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "select_all"
+
+[[step]]
+press = { key = "key.keyboard.b", ctrl = true }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "bold_all"
+
+# A double click selects a word; the toolbar sits over it.
+[[step]]
+cursor = [225, 36]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "word_selected"
+
+[[step]]
+press = { key = "key.keyboard.i", ctrl = true }
+
+[[step]]
+press = { key = "key.keyboard.u", ctrl = true }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "word_formatted"
+
+# Dragging selects a range, and a palette colour paints it.
+[[step]]
+cursor = [250, 36]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+cursor = [290, 45]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "dragged"
+
+# A palette colour paints the whole selection.
+[[step]]
+press = { key = "key.keyboard.a", ctrl = true }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "all_again"
+
+[[step]]
+cursor = [245, 98]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "colored"
+
+# Export it, wipe the page, and import it back.
+[[step]]
+cursor_to_button = "Export"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "exported"
+
+[[step]]
+press = { key = "key.keyboard.a", ctrl = true }
+
+[[step]]
+press = { key = "key.keyboard.backspace" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "wiped"
+
+[[step]]
+cursor_to_button = "Import"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "import_list"
+
+[[step]]
+cursor = [250, 50]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "imported"
+
+# The signing screen, with the formatted text kept.
+[[step]]
+cursor_to_button = "Sign"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_sign" }
+
+[[step]]
+text = "Fox Tale"
+
+[[step]]
+screenshot = "sign"
+
+[[step]]
+cursor_to_button = "Sign and Close"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+chat = "/data get entity @s SelectedItem"
+
+[[step]]
+expect = { chat = "Fox Tale" }
+
+[[step]]
+expect = { chat = "quick" }
