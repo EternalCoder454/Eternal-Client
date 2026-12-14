@@ -1,0 +1,43 @@
+# Eternal: joining a different address adds a grey separator line to chat. The
+# server's `transfer` sends the client to `localhost` instead of the address
+# it joined by, so the next join is to a different server; the chat from
+# before it is kept, with the separator after it.
+
+pomme_only = true
+server_properties = { "accepts-transfers" = true }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/say before the switch"
+
+[[step]]
+expect = { chat = "before the switch" }
+
+[[step]]
+chat = "/transfer localhost {server_port}"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { chat = "────" }
+timeout_ms = 20000
+
+[[step]]
+expect = { chat = "localhost" }
+
+# The chat from before the switch is still there.
+[[step]]
+expect = { chat = "before the switch" }
+
+[[step]]
+press = { action = "key.chat" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "separator"
+keep_chat = true

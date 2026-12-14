@@ -247,6 +247,8 @@ pub struct OptionSet {
     /// Eternal: the Modrinth browser's API: `fixture` for a local stand-in
     /// server, `""` for the real one, or a base URL.
     pub modrinth_api: Option<String>,
+    /// Eternal: Hotbar Height in GUI pixels, 0 to 40.
+    pub hotbar_height: Option<u8>,
 }
 
 impl OptionSet {

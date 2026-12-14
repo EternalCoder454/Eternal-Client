@@ -39,6 +39,10 @@ pub(super) fn read(frame: &[u8]) -> Option<DecodeResult<ConfigFrame>> {
     let Some(name) = name else {
         return Some(Err(r.error("unknown packet")));
     };
+    // Eternal: a brand that changes marks a proxy switching backends.
+    if name == "custom_payload" {
+        super::server_separator::observe_payload(&mut Reader::new(&frame[r.pos()..]));
+    }
     if IGNORED_PACKETS.contains(&name) {
         return None;
     }

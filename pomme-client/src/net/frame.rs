@@ -11,10 +11,20 @@ use pomme_protocol::wire::{read_varint, write_varint};
 use thiserror::Error;
 
 /// `Varint21FrameDecoder.MAX_VARINT21_BYTES`: the length prefix's width, so a
-/// frame holds under 2 MiB.
+/// frame holds under 2 MiB. What the client sends stays within this.
 const MAX_LENGTH_BYTES: usize = 3;
-/// `CompressionDecoder.MAXIMUM_UNCOMPRESSED_LENGTH`.
+/// `CompressionDecoder.MAXIMUM_UNCOMPRESSED_LENGTH`; what the client sends
+/// stays within this.
 pub const MAX_UNCOMPRESSED_LENGTH: usize = 0x80_0000;
+// Eternal: what the client accepts is more generous than vanilla's limits,
+// which kick players on modded and large servers ("Packet Fixer"). Still
+// bounded, so a hostile length can't make the client allocate without limit.
+/// Eternal: the received length prefix may be four bytes (28 bits).
+const RECV_LENGTH_BYTES: usize = 4;
+/// Eternal: the largest frame accepted, 32 MiB.
+pub const MAX_RECV_FRAME: usize = 32 << 20;
+/// Eternal: the largest inflated packet accepted, 64 MiB.
+pub const MAX_RECV_UNCOMPRESSED: usize = 64 << 20;
 
 #[derive(Debug, Error)]
 pub enum FrameError {
@@ -26,6 +36,8 @@ pub enum FrameError {
     Compression(String),
     #[error("Packet too big (is {0}, should be less than {MAX_UNCOMPRESSED_LENGTH})")]
     TooBig(usize),
+    #[error("Frame too big (is {0}, should be less than {MAX_RECV_FRAME})")]
+    FrameTooBig(usize),
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error("Connection closed")]
@@ -35,9 +47,9 @@ pub enum FrameError {
 /// `Varint21FrameDecoder.decode`: the whole frame at the start of `bytes` and
 /// how many bytes it took with its prefix; `None` until all of it is there.
 pub fn split(bytes: &[u8]) -> Result<Option<(&[u8], usize)>, FrameError> {
-    let prefix = &bytes[..bytes.len().min(MAX_LENGTH_BYTES)];
+    let prefix = &bytes[..bytes.len().min(RECV_LENGTH_BYTES)];
     let Some(prefix_len) = prefix.iter().position(|byte| byte & 0x80 == 0) else {
-        return if prefix.len() == MAX_LENGTH_BYTES {
+        return if prefix.len() == RECV_LENGTH_BYTES {
             Err(FrameError::LengthTooWide)
         } else {
             Ok(None)
@@ -47,6 +59,9 @@ pub fn split(bytes: &[u8]) -> Result<Option<(&[u8], usize)>, FrameError> {
     let length = read_varint(prefix, &mut 0).expect("a terminated varint") as usize;
     if length == 0 {
         return Err(FrameError::ZeroLength);
+    }
+    if length > MAX_RECV_FRAME {
+        return Err(FrameError::FrameTooBig(length));
     }
     Ok(bytes
         .get(start..start + length)
@@ -76,9 +91,9 @@ pub fn unpack(frame: &[u8], compressed: bool) -> Result<Box<[u8]>, FrameError> {
     if declared == 0 {
         return Ok(body.into());
     }
-    if declared > MAX_UNCOMPRESSED_LENGTH {
+    if declared > MAX_RECV_UNCOMPRESSED {
         return Err(FrameError::Compression(format!(
-            "size of {declared} is larger than protocol maximum of {MAX_UNCOMPRESSED_LENGTH}"
+            "size of {declared} is larger than protocol maximum of {MAX_RECV_UNCOMPRESSED}"
         )));
     }
     let mut packet = Vec::with_capacity(declared);
@@ -150,11 +165,41 @@ mod tests {
     fn a_bad_length_is_an_error() {
         assert!(matches!(split(&[0, 1]), Err(FrameError::ZeroLength)));
         assert!(matches!(
-            split(&[0x80, 0x80, 0x80, 0x01]),
+            split(&[0x80, 0x80, 0x80, 0x80, 0x01]),
             Err(FrameError::LengthTooWide)
         ));
-        // Three bytes is the widest length there is.
+        // Eternal: four bytes is the widest length accepted; it is still
+        // capped at MAX_RECV_FRAME.
         assert!(matches!(split(&[0xff, 0xff, 0x7f]), Ok(None)));
+        assert!(matches!(
+            split(&[0xff, 0xff, 0xff, 0x7f]),
+            Err(FrameError::FrameTooBig(_))
+        ));
+    }
+
+    #[test]
+    fn eternal_larger_than_vanilla_packets_are_accepted_and_absurd_ones_refused() {
+        // A 10 MiB packet inflates; vanilla stops at 8 MiB.
+        let big = vec![3u8; 10 << 20];
+        let mut frame = Vec::new();
+        write_varint(&mut frame, big.len() as u32);
+        ZlibEncoder::new(&big[..], Compression::fast())
+            .read_to_end(&mut frame)
+            .unwrap();
+        assert_eq!(unpack(&frame, true).unwrap().len(), big.len());
+        // A frame between 2 MiB and the cap splits once it all arrived.
+        let mut wire = Vec::new();
+        write_varint(&mut wire, 3 << 20);
+        wire.resize(wire.len() + (3 << 20), 1);
+        assert_eq!(split(&wire).unwrap().unwrap().0.len(), 3 << 20);
+        // An absurd declared size errors before anything is allocated.
+        let mut huge = Vec::new();
+        write_varint(&mut huge, (MAX_RECV_UNCOMPRESSED + 1) as u32);
+        huge.extend([0x78, 0x9c]);
+        assert!(matches!(
+            unpack(&huge, true),
+            Err(FrameError::Compression(_))
+        ));
     }
 
     #[test]

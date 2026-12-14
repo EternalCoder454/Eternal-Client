@@ -1,6 +1,7 @@
 // Eternal: small UI animations.
 pub mod anim;
 pub mod anvil;
+pub mod book_extras; // Eternal: book undo and search
 pub mod boss_bar;
 pub mod brewing_stand;
 pub mod camera_overlays; // Eternal: powder snow and spyglass overlays
@@ -36,6 +37,8 @@ pub mod merchant;
 pub mod object_glyph;
 pub mod pack_prompt;
 pub mod pause;
+pub mod raised; // Eternal: Hotbar Height
+
 // Eternal: the Advancements and Statistics screens.
 pub mod player_tab;
 pub mod progress;

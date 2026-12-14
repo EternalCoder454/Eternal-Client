@@ -16,7 +16,8 @@ use crate::wire::write_varint;
 
 /// Nesting limit across shapes, items and components, so hostile input
 /// fails before the stack does.
-const MAX_DEPTH: u32 = 512;
+// Eternal: vanilla 512; see codec::MAX_NBT_DEPTH.
+const MAX_DEPTH: u32 = 2048;
 
 /// `ByteBufCodecs.list()` / `map()` with no explicit limit.
 const UNBOUNDED: usize = usize::MAX;

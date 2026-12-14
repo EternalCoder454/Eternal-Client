@@ -6,7 +6,8 @@ use crate::codec::{DecodeResult, Reader};
 
 /// `ClientboundLevelChunkPacketData`'s cap on the section buffer, which
 /// `ClientboundChunksBiomesPacket.ChunkBiomeData` shares for its biomes.
-const MAX_SECTION_BYTES: usize = 0x200000;
+// Eternal: vanilla's cap is 2 MiB; big modded chunks exceed it.
+const MAX_SECTION_BYTES: usize = 0x800000;
 /// `ClientboundLightUpdatePacketData.DATA_LAYER_STREAM_CODEC`'s layer size.
 const LIGHT_LAYER_BYTES: usize = 2048;
 

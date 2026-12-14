@@ -562,7 +562,7 @@ const XP_BAR_H: f32 = 5.0;
 fn hotbar_origin(screen_w: f32, screen_h: f32, gs: f32) -> (f32, f32) {
     (
         common::gui_centered(screen_w, HOTBAR_W, gs),
-        common::gui_from_bottom(screen_h, HOTBAR_H, gs),
+        super::raised::from_bottom(screen_h, HOTBAR_H, gs),
     )
 }
 
@@ -816,7 +816,7 @@ pub fn build_hud(
             let (sprite, sprite_x, item_x) = offhand_slot(cx, gs, main_hand_right);
             elements.push(MenuElement::Image {
                 x: sprite_x,
-                y: common::gui_from_bottom(screen_h, 23.0, gs),
+                y: super::raised::from_bottom(screen_h, 23.0, gs),
                 w: 29.0 * gs,
                 h: 24.0 * gs,
                 sprite,
@@ -832,7 +832,7 @@ pub fn build_hud(
     // sprite). Spectators get the SpectatorGui hotbar instead
     // (`extractHotbarAndDecorations`).
     if game_mode != 3 && attack.mode == AttackIndicatorMode::Hotbar && attack.scale < 1.0 {
-        let y = common::gui_from_bottom(screen_h, 20.0, gs);
+        let y = super::raised::from_bottom(screen_h, 20.0, gs);
         let x = if main_hand_right {
             (cx + (91.0 + 6.0) * gs).round()
         } else {
@@ -880,7 +880,7 @@ pub fn build_hud(
         for span in &mut spans {
             span.color[3] *= alpha;
         }
-        let mut y = common::gui_from_bottom(screen_h, 59.0, gs);
+        let mut y = super::raised::from_bottom(screen_h, 59.0, gs);
         if game_mode == 1 {
             y += 14.0 * gs;
         }
@@ -900,7 +900,7 @@ pub fn build_hud(
         elements.push(MenuElement::McText {
             x: cx,
             // Vanilla translates to height - 68 and draws at local y -4.
-            y: common::gui_from_bottom(screen_h, 72.0, gs),
+            y: super::raised::from_bottom(screen_h, 72.0, gs),
             spans,
             scale: FONT_SIZE * gs,
             centered: true,

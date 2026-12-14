@@ -1565,10 +1565,12 @@ impl GameState {
         if self.sign_editor.is_some() {
             return true;
         }
-        if matches!(
-            self.book_screen,
-            Some(crate::app::phases::book::BookScreen::Edit(_))
-        ) {
+        // Eternal: a viewer's search box takes typing too.
+        if self
+            .book_screen
+            .as_ref()
+            .is_some_and(crate::app::phases::book::BookScreen::wants_text)
+        {
             return true;
         }
         if self
@@ -4400,6 +4402,8 @@ pub fn update_game(
                 &|t, s| gfx.renderer.menu_text_width(t, s),
             );
         }
+        // Eternal: Hotbar Height, read by the HUD and chat.
+        crate::ui::raised::set(core.menu.hotbar_height);
         hud::build_hud(
             &mut elements,
             sw,

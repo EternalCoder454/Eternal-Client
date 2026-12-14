@@ -1479,6 +1479,7 @@ wait_ms = 1"
                 fov: None,
                 fake_friends: None,
                 modrinth_api: None,
+                hotbar_height: None,
             }))
         );
         assert_eq!(

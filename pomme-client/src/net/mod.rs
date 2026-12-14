@@ -42,6 +42,7 @@ pub mod resolve;
 mod resource_pack_wire;
 mod scoreboard_wire;
 pub mod sender;
+pub mod server_separator;
 mod session;
 mod session_keys;
 mod sound_wire;

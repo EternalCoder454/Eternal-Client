@@ -357,6 +357,7 @@ const SAVE_PROFILE: &str = "Save Profile:";
 const SMOOTH_LIGHTING: &str = "Smooth Lighting:";
 const LEAVES: &str = "Leaves:";
 const BIOME_BLEND: &str = "Biome Blend:";
+const HOTBAR_HEIGHT: &str = "Hotbar Height:";
 const ENTITY_DISTANCE: &str = "Entity Distance:";
 const WEATHER_RADIUS: &str = "Weather Radius:";
 const CLOUD_RANGE: &str = "Cloud Range:";
@@ -587,6 +588,7 @@ impl MainMenu {
             }
             // Eternal: Video Settings.
             BIOME_BLEND => crate::renderer::chunk::mesh_options::MAX_BIOME_BLEND as f32,
+            HOTBAR_HEIGHT => f32::from(crate::ui::raised::MAX),
             ENTITY_DISTANCE => 18.0,
             WEATHER_RADIUS => 7.0,
             CLOUD_RANGE => (crate::renderer::view_options::max_cloud_range() - 2) as f32,
@@ -1953,6 +1955,10 @@ impl MainMenu {
             }
             // Eternal: Video Settings.
             BIOME_BLEND => self.biome_blend = (v * span).round() as u8,
+            HOTBAR_HEIGHT => {
+                self.hotbar_height = (v * span).round() as u8;
+                crate::ui::raised::set(self.hotbar_height);
+            }
             ENTITY_DISTANCE => self.entity_distance = 0.5 + 0.25 * (v * span).round(),
             WEATHER_RADIUS => self.weather_radius = 3 + (v * span).round() as u8,
             CLOUD_RANGE => self.cloud_range = 2 + (v * span).round() as u16,

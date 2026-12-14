@@ -1,0 +1,98 @@
+# Written book extras: Ctrl+F search by text and by page number, Home/End.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = '/item replace entity @s weapon.mainhand with minecraft:written_book[written_book_content={title:"T",author:"E",pages:["alpha one","beta two","gamma three","delta needle four"]}]'
+
+[[step]]
+expect = { slot = 36, item = "written_book" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "book", title = "Page 1 of 4" }
+
+[[step]]
+press = { key = "key.keyboard.end" }
+
+[[step]]
+expect = { menu = "book", title = "Page 4 of 4" }
+
+[[step]]
+press = { key = "key.keyboard.home" }
+
+[[step]]
+expect = { menu = "book", title = "Page 1 of 4" }
+
+[[step]]
+press = { key = "key.keyboard.f", ctrl = true }
+
+[[step]]
+text = "needle"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+expect = { menu = "book", title = "Page 4 of 4" }
+
+[[step]]
+screenshot = "search_text"
+
+[[step]]
+text = "\u0008"
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+press = { key = "key.keyboard.backspace", }
+
+[[step]]
+text = "2"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+expect = { menu = "book", title = "Page 2 of 4" }
+
+[[step]]
+screenshot = "search_page"

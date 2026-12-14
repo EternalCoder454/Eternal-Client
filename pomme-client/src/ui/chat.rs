@@ -726,6 +726,27 @@ impl ChatState {
         chat
     }
 
+    /// Eternal: puts the previous connection's chat before this one's when
+    /// it was only kept after this chat was built.
+    pub fn adopt_late_history(&mut self) {
+        let Some(lines) = chat_extras::take_late() else {
+            return;
+        };
+        for line in lines.into_iter().rev() {
+            self.messages.push_front(ChatLine {
+                spans: line.spans,
+                received: line.received,
+                signature: None,
+                source: ChatMessageSource::SystemClient,
+                tag: None,
+                wrapped: OnceCell::new(),
+                time: line.time,
+                repeats: line.repeats,
+                head: line.head,
+            });
+        }
+    }
+
     /// Eternal: Ctrl+F. Searching swaps the draft out of the input for the
     /// query; stopping swaps it back.
     fn toggle_search(&mut self, inner_w: f32, width_fn: &dyn Fn(&str) -> f32) {
@@ -1919,7 +1940,10 @@ impl ChatState {
         let origin = CHAT_X * unit;
         let bg_w = (render_width + 12.0) * unit;
         let screen_gui_h = screen_h / gs;
-        let chat_bottom = ((screen_gui_h - BOTTOM_MARGIN) / chat_scale).floor() * unit;
+        // Eternal: Hotbar Height lifts the history with the hotbar.
+        let chat_bottom = ((screen_gui_h - BOTTOM_MARGIN - crate::ui::raised::lift()) / chat_scale)
+            .floor()
+            * unit;
         let now = Instant::now();
         // Wrap in gui units (gui scale 1), measuring styled runs: vanilla
         // wraps before scaling, and bold/fonts move its wrap points.

@@ -492,7 +492,7 @@ pub fn build_spectator_menu(
     }
     elements.push(MenuElement::McText {
         x: cx,
-        y: common::gui_from_bottom(screen_h, 35.0, gs),
+        y: crate::ui::raised::from_bottom(screen_h, 35.0, gs),
         spans,
         scale: common::FONT_SIZE * gs,
         centered: true,

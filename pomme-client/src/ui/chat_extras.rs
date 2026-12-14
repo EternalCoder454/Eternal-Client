@@ -132,6 +132,13 @@ pub(crate) fn keep(lines: Vec<KeptLine>, sent: VecDeque<String>) {
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((lines, sent));
 }
 
+/// Eternal: chat kept after the next connection's chat was built, as a
+/// transfer does (the old game drops after the new one exists).
+pub(crate) fn take_late() -> Option<Vec<KeptLine>> {
+    let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    Some(kept.0)
+}
+
 /// The last connection's chat, or on the first connection of a launch, what
 /// was sent before it.
 pub(crate) fn restore() -> (Vec<KeptLine>, VecDeque<String>) {

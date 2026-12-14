@@ -2904,6 +2904,14 @@ impl AppCore {
         // done, and hold packets until then (vanilla's game thread is blocked).
         self.poll_reload(Some(connection), renderer, Some(&mut *game));
         let holding_for_pack = self.server_pack_reload_pending();
+        // Eternal: server separators queued by a join or a backend switch.
+        game.chat.adopt_late_history();
+        for text in crate::net::server_separator::drain() {
+            game.chat.push_message(vec![crate::ui::text::TextSpan::new(
+                text,
+                [0.667, 0.667, 0.667, 1.0],
+            )]);
+        }
         // Vanilla `Connection.disconnect` stops handling at once.
         while disconnect_reason.is_none()
             && !holding_for_pack

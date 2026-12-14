@@ -386,6 +386,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     if let Some(scale) = options.gui_scale {
         core.menu.gui_scale_setting = scale;
     }
+    if let Some(px) = options.hotbar_height {
+        core.menu.hotbar_height = px.min(crate::ui::raised::MAX);
+    }
     if let Some(levels) = options.mipmap_levels {
         core.menu.set_mipmap_levels_now(levels);
     }

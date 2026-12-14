@@ -1,0 +1,72 @@
+# Hotbar Height: the hotbar, the status rows, the XP bar, the item name, the
+# action bar, the offhand slot and the chat all lift by the same GUI pixels.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 3 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/effect give @s minecraft:instant_damage 1 0 true"
+
+[[step]]
+chat = "/xp set @s 12 levels"
+
+[[step]]
+chat = "/item replace entity @s armor.chest with minecraft:diamond_chestplate"
+
+[[step]]
+chat = "/item replace entity @s armor.head with minecraft:iron_helmet"
+
+[[step]]
+chat = "/item replace entity @s weapon.offhand with minecraft:shield"
+
+[[step]]
+chat = '/item replace entity @s hotbar.1 with minecraft:diamond_sword[custom_name="Raised Blade"]'
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:apple 5"
+
+[[step]]
+chat = "/title @a actionbar \"Action bar text\""
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "Chat line one"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "Chat line two"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "lift_0"
+
+[[step]]
+option = { hotbar_height = 12 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "lift_12"
+
+[[step]]
+option = { hotbar_height = 0 }

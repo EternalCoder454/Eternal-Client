@@ -6,11 +6,13 @@ use std::fmt;
 
 use glam::DVec3;
 
-/// Vanilla `NbtAccounter`'s nesting limit.
-const MAX_NBT_DEPTH: u32 = 512;
+/// Vanilla `NbtAccounter`'s nesting limit is 512; Eternal accepts deeper
+/// (modded servers), still bounded so recursion stays shallow on the stack.
+pub const MAX_NBT_DEPTH: u32 = 2048;
 
 /// Vanilla `Utf8String.MAX_STRING_LENGTH`, the `STRING_UTF8` default.
-pub const MAX_STRING_LENGTH: usize = 32767;
+// Eternal: vanilla 32767; raised for modded servers.
+pub const MAX_STRING_LENGTH: usize = 262_144;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodeError {
@@ -418,8 +420,10 @@ mod tests {
             bytes
         };
         assert!(Reader::new(&nested(100)).nbt().is_ok());
+        // Eternal: deeper than vanilla's 512 decodes; absurd depth errors.
+        assert!(Reader::new(&nested(600)).nbt().is_ok());
         assert_eq!(
-            Reader::new(&nested(600)).nbt().map_err(|e| e.what),
+            Reader::new(&nested(3000)).nbt().map_err(|e| e.what),
             Err("NBT nested too deeply")
         );
     }

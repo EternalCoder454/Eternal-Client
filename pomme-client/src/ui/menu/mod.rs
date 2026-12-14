@@ -183,6 +183,9 @@ struct Settings {
     fast_leaves: bool,
     #[serde(default = "default_biome_blend")]
     biome_blend: u8,
+    // Eternal: Hotbar Height, in GUI pixels (`ui::raised`).
+    #[serde(default)]
+    hotbar_height: u8,
     #[serde(default = "default_entity_distance")]
     entity_distance: f32,
     #[serde(default = "default_weather_radius")]
@@ -532,6 +535,7 @@ impl Default for Settings {
             smooth_lighting: true,
             fast_leaves: false,
             biome_blend: default_biome_blend(),
+            hotbar_height: 0,
             entity_distance: default_entity_distance(),
             weather_radius: default_weather_radius(),
             cloud_range: default_cloud_range(),
@@ -1300,6 +1304,8 @@ pub struct MainMenu {
     pub smooth_lighting: bool,
     pub fast_leaves: bool,
     pub biome_blend: u8,
+    /// Eternal: Hotbar Height, in GUI pixels.
+    pub hotbar_height: u8,
     /// Eternal: the language's code (`lang::set_language`).
     pub language: String,
     pub entity_distance: f32,
@@ -1580,6 +1586,7 @@ impl MainMenu {
             smooth_lighting: settings.smooth_lighting,
             fast_leaves: settings.fast_leaves,
             biome_blend: settings.biome_blend.min(7),
+            hotbar_height: settings.hotbar_height.min(crate::ui::raised::MAX),
             entity_distance: settings.entity_distance.clamp(0.5, 5.0),
             weather_radius: settings.weather_radius.clamp(3, 10),
             cloud_range: settings.cloud_range.max(2),
@@ -1931,6 +1938,7 @@ impl MainMenu {
                 smooth_lighting: self.smooth_lighting,
                 fast_leaves: self.fast_leaves,
                 biome_blend: self.biome_blend,
+                hotbar_height: self.hotbar_height,
                 entity_distance: self.entity_distance,
                 weather_radius: self.weather_radius,
                 cloud_range: self.cloud_range,

@@ -314,6 +314,16 @@ impl MainMenu {
                         ),
                     ],
                     vec![
+                        // Eternal: `ui::raised`.
+                        slider(
+                            HOTBAR_HEIGHT,
+                            crate::ui::raised::label(self.hotbar_height),
+                            f32::from(self.hotbar_height) / f32::from(crate::ui::raised::MAX),
+                            "Lifts the hotbar, the bars above it, the item name, the action \
+                             bar and the chat up the screen, so a taskbar or the screen's \
+                             edge doesn't cover them. In GUI pixels.",
+                            "Low",
+                        ),
                         button(
                             format!("Attack Indicator: {}", self.attack_indicator.label()),
                             "Where the attack cooldown shows: under the crosshair, beside the \

@@ -53,6 +53,15 @@ impl BookScreen {
         }
     }
 
+    /// Eternal: a text box (the editor, or a view's search) has the keyboard.
+    pub fn wants_text(&self) -> bool {
+        match self {
+            Self::Edit(_) => true,
+            Self::View(view) => view.searching(),
+            Self::Lectern(lectern) => lectern.view.searching(),
+        }
+    }
+
     /// The harness's name for the screen.
     #[cfg(feature = "test-harness")]
     pub fn harness_name(&self) -> &'static str {
@@ -192,6 +201,30 @@ pub fn build_book_screen(
             input.key_just_pressed(KeyCode::ArrowLeft) || input.key_just_pressed(KeyCode::PageUp),
         )
     };
+    // Eternal: Ctrl+F opens a viewer's search, Home and End go to the ends,
+    // and typing goes to the search box.
+    {
+        let find = core.input.ctrl_held() && core.input.key_just_pressed(KeyCode::KeyF);
+        let first = core.input.key_just_pressed(KeyCode::Home);
+        let last = core.input.key_just_pressed(KeyCode::End);
+        let view = match game.book_screen.as_mut() {
+            Some(BookScreen::View(view)) => Some(view),
+            Some(BookScreen::Lectern(lectern)) => Some(&mut lectern.view),
+            _ => None,
+        };
+        if let Some(view) = view {
+            if find {
+                view.toggle_search();
+            } else if !view.searching() {
+                if first {
+                    view.jump(true);
+                } else if last {
+                    view.jump(false);
+                }
+            }
+            view.handle_search_input(text_events);
+        }
+    }
     let advanced = core.menu.advanced_item_tooltips;
     let mut close = false;
     let mut command = None;

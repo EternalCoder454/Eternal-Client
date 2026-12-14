@@ -279,6 +279,19 @@ fn start_connecting(
     } else {
         ConnectionPhase::Connecting
     };
+    // Eternal: a different server than the last one gets a chat separator.
+    match &connect_args.transport {
+        Transport::Remote { server, .. } => {
+            let joined = core.menu.saved_server(server);
+            crate::net::server_separator::begin_join(
+                server,
+                &crate::net::server_separator::label(&joined.name, server),
+            );
+        }
+        Transport::Memory { .. } => {
+            crate::net::server_separator::begin_join("singleplayer", "Singleplayer")
+        }
+    }
     // Capture the requested version before the connection task can negotiate
     // a different session protocol. The registry receives explicit metadata.
     let protocol = crate::version::selected_protocol();

@@ -1,0 +1,113 @@
+# Book and quill extras: undo and redo, page keys, insert and delete page, counter.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/item replace entity @s weapon.mainhand with minecraft:writable_book"
+
+[[step]]
+expect = { slot = 36, item = "writable_book" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 1" }
+
+[[step]]
+text = "Hello"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+text = " world"
+
+[[step]]
+screenshot = "typed"
+
+[[step]]
+press = { key = "key.keyboard.z", ctrl = true }
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "undone"
+
+[[step]]
+press = { key = "key.keyboard.y", ctrl = true }
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "redone"
+
+[[step]]
+press = { key = "key.keyboard.page.down" }
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 2 of 2" }
+
+[[step]]
+text = "second"
+
+[[step]]
+press = { key = "key.keyboard.page.up" }
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 2" }
+
+[[step]]
+cursor_to_button = "Insert Page"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 2 of 3" }
+
+[[step]]
+screenshot = "inserted"
+
+[[step]]
+cursor_to_button = "Delete Page"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 2 of 2" }
+
+[[step]]
+screenshot = "deleted"

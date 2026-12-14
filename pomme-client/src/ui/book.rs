@@ -8,8 +8,9 @@ use pomme_item::ItemStack;
 use pomme_item::components::{WritableBookContent, WrittenBookContent};
 
 use crate::app::input::KeyBindings;
-use crate::chat_component::{ClickEvent, Component};
+use crate::chat_component::{ClickEvent, Component, ComponentText};
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use crate::ui::book_extras::{self, Found, History, Snapshot};
 use crate::ui::chat::{StyleHitRegion, push_hit_regions, push_hover_tooltip, style_at, wrap_spans};
 use crate::ui::common::{self, FIELD_SELECTION, FONT_SIZE, hit_test, push_button};
 use crate::ui::text::{TextSpan, format_component_spans};
@@ -82,6 +83,13 @@ pub struct BookView {
     cached: Option<usize>,
     lines: Vec<Vec<TextSpan>>,
     regions: Vec<StyleHitRegion>,
+    /// Eternal: Ctrl+F's search text, while the box is open.
+    search: Option<String>,
+    /// Eternal: what the last search found.
+    search_note: Option<String>,
+    /// Eternal: what keys asked for since the last frame.
+    pending: BookOutput,
+    started: Instant,
 }
 
 impl BookView {
@@ -93,6 +101,85 @@ impl BookView {
             cached: None,
             lines: Vec::new(),
             regions: Vec::new(),
+            search: None,
+            search_note: None,
+            pending: BookOutput::default(),
+            started: Instant::now(),
+        }
+    }
+
+    /// Eternal: the search box has the keyboard.
+    pub fn searching(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// Eternal: Ctrl+F opens the search box, or closes it.
+    pub fn toggle_search(&mut self) {
+        self.search = if self.search.is_some() {
+            None
+        } else {
+            Some(String::new())
+        };
+        self.search_note = None;
+    }
+
+    /// Eternal: Home and End go to the first and last page.
+    pub fn jump(&mut self, first: bool) {
+        let page = if first {
+            1
+        } else {
+            self.pages.len().max(1) as i32
+        };
+        let mut out = std::mem::take(&mut self.pending);
+        self.click(&ClickEvent::ChangePage(page), &mut out);
+        self.pending = out;
+    }
+
+    /// Eternal: typing into the search box. Enter looks for the text on the
+    /// pages after this one, or goes to a page number.
+    pub fn handle_search_input(&mut self, events: &[TextInputEvent]) {
+        use winit::keyboard::KeyCode;
+        for event in events {
+            let Some(query) = self.search.as_mut() else {
+                return;
+            };
+            match event {
+                TextInputEvent::Char(c) if *c >= ' ' && *c != '\u{7f}' => query.push(*c),
+                TextInputEvent::Key {
+                    code: KeyCode::Backspace,
+                    ..
+                } => {
+                    query.pop();
+                }
+                TextInputEvent::Key {
+                    code: KeyCode::Enter | KeyCode::NumpadEnter,
+                    ..
+                } => {
+                    let query = query.clone();
+                    let texts: Vec<String> =
+                        self.pages.iter().map(|page| page.plain_text()).collect();
+                    let target = match book_extras::search(&texts, &query, self.page) {
+                        Found::Page(page) => {
+                            self.search_note = None;
+                            Some(page)
+                        }
+                        Found::Text { page, pages_with } => {
+                            self.search_note = Some(format!("{pages_with} page(s) match"));
+                            Some(page)
+                        }
+                        Found::None => {
+                            self.search_note = Some("Not found".to_owned());
+                            None
+                        }
+                    };
+                    if let Some(page) = target {
+                        let mut out = std::mem::take(&mut self.pending);
+                        self.click(&ClickEvent::ChangePage(page as i32 + 1), &mut out);
+                        self.pending = out;
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -185,7 +272,7 @@ impl BookView {
         bindings: &KeyBindings,
         width0: &dyn Fn(&[TextSpan]) -> f32,
     ) -> BookOutput {
-        let mut out = BookOutput::default();
+        let mut out = std::mem::take(&mut self.pending);
         if let Some(page) = lectern_page {
             self.set_page(page);
         }
@@ -316,6 +403,53 @@ impl BookView {
             }
         }
 
+        // Eternal: the search box, or the keys that open it.
+        {
+            let y = menu_top + 22.0 * gs;
+            let x = ((gui_w - 200.0) / 2.0).floor() * gs;
+            let (label, color) = match &self.search {
+                Some(query) => {
+                    let caret = if crate::ui::text_edit::caret_visible(self.started) {
+                        "_"
+                    } else {
+                        ""
+                    };
+                    elements.push(MenuElement::Rect {
+                        x,
+                        y,
+                        w: 200.0 * gs,
+                        h: 12.0 * gs,
+                        corner_radius: 0.0,
+                        color: [0.0, 0.0, 0.0, 0.7],
+                    });
+                    (format!("Search or page no.: {query}{caret}"), common::WHITE)
+                }
+                None => (
+                    "Ctrl+F search  Home/End first/last".to_owned(),
+                    [0.75, 0.75, 0.75, 1.0],
+                ),
+            };
+            elements.push(MenuElement::McText {
+                x: x + 2.0 * gs,
+                y: y + 2.0 * gs,
+                spans: vec![TextSpan::new(label, color)],
+                scale: fs,
+                centered: false,
+                shadow: true,
+            });
+            if let Some(note) = &self.search_note {
+                let w = width0(&[TextSpan::new(note.clone(), color)]);
+                elements.push(MenuElement::McText {
+                    x: x + 2.0 * gs + 0.0 * w,
+                    y: y + 14.0 * gs,
+                    spans: vec![TextSpan::new(note.clone(), [1.0, 0.85, 0.4, 1.0])],
+                    scale: fs,
+                    centered: false,
+                    shadow: true,
+                });
+            }
+        }
+
         // Clickable and hoverable text.
         let over_text = style_at(&self.regions, cursor);
         if let Some(style) = &over_text {
@@ -374,6 +508,10 @@ pub struct BookEdit {
     pub slot: i32,
     author: String,
     started: Instant,
+    /// Eternal: undo and redo.
+    history: History,
+    /// Eternal: a key turned the page, which sounds on the next frame.
+    key_turned: bool,
 }
 
 impl BookEdit {
@@ -392,6 +530,8 @@ impl BookEdit {
             slot,
             author,
             started: Instant::now(),
+            history: History::default(),
+            key_turned: false,
         };
         edit.load_page(&|s| s.chars().count() as f32 * 6.0);
         edit
@@ -408,6 +548,88 @@ impl BookEdit {
     #[cfg(feature = "test-harness")]
     pub fn counter(&self) -> String {
         format!("Page {} of {}", self.page + 1, self.pages.len())
+    }
+
+    /// Eternal: the book as it is, for undo.
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            pages: self.pages.clone(),
+            page: self.page,
+            cursor: self.field.cursor(),
+        }
+    }
+
+    /// Eternal: puts a snapshot back.
+    fn restore(&mut self, snap: Snapshot, width: &dyn Fn(&str) -> f32) {
+        self.pages = snap.pages;
+        self.page = snap.page.min(self.pages.len() - 1);
+        self.load_page(width);
+        self.field.seek_cursor_to(snap.cursor);
+    }
+
+    /// Eternal: a new empty page after this one.
+    fn insert_page(&mut self, width: &dyn Fn(&str) -> f32) {
+        if self.pages.len() >= MAX_PAGES {
+            return;
+        }
+        self.history.record(self.snapshot(), false);
+        self.pages.insert(self.page + 1, String::new());
+        self.page += 1;
+        self.load_page(width);
+        self.key_turned = true;
+    }
+
+    /// Eternal: removes this page; the last one left is emptied.
+    fn delete_page(&mut self, width: &dyn Fn(&str) -> f32) {
+        self.history.record(self.snapshot(), false);
+        if self.pages.len() > 1 {
+            self.pages.remove(self.page);
+            self.page = self.page.min(self.pages.len() - 1);
+        } else {
+            self.pages[0].clear();
+        }
+        self.load_page(width);
+        self.key_turned = true;
+    }
+
+    /// Eternal: Alt+Home and Alt+End, PageUp and PageDown go to pages;
+    /// Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo; Ctrl+Insert adds a
+    /// page. Whether the key was one of these.
+    fn shortcut(&mut self, event: &TextInputEvent, width: &dyn Fn(&str) -> f32) -> bool {
+        use winit::keyboard::KeyCode;
+        let TextInputEvent::Key { code, mods } = event else {
+            return false;
+        };
+        let ctrl = mods.edit_shortcut();
+        match code {
+            KeyCode::PageDown => self.key_turned |= self.turn(true, width),
+            KeyCode::PageUp => self.key_turned |= self.turn(false, width),
+            KeyCode::Home | KeyCode::End if mods.alt => {
+                let target = if *code == KeyCode::Home {
+                    0
+                } else {
+                    self.pages.len() - 1
+                };
+                if target != self.page {
+                    self.page = target;
+                    self.load_page(width);
+                    self.key_turned = true;
+                }
+            }
+            KeyCode::KeyZ if ctrl && !mods.shift => {
+                if let Some(snap) = self.history.undo(self.snapshot()) {
+                    self.restore(snap, width);
+                }
+            }
+            KeyCode::KeyY | KeyCode::KeyZ if ctrl => {
+                if let Some(snap) = self.history.redo(self.snapshot()) {
+                    self.restore(snap, width);
+                }
+            }
+            KeyCode::Insert if ctrl => self.insert_page(width),
+            _ => return false,
+        }
+        true
     }
 
     #[cfg(test)]
@@ -440,8 +662,17 @@ impl BookEdit {
             match self.pane {
                 EditPane::Pages => {
                     self.field.set_width(TEXT_WIDTH, width);
+                    // Eternal: the page keys, undo and redo.
+                    if self.shortcut(event, width) {
+                        continue;
+                    }
+                    let before = self.snapshot();
                     if self.field.handle(event, &mut SystemClipboard, width) {
                         self.pages[self.page] = self.field.value().to_owned();
+                        if self.pages[self.page] != before.pages[self.page] {
+                            let typed = matches!(event, TextInputEvent::Char(_));
+                            self.history.record(before, typed);
+                        }
                     }
                 }
                 EditPane::Sign => {
@@ -655,7 +886,22 @@ impl BookEdit {
             .replace("%1$s", &(self.page + 1).to_string())
             .replace("%2$s", &self.pages.len().to_string());
         text(elements, &indicator, 148.0 - width(&indicator), 16.0, BLACK);
+        // Eternal: how much of the page's 1024 characters is used.
+        let used = format!("{}/{PAGE_LENGTH}", self.field.value().chars().count());
+        text(elements, &used, 36.0, 16.0, DARK_GRAY);
+        out.turned |= std::mem::take(&mut self.key_turned);
         self.field.set_width(TEXT_WIDTH, width);
+        // Eternal: a click in the text puts the caret there.
+        if clicked {
+            let (tx, ty) = to_px(35.0, 30.0);
+            let (rx, ry) = (cursor.0 - tx, cursor.1 - ty);
+            if rx >= 0.0 && ry >= 0.0 && rx < TEXT_WIDTH * gs && ry < (EDIT_LINES as f32) * 9.0 * gs
+            {
+                self.field.set_selecting(false);
+                self.field
+                    .seek_cursor_to_point(rx / gs, ry / gs, 9.0, width);
+            }
+        }
         let (cursor_pos, (sel_from, sel_to)) = (self.field.cursor(), self.field.selection());
         let value = self.field.value().to_owned();
         for (row, &(begin, end)) in self.field.lines().iter().enumerate() {
@@ -755,11 +1001,43 @@ impl BookEdit {
             done,
             true,
         );
+        // Eternal: a second row, for pages.
+        let row2 = menu_top + 22.0 * gs;
+        let insert_hover = push_button(
+            elements,
+            cursor,
+            (half - 100.0) * gs,
+            row2,
+            98.0 * gs,
+            20.0 * gs,
+            gs,
+            fs,
+            "Insert Page",
+            self.pages.len() < MAX_PAGES,
+        );
+        let delete_hover = push_button(
+            elements,
+            cursor,
+            (half + 2.0) * gs,
+            row2,
+            98.0 * gs,
+            20.0 * gs,
+            gs,
+            fs,
+            "Delete Page",
+            true,
+        );
         if clicked && sign_hover {
             self.pane = EditPane::Sign;
             self.title_cursor = self.title.len();
         } else if clicked && done_hover {
             out.save = Some((self.trimmed_pages(), None));
+        } else if clicked && insert_hover {
+            self.insert_page(width);
+            out.turned |= std::mem::take(&mut self.key_turned);
+        } else if clicked && delete_hover {
+            self.delete_page(width);
+            out.turned |= std::mem::take(&mut self.key_turned);
         }
         out
     }
