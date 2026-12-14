@@ -1,0 +1,42 @@
+# Eternal: Online Options > Visibility (None / Limited / All), vanilla's
+# presence sharing, cycles on click.
+pomme_only = true
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Online..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Visibility: Full" }
+
+[[step]]
+cursor_to_button = "Visibility: Full"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Visibility: Limited" }
+
+[[step]]
+screenshot = "visibility_limited"

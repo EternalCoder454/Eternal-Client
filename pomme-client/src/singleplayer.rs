@@ -154,6 +154,20 @@ mod steel {
             }
         }
 
+        /// Eternal: Open to LAN; see `pomme_singleplayer::WorldHandle`.
+        pub fn open_lan(&self, port: u16, motd: &str) -> Result<u16, String> {
+            self.handle()
+                .ok_or_else(|| "The world is still starting".to_owned())?
+                .open_lan(port, motd)
+        }
+
+        /// Eternal: stops Open to LAN.
+        pub fn close_lan(&self) {
+            if let Some(handle) = self.handle() {
+                handle.close_lan();
+            }
+        }
+
         /// Asks the server to save and stop, whether or not it finished
         /// starting. Returns without waiting.
         pub fn begin_close(&self) {
@@ -298,6 +312,14 @@ mod steel {
         }
 
         pub const fn set_paused(&self, _paused: bool) {
+            match *self {}
+        }
+
+        pub fn open_lan(&self, _port: u16, _motd: &str) -> Result<u16, String> {
+            match *self {}
+        }
+
+        pub fn close_lan(&self) {
             match *self {}
         }
 

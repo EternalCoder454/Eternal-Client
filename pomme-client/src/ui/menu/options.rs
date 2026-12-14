@@ -1570,9 +1570,13 @@ impl MainMenu {
         } else {
             "Show Current Server: OFF"
         };
+        // Eternal: vanilla's Visibility (Hidden, Limited, Full) replaces the
+        // two switches that did nothing.
+        let _ = (online_status_label, current_server_label);
+        let visibility_label = format!("Visibility: {}", self.presence_sharing.label());
         let rows: Vec<OptRow> = vec![
             OptRow::Pair("Realms Notifications: ON", "Allow Server Listings: ON"),
-            OptRow::Pair(online_status_label, current_server_label),
+            OptRow::PairLeft(&visibility_label),
         ];
         let tooltips: &[(&str, &str)] = &[
             (
@@ -1584,19 +1588,21 @@ impl MainMenu {
                 "Allow servers to list your name in their player list",
             ),
             (
-                "Show Online Status:",
-                "Allow friends to see when you're online",
+                "Visibility: Hidden",
+                "Friends will always see you as offline.",
             ),
             (
-                "Show Current Server:",
-                "Allow friends to see which server you're on",
+                "Visibility: Limited",
+                "Friends can see when you're online, but not what you're playing.",
+            ),
+            (
+                "Visibility: Full",
+                "Friends can see what you're playing.",
             ),
         ];
         let disabled = &[
             "Realms Notifications:",
             "Allow Server Listings:",
-            "Show Online Status:",
-            "Show Current Server:",
         ];
         self.build_options_grid(
             sw,
@@ -1829,8 +1835,8 @@ impl MainMenu {
             self.entity_shadows = !self.entity_shadows;
             self.save_settings(key_bindings);
         }
-        if label.starts_with("Show Online Status:") {
-            self.show_online_status = !self.show_online_status;
+        if label.starts_with("Visibility:") {
+            self.presence_sharing = self.presence_sharing.next();
             self.save_settings(key_bindings);
         }
         if label.starts_with("Show Current Server:") {

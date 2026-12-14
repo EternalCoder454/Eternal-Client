@@ -626,6 +626,16 @@ actions! {
         listed: true,
         defaults: [Mouse(MouseButton::Middle)],
     },
+    // Eternal: opens the Friends screen. Unbound by default: O is the
+    // shader pack selection key (and the pause menu has a Friends button).
+    Friends => {
+        id: "key.friends",
+        translation_id: Some(StringId::new("key.friends")),
+        fallback: "Friends",
+        category: Multiplayer,
+        listed: true,
+        defaults: [],
+    },
     SpectatorOutlines => {
         id: "key.spectatorOutlines",
         translation_id: Some(StringId::new("key.spectatorOutlines")),

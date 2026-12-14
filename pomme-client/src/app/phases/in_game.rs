@@ -4952,6 +4952,7 @@ pub fn update_game(
                 game.singleplayer,
                 // Eternal: Benchmark only with developer tools on.
                 core.menu.dev_tools,
+                crate::online::lan_port() != 0,
             );
         }
         core.input.clear_just_pressed_actions();
@@ -7249,6 +7250,13 @@ pub fn update_game(
         PauseAction::OpenChunkLoader => {
             game.pause_screen = PauseScreen::ChunkLoader;
         }
+        // Eternal: Friends (the options host shows the screen) and Open to LAN.
+        PauseAction::OpenFriends => {
+            core.menu.open_friends_in_game(&core.input.key_bindings);
+            game.options_from_game = true;
+            core.apply_cursor_grab(&gfx.window, Some(game));
+        }
+        PauseAction::ToggleLan => crate::online::request_lan_toggle(),
         PauseAction::Back => {
             game.pause_screen = match game.pause_screen {
                 PauseScreen::ChunkLoader => PauseScreen::Benchmark,

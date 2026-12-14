@@ -36,8 +36,10 @@ use tokio::runtime::{Builder, Runtime};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+mod lan;
 mod server_plugins;
 mod terrain;
+pub use lan::{MULTICAST as LAN_MULTICAST, beacon_packet, parse_beacon};
 pub use server_plugins::{PluginSession, ServerPluginSpec};
 pub use terrain::{PreviewColumn, TerrainPreviews};
 
@@ -130,6 +132,8 @@ struct Live {
     simulation_distance: AtomicU8,
     /// Eternal: the client's pause screen is open, as vanilla's `isPaused`.
     paused: AtomicBool,
+    /// Eternal: Open to LAN, asked for by the client.
+    lan: lan::LanControl,
 }
 
 /// A running world. Dropping it stops the server, saves, and waits.
@@ -205,6 +209,7 @@ pub fn launch(options: LaunchOptions) -> PendingWorld {
         view_distance: AtomicU8::new(options.view_distance),
         simulation_distance: AtomicU8::new(options.simulation_distance),
         paused: AtomicBool::new(false),
+        lan: lan::LanControl::default(),
     });
     let previews = Arc::new(OnceLock::new());
     let (started, receiver) = sync_channel(1);
@@ -276,6 +281,27 @@ impl WorldHandle {
     /// (vanilla `IntegratedServer.paused`); the caller says when it is.
     pub fn set_paused(&self, paused: bool) {
         self.live.paused.store(paused, Ordering::Relaxed);
+    }
+
+    /// Eternal: Open to LAN. Listens on `port` (0 picks a free one), admits
+    /// guests, and announces `motd` on the local network. Returns the port.
+    ///
+    /// # Errors
+    /// When the port cannot be bound or the world is already open.
+    pub fn open_lan(&self, port: u16, motd: &str) -> Result<u16, String> {
+        self.live.lan.open(port, motd)
+    }
+
+    /// Eternal: stops listening and announcing. Guests already in stay until
+    /// they leave.
+    pub fn close_lan(&self) {
+        self.live.lan.close();
+    }
+
+    /// Eternal: the port the world is open on, if it is.
+    #[must_use]
+    pub fn lan_port(&self) -> Option<u16> {
+        Some(self.live.lan.port()).filter(|p| *p != 0)
     }
 
     /// Eternal: the worlds' generators, for terrain past what the server
@@ -396,10 +422,13 @@ async fn serve(
     };
     let _ = previews.set(Arc::new(TerrainPreviews::new(&server)));
 
+    let tasks = TaskTracker::new();
     // Follows the client's render distance, checked a few times a second.
     tokio::spawn({
         let server = Arc::clone(&server);
         let cancel = cancel.clone();
+        let tasks = tasks.clone();
+        let mut lan_open: Option<CancellationToken> = None;
         async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
             loop {
@@ -409,7 +438,9 @@ async fn serve(
                 }
                 let distance = live.view_distance.load(Ordering::Relaxed);
                 let simulation = live.simulation_distance.load(Ordering::Relaxed);
-                server.set_paused(live.paused.load(Ordering::Relaxed));
+                // Eternal: guests keep the world running behind the pause menu.
+                live.lan.apply(&mut lan_open, &server, &cancel, &tasks);
+                server.set_paused(live.paused.load(Ordering::Relaxed) && live.lan.port() == 0);
                 for world in server.worlds.values() {
                     world.set_view_distance(distance);
                     world.set_simulation_distance(simulation);
@@ -424,7 +455,6 @@ async fn serve(
         async move { server.run(cancel).await }
     });
 
-    let tasks = TaskTracker::new();
     let (client, outgoing, incoming) = JavaTcpClient::from_transport(
         options.transport.read,
         options.transport.write,
@@ -514,7 +544,8 @@ fn permission_groups(allow_commands: bool) -> PermissionGroupsConfig {
 
 fn runtime_config(options: &LaunchOptions, chunk_threads: usize) -> RuntimeConfig {
     RuntimeConfig {
-        max_players: 1,
+        // Eternal: one until the world is opened to LAN, which admits guests.
+        max_players: lan::MAX_GUESTS,
         view_distance: MAX_VIEW_DISTANCE,
         simulation_distance: options.simulation_distance,
         // The only player is this process, so there is nobody to authenticate

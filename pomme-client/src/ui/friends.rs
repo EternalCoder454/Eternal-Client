@@ -296,7 +296,8 @@ async fn get_presence(access_token: &str) -> Result<HashMap<String, FriendStatus
     let resp = crate::net::http::client()
         .post(PRESENCE_URL)
         .bearer_auth(access_token)
-        .json(&serde_json::json!({ "status": "ONLINE" }))
+        // Eternal: what the Visibility option and the activity say.
+        .json(&serde_json::json!({ "status": crate::online::posted_status() }))
         .send()
         .await
         .map_err(|e| format!("Presence post failed: {e}"))?;
@@ -425,4 +426,19 @@ mod tests {
         let names: Vec<_> = friends.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["Bob", "carl", "alice", "zed"]);
     }
+}
+
+/// Eternal: posts our presence on its own, without reading the friends back.
+pub fn post_presence(rt: &tokio::runtime::Runtime, access_token: String, status: &'static str) {
+    rt.spawn(async move {
+        let result = crate::net::http::client()
+            .post(PRESENCE_URL)
+            .bearer_auth(access_token)
+            .json(&serde_json::json!({ "status": status }))
+            .send()
+            .await;
+        if let Err(error) = result {
+            tracing::debug!("Presence post failed: {error}");
+        }
+    });
 }

@@ -399,7 +399,11 @@ mod tests {
     fn server_plugins_round_trip_and_old_sidecars_have_none() {
         let mut world = summary("A", "a", 1);
         // Nothing to store: the key stays out of the sidecar.
-        assert!(!serde_json::to_string(&world).unwrap().contains("server_plugins"));
+        assert!(
+            !serde_json::to_string(&world)
+                .unwrap()
+                .contains("server_plugins")
+        );
         world.server_plugins = vec![eternal_server_plugin_api::manifest::PluginRef {
             id: "tectonic".into(),
             version: "0.1.0".into(),
@@ -408,7 +412,10 @@ mod tests {
         let back: WorldSummary = serde_json::from_str(&json).unwrap();
         assert_eq!(back.server_plugins, world.server_plugins);
         // A sidecar from before server plugins reads as none.
-        let old = json.replace(r#","server_plugins":[{"id":"tectonic","version":"0.1.0"}]"#, "");
+        let old = json.replace(
+            r#","server_plugins":[{"id":"tectonic","version":"0.1.0"}]"#,
+            "",
+        );
         assert!(!old.contains("tectonic"));
         let old: WorldSummary = serde_json::from_str(&old).unwrap();
         assert!(old.server_plugins.is_empty());

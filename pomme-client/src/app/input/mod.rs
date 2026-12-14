@@ -415,6 +415,14 @@ impl InputState {
 
                     self.recent_actions.remove(&Action::ChangePerspective);
                 }
+                // Eternal: the Friends key opens the screen, like the pause
+                // menu's button.
+                if self.action_just_pressed(Action::Friends) {
+                    if !game.full_screen_open() && !game.chat.is_open() {
+                        crate::online::request_friends();
+                    }
+                    self.recent_actions.remove(&Action::Friends);
+                }
                 if self.action_just_pressed(Action::OpenChat) {
                     if game.recipe_book_ui.focus_search_from_chat_key(
                         &game.recipe_book,
@@ -553,6 +561,7 @@ impl InputState {
                 | Action::OpenMenu
                 | Action::ChangePerspective
                 | Action::OpenChat
+                | Action::Friends
                 | Action::Close => {
                     self.recent_actions.insert(action, pressed);
                 }
@@ -1064,7 +1073,10 @@ impl InputState {
                 Action::Close if self.menu_capture => {
                     self.recent_actions.insert(Action::OpenMenu, true);
                 }
-                Action::ChangePerspective | Action::OpenChat | Action::OpenCommands => {
+                Action::ChangePerspective
+                | Action::OpenChat
+                | Action::OpenCommands
+                | Action::Friends => {
                     self.recent_actions.insert(action, true);
                 }
                 Action::SpectatorHotbar if !self.text_capture => {

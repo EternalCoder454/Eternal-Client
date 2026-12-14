@@ -37,6 +37,7 @@ mod logging;
 mod mob_effect;
 mod modrinth;
 mod net;
+mod online; // Eternal
 mod particle;
 // Eternal: main-thread particle timing for test builds.
 mod particle_probe;
@@ -48,9 +49,9 @@ mod recipe;
 mod renderer;
 pub(crate) mod resources;
 // Eternal: shrinks collections left mostly empty by an unload.
+mod server_plugins; // Eternal
 mod shaderpack;
 mod shrink;
-mod server_plugins; // Eternal
 mod singleplayer;
 mod sky_probe; // Eternal
 #[cfg(test)]

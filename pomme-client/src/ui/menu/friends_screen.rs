@@ -1209,10 +1209,10 @@ fn push_section_header(
 fn status_label(status: &FriendStatus) -> (&'static str, [f32; 4]) {
     match status {
         FriendStatus::Online => ("Online", COL_ONLINE),
-        FriendStatus::PlayingOffline => ("Playing offline", COL_ONLINE),
-        FriendStatus::PlayingServer => ("Playing on a server", COL_ONLINE),
-        FriendStatus::PlayingHostedServer => ("Playing in a hosted world", COL_ONLINE),
-        FriendStatus::PlayingRealms => ("Playing on Realms", COL_ONLINE),
+        FriendStatus::PlayingOffline => ("Online (World)", COL_ONLINE),
+        FriendStatus::PlayingServer => ("Online (Server)", COL_ONLINE),
+        FriendStatus::PlayingHostedServer => ("Online (LAN)", COL_ONLINE),
+        FriendStatus::PlayingRealms => ("Online (Realm)", COL_ONLINE),
         FriendStatus::Offline => ("Offline", COL_OFFLINE),
     }
 }

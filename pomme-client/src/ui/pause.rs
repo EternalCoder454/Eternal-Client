@@ -47,6 +47,9 @@ pub enum PauseAction {
     // Eternal: the Advancements and Statistics screens.
     OpenAdvancements,
     OpenStatistics,
+    // Eternal: the Friends screen, and Open to LAN (see `online`).
+    OpenFriends,
+    ToggleLan,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -61,6 +64,7 @@ pub fn build_pause_menu(
     server_rd: u32,
     singleplayer: bool,
     dev_tools: bool,
+    lan_open: bool,
 ) -> PauseAction {
     match screen {
         // The F3+Esc pause renders nothing; update_game skips building it.
@@ -76,6 +80,7 @@ pub fn build_pause_menu(
             gs,
             singleplayer,
             dev_tools,
+            lan_open,
         ),
         PauseScreen::Benchmark => build_submenu(
             elements,
@@ -129,6 +134,7 @@ fn build_main(
     gs: f32,
     singleplayer: bool,
     dev_tools: bool,
+    lan_open: bool,
 ) -> PauseAction {
     let mut action = PauseAction::None;
     let fs = common::FONT_SIZE * gs;
@@ -143,7 +149,7 @@ fn build_main(
 
     let grid_w = (half_w + pad) * 2.0 + pad * 2.0;
     // Eternal: one row fewer, without Give Feedback and Report Bugs.
-    let grid_h = (top_pad + btn_h) + 3.0 * (pad + btn_h);
+    let grid_h = (top_pad + btn_h) + 4.0 * (pad + btn_h);
 
     let grid_x = common::gui_centered(screen_w, grid_w / gs, gs);
     let grid_y = centered_grid_y(screen_h, grid_h, gs);
@@ -247,6 +253,34 @@ fn build_main(
         action = PauseAction::OpenBenchmark;
     }
 
+    // Eternal: Friends, and in singleplayer Open to LAN (vanilla's
+    // `menu.shareToLan`, here also for friends on the network).
+    let friends_w = if singleplayer { half_w } else { full_w };
+    let friends_x = if singleplayer { col2_x } else { col1_x };
+    if singleplayer
+        && common::push_button(
+            elements,
+            cursor,
+            col1_x,
+            row_y(3),
+            half_w,
+            btn_h,
+            gs,
+            fs,
+            if lan_open { "Close to LAN" } else { "Open to LAN" },
+            true,
+        )
+        && clicked
+    {
+        action = PauseAction::ToggleLan;
+    }
+    if common::push_button(
+        elements, cursor, friends_x, row_y(3), friends_w, btn_h, gs, fs, "Friends", true,
+    ) && clicked
+    {
+        action = PauseAction::OpenFriends;
+    }
+
     // Vanilla `menu.returnToMenu` on a local server.
     let leave_label = if singleplayer {
         "Save and Quit to Title"
@@ -257,7 +291,7 @@ fn build_main(
         elements,
         cursor,
         full_x,
-        row_y(3),
+        row_y(4),
         full_w,
         btn_h,
         gs,

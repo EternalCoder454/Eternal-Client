@@ -1,0 +1,122 @@
+# Eternal: Open to LAN in a SteelMC world. The pause menu's button opens it,
+# the chat says the port and the invite code, and the world stays open for
+# 25 s so a probe outside can ping the port and hear the multicast beacon.
+# The Friends button on the pause menu opens the Friends screen over it.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+option = { fake_friends = "populated" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+screenshot = "pause_lan_buttons"
+
+[[step]]
+cursor_to_button = "Open to LAN"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "pause_lan_open"
+keep_chat = true
+
+# Close the menu so the chat shows, then leave the world open for the probe.
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+wait_ms = 25000
+
+[[step]]
+screenshot = "lan_chat"
+keep_chat = true
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+cursor_to_button = "Friends"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "friends_from_pause"

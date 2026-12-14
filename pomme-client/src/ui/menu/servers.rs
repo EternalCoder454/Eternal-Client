@@ -654,7 +654,8 @@ impl MainMenu {
             text_width_fn,
         );
 
-        let address = self.edit_address.value().to_string();
+        // Eternal: an invite code (`EC-...`) stands for its address.
+        let address = crate::online::resolve_address(self.edit_address.value());
         let valid = is_valid_address(&address);
         let enter_submit = input.enter && valid;
 

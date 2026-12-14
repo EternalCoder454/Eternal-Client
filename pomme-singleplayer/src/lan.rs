@@ -1,0 +1,223 @@
+//! Eternal: opens the integrated server to other players, as vanilla's
+//! "Open to LAN" does.
+//!
+//! Guests connect over TCP to the port and are served by the same server as
+//! the local player (whose own connection stays the in-memory pipe). While
+//! open, a beacon in vanilla's `LanServerPinger` format goes to
+//! 224.0.2.60:4445 every 1.5 s, so the Multiplayer screen of anyone on the
+//! network lists the world. The server is offline-mode, so guests are not
+//! authenticated: this is for a network the host trusts, or for friends who
+//! were handed the invite code.
+
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use steel_core::server::Server;
+use steel_login::{JavaTcpClient, ServerConnectionSession};
+use tokio::net::{TcpListener, UdpSocket};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+/// Vanilla's LAN multicast group and port.
+pub const MULTICAST: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(224, 0, 2, 60), 4445);
+
+/// How many players the server admits once it is open (vanilla's LAN cap is
+/// the player list's, 8 here as for a small party).
+pub const MAX_GUESTS: u32 = 8;
+
+enum Request {
+    Open(std::net::TcpListener, String),
+    Close,
+}
+
+/// What the client asked for, picked up by the server's housekeeping loop.
+#[derive(Default)]
+pub(crate) struct LanControl {
+    requests: Mutex<Vec<Request>>,
+    port: AtomicU16,
+}
+
+impl LanControl {
+    pub(crate) fn open(&self, requested: u16, motd: &str) -> Result<u16, String> {
+        if self.port() != 0 {
+            return Err("already open".to_owned());
+        }
+        let listener = std::net::TcpListener::bind(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::UNSPECIFIED,
+            requested,
+        )))
+        .map_err(|error| format!("could not listen on port {requested}: {error}"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| error.to_string())?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        self.port.store(port, Ordering::Relaxed);
+        self.requests
+            .lock()
+            .expect("lan requests")
+            .push(Request::Open(listener, beacon_text(motd)));
+        Ok(port)
+    }
+
+    pub(crate) fn close(&self) {
+        self.port.store(0, Ordering::Relaxed);
+        self.requests
+            .lock()
+            .expect("lan requests")
+            .push(Request::Close);
+    }
+
+    pub(crate) fn port(&self) -> u16 {
+        self.port.load(Ordering::Relaxed)
+    }
+
+    /// Applies what was asked since the last call. `open` is the running
+    /// listener, if any.
+    pub(crate) fn apply(
+        &self,
+        open: &mut Option<CancellationToken>,
+        server: &Arc<Server>,
+        cancel: &CancellationToken,
+        tasks: &TaskTracker,
+    ) {
+        let requests: Vec<_> = std::mem::take(&mut *self.requests.lock().expect("lan requests"));
+        for request in requests {
+            match request {
+                Request::Close => {
+                    if let Some(token) = open.take() {
+                        token.cancel();
+                    }
+                }
+                Request::Open(listener, text) => {
+                    if let Some(token) = open.take() {
+                        token.cancel();
+                    }
+                    let token = cancel.child_token();
+                    let port = listener.local_addr().map_or(0, |a| a.port());
+                    let Ok(listener) = TcpListener::from_std(listener) else {
+                        continue;
+                    };
+                    tasks.spawn(accept_loop(
+                        listener,
+                        Arc::clone(server),
+                        token.clone(),
+                        tasks.clone(),
+                    ));
+                    tokio::spawn(announce(text, port, token.clone()));
+                    *open = Some(token);
+                }
+            }
+        }
+    }
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    server: Arc<Server>,
+    cancel: CancellationToken,
+    tasks: TaskTracker,
+) {
+    // The local player is id 0.
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    let session = Arc::new(ServerConnectionSession::default());
+    loop {
+        let accepted = tokio::select! {
+            () = cancel.cancelled() => break,
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((stream, address)) = accepted else {
+            continue;
+        };
+        let _ = stream.set_nodelay(true);
+        let (client, outgoing, incoming) = JavaTcpClient::new(
+            stream,
+            address,
+            NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            cancel.child_token(),
+            Arc::clone(&server),
+            Arc::clone(&session),
+            tasks.clone(),
+        );
+        let client = Arc::new(client);
+        client.start_outgoing_packet_task(outgoing);
+        client.start_incoming_packet_task(incoming);
+    }
+}
+
+/// Vanilla's `LanServerPinger.createPingString`.
+#[must_use]
+pub fn beacon_text(motd: &str) -> String {
+    // The text is delimited by tags, so none may appear inside it.
+    ["[MOTD]", "[/MOTD]", "[AD]", "[/AD]"]
+        .iter()
+        .fold(motd.to_owned(), |text, tag| text.replace(tag, ""))
+}
+
+#[must_use]
+pub fn beacon_packet(motd: &str, port: u16) -> String {
+    format!("[MOTD]{motd}[/MOTD][AD]{port}[/AD]")
+}
+
+async fn announce(motd: String, port: u16, cancel: CancellationToken) {
+    let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await else {
+        return;
+    };
+    let _ = socket.set_multicast_ttl_v4(4);
+    let mut interval = tokio::time::interval(Duration::from_millis(1500));
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => break,
+            _ = interval.tick() => {}
+        }
+        let _ = socket
+            .send_to(beacon_packet(&motd, port).as_bytes(), MULTICAST)
+            .await;
+    }
+}
+
+/// Reads a beacon: the MOTD and the port, or `None` if it is not one.
+#[must_use]
+pub fn parse_beacon(text: &str) -> Option<(String, u16)> {
+    let motd = between(text, "[MOTD]", "[/MOTD]").unwrap_or("missing no");
+    let port = between(text, "[AD]", "[/AD]")?.trim().parse::<u16>().ok()?;
+    (port >= 1).then(|| (motd.to_owned(), port))
+}
+
+fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = text.find(open)? + open.len();
+    let end = text[start..].find(close)? + start;
+    Some(&text[start..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beacon_round_trips() {
+        let packet = beacon_packet("Zac's world", 25565);
+        assert_eq!(packet, "[MOTD]Zac's world[/MOTD][AD]25565[/AD]");
+        assert_eq!(
+            parse_beacon(&packet),
+            Some(("Zac's world".to_owned(), 25565))
+        );
+    }
+
+    #[test]
+    fn beacon_rejects_junk() {
+        assert_eq!(parse_beacon("hello"), None);
+        assert_eq!(parse_beacon("[MOTD]a[/MOTD][AD]notaport[/AD]"), None);
+        assert_eq!(parse_beacon("[MOTD]a[/MOTD][AD]0[/AD]"), None);
+    }
+
+    #[test]
+    fn motd_cannot_break_the_framing() {
+        let text = beacon_text("a[/MOTD][AD]1[/AD]");
+        assert_eq!(
+            parse_beacon(&beacon_packet(&text, 5000)).map(|b| b.1),
+            Some(5000)
+        );
+    }
+}

@@ -20,6 +20,7 @@ mod plugin_hooks;
 pub(crate) use plugin_hooks::{scroll_world, sync_plugins};
 pub mod level_load;
 pub(crate) mod phantom;
+pub mod online_host; // Eternal
 pub mod phases;
 mod sniffer;
 pub mod state_slot;
@@ -1471,6 +1472,9 @@ impl ApplicationHandler for App {
                         mut gfx,
                         mut panorama,
                     } => {
+                        // Eternal: signed in, friends see us as online.
+                        core.menu.tick_presence(crate::online::Activity::default());
+                        crate::app::online_host::reset();
                         let update_result = update_menu(core, dt, &mut gfx, &mut panorama);
 
                         match update_result {
@@ -1586,6 +1590,8 @@ impl ApplicationHandler for App {
                             world.set_simulation_distance(core.simulation_distance());
                             world.set_paused(game.paused);
                         }
+                        // Eternal: Open to LAN and what friends see of it.
+                        crate::app::online_host::tick(core, &mut game, world.as_ref());
                         // Eternal: land past the server's chunks, generated
                         // from the world's seed.
                         game.distant.set_generator(

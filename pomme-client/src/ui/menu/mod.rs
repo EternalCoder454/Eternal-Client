@@ -13,6 +13,7 @@ pub(crate) mod disk_writer;
 mod eternal;
 mod friends_layout;
 mod friends_screen;
+mod presence; // Eternal
 pub(crate) mod helpers;
 mod main_screen;
 // Eternal: the Modrinth pack browser's screens.
@@ -212,6 +213,9 @@ struct Settings {
     inactivity_fps_limit: InactivityFpsLimit,
     #[serde(default = "default_true")]
     show_online_status: bool,
+    /// Eternal: Online Options > Visibility.
+    #[serde(default)]
+    presence_sharing: crate::online::PresenceSharing,
     #[serde(default = "default_true")]
     show_current_server: bool,
     #[serde(default = "default_true")]
@@ -548,6 +552,7 @@ impl Default for Settings {
             max_framerate: 120,
             inactivity_fps_limit: InactivityFpsLimit::default(),
             show_online_status: true,
+            presence_sharing: crate::online::PresenceSharing::default(),
             show_current_server: true,
             skin_cape: true,
             skin_jacket: true,
@@ -1335,6 +1340,9 @@ pub struct MainMenu {
     pub inactivity_fps_limit: InactivityFpsLimit,
     pub debug_entries: crate::ui::debug_entries::DebugEntries,
     pub show_online_status: bool,
+    /// Eternal: what friends may see; see `presence.rs`.
+    pub presence_sharing: crate::online::PresenceSharing,
+    presence_poster: crate::online::PresencePoster,
     pub show_current_server: bool,
     pub master_volume: f32,
     pub music_volume: f32,
@@ -1604,6 +1612,8 @@ impl MainMenu {
             inactivity_fps_limit: settings.inactivity_fps_limit,
             debug_entries: crate::ui::debug_entries::DebugEntries::load(game_dir),
             show_online_status: settings.show_online_status,
+            presence_sharing: settings.presence_sharing,
+            presence_poster: crate::online::PresencePoster::default(),
             show_current_server: settings.show_current_server,
             master_volume: settings.master_volume,
             music_volume: settings.music_volume,
@@ -1951,6 +1961,7 @@ impl MainMenu {
                 max_framerate: self.max_framerate,
                 inactivity_fps_limit: self.inactivity_fps_limit,
                 show_online_status: self.show_online_status,
+                presence_sharing: self.presence_sharing,
                 show_current_server: self.show_current_server,
                 master_volume: self.master_volume,
                 music_volume: self.music_volume,
@@ -2126,6 +2137,7 @@ impl MainMenu {
                 | Screen::OptionsZoom
                 | Screen::CreditsRoll
                 | Screen::DebugOptions
+                | Screen::Friends // Eternal: opened from the pause menu
         )
     }
 
