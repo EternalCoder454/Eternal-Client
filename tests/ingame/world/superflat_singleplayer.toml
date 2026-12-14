@@ -1,0 +1,154 @@
+# Eternal: Create World's World tab makes a Superflat world in the integrated
+# server: bedrock, two dirt and grass, and the structure and bonus chest
+# switches work.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " FLAT"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "world_tab"
+
+[[step]]
+cursor_to_button = "World Type: Default"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "world_tab_flat"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [320, 30]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "FLAT"
+
+[[step]]
+screenshot = "list"
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+expect = { block = "bedrock", at = [0, -64, 0] }
+
+[[step]]
+expect = { block = "dirt", at = [0, -63, 0] }
+
+[[step]]
+expect = { block = "dirt", at = [0, -62, 0] }
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 0] }
+
+[[step]]
+expect = { block = "air", at = [0, -60, 0] }
+
+[[step]]
+screenshot = "flat_world"

@@ -117,6 +117,29 @@ fn java_string_hash(s: &str) -> i32 {
     })
 }
 
+/// Eternal: the Create World choices the generator needs again when the world
+/// reopens. Large Biomes and Amplified are not here: Steel cannot generate
+/// them.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldGenOptions {
+    /// World Type: Superflat rather than Default.
+    pub superflat: bool,
+    pub generate_structures: bool,
+    /// Only has an effect on the world's first launch.
+    pub bonus_chest: bool,
+}
+
+impl Default for WorldGenOptions {
+    fn default() -> Self {
+        Self {
+            superflat: false,
+            generate_structures: true,
+            bonus_chest: false,
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WorldSummary {
     pub name: String,
@@ -132,6 +155,9 @@ pub struct WorldSummary {
     pub difficulty: Difficulty,
     /// Kept exactly as typed; parsed when the world is created.
     pub seed: String,
+    /// Eternal: world type, structures and bonus chest.
+    #[serde(default)]
+    pub opts: WorldGenOptions,
     pub version: String,
     /// Vanilla `!LevelSummary::isCompatible`, checked on load rather than
     /// stored.
@@ -149,6 +175,14 @@ pub struct WorldList {
 }
 
 impl WorldList {
+    /// No worlds yet, for a list filled later by a background [`Self::scan`].
+    pub fn empty(saves_dir: &Path) -> Self {
+        Self {
+            worlds: Vec::new(),
+            saves_dir: saves_dir.to_path_buf(),
+        }
+    }
+
     /// Reads every save under `saves_dir`, most recently played first.
     /// Directories without a readable sidecar are skipped.
     pub fn scan(saves_dir: &Path) -> Self {
@@ -312,6 +346,7 @@ mod tests {
             name: name.to_owned(),
             folder: folder.to_owned(),
             last_played,
+            opts: WorldGenOptions::default(),
             game_mode: GameMode::Survival,
             hardcore: false,
             allow_commands: false,

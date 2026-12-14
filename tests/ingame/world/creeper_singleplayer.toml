@@ -1,0 +1,162 @@
+# Eternal: the creeper in the integrated (SteelMC) world: swells and lights,
+# explodes with power 3 and leaves a crater, and the lit flag is synced.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/fill 0 119 0 24 119 24 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/weather clear"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/summon creeper 18.5 120 12.5 {Fuse:600s,ignited:1b}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 14.5 120 8.5 -30 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "creeper", lit = true }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1400
+
+[[step]]
+screenshot = "creeper_swell"
+
+[[step]]
+chat = "/kill @e[type=creeper]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 0 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/summon creeper 8.5 120 11"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "creeper", lit = true }
+timeout_ms = 15000
+
+[[step]]
+expect = { block = "air", at = [8, 119, 11] }
+timeout_ms = 15000
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 0 60"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "creeper_crater"

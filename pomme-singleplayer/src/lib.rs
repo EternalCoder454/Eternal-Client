@@ -13,8 +13,9 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 
 use steel_core::chunk_saver::{FORMAT_VERSION, REGION_MAGIC};
@@ -34,6 +35,16 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::runtime::{Builder, Runtime};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+
+mod terrain;
+pub use terrain::{PreviewColumn, TerrainPreviews};
+
+/// The furthest render distance the client offers, which the server's
+/// config caps at.
+const MAX_VIEW_DISTANCE: u8 = 32;
+
+/// The smallest simulation distance the client's option offers.
+const MIN_SIMULATION_DISTANCE: u8 = 5;
 
 /// What the server reports as the player's address. Nothing dials it.
 const CLIENT_ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
@@ -58,7 +69,37 @@ pub struct LaunchOptions {
     pub difficulty: Difficulty,
     /// Cheats. Puts the player in the op group rather than setting a flag.
     pub allow_commands: bool,
+    /// Eternal: Create World's More tab options.
+    pub world: WorldOptions,
     pub transport: ServerTransport,
+}
+
+/// Eternal: what the Create World screen chose, beyond the seed and modes.
+/// Steel has no Large Biomes or Amplified generator (its density functions are
+/// transpiled from the default overworld at build time), so those are not
+/// offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldOptions {
+    /// The overworld is vanilla's default superflat preset.
+    pub superflat: bool,
+    /// Vanilla's hardcore: the login says so and death leaves a spectator.
+    pub hardcore: bool,
+    /// Structures in new chunks. Off also clears a superflat's villages and
+    /// strongholds.
+    pub generate_structures: bool,
+    /// Place the bonus chest at spawn. Only for a world's first launch.
+    pub bonus_chest: bool,
+}
+
+impl Default for WorldOptions {
+    fn default() -> Self {
+        Self {
+            superflat: false,
+            hardcore: false,
+            generate_structures: true,
+            bonus_chest: false,
+        }
+    }
 }
 
 /// How far along a launch is, as of the last [`PendingWorld::poll`].
@@ -78,9 +119,22 @@ pub struct PendingWorld {
     world: Option<WorldHandle>,
 }
 
+/// Settings the client changes while the world runs.
+struct Live {
+    view_distance: AtomicU8,
+    /// Eternal: the Simulation Distance option.
+    simulation_distance: AtomicU8,
+    /// Eternal: the client's pause screen is open, as vanilla's `isPaused`.
+    paused: AtomicBool,
+}
+
 /// A running world. Dropping it stops the server, saves, and waits.
 pub struct WorldHandle {
     cancel: CancellationToken,
+    /// What the client asks for, which the server follows.
+    live: Arc<Live>,
+    /// Eternal: the worlds' generators, once the server is up.
+    previews: Arc<OnceLock<Arc<TerrainPreviews>>>,
     /// Taken by [`Drop`], which is the only thing that joins.
     thread: Option<JoinHandle<()>>,
 }
@@ -112,16 +166,51 @@ pub fn can_open(save_path: &Path) -> bool {
     })
 }
 
+/// Eternal: Steel's console logger, which its standalone server sets up and
+/// the integrated one never did: its `chat!`, `command!` and `console!`
+/// macros panic without one, so the first chat message (or a logged
+/// command) took the whole server down. Their lines go to the client's log.
+struct ClientLogLogger;
+
+impl steel_utils::logger::SteelLogger for ClientLogLogger {
+    fn log(&self, level: steel_utils::logger::Level, data: steel_utils::logger::LogData) {
+        use steel_utils::logger::Level;
+        let message = data.message;
+        match level {
+            Level::Chat(name) => tracing::info!(target: "steel::chat", "<{name}> {message}"),
+            Level::Command(name) => {
+                tracing::info!(target: "steel::command", "{name}: {message}");
+            }
+            Level::Console => tracing::info!(target: "steel::console", "{message}"),
+            Level::Tracing(tracing::Level::ERROR) => tracing::error!("{message}"),
+            Level::Tracing(tracing::Level::WARN) => tracing::warn!("{message}"),
+            Level::Tracing(tracing::Level::INFO) => tracing::info!("{message}"),
+            Level::Tracing(tracing::Level::DEBUG) => tracing::debug!("{message}"),
+            Level::Tracing(_) => tracing::trace!("{message}"),
+        }
+    }
+}
+
 /// Starts a world on its own thread and returns immediately.
 #[must_use]
 pub fn launch(options: LaunchOptions) -> PendingWorld {
+    // Eternal: see [`ClientLogLogger`]; a second world keeps the first's.
+    let _ = steel_utils::logger::STEEL_LOGGER.set(Arc::new(ClientLogLogger));
     let cancel = CancellationToken::new();
+    let live = Arc::new(Live {
+        view_distance: AtomicU8::new(options.view_distance),
+        simulation_distance: AtomicU8::new(options.simulation_distance),
+        paused: AtomicBool::new(false),
+    });
+    let previews = Arc::new(OnceLock::new());
     let (started, receiver) = sync_channel(1);
     let thread = thread::Builder::new()
         .name("integrated-server".to_owned())
         .spawn({
             let cancel = cancel.clone();
-            move || drive(options, &cancel, &started)
+            let live = Arc::clone(&live);
+            let previews = Arc::clone(&previews);
+            move || drive(options, &cancel, &started, live, &previews)
         })
         .expect("spawning the integrated server thread should not fail");
 
@@ -129,6 +218,8 @@ pub fn launch(options: LaunchOptions) -> PendingWorld {
         started: receiver,
         world: Some(WorldHandle {
             cancel,
+            live,
+            previews,
             thread: Some(thread),
         }),
     }
@@ -160,6 +251,36 @@ impl PendingWorld {
 }
 
 impl WorldHandle {
+    /// Vanilla `IntegratedServer.tickServer`: the server's view distance
+    /// follows the client's render distance (at least 2).
+    pub fn set_view_distance(&self, view_distance: u8) {
+        self.live
+            .view_distance
+            .store(view_distance.clamp(2, MAX_VIEW_DISTANCE), Ordering::Relaxed);
+    }
+
+    /// Eternal: the server's simulation distance follows the client's
+    /// Simulation Distance option, as view distance does.
+    pub fn set_simulation_distance(&self, simulation_distance: u8) {
+        self.live.simulation_distance.store(
+            simulation_distance.clamp(MIN_SIMULATION_DISTANCE, MAX_VIEW_DISTANCE),
+            Ordering::Relaxed,
+        );
+    }
+
+    /// Eternal: freezes the server while the client's pause screen is open
+    /// (vanilla `IntegratedServer.paused`); the caller says when it is.
+    pub fn set_paused(&self, paused: bool) {
+        self.live.paused.store(paused, Ordering::Relaxed);
+    }
+
+    /// Eternal: the worlds' generators, for terrain past what the server
+    /// streams; `None` until the server is up.
+    #[must_use]
+    pub fn terrain_previews(&self) -> Option<Arc<TerrainPreviews>> {
+        self.previews.get().cloned()
+    }
+
     /// Asks the server to save and stop. Returns without waiting.
     pub fn begin_shutdown(&self) {
         self.cancel.cancel();
@@ -191,6 +312,8 @@ fn drive(
     options: LaunchOptions,
     cancel: &CancellationToken,
     started: &SyncSender<Result<(), String>>,
+    live: Arc<Live>,
+    previews: &OnceLock<Arc<TerrainPreviews>>,
 ) {
     let (main_threads, chunk_threads) = runtime_threads();
     let runtimes = runtime("chunk-worker", chunk_threads).and_then(|chunk| {
@@ -206,6 +329,8 @@ fn drive(
         started,
         Arc::clone(&chunk_runtime),
         chunk_threads,
+        live,
+        previews,
     ));
 }
 
@@ -215,8 +340,11 @@ fn drive(
 /// rest for rendering and chunk meshing. Generation is the heavier half.
 fn runtime_threads() -> (usize, usize) {
     let budget = worker_threads_for_available(None, available_worker_threads());
-    let main = (budget / 2).max(1);
-    (main, (budget - main).max(1))
+    // Eternal: the server-worker runtime only drives connection tasks and
+    // the tick loop for one local player; two threads is plenty, and the
+    // rest of the budget generates terrain.
+    let main = (budget / 2).clamp(1, 2);
+    (main, (budget - budget / 2).max(1))
 }
 
 fn runtime(name: &str, worker_threads: usize) -> Result<Runtime, String> {
@@ -246,11 +374,36 @@ async fn serve(
     started: &SyncSender<Result<(), String>>,
     chunk_runtime: Arc<Runtime>,
     chunk_threads: usize,
+    live: Arc<Live>,
+    previews: &OnceLock<Arc<TerrainPreviews>>,
 ) {
     let opened = open_world(&options, cancel, chunk_runtime, chunk_threads).await;
     let Some(server) = report_failure(started, opened) else {
         return;
     };
+    let _ = previews.set(Arc::new(TerrainPreviews::new(&server)));
+
+    // Follows the client's render distance, checked a few times a second.
+    tokio::spawn({
+        let server = Arc::clone(&server);
+        let cancel = cancel.clone();
+        async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+                let distance = live.view_distance.load(Ordering::Relaxed);
+                let simulation = live.simulation_distance.load(Ordering::Relaxed);
+                server.set_paused(live.paused.load(Ordering::Relaxed));
+                for world in server.worlds.values() {
+                    world.set_view_distance(distance);
+                    world.set_simulation_distance(simulation);
+                }
+            }
+        }
+    });
 
     let running = tokio::spawn({
         let server = Arc::clone(&server);
@@ -291,6 +444,10 @@ async fn open_world(
     chunk_runtime: Arc<Runtime>,
     chunk_threads: usize,
 ) -> Result<Arc<Server>, String> {
+    steel_core::eternal_options::set_hardcore(options.world.hardcore);
+    steel_core::eternal_options::set_generate_structures(options.world.generate_structures);
+    steel_core::eternal_options::set_bonus_chest(options.world.bonus_chest);
+    steel_core::eternal_options::set_low_priority_workers(true);
     let groups = PermissionGroupManager::new(permission_groups(options.allow_commands), None)
         .map_err(|error| format!("failed to build the permission groups: {error}"))?;
 
@@ -305,12 +462,30 @@ async fn open_world(
         )
         .await?,
     );
+    // The config holds the cap, so the login radius and the client's own
+    // request never bind; the worlds hold the distance actually streamed.
+    for world in server.worlds.values() {
+        world.set_view_distance(options.view_distance.clamp(2, MAX_VIEW_DISTANCE));
+        world.set_simulation_distance(options.simulation_distance);
+        raise_fill_limit(world);
+    }
 
     if server.prepare_spawn_area().await {
         Ok(server)
     } else {
         server.save_and_shutdown().await;
         Err("failed to prepare the spawn area".to_owned())
+    }
+}
+
+/// Eternal: `/fill`, `/clone` and `/fillbiome` read `max_block_modifications`,
+/// vanilla's 32768 by default. Worlds that still hold that default (new ones,
+/// and old ones nobody changed) get the largest limit; any other value is the
+/// player's own and stays.
+fn raise_fill_limit(world: &steel_core::world::World) {
+    use steel_registry::vanilla_game_rules::MAX_BLOCK_MODIFICATIONS;
+    if world.get_game_rule(&MAX_BLOCK_MODIFICATIONS) == 32_768 {
+        world.set_game_rule(&MAX_BLOCK_MODIFICATIONS, i32::MAX);
     }
 }
 
@@ -327,7 +502,7 @@ fn permission_groups(allow_commands: bool) -> PermissionGroupsConfig {
 fn runtime_config(options: &LaunchOptions, chunk_threads: usize) -> RuntimeConfig {
     RuntimeConfig {
         max_players: 1,
-        view_distance: options.view_distance,
+        view_distance: MAX_VIEW_DISTANCE,
         simulation_distance: options.simulation_distance,
         // The only player is this process, so there is nobody to authenticate
         // and nothing on the wire to encrypt or compress.
@@ -338,7 +513,10 @@ fn runtime_config(options: &LaunchOptions, chunk_threads: usize) -> RuntimeConfi
         enforce_secure_chat: false,
         use_favicon: false,
         chunk_generation_threads: Some(chunk_threads),
-        chunk_encoding_threads: Some(chunk_threads),
+        // Eternal: one local player and no compression, so one chunk
+        // encoder and one gameplay packet worker keep up.
+        chunk_encoding_threads: Some(1),
+        packet_workers: Some(1),
         ..RuntimeConfig::default()
     }
 }
@@ -373,13 +551,32 @@ fn worlds_config(options: &LaunchOptions) -> WorldsConfig {
                 difficulty: None,
                 storage: None,
                 worlds: vec![
-                    world("overworld", true),
+                    overworld_entry(options, world("overworld", true)),
                     world("the_nether", false),
                     world("the_end", false),
                 ],
             },
         )]),
     }
+}
+
+/// Eternal: the overworld as the player picked it. Superflat is steel's own
+/// flat generator with its default layers (bedrock, two dirt, grass: vanilla's
+/// `minecraft:bedrock,2*dirt,grass_block;plains`), which keeps the plains
+/// biome and, like vanilla's default preset, villages and strongholds.
+fn overworld_entry(options: &LaunchOptions, mut entry: WorldEntryConfig) -> WorldEntryConfig {
+    if options.world.superflat {
+        entry.generator = Identifier::vanilla("flat".to_owned());
+        if !options.world.generate_structures {
+            let mut table = toml::map::Map::new();
+            table.insert(
+                "structure_overrides".to_owned(),
+                toml::Value::Array(Vec::new()),
+            );
+            entry.config = Some(toml::Value::Table(table));
+        }
+    }
+    entry
 }
 
 #[cfg(test)]
@@ -410,6 +607,7 @@ mod tests {
             game_mode: GameType::Creative,
             difficulty: Difficulty::Peaceful,
             allow_commands: true,
+            world: super::WorldOptions::default(),
             // Nothing joins, so the server reads end of file and writes
             // nowhere.
             transport: ServerTransport {
@@ -463,6 +661,26 @@ mod tests {
                 world.0.display()
             );
         }
+    }
+
+    #[test]
+    fn superflat_swaps_only_the_overworld_generator() {
+        let mut launch = options(PathBuf::from("saves/world"));
+        launch.world.superflat = true;
+        let config = worlds_config(&launch);
+        let worlds = &config.domains["minecraft"].worlds;
+        assert_eq!(worlds[0].generator.to_string(), "minecraft:flat");
+        assert!(worlds[0].config.is_none(), "default layers and structures");
+        assert_eq!(worlds[1].generator.to_string(), "minecraft:the_nether");
+        assert_eq!(worlds[2].generator.to_string(), "minecraft:the_end");
+
+        launch.world.generate_structures = false;
+        let config = worlds_config(&launch);
+        let flat = config.domains["minecraft"].worlds[0].config.clone();
+        assert_eq!(
+            flat.and_then(|c| c.get("structure_overrides").cloned()),
+            Some(toml::Value::Array(Vec::new()))
+        );
     }
 
     #[test]

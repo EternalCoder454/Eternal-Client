@@ -1,0 +1,124 @@
+# Eternal: a summoned zombie walks up to a survival player and hurts them (3 points on
+# Normal), in the integrated (SteelMC) world. Natural spawning is switched off so only the
+# summoned zombie can be the attacker, which also checks the `spawn_mobs` rule.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamerule spawn_mobs false"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/fill 0 119 0 24 119 24 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/fill 0 120 0 24 124 24 minecraft:air"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { game_mode = 0, health = 20.0 } }
+
+[[step]]
+chat = "/summon minecraft:zombie 16.5 120 8.5"
+
+[[step]]
+expect = { entity = "zombie" }
+timeout_ms = 10000
+
+# Zombie speed is about 4.7 blocks per second; the first hit lands within seconds.
+[[step]]
+expect = { player = { health = 17.0 } }
+timeout_ms = 20000
+
+[[step]]
+screenshot = "zombie_attack"

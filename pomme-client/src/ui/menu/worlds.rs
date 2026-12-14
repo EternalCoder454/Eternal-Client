@@ -32,24 +32,54 @@ const INCOMPATIBLE_TOOLTIP_WIDTH: f32 = 175.0;
 impl MainMenu {
     pub(super) fn open_world_list(
         &mut self,
-        gs: f32,
-        wf: &dyn Fn(&str) -> f32,
+        _gs: f32,
+        _wf: &dyn Fn(&str) -> f32,
         key_bindings: &KeyBindings,
     ) {
-        self.rescan_worlds();
-        // Vanilla skips an empty list entirely and opens the create screen.
-        if self.world_list.worlds.is_empty() {
-            self.open_create_world(gs, wf, key_bindings);
-            return;
-        }
+        // Eternal: scanned off the main thread (`can_open` reads every region
+        // header); the list shows empty and "Loading..." until it lands, and
+        // vanilla's skip to the create screen for no worlds waits for it.
+        self.world_list = crate::ui::world_list::WorldList::empty(&self.saves_dir);
+        self.start_world_scan(true);
         self.set_screen(Screen::WorldList, key_bindings);
         self.scroll_offset = 0.0;
         self.selected_world = None;
         self.world_search.clear();
     }
 
-    fn rescan_worlds(&mut self) {
-        self.world_list = crate::ui::world_list::WorldList::scan(&self.saves_dir);
+    /// Eternal: rescans on a worker thread, replacing the list when it's done.
+    pub(super) fn rescan_worlds(&mut self) {
+        self.start_world_scan(false);
+    }
+
+    fn start_world_scan(&mut self, opening: bool) {
+        let dir = self.saves_dir.clone();
+        self.world_scan = Some((
+            super::bg_load::BgLoad::spawn(move || crate::ui::world_list::WorldList::scan(&dir)),
+            opening,
+        ));
+    }
+
+    /// Eternal: takes a finished scan. `true` when it was the opening one and
+    /// found no worlds, which sends the player to the create screen.
+    fn poll_world_scan(&mut self) -> bool {
+        let Some((load, opening)) = &self.world_scan else {
+            return false;
+        };
+        let opening = *opening;
+        let Some(list) = load.poll() else {
+            return false;
+        };
+        self.world_scan = None;
+        self.world_list = list;
+        if self
+            .selected_world
+            .as_deref()
+            .is_some_and(|f| self.world_list.get(f).is_none())
+        {
+            self.selected_world = None;
+        }
+        opening && self.world_list.worlds.is_empty()
     }
 
     pub(super) fn build_world_list(
@@ -71,10 +101,15 @@ impl MainMenu {
         let cursor = input.cursor;
         let clicked = input.clicked;
 
+        if self.poll_world_scan() {
+            self.open_create_world(gs, &|t: &str| text_width_fn(t, fs), key_bindings);
+            return empty_result();
+        }
         if input.f5 {
             self.rescan_worlds();
         }
         if input.escape {
+            self.world_scan = None;
             self.set_screen(Screen::Main, key_bindings);
             return empty_result();
         }
@@ -161,6 +196,17 @@ impl MainMenu {
             w: screen_w,
             h: list_h,
         });
+
+        if self.world_scan.is_some() && self.world_list.worlds.is_empty() {
+            elements.push(MenuElement::Text {
+                x: common::gui_half_width(screen_w, gs),
+                y: list_top + 20.0 * gs,
+                text: "Loading...".into(),
+                scale: fs,
+                color: COL_GREY,
+                centered: true,
+            });
+        }
 
         for (slot, &idx) in visible.iter().enumerate() {
             let world = &self.world_list.worlds[idx];
@@ -455,7 +501,7 @@ fn push_icon(elements: &mut Vec<MenuElement>, rect: [f32; 4], sprite: SpriteId) 
 
 /// Vanilla `LevelSummary::createInfo`, minus the lock, conversion and backup
 /// states pomme has no model for.
-fn info_line(world: &WorldSummary) -> Vec<TextSpan> {
+pub(super) fn info_line(world: &WorldSummary) -> Vec<TextSpan> {
     if world.incompatible {
         return vec![TextSpan::new(
             format!("Incompatible version: {}", world.version),
@@ -479,7 +525,7 @@ fn info_line(world: &WorldSummary) -> Vec<TextSpan> {
 
 /// Vanilla shows the last-played time in the short local date format; pomme has
 /// no localisation, so this is the en-US one it would pick.
-fn format_last_played(millis: u64) -> String {
+pub(super) fn format_last_played(millis: u64) -> String {
     const FORMAT: &[time::format_description::FormatItem<'_>] = time::macros::format_description!(
         "[month padding:none]/[day padding:none]/[year repr:last_two], \
          [hour repr:12 padding:none]:[minute] [period]"
@@ -513,7 +559,7 @@ pub(super) enum SelectedMode {
 }
 
 impl SelectedMode {
-    fn cycle(self) -> Self {
+    pub(super) fn cycle(self) -> Self {
         match self {
             Self::Survival => Self::Hardcore,
             Self::Hardcore => Self::Creative,
@@ -521,7 +567,7 @@ impl SelectedMode {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Survival => "Survival",
             Self::Hardcore => "Hardcore",
@@ -530,7 +576,7 @@ impl SelectedMode {
     }
 
     /// Vanilla `selectWorld.gameMode.<name>.info`.
-    fn info(self) -> &'static str {
+    pub(super) fn info(self) -> &'static str {
         match self {
             Self::Survival => {
                 "Explore a mysterious world where you build, collect, craft, and fight monsters."
@@ -556,22 +602,24 @@ impl SelectedMode {
 
 #[derive(Default)]
 pub(super) struct CreateWorldState {
-    tab: CreateTab,
-    mode: SelectedMode,
-    difficulty: Difficulty,
+    pub(super) tab: CreateTab,
+    pub(super) mode: SelectedMode,
+    pub(super) difficulty: Difficulty,
+    /// Eternal: World Type, Generate Structures and Bonus Chest.
+    pub(super) opts: crate::ui::world_list::WorldGenOptions,
     /// `None` until the player touches the control, which is when vanilla stops
     /// deriving it from the game mode.
-    allow_commands: Option<bool>,
-    folder: String,
+    pub(super) allow_commands: Option<bool>,
+    pub(super) folder: String,
     folder_for: String,
 }
 
 impl CreateWorldState {
-    fn hardcore(&self) -> bool {
+    pub(super) fn hardcore(&self) -> bool {
         self.mode == SelectedMode::Hardcore
     }
 
-    fn difficulty(&self) -> Difficulty {
+    pub(super) fn difficulty(&self) -> Difficulty {
         if self.hardcore() {
             Difficulty::Hard
         } else {
@@ -588,7 +636,7 @@ impl CreateWorldState {
         }
     }
 
-    fn allow_commands(&self) -> bool {
+    pub(super) fn allow_commands(&self) -> bool {
         if self.hardcore() {
             return false;
         }
@@ -856,10 +904,36 @@ impl MainMenu {
             }
             CreateTab::World => {
                 let left = cx - (half * 2.0 + COL_GAP * gs) / 2.0;
-                for (i, label) in ["World Type: Default", "Customize"].into_iter().enumerate() {
-                    let x = left + (half + COL_GAP * gs) * i as f32;
-                    inert(&mut elements, &mut any_hovered, x, y, half, label);
+                // Eternal: Large Biomes and Amplified are left out; Steel has
+                // no generator for them.
+                let world_type = if self.create.opts.superflat {
+                    "Superflat"
+                } else {
+                    "Default"
+                };
+                if push_button(
+                    &mut elements,
+                    &mut any_hovered,
+                    cursor,
+                    left,
+                    y,
+                    half,
+                    btn_h,
+                    gs,
+                    &format!("World Type: {world_type}"),
+                    true,
+                ) && clicked
+                {
+                    self.create.opts.superflat = !self.create.opts.superflat;
                 }
+                inert(
+                    &mut elements,
+                    &mut any_hovered,
+                    left + half + COL_GAP * gs,
+                    y,
+                    half,
+                    "Customize",
+                );
                 y += btn_h + row_gap;
 
                 let rect = self.labelled_field(
@@ -889,23 +963,41 @@ impl MainMenu {
 
                 let switch_w = SWITCH_W * gs;
                 let switch_x = left + half * 2.0 + COL_GAP * gs - switch_w;
-                for (label, state) in [("Generate Structures", "ON"), ("Bonus Chest", "OFF")] {
+                let opts = self.create.opts;
+                for (i, (label, on)) in [
+                    ("Generate Structures", opts.generate_structures),
+                    ("Bonus Chest", opts.bonus_chest),
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     elements.push(MenuElement::Text {
                         x: left,
                         y: y + (btn_h - fs) / 2.0,
                         text: label.into(),
                         scale: fs,
-                        color: common::COL_DISABLED,
+                        color: WHITE,
                         centered: false,
                     });
-                    inert(
+                    if push_button(
                         &mut elements,
                         &mut any_hovered,
+                        cursor,
                         switch_x,
                         y,
                         switch_w,
-                        state,
-                    );
+                        btn_h,
+                        gs,
+                        if on { "ON" } else { "OFF" },
+                        true,
+                    ) && clicked
+                    {
+                        if i == 0 {
+                            self.create.opts.generate_structures = !on;
+                        } else {
+                            self.create.opts.bonus_chest = !on;
+                        }
+                    }
                     y += btn_h + LABEL_GAP * gs;
                 }
             }
@@ -1005,7 +1097,7 @@ impl MainMenu {
 
     /// Back to whatever opened this: the list, or the title screen when there
     /// were no worlds to list.
-    fn leave_create_world(&mut self, key_bindings: &KeyBindings) {
+    pub(super) fn leave_create_world(&mut self, key_bindings: &KeyBindings) {
         let back = if self.world_list.worlds.is_empty() {
             Screen::Main
         } else {
@@ -1014,7 +1106,7 @@ impl MainMenu {
         self.set_screen(back, key_bindings);
     }
 
-    fn create_world(&mut self, key_bindings: &KeyBindings) {
+    pub(super) fn create_world(&mut self, key_bindings: &KeyBindings) {
         let name = self.world_name.value().trim();
         let (game_mode, hardcore) = self.create.mode.stored();
         let summary = crate::ui::world_list::WorldSummary {
@@ -1026,6 +1118,7 @@ impl MainMenu {
             allow_commands: self.create.allow_commands(),
             difficulty: self.create.difficulty(),
             seed: self.world_seed.value().trim().to_owned(),
+            opts: self.create.opts,
             version: self.version.clone(),
             incompatible: false,
             extra: Default::default(),
@@ -1038,7 +1131,7 @@ impl MainMenu {
 
     /// Vanilla recomputes this per keystroke; per frame would stat the disk for
     /// an answer that only changes when the name does.
-    fn refresh_target_folder(&mut self) {
+    pub(super) fn refresh_target_folder(&mut self) {
         if self.create.folder_for != self.world_name.value() {
             self.create.folder_for = self.world_name.value().to_owned();
             self.create.folder = self
@@ -1279,14 +1372,14 @@ impl MainMenu {
     }
 
     /// A world's display name, falling back to its folder if it has gone.
-    fn world_display_name(&self, folder: &str) -> String {
+    pub(super) fn world_display_name(&self, folder: &str) -> String {
         self.world_list
             .get(folder)
             .map_or_else(|| folder.to_owned(), |w| w.name.clone())
     }
 
     /// The folder of whichever world screen is showing.
-    fn screen_folder(&self) -> Option<String> {
+    pub(super) fn screen_folder(&self) -> Option<String> {
         match &self.screen {
             Screen::EditWorld(f) | Screen::ConfirmDeleteWorld(f) => Some(f.clone()),
             _ => None,

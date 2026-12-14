@@ -1,0 +1,209 @@
+# Eternal: villagers in the integrated (SteelMC) world. A summoned armorer shows
+# the vanilla level 1 trade list; a villager with a custom offer takes an emerald for
+# bread, the result arrives in the inventory and the trade XP levels the villager up.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/fill 0 119 0 24 119 24 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 0 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/give @s minecraft:emerald 64"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/summon minecraft:villager 8.5 120 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,VillagerData:{profession:"minecraft:armorer",level:1,type:"minecraft:plains"}}'
+
+[[step]]
+expect = { entity = "villager", profession = "armorer", villager_type = "plains" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+look_at = [8.5, 121.0, 11.5]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "merchant" }
+timeout_ms = 15000
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "armorer_trades"
+
+[[step]]
+close_menu = true
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/kill @e[type=minecraft:villager]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/summon minecraft:villager 8.5 120 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,VillagerData:{profession:"minecraft:librarian",level:1,type:"minecraft:snow"},Offers:{Recipes:[{buy:{id:"minecraft:emerald",count:1},sell:{id:"minecraft:bread",count:3},maxUses:12,xp:10}]}}'
+
+[[step]]
+expect = { entity = "villager", profession = "librarian", villager_type = "snow" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+look_at = [8.5, 121.0, 11.5]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "merchant" }
+timeout_ms = 15000
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "custom_offer"
+
+[[step]]
+cursor = [231, 117]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { slot = 0, item = "emerald" }
+timeout_ms = 5000
+
+[[step]]
+expect = { slot = 2, item = "bread", count = 3 }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "selected"
+
+[[step]]
+click = { slot = 2, op = "pickup_left" }
+
+[[step]]
+click = { slot = 31, op = "pickup_left" }
+
+[[step]]
+expect = { slot = 31, item = "bread", count = 3 }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "after_trade"

@@ -1,0 +1,137 @@
+# Eternal: the enderman in the integrated (SteelMC) world: calm until the
+# player's camera faces its head, then creepy (hostile).
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/fill 0 119 0 24 119 24 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/weather clear"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/summon enderman 8.5 120 11.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 180 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "enderman", creepy = false }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+expect = { entity = "enderman", creepy = false }
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 0 -17"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { entity = "enderman", creepy = true }
+timeout_ms = 10000
+
+[[step]]
+screenshot = "enderman_stare"

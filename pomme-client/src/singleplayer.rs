@@ -19,14 +19,16 @@ pub const UNAVAILABLE_MESSAGE: &str = "This build was compiled without singlepla
 mod steel {
     use std::fs::{File, OpenOptions, TryLockError};
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     pub use pomme_singleplayer::can_open;
     use pomme_singleplayer::{
         Difficulty, GameType, LaunchOptions, PendingWorld, Progress, ServerTransport, WorldHandle,
-        launch,
+        WorldOptions, launch,
     };
 
     use crate::net::conn::{MemoryEnd, memory_pipes};
+    use crate::renderer::distant::pregen::TerrainSource;
     use crate::ui::world_list::{self, WorldSummary};
 
     /// Holds the world folder for the session. Two clients writing the same
@@ -69,6 +71,38 @@ mod steel {
         server: Server,
         _lock: SessionLock,
         dir: PathBuf,
+        /// Eternal: the worlds' generators for distant terrain, kept once
+        /// the server has them so the game sees one source throughout.
+        terrain: std::sync::OnceLock<Arc<dyn TerrainSource>>,
+    }
+
+    /// Eternal: SteelMC's generators as distant terrain's source.
+    struct SteelTerrain(Arc<pomme_singleplayer::TerrainPreviews>);
+
+    impl TerrainSource for SteelTerrain {
+        fn extent(&self, dimension: &str) -> Option<(i32, i32)> {
+            self.0.extent(dimension)
+        }
+
+        fn generate_tile(
+            &self,
+            dimension: &str,
+            min: crate::position::ChunkPos,
+            size: i32,
+        ) -> Option<Vec<crate::renderer::distant::pregen::SourceColumn>> {
+            let tile = self.0.generate_tile(dimension, min.x, min.z, size)?;
+            Some(
+                tile.into_iter()
+                    .map(|(x, z, column)| {
+                        (
+                            crate::position::ChunkPos { x, z },
+                            column.sections,
+                            column.min_y,
+                        )
+                    })
+                    .collect(),
+            )
+        }
     }
 
     impl World {
@@ -98,6 +132,28 @@ mod steel {
             }
         }
 
+        /// Has the server stream as far as the client renders.
+        pub fn set_view_distance(&self, view_distance: u8) {
+            if let Some(handle) = self.handle() {
+                handle.set_view_distance(view_distance);
+            }
+        }
+
+        /// Eternal: has the server simulate as far as the Simulation
+        /// Distance option says.
+        pub fn set_simulation_distance(&self, simulation_distance: u8) {
+            if let Some(handle) = self.handle() {
+                handle.set_simulation_distance(simulation_distance);
+            }
+        }
+
+        /// Eternal: freezes the server while the pause screen is open.
+        pub fn set_paused(&self, paused: bool) {
+            if let Some(handle) = self.handle() {
+                handle.set_paused(paused);
+            }
+        }
+
         /// Asks the server to save and stop, whether or not it finished
         /// starting. Returns without waiting.
         pub fn begin_close(&self) {
@@ -115,6 +171,18 @@ mod steel {
         pub fn dir(&self) -> &Path {
             &self.dir
         }
+
+        /// Eternal: the world's generators, for distant terrain past what
+        /// the server streams, once the server is up.
+        pub fn terrain_source(&self) -> Option<Arc<dyn TerrainSource>> {
+            if let Some(source) = self.terrain.get() {
+                return Some(Arc::clone(source));
+            }
+            let previews = self.handle()?.terrain_previews()?;
+            Some(Arc::clone(self.terrain.get_or_init(|| {
+                Arc::new(SteelTerrain(previews)) as Arc<dyn TerrainSource>
+            })))
+        }
     }
 
     /// Starts `world` and hands back the client's end of the pipe.
@@ -122,6 +190,7 @@ mod steel {
         world: &WorldSummary,
         dir: &Path,
         view_distance: u8,
+        simulation_distance: u8,
     ) -> Result<(World, MemoryEnd), String> {
         if world.incompatible {
             // Vanilla `selectWorld.incompatible.description`.
@@ -142,7 +211,7 @@ It was last played in version {}.",
             save_path: dir.to_path_buf(),
             seed,
             view_distance,
-            simulation_distance: view_distance,
+            simulation_distance,
             game_mode: match world.game_mode {
                 world_list::GameMode::Survival => GameType::Survival,
                 world_list::GameMode::Creative => GameType::Creative,
@@ -154,6 +223,12 @@ It was last played in version {}.",
                 world_list::Difficulty::Hard => Difficulty::Hard,
             },
             allow_commands: world.allow_commands,
+            world: WorldOptions {
+                superflat: world.opts.superflat,
+                hardcore: world.hardcore,
+                generate_structures: world.opts.generate_structures,
+                bonus_chest: world.opts.bonus_chest,
+            },
             transport: ServerTransport {
                 read: Box::new(server.rx),
                 write: Box::new(server.tx),
@@ -165,6 +240,7 @@ It was last played in version {}.",
                 server: Server::Starting(pending),
                 _lock: lock,
                 dir: dir.to_path_buf(),
+                terrain: std::sync::OnceLock::new(),
             },
             client,
         ))
@@ -187,6 +263,18 @@ mod steel {
             match *self {}
         }
 
+        pub const fn set_view_distance(&self, _view_distance: u8) {
+            match *self {}
+        }
+
+        pub const fn set_simulation_distance(&self, _simulation_distance: u8) {
+            match *self {}
+        }
+
+        pub const fn set_paused(&self, _paused: bool) {
+            match *self {}
+        }
+
         pub const fn begin_close(&self) {
             match *self {}
         }
@@ -196,6 +284,12 @@ mod steel {
         }
 
         pub const fn dir(&self) -> &Path {
+            match *self {}
+        }
+
+        pub fn terrain_source(
+            &self,
+        ) -> Option<std::sync::Arc<dyn crate::renderer::distant::pregen::TerrainSource>> {
             match *self {}
         }
     }
@@ -208,6 +302,7 @@ mod steel {
         _world: &WorldSummary,
         _dir: &Path,
         _view_distance: u8,
+        _simulation_distance: u8,
     ) -> Result<(World, MemoryEnd), String> {
         Err(super::UNAVAILABLE_MESSAGE.to_owned())
     }

@@ -7,10 +7,15 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
+pomme-protocol = { path = "../pomme-protocol" }
 steel-core = { path = "../third_party/SteelMC/steel-core" }
 steel-login = { path = "../third_party/SteelMC/steel-login" }
 steel-registry = { path = "../third_party/SteelMC/steel-registry" }
 steel-utils = { path = "../third_party/SteelMC/steel-utils" }
 tokio = { workspace = true }
 tokio-util = { version = "0.7", features = ["rt"] }
+toml = "1.2"
 tracing = { workspace = true }
+
+[dev-dependencies]
+rayon = "1.12"

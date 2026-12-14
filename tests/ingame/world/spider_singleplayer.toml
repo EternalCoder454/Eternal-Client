@@ -1,0 +1,140 @@
+# Eternal: the spider in the integrated (SteelMC) world: hostile at night, and it
+# climbs a pillar (the synced climbing flag) to reach a player standing on top.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/fill 0 119 0 24 119 24 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/weather clear"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/fill 8 120 8 8 129 8 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 130 8.5 0 20"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/summon spider 8.5 120 13.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "spider", climbing = true }
+timeout_ms = 40000
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+chat = "/tp @s 8.5 130 8.5 0 75"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "spider_climbing"
+
+[[step]]
+expect = { entity = "spider", climbing = true }
+timeout_ms = 5000

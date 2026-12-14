@@ -1,0 +1,356 @@
+# Eternal: the integrated (SteelMC) server's Nether mobs. A ghast fires an exploding
+# fireball that hurts the player, a size 4 magma cube splits into half-size cubes, hurting
+# one zombified piglin angers its neighbours, and all four mobs show up in the Nether.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [320, 30]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "Fresh"
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamerule spawn_mobs false"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s 8.5 101 4.5 0 0"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+chat = "/execute in minecraft:the_nether run fill -2 99 -2 33 127 33 minecraft:blackstone hollow"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/execute in minecraft:the_nether run fill 0 100 0 31 100 31 minecraft:netherrack"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/tp @s 8.5 101 4.5 0 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { dimension = "the_nether" } }
+timeout_ms = 15000
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:zombified_piglin 4.5 101 12.5 {NoAI:1b}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:piglin 7.5 101 12.5 {NoAI:1b}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:magma_cube 11 101 12 {NoAI:1b,Size:3}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:ghast 8.5 106 22.5 {NoAI:1b}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "zombified_piglin" }
+timeout_ms = 10000
+
+[[step]]
+expect = { entity = "piglin" }
+timeout_ms = 10000
+
+[[step]]
+expect = { entity = "magma_cube" }
+timeout_ms = 10000
+
+[[step]]
+expect = { entity = "ghast" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "nether_mobs_lineup"
+
+[[step]]
+chat = "/tp @s 8.5 101 16.5 180 -30"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "nether_ghast"
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/effect give @s minecraft:fire_resistance 99999 0 true"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/effect give @s minecraft:resistance 99999 1 true"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 8.5 101 4.5 0 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:ghast 8.5 105 22.5"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { entity = "fireball" }
+timeout_ms = 60000
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "nether_fireball"
+
+[[step]]
+wait_ms = 9000
+
+[[step]]
+chat = "/execute unless entity @s[nbt={Health:20.0f}]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Test passed" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/effect give @s minecraft:resistance 99999 4 true"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/effect give @s minecraft:instant_health 1 5 true"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:magma_cube 8 101 10 {NoAI:1b,Size:3}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute if entity @e[type=minecraft:magma_cube,nbt={Size:3}]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Test passed" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/kill @e[type=minecraft:magma_cube,distance=..40]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/execute unless entity @e[type=minecraft:magma_cube,nbt={Size:3}]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Test passed" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/execute if entity @e[type=minecraft:magma_cube,nbt={Size:1}]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Test passed" }
+timeout_ms = 5000
+
+[[step]]
+screenshot = "nether_magma_split"
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:zombified_piglin 6.5 101 18.5 {Tags:[\"grp\"]}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:zombified_piglin 8.5 101 18.5 {Tags:[\"grp\"]}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute in minecraft:the_nether run summon minecraft:zombified_piglin 10.5 101 18.5 {Tags:[\"grp\"]}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/execute if entity @e[type=minecraft:zombified_piglin,tag=grp,distance=12..]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Test passed" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/damage @e[type=minecraft:zombified_piglin,tag=grp,sort=nearest,limit=1] 1 minecraft:player_attack by @s"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 12000
+
+[[step]]
+chat = "/execute if entity @e[type=minecraft:zombified_piglin,tag=grp,distance=..6]"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Count: 3" }
+timeout_ms = 5000
+
+[[step]]
+screenshot = "nether_piglin_anger"
+

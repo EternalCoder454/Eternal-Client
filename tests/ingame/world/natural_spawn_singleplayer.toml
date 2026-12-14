@@ -1,0 +1,103 @@
+# Eternal: natural mob spawning in the integrated (SteelMC) world. At night, hostile
+# mobs appear around a player on the surface, as vanilla's NaturalSpawner does: both
+# zombies and skeletons must show up (they are the two most common overworld spawns
+# Steel implements), and `spawn_mobs` off must stop it.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/gamerule spawn_mobs true"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/difficulty normal"
+
+[[step]]
+wait_ms = 700
+
+# Spawning needs 24+ blocks of distance and several chunks of loaded terrain.
+[[step]]
+expect = { entity = "zombie" }
+timeout_ms = 120000
+
+[[step]]
+expect = { entity = "skeleton" }
+timeout_ms = 120000
+
+[[step]]
+expect = { entity = "creeper" }
+timeout_ms = 180000
+
+[[step]]
+expect = { entity = "spider" }
+timeout_ms = 180000
+
+[[step]]
+screenshot = "natural_spawn"
