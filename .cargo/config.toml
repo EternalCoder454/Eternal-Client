@@ -2,3 +2,11 @@
 # msvc's link.exe is the slow one, so swap in the toolchain-bundled lld there.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
+# Eternal: the parallel compiler frontend (nightly). Measured 2026-12-14, 8
+# jobs: pomme-client from scratch 44.2 -> 37.0 s, an edit-rebuild 4.8 -> 4.6 s,
+# lowest free memory 21.8 -> 21.5 GB. Merged with any rustflags in the user's
+# own cargo config.
+rustflags = ["-Z", "threads=8"]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-Z", "threads=8"]

@@ -92,6 +92,14 @@ lto = "fat"
 inherits = "release"
 debug = true
 
+# Eternal: for benchmark comparisons (`perfbench.sh`), not for shipping: the
+# release build split into 16 units with line tables, which builds and links
+# several times faster. Compare a perf build only with another perf build.
+[profile.perf]
+inherits = "release"
+codegen-units = 16
+debug = "line-tables-only"
+
 # Mirrors steel's own dev overrides. Its workspace profile does not apply when
 # pomme is the root, and without these worldgen is unusably slow and the density
 # functions overflow-panic.
