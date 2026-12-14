@@ -69,13 +69,16 @@ impl MainMenu {
         let col_x = cx - COL_W / 2.0 * gs;
         let col_w = COL_W * gs;
 
-        common::push_minecraft_logo(
-            &mut elements,
-            cx,
-            LOGO_HEIGHT_OFFSET * gs,
-            gs,
-            SpriteId::MinecraftEdition,
-        );
+        // Eternal: the Eternal Client logo, edition included, in the 256x44
+        // place vanilla's logo takes.
+        elements.push(MenuElement::Image {
+            x: cx - 128.0 * gs,
+            y: LOGO_HEIGHT_OFFSET * gs,
+            w: 256.0 * gs,
+            h: 44.0 * gs,
+            sprite: SpriteId::EternalTitle,
+            tint: [1.0; 4],
+        });
 
         self.push_splash(
             &mut elements,

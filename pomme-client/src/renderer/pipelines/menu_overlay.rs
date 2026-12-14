@@ -3034,6 +3034,8 @@ pub enum SpriteId {
     MinecraftEdition,
     /// Vanilla `LogoRenderer.MINECRAFT_EDITION`, for vanilla's own screens.
     JavaEdition,
+    /// Eternal: the title screen's own logo, edition included.
+    EternalTitle,
     BedrockTitle,
     BedrockButton,
     BedrockButtonHover,
@@ -5197,6 +5199,16 @@ fn build_sprite_atlas(
             ),
             16,
             14,
+        ),
+        // Eternal: drawn where `minecraft.png` is, so cropped the same way.
+        (
+            SpriteId::EternalTitle,
+            load_resource_image(
+                resources,
+                &resource_id!("pomme:gui/title/eternal_title.png"),
+            ),
+            64,
+            44,
         ),
     ] {
         match image {

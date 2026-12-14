@@ -19,6 +19,8 @@ pub(crate) const POMME_UI_FONT: ResourceId = resource_id!("pomme:font/ui.ttf");
 pub(crate) const POMME_ICONS_FONT: ResourceId = resource_id!("pomme:font/icons.ttf");
 pub(crate) const POMME_ICON: ResourceId = resource_id!("pomme:textures/icon.png");
 pub(crate) const POMME_EDITION: ResourceId = resource_id!("pomme:gui/title/edition.png");
+// Eternal: the title screen's logo, laid out like vanilla `minecraft.png`.
+pub(crate) const ETERNAL_TITLE: ResourceId = resource_id!("pomme:gui/title/eternal_title.png");
 
 const ENTRIES: &[(ResourceId, &[u8])] = &[
     (
@@ -33,6 +35,10 @@ const ENTRIES: &[(ResourceId, &[u8])] = &[
     (
         POMME_EDITION,
         include_bytes!("../../../assets/gui/title/edition.png"),
+    ),
+    (
+        ETERNAL_TITLE,
+        include_bytes!("../../../assets/gui/title/eternal_title.png"),
     ),
 ];
 

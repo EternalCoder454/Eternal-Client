@@ -25,6 +25,10 @@ pub const MONO_FONT_FAMILY: &str = "JetBrains Mono";
 /// The window's backdrop.
 pub const BACKGROUND: &[u8] = include_bytes!("../assets/background.jpg");
 
+/// The Eternal Client logo, 1004x212 (the artwork plus one clear column, so
+/// half of it is a whole number of pixels).
+pub const BRAND: &[u8] = include_bytes!("../assets/brand.png");
+
 /// The icons the view draws with `svg()`, by path. `gear.svg` is Lucide's
 /// `settings` icon (ISC License, see `THIRD_PARTY_LICENSES.md`).
 pub struct Icons;
@@ -60,9 +64,4 @@ impl AssetSource for Icons {
             .map(|(p, _)| SharedString::from(*p))
             .collect())
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 }

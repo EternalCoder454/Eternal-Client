@@ -35,6 +35,8 @@ use crate::theme::{
 const WIDTH: f32 = 1280.;
 const HEIGHT: f32 = 800.;
 const TITLE_BAR: f32 = 38.;
+/// `assets::BRAND`'s 1004x212, halved.
+const LOGO_SIZE: [f32; 2] = [502., 106.];
 
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -79,6 +81,7 @@ struct Launcher {
     /// The last thing worth telling: what went wrong, or what happened.
     status: Option<(SharedString, bool)>,
     background: Arc<Image>,
+    brand: Arc<Image>,
     /// The launcher's window; `None` while it's hidden for the game.
     window: Option<AnyWindowHandle>,
     /// The game log, and whether it fills the window.
@@ -116,6 +119,7 @@ impl Launcher {
                 ImageFormat::Jpeg,
                 assets::BACKGROUND.to_vec(),
             )),
+            brand: Arc::new(Image::from_bytes(ImageFormat::Png, assets::BRAND.to_vec())),
             window: None,
             log,
             log_open: false,
@@ -452,8 +456,14 @@ impl Launcher {
             )
     }
 
+    /// The logo at half its pixel size: whole source pixels on a 2x
+    /// display, an even 2x2 average on a 1x one.
     fn logo(&self) -> Div {
-        div()
+        div().child(
+            img(self.brand.clone())
+                .w(px(LOGO_SIZE[0]))
+                .h(px(LOGO_SIZE[1])),
+        )
     }
 
     fn account_box(&self, cx: &mut Context<Self>) -> Div {
@@ -864,6 +874,10 @@ impl Launcher {
         )
     }
 }
+
+// Eternal: `LAUNCHER_SHOT_DIR=... cargo test launcher_shot`.
+#[cfg(test)]
+mod shot;
 
 impl Render for Launcher {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
