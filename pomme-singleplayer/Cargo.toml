@@ -22,3 +22,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 rayon = "1.12"
+# Eternal: a protocol client for the LAN login tests.
+aes = "0.9"
+cfb8 = "0.9"
+rand = { workspace = true }
+rsa = { workspace = true }

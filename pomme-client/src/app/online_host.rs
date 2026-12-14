@@ -31,10 +31,16 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
                 || "Eternal world".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             );
-            toggled = Some(match world.open_lan(0, &motd) {
+            let signed_in = core.user.access_token.is_some();
+            toggled = Some(match world.open_lan(0, &motd, signed_in) {
                 Ok(port) => {
                     online::set_lan_port(port);
-                    (format!("Local game hosted on port {port}"), GREEN)
+                    let note = if signed_in {
+                        ""
+                    } else {
+                        ". You are not signed in, so guests are not verified"
+                    };
+                    (format!("Local game hosted on port {port}{note}"), GREEN)
                 }
                 Err(error) => (format!("Unable to host local game: {error}"), RED),
             });

@@ -5,9 +5,11 @@
 //! the local player (whose own connection stays the in-memory pipe). While
 //! open, a beacon in vanilla's `LanServerPinger` format goes to
 //! 224.0.2.60:4445 every 1.5 s, so the Multiplayer screen of anyone on the
-//! network lists the world. The server is offline-mode, so guests are not
-//! authenticated: this is for a network the host trusts, or for friends who
-//! were handed the invite code.
+//! network lists the world. The server config is offline (the host's own
+//! connection is an in-process pipe), so each guest connection carries its own
+//! login policy: with a signed-in host guests are encrypted and verified with
+//! the session server as in vanilla's LAN; with an offline host they are not
+//! verified. Guests cannot take the name or UUID of a connected player.
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
@@ -15,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use steel_core::server::Server;
-use steel_login::{JavaTcpClient, ServerConnectionSession};
+use steel_login::{GuestLogin, JavaTcpClient, ServerConnectionSession};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -28,7 +30,7 @@ pub const MULTICAST: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(224, 0, 2, 6
 pub const MAX_GUESTS: u32 = 8;
 
 enum Request {
-    Open(std::net::TcpListener, String),
+    Open(std::net::TcpListener, String, GuestLogin),
     Close,
 }
 
@@ -40,7 +42,12 @@ pub(crate) struct LanControl {
 }
 
 impl LanControl {
-    pub(crate) fn open(&self, requested: u16, motd: &str) -> Result<u16, String> {
+    pub(crate) fn open(
+        &self,
+        requested: u16,
+        motd: &str,
+        guests: GuestLogin,
+    ) -> Result<u16, String> {
         if self.port() != 0 {
             return Err("already open".to_owned());
         }
@@ -57,7 +64,7 @@ impl LanControl {
         self.requests
             .lock()
             .expect("lan requests")
-            .push(Request::Open(listener, beacon_text(motd)));
+            .push(Request::Open(listener, beacon_text(motd), guests));
         Ok(port)
     }
 
@@ -90,7 +97,7 @@ impl LanControl {
                         token.cancel();
                     }
                 }
-                Request::Open(listener, text) => {
+                Request::Open(listener, text, guests) => {
                     if let Some(token) = open.take() {
                         token.cancel();
                     }
@@ -104,6 +111,7 @@ impl LanControl {
                         Arc::clone(server),
                         token.clone(),
                         tasks.clone(),
+                        guests,
                     ));
                     tokio::spawn(announce(text, port, token.clone()));
                     *open = Some(token);
@@ -118,6 +126,7 @@ async fn accept_loop(
     server: Arc<Server>,
     cancel: CancellationToken,
     tasks: TaskTracker,
+    guests: GuestLogin,
 ) {
     // The local player is id 0.
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -140,9 +149,25 @@ async fn accept_loop(
             Arc::clone(&session),
             tasks.clone(),
         );
+        client.set_guest_login(guests.clone());
         let client = Arc::new(client);
         client.start_outgoing_packet_task(outgoing);
         client.start_incoming_packet_task(incoming);
+    }
+}
+
+/// Environment variable naming a session server's `hasJoined` URL, for tests
+/// against a mock. Unset is Mojang's.
+pub const SESSION_SERVER_ENV: &str = "ETERNAL_SESSION_SERVER";
+
+/// The login policy for guests: verified when the host is signed in.
+#[must_use]
+pub fn guest_login(host_signed_in: bool) -> GuestLogin {
+    GuestLogin {
+        online: host_signed_in,
+        auth_server: std::env::var(SESSION_SERVER_ENV)
+            .ok()
+            .filter(|url| !url.is_empty()),
     }
 }
 

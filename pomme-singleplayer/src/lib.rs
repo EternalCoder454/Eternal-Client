@@ -41,6 +41,7 @@ mod server_plugins;
 mod terrain;
 pub use lan::{MULTICAST as LAN_MULTICAST, beacon_packet, parse_beacon};
 pub use server_plugins::{PluginSession, ServerPluginSpec};
+pub use steel_login::GuestLogin;
 pub use terrain::{PreviewColumn, TerrainPreviews};
 
 /// The furthest render distance the client offers, which the server's
@@ -285,11 +286,20 @@ impl WorldHandle {
 
     /// Eternal: Open to LAN. Listens on `port` (0 picks a free one), admits
     /// guests, and announces `motd` on the local network. Returns the port.
+    /// With `host_signed_in` guests are verified with the session server.
     ///
     /// # Errors
     /// When the port cannot be bound or the world is already open.
-    pub fn open_lan(&self, port: u16, motd: &str) -> Result<u16, String> {
-        self.live.lan.open(port, motd)
+    pub fn open_lan(&self, port: u16, motd: &str, host_signed_in: bool) -> Result<u16, String> {
+        self.open_lan_as(port, motd, lan::guest_login(host_signed_in))
+    }
+
+    /// [`Self::open_lan`] with the guests' login policy spelled out.
+    ///
+    /// # Errors
+    /// As `open_lan`.
+    pub fn open_lan_as(&self, port: u16, motd: &str, guests: GuestLogin) -> Result<u16, String> {
+        self.live.lan.open(port, motd, guests)
     }
 
     /// Eternal: stops listening and announcing. Guests already in stay until
@@ -548,8 +558,9 @@ fn runtime_config(options: &LaunchOptions, chunk_threads: usize) -> RuntimeConfi
         max_players: lan::MAX_GUESTS,
         view_distance: MAX_VIEW_DISTANCE,
         simulation_distance: options.simulation_distance,
-        // The only player is this process, so there is nobody to authenticate
-        // and nothing on the wire to encrypt or compress.
+        // The host is this process, so its connection needs no authentication,
+        // encryption or compression. LAN guests override the first two per
+        // connection (see `lan`).
         online_mode: false,
         encryption: false,
         compression: None,
@@ -622,6 +633,9 @@ fn overworld_entry(options: &LaunchOptions, mut entry: WorldEntryConfig) -> Worl
     }
     entry
 }
+
+#[cfg(test)]
+mod lan_login_tests; // Eternal
 
 #[cfg(test)]
 mod tests {
