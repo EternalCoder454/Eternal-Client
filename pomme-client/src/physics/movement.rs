@@ -35,7 +35,6 @@ const WATER_ACCELERATION: f32 = 0.02;
 const WATER_EFFICIENT_DRAG: f32 = 0.546_000_06;
 const WATER_HORIZONTAL_DRAG: f32 = 0.8;
 const WATER_HORIZONTAL_DRAG_SPRINT: f32 = 0.9;
-const WATER_VERTICAL_DRAG: f32 = 0.8;
 const SPRINT_JUMP_BOOST: f64 = 0.2;
 const FLYING_VERTICAL_FRICTION: f64 = 0.6;
 // Vanilla Player.getFlyingSpeed values are floats.
@@ -46,6 +45,14 @@ const JUMP_DELAY_TICKS: u32 = 10;
 const FLUID_JUMP_THRESHOLD: f64 = 0.4;
 // Vanilla `LivingEntity.jumpInLiquid` / `goDownInWater` add/subtract 0.04f.
 const LIQUID_JUMP_ACCELERATION: f32 = 0.04;
+// `Fluid.Properties.drag` of water and lava.
+const WATER_VERTICAL_DRAG: f32 = 0.8;
+const LAVA_FLUID_DRAG: f32 = 0.5;
+const LAVA_ACCELERATION: f32 = 0.02;
+const DOLPHINS_GRACE_DRAG: f32 = 0.96;
+// Vanilla `jumpOutOfFluid`'s probe height and its upward push, both floats.
+const FLUID_STEP_PROBE: f32 = 0.6;
+const FLUID_EXIT_PUSH: f32 = 0.3;
 const FLY_TOGGLE_WINDOW: u32 = 7;
 // Mth.equal(double, double) widens the float EPSILON constant to double.
 const MTH_EQUAL_EPSILON: f64 = 1.0e-5_f32 as f64;
@@ -97,6 +104,13 @@ pub fn tick(
     // `Player.tick` snapshots `wasUnderwater` before `Entity.baseTick`
     // refreshes fluid contact (and applies its current).
     player.under_water = player.eyes_in_water;
+    // `Entity.baseTick`.
+    player.was_in_powder_snow = player.in_powder_snow;
+    player.in_powder_snow = false;
+    // `Player.tick`: a spectator never stands on anything.
+    if is_spectator(player.game_mode) || is_passenger {
+        player.on_ground = false;
+    }
     player.update_water_state(world.chunks, world.block_state_table, tags, is_passenger);
     player.movement_sounds.first_tick = false;
 
@@ -179,16 +193,19 @@ pub fn tick(
     let mut jump_held = raw_jump_held;
     apply_living_immobility(player, &mut forward, &mut strafe, &mut jump_held);
 
-    // Vanilla `LivingEntity.aiStep`: swim upward when submerged past the jump
-    // threshold, otherwise a full jump off the ground or the shallow-fluid
-    // floor. TODO: lava `jumpInLiquid`.
+    // Vanilla `LivingEntity.aiStep`: swim up in any fluid deeper than the
+    // jump threshold (none once off the ground), otherwise a full jump off
+    // the ground.
     if jump_held && player.is_affected_by_fluids() {
-        let in_water = player.in_water && player.fluid_height > 0.0;
-        if in_water && (!player.on_ground || player.fluid_height > FLUID_JUMP_THRESHOLD) {
+        let threshold = if player.on_ground {
+            fluid_jump_threshold(player)
+        } else {
+            0.0
+        };
+        if player.fluid_height > threshold || player.lava_height > threshold {
+            // `jumpInLiquid`.
             player.velocity.y += f64::from(LIQUID_JUMP_ACCELERATION);
-        } else if (player.on_ground || (in_water && player.fluid_height <= FLUID_JUMP_THRESHOLD))
-            && player.no_jump_delay == 0
-        {
+        } else if player.on_ground && player.no_jump_delay == 0 {
             jump_from_ground(player, world, tags, sin_y_rot, cos_y_rot);
             player.no_jump_delay = JUMP_DELAY_TICKS;
         }
@@ -200,6 +217,10 @@ pub fn tick(
     // rest of it is the server's.
     if player.fall_flying && player.velocity.y > -0.5 && player.fall_distance > 1.0 {
         player.fall_distance = 1.0;
+    }
+    // `LivingEntity.aiStep`: slow falling and levitation forgive any fall.
+    if player.effects.has("slow_falling") || player.effects.has("levitation") {
+        player.fall_distance = 0.0;
     }
     player.move_forward = forward;
     player.move_strafe = strafe;
@@ -222,6 +243,8 @@ pub fn tick(
     );
 
     stop_flying_on_ground(player);
+    // `LivingEntity.tick`'s `applyEffectsFromBlocks`, after `aiStep`.
+    apply_inside_block_effects(player, world, input.performing_action(input::Action::Sneak));
 
     // `Player.updatePlayerPose` runs after movement, so the new pose applies
     // from next tick.
@@ -273,7 +296,6 @@ fn apply_living_immobility(
 
 /// Vanilla `LivingEntity.travel`: fluid travel only when fluids affect the
 /// player (not while flying).
-// TODO: lava travel.
 #[allow(clippy::too_many_arguments)]
 fn travel(
     player: &mut LocalPlayer,
@@ -286,18 +308,34 @@ fn travel(
     sin_y_rot: f32,
     cos_y_rot: f32,
 ) {
-    if player.in_water && player.is_affected_by_fluids() {
-        tick_water(
-            player,
-            input,
-            world,
-            tags,
-            is_passenger,
-            forward,
-            strafe,
-            sin_y_rot,
-            cos_y_rot,
-        );
+    // `shouldTravelInFluid`: touching any fluid, which the player can't stand
+    // on.
+    if player.in_liquid() && player.is_affected_by_fluids() {
+        if player.in_water {
+            tick_water(
+                player,
+                input,
+                world,
+                tags,
+                is_passenger,
+                forward,
+                strafe,
+                sin_y_rot,
+                cos_y_rot,
+            );
+        } else {
+            tick_lava(
+                player,
+                input,
+                world,
+                tags,
+                is_passenger,
+                forward,
+                strafe,
+                sin_y_rot,
+                cos_y_rot,
+            );
+        }
     } else if player.fall_flying {
         travel_fall_flying(
             player,
@@ -327,8 +365,7 @@ fn travel(
 
 /// `Player.tryToStartFallFlying`.
 fn try_to_start_fall_flying(player: &mut LocalPlayer, is_passenger: bool, selected: u8) -> bool {
-    // TODO: `isInLiquid` is lava too.
-    if !player.fall_flying && player.can_glide(is_passenger, selected) && !player.in_water {
+    if !player.fall_flying && player.can_glide(is_passenger, selected) && !player.in_liquid() {
         player.set_fall_flying(true);
         return true;
     }
@@ -653,6 +690,8 @@ fn tick_land(
     // Vanilla `travelInAir` samples on-ground once before the move and reuses
     // it for the end-of-tick drag, so a jump launches with ground friction.
     let on_ground_at_start = player.on_ground;
+    // `getBlockPosBelowThatAffectsMyMovement`, before the move.
+    let below_pos = on_pos(player, world, tags, 0.500_001);
 
     let saved_vy = player.velocity.y;
     let block_friction = if on_ground_at_start {
@@ -688,21 +727,35 @@ fn tick_land(
         cos_y_rot,
     );
 
-    // TODO: `wasInPowderSnow && canEntityWalkOnPowderSnow` also takes the
-    // impulse.
+    // Powder snow climbs too, for a player it holds up.
     if (player.horizontal_collision || input.performing_action(input::Action::Jump))
-        && on_climbable(player, world.chunks, world.block_state_table, tags)
+        && (on_climbable(player, world.chunks, world.block_state_table, tags)
+            || (player.was_in_powder_snow && player.inventory.wears_leather_boots()))
     {
         player.velocity.y = CLIMB_UP_VELOCITY;
     }
 
-    // `Entity.move`, before gravity and drag.
-    let speed_factor = block_speed_factor(player, world, tags);
-    player.velocity.x *= f64::from(speed_factor);
-    player.velocity.z *= f64::from(speed_factor);
-
-    // TODO: over an unloaded chunk vanilla sets vy to -0.1 instead.
-    player.velocity.y -= gravity(player);
+    // `Entity.move`'s block speed factor was applied by the move itself.
+    // Over an unloaded chunk the client holds the player up instead of
+    // letting it fall through the void.
+    if let Some(amplifier) = player.effects.amplifier_of("levitation") {
+        player.velocity.y += (0.05 * f64::from(amplifier + 1) - player.velocity.y) * 0.2;
+    } else if world
+        .chunks
+        .get_chunk(&crate::position::ChunkPos::new(
+            below_pos.x.div_euclid(16),
+            below_pos.z.div_euclid(16),
+        ))
+        .is_some()
+    {
+        player.velocity.y -= gravity(player);
+    } else {
+        player.velocity.y = if player.position.y > f64::from(world.chunks.min_y()) {
+            -0.1
+        } else {
+            0.0
+        };
+    }
     player.velocity.y *= f64::from(air_drag(player, VERTICAL_DRAG));
 
     let h_friction = block_friction * air_drag(player, HORIZONTAL_DRAG);
@@ -767,6 +820,8 @@ fn tick_water(
     let is_falling = player.velocity.y <= 0.0;
     let old_y = player.position.y;
     let saved_vy = player.velocity.y;
+    // `travelInFluid` reads the effective gravity before the move.
+    let fluid_gravity = gravity(player);
 
     // `LivingEntity.travelInWater`.
     let mut slow_down = if player.sprinting {
@@ -783,7 +838,9 @@ fn tick_water(
         slow_down += (WATER_EFFICIENT_DRAG - slow_down) * water_walker;
         speed += (movement_speed(player) - speed) * water_walker;
     }
-    // TODO: dolphin's grace sets the drag to 0.96.
+    if player.effects.has("dolphins_grace") {
+        slow_down = DOLPHINS_GRACE_DRAG;
+    }
     move_relative(player, forward, strafe, speed, sin_y_rot, cos_y_rot);
 
     apply_collision(
@@ -797,7 +854,6 @@ fn tick_water(
         sin_y_rot,
         cos_y_rot,
     );
-    // TODO: `Entity.move`'s block speed factor also applies in water.
 
     if player.horizontal_collision
         && on_climbable(player, world.chunks, world.block_state_table, tags)
@@ -812,24 +868,106 @@ fn tick_water(
     // `LivingEntity.getFluidFallingAdjustedMovement`.
     player.velocity.y = water_falling_adjusted_y(
         player.velocity.y,
-        gravity(player),
+        fluid_gravity,
         is_falling,
         player.sprinting,
     );
 
-    // `LivingEntity.jumpOutOfFluid`.
-    if player.horizontal_collision {
-        let y_offset =
-            player.velocity.y + f64::from(step_height(player)) - player.position.y + old_y;
-        let ctx = collision_context(player, input.performing_action(input::Action::Sneak));
-        let probe =
-            player
-                .bounding_box()
-                .offset(dvec3(player.velocity.x, y_offset, player.velocity.z));
-        if no_collision(world, &probe, &ctx) && !contains_any_liquid(world, &probe) {
-            player.velocity.y = f64::from(0.3_f32);
-        }
+    jump_out_of_fluid(player, input, world, old_y);
+
+    overwrite_flying_vy(player, saved_vy);
+}
+
+/// `Entity.getFluidJumpThreshold`: a body with its eyes under 0.4 above its
+/// feet floats at any depth.
+fn fluid_jump_threshold(player: &LocalPlayer) -> f64 {
+    if f64::from(player.target_eye_height()) < 0.4 {
+        0.0
+    } else {
+        FLUID_JUMP_THRESHOLD
     }
+}
+
+/// `LivingEntity.jumpOutOfFluid`: a jumping or swimming player pushed against
+/// a ledge at the surface hops onto it.
+fn jump_out_of_fluid(
+    player: &mut LocalPlayer,
+    input: &InputState,
+    world: CollisionWorld<'_>,
+    old_y: f64,
+) {
+    let jumping = input.performing_action(input::Action::Jump) || player.auto_jumping;
+    if !(jumping || player.swimming) || !player.horizontal_collision {
+        return;
+    }
+    let y_offset = player.velocity.y + f64::from(FLUID_STEP_PROBE) - player.position.y + old_y;
+    let ctx = collision_context(player, input.performing_action(input::Action::Sneak));
+    let probe = player
+        .bounding_box()
+        .offset(dvec3(player.velocity.x, y_offset, player.velocity.z));
+    if no_collision(world, &probe, &ctx) && !contains_any_liquid(world, &probe) {
+        player.velocity.y = f64::from(FLUID_EXIT_PUSH);
+    }
+}
+
+/// `LivingEntity.travelInLava`.
+#[allow(clippy::too_many_arguments)]
+fn tick_lava(
+    player: &mut LocalPlayer,
+    input: &InputState,
+    world: CollisionWorld<'_>,
+    tags: &BlockTags,
+    is_passenger: bool,
+    forward: f32,
+    strafe: f32,
+    sin_y_rot: f32,
+    cos_y_rot: f32,
+) {
+    // `travelInFluid` samples these before the move.
+    let is_falling = player.velocity.y <= 0.0;
+    let old_y = player.position.y;
+    let saved_vy = player.velocity.y;
+    let fluid_gravity = gravity(player);
+
+    move_relative(
+        player,
+        forward,
+        strafe,
+        LAVA_ACCELERATION,
+        sin_y_rot,
+        cos_y_rot,
+    );
+    apply_collision(
+        player,
+        input,
+        world,
+        tags,
+        is_passenger,
+        forward,
+        strafe,
+        sin_y_rot,
+        cos_y_rot,
+    );
+
+    // `isFluidDeepEnoughToSwim(LAVA)`: the fluid height is as of the move.
+    let drag = f64::from(LAVA_FLUID_DRAG);
+    if player.lava_height > fluid_jump_threshold(player) {
+        *player.velocity *= drag;
+    } else {
+        player.velocity.x *= drag;
+        player.velocity.y *= 0.800_000_011_920_929_f64;
+        player.velocity.z *= drag;
+        player.velocity.y = water_falling_adjusted_y(
+            player.velocity.y,
+            fluid_gravity,
+            is_falling,
+            player.sprinting,
+        );
+    }
+    if fluid_gravity != 0.0 {
+        player.velocity.y += -fluid_gravity / 4.0;
+    }
+    jump_out_of_fluid(player, input, world, old_y);
 
     overwrite_flying_vy(player, saved_vy);
 }
@@ -876,10 +1014,27 @@ fn apply_collision(
     sin_y_rot: f32,
     cos_y_rot: f32,
 ) {
+    // `Entity.move` with `noPhysics` (a spectator): straight through
+    // everything, with no collision state, ground, sound or speed factor.
+    if is_spectator(player.game_mode) {
+        let movement = *player.velocity;
+        player.position += movement;
+        player.horizontal_collision = false;
+        player.minor_horizontal_collision = false;
+        return;
+    }
     let aabb = player.bounding_box();
     let shift_down = input.performing_action(input::Action::Sneak);
     let ctx = collision_context(player, shift_down);
-    let delta = back_off_from_edge(world, player, *player.velocity, shift_down, &ctx);
+    // `Entity.move`: what the last tick's cobweb or powder snow stuck the
+    // player in scales this move once, and stops it.
+    let mut movement = *player.velocity;
+    if player.stuck_speed.length_squared() > 1.0e-7 {
+        movement *= player.stuck_speed;
+        player.stuck_speed = DVec3::ZERO;
+        *player.velocity = DVec3::ZERO;
+    }
+    let delta = back_off_from_edge(world, player, movement, shift_down, &ctx);
     let (resolved, on_ground) = resolve_collision(
         world,
         aabb,
@@ -892,9 +1047,14 @@ fn apply_collision(
     let collided = collided_axes(delta, resolved);
     let horizontal_collision = collided[0] || collided[2];
 
-    // TODO: `Entity.move`'s stuck speed (cobweb, berry bush, powder snow) and
-    // its skip of sub-1e-7 moves.
-    player.position += resolved;
+    // A move shorter than 1e-7 that lost nothing to a collision is dropped.
+    let moved = resolved.length_squared();
+    let before: DVec3 = player.position.into();
+    if moved > 1.0e-7 || delta.length_squared() - moved < 1.0e-7 {
+        player.position += resolved;
+        let after: DVec3 = player.position.into();
+        player.moves_this_tick.push((before, after, delta));
+    }
     player.horizontal_collision = horizontal_collision;
     player.minor_horizontal_collision = horizontal_collision
         && is_minor_horizontal_collision(forward, strafe, sin_y_rot, cos_y_rot, resolved);
@@ -911,6 +1071,153 @@ fn apply_collision(
     if !is_passenger {
         movement_sound::emit(player, world, tags, shift_down, mv);
     }
+    // `Entity.move`'s last step: the block speed factor, in air, water and
+    // lava alike.
+    let speed_factor = f64::from(block_speed_factor(player, world, tags));
+    player.velocity.x *= speed_factor;
+    player.velocity.z *= speed_factor;
+}
+
+/// `Entity.applyEffectsFromBlocks` for the blocks that slow or hold the
+/// player (cobweb, sweet berry bush, powder snow): the cells the tick's moves
+/// swept through, each move taken an axis at a time (`axisStepOrder`).
+fn apply_inside_block_effects(
+    player: &mut LocalPlayer,
+    world: CollisionWorld<'_>,
+    descending: bool,
+) {
+    let moves = std::mem::take(&mut player.moves_this_tick);
+    // `isAffectedByBlocks`: not with `noPhysics`.
+    if is_spectator(player.game_mode) {
+        return;
+    }
+    let pos: DVec3 = player.position.into();
+    let mut segments: Vec<(DVec3, DVec3)> = Vec::new();
+    match moves.last() {
+        None => segments.push((pos, pos)),
+        Some(&(_, last, _)) => {
+            for &(from, to, original) in &moves {
+                let delta = to - from;
+                if delta.length_squared() > 0.0 {
+                    let order = if original.x.abs() < original.z.abs() {
+                        [1, 2, 0]
+                    } else {
+                        [1, 0, 2]
+                    };
+                    let mut current = from;
+                    for axis in order {
+                        if delta[axis] != 0.0 {
+                            let mut next = current;
+                            next[axis] += delta[axis];
+                            segments.push((current, next));
+                            current = next;
+                        }
+                    }
+                } else {
+                    segments.push((from, to));
+                }
+            }
+            if last.distance_squared(pos) > 9.999_999_439_624_929e-11 {
+                segments.push((last, pos));
+            }
+        }
+    }
+
+    const INSIDE_MARGIN: f64 = 1.0e-5_f32 as f64;
+    let aabb = player.bounding_box();
+    let low = aabb.min - pos + DVec3::splat(INSIDE_MARGIN);
+    let high = aabb.max - pos - DVec3::splat(INSIDE_MARGIN);
+    let table = world.block_state_table;
+    let in_block = world.block_data(BlockPos::new(
+        pos.x.floor() as i32,
+        pos.y.floor() as i32,
+        pos.z.floor() as i32,
+    ));
+    let in_powder_snow_block = in_block.id() == "powder_snow";
+    let weaving = player.effects.has("weaving");
+    let ctx = collision_context(player, descending);
+    let mut stuck = None;
+    for (from, to) in segments {
+        let min = from.min(to) + low;
+        let max = from.max(to) + high;
+        for z in min.z.floor() as i32..=max.z.floor() as i32 {
+            for y in min.y.floor() as i32..=max.y.floor() as i32 {
+                for x in min.x.floor() as i32..=max.x.floor() as i32 {
+                    let cell = BlockPos::new(x, y, z);
+                    let id = world.block_data(cell).id();
+                    if !matches!(id, "cobweb" | "sweet_berry_bush" | "powder_snow") {
+                        continue;
+                    }
+                    // `getEntityInsideCollisionShape`: a block, but powder
+                    // snow's own collision shape for this entity when it
+                    // has one (the 0.9 high one while falling).
+                    let mut shapes = Vec::new();
+                    if id == "powder_snow" {
+                        let state = world.chunks.get_block_state(x, y, z);
+                        state_boxes(table, state, cell, &ctx, DVec3::ZERO, &mut shapes);
+                    }
+                    if shapes.is_empty() {
+                        shapes.push(Aabb::block(x, y, z));
+                    }
+                    if !shapes
+                        .iter()
+                        .any(|shape| swept_overlap(from, to, low, high, shape))
+                    {
+                        continue;
+                    }
+                    match id {
+                        "cobweb" => {
+                            stuck = Some(if weaving {
+                                dvec3(0.5, 0.25, 0.5)
+                            } else {
+                                dvec3(0.25, f64::from(0.05_f32), 0.25)
+                            });
+                        }
+                        "sweet_berry_bush" => {
+                            stuck = Some(dvec3(f64::from(0.8_f32), 0.75, f64::from(0.8_f32)));
+                        }
+                        _ => {
+                            // A living entity is held only inside powder
+                            // snow at its feet.
+                            if in_powder_snow_block {
+                                stuck = Some(dvec3(f64::from(0.9_f32), 1.5, f64::from(0.9_f32)));
+                            }
+                            player.in_powder_snow = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // `Player.makeStuckInBlock`: not while flying.
+    if let Some(stuck) = stuck
+        && !player.flying
+    {
+        player.fall_distance = 0.0;
+        player.stuck_speed = stuck;
+    }
+}
+
+/// `Entity.collidedWithShapeMovingFrom`: whether a box with offsets `low` and
+/// `high` from its position overlaps `shape` somewhere along `from` to `to`.
+fn swept_overlap(from: DVec3, to: DVec3, low: DVec3, high: DVec3, shape: &Aabb) -> bool {
+    let delta = to - from;
+    let (mut t_low, mut t_high) = (0.0_f64, 1.0_f64);
+    for axis in 0..3 {
+        let (box_min, box_max) = (from[axis] + low[axis], from[axis] + high[axis]);
+        if delta[axis] == 0.0 {
+            if !(box_min < shape.max[axis] && box_max > shape.min[axis]) {
+                return false;
+            }
+            continue;
+        }
+        let a = (shape.min[axis] - box_max) / delta[axis];
+        let b = (shape.max[axis] - box_min) / delta[axis];
+        let (enter, leave) = if a < b { (a, b) } else { (b, a) };
+        t_low = t_low.max(enter);
+        t_high = t_high.min(leave);
+    }
+    t_low < t_high || (t_low == t_high && t_low == 0.0)
 }
 
 /// `LocalPlayer.updateAutoJump`, after each of the player's own moves: walking
@@ -1085,6 +1392,13 @@ fn settle_after_move(
     }
     if !player.in_water && resolved.y < 0.0 {
         player.fall_distance -= f64::from(resolved.y as f32);
+    }
+    // `updateFallDistanceAndCheckFallDamage`: the fluid's multiplier (water
+    // 0, lava 0.5).
+    if player.in_water {
+        player.fall_distance = 0.0;
+    } else if player.lava_height > 0.0 {
+        player.fall_distance *= f64::from(0.5_f32);
     }
     if on_ground {
         if player.fall_distance > 0.0 {
@@ -1431,9 +1745,15 @@ fn air_drag(player: &LocalPlayer, drag: f32) -> f32 {
 }
 
 /// `LivingEntity.getDefaultGravity`.
-// TODO: `getEffectiveGravity` caps it at 0.01 while falling with slow falling.
+/// `LivingEntity.getEffectiveGravity`: capped at 0.01 while falling with slow
+/// falling.
 fn gravity(player: &LocalPlayer) -> f64 {
-    player.attribute(AttributeKind::Gravity)
+    let gravity = player.attribute(AttributeKind::Gravity);
+    if player.velocity.y <= 0.0 && player.effects.has("slow_falling") {
+        gravity.min(0.01)
+    } else {
+        gravity
+    }
 }
 
 /// `LivingEntity.maxUpStep`.
@@ -3784,3 +4104,6 @@ mod tests {
         assert!(player.is_visually_swimming());
     }
 }
+
+#[cfg(test)]
+mod parity_tests;

@@ -1,7 +1,6 @@
 //! Cave culling: the per-section VisGraph flood fill, and the section walk
 //! over a whole render distance.
 
-use std::collections::HashMap;
 use std::hint::black_box;
 
 use criterion::Criterion;
@@ -9,7 +8,7 @@ use criterion::Criterion;
 use super::fixtures::{Assets, EYE, Scene, build_world, columns_within};
 use crate::position::ChunkPos;
 use crate::renderer::chunk::occlusion_graph::{
-    VisibilitySet, compute_visibility, compute_visible_mask,
+    SectionVis, VisibilitySet, compute_visibility, compute_visible_mask,
 };
 use crate::world::chunk::{OVERWORLD_HEIGHT, OVERWORLD_MIN_Y};
 
@@ -61,18 +60,20 @@ pub fn bench_walk(c: &mut Criterion) {
     let cam_si = (EYE.y as i32 - OVERWORLD_MIN_Y) / 16;
 
     let mut group = c.benchmark_group("section_walk");
-    for rd in [8, 16, 32] {
+    for rd in [8, 12, 16, 32] {
         let mut rng = fastrand::Rng::with_seed(0x5345_4354);
-        let mut section_vis = HashMap::new();
+        let mut section_vis = SectionVis::default();
         for pos in columns_within(rd) {
-            for si in 0..SECTION_COUNT {
-                let vis = if si >= cam_si - 1 || rng.u32(0..10) == 0 {
-                    VisibilitySet::all()
-                } else {
-                    VisibilitySet::none()
-                };
-                section_vis.insert((pos, si), vis);
-            }
+            let column = (0..SECTION_COUNT)
+                .map(|si| {
+                    if si >= cam_si - 1 || rng.u32(0..10) == 0 {
+                        VisibilitySet::all()
+                    } else {
+                        VisibilitySet::none()
+                    }
+                })
+                .collect();
+            section_vis.insert(pos, column);
         }
         group.bench_function(format!("rd{rd}"), |b| {
             b.iter(|| {

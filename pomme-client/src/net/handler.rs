@@ -299,6 +299,13 @@ pub(crate) fn decode_raw_game_packet(
             super::map_wire::handle_raw_map_packet(packet_id, payload, event_tx),
         )
     })
+    // Eternal: packets pomme used to skip.
+    .or_else(|| {
+        claimed(
+            "misc",
+            super::misc_wire::handle_raw_misc_packet(packet_id, payload, event_tx),
+        )
+    })
     .or_else(|| ignored(packet_id).then_some(("ignored", Ok(()))))
     .or_else(|| {
         claimed(
@@ -355,10 +362,6 @@ pub(crate) fn decode_raw_game_packet(
 // TODO: features pomme lacks (world border, maps, ticking state, debug
 // renderers and more).
 const IGNORED_PACKETS: &[&str] = &[
-    "block_destruction",
-    "bundle_delimiter",
-    "change_difficulty",
-    "custom_chat_completions",
     "custom_payload",
     "custom_report_details",
     "debug/block_value",
@@ -366,20 +369,12 @@ const IGNORED_PACKETS: &[&str] = &[
     "debug/entity_value",
     "debug/event",
     "debug_sample",
-    "game_rule_values",
     "game_test_highlight_pos",
     "low_disk_space_warning",
-    "mount_screen_open",
-    "open_book",
     "player_combat_end",
     "player_combat_enter",
-    "player_look_at",
     "pong_response",
     "projectile_power",
-    "select_advancements_tab",
-    "server_data",
-    "set_default_spawn_position",
-    "set_entity_link",
     "tag_query",
     "test_instance_block_status",
 ];

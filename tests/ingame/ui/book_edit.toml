@@ -1,0 +1,172 @@
+# A book and quill: opened by using it, typed into over two pages, then
+# signed with a title, which the server turned into a written book; and a
+# second one saved with Done, which stays a book and quill.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 -70"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/item replace entity @s weapon.mainhand with minecraft:writable_book"
+
+[[step]]
+expect = { slot = 36, item = "writable_book" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 1" }
+
+[[step]]
+text = "Hello book"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+text = "second line"
+
+[[step]]
+screenshot = "edit"
+
+# The forward button adds a page.
+[[step]]
+cursor = [350, 165]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 2 of 2" }
+
+[[step]]
+text = "Page two"
+
+# The back button, and the text kept.
+[[step]]
+cursor = [278, 165]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 2" }
+
+[[step]]
+screenshot = "edit_back"
+
+[[step]]
+cursor_to_button = "Sign"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "book_sign" }
+
+[[step]]
+text = "My Title"
+
+[[step]]
+screenshot = "sign"
+
+[[step]]
+cursor_to_button = "Sign and Close"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+expect = { slot = 36, item = "written_book", components = ["written_book_content"] }
+
+[[step]]
+chat = "/data get entity @s SelectedItem"
+
+[[step]]
+expect = { chat = "My Title" }
+
+[[step]]
+expect = { chat = "Hello book" }
+
+# Done saves the pages and keeps the book editable.
+[[step]]
+chat = "/item replace entity @s weapon.mainhand with minecraft:writable_book"
+
+[[step]]
+expect = { slot = 36, item = "writable_book" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "book_edit", title = "Page 1 of 1" }
+
+[[step]]
+text = "kept pages"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+expect = { slot = 36, item = "writable_book" }
+
+[[step]]
+chat = "/data get entity @s SelectedItem"
+
+[[step]]
+expect = { chat = "kept pages" }

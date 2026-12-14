@@ -1,0 +1,190 @@
+# Holograms high above the player, against open sky, under a shader pack and without.
+
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/gamemode creative"
+[[step]]
+chat = "/time set 6000"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 0"
+[[step]]
+expect = { player = { position = [71.5, -60.0, 46.5] } }
+[[step]]
+chat = "/summon minecraft:text_display 71.5 -48 52.5 {text:{text:\"SKYTEXT\",color:\"gold\",bold:true},billboard:\"center\",background:0}"
+[[step]]
+chat = "/summon minecraft:armor_stand 75.5 -50 52.5 {CustomName:\"SkyStand\",CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:armor_stand 67.5 -46 52.5 {CustomName:\"SkyStand2\",CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:armor_stand 71.5 -48 66.5 {CustomName:\"EdgeStand\",CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:armor_stand 71.5 -20 96.5 {CustomName:\"HighStand\",CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:text_display 74.5 -48 66.5 {text:{text:\"EDGETEXT\",color:\"aqua\",bold:true},billboard:\"center\",background:0}"
+[[step]]
+expect = { entity = "armor_stand" }
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+[[step]]
+wait_ms = 15000
+[[step]]
+expect = { terrain = "settled" }
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -30"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_c"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 25 -25"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_l"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -25 -35"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_r"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -60"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_steep"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 40 -15"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_farl"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -40 -15"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_farr"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -58"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_e1"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -62"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_e2"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -65"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_e3"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -68"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_e4"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -72"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_e5"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -28"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_hi"
+[[step]]
+option = { shader_pack = "" }
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -30"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_c"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 25 -25"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_l"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -25 -35"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_r"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -60"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_steep"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 40 -15"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_farl"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -40 -15"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_farr"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -58"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_e1"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -62"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_e2"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -65"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_e3"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -68"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_e4"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -72"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_e5"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -28"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_hi"
+[[step]]
+chat = "/kill @e[tag=pack]"
+[[step]]
+chat = "/kill @e[type=text_display]"
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+chat = "/gamemode survival"

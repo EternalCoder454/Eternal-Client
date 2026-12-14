@@ -24,6 +24,14 @@ pub struct ServerEntry {
         skip_serializing_if = "Option::is_none"
     )]
     pub accept_textures: Option<bool>,
+    /// Eternal: vanilla `ServerData.acceptedCodeOfConduct`, the Java hash of
+    /// the code of conduct acknowledged with Do not notify again.
+    #[serde(
+        rename = "acceptedCodeOfConduct",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub accepted_code_of_conduct: Option<i32>,
     /// Fields other tools own (the launcher's category, ...), passed through
     /// untouched so a client save doesn't strip them.
     #[serde(flatten)]
@@ -82,14 +90,22 @@ pub struct JoinedServer {
     pub name: String,
     pub address: String,
     pub pack_status: ServerPackStatus,
+    /// `ServerData.acceptedCodeOfConduct`.
+    pub accepted_code_of_conduct: Option<i32>,
 }
 
 impl JoinedServer {
+    /// `ServerData.hasAcceptedCodeOfConduct`.
+    pub fn has_accepted_code_of_conduct(&self, text: &str) -> bool {
+        self.accepted_code_of_conduct == Some(crate::ui::code_of_conduct::java_hash(text))
+    }
+
     pub fn from_entry(entry: &ServerEntry) -> Self {
         Self {
             name: entry.name.clone(),
             address: entry.address.clone(),
             pack_status: ServerPackStatus::from_accept_textures(entry.accept_textures),
+            accepted_code_of_conduct: entry.accepted_code_of_conduct,
         }
     }
 
@@ -99,6 +115,7 @@ impl JoinedServer {
             name: default_server_name().to_owned(),
             address,
             pack_status: ServerPackStatus::Prompt,
+            accepted_code_of_conduct: None,
         }
     }
 }
@@ -204,6 +221,19 @@ impl ServerList {
             .find(|entry| entry.name == server.name && entry.address == server.address)
         {
             entry.accept_textures = server.pack_status.accept_textures();
+            self.save();
+        }
+    }
+
+    /// Vanilla `ServerList.saveSingleServer` after the code of conduct
+    /// screen: the entry keeps the hash of an acknowledged text, or none.
+    pub fn save_code_of_conduct(&mut self, server: &JoinedServer) {
+        if let Some(entry) = self
+            .servers
+            .iter_mut()
+            .find(|entry| entry.name == server.name && entry.address == server.address)
+        {
+            entry.accepted_code_of_conduct = server.accepted_code_of_conduct;
             self.save();
         }
     }
@@ -401,6 +431,7 @@ mod tests {
                 address: "example.com".into(),
                 protocol: None,
                 accept_textures: status.accept_textures(),
+                accepted_code_of_conduct: None,
                 extra: Default::default(),
             };
             let json = serde_json::to_value(&entry).unwrap();
@@ -425,6 +456,7 @@ mod tests {
                 address: "example.com".into(),
                 protocol: None,
                 accept_textures: None,
+                accepted_code_of_conduct: None,
                 extra: Default::default(),
             });
         }

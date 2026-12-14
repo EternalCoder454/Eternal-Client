@@ -1,0 +1,90 @@
+# Default-background, see-through and fixed text displays in the sky, shaders on and off.
+
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/gamemode creative"
+[[step]]
+chat = "/time set 6000"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 0"
+[[step]]
+expect = { player = { position = [71.5, -60.0, 46.5] } }
+[[step]]
+chat = "/summon minecraft:text_display 71.5 -48 56.5 {text:{text:\"DEFBG\",color:\"gold\"},billboard:\"center\"}"
+[[step]]
+chat = "/summon minecraft:text_display 75.5 -48 56.5 {text:{text:\"SEETHRU\",color:\"green\"},billboard:\"center\",see_through:1b}"
+[[step]]
+chat = "/summon minecraft:text_display 67.5 -48 56.5 {text:{text:\"FIXED\",color:\"red\"},Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}"
+[[step]]
+chat = "/summon minecraft:armor_stand 71.5 -44 56.5 {CustomName:\"Multi\",CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+expect = { entity = "armor_stand" }
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+[[step]]
+wait_ms = 15000
+[[step]]
+expect = { terrain = "settled" }
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -30"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_a"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 20 -40"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_b"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -20 -20"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_c"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -55"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "sh_d"
+[[step]]
+option = { shader_pack = "" }
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -30"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_a"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 20 -40"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_b"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 -20 -20"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_c"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -55"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "off_d"
+[[step]]
+chat = "/kill @e[tag=pack]"
+[[step]]
+chat = "/kill @e[type=text_display]"
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+chat = "/gamemode survival"

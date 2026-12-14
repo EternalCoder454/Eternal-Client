@@ -1,0 +1,85 @@
+# A lectern holding a written book: the book view over its menu, the page
+# turned through the menu's button and read back from its data, and Take Book.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = '/setblock 0 -60 3 minecraft:lectern[facing=north,has_book=true]{Book:{id:"minecraft:written_book",count:1,components:{"minecraft:written_book_content":{title:"Lecture",author:"Eternal",pages:["First page","Second page","Third page"]}}},Page:0}'
+
+[[step]]
+expect = { block = "lectern", at = [0, -60, 3], block_entity = "lectern" }
+
+[[step]]
+look_at = [0.5, -59.3, 3.5]
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "lectern", title = "Page 1 of 3" }
+
+[[step]]
+screenshot = "lectern"
+
+# The turn button asks the server, which answers with the menu's data.
+[[step]]
+cursor = [350, 165]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "lectern", title = "Page 2 of 3" }
+
+[[step]]
+screenshot = "lectern_page2"
+
+[[step]]
+press = { key = "key.keyboard.right" }
+
+[[step]]
+expect = { menu = "lectern", title = "Page 3 of 3" }
+
+[[step]]
+cursor_to_button = "Take Book"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+expect = { slot = 36, item = "written_book" }
+
+[[step]]
+expect = { block = "lectern", at = [0, -60, 3] }

@@ -1,0 +1,70 @@
+# Eternal: particles are cleared under the default deterministic hold, so this
+# script (about them) turns it off. Shots are random, so check by eye.
+
+deterministic = false
+
+# A falling hit on a cow crits (sparks), killing it ends in a death poof, and
+# the low-health warning tints the screen edge below 20% health.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/summon minecraft:cow 0.5 -60 4.5 {NoAI:1b}"
+
+[[step]]
+expect = { entity = "cow" }
+
+[[step]]
+chat = "/tp @s 0.5 -58.2 4.5 0 90"
+
+[[step]]
+wait_ticks = 3
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+expect = { sound = "entity.cow.hurt" }
+
+[[step]]
+screenshot = "crit"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "crit2"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+chat = "/kill @e[type=cow]"
+
+[[step]]
+wait_ticks = 22
+
+[[step]]
+screenshot = "poof"
+
+[[step]]
+option = { low_health_warning = true }
+
+[[step]]
+chat = "/damage @s 15 minecraft:generic"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+chat = "/damage @s 2 minecraft:generic"
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "low_health"

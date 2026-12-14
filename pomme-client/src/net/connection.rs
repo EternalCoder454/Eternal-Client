@@ -809,7 +809,10 @@ async fn config_sequence(
                             write_config_frame(conn, frame).await?;
                         }
                     } else if let Outbound::Packet(packet) = outbound
-                        && matches!(*packet, GamePacket::ResourcePack { .. })
+                        && matches!(
+                            *packet,
+                            GamePacket::ResourcePack { .. } | GamePacket::AcceptCodeOfConduct
+                        )
                     {
                         write_config_packet(conn, &packet).await?;
                     }
@@ -847,6 +850,11 @@ async fn config_sequence(
                 let known = registries.select_packs(protocol, &offered);
                 write_config_frame(conn, ServerboundConfig::SelectKnownPacks(known).encode())
                     .await?;
+            }
+            // Eternal: the prompt is the app's; its answer comes back as an
+            // `accept_code_of_conduct` (or a disconnect).
+            ConfigFrame::Config(ConfigPacket::CodeOfConduct(text)) => {
+                send_ordered(event_tx, NetworkEvent::CodeOfConduct { text });
             }
             ConfigFrame::Lifecycle(LifecyclePacket::KeepAlive(id)) => {
                 write_config_packet(conn, &GamePacket::KeepAlive { id }).await?;
@@ -1088,6 +1096,16 @@ fn forward_tags(event_tx: &Sender<NetworkEvent>, tags: &Tags) {
             .unwrap_or_default();
         send_ordered(event_tx, NetworkEvent::PlaceablePaintings(placeable));
     }
+    // Eternal: `DamageTypeTags.NO_HURT_SOUND`.
+    let no_hurt = tags
+        .get("minecraft:damage_type")
+        .and_then(|t| {
+            t.iter()
+                .find(|(n, _)| n.as_str() == "minecraft:no_hurt_sound")
+        })
+        .map(|(_, e)| e.clone())
+        .unwrap_or_default();
+    send_ordered(event_tx, NetworkEvent::NoHurtSoundDamage(no_hurt));
     let Some(tags) = tags.get("minecraft:block") else {
         return;
     };

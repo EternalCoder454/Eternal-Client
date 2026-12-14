@@ -27,7 +27,10 @@ use crate::world::chunk::ChunkStore;
 mod asynch;
 // Eternal: splash, bubble and lava particles.
 mod water;
+// Eternal: crit and enchanted hit particles, and the tracking emitter.
+mod combat;
 pub use asynch::{enabled as async_enabled, set_enabled as set_async};
+pub use combat::CombatParticle;
 pub use water::water_entry_particles;
 
 /// Vanilla `ParticleGroup.RESERVOIR_START` — above this, new particles are
@@ -72,6 +75,8 @@ enum Kind {
     Bubble,
     /// Eternal: `LavaParticle` (a lava pop).
     Lava,
+    /// Eternal: `CritParticle`, see `combat.rs`.
+    Crit,
 }
 
 impl Kind {
@@ -112,6 +117,9 @@ pub struct Particle {
     v1: f32,
     color: [f32; 3],
     alpha: f32,
+    /// Eternal: the colour an [`Kind::EndRod`] fades toward (a firework's
+    /// fade colour).
+    fade: [f32; 3],
     /// Eternal: the light read when Async Particles ticked it, for building
     /// its quad without the world.
     light_cache: LightLevels,
@@ -142,6 +150,7 @@ impl Particle {
             v1: 0.0,
             color: [1.0; 3],
             alpha: 1.0,
+            fade: END_ROD_FADE,
             light_cache: LightLevels::FULL_BRIGHT,
         }
     }
@@ -289,6 +298,11 @@ impl Particle {
                 let progress = (self.age as f32 + partial_tick) / self.lifetime as f32;
                 self.size * (1.0 - progress * progress)
             }
+            Kind::Crit => {
+                self.size
+                    * ((self.age as f32 + partial_tick) / self.lifetime as f32 * 32.0)
+                        .clamp(0.0, 1.0)
+            }
             Kind::Terrain
             | Kind::EndRod
             | Kind::Explosion
@@ -307,6 +321,7 @@ impl Particle {
             | Kind::Smoke
             | Kind::Poof
             | Kind::Flame
+            | Kind::Crit
             | Kind::Nautilus
             | Kind::Splash
             | Kind::Bubble => {
@@ -438,7 +453,7 @@ impl Particle {
             }
             // EndRodParticle.move() and FlameParticle.move() skip collision
             // entirely.
-            Kind::EndRod | Kind::Flame => {
+            Kind::EndRod | Kind::Flame | Kind::Crit => {
                 self.pos = self.box_pos.take().unwrap_or(self.pos) + self.vel;
             }
             // `HugeExplosionParticle.tick` never moves.
@@ -456,6 +471,11 @@ impl Particle {
         }
         match self.kind {
             Kind::Terrain | Kind::Flame | Kind::Nautilus => {}
+            // `CritParticle.tick`: the green and blue fade.
+            Kind::Crit => {
+                self.color[1] *= 0.96;
+                self.color[2] *= 0.9;
+            }
             Kind::Splash | Kind::Bubble | Kind::Lava => unreachable!(),
             // `BaseAshSmokeParticle.tick`: `setSpriteFromAge`.
             Kind::Smoke | Kind::Poof => {
@@ -470,7 +490,7 @@ impl Particle {
                 self.set_sprite(&sprites.end_rod[(self.age * 7 / self.lifetime) as usize]);
                 if self.age > self.lifetime / 2 {
                     self.alpha = 1.0 - (self.age - self.lifetime / 2) as f32 / self.lifetime as f32;
-                    for (c, f) in self.color.iter_mut().zip(END_ROD_FADE) {
+                    for (c, f) in self.color.iter_mut().zip(self.fade) {
                         *c += (f - *c) * 0.2;
                     }
                 }
@@ -583,6 +603,7 @@ pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
         &EXPLOSION_SPRITES,
         &[FLAME_SPRITE],
         &[NAUTILUS_SPRITE],
+        &[combat::CRIT_SPRITE],
         &water::SPLASH_SPRITES,
         &[
             water::BUBBLE_SPRITE,
@@ -604,6 +625,8 @@ struct ParticleSprites {
     explosion: [AtlasRegion; 16],
     flame: AtlasRegion,
     nautilus: AtlasRegion,
+    /// Eternal: `crit` and `enchanted_hit`.
+    crit: AtlasRegion,
     splash: [AtlasRegion; 4],
     bubble: AtlasRegion,
     lava: AtlasRegion,
@@ -812,6 +835,8 @@ pub struct ParticleStore {
     /// Emitters spawned this tick, which first tick on the next, like
     /// [`Self::pending`].
     pending_emitters: Vec<ExplosionEmitter>,
+    /// Eternal: `TrackingEmitter`s.
+    tracking: Vec<combat::TrackingEmitter>,
     explosions: Vec<TrackedExplosion>,
     grass_colormap: Arc<Colormap>,
     foliage_colormap: Arc<Colormap>,
@@ -850,6 +875,7 @@ impl ParticleStore {
             explosion: EXPLOSION_SPRITES.map(|k| uv_map.get_region(k)),
             flame: uv_map.get_region(FLAME_SPRITE),
             nautilus: uv_map.get_region(NAUTILUS_SPRITE),
+            crit: uv_map.get_region(combat::CRIT_SPRITE),
             splash: water::SPLASH_SPRITES.map(|k| uv_map.get_region(k)),
             bubble: uv_map.get_region(water::BUBBLE_SPRITE),
             lava: uv_map.get_region(water::LAVA_SPRITE),
@@ -863,6 +889,7 @@ impl ParticleStore {
             sprites,
             emitters: Vec::new(),
             pending_emitters: Vec::new(),
+            tracking: Vec::new(),
             explosions: Vec::new(),
             grass_colormap,
             foliage_colormap,
@@ -1329,6 +1356,7 @@ impl ParticleStore {
         self.pending.clear();
         self.emitters.clear();
         self.pending_emitters.clear();
+        self.tracking.clear();
         self.explosions.clear();
     }
 
@@ -1342,6 +1370,7 @@ impl ParticleStore {
         self.particles
             .retain_mut(|p| p.tick(chunks, block_state_table, sprites));
         self.tick_emitters();
+        self.tick_tracking(None); // Eternal: crit emitters
         self.particles.append(&mut self.pending);
         self.emitters.append(&mut self.pending_emitters);
     }
@@ -1518,6 +1547,7 @@ mod tests {
             explosion: numbered_frames(),
             flame: AtlasRegion::UNIT,
             nautilus: AtlasRegion::UNIT,
+            crit: AtlasRegion::UNIT,
             splash: [AtlasRegion::UNIT; 4],
             bubble: AtlasRegion::UNIT,
             lava: AtlasRegion::UNIT,

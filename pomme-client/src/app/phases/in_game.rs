@@ -110,7 +110,9 @@ impl MeshGate {
 pub enum ContainerScreen {
     CraftingTable,
     Furnace(crate::ui::furnace::FurnaceVariant),
-    Chest { rows: u8 },
+    Chest {
+        rows: u8,
+    },
     ShulkerBox,
     Anvil,
     Enchantment,
@@ -121,6 +123,17 @@ pub enum ContainerScreen {
     Smithing,
     Stonecutter,
     Merchant,
+    // Eternal: `ui/workstation.rs` and `ui/mount.rs`.
+    Beacon,
+    Grindstone,
+    Loom,
+    CartographyTable,
+    /// A horse, donkey, mule, llama, camel or nautilus inventory, opened by
+    /// `mount_screen_open`.
+    Mount {
+        columns: u8,
+        entity: pomme_registry::builtin::EntityKind,
+    },
 }
 
 impl ContainerScreen {
@@ -141,6 +154,11 @@ impl ContainerScreen {
             Self::Smithing => ContainerKind::Smithing(None),
             Self::Stonecutter => ContainerKind::Stonecutter(None),
             Self::Merchant => ContainerKind::Merchant,
+            Self::Beacon => ContainerKind::Beacon,
+            Self::Grindstone => ContainerKind::Grindstone,
+            Self::Loom => ContainerKind::Loom,
+            Self::CartographyTable => ContainerKind::CartographyTable,
+            Self::Mount { columns, entity } => ContainerKind::Mount { columns, entity },
         }
     }
 }
@@ -171,6 +189,12 @@ pub struct OpenContainer {
     pub stonecutter: Option<crate::ui::stonecutter::StonecutterState>,
     /// The trades, scroll and selection; Some only for the merchant screen.
     pub merchant: Option<crate::ui::merchant::MerchantState>,
+    /// Eternal: the pattern scroll; Some only for the loom screen.
+    pub loom: Option<crate::ui::workstation::LoomState>,
+    /// Eternal: the picked effects; Some only for the beacon screen.
+    pub beacon: Option<crate::ui::workstation::BeaconState>,
+    /// Eternal: the mount whose inventory this is, or -1.
+    pub mount_entity: i32,
     /// This menu's latest server state id, echoed in container clicks.
     pub state_id: u32,
 }
@@ -305,6 +329,10 @@ pub struct GameState {
     pub server_dialog: Option<crate::ui::server_dialog::ServerDialogState>,
     pub pack_prompt: Option<crate::ui::pack_prompt::PackPrompt>,
     pub sign_editor: Option<crate::ui::sign_edit::SignEditState>,
+    /// Eternal: a book or lectern screen; see `phases::book`.
+    pub book_screen: Option<crate::app::phases::book::BookScreen>,
+    /// Eternal: the configuration phase's code of conduct prompt.
+    pub code_of_conduct: Option<crate::ui::code_of_conduct::CodeOfConduct>,
     pub server_links: Vec<crate::ui::server_dialog::ServerLink>,
     pub dialog_registry: Arc<crate::ui::server_dialog::DialogRegistry>,
     /// The connection is in the configuration phase (the join, or a
@@ -405,6 +433,10 @@ pub struct GameState {
     /// Set by the test harness's `hold_packets` step: incoming packets wait,
     /// as behind a slow connection.
     pub hold_packets: bool,
+    /// Eternal: `bundle_delimiter` batching.
+    pub bundle: crate::net::bundle::BundleAssembler<crate::net::NetworkEvent>,
+    /// Eternal: what the once-skipped packets left; see `world::server_state`.
+    pub server: crate::world::server_state::ServerState,
     /// F3+F4 game-mode switcher overlay, while open.
     pub game_mode_switcher: Option<crate::ui::game_mode_switcher::GameModeSwitcherState>,
     /// Spectator hotbar menu (vanilla `SpectatorGui`). Not a GUI screen: the
@@ -696,6 +728,8 @@ impl GameState {
             server_dialog: None,
             pack_prompt: None,
             sign_editor: None,
+            book_screen: None,
+            code_of_conduct: None,
             server_links: Vec::new(),
             dialog_registry: Arc::default(),
             configuring: true,
@@ -748,6 +782,8 @@ impl GameState {
             block_light_flicker: 0.0,
             deterministic: false,
             hold_packets: false,
+            bundle: Default::default(),
+            server: Default::default(),
             game_mode_switcher: None,
             spectator: Default::default(),
             switcher_was_open: false,
@@ -1117,6 +1153,7 @@ impl GameState {
         self.server_dialog.is_some()
             || self.pack_prompt.is_some()
             || self.chat.has_pending_modal_prompt()
+            || self.code_of_conduct.is_some()
     }
 
     /// The world, not a screen, chat or the pause menu, takes pointer input.
@@ -1204,6 +1241,7 @@ impl GameState {
             || self.creative_inventory_open
             || self.open_container.is_some()
             || self.sign_editor.is_some()
+            || self.book_screen.is_some()
     }
 
     /// The sign block at `pos`, if that's what is there.
@@ -1292,6 +1330,13 @@ impl GameState {
     pub fn open_menu_id(&self) -> Option<i32> {
         if let Some(c) = &self.open_container {
             Some(c.id)
+        } else if let Some(id) = self
+            .book_screen
+            .as_ref()
+            .and_then(crate::app::phases::book::BookScreen::lectern_id)
+        {
+            // Eternal: a lectern's menu.
+            Some(id)
         } else if self.inventory_open || self.creative_inventory_open {
             Some(0)
         } else {
@@ -1312,6 +1357,18 @@ impl GameState {
     /// player inventory mirror into it, so the hotbar and a reopened
     /// inventory stay in sync.
     pub fn set_menu_slot(&mut self, index: usize, item: pomme_item::ItemStack) {
+        // Eternal: a lectern's menu has the book's slot only.
+        if self.open_container.is_none()
+            && self
+                .book_screen
+                .as_ref()
+                .is_some_and(|screen| screen.lectern_id().is_some())
+        {
+            if index == 0 {
+                self.set_lectern_book(&item);
+            }
+            return;
+        }
         match &mut self.open_container {
             Some(c) => {
                 let Some(s) = c.slots.get_mut(index) else {
@@ -1402,6 +1459,14 @@ impl GameState {
         crate::ui::item_extras::screen_closed();
         self.inventory_open = false;
         self.open_container = None;
+        // Eternal: the server closed the menu a lectern's screen is.
+        if self
+            .book_screen
+            .as_ref()
+            .is_some_and(|screen| screen.lectern_id().is_some())
+        {
+            self.book_screen = None;
+        }
         self.cursor_item = pomme_item::ItemStack::Empty;
         self.inv_drag = None;
         self.inv_last_click = None;
@@ -1495,6 +1560,12 @@ impl GameState {
     /// filled, matching vanilla.
     pub fn wants_text_input(&self) -> bool {
         if self.sign_editor.is_some() {
+            return true;
+        }
+        if matches!(
+            self.book_screen,
+            Some(crate::app::phases::book::BookScreen::Edit(_))
+        ) {
             return true;
         }
         if self
@@ -2323,7 +2394,7 @@ enum ResultKind {
     ChunkLoad,
 }
 
-fn handle_chat_ui_action(
+pub(crate) fn handle_chat_ui_action(
     action: ChatUiAction,
     core: &mut AppCore,
     connection: &ConnectionHandle,
@@ -2358,7 +2429,11 @@ fn handle_chat_ui_action(
     }
 }
 
-fn handle_unattended_command(command: &str, connection: &ConnectionHandle, game: &mut GameState) {
+pub(crate) fn handle_unattended_command(
+    command: &str,
+    connection: &ConnectionHandle,
+    game: &mut GameState,
+) {
     use crate::net::commands::UnattendedCommandCheck;
     use crate::ui::chat::CommandConfirmationKind;
 
@@ -2502,6 +2577,30 @@ pub(crate) fn build_server_screens(
         return;
     }
 
+    // Eternal: `CodeOfConductScreen`, which answers the configuration phase.
+    if let Some(prompt) = game.code_of_conduct.as_mut() {
+        elements.push(MenuElement::BlurBackground);
+        let cursor = core.input.cursor_pos();
+        let wheel = core.input.consume_menu_scroll();
+        let before = prompt.answer;
+        prompt.build(
+            elements,
+            sw,
+            sh,
+            gs,
+            cursor,
+            core.input.left_just_pressed(),
+            wheel,
+            &|spans| gfx.renderer.menu_spans_width(spans, common::FONT_SIZE),
+        );
+        if prompt.answer != before {
+            core.audio.play_ui_click();
+        }
+        core.input.clear_just_pressed_actions();
+        core.apply_cursor_grab(&gfx.window, Some(game));
+        return;
+    }
+
     let modal_open = game.chat.has_pending_modal_prompt();
     if let Some(dialog) = game.server_dialog.as_mut() {
         // The dialog types while it is the top screen; a confirm screen over
@@ -2584,6 +2683,11 @@ pub(crate) fn server_dialog_key(
 ) {
     use winit::keyboard::KeyCode;
 
+    // Eternal: `CodeOfConductScreen.shouldCloseOnEsc` is false.
+    if game.code_of_conduct.is_some() {
+        core.input.clear_action(input::Action::OpenMenu);
+        return;
+    }
     if let Some(prompt) = game.pack_prompt.as_mut() {
         // `ConfirmScreen.keyPressed` answers Escape with `accept(false)`.
         if core.input.key_bindings.matches_key(Action::Close, code) {
@@ -3422,6 +3526,7 @@ fn run_ticks(
     }
     for _ in 0..ticks {
         game.tick_count = game.tick_count.wrapping_add(1);
+        game.server.tick(game.tick_count); // Eternal
         // `Minecraft.tick`: first, unless a singleplayer game is paused.
         if !(game.singleplayer && game.paused) {
             game.tick_rate.tick();
@@ -4145,6 +4250,19 @@ pub fn update_game(
             gfx.renderer.is_first_person() && head_is_carved_pumpkin(&game.player),
             portal_intensity,
             border_warning,
+            // Eternal: the spyglass scope and the powder snow outline.
+            {
+                let scoping = gfx.renderer.is_first_person() && game.interaction.is_scoping();
+                let scale = crate::ui::camera_overlays::scope_scale(scoping);
+                scoping.then_some(scale)
+            },
+            crate::ui::camera_overlays::percent_frozen(game.player.ticks_frozen),
+            crate::ui::camera_overlays::nausea_strength(game.player.effects.duration("nausea")),
+            crate::ui::camera_overlays::low_health_strength(
+                core.menu.low_health_warning,
+                game.player.health,
+                game.player.max_health,
+            ),
         );
         let is_survival = crate::player::is_survival(game.player.game_mode);
         let air_bubbles = hud::air_bubbles(game.player.air_supply, game.player.eyes_in_water)
@@ -4773,6 +4891,12 @@ pub fn update_game(
                 text_width: &|t, s| gfx.renderer.menu_text_width(t, s),
             };
             let action = if game.pause_screen == PauseScreen::Advancements {
+                // Eternal: `select_advancements_tab`.
+                if let Some(tab) = game.server.pending_tab.take()
+                    && !game.progress.select_root(game.toasts.advancements(), &tab)
+                {
+                    game.server.pending_tab = Some(tab);
+                }
                 crate::ui::progress::build_advancements(
                     &mut elements,
                     sw,
@@ -4816,6 +4940,8 @@ pub fn update_game(
     let mut player_preview = None;
     let mut book_preview = None;
     let mut entity_preview = None;
+    // Eternal: a mount screen's portrait box, its panel scale and the mount.
+    let mut mount_portrait: Option<([f32; 4], f32, i32)> = None;
     let mut screen_pointer = false;
     if (game.inventory_open || game.open_container.is_some()) && !dialog_open {
         let cursor = core.input.cursor_pos();
@@ -5210,6 +5336,113 @@ pub fn update_game(
                     }
                     frame.container
                 }
+                ContainerScreen::Grindstone => crate::ui::workstation::build_grindstone(
+                    &mut elements,
+                    sw,
+                    sh,
+                    core.input.cursor_pos(),
+                    &input,
+                    container.click_kind(&game.recipe_book),
+                    &container.slots,
+                    &container.title,
+                    &game.cursor_item,
+                    &mut game.inv_drag,
+                    &mut game.inv_last_click,
+                    gs,
+                ),
+                ContainerScreen::CartographyTable => crate::ui::workstation::build_cartography(
+                    &mut elements,
+                    sw,
+                    sh,
+                    core.input.cursor_pos(),
+                    &input,
+                    container.click_kind(&game.recipe_book),
+                    &container.slots,
+                    &container.title,
+                    &game.cursor_item,
+                    &mut game.inv_drag,
+                    &mut game.inv_last_click,
+                    gs,
+                ),
+                ContainerScreen::Loom => {
+                    let scroll = if bundle_scrolls { 0.0 } else { menu_scroll.1 };
+                    let kind = container.click_kind(&game.recipe_book);
+                    let frame = crate::ui::workstation::build_loom(
+                        &mut elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        scroll,
+                        kind,
+                        &container.slots,
+                        &mut container.data,
+                        &container.title,
+                        container.loom.as_mut().expect("loom screen has state"),
+                        &game.registries,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                    );
+                    let mut result = frame.container;
+                    result.button = frame.pattern;
+                    if frame.pattern.is_some() {
+                        core.audio.play_ui_sound("ui.loom.select_pattern", 1.0, 1.0);
+                    }
+                    result
+                }
+                ContainerScreen::Beacon => {
+                    let kind = container.click_kind(&game.recipe_book);
+                    let frame = crate::ui::workstation::build_beacon(
+                        &mut elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        kind,
+                        &container.slots,
+                        &container.data,
+                        container.beacon.as_mut().expect("beacon screen has state"),
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                    );
+                    let mut result = frame.container;
+                    if let Some((primary, secondary)) = frame.confirm {
+                        connection
+                            .packet_tx
+                            .send(GamePacket::SetBeacon { primary, secondary });
+                    }
+                    if frame.confirm.is_some() || frame.cancel {
+                        core.audio.play_ui_sound("ui.button.click", 1.0, 1.0);
+                        // `LocalPlayer.closeContainer`.
+                        result.clicked_outside = true;
+                    }
+                    result
+                }
+                ContainerScreen::Mount { columns, entity } => {
+                    let kind = container.click_kind(&game.recipe_book);
+                    let frame = crate::ui::mount::build_mount(
+                        &mut elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        kind,
+                        columns,
+                        entity,
+                        &container.slots,
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                    );
+                    mount_portrait = Some((frame.portrait, frame.scale, container.mount_entity));
+                    frame.container
+                }
                 ContainerScreen::Enchantment => {
                     let result = crate::ui::enchantment::build_enchantment(
                         &mut elements,
@@ -5601,6 +5834,19 @@ pub fn update_game(
         core.input.clear_just_pressed_actions();
     }
 
+    // Eternal: the book and lectern screens.
+    crate::app::phases::book::build_book_screen(
+        &mut elements,
+        sw,
+        sh,
+        gs,
+        core,
+        gfx,
+        connection,
+        game,
+        &text_events,
+    );
+
     // Above screens and under toasts, shown with F1 too.
     if !benchmark_running && !game.deterministic && core.menu.show_autosave_indicator {
         let alpha = game
@@ -5669,10 +5915,23 @@ pub fn update_game(
 
     let swing_progress = HANDS.map(|hand| game.interaction.swing_progress(hand, partial_tick));
     let use_anim = HANDS.map(|hand| game.interaction.use_animation(hand, partial_tick));
-    let destroy_info = game.interaction.destroy_stage().map(|(pos, stage)| {
-        let state = game.chunk_store.get_block_state(pos.x, pos.y, pos.z);
-        (pos, stage, state)
-    });
+    // Eternal: the compass item model's view of the spawn and the player.
+    crate::world::server_state::set_compass_view(
+        game.server.spawn_in(&game.dimension),
+        *game.player.position,
+        game.player.look_dir.y_rot_deg(),
+    );
+    // Eternal: other breakers' cracks too (`block_destruction`), as vanilla.
+    let destroy_info: Vec<_> = game
+        .interaction
+        .destroy_stage()
+        .into_iter()
+        .chain(game.server.destruction())
+        .map(|(pos, stage)| {
+            let state = game.chunk_store.get_block_state(pos.x, pos.y, pos.z);
+            (pos, stage, state)
+        })
+        .collect();
     let block_outline = block_outline(game, core.input.selected_slot());
 
     // Eternal: each mob's random textures, chosen as it spawns or changes.
@@ -6337,6 +6596,24 @@ pub fn update_game(
     }
     gfx.renderer.set_map_quads(non_living.maps);
     let anchor = gfx.renderer.camera_anchor();
+    // Eternal: leashes (`set_entity_link`).
+    if !game.server.leashes.is_empty() {
+        super::leash::push_all(
+            &mut custom_quads,
+            game,
+            anchor,
+            partial_tick,
+            &|kind, at| {
+                entity_light(
+                    &world_light,
+                    kind,
+                    crate::entity::components::Position::new(at.x, at.y, at.z),
+                    false,
+                    0,
+                )
+            },
+        );
+    }
     for info in &entity_renders {
         let relative = (*info.position - anchor).as_vec3();
         if let Some(size) = info.flame {
@@ -6769,7 +7046,18 @@ pub fn update_game(
         distant_terrain,
         player_preview,
         book_preview,
-        entity_preview,
+        // Eternal: a mount screen's portrait.
+        entity_preview.or_else(|| {
+            let (portrait, scale, id) = mount_portrait?;
+            let mount = game.entity_store.living.get(&id)?;
+            crate::ui::mount::portrait_preview(
+                &entity_renders,
+                mount.entity_type,
+                *mount.position,
+                portrait,
+                scale,
+            )
+        }),
         game.player.eyes_in_water,
     ) {
         tracing::error!("Render error: {e}");
@@ -7877,6 +8165,7 @@ fn eternal_debug_overlay<'a>(
             target,
             chunks_loaded: gfx.renderer.loaded_chunk_count(),
             sections_drawn: gfx.renderer.sections_drawn(),
+            difficulty: game.server.difficulty_label(),
         },
         gpu_name: gfx.renderer.gpu_name(),
         gpu_vendor: gfx.renderer.gpu_vendor(),

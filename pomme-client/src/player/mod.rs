@@ -103,8 +103,26 @@ pub(crate) fn eye_in_water(
     eye.y <= f64::from(block.y) + height
 }
 
-/// Vanilla `FluidState.getHeight` for water: `amount / 9` of a block (in
-/// float math), or the whole block under more water.
+/// Vanilla `FluidState.getHeight`: `amount / 9` of a block (in float math),
+/// or the whole block under more of the same fluid.
+fn fluid_height_at(
+    chunks: &crate::world::chunk::ChunkStore,
+    block_state_table: BlockStateTable,
+    x: i32,
+    y: i32,
+    z: i32,
+    fluid: Fluid,
+) -> f64 {
+    let above = block_state_table
+        .block_state_data(chunks.get_block_state(x, y + 1, z))
+        .fluid();
+    if above.kind == fluid.kind {
+        1.0
+    } else {
+        f64::from(fluid.height())
+    }
+}
+
 fn water_height(
     chunks: &crate::world::chunk::ChunkStore,
     block_state_table: BlockStateTable,
@@ -113,11 +131,7 @@ fn water_height(
     z: i32,
     fluid: Fluid,
 ) -> f64 {
-    if is_water_block(chunks.get_block_state(x, y + 1, z), block_state_table) {
-        1.0
-    } else {
-        f64::from(fluid.height())
-    }
+    fluid_height_at(chunks, block_state_table, x, y, z, fluid)
 }
 
 /// Vanilla `EntityFluidInteraction.update` for water over `bounds`, a
@@ -128,6 +142,17 @@ pub(crate) fn water_contact(
     block_state_table: BlockStateTable,
     tags: &BlockTags,
     bounds: &crate::physics::aabb::Aabb,
+) -> WaterContact {
+    fluid_contact(chunks, block_state_table, tags, bounds, FluidKind::Water)
+}
+
+/// `EntityFluidInteraction`'s tracker of one fluid kind over `bounds`.
+pub(crate) fn fluid_contact(
+    chunks: &crate::world::chunk::ChunkStore,
+    block_state_table: BlockStateTable,
+    tags: &BlockTags,
+    bounds: &crate::physics::aabb::Aabb,
+    kind: FluidKind,
 ) -> WaterContact {
     const MARGIN: f64 = 0.001;
     let feet_y = bounds.min.y;
@@ -145,11 +170,11 @@ pub(crate) fn water_contact(
                 let f = block_state_table
                     .block_state_data(chunks.get_block_state(bx, by, bz))
                     .fluid();
-                if f.kind != FluidKind::Water {
+                if f.kind != kind {
                     continue;
                 }
                 let fluid_top =
-                    f64::from(by) + water_height(chunks, block_state_table, bx, by, bz, f);
+                    f64::from(by) + fluid_height_at(chunks, block_state_table, bx, by, bz, f);
                 if fluid_top < feet_y + MARGIN {
                     continue;
                 }
@@ -174,7 +199,28 @@ pub(crate) fn water_contact(
     contact
 }
 
-/// [`water_contact`]'s result.
+/// Vanilla `EntityFluidInteraction.hasFluidAndLoaded`'s loaded half: every
+/// chunk column around `bounds` (one block wider each way) is present, or the
+/// interaction finds no fluid at all.
+pub(crate) fn fluid_columns_loaded(
+    chunks: &crate::world::chunk::ChunkStore,
+    bounds: &crate::physics::aabb::Aabb,
+) -> bool {
+    const MARGIN: f64 = 0.001;
+    let x0 = ((bounds.min.x + MARGIN).floor() as i32 - 1).div_euclid(16);
+    let x1 = (((bounds.max.x - MARGIN).ceil() as i32 - 1) + 1).div_euclid(16);
+    let z0 = ((bounds.min.z + MARGIN).floor() as i32 - 1).div_euclid(16);
+    let z1 = (((bounds.max.z - MARGIN).ceil() as i32 - 1) + 1).div_euclid(16);
+    (z0..=z1).all(|cz| {
+        (x0..=x1).all(|cx| {
+            chunks
+                .get_chunk(&crate::position::ChunkPos::new(cx, cz))
+                .is_some()
+        })
+    })
+}
+
+/// [`fluid_contact`]'s result.
 #[derive(Default)]
 pub(crate) struct WaterContact {
     pub height: f64,
@@ -183,24 +229,35 @@ pub(crate) struct WaterContact {
 }
 
 impl WaterContact {
-    /// `CurrentAccumulator.applyTo` at water's 0.014: players average the
+    /// `CurrentAccumulator.getImpulse` at `flow_scale`: players average the
     /// currents (`average`), other entities normalize them.
-    pub(crate) fn current_impulse(&self, velocity: glam::DVec3, average: bool) -> glam::DVec3 {
+    pub(crate) fn raw_impulse(&self, average: bool, flow_scale: f64) -> glam::DVec3 {
         if self.count == 0 || self.current.length_squared() < f64::from(1.0e-5_f32) {
             return glam::DVec3::ZERO;
         }
-        let mut impulse = if average {
+        let impulse = if average {
             self.current * (1.0 / f64::from(self.count))
         } else {
             crate::util::java_normalize(self.current)
         };
-        impulse *= 0.014;
-        if velocity.x.abs() < 0.003
-            && velocity.z.abs() < 0.003
-            && impulse.length() < 0.004_500_000_000_000_000_5
-        {
-            impulse = crate::util::java_normalize(impulse) * 0.004_500_000_000_000_000_5;
-        }
+        impulse * flow_scale
+    }
+
+    /// `applyCurrentsTo` for water alone.
+    pub(crate) fn current_impulse(&self, velocity: glam::DVec3, average: bool) -> glam::DVec3 {
+        minimum_current(velocity, self.raw_impulse(average, 0.014))
+    }
+}
+
+/// The tail of `EntityFluidInteraction.applyCurrentsTo`: a current that would
+/// leave the entity almost still is raised to a minimum push.
+pub(crate) fn minimum_current(velocity: glam::DVec3, impulse: glam::DVec3) -> glam::DVec3 {
+    let horizontal = (velocity.x + impulse.x).powi(2) + (velocity.z + impulse.z).powi(2);
+    let length = impulse.length();
+    if horizontal < 9.0e-6 && length > f64::from(1.0e-5_f32) && length < 0.004_500_000_000_000_000_5
+    {
+        crate::util::java_normalize(impulse) * 0.004_500_000_000_000_000_5
+    } else {
         impulse
     }
 }
@@ -314,6 +371,19 @@ pub struct LocalPlayer {
     pub in_water: bool,
     /// Vanilla `getFluidHeight(WATER)`: water surface height above the feet.
     pub fluid_height: f64,
+    /// Vanilla `getFluidHeight(LAVA)`.
+    pub lava_height: f64,
+    /// `gameplay/fast_lava` of the dimension: lava's current is 0.007.
+    pub fast_lava: bool,
+    /// Vanilla `Entity.isInPowderSnow` / `wasInPowderSnow`.
+    pub in_powder_snow: bool,
+    pub was_in_powder_snow: bool,
+    /// Vanilla `Entity.stuckSpeedMultiplier`: what the last tick's inside
+    /// block effects (cobweb, berry bush, powder snow) slow this move by.
+    pub stuck_speed: glam::DVec3,
+    /// Vanilla `movementThisTick`: this tick's moves, as (from, to, the
+    /// movement asked for).
+    pub moves_this_tick: Vec<(glam::DVec3, glam::DVec3, glam::DVec3)>,
     pub eyes_in_water: bool,
     /// Vanilla `LocalPlayer.wasUnderwater`, a tick behind eye contact.
     pub under_water: bool,
@@ -345,6 +415,8 @@ pub struct LocalPlayer {
     pub start_elytra_wind: bool,
     /// `Entity.DATA_AIR_SUPPLY_ID`, as the server last sent it.
     pub air_supply: i32,
+    /// Eternal: `Entity.DATA_TICKS_FROZEN`, as the server last sent it.
+    pub ticks_frozen: i32,
     /// `Avatar.DATA_PLAYER_MODE_CUSTOMISATION`, as the server last sent it:
     /// the `PlayerModelPart` mask the model and hand draw.
     pub skin_parts: u8,
@@ -481,6 +553,12 @@ impl LocalPlayer {
             was_shift_pressed: false,
             in_water: false,
             fluid_height: 0.0,
+            lava_height: 0.0,
+            fast_lava: false,
+            in_powder_snow: false,
+            was_in_powder_snow: false,
+            stuck_speed: glam::DVec3::ZERO,
+            moves_this_tick: Vec::new(),
             eyes_in_water: false,
             under_water: false,
             swimming: false,
@@ -497,6 +575,7 @@ impl LocalPlayer {
             was_fall_flying: false,
             start_elytra_wind: false,
             air_supply: MAX_AIR_SUPPLY,
+            ticks_frozen: 0,
             skin_parts: 0,
             portal_effect_intensity: 0.0,
             prev_portal_effect_intensity: 0.0,
@@ -582,6 +661,10 @@ impl LocalPlayer {
         self.movement_crouching = false;
         self.in_water = false;
         self.fluid_height = 0.0;
+        self.lava_height = 0.0;
+        self.in_powder_snow = false;
+        self.was_in_powder_snow = false;
+        self.stuck_speed = glam::DVec3::ZERO;
         self.eyes_in_water = false;
         self.under_water = false;
         self.swimming = false;
@@ -842,12 +925,26 @@ impl LocalPlayer {
                 self.position.z + half_w,
             ),
         );
-        let water = water_contact(chunks, block_state_table, tags, &bounds);
+        // `hasFluidAndLoaded`: with a column around the box missing, no
+        // fluid is found at all.
+        let (water, lava) = if fluid_columns_loaded(chunks, &bounds) {
+            (
+                fluid_contact(chunks, block_state_table, tags, &bounds, FluidKind::Water),
+                fluid_contact(chunks, block_state_table, tags, &bounds, FluidKind::Lava),
+            )
+        } else {
+            (WaterContact::default(), WaterContact::default())
+        };
         if !self.flying {
-            let impulse = water.current_impulse(*self.velocity, true);
-            *self.velocity += impulse;
+            // `applyCurrentsTo`: each fluid's impulse, summed, then the
+            // minimum push.
+            let impulse =
+                water.raw_impulse(true, 0.014) + lava.raw_impulse(true, self.lava_flow_scale());
+            let push = minimum_current(*self.velocity, impulse);
+            *self.velocity += push;
         }
         let fluid_height = water.height;
+        self.lava_height = lava.height;
 
         let eye_y = self.position.y + eye_height;
         let eye_block_x = self.position.x.floor() as i32;
@@ -889,6 +986,20 @@ impl LocalPlayer {
         }
         // Eyes count only below the fluid surface.
         self.eyes_in_water = eye_fluid.kind == FluidKind::Water && eye_y <= eye_fluid_top;
+    }
+
+    /// `LavaFluid.getFlowScale`.
+    fn lava_flow_scale(&self) -> f64 {
+        if self.fast_lava {
+            0.007
+        } else {
+            0.002_333_333_333_333_333_5
+        }
+    }
+
+    /// `Entity.isInLiquid`: touching water or lava.
+    pub fn in_liquid(&self) -> bool {
+        self.fluid_height > 0.0 || self.lava_height > 0.0
     }
 
     fn update_swimming_state(

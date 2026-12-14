@@ -7,7 +7,7 @@
 use pomme_item::components::{BundleContents, EquipmentSlot, Equippable};
 use pomme_item::defaults::ItemKindExt;
 use pomme_item::{ItemStack, ItemStackData};
-use pomme_registry::builtin::ItemKind;
+use pomme_registry::builtin::{EntityKind, ItemKind};
 
 use crate::player::click::{
     ClickOperation, PickupAllClick, PickupClick, QuickCraftKind, QuickMoveClick, ThrowClick,
@@ -189,6 +189,22 @@ pub enum ContainerKind<'a> {
     Stonecutter(Option<&'a RecipeBookState>),
     /// The trading menu: two payments, the result, then the inventory.
     Merchant,
+    // Eternal: `BeaconMenu`: the payment slot, then the inventory.
+    Beacon,
+    // Eternal: `GrindstoneMenu`: two inputs, the result, then the inventory.
+    Grindstone,
+    // Eternal: `LoomMenu`: banner, dye, pattern, the result, then the
+    // inventory.
+    Loom,
+    // Eternal: `CartographyTableMenu`: map, paper or glass, the result, then
+    // the inventory.
+    CartographyTable,
+    // Eternal: `HorseInventoryMenu`, `NautilusInventoryMenu`: the saddle and
+    // body armor slots, the chest's `3 * columns` slots, then the inventory.
+    Mount {
+        columns: u8,
+        entity: EntityKind,
+    },
 }
 
 impl ContainerKind<'_> {
@@ -205,6 +221,10 @@ impl ContainerKind<'_> {
             Self::Smithing(_) => 40,
             Self::Stonecutter(_) => 38,
             Self::Merchant => 39,
+            Self::Beacon => 37,
+            Self::Grindstone | Self::CartographyTable => 39,
+            Self::Loom => 40,
+            Self::Mount { columns, .. } => 2 + 3 * columns as usize + 36,
         }
     }
 
@@ -222,6 +242,10 @@ impl ContainerKind<'_> {
             Self::Smithing(_) => 4,
             Self::Stonecutter(_) => 2,
             Self::Merchant => 3,
+            Self::Beacon => 1,
+            Self::Grindstone | Self::CartographyTable => 3,
+            Self::Loom => 4,
+            Self::Mount { columns, .. } => 2 + 3 * columns as usize,
         }
     }
 
@@ -256,6 +280,9 @@ impl ContainerKind<'_> {
             Self::Smithing(_) => Some(SMITHING_RESULT_SLOT),
             Self::Stonecutter(_) => Some(STONECUTTER_RESULT_SLOT),
             Self::Crafter { .. } => Some(45),
+            Self::Grindstone | Self::CartographyTable => Some(2),
+            Self::Loom => Some(3),
+            Self::Beacon | Self::Mount { .. } => None,
             Self::Furnace
             | Self::Merchant
             | Self::Chest { .. }
@@ -321,6 +348,8 @@ impl ContainerKind<'_> {
         match (self, s) {
             (Self::Player, ARMOR_START..ARMOR_END)
             | (Self::Enchantment, 0)
+            | (Self::Beacon, 0)
+            | (Self::Mount { .. }, 0 | 1)
             | (Self::BrewingStand(_), 0..BREWING_INGREDIENT_SLOT) => 1,
             _ => item.kind.max_stack_size(),
         }
@@ -354,6 +383,28 @@ impl ContainerKind<'_> {
             (Self::Smithing(_), SMITHING_RESULT_SLOT) => false,
             (Self::Stonecutter(_), STONECUTTER_RESULT_SLOT) => false,
             (Self::Merchant, MERCHANT_RESULT_SLOT) => false,
+            (Self::Grindstone | Self::CartographyTable, 2) | (Self::Loom, 3) => false,
+            (Self::Beacon, 0) => crate::ui::workstation::is_beacon_payment(item.kind),
+            (Self::Grindstone, 0 | 1) => crate::ui::workstation::grindstone_accepts(item),
+            (Self::CartographyTable, 0) => item.kind == ItemKind::FilledMap,
+            (Self::CartographyTable, 1) => matches!(
+                item.kind,
+                ItemKind::Paper | ItemKind::Map | ItemKind::GlassPane
+            ),
+            (Self::Loom, 0) => crate::ui::workstation::is_banner(item.kind),
+            (Self::Loom, 1) => item.component::<pomme_item::components::Dye>().is_some(),
+            (Self::Loom, 2) => crate::ui::workstation::is_banner_pattern(item.kind),
+            (Self::Mount { entity, .. }, 0 | 1) => {
+                item.component::<Equippable>().is_some_and(|equippable| {
+                    equippable.slot
+                        == if s == 0 {
+                            EquipmentSlot::Saddle
+                        } else {
+                            EquipmentSlot::Body
+                        }
+                        && crate::player::interaction::can_be_equipped_by(&equippable, entity)
+                })
+            }
             (Self::Player, ARMOR_START..ARMOR_END) => {
                 worn_slot(item) == Some(ARMOR_EQUIPMENT[s - ARMOR_START])
             }
@@ -427,6 +478,18 @@ pub fn apply_click(
         && op
             .slot_num()
             .is_some_and(|s| s as usize >= kind.inv_start())
+    {
+        return Vec::new();
+    }
+    // Eternal: these menus' shift-clicks route by tags and entity rules the
+    // client doesn't hold; the server's correction applies.
+    if matches!(
+        kind,
+        ContainerKind::Beacon
+            | ContainerKind::Loom
+            | ContainerKind::CartographyTable
+            | ContainerKind::Mount { .. }
+    ) && matches!(op, ClickOperation::QuickMove(_))
     {
         return Vec::new();
     }
@@ -984,7 +1047,13 @@ fn quick_move(kind: ContainerKind, menu: &mut Menu, s: usize) {
                     move_item_stack_to(kind, menu, s, 0..split, false);
                 }
             }
-            ContainerKind::Anvil => item_combiner_quick_move(kind, menu, s, true),
+            ContainerKind::Anvil | ContainerKind::Grindstone => {
+                item_combiner_quick_move(kind, menu, s, true)
+            }
+            ContainerKind::Beacon
+            | ContainerKind::Loom
+            | ContainerKind::CartographyTable
+            | ContainerKind::Mount { .. } => break,
             ContainerKind::Smithing(recipes) => {
                 let into_inputs = smithing_can_move_into_inputs(recipes, menu, s);
                 item_combiner_quick_move(kind, menu, s, into_inputs);
@@ -2068,6 +2137,34 @@ mod quick_move_tests {
         let stone = ItemStackData::new(ItemKind::Stone, 1);
         assert!(kind.may_place(0, &stone));
         assert!(!kind.may_place(STONECUTTER_RESULT_SLOT, &stone));
+    }
+
+    #[test]
+    fn workstation_slots_take_what_vanilla_lets_in() {
+        let iron = ItemStackData::new(ItemKind::IronIngot, 1);
+        let dirt = ItemStackData::new(ItemKind::Dirt, 1);
+        assert!(ContainerKind::Beacon.may_place(0, &iron));
+        assert!(!ContainerKind::Beacon.may_place(0, &dirt));
+        assert!(!ContainerKind::Grindstone.may_place(2, &iron));
+        assert!(!ContainerKind::Loom.may_place(3, &iron));
+        assert!(!ContainerKind::Loom.may_place(0, &dirt));
+        assert!(ContainerKind::Loom.may_place(0, &ItemStackData::new(ItemKind::WhiteBanner, 1)));
+        assert!(!ContainerKind::CartographyTable.may_place(1, &dirt));
+        assert!(
+            ContainerKind::CartographyTable.may_place(1, &ItemStackData::new(ItemKind::Paper, 1))
+        );
+        assert_eq!(ContainerKind::Beacon.max_stack_size(0, &iron), 1);
+    }
+
+    #[test]
+    fn a_mount_saddle_slot_takes_only_a_saddle() {
+        let kind = ContainerKind::Mount {
+            columns: 0,
+            entity: EntityKind::Horse,
+        };
+        assert!(kind.may_place(0, &ItemStackData::new(ItemKind::Saddle, 1)));
+        assert!(!kind.may_place(0, &ItemStackData::new(ItemKind::Dirt, 1)));
+        assert!(kind.may_place(5, &ItemStackData::new(ItemKind::Dirt, 1)));
     }
 
     #[test]

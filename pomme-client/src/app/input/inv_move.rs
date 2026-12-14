@@ -71,7 +71,8 @@ impl Screen {
             Self::Chat
         } else if game.game_mode_switcher.is_some() {
             Self::GameModeSwitcher
-        } else if game.sign_editor.is_some() {
+        } else if game.sign_editor.is_some() || game.book_screen.is_some() {
+            // Eternal: a book screen is a text screen like the sign editor.
             Self::Sign
         } else if game.creative_inventory_open {
             Self::Creative

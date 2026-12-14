@@ -21,6 +21,11 @@ impl MainMenu {
         self.server_list.save_pack_status(server);
     }
 
+    /// Vanilla `ServerList.saveSingleServer` after the code of conduct.
+    pub fn save_code_of_conduct(&mut self, server: &JoinedServer) {
+        self.server_list.save_code_of_conduct(server);
+    }
+
     pub(super) fn build_server_list(
         &mut self,
         screen_w: f32,
@@ -832,11 +837,13 @@ impl MainMenu {
                 address: address.clone(),
                 protocol: None,
                 accept_textures: self.edit_pack_status.accept_textures(),
+                accepted_code_of_conduct: None,
                 extra: Default::default(),
             };
             if let Screen::EditServer(idx) = self.screen {
                 if let Some(old) = self.server_list.servers.get(idx) {
                     entry.extra = old.extra.clone();
+                    entry.accepted_code_of_conduct = old.accepted_code_of_conduct;
                     // The pinged protocol stays valid while the address does.
                     if old.address == entry.address {
                         entry.protocol = old.protocol;

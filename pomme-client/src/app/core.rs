@@ -81,6 +81,20 @@ struct PendingPackDownload {
     handle: std::thread::JoinHandle<PackDownloadResult>,
 }
 
+/// Eternal: a resource reload whose models and atlas are being built on a
+/// worker; the GPU swap and the follow-up run when it lands.
+struct PendingReload {
+    handle: std::thread::JoinHandle<crate::renderer::PreparedResources>,
+    follow: ReloadFollowUp,
+}
+
+enum ReloadFollowUp {
+    /// A pack toggle or refresh from the options screens.
+    Selection,
+    /// A server pack: the status goes out only after the swap, as vanilla's.
+    ServerPack(uuid::Uuid),
+}
+
 type PackDownloadResult = Result<std::path::PathBuf, crate::resources::packs::PackDownloadError>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +174,10 @@ const GLYPH_CACHE_DURATION: std::time::Duration = std::time::Duration::from_secs
 /// next.
 const CHUNK_PACKET_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
 
+/// Eternal: how many times [`CHUNK_PACKET_BUDGET`] chunk packets get while
+/// the connect or loading screen is up.
+const LOADING_BUDGET_SCALE: u32 = 4;
+
 /// Whether vanilla makes a new `ClientLevel`: `handleLogin` always does,
 /// `handleRespawn` only when the dimension changes. A server need not remove
 /// the old level's entities itself, and a proxy moving the player between
@@ -182,10 +200,19 @@ fn defer_packets(chunk_work: std::time::Duration, tick_accumulator: f32) -> bool
 /// was just predicted still gets its entry.
 fn apply_server_block(
     game: &mut GameState,
+    audio: &crate::audio::AudioEngine,
     priority_remesh: &mut Vec<(crate::position::ChunkPos, i32)>,
     pos: crate::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
+    // Eternal: place sound for a placement the client couldn't predict.
+    game.interaction.server_block_changed(
+        game.block_registry.block_state_table(),
+        audio,
+        &game.chunk_store,
+        pos,
+        state,
+    );
     sync_block_entities(game, pos, state);
     if game.interaction.update_known_server_state(&pos, state) {
         return;
@@ -681,6 +708,19 @@ impl GameState {
         self.default_clock = default_clock;
         self.flat = flat;
         self.environment = *environment;
+        // Eternal: lava's current strength follows the dimension.
+        self.player.fast_lava = self.environment.fast_lava;
+        // Eternal: what sets the sky, for diagnosing a server's black sky.
+        {
+            let sky = &self.environment.sky_color;
+            tracing::info!(
+                "Sky colour layers: dimension={}, biomes with it={}/{}, timeline tracks={}",
+                sky.dimension.is_some(),
+                sky.biomes.iter().filter(|b| b.is_some()).count(),
+                sky.biomes.len(),
+                sky.tracks.len(),
+            );
+        }
         // Vanilla `EnvironmentAttributeProbe.reset`: no biomes until the
         // next tick samples the new level's.
         self.biome_weights = Default::default();
@@ -717,24 +757,14 @@ impl GameState {
         self.reset_mesh_columns();
     }
 
+    /// Stores a column the network thread parsed.
     pub fn load_chunk(
         &mut self,
         pos: crate::position::ChunkPos,
-        data: &[u8],
-        heightmaps: &[(crate::world::chunk::HeightmapKind, Box<[u64]>)],
+        chunk: crate::world::chunk::Chunk,
         light: &crate::net::PacketLightData,
     ) {
-        let biomes = crate::net::connection::biome_count(&self.registries);
-        if let Err(e) = self.chunk_store.load_chunk(
-            pos,
-            data,
-            heightmaps,
-            biomes,
-            self.block_registry.block_state_table(),
-        ) {
-            tracing::error!("Failed to load chunk [{}, {}]: {e}", pos.x, pos.z);
-            return;
-        }
+        self.chunk_store.insert_parsed(pos, chunk);
         if let Some(chunk) = self.chunk_store.get_chunk(&pos) {
             self.light_engine.chunk_loaded((pos.x, pos.z), chunk);
         }
@@ -787,7 +817,15 @@ impl GameState {
         for si in 0..sections {
             self.section_vis_epoch.remove(&(pos, si));
         }
-        self.walker.update(VisUpdate::Unload { pos, sections });
+        self.walker.update(VisUpdate::Unload { pos });
+        // Eternal: a teleport leaves these maps at their peak size.
+        {
+            use crate::shrink::ShrinkSparse;
+            self.edited_columns.shrink_sparse();
+            self.compiled.shrink_sparse();
+            self.in_view_masks.shrink_sparse();
+            self.section_vis_epoch.shrink_sparse();
+        }
     }
 
     /// Vanilla `handleMovePlayer`. Returns whether the player moved, for the
@@ -1126,6 +1164,8 @@ impl RepeatStepper {
 
 pub struct AppCore {
     pub user: UserData,
+    /// Native plugins (Eternal Client).
+    pub plugins: crate::plugins::PluginHost,
     pub presence: Option<DiscordPresence>,
     pub display_mode: DisplayMode,
     display_mode_override: Option<DisplayMode>,
@@ -1155,6 +1195,11 @@ pub struct AppCore {
     server_resource_ids: HashMap<uuid::Uuid, PackId>,
     pub(crate) block_definitions: Rc<BlockDefinitions>,
     pending_pack_download: Option<PendingPackDownload>,
+    // Eternal: see `PendingReload`.
+    pending_reload: Option<PendingReload>,
+    /// Eternal: the server's `transfer`, taken by the app when it leaves this
+    /// connection.
+    pub(crate) pending_transfer: Option<(String, u16, crate::net::cookies::Cookies)>,
     server_pack_queue: VecDeque<ServerPackRequest>,
     /// Vanilla `ClientCommonPacketListenerImpl.serverData`; `None` in a world.
     joined_server: Option<JoinedServer>,
@@ -1299,6 +1344,7 @@ impl AppCore {
         ]);
         let resources = ReloadableResourceManager::new(pack_type);
 
+        crate::net::protocol_hint::init(&data_dirs.game_dir); // Eternal
         let mut input = InputState::new();
         let menu = MainMenu::new(
             &data_dirs.game_dir,
@@ -1317,6 +1363,7 @@ impl AppCore {
         let (head_tx, head_rx) = crossbeam_channel::unbounded();
 
         let mut core = Self {
+            plugins: crate::plugins::PluginHost::default(),
             user,
             presence,
             display_mode,
@@ -1342,7 +1389,9 @@ impl AppCore {
             resources,
             block_definitions: Rc::new(BlockDefinitions::new()),
             pending_pack_download: None,
+            pending_transfer: None,
             server_pack_queue: VecDeque::new(),
+            pending_reload: None,
             joined_server: None,
             pack_prompt_status: PackPromptStatus::Pending,
             audio,
@@ -1520,7 +1569,18 @@ impl AppCore {
         self.asset_reload_revision
     }
 
-    pub(crate) fn rescan_resource_packs(&mut self) {
+    // Eternal: the folder scan's inputs, for a worker to run.
+    pub(crate) fn folder_scan_params(&self) -> crate::resources::packs::FolderScan {
+        self.folder_resources.scan_params()
+    }
+
+    // Eternal: rebuilds the catalog from a scan a worker finished, so the
+    // main thread reads no pack from the disk.
+    pub(crate) fn rescan_resource_packs_with(
+        &mut self,
+        scanned: Vec<crate::resources::packs::ScannedPack>,
+    ) {
+        self.folder_resources.set_scanned(scanned);
         self.resource_repository.reload();
     }
 
@@ -1544,12 +1604,111 @@ impl AppCore {
         renderer: &mut Renderer,
         game: Option<&mut GameState>,
     ) -> std::io::Result<()> {
-        let prepared = self.activate_resource_selection(toggle, Renderer::prepare_resources)?;
+        // Eternal: the models and atlas build on a worker; the swap happens
+        // in `poll_reload`. A reload still building is finished first.
+        self.finish_pending_reload(renderer, game);
+        let inputs = self.activate_resource_selection(toggle, Renderer::prepare_resource_inputs)?;
+        self.spawn_reload(inputs, ReloadFollowUp::Selection);
+        Ok(())
+    }
+
+    // Eternal: starts building the models and atlas of a reload on a worker.
+    fn spawn_reload(&mut self, inputs: crate::renderer::ResourceInputs, follow: ReloadFollowUp) {
+        let handle = std::thread::Builder::new()
+            .name("resource-reload".to_owned())
+            .spawn(move || inputs.build())
+            .expect("spawn resource reload thread");
+        self.pending_reload = Some(PendingReload { handle, follow });
+    }
+
+    /// Eternal: whether a server pack's reload is still building. Packets wait
+    /// meanwhile, so a pop or the next push lands after `SuccessfullyLoaded`
+    /// as in vanilla, which blocks its game thread through the reload.
+    pub(crate) fn server_pack_reload_pending(&self) -> bool {
+        self.pending_reload
+            .as_ref()
+            .is_some_and(|pending| matches!(pending.follow, ReloadFollowUp::ServerPack(_)))
+    }
+
+    /// Eternal: swaps in a reload the worker has finished. `connection` is what
+    /// a server pack reports through; without one it waits for the game's
+    /// drain.
+    pub(crate) fn poll_reload(
+        &mut self,
+        connection: Option<&ConnectionHandle>,
+        renderer: &mut Renderer,
+        game: Option<&mut GameState>,
+    ) {
+        let Some(pending) = &self.pending_reload else {
+            return;
+        };
+        if !pending.handle.is_finished()
+            || (connection.is_none() && matches!(pending.follow, ReloadFollowUp::ServerPack(_)))
+        {
+            return;
+        }
+        if let Some(pending) = self.pending_reload.take() {
+            self.complete_reload(pending, connection, renderer, game);
+        }
+    }
+
+    /// Eternal: waits for a reload still building and swaps it in.
+    pub(crate) fn finish_pending_reload(
+        &mut self,
+        renderer: &mut Renderer,
+        game: Option<&mut GameState>,
+    ) {
+        if let Some(pending) = self.pending_reload.take() {
+            self.complete_reload(pending, None, renderer, game);
+        }
+    }
+
+    fn apply_prepared(
+        &mut self,
+        renderer: &mut Renderer,
+        game: Option<&mut GameState>,
+        prepared: crate::renderer::PreparedResources,
+    ) {
         match game {
             Some(game) => self.reload_live_resource_assets(game, renderer, prepared),
             None => self.reload_pack_assets(renderer, prepared),
         }
-        Ok(())
+    }
+
+    fn complete_reload(
+        &mut self,
+        pending: PendingReload,
+        connection: Option<&ConnectionHandle>,
+        renderer: &mut Renderer,
+        mut game: Option<&mut GameState>,
+    ) {
+        let PendingReload { handle, follow } = pending;
+        let prepared = handle.join();
+        let loaded = prepared.is_ok();
+        match prepared {
+            Ok(prepared) => self.apply_prepared(renderer, game.as_deref_mut(), prepared),
+            Err(_) => tracing::error!("Resource reload thread panicked"),
+        }
+        let ReloadFollowUp::ServerPack(id) = follow else {
+            return;
+        };
+        let action = if loaded {
+            tracing::info!("Resource pack {id} loaded successfully");
+            ResourcePackAction::SuccessfullyLoaded
+        } else {
+            ResourcePackAction::FailedReload
+        };
+        if let Some(connection) = connection {
+            self.report_pack_status(connection, id, action);
+        }
+        // `markExistingPacksAsRemoved`: a pack that failed to load goes.
+        if !loaded {
+            match self.remove_server_resource_packs(Some(id), Renderer::prepare_resources) {
+                Ok(Some(prepared)) => self.apply_prepared(renderer, game, prepared),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "Failed to pop server resource assets"),
+            }
+        }
     }
 
     pub fn build_menu_input(&mut self, dt: f32) -> MenuInput {
@@ -1572,6 +1731,7 @@ impl AppCore {
         MenuInput {
             cursor: self.input.cursor_pos(),
             clicked: self.input.left_just_pressed(),
+            right_clicked: self.input.right_just_pressed(),
             mouse_held: self.input.left_held(),
             events: self.input.drain_text_events(),
             shift: self.input.shift_held(),
@@ -1674,6 +1834,12 @@ impl AppCore {
         self.menu.render_distance as u8
     }
 
+    /// Eternal: the chunk radius the integrated server simulates, from the
+    /// Simulation Distance option.
+    pub const fn simulation_distance(&self) -> u8 {
+        self.menu.simulation_distance as u8
+    }
+
     /// Every return from a world or server, before the title screen shows.
     /// Vanilla builds a fresh `TitleScreen` here, which rolls a new splash.
     pub fn return_to_menu(&mut self, gfx: &mut Gfx) {
@@ -1736,6 +1902,8 @@ impl AppCore {
         // see as a screen opening.
         self.input.screen_opened();
         game.close_sign_editor(&connection.packet_tx);
+        // Eternal: a book screen goes too.
+        game.close_book_screen();
         game.paused = false;
         self.menu
             .screen_removed(game.options_from_game, &self.input.key_bindings);
@@ -1832,6 +2000,35 @@ impl AppCore {
             let result = fetch_skin(&source, Some(uuid)).await;
             let _ = tx.send(PlayerSkinResult {
                 uuid,
+                source,
+                result,
+            });
+        });
+    }
+
+    /// Eternal: a mannequin's skin, held under `key`
+    /// ([`crate::entity::mannequin::Mannequin::skin_uuid`]) as a player's is
+    /// under its id, so the player model draws it.
+    fn queue_mannequin_skin(
+        &mut self,
+        key: uuid::Uuid,
+        request: crate::entity::mannequin::SkinRequest,
+    ) {
+        use crate::entity::mannequin::SkinRequest;
+        let source = match request {
+            SkinRequest::Textures(textures) => PlayerSkinSource::Textures(textures),
+            SkinRequest::Id => PlayerSkinSource::Uuid,
+            SkinRequest::Name(name) => PlayerSkinSource::Name(name),
+        };
+        if self.requested_player_skins.get(&key) == Some(&source) {
+            return;
+        }
+        self.requested_player_skins.insert(key, source.clone());
+        let tx = self.player_skin_tx.clone();
+        self.tokio_rt.spawn(async move {
+            let result = fetch_skin(&source, Some(key)).await;
+            let _ = tx.send(PlayerSkinResult {
+                uuid: key,
                 source,
                 result,
             });
@@ -2170,8 +2367,14 @@ impl AppCore {
     ) {
         for id in ids {
             if let Some(entity) = game.entity_store.remove_living(*id)
-                && let Some(uuid) = entity.player_uuid
-                && !game.entity_store.has_player_uuid(&uuid)
+                && let Some(uuid) = entity.player_uuid.or_else(|| {
+                    // Eternal: a mannequin's skin, unless another draws it.
+                    entity
+                        .mannequin
+                        .as_ref()
+                        .map(|mannequin| mannequin.skin_uuid())
+                })
+                && !game.entity_store.draws_skin(&uuid)
             {
                 self.remove_player_skin(renderer, &uuid);
             }
@@ -2284,6 +2487,7 @@ impl AppCore {
     }
 
     pub fn clear_server_resource_packs(&mut self, renderer: &mut Renderer) {
+        self.finish_pending_reload(renderer, None);
         match self.remove_server_resource_packs(None, Renderer::prepare_resources) {
             Ok(Some(prepared)) => {
                 renderer.clear_chunk_meshes();
@@ -2297,6 +2501,13 @@ impl AppCore {
     /// Vanilla `DownloadedPackSource.configureForServerControl` from
     /// `ConnectScreen`. A world keeps `cleanupAfterDisconnect`'s state, as
     /// one without a `resources.zip` does.
+    /// Eternal: the address of the server this session joined, for the test
+    /// harness's `{server_host}` and `{server_port}` in chat.
+    #[cfg(feature = "test-harness")]
+    pub(crate) fn joined_address(&self) -> Option<&str> {
+        self.joined_server.as_ref().map(|s| s.address.as_str())
+    }
+
     pub(crate) fn begin_server_packs(&mut self, server: Option<JoinedServer>) {
         self.pack_prompt_status = match server.as_ref().map(|server| server.pack_status) {
             Some(ServerPackStatus::Enabled) => PackPromptStatus::Allowed,
@@ -2362,6 +2573,39 @@ impl AppCore {
             self.menu.save_pack_status(server);
         }
         None
+    }
+
+    /// Eternal: `CodeOfConductScreen.onResult` and the callback in
+    /// `ClientConfigurationPacketListenerImpl.handleCodeOfConduct`: the
+    /// reason to disconnect when the code is turned down. The server's entry
+    /// keeps an acknowledged text's hash only when Do not notify again was
+    /// ticked, and forgets it otherwise.
+    fn answer_code_of_conduct(
+        &mut self,
+        connection: &ConnectionHandle,
+        prompt: crate::ui::code_of_conduct::CodeOfConduct,
+    ) -> Option<String> {
+        use crate::ui::code_of_conduct::{Answer, java_hash};
+        let answer = prompt.answer?;
+        if let Some(server) = &mut self.joined_server {
+            server.accepted_code_of_conduct = match answer {
+                Answer::Accept { remember: true } => Some(java_hash(&prompt.text)),
+                _ => None,
+            };
+            self.menu.save_code_of_conduct(server);
+        }
+        match answer {
+            Answer::Accept { .. } => {
+                connection
+                    .packet_tx
+                    .send(pomme_protocol::serverbound::GamePacket::AcceptCodeOfConduct);
+                None
+            }
+            Answer::Disconnect => {
+                let key = "multiplayer.disconnect.code_of_conduct";
+                Some(crate::lang::translate(key).unwrap_or(key).to_owned())
+            }
+        }
     }
 
     /// Drops requests for a popped or replaced pack and prevents a running
@@ -2451,6 +2695,7 @@ impl AppCore {
         game: &mut GameState,
         renderer: &mut Renderer,
     ) {
+        self.finish_pending_reload(renderer, Some(&mut *game));
         match self.remove_server_resource_packs(uuid, Renderer::prepare_resources) {
             Ok(Some(prepared)) => self.reload_live_resource_assets(game, renderer, prepared),
             Ok(None) => {}
@@ -2590,6 +2835,13 @@ impl AppCore {
         if let Some(prompt) = game.pack_prompt.take_if(|prompt| prompt.answer.is_some()) {
             disconnect_reason = self.answer_pack_prompt(connection, prompt);
         }
+        // Eternal: `CodeOfConductScreen`'s answer.
+        if let Some(prompt) = game
+            .code_of_conduct
+            .take_if(|prompt| prompt.answer.is_some())
+        {
+            disconnect_reason = self.answer_code_of_conduct(connection, prompt);
+        }
 
         // Vanilla `PacketProcessor.processQueuedPackets` drains everything
         // before this frame's ticks. A departure: after `CHUNK_PACKET_BUDGET`
@@ -2600,11 +2852,28 @@ impl AppCore {
         // `ChunkBatchReceived` is answered on the network thread as vanilla
         // does, so this doesn't pace the server.
         let mut chunk_work = std::time::Duration::ZERO;
+        // Eternal: behind the loading screen there's no play to keep smooth,
+        // so chunks get most of the frame and the world loads sooner.
+        let scale = if connect_phase.is_some() {
+            LOADING_BUDGET_SCALE
+        } else {
+            1
+        };
+        // Eternal: a server pack's reload builds on a worker; swap it in once
+        // done, and hold packets until then (vanilla's game thread is blocked).
+        self.poll_reload(Some(connection), renderer, Some(&mut *game));
+        let holding_for_pack = self.server_pack_reload_pending();
         // Vanilla `Connection.disconnect` stops handling at once.
         while disconnect_reason.is_none()
+            && !holding_for_pack
             && !game.hold_packets
-            && !defer_packets(chunk_work, self.tick_accumulator)
-            && let Ok(event) = rx.try_recv()
+            // Eternal: the rest of a bundle applies this frame (vanilla's
+            // `PacketBundlePacker`), whatever the chunk budget says.
+            && (game.bundle.has_ready()
+                || !defer_packets(chunk_work / scale, self.tick_accumulator))
+            && let Some(event) = game
+                .bundle
+                .next(|| rx.try_recv().ok(), |e| matches!(e, NetworkEvent::BundleDelimiter))
         {
             let chunk_packet = matches!(
                 event,
@@ -2655,13 +2924,9 @@ impl AppCore {
                     }
                     game.dimension = name;
                 }
-                NetworkEvent::ChunkLoaded {
-                    pos,
-                    data,
-                    heightmaps,
-                    light,
-                } => {
-                    game.load_chunk(pos, &data, &heightmaps, &light);
+                NetworkEvent::ChunkLoaded { pos, chunk, light } => {
+                    crate::net::level_shape::column_taken();
+                    game.load_chunk(pos, *chunk, &light);
                 }
                 NetworkEvent::LightUpdate { pos, light } => game.apply_light_update(pos, &light),
                 NetworkEvent::ChunkBiomes { chunks } => game.replace_biomes(&chunks),
@@ -2681,6 +2946,8 @@ impl AppCore {
                     change,
                     relative,
                 } => {
+                    // Eternal: counted for the harness's position_corrections.
+                    crate::physics::corrections::note();
                     if game.apply_player_position(connection, id, &change, &relative) {
                         // The camera is the eye, as `sync_camera_pos` keeps it
                         // every frame; the feet would seed it a block and a
@@ -2827,6 +3094,11 @@ impl AppCore {
                     game.player.experience_progress = progress;
                     game.player.experience_level = level;
                 }
+                // Eternal: `bundle_delimiter` is consumed by `game.bundle`.
+                NetworkEvent::BundleDelimiter => {}
+                NetworkEvent::Server(event) => {
+                    crate::app::phases::server_events::apply(game, renderer, event)
+                }
                 NetworkEvent::Waypoint {
                     operation,
                     waypoint,
@@ -2886,6 +3158,16 @@ impl AppCore {
                     state_id,
                 } => {
                     game.drop_bundle_selection(container_id, None);
+                    // Eternal: count the server answering a predicted click.
+                    if game.open_menu_id() == Some(container_id) {
+                        let differs =
+                            game.menu_slots() != items.as_slice() || game.cursor_item != carried;
+                        crate::player::click_sync::note_inbound(
+                            container_id,
+                            "container_set_content",
+                            differs,
+                        );
+                    }
                     // State ids are per-menu (vanilla scopes them to the menu
                     // the packet addresses); the rendered carried stack is the
                     // open menu's, so an inventory sync must not clobber it.
@@ -2905,6 +3187,14 @@ impl AppCore {
                     }
                 }
                 NetworkEvent::CursorItem { item } => {
+                    // Eternal: count the server answering a predicted click.
+                    if let Some(menu) = game.open_menu_id() {
+                        crate::player::click_sync::note_inbound(
+                            menu,
+                            "set_cursor_item",
+                            game.cursor_item != item,
+                        );
+                    }
                     game.cursor_item = item;
                 }
                 NetworkEvent::Registries(registries) => {
@@ -2916,6 +3206,9 @@ impl AppCore {
                 }
                 NetworkEvent::ItemTags(tags) => {
                     game.recipe_book.set_item_tags(tags);
+                }
+                NetworkEvent::NoHurtSoundDamage(ids) => {
+                    super::combat_sounds::set_no_hurt_sound(ids)
                 }
                 NetworkEvent::PlaceablePaintings(paintings) => {
                     game.placeable_paintings = paintings;
@@ -2930,6 +3223,15 @@ impl AppCore {
                     state_id,
                 } => {
                     game.drop_bundle_selection(container_id, Some(index));
+                    // Eternal: count the server answering a predicted click.
+                    if game.open_menu_id() == Some(container_id) {
+                        let differs = game.menu_slots().get(index as usize) != Some(&item);
+                        crate::player::click_sync::note_inbound(
+                            container_id,
+                            "container_set_slot",
+                            differs,
+                        );
+                    }
                     if container_id == 0 {
                         game.player.inventory.set_slot(index as usize, item);
                         game.sync_container_from_inventory();
@@ -2961,6 +3263,13 @@ impl AppCore {
                         && let Some(d) = c.data.get_mut(id as usize)
                     {
                         *d = value as i16;
+                    }
+                    // Eternal: `LecternMenu`'s data slot 0 is the page.
+                    if id == 0
+                        && game.book_screen.as_ref().and_then(|s| s.lectern_id())
+                            == Some(container_id)
+                    {
+                        game.set_lectern_page(i32::from(value as i16));
                     }
                 }
                 NetworkEvent::OpenScreen {
@@ -2998,10 +3307,28 @@ impl AppCore {
                         MenuKind::Smithing => Some(ContainerScreen::Smithing),
                         MenuKind::Stonecutter => Some(ContainerScreen::Stonecutter),
                         MenuKind::Merchant => Some(ContainerScreen::Merchant),
+                        MenuKind::Beacon => Some(ContainerScreen::Beacon),
+                        MenuKind::Grindstone => Some(ContainerScreen::Grindstone),
+                        MenuKind::Loom => Some(ContainerScreen::Loom),
+                        MenuKind::CartographyTable => Some(ContainerScreen::CartographyTable),
                         _ => None,
                     };
                     tracing::info!("The server opened menu {container_id}");
-                    if let Some(screen) = screen {
+                    if menu_type == MenuKind::Lectern {
+                        // Eternal: `LecternScreen`, a book screen.
+                        if game.inventory_open || game.recipe_book_ui.captures_typing() {
+                            game.recipe_book_ui
+                                .reset_for_closed_screen(&mut game.recipe_book);
+                        }
+                        self.replace_screen(connection, game);
+                        game.inventory_open = false;
+                        game.inv_drag = None;
+                        game.inv_last_click = None;
+                        game.open_container = None;
+                        game.open_lectern(container_id);
+                        game.container_was_open = Some(container_id);
+                        self.apply_cursor_grab(window, Some(game));
+                    } else if let Some(screen) = screen {
                         if game.inventory_open || game.recipe_book_ui.captures_typing() {
                             game.recipe_book_ui
                                 .reset_for_closed_screen(&mut game.recipe_book);
@@ -3028,6 +3355,11 @@ impl AppCore {
                                 .then(crate::ui::stonecutter::StonecutterState::default),
                             merchant: (screen == ContainerScreen::Merchant)
                                 .then(crate::ui::merchant::MerchantState::default),
+                            loom: (screen == ContainerScreen::Loom)
+                                .then(crate::ui::workstation::LoomState::default),
+                            beacon: (screen == ContainerScreen::Beacon)
+                                .then(crate::ui::workstation::BeaconState::default),
+                            mount_entity: -1,
                             state_id: 0,
                         });
                         game.sync_container_from_inventory();
@@ -3045,6 +3377,64 @@ impl AppCore {
                             .packet_tx
                             .send(GamePacket::ContainerClose { container_id });
                     }
+                }
+                // Eternal: `ClientboundMountScreenOpenPacket`: vanilla builds
+                // the horse, nautilus... inventory menu locally.
+                NetworkEvent::MountScreenOpen {
+                    container_id,
+                    columns,
+                    entity_id,
+                } => {
+                    use pomme_item::ItemStack;
+
+                    use crate::app::phases::in_game::ContainerScreen;
+                    let mount = game.entity_store.living.get(&entity_id);
+                    let entity = mount.map(|e| e.entity_type);
+                    let Some(entity) = entity else {
+                        tracing::debug!("Mount screen for unknown entity {entity_id}");
+                        connection
+                            .packet_tx
+                            .send(GamePacket::ContainerClose { container_id });
+                        continue;
+                    };
+                    let kind = entity.to_string();
+                    let kind = kind.strip_prefix("minecraft:").unwrap_or(&kind);
+                    let title = crate::lang::translate(&format!("entity.minecraft.{kind}"))
+                        .unwrap_or(kind)
+                        .to_string();
+                    let screen = ContainerScreen::Mount {
+                        columns: columns.min(5) as u8,
+                        entity,
+                    };
+                    if game.inventory_open || game.recipe_book_ui.captures_typing() {
+                        game.recipe_book_ui
+                            .reset_for_closed_screen(&mut game.recipe_book);
+                    }
+                    self.replace_screen(connection, game);
+                    game.inventory_open = false;
+                    game.inv_drag = None;
+                    game.inv_last_click = None;
+                    game.open_container = Some(crate::app::phases::in_game::OpenContainer {
+                        id: container_id,
+                        title,
+                        #[cfg(feature = "test-harness")]
+                        menu: pomme_registry::builtin::MenuKind::Generic9x1,
+                        screen,
+                        slots: vec![ItemStack::Empty; screen.click_kind().slot_count()],
+                        data: [0; 10],
+                        anvil: None,
+                        enchant: None,
+                        smithing: None,
+                        stonecutter: None,
+                        merchant: None,
+                        loom: None,
+                        beacon: None,
+                        mount_entity: entity_id,
+                        state_id: 0,
+                    });
+                    game.sync_container_from_inventory();
+                    game.container_was_open = Some(container_id);
+                    self.apply_cursor_grab(window, Some(game));
                 }
                 // Vanilla `handleMoveVehicle`: the vehicle this client moves
                 // snaps to the server's correction, which it confirms.
@@ -3086,6 +3476,32 @@ impl AppCore {
                         merchant.set_offers(offers, level, xp, show_progress, can_restock);
                     }
                 }
+                // Eternal: `handleOpenBook`.
+                NetworkEvent::OpenBook { hand } => {
+                    let hand = if hand == 0 {
+                        crate::player::interaction::InteractionHand::MainHand
+                    } else {
+                        crate::player::interaction::InteractionHand::OffHand
+                    };
+                    game.open_held_book(hand, self.input.selected_slot());
+                    self.apply_cursor_grab(window, Some(game));
+                }
+                // Eternal: `handleCodeOfConduct`; a text the server's entry
+                // already acknowledged is answered without the screen.
+                NetworkEvent::CodeOfConduct { text } => {
+                    if self
+                        .joined_server
+                        .as_ref()
+                        .is_some_and(|server| server.has_accepted_code_of_conduct(&text))
+                    {
+                        connection
+                            .packet_tx
+                            .send(pomme_protocol::serverbound::GamePacket::AcceptCodeOfConduct);
+                    } else {
+                        game.code_of_conduct =
+                            Some(crate::ui::code_of_conduct::CodeOfConduct::new(text));
+                    }
+                }
                 NetworkEvent::ContainerClosed => {
                     // Vanilla closes whatever menu is open regardless of the
                     // packet's container id, and with it any screen.
@@ -3119,7 +3535,32 @@ impl AppCore {
                         [1.0; 4],
                         &self.input.key_bindings,
                     );
-                    tracing::info!("Chat: {}", crate::ui::text::span_text(&spans));
+                    // Eternal: logged with its colours as `§` codes for the
+                    // launcher.
+                    tracing::info!("Chat: {}", crate::ui::chat_log::legacy_text(&spans));
+                    // Eternal: "Incompatible client! Please use 26.4" from a
+                    // proxy rejoins as that version (`net::protocol_hint`).
+                    if sender_uuid.is_none() {
+                        crate::net::protocol_hint::observe(&crate::ui::text::span_text(&spans));
+                        if let Some(notice) = crate::net::protocol_hint::rejoin_notice() {
+                            game.chat.push_message(vec![crate::ui::text::TextSpan::new(
+                                notice,
+                                [1.0, 1.0, 0.33, 1.0],
+                            )]);
+                        }
+                    }
+                    let plugin_hidden = !self.plugins.is_empty() && {
+                        let text = crate::ui::text::span_text(&spans);
+                        let mut env = crate::plugins::Env {
+                            player: Some(crate::plugins::player_info(game)),
+                            ..Default::default()
+                        };
+                        self.plugins.dispatch(
+                            eternal_plugin_api::event::CHAT_RECEIVED,
+                            &text,
+                            &mut env,
+                        )
+                    };
                     if let (Some(sender_uuid), Some(body)) = (sender_uuid, signed_body) {
                         let now_ms = crate::net::chat_security::now_ms();
                         let validation =
@@ -3158,11 +3599,18 @@ impl AppCore {
                                         only_secure,
                                         &self.input.key_bindings,
                                     );
-                                    game.chat
-                                        .push_message_with_source(spans, signature, source, tag);
+                                    if plugin_hidden {
+                                        game.chat.push_message_hidden(signature, source, tag);
+                                    } else {
+                                        game.chat.push_message_with_source(
+                                            spans, signature, source, tag,
+                                        );
+                                    }
                                 }
                             }
                         }
+                    } else if plugin_hidden {
+                        game.chat.push_message_hidden(signature, source, tag);
                     } else {
                         game.chat
                             .push_message_with_source(spans, signature, source, tag);
@@ -3215,6 +3663,10 @@ impl AppCore {
                 }
                 NetworkEvent::BossBarUpdate { id, op } => {
                     game.boss_bars.apply(id, op);
+                }
+                // Eternal: for the Statistics screen.
+                NetworkEvent::Stats(stats) => {
+                    game.progress.apply_stats(stats);
                 }
                 NetworkEvent::AdvancementsUpdate(update) => {
                     game.toasts.apply_advancements(*update);
@@ -3338,11 +3790,11 @@ impl AppCore {
                     );
                 }
                 NetworkEvent::BlockUpdate { pos, state } => {
-                    apply_server_block(game, &mut priority_remesh, pos, state);
+                    apply_server_block(game, &self.audio, &mut priority_remesh, pos, state);
                 }
                 NetworkEvent::SectionBlocksUpdate { updates } => {
                     for (pos, state) in updates {
-                        apply_server_block(game, &mut priority_remesh, pos, state);
+                        apply_server_block(game, &self.audio, &mut priority_remesh, pos, state);
                     }
                 }
                 NetworkEvent::BlockEntitySync { chunk_pos, entries } => {
@@ -3426,6 +3878,15 @@ impl AppCore {
                             game.sky_state.game_time as i64,
                         )
                         .or(entity.pot_wobble);
+                    } else if let Some(crate::world::block_entity_client::ClientState::Bell(bell)) =
+                        game.chunk_store
+                            .block_entities
+                            .client_state_mut(&pos)
+                            .map(|entity| &mut entity.client)
+                    {
+                        // Eternal: a rung bell shakes
+                        // (`BellBlockEntity.triggerEvent`).
+                        bell.trigger_event(action_id, action_parameter);
                     } else if action_id == 1 {
                         // Chest/shulker: the open-viewer count.
                         game.block_entity_anim.set_open_count(pos, action_parameter);
@@ -3584,6 +4045,8 @@ impl AppCore {
                     }
                 }
                 NetworkEvent::InitializeBorder(init) => game.world_border.initialize(init),
+                // Eternal: filled maps.
+                NetworkEvent::MapItemData(update) => game.maps.apply(update),
                 NetworkEvent::SetBorderCenter { center_x, center_z } => {
                     game.world_border.set_center(center_x, center_z);
                 }
@@ -3804,6 +4267,18 @@ impl AppCore {
                         game.entity_store
                             .set_record_playing_nearby(pos, event_type == 1010);
                     }
+                    // Eternal: `LevelEventHandler` case 1009, a fire put out.
+                    if event_type == 1009 {
+                        let c = pos.center();
+                        self.audio.play_world_sound(
+                            &crate::audio::SoundRef::event("block.fire.extinguish"),
+                            crate::audio::CATEGORY_BLOCKS,
+                            crate::entity::components::Position::new(c.x, c.y, c.z),
+                            0.5,
+                            2.6 + (fastrand::f32() - fastrand::f32()) * 0.8,
+                            fastrand::u64(..),
+                        );
+                    }
                     if event_type == MOB_SPAWN_PARTICLES_EVENT {
                         for _ in 0..MOB_SPAWN_PARTICLE_PAIRS {
                             let offset = || (fastrand::f64() - 0.5) * 2.0;
@@ -3900,6 +4375,7 @@ impl AppCore {
                         match (index, &value) {
                             (0, Byte(flags)) => game.player.sync_shared_flags(*flags),
                             (1, Int(air)) => game.player.air_supply = *air,
+                            (7, Int(ticks)) => game.player.ticks_frozen = *ticks, // Eternal
                             (8, Byte(flags)) => {
                                 game.interaction.sync_using_item_flag(flags & 1 != 0)
                             }
@@ -4044,6 +4520,31 @@ impl AppCore {
                 NetworkEvent::EntityCustomName { id, name, spans } => {
                     game.entity_store.set_custom_name(id, name, spans);
                 }
+                // Eternal: `ClientMannequin.updateSkin` on a new profile.
+                NetworkEvent::MannequinProfile { id, profile } => {
+                    let request = game
+                        .entity_store
+                        .living
+                        .get_mut(&id)
+                        .and_then(|entity| entity.mannequin.as_deref_mut())
+                        .map(|mannequin| {
+                            mannequin.profile = profile;
+                            (mannequin.skin_uuid(), mannequin.skin_request())
+                        });
+                    if let Some((key, Some(request))) = request {
+                        self.queue_mannequin_skin(key, request);
+                    }
+                }
+                NetworkEvent::MannequinDescription { id, spans } => {
+                    if let Some(mannequin) = game
+                        .entity_store
+                        .living
+                        .get_mut(&id)
+                        .and_then(|entity| entity.mannequin.as_deref_mut())
+                    {
+                        mannequin.description = spans.map(Some);
+                    }
+                }
                 NetworkEvent::EntitySwing { id, hand } => {
                     if id == game.player.entity_id {
                         game.interaction.start_swing(hand);
@@ -4051,23 +4552,38 @@ impl AppCore {
                         game.entity_store.start_swing(id);
                     }
                 }
-                NetworkEvent::EntityDamaged { id } => hurt_entity(game, id, None),
+                // Eternal: a broken tool or armour piece.
+                NetworkEvent::EquipmentBreak { id, slot } => {
+                    super::equipment_break::handle(
+                        &self.audio,
+                        game,
+                        self.input.selected_slot(),
+                        id,
+                        slot,
+                    );
+                }
+                NetworkEvent::EntityDamaged { id, damage_type } => {
+                    // Eternal: `handleDamageEvent` plays the hurt sound.
+                    super::combat_sounds::damaged(&self.audio, game, id, damage_type);
+                    hurt_entity(game, id, None)
+                }
                 NetworkEvent::HurtAnimation { id, yaw } => hurt_entity(game, id, Some(yaw)),
+                // Eternal: combat particles.
+                NetworkEvent::CombatHit { id, magic } => {
+                    super::combat_effects::combat_hit(game, id, magic)
+                }
+                NetworkEvent::DeathPoof { id } => {
+                    super::combat_effects::death_poof(game, id, renderer.camera_render_position())
+                }
+                NetworkEvent::FireworkBurst { id } => super::combat_effects::firework_burst(
+                    game,
+                    &self.audio,
+                    id,
+                    renderer.camera_render_position(),
+                ),
                 NetworkEvent::EntityDied { id } => {
-                    // TODO: vanilla's event 3 plays every living entity's
-                    // getDeathSound client-side; pomme has no per-kind death
-                    // sound table yet, so only the player's is played here.
-                    if id == game.player.entity_id {
-                        let pitch = (fastrand::f32() - fastrand::f32()) * 0.2 + 1.0;
-                        self.audio.play_world_sound(
-                            &crate::audio::SoundRef::event("entity.player.death"),
-                            crate::audio::CATEGORY_PLAYERS,
-                            game.player.position,
-                            1.0,
-                            pitch,
-                            fastrand::u64(..),
-                        );
-                    }
+                    // Eternal: `getDeathSound`, played client side.
+                    super::combat_sounds::died(&self.audio, game, id);
                     game.entity_store.mark_dead(id);
                     thrown_item_break(game, id, renderer.camera_render_position());
                 }
@@ -4210,6 +4726,14 @@ impl AppCore {
                     if player_id != game.player.entity_id {
                         continue;
                     }
+                    // Eternal: where it happened, in chat.
+                    let at = *game.player.position;
+                    game.chat.push_message(crate::ui::chat_extras::death_line(
+                        at.x,
+                        at.y,
+                        at.z,
+                        &game.dimension,
+                    ));
                     match death_route(game.show_death_screen) {
                         DeathRoute::ShowDeathScreen => {
                             self.open_death_screen(connection, window, game, Some(message));
@@ -4265,13 +4789,27 @@ impl AppCore {
                     // over.
                     game.server_dialog = None;
                     game.pack_prompt = None;
+                    game.code_of_conduct = None;
                     game.configuring = true;
                     game.reset_sleep_for_level_teardown();
                     self.clear_server_ui(game, renderer);
                     self.apply_cursor_grab(window, Some(game));
                 }
+                NetworkEvent::Transfer {
+                    host,
+                    port,
+                    cookies,
+                } => {
+                    // Eternal: vanilla `handleTransfer`; the app leaves this
+                    // connection and joins the new address.
+                    self.pending_transfer = Some((host, port, cookies));
+                    disconnect_reason = Some("Transferring".to_owned());
+                    self.clear_server_ui(game, renderer);
+                }
                 NetworkEvent::Disconnected { reason } => {
                     tracing::warn!("Disconnected: {reason}");
+                    // Eternal: a kick naming the version to use rejoins as it.
+                    crate::net::protocol_hint::observe(&reason);
                     disconnect_reason = Some(reason);
                     self.clear_server_ui(game, renderer);
                 }
@@ -4289,7 +4827,7 @@ impl AppCore {
                 }
                 NetworkEvent::PlayerInfoRemove { uuids } => {
                     for uuid in &uuids {
-                        if !game.entity_store.has_player_uuid(uuid) {
+                        if !game.entity_store.draws_skin(uuid) {
                             self.remove_player_skin(renderer, uuid);
                         }
                     }
@@ -4304,9 +4842,11 @@ impl AppCore {
             }
         }
 
+        // Eternal: one reload at a time; a finished download waits for it.
+        let reload_busy = self.pending_reload.is_some();
         if let Some(pending) = self
             .pending_pack_download
-            .take_if(|pending| pending.handle.is_finished())
+            .take_if(|pending| !reload_busy && pending.handle.is_finished())
             && !pending.cancelled
             && disconnect_reason.is_none()
         {
@@ -4316,11 +4856,11 @@ impl AppCore {
             let action = match result {
                 Err(_) => {
                     tracing::error!("Resource pack {} thread panicked", pending.id);
-                    ResourcePackAction::FailedDownload
+                    Some(ResourcePackAction::FailedDownload)
                 }
                 Ok(Err(e)) => {
                     tracing::error!("Resource pack {} failed: {e}", pending.id);
-                    ResourcePackAction::FailedDownload
+                    Some(ResourcePackAction::FailedDownload)
                 }
                 Ok(Ok(path)) => {
                     // Vanilla `ServerPackManager.onDownload`.
@@ -4330,32 +4870,29 @@ impl AppCore {
                     // (including shared-atlas chunk geometry) before replying.
                     // A failed preflight leaves the pack unregistered, as
                     // vanilla's `onFailure` drops it.
-                    let reload = self
-                        .activate_server_resource_pack(
-                            pending.id,
-                            &pending.hash,
-                            path,
-                            Renderer::prepare_resources,
-                        )
-                        .map(|prepared| {
-                            self.reload_live_resource_assets(game, renderer, prepared);
-                        });
-                    match reload {
-                        Ok(()) => {
-                            tracing::info!("Resource pack {} loaded successfully", pending.id);
-                            ResourcePackAction::SuccessfullyLoaded
+                    // Eternal: the models and atlas build on a worker; the
+                    // swap and the status follow in `poll_reload`.
+                    match self.activate_server_resource_pack(
+                        pending.id,
+                        &pending.hash,
+                        path,
+                        Renderer::prepare_resource_inputs,
+                    ) {
+                        Ok(inputs) => {
+                            self.spawn_reload(inputs, ReloadFollowUp::ServerPack(pending.id));
+                            None
                         }
                         Err(error) => {
                             tracing::error!(%error, id = %pending.id, "Resource pack reload failed");
-                            ResourcePackAction::FailedReload
+                            Some(ResourcePackAction::FailedReload)
                         }
                     }
                 }
             };
-            self.report_pack_status(connection, pending.id, action);
-            // `markExistingPacksAsRemoved`: the pack this one replaced goes
-            // even when its replacement fails.
-            if action != ResourcePackAction::SuccessfullyLoaded {
+            if let Some(action) = action {
+                self.report_pack_status(connection, pending.id, action);
+                // `markExistingPacksAsRemoved`: the pack this one replaced goes
+                // even when its replacement fails.
                 self.pop_server_packs(Some(pending.id), game, renderer);
             }
         }
@@ -4381,7 +4918,47 @@ impl AppCore {
         game.last_update_phases.visibility_ms = ms(t_vis);
 
         let t_rescan = std::time::Instant::now();
-        game.rescan_mesh_jobs(self.menu.chunk_detail);
+        game.apply_leaf_culling(self.menu.leaf_culling);
+        // Eternal: More Culling toggles.
+        crate::renderer::cull_options::set(
+            self.menu.beam_culling,
+            self.menu.sign_text_culling,
+            self.menu.frame_culling,
+            self.menu.weather_culling,
+        );
+        // Eternal: Async Particles.
+        crate::particle::set_async(self.menu.async_particles);
+        // Eternal: Connected Textures and Connected Glass remesh on change.
+        if crate::renderer::chunk::ctm::set_options(
+            self.menu.connected_textures,
+            self.menu.connected_glass,
+        ) | crate::renderer::chunk::ctm::set_emissive(self.menu.emissive_textures)
+        {
+            game.remesh_all_columns();
+        }
+        // Eternal: Better Grass remeshes on change.
+        if crate::renderer::chunk::better_grass::set_mode(self.menu.better_grass) {
+            game.remesh_all_columns();
+        }
+        // Eternal: Settings' entity models and textures.
+        crate::renderer::optifine_entity::set_enabled(
+            self.menu.custom_entity_models,
+            self.menu.random_entity_textures,
+        );
+        // Eternal: Settings' custom item textures.
+        crate::world::block::cit::set_enabled(self.menu.custom_item_textures);
+        // Eternal: Video Settings' other mesh and view options.
+        game.apply_mesh_options(
+            self.menu.smooth_lighting,
+            self.menu.fast_leaves,
+            i32::from(self.menu.biome_blend),
+        );
+        crate::renderer::view_options::set(
+            self.menu.entity_distance,
+            i32::from(self.menu.weather_radius),
+            i32::from(self.menu.cloud_range),
+        );
+        game.rescan_mesh_jobs(self.menu.chunk_detail, renderer.camera_render_position());
         game.last_update_phases.rescan_ms = ms(t_rescan);
 
         disconnect_reason
@@ -4551,6 +5128,12 @@ impl AppCore {
         interaction: &crate::player::interaction::InteractionState,
         effect_scale: f32,
     ) {
+        // Eternal: `getFieldOfViewModifier` returns 0.1 while scoping in
+        // first person.
+        if interaction.is_scoping() && renderer.is_first_person() {
+            renderer.update_fov_mod(0.1);
+            return;
+        }
         renderer.update_fov_mod(compute_fov_modifier(
             player,
             interaction.bow_draw_ticks(),
@@ -4696,7 +5279,9 @@ impl AppCore {
             }
             while self.input.consume_click(Action::DropItem) {
                 let whole_stack = self.input.ctrl_held();
-                if !spectator {
+                // Eternal: a locked hotbar slot doesn't drop.
+                let locked = !crate::ui::item_extras::may_drop(self.input.selected_slot());
+                if !spectator && !locked {
                     // Vanilla `LocalPlayer.drop` always sends the action
                     // packet; only the swing is gated on something actually
                     // dropping.
@@ -4749,6 +5334,12 @@ impl AppCore {
         // on slot 0 would tell the server the held item changed.
         let mut neutral = InputState::released();
         neutral.set_selected_slot(self.input.selected_slot());
+        // Eternal: InvMove keeps the movement keys in inventory screens.
+        if !input_live
+            && let Some(moving) = crate::app::input::inv_move::input_for_screen(&self.input, game)
+        {
+            neutral = moving;
+        }
         let input = if input_live { &self.input } else { &neutral };
 
         // Vanilla LocalPlayer.aiStep ride-jump charge. `was_jump_pressed`
@@ -4851,6 +5442,17 @@ impl AppCore {
                 game.block_registry
                     .placeable_block_for_item(&crate::player::inventory::item_resource_name(s.kind))
             }),
+            // Eternal: see `HandItem::block_item`.
+            block_item: stack.and_then(|s| {
+                let name = crate::player::inventory::item_resource_name(s.kind);
+                (name != "air")
+                    .then(|| {
+                        game.block_registry
+                            .block_state_table()
+                            .first_state_of(&name)
+                    })
+                    .flatten()
+            }),
             worn: worn_for(
                 stack,
                 &game.player.inventory,
@@ -4866,6 +5468,8 @@ impl AppCore {
             biome_climate: &game.biome_climate,
         };
         game.interaction.world_border = game.world_border;
+        // Eternal: a water bucket evaporates in the nether.
+        game.interaction.ultra_warm = game.dimension.ends_with("the_nether");
         let dirty = game.interaction.tick_actions(
             &game.block_registry,
             input,
@@ -4977,6 +5581,13 @@ impl AppCore {
 
         game.interaction
             .tick_player_state(input.is_cursor_captured(), held_stack);
+        // Eternal: `FirstPersonHandsAndItems.tick`.
+        // TODO: `LocalPlayer.isHandsBusy` (paddling a boat) isn't tracked.
+        let attack_delay =
+            crate::player::interaction::attack_strength_delay(&game.player.attributes);
+        game.interaction
+            .hand_heights
+            .tick(hand_stacks, attack_delay, false);
 
         Self::send_abilities_packet(connection, game);
         if std::mem::take(&mut game.player.start_fall_flying) {
@@ -5377,7 +5988,6 @@ fn compute_fov_modifier(
         let scale = (ticks as f32 / 20.0).min(1.0);
         modifier *= 1.0 - scale * scale * 0.15;
     }
-    // TODO: spyglass scoping.
     1.0_f32.lerp(modifier, effect_scale)
 }
 

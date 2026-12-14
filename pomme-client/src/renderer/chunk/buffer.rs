@@ -1580,6 +1580,9 @@ pub struct ChunkBufferStore {
     /// (`MAX_FRAMES_IN_FLIGHT` out, so no in-flight frame still draws it).
     /// Drained in `begin_frame`.
     pending_free: VecDeque<(u64, Slice)>,
+    /// Eternal: grown-out-of buffers and the groups that bound them, freed
+    /// once no frame in flight reads them (in place of waiting the GPU out).
+    garbage: VecDeque<(u64, Garbage)>,
 }
 
 impl ChunkBufferStore {
@@ -1710,6 +1713,7 @@ impl ChunkBufferStore {
             last_index_count: 0,
             frame_seq: 0,
             pending_free: VecDeque::new(),
+            garbage: VecDeque::new(),
         }
     }
 
@@ -1889,7 +1893,12 @@ impl ChunkBufferStore {
             // Eternal: indices are the shared buffer's, never uploaded.
             let i_bytes: usize = 0;
             let quads = upload_secs.iter().map(|s| s.quads()).max().unwrap_or(0);
-            self.quad_indices.ensure(device, quads);
+            if let Some(old) = self.quad_indices.ensure(device, quads) {
+                self.retire_garbage(Garbage {
+                    buffers: vec![old],
+                    groups: Vec::new(),
+                });
+            }
             let (used_v, used_i) = if self.use_staging {
                 self.staging_used[slot]
             } else {
@@ -2148,17 +2157,18 @@ impl ChunkBufferStore {
         if slots <= self.max_meta && columns <= self.max_columns {
             return;
         }
-        // The buffers are referenced by every in-flight frame's bind group;
-        // wait the GPU out before freeing them.
-        device.wait_idle();
+        // Eternal: in-flight frames still read the old buffers and the groups
+        // that bind them; they go to the garbage, freed once those frames
+        // finish, and the draw lists get new groups.
+        let mut garbage = Garbage::default();
         let grow_meta = slots > self.max_meta;
         if grow_meta {
             self.max_meta = (slots.saturating_mul(3) / 2)
                 .next_power_of_two()
                 .max(self.max_meta * 2);
-            util::destroy_buffers(device, &mut self.meta_buffers);
+            garbage.buffers.append(&mut self.meta_buffers);
             self.meta_buffers = meta_buffers(device, self.max_meta);
-            util::destroy_buffers(device, &mut self.order_buffers);
+            garbage.buffers.append(&mut self.order_buffers);
             self.order_buffers = order_buffers(device, self.max_meta);
             self.order_block = None;
             for segment in &mut self.lists.segments {
@@ -2167,13 +2177,13 @@ impl ChunkBufferStore {
         }
         if columns > self.max_columns {
             self.max_columns = columns.next_power_of_two().max(self.max_columns * 2);
-            util::destroy_buffers(device, &mut self.visibility_buffers);
+            garbage.buffers.append(&mut self.visibility_buffers);
             self.visibility_buffers = visibility_buffers(device, self.max_columns);
             self.visibility_pending = MAX_FRAMES_IN_FLIGHT as u32;
         }
         for list in draw_lists(&mut self.camera, &mut self.shadow) {
             if grow_meta {
-                list.regrow(device, self.max_meta);
+                list.regrow(device, self.max_meta, &mut garbage);
             }
             list.bind(
                 device,
@@ -2181,8 +2191,16 @@ impl ChunkBufferStore {
                 &self.meta_buffers,
                 &self.visibility_buffers,
                 &self.order_buffers,
+                &mut garbage,
             );
         }
+        self.retire_garbage(garbage);
+    }
+
+    /// Eternal: frees `garbage` once every frame that may read it is done.
+    fn retire_garbage(&mut self, garbage: Garbage) {
+        let free_at = self.frame_seq + MAX_FRAMES_IN_FLIGHT as u64;
+        self.garbage.push_back((free_at, garbage));
     }
 
     /// Drops `pos`'s column once none of its sections remain.
@@ -2466,6 +2484,13 @@ impl ChunkBufferStore {
             && self.can_add_arena(device)
         {
             self.retry_due = true;
+        }
+        while self
+            .garbage
+            .front()
+            .is_some_and(|&(free_at, _)| free_at <= self.frame_seq)
+        {
+            self.garbage.pop_front().unwrap().1.destroy(device);
         }
         self.free_empty_arenas(device);
         self.refresh_alloc_order();
@@ -3218,6 +3243,9 @@ impl ChunkBufferStore {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         self.drop_arenas(device);
+        for (_, garbage) in self.garbage.drain(..) {
+            garbage.destroy(device);
+        }
         util::destroy_buffers(device, &mut self.staging);
         util::destroy_buffers(device, &mut self.meta_buffers);
         util::destroy_buffers(device, &mut self.visibility_buffers);
@@ -3594,6 +3622,23 @@ pub enum View {
     Shadow,
 }
 
+/// Eternal: buffers and bind groups retired together; see
+/// [`ChunkBufferStore::retire_garbage`].
+#[derive(Default)]
+struct Garbage {
+    buffers: Vec<rhi::backend::Buffer>,
+    groups: Vec<rhi::backend::BindGroup>,
+}
+
+impl Garbage {
+    fn destroy(self, device: &rhi::backend::Device) {
+        for buffer in self.buffers {
+            buffer.destroy(device);
+        }
+        util::destroy_bind_groups(device, self.groups);
+    }
+}
+
 /// One view's cull: per frame slot, its frustum and the draw lists it
 /// writes over the shared metas, a range and a draw count per arena and
 /// [`Layer`].
@@ -3639,14 +3684,16 @@ impl DrawList {
                 count("draw_count_water"),
             ],
         };
-        this.regrow(device, draws);
-        this.bind(device, layout, meta, visibility, order);
+        let mut none = Garbage::default();
+        this.regrow(device, draws, &mut none);
+        this.bind(device, layout, meta, visibility, order, &mut none);
+        none.destroy(device);
         this
     }
 
     /// Remakes the per-frame indirect buffers to hold `draws`; the caller
     /// binds after.
-    fn regrow(&mut self, device: &rhi::backend::Device, draws: usize) {
+    fn regrow(&mut self, device: &rhi::backend::Device, draws: usize, garbage: &mut Garbage) {
         for ((buffers, name), runs) in self
             .draws
             .iter_mut()
@@ -3658,7 +3705,7 @@ impl DrawList {
             .zip([FACE_RUNS, FACE_RUNS, 1])
         {
             let size = (draws * runs * size_of::<DrawCommand>()) as u64;
-            util::destroy_buffers(device, buffers);
+            garbage.buffers.append(buffers);
             *buffers = util::create_per_frame_host_buffers(
                 device,
                 size,
@@ -3676,6 +3723,7 @@ impl DrawList {
         meta: &[rhi::backend::Buffer],
         visibility: &[rhi::backend::Buffer],
         order: &[rhi::backend::Buffer],
+        garbage: &mut Garbage,
     ) {
         let storage = rhi::backend::BindingResource::storage;
         let uniform = rhi::backend::BindingResource::uniform;
@@ -3697,7 +3745,11 @@ impl DrawList {
                 (8, storage(&visibility[i], visibility[i].size())),
                 (9, storage(&order[i], order[i].size())),
             ];
-            self.cull_sets[i].replace(device, layout, &bindings);
+            let old = std::mem::replace(
+                &mut self.cull_sets[i],
+                device.create_bind_group(layout, &bindings),
+            );
+            garbage.groups.push(old);
         }
     }
 

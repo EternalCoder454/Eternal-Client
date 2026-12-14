@@ -1,0 +1,140 @@
+# The mount inventory: a tamed, saddled horse opens its screen on a
+# sneaking right click, with the saddle in its slot, and takes horse armor
+# put into its second; a chested donkey shows its five columns of chest.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 24.5 -60 0.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [24, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = '/summon minecraft:horse 24.5 -60 3.5 {Tame:1b,NoAI:1b,Variant:0,Silent:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}'
+
+[[step]]
+expect = { entity = "horse" }
+timeout_ms = 10000
+
+[[step]]
+chat = "/give @s minecraft:diamond_horse_armor"
+
+[[step]]
+expect = { slot = 36, item = "diamond_horse_armor" }
+
+[[step]]
+look_at = [24.5, -59.2, 3.5]
+
+[[step]]
+key_down = { action = "key.sneak" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "mount" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "horse"
+
+# The saddle is slot 0; the hotbar's first slot is 29 with no chest.
+[[step]]
+click = { slot = 29, op = "pickup_left" }
+
+[[step]]
+click = { slot = 1, op = "pickup_left" }
+
+[[step]]
+expect = { slot = 1, item = "diamond_horse_armor" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "armored"
+
+[[step]]
+close_menu = true
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+chat = "/kill @e[type=horse]"
+
+# The dead horse lingers a second.
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = '/summon minecraft:donkey 24.5 -60 3.5 {Tame:1b,NoAI:1b,Silent:1b,ChestedHorse:1b,Items:[{Slot:2b,id:"minecraft:diamond",count:3},{Slot:5b,id:"minecraft:emerald",count:2}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}'
+
+[[step]]
+expect = { entity = "donkey" }
+timeout_ms = 10000
+
+[[step]]
+look_at = [24.5, -59.3, 3.5]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "mount" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "donkey"
+
+# The chest slots follow the saddle and armor: NBT slot 2 is menu slot 4.
+[[step]]
+expect = { slot = 4, item = "diamond", count = 3 }
+
+[[step]]
+expect = { slot = 7, item = "emerald", count = 2 }
+
+[[step]]
+close_menu = true
+
+[[step]]
+key_up = { action = "key.sneak" }
+
+[[step]]
+chat = "/kill @e[type=donkey]"
+
+[[step]]
+chat = "/clear @s"

@@ -13,7 +13,7 @@
 mod block;
 mod data;
 mod engine;
-mod fast_hash;
+pub(crate) mod fast_hash; // Eternal: shared with the occlusion walk and glyph caches
 mod queue;
 mod sky;
 mod sources;
@@ -684,6 +684,7 @@ pub(crate) mod bench {
         }
 
         /// Every published light byte of every column, for tests.
+        #[cfg(test)]
         pub fn digest(&self) -> u64 {
             use std::hash::{Hash, Hasher};
             let mut cols: Vec<_> = self.light_data.columns.iter().collect();

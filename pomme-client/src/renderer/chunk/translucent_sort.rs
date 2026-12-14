@@ -11,8 +11,6 @@
 //! ([`sort_far_to_near`]) and [`TranslucentSorts`] remeshes the sections
 //! the camera has moved around.
 
-use std::collections::HashMap;
-
 use crate::position::ChunkPos;
 
 /// Sorts `indices` (six to a quad) so the quads farthest from `camera` come
@@ -171,7 +169,8 @@ struct Sorted {
 /// their order.
 #[derive(Default)]
 pub struct TranslucentSorts {
-    sections: HashMap<(ChunkPos, i32), Sorted>,
+    // Eternal: quick-hashed; walked and looked up per frame.
+    sections: crate::world::light::fast_hash::Map<(ChunkPos, i32), Sorted>,
     /// The camera's block when the sections were last checked.
     checked_at: Option<[i32; 3]>,
     /// Some sections were left for a later frame by the per-frame cap.

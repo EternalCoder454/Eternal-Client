@@ -13,6 +13,7 @@ pub mod light;
 // Eternal: filled maps.
 pub mod map;
 pub mod piston;
+pub mod server_state;
 pub mod spawner;
 pub mod tick_rate;
 pub mod waypoints;

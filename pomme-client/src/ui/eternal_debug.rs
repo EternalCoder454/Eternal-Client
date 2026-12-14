@@ -96,6 +96,8 @@ pub struct Location {
     pub target: Option<(glam::IVec3, String, Vec<String>)>,
     pub chunks_loaded: u32,
     pub sections_drawn: u32,
+    /// Eternal: the server's `change_difficulty`.
+    pub difficulty: Option<String>,
 }
 
 /// The connection, for the network card.
@@ -310,6 +312,9 @@ impl Painter<'_, '_> {
                 l.chunks_loaded, l.sections_drawn
             ),
         ));
+        if let Some(difficulty) = &l.difficulty {
+            lines.push(kv("Difficulty", difficulty.clone()));
+        }
         if let Some(cpu) = &system.cpu {
             lines.push(kv("CPU", cpu.clone()));
         }

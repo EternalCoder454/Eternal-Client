@@ -67,6 +67,13 @@ pub enum ContainerPacket {
         show_progress: bool,
         can_restock: bool,
     },
+    /// `ClientboundMountScreenOpenPacket`.
+    MountScreenOpen {
+        container_id: i32,
+        /// The chest's columns of three rows; 0 for none.
+        columns: u32,
+        entity_id: i32,
+    },
     Cursor {
         item: Option<ItemStack>,
     },
@@ -134,6 +141,13 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<ContainerPacket>>
                 xp: r.varint()?,
                 show_progress: r.bool()?,
                 can_restock: r.bool()?,
+            })
+        },
+        "mount_screen_open" => |r| {
+            Ok(ContainerPacket::MountScreenOpen {
+                container_id: r.var_i32()?,
+                columns: r.varint()?,
+                entity_id: r.i32()?,
             })
         },
         // ClientboundSetCursorItemPacket.java:16

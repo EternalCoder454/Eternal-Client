@@ -38,6 +38,8 @@ use crate::world::block::{BlockStateData, BlockStateTable};
 use crate::world::chunk::ChunkStore;
 
 mod place_entity;
+// Eternal: multi-state placement, tool and bucket predictions.
+mod placement_state;
 use place_entity::{
     PlaceWorld, is_boat_item, is_item_frame_item, is_minecart_item, is_spawn_egg_item,
 };
@@ -252,6 +254,9 @@ pub struct InteractionState {
     pub target: Option<HitResult>,
     /// The level's border, which `MultiPlayerGameMode` keeps breaking and
     /// using blocks inside of.
+    /// Eternal: the dimension evaporates water (the nether), which a water
+    /// bucket's prediction must not place.
+    pub ultra_warm: bool,
     pub world_border: crate::world::border::WorldBorder,
     /// `Player.blockInteractionRange` as the last pick read it.
     block_range: f64,
@@ -292,6 +297,9 @@ pub struct InteractionState {
     place_watches: super::place_watch::PlaceWatches,
     /// Eternal: `predict_place` played this click's place sound.
     predicted_place_sound: bool,
+    /// Eternal: `LocalPlayer.openItemGui`: the hand whose book and quill the
+    /// click just used, for the editor the game opens.
+    pub pending_book_edit: Option<InteractionHand>,
 }
 
 impl InteractionState {
@@ -299,6 +307,7 @@ impl InteractionState {
         Self {
             target: None,
             world_border: Default::default(),
+            ultra_warm: false,
             block_range: 0.0,
             seq: 0,
             // Vanilla `MultiPlayerGameMode.carriedIndex` starts at 0, the slot
@@ -333,6 +342,7 @@ impl InteractionState {
             placed_on_use: false,
             place_watches: Default::default(),
             predicted_place_sound: false,
+            pending_book_edit: None,
         }
     }
 
@@ -1097,8 +1107,19 @@ impl InteractionState {
                 (UseResult::Fail, _) => return false,
                 (UseResult::Pass, Some(stack)) if !entity_use.spectator => {
                     let result = self.use_item(
-                        sender, audio, &world, player_pos, eye_pos, look, hand, stack, held, food,
-                        creative, effects,
+                        sender,
+                        audio,
+                        &world,
+                        player_pos,
+                        eye_pos,
+                        look,
+                        hand,
+                        stack,
+                        held,
+                        food,
+                        creative,
+                        effects,
+                        dirty_chunks,
                     );
                     // Eternal: see above.
                     item_used = matches!(result, UseResult::Success { .. });
@@ -1249,6 +1270,24 @@ impl InteractionState {
             ));
         }
         if place_block.is_none() {
+            // Eternal: `getStateForPlacement` of the multi-state blocks.
+            if let Some(stack) = held
+                && self.predict_state_placement(
+                    world,
+                    audio,
+                    hit,
+                    &item_resource_name(stack.kind),
+                    suppress_block_use,
+                    suppress_block_use,
+                    look,
+                    player_pos,
+                    dirty_chunks,
+                )
+            {
+                self.place_watches.pop();
+                self.placed_on_use = true;
+                return UseResult::Success { swing: true };
+            }
             // Eternal: a block item whose state isn't predicted yet still
             // places (the server sends the block), so it swings and dips the
             // hand like any other; one that would land in the player fails,
@@ -1325,6 +1364,19 @@ impl InteractionState {
         }
         if item == "compass" && target_id == LODESTONE {
             return success;
+        }
+        // Eternal: axe, shovel and flint and steel.
+        if let Some(result) = self.tool_use_on(
+            world,
+            audio,
+            hit,
+            stack,
+            &item,
+            blocking_intent,
+            player_pos,
+            dirty_chunks,
+        ) {
+            return Some(result);
         }
         if !transforms_as_hoe(stack) || blocking_intent {
             return None;
@@ -1411,6 +1463,7 @@ impl InteractionState {
         food: u32,
         creative: bool,
         effects: &mut BreakEffects,
+        dirty_chunks: &mut Vec<BlockPos>,
     ) -> UseResult {
         self.seq += 1;
         sender.send(GamePacket::UseItem {
@@ -1421,6 +1474,15 @@ impl InteractionState {
         });
         if self.item_cooldowns.is_on_cooldown(stack) {
             return UseResult::Pass;
+        }
+        // Eternal: a water or lava bucket aimed at a block.
+        self.predict_bucket(world, audio, stack.kind, player_pos, dirty_chunks);
+        // Eternal: `WritableBookItem.use` opens the editor.
+        if stack.kind == ItemKind::WritableBook
+            && stack.has_component(DataComponentKind::WritableBookContent)
+        {
+            self.pending_book_edit = Some(hand);
+            return UseResult::Success { swing: true };
         }
 
         let item = item_resource_name(stack.kind);
@@ -1437,6 +1499,26 @@ impl InteractionState {
                 return UseResult::Fail;
             };
             self.using_item = Some(draw);
+            return UseResult::Success { swing: false };
+        }
+
+        // Eternal: `SpyglassItem.use` starts an instant 1200-tick use, which
+        // scopes the view, with its sound.
+        if stack.kind == ItemKind::Spyglass {
+            audio.play_world_sound(
+                &SoundRef::event("item.spyglass.use"),
+                CATEGORY_PLAYERS,
+                Position::new(player_pos.x, player_pos.y, player_pos.z),
+                1.0,
+                1.0,
+                fastrand::u64(..),
+            );
+            self.using_item = Some(ActiveUse::new(
+                hand,
+                stack,
+                ItemUseAnimation::Spyglass,
+                1200,
+            ));
             return UseResult::Success { swing: false };
         }
 
@@ -1740,6 +1822,13 @@ impl InteractionState {
             }),
             _ => None,
         }
+    }
+
+    /// Eternal: `LocalPlayer.isScoping`, a spyglass in use.
+    pub fn is_scoping(&self) -> bool {
+        self.using_item
+            .as_ref()
+            .is_some_and(|active| active.kind == ItemKind::Spyglass)
     }
 
     /// How long a bow has been drawn, which narrows the FOV.

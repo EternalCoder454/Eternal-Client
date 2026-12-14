@@ -111,6 +111,15 @@ fn event(packet: ContainerPacket) -> Option<NetworkEvent> {
             show_progress,
             can_restock,
         },
+        ContainerPacket::MountScreenOpen {
+            container_id,
+            columns,
+            entity_id,
+        } => NetworkEvent::MountScreenOpen {
+            container_id,
+            columns,
+            entity_id,
+        },
         ContainerPacket::Cursor { item } => NetworkEvent::CursorItem { item: stack(item) },
         ContainerPacket::PlayerInventory { slot, item } => NetworkEvent::PlayerInventorySlot {
             index: slot,

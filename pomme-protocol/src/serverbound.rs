@@ -97,6 +97,16 @@ pub enum GamePacket {
     RenameItem {
         name: String,
     },
+    /// Eternal: `ServerboundEditBookPacket`: the book in `slot` with its
+    /// pages (at most 100, 1024 characters each), signed when `title` is set.
+    EditBook {
+        slot: i32,
+        pages: Vec<String>,
+        title: Option<String>,
+    },
+    /// Eternal: `ServerboundAcceptCodeOfConductPacket`, a configuration
+    /// packet.
+    AcceptCodeOfConduct,
     ResourcePack {
         id: u128,
         action: ResourcePackAction,
@@ -104,6 +114,12 @@ pub enum GamePacket {
     /// `ServerboundSelectTradePacket`: the offer the player picked.
     SelectTrade {
         index: i32,
+    },
+    /// `ServerboundSetBeaconPacket`: the effects the player picked, as
+    /// `mob_effect` registry ids.
+    SetBeacon {
+        primary: Option<u32>,
+        secondary: Option<u32>,
     },
     SetCarriedItem {
         slot: i16,
@@ -324,8 +340,11 @@ impl GamePacket {
             Self::PlayerLoaded => "player_loaded",
             Self::Pong { .. } => "pong",
             Self::RenameItem { .. } => "rename_item",
+            Self::EditBook { .. } => "edit_book",
+            Self::AcceptCodeOfConduct => "accept_code_of_conduct",
             Self::ResourcePack { .. } => "resource_pack",
             Self::SelectTrade { .. } => "select_trade",
+            Self::SetBeacon { .. } => "set_beacon",
             Self::SetCarriedItem { .. } => "set_carried_item",
             Self::SetCreativeModeSlot { .. } => "set_creative_mode_slot",
             Self::SignUpdate { .. } => "sign_update",
@@ -490,11 +509,33 @@ impl GamePacket {
             ),
             Self::Pong { id } => buf.extend(id.to_be_bytes()),
             Self::RenameItem { name } => write_utf(buf, name),
+            // ServerboundEditBookPacket.java:15: the slot, the pages as a
+            // list of up to 100 strings, then the optional title.
+            Self::EditBook { slot, pages, title } => {
+                var_i32(buf, *slot);
+                write_varint(buf, pages.len() as u32);
+                for page in pages {
+                    write_utf(buf, page);
+                }
+                buf.push(u8::from(title.is_some()));
+                if let Some(title) = title {
+                    write_utf(buf, title);
+                }
+            }
+            Self::AcceptCodeOfConduct => {}
             Self::ResourcePack { id, action } => {
                 buf.extend(id.to_be_bytes());
                 write_varint(buf, *action as u32);
             }
             Self::SelectTrade { index } => var_i32(buf, *index),
+            Self::SetBeacon { primary, secondary } => {
+                for effect in [primary, secondary] {
+                    buf.push(u8::from(effect.is_some()));
+                    if let Some(id) = effect {
+                        write_varint(buf, *id);
+                    }
+                }
+            }
             Self::SetCarriedItem { slot } => buf.extend(slot.to_be_bytes()),
             // `ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC`, whose patch
             // length-prefixes each component value.
@@ -686,6 +727,9 @@ mod tests {
                 id: "minecraft:brand".into(),
                 data: b"\x05pomme".to_vec(),
             },
+            // Eternal: `set_beacon` holds registry holders the oracle can't
+            // build without a registry; `set_beacon_is_two_optional_varint_ids`
+            // covers its bytes instead.
             GamePacket::KeepAlive { id: -2 },
             GamePacket::MovePlayerPos {
                 pos,
@@ -815,5 +859,67 @@ mod tests {
             PacketTable::native().id(Phase::Game, Bound::Serverbound, "select_trade")
         );
         assert_eq!(&frame[r.pos()..], [0xac, 0x02]);
+    }
+
+    /// `ServerboundSetBeaconPacket` is two optional effect ids.
+    #[test]
+    fn set_beacon_is_two_optional_varint_ids() {
+        let frame = GamePacket::SetBeacon {
+            primary: Some(300),
+            secondary: None,
+        }
+        .encode();
+        let mut r = Reader::new(&frame);
+        assert_eq!(
+            r.varint().ok(),
+            PacketTable::native().id(Phase::Game, Bound::Serverbound, "set_beacon")
+        );
+        assert_eq!(&frame[r.pos()..], [1, 0xac, 0x02, 0]);
+    }
+
+    /// Eternal: `ServerboundEditBookPacket` is the slot, the pages as a list
+    /// of strings, then the title as an optional string.
+    #[test]
+    fn edit_book_is_a_slot_pages_and_an_optional_title() {
+        let id = PacketTable::native()
+            .id(Phase::Game, Bound::Serverbound, "edit_book")
+            .expect("edit_book is in the table");
+        let signed = GamePacket::EditBook {
+            slot: 40,
+            pages: vec!["a".into(), String::new()],
+            title: Some("T".into()),
+        }
+        .encode();
+        let mut r = Reader::new(&signed);
+        assert_eq!(r.varint().ok(), Some(id));
+        assert_eq!(&signed[r.pos()..], [40, 2, 1, b'a', 0, 1, 1, b'T']);
+        let edited = GamePacket::EditBook {
+            slot: 3,
+            pages: vec![],
+            title: None,
+        }
+        .encode();
+        let mut r = Reader::new(&edited);
+        assert_eq!(r.varint().ok(), Some(id));
+        assert_eq!(&edited[r.pos()..], [3, 0, 0]);
+    }
+
+    /// `ServerboundAcceptCodeOfConductPacket` is a bare configuration
+    /// packet.
+    #[test]
+    fn accept_code_of_conduct_is_an_empty_configuration_packet() {
+        let frame = GamePacket::AcceptCodeOfConduct
+            .encode_in(Phase::Configuration)
+            .expect("a configuration packet");
+        let mut r = Reader::new(&frame);
+        assert_eq!(
+            r.varint().ok(),
+            PacketTable::native().id(
+                Phase::Configuration,
+                Bound::Serverbound,
+                "accept_code_of_conduct"
+            )
+        );
+        assert_eq!(r.remaining(), 0);
     }
 }

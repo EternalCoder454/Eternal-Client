@@ -14,6 +14,9 @@ use super::handler::send_ordered;
 
 /// `ClientboundAnimatePacket.WAKE_UP`.
 const WAKE_UP: u8 = 0;
+/// `ClientboundAnimatePacket.CRITICAL_HIT` and `MAGIC_CRITICAL_HIT`.
+const CRITICAL_HIT: u8 = 1;
+const MAGIC_CRITICAL_HIT: u8 = 2;
 
 /// Decodes an entity packet; `None` for any other packet.
 pub(super) fn handle_raw_entity_packet(
@@ -131,9 +134,10 @@ fn event(packet: EntityPacket) -> Option<NetworkEvent> {
             head_y_rot_deg: y_head_rot,
         },
         // WAKE_UP is vanilla `handleAnimate`'s `stopSleepInBed(false, false)`.
-        // TODO: the two critical hit actions spawn particles.
         EntityPacket::Animate { id, action } => match action {
             WAKE_UP => NetworkEvent::EntityWakeUp { id },
+            CRITICAL_HIT => NetworkEvent::CombatHit { id, magic: false },
+            MAGIC_CRITICAL_HIT => NetworkEvent::CombatHit { id, magic: true },
             _ => return None,
         },
         // Either hand's swing drives the zombie attack swing (skeleton aim
@@ -146,7 +150,9 @@ fn event(packet: EntityPacket) -> Option<NetworkEvent> {
         },
         EntityPacket::Event { id, event } => entity_event(id, event)?,
         EntityPacket::HurtAnimation { id, yaw } => NetworkEvent::HurtAnimation { id, yaw },
-        EntityPacket::Damage { id, .. } => NetworkEvent::EntityDamaged { id },
+        EntityPacket::Damage {
+            id, damage_type, ..
+        } => NetworkEvent::EntityDamaged { id, damage_type },
         EntityPacket::TakeItem {
             item,
             collector,
@@ -167,10 +173,7 @@ fn event(packet: EntityPacket) -> Option<NetworkEvent> {
 }
 
 /// `Entity.handleEntityEvent`'s ids the client acts on.
-// TODO: event 60 (`makePoofParticles`) when a mob's death clock hits 20.
 // TODO: event 20 (`Mob.spawnAnim`), the poof around a mob a spawner made.
-// TODO: event 17, a firework's burst (`FireworkRocketEntity.handleEntityEvent`:
-// `createFireworks`' particles and blast sounds).
 fn entity_event(id: i32, event: i8) -> Option<NetworkEvent> {
     Some(match event {
         1 => NetworkEvent::RabbitJump { id },
@@ -180,7 +183,9 @@ fn entity_event(id: i32, event: i8) -> Option<NetworkEvent> {
         9 => NetworkEvent::FinishUseItem { id },
         10 => NetworkEvent::SheepEatStart { id },
         11 => NetworkEvent::GolemOfferFlower { id, offering: true },
+        17 => NetworkEvent::FireworkBurst { id },
         19 => NetworkEvent::SquidTentacleReset { id },
+        60 => NetworkEvent::DeathPoof { id },
         32 => NetworkEvent::ArmorStandHit { id },
         24..=28 => NetworkEvent::PermissionLevel {
             id,

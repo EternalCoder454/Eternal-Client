@@ -41,20 +41,22 @@ impl QuadIndices {
         }
     }
 
-    /// Grows to reach `quads`, waiting the GPU out first: a section that big
-    /// is rare, and the old buffer may be bound in a frame in flight.
-    pub fn ensure(&mut self, device: &rhi::backend::Device, quads: u32) {
+    /// Grows to reach `quads`. Returns the buffer it replaced, which a frame
+    /// in flight may still bind: the caller frees it once none do.
+    #[must_use]
+    pub fn ensure(
+        &mut self,
+        device: &rhi::backend::Device,
+        quads: u32,
+    ) -> Option<rhi::backend::Buffer> {
         if quads <= self.quads {
-            return;
+            return None;
         }
         let quads = quads.next_power_of_two();
         tracing::debug!("Growing the shared quad index buffer to {quads} quads");
-        device.wait_idle();
         let grown = make(device, self.device_local, quads);
-        if let Some(old) = self.buffer.replace(grown) {
-            old.destroy(device);
-        }
         self.quads = quads;
+        self.buffer.replace(grown)
     }
 
     pub fn handle(&self) -> rhi::backend::BufferHandle {

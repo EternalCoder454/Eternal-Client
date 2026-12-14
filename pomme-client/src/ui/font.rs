@@ -589,7 +589,10 @@ pub(crate) struct FontSetData {
     /// Vanilla `FontSet.glyphsByWidth`.
     obfuscation_glyphs: HashMap<i32, Vec<char>>,
     /// Vanilla `FontSet.glyphCache`: the glyphs drawn or measured so far.
-    cache: RefCell<HashMap<char, GlyphInfo>>,
+    cache: RefCell<crate::world::light::fast_hash::Map<char, GlyphInfo>>,
+    /// Eternal: ASCII glyphs by codepoint, in front of `cache`, so a plain
+    /// character is an array read, not a hash.
+    ascii: RefCell<[Option<GlyphInfo>; 128]>,
 }
 
 /// The atlas pages glyphs are stitched into on first use, and their pixels
@@ -819,13 +822,21 @@ impl GlyphMap {
         let Some(set) = set else {
             return self.missing_glyph;
         };
-        if let Some(&glyph) = set.cache.borrow().get(&ch) {
+        if (ch as u32) < 128 {
+            if let Some(glyph) = set.ascii.borrow()[ch as usize] {
+                return glyph;
+            }
+        } else if let Some(&glyph) = set.cache.borrow().get(&ch) {
             return glyph;
         }
         let glyph = set.glyphs.get(&ch).map_or(self.missing_glyph, |&provider| {
             self.provider_glyph(provider as usize, ch)
         });
-        set.cache.borrow_mut().insert(ch, glyph);
+        if (ch as u32) < 128 {
+            set.ascii.borrow_mut()[ch as usize] = Some(glyph);
+        } else {
+            set.cache.borrow_mut().insert(ch, glyph);
+        }
         glyph
     }
 
@@ -1411,6 +1422,7 @@ fn build_font_set(loaded: &[LoadedProvider], providers: &[ResolvedProvider]) -> 
         non_fishy,
         obfuscation_glyphs,
         cache: RefCell::default(),
+        ascii: RefCell::new([None; 128]),
     }
 }
 

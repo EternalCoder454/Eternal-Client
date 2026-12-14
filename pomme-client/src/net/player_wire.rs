@@ -131,6 +131,7 @@ fn event(packet: PlayerPacket) -> Option<NetworkEvent> {
             y_rot_deg: y_rot,
             x_rot_deg: x_rot,
         },
+        PlayerPacket::OpenBook { hand } => NetworkEvent::OpenBook { hand },
         PlayerPacket::OpenSignEditor {
             pos: (x, y, z),
             is_front_text,

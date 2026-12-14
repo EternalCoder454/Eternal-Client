@@ -8,6 +8,7 @@ use pomme_block::BlockState;
 use super::block_lighter::{self, LightLevels, LightSource, VertexLight};
 // Eternal: overlay and emissive quads over connected-texture faces.
 mod ctm_extras;
+mod uniform_tints; // Eternal: single-biome tint fast path
 use super::occlusion_graph::{VisibilitySet, compute_visibility};
 use crate::position::ChunkPos;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
@@ -1380,6 +1381,7 @@ impl MeshDispatcher {
             climates: None,
             light_levels: None,
             tint_biome: None,
+            uniform_tints: None,
             camera: self.camera,
             leaf_culling: self.leaf_culling,
         }
@@ -1681,6 +1683,9 @@ struct ChunkStoreSnapshot {
     /// tints a moving block from the biome of the cell it left. `None` for
     /// terrain, which blends the biomes around each block.
     tint_biome: Option<u32>,
+    /// Eternal: the column's tints when one biome covers everything they
+    /// read ([`uniform_tints::UniformTints`]).
+    uniform_tints: Option<uniform_tints::UniformTints>,
     /// Eternal: where the camera was as the job was made, which the
     /// translucent quads sort from.
     camera: glam::DVec3,
@@ -2042,6 +2047,9 @@ impl ChunkStoreSnapshot {
     }
 
     fn grass_tint(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
+        if let Some(color) = self.uniform_tints.as_ref().and_then(|u| u.grass) {
+            return color;
+        }
         if self.tint_biome.is_some() {
             return self.grass_color_at(x, y, z);
         }
@@ -2049,6 +2057,9 @@ impl ChunkStoreSnapshot {
     }
 
     fn foliage_tint(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
+        if let Some(color) = self.uniform_tints.as_ref().map(|u| u.foliage) {
+            return color;
+        }
         if self.tint_biome.is_some() {
             return self.foliage_color_at(x, y, z);
         }
@@ -2056,6 +2067,9 @@ impl ChunkStoreSnapshot {
     }
 
     fn dry_foliage_tint(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
+        if let Some(color) = self.uniform_tints.as_ref().map(|u| u.dry_foliage) {
+            return color;
+        }
         if self.tint_biome.is_some() {
             return self.dry_foliage_color_at(x, y, z);
         }
@@ -2063,6 +2077,9 @@ impl ChunkStoreSnapshot {
     }
 
     fn water_tint(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
+        if let Some(color) = self.uniform_tints.as_ref().map(|u| u.water) {
+            return color;
+        }
         if self.tint_biome.is_some() {
             return self.water_color_at(x, y, z);
         }
@@ -2147,6 +2164,14 @@ fn mesh_chunk_snapshot(
         by_start..by_end,
     ));
     snapshot.climates = Some(ClimateCache::new(pos, by_start..by_end));
+    // Eternal: one biome all round skips the per-face blend.
+    let uniform = uniform_tints::UniformTints::of_column(
+        snapshot,
+        pos,
+        by_start..by_end,
+        super::mesh_options::biome_blend(),
+    );
+    snapshot.uniform_tints = uniform;
     snapshot.light_levels = Some(LazyGrid::new(GridBox::bordered_column(
         pos,
         by_start..by_end,

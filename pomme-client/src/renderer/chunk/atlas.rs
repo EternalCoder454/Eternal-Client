@@ -1271,46 +1271,67 @@ fn build_mip_chain(
         );
     }
 
-    for source in sources {
-        let Some(Some((x, y))) = placements.get(source.name.as_str()) else {
-            continue;
-        };
-        let Some(mip_source) = &source.mip_source else {
-            continue;
-        };
-        let layout = &mip_source.animation;
-        let full_mips = generate_rgba_mips(
-            mip_source.full_data.clone(),
-            mip_source.full_width,
-            mip_source.full_height,
-            mip_level,
-            mip_source.strategy,
-            mip_source.alpha_cutoff_bias,
-        );
-        let frame_levels = |frame| -> Vec<Vec<u8>> {
-            (0..=mip_level)
-                .map(|level| {
-                    extract_frame_rgba_at_mip(
-                        &full_mips[level as usize],
-                        mip_source.full_width >> level,
-                        layout,
-                        frame,
-                        level,
-                    )
+    // Eternal: each sprite's mip chain is independent, so they are made on
+    // every core. The collect keeps `sources`' order and the copies below run
+    // in it, so the atlas bytes are the same as a sequential build.
+    let jobs: Vec<(usize, u32, u32)> = sources
+        .iter()
+        .enumerate()
+        .filter(|(_, source)| source.mip_source.is_some())
+        .filter_map(|(i, source)| {
+            let &(x, y) = placements.get(source.name.as_str())?.as_ref()?;
+            Some((i, x, y))
+        })
+        .collect();
+    type SpriteLevels = (Vec<Vec<u8>>, Option<Vec<Vec<Vec<u8>>>>);
+    let built: Vec<SpriteLevels> = {
+        use rayon::prelude::*;
+        let sources: &[Source] = sources;
+        {
+            jobs.par_iter()
+                .map(|&(i, _, _)| {
+                    let source = &sources[i];
+                    let mip_source = source.mip_source.as_ref().expect("filtered above");
+                    let layout = &mip_source.animation;
+                    let full_mips = generate_rgba_mips(
+                        mip_source.full_data.clone(),
+                        mip_source.full_width,
+                        mip_source.full_height,
+                        mip_level,
+                        mip_source.strategy,
+                        mip_source.alpha_cutoff_bias,
+                    );
+                    let frame_levels = |frame| -> Vec<Vec<u8>> {
+                        (0..=mip_level)
+                            .map(|level| {
+                                extract_frame_rgba_at_mip(
+                                    &full_mips[level as usize],
+                                    mip_source.full_width >> level,
+                                    layout,
+                                    frame,
+                                    level,
+                                )
+                            })
+                            .collect()
+                    };
+                    let animation = source.animation.is_some().then(|| {
+                        layout
+                            .unique_frames
+                            .iter()
+                            .map(|&frame| frame_levels(frame))
+                            .collect()
+                    });
+                    (frame_levels(layout.initial_display_frame), animation)
                 })
                 .collect()
-        };
-        if let Some(animation) = &mut source.animation {
-            animation.pixels = layout
-                .unique_frames
-                .iter()
-                .map(|&frame| frame_levels(frame))
-                .collect();
         }
-        for (level, frame) in frame_levels(layout.initial_display_frame)
-            .into_iter()
-            .enumerate()
-        {
+    };
+    for ((i, x, y), (initial, animation)) in jobs.into_iter().zip(built) {
+        let source = &mut sources[i];
+        if let (Some(slot), Some(pixels)) = (&mut source.animation, animation) {
+            slot.pixels = pixels;
+        }
+        for (level, frame) in initial.into_iter().enumerate() {
             let level = level as u32;
             copy_rect_rgba(
                 &frame,
@@ -1869,6 +1890,187 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The chain built one sprite at a time, as it was before the parallel
+    /// build.
+    fn build_mip_chain_sequential(
+        atlas_pixels: Vec<u8>,
+        atlas_size: u32,
+        mip_level: u32,
+        sources: &mut [Source],
+        placements: &HashMap<String, Option<(u32, u32)>>,
+        missing: (u32, u32),
+    ) -> Vec<Vec<u8>> {
+        let pad = sprite_padding(mip_level, true);
+        let mut levels = Vec::with_capacity((mip_level + 1) as usize);
+        levels.push(atlas_pixels);
+        for level in 1..=mip_level {
+            let size = atlas_size >> level;
+            levels.push(vec![0; util::rgba_len(size, size)]);
+        }
+
+        let missing_mips = generate_rgba_mips(
+            missing_tile_rgba(),
+            MISSING_TILE,
+            MISSING_TILE,
+            mip_level,
+            MipmapStrategy::Mean,
+            0.0,
+        );
+        for level in 1..=mip_level {
+            copy_rect_rgba(
+                &missing_mips[level as usize],
+                MISSING_TILE >> level,
+                MISSING_TILE >> level,
+                &mut levels[level as usize],
+                atlas_size >> level,
+                (missing.0 >> level, missing.1 >> level),
+                pad >> level,
+            );
+        }
+
+        for source in sources {
+            let Some(Some((x, y))) = placements.get(source.name.as_str()) else {
+                continue;
+            };
+            let Some(mip_source) = &source.mip_source else {
+                continue;
+            };
+            let layout = &mip_source.animation;
+            let full_mips = generate_rgba_mips(
+                mip_source.full_data.clone(),
+                mip_source.full_width,
+                mip_source.full_height,
+                mip_level,
+                mip_source.strategy,
+                mip_source.alpha_cutoff_bias,
+            );
+            let frame_levels = |frame| -> Vec<Vec<u8>> {
+                (0..=mip_level)
+                    .map(|level| {
+                        extract_frame_rgba_at_mip(
+                            &full_mips[level as usize],
+                            mip_source.full_width >> level,
+                            layout,
+                            frame,
+                            level,
+                        )
+                    })
+                    .collect()
+            };
+            if let Some(animation) = &mut source.animation {
+                animation.pixels = layout
+                    .unique_frames
+                    .iter()
+                    .map(|&frame| frame_levels(frame))
+                    .collect();
+            }
+            for (level, frame) in frame_levels(layout.initial_display_frame)
+                .into_iter()
+                .enumerate()
+            {
+                let level = level as u32;
+                copy_rect_rgba(
+                    &frame,
+                    source.w >> level,
+                    source.h >> level,
+                    &mut levels[level as usize],
+                    atlas_size >> level,
+                    (x >> level, y >> level),
+                    pad >> level,
+                );
+            }
+        }
+
+        levels
+    }
+
+    /// Eternal: the mip chain's bytes (every level, and every animation
+    /// frame's levels) are those of the one-sprite-at-a-time build.
+    #[test]
+    fn mip_chain_bytes_do_not_depend_on_threads() {
+        const SIZE: u32 = 512;
+        let make = || {
+            let mut seed = 0x2545_f491_u32;
+            let mut next = move || {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed
+            };
+            let mut sources = Vec::new();
+            let mut placements = HashMap::new();
+            for i in 0..48u32 {
+                let (w, h) = if i % 3 == 0 { (32, 32) } else { (16, 16) };
+                let name = format!("s{i}");
+                let frames = if i % 5 == 0 { 4 } else { 1 };
+                let mut source = solid_source(&name, w, h * frames, [0; 4]);
+                source.h = h;
+                let mip = source.mip_source.as_mut().unwrap();
+                for texel in mip.full_data.as_chunks_mut::<4>().0 {
+                    let r = next();
+                    // A mix of opaque, cut-out and clear texels.
+                    let a = if r & 3 == 0 { 0 } else { 255 };
+                    *texel = [(r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8, a];
+                }
+                mip.strategy = [
+                    MipmapStrategy::Mean,
+                    MipmapStrategy::Cutout,
+                    MipmapStrategy::DarkCutout,
+                    MipmapStrategy::Auto,
+                ][(i % 4) as usize];
+                if frames > 1 {
+                    let meta = AnimationMetadata {
+                        width: Some(w),
+                        height: Some(h),
+                        frames: None,
+                        frametime: Some(2),
+                        interpolate: None,
+                    };
+                    let layout =
+                        animation_layout_from_metadata(Some(&meta), w, h * frames).unwrap();
+                    source.animation = SpriteAnimation::new(&mip.full_data, w, &layout);
+                    assert!(source.animation.is_some());
+                    mip.animation = layout;
+                }
+                source.data = extract_frame_rgba(&mip.full_data, w, &mip.animation, 0);
+                placements.insert(name, Some(((i % 8) * 64 + 16, (i / 8) * 64 + 16)));
+                sources.push(source);
+            }
+            (sources, placements)
+        };
+        let (mut sources, placements) = make();
+        let (mut reference_sources, _) = make();
+        let pixels = || vec![0; (SIZE * SIZE * 4) as usize];
+        let chain = build_mip_chain(
+            pixels(),
+            SIZE,
+            MAX_MIP_LEVEL,
+            &mut sources,
+            &placements,
+            (480, 480),
+        );
+        let reference = build_mip_chain_sequential(
+            pixels(),
+            SIZE,
+            MAX_MIP_LEVEL,
+            &mut reference_sources,
+            &placements,
+            (480, 480),
+        );
+        assert!(chain == reference, "atlas mip levels differ");
+        let mut animated = 0;
+        for (a, b) in sources.iter().zip(&reference_sources) {
+            assert_eq!(
+                a.animation.as_ref().map(|x| &x.pixels),
+                b.animation.as_ref().map(|x| &x.pixels),
+                "{}",
+                a.name
+            );
+            animated += usize::from(a.animation.is_some());
+        }
+        assert!(animated > 5);
     }
 
     #[test]

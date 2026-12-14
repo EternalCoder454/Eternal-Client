@@ -15,6 +15,8 @@ use crate::singleplayer::World;
 use crate::ui::common;
 
 pub mod beacon_beam;
+// Eternal: the book and lectern screens.
+pub mod book;
 // Eternal: More Culling helpers.
 pub mod campfire_items;
 pub mod connecting;
@@ -28,10 +30,13 @@ pub mod more_culling;
 // Eternal: the fishing hook and its line.
 pub mod fishing_hook;
 pub mod guardian_beam;
+// Eternal: packets pomme used to skip.
 pub mod in_game;
 pub mod in_menu;
+pub mod leash;
 pub mod non_living;
 pub mod saving;
+pub mod server_events;
 pub mod spawner;
 
 pub struct Gfx {

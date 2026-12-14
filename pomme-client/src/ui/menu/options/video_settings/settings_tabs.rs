@@ -385,6 +385,13 @@ impl MainMenu {
                 ),
             ],
             vec![
+                header("Warnings"),
+                setting(
+                    format!("Low Health Warning: {}", on_off(self.low_health_warning)),
+                    "Pulses a subtle red edge around the screen when your health is below 20%.",
+                ),
+            ],
+            vec![
                 header("Sound"),
                 setting(
                     self.show_subtitles_label(),

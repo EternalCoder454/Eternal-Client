@@ -3,6 +3,7 @@ pub mod anim;
 pub mod anvil;
 pub mod boss_bar;
 pub mod brewing_stand;
+pub mod camera_overlays; // Eternal: powder snow and spyglass overlays
 pub mod chat;
 // Eternal: chat stacking, timestamps, faces, copy, search and history.
 pub mod chat_extras;
@@ -41,9 +42,11 @@ pub mod recipe_book;
 pub mod server_dialog;
 pub mod server_list;
 // Eternal: shift-drag across slots.
+pub mod mount; // Eternal: horse, donkey, llama, camel and nautilus inventories
 pub mod shift_sweep;
 pub mod smithing;
 pub mod spectator_menu;
+pub mod workstation; // Eternal: grindstone, loom, cartography table and beacon
 // Eternal: the Statistics screen's layout.
 pub mod stats_layout;
 pub mod stonecutter;
@@ -58,5 +61,7 @@ pub mod touch_controls;
 pub mod win_screen;
 pub mod world_list;
 
+pub mod book;
 pub mod bundle;
+pub mod code_of_conduct;
 pub mod sign_edit;

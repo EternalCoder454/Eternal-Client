@@ -1,0 +1,52 @@
+//! Eternal: applies the packets pomme used to skip (see `net::misc_wire`).
+
+use glam::DVec3;
+
+use crate::app::phases::in_game::GameState;
+use crate::entity::components::LookDirection;
+use crate::net::misc_wire::{LookTarget, ServerEvent};
+use crate::renderer::Renderer;
+use crate::world::server_state::look_at_angles;
+
+/// Applies `event` to the game; `LookAt` turns the camera, the rest is
+/// [`crate::world::server_state::ServerState`]'s.
+pub fn apply(game: &mut GameState, renderer: &mut Renderer, event: ServerEvent) {
+    let ServerEvent::LookAt { from_eyes, target } = &event else {
+        let tick = game.tick_count;
+        game.server.apply(&event, tick);
+        if matches!(event, ServerEvent::CustomCompletions { .. }) {
+            game.chat
+                .set_custom_completions(game.server.completions.clone());
+        }
+        return;
+    };
+    let target = match target {
+        LookTarget::Position(p) => DVec3::from_array(*p),
+        LookTarget::Entity { id, eyes, fallback } => {
+            entity_anchor(game, *id, *eyes).unwrap_or(DVec3::from_array(*fallback))
+        }
+    };
+    let from = if *from_eyes {
+        *game.player.eye_pos()
+    } else {
+        *game.player.position
+    };
+    let (y_rot, x_rot) = look_at_angles(from, target);
+    // Vanilla `Entity.lookAt`: rotation and its previous value both set.
+    let look = LookDirection::new(y_rot, x_rot);
+    game.player.look_dir = look;
+    game.player.prev_look_dir = look;
+    renderer.reset_camera(game.player.eye_pos(), look);
+}
+
+/// `EntityAnchorArgument.Anchor.apply` for a known entity.
+fn entity_anchor(game: &GameState, id: i32, eyes: bool) -> Option<DVec3> {
+    if let Some(entity) = game.entity_store.living.get(&id) {
+        return Some(if eyes {
+            *entity.eye_position(1.0)
+        } else {
+            *entity.position
+        });
+    }
+    game.non_living_store.get(id).map(|e| *e.position)
+}

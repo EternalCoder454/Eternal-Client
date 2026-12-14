@@ -1,0 +1,50 @@
+# The powder snow freeze outline while standing in powder snow, then the
+# spyglass scope.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/fill -2 -61 2 2 -57 5 minecraft:powder_snow"
+
+[[step]]
+chat = "/tp @s 0.5 -60 3.5 0 0"
+
+[[step]]
+wait_ticks = 120
+
+[[step]]
+screenshot = "frozen"
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0.5 -60 20.5 0 0"
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:spyglass"
+
+[[step]]
+expect = { slot = 36, item = "spyglass" }
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "scope"
+
+[[step]]
+mouse_up = "right"

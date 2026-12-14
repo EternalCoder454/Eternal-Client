@@ -191,6 +191,25 @@ fn roots(store: &AdvancementStore) -> Vec<&str> {
     roots
 }
 
+/// Eternal: the tab `root` is, among `roots`.
+fn tab_position(roots: &[&str], root: &str) -> Option<usize> {
+    roots.iter().position(|r| *r == root)
+}
+
+impl ProgressState {
+    /// Eternal: `ClientboundSelectAdvancementsTabPacket`: focus the tab whose
+    /// root is `root`; whether it exists yet.
+    pub fn select_root(&mut self, store: &AdvancementStore, root: &str) -> bool {
+        match tab_position(&roots(store), root) {
+            Some(i) => {
+                self.tab = i;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// The root an advancement's tree grows from.
 fn root_of<'a>(store: &'a AdvancementStore, mut id: &'a str) -> &'a str {
     for _ in 0..256 {
@@ -629,4 +648,16 @@ pub fn build_statistics(
         state.stats_received,
         &mut state.stats_view,
     )
+}
+
+#[cfg(test)]
+mod eternal_tab_tests {
+    use super::*;
+
+    #[test]
+    fn a_selected_root_is_found_among_the_tabs() {
+        let roots = ["minecraft:story/root", "minecraft:nether/root"];
+        assert_eq!(tab_position(&roots, "minecraft:nether/root"), Some(1));
+        assert_eq!(tab_position(&roots, "minecraft:end/root"), None);
+    }
 }

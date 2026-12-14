@@ -616,8 +616,9 @@ pub fn build_underwater_overlay(
 
 /// Vanilla `Hud.extractCameraOverlays`: vignette, equippable camera overlay
 /// (pumpkin), and nether-portal overlay, drawn under the rest of the HUD.
-/// TODO: powder snow, spyglass, nausea overlays; the portal/nausea projection
-/// spin warp lives in GameRenderer and is also unimplemented.
+/// TODO: the portal/nausea projection spin warp lives in GameRenderer and is
+/// unimplemented.
+#[allow(clippy::too_many_arguments)] // Eternal: scope, frost, nausea, low health
 pub fn build_camera_overlays(
     elements: &mut Vec<MenuElement>,
     screen_w: f32,
@@ -626,6 +627,12 @@ pub fn build_camera_overlays(
     pumpkin: bool,
     portal_intensity: f32,
     border_warning: f32,
+    // Eternal: `Hud.scopeScale` while scoping, and `getPercentFrozen`.
+    scope: Option<f32>,
+    percent_frozen: f32,
+    // Eternal: the nausea strength and the low-health warning strength.
+    nausea: f32,
+    low_health: f32,
 ) {
     if let Some(brightness) = vignette_brightness {
         elements.push(MenuElement::Vignette {
@@ -635,11 +642,27 @@ pub fn build_camera_overlays(
             warning: border_warning,
         });
     }
-    if pumpkin {
+    if let Some(scale) = scope {
+        super::camera_overlays::push_spyglass(elements, screen_w, screen_h, scale);
+    } else if pumpkin {
         elements.push(MenuElement::PumpkinOverlay {
             w: screen_w,
             h: screen_h,
         });
+    }
+    if nausea > 0.0 {
+        super::camera_overlays::push_nausea(elements, screen_w, screen_h, nausea);
+    }
+    if low_health > 0.0 {
+        elements.push(MenuElement::Vignette {
+            w: screen_w,
+            h: screen_h,
+            brightness: 0.0,
+            warning: low_health,
+        });
+    }
+    if percent_frozen > 0.0 {
+        super::camera_overlays::push_powder_snow(elements, screen_w, screen_h, percent_frozen);
     }
     if portal_intensity > 0.0 {
         // Vanilla Hud.extractPortalOverlay's alpha curve (0.2 floor).

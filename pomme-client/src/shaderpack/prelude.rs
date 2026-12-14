@@ -217,7 +217,12 @@ impl Preludes {
                 "\nvoid main() {{\n{stage}{setup}    pomme_MultiTexCoord2 = pomme_MultiTexCoord1;\n    pomme_matrices({model_view}, {projection});\n    pomme_attributes();\n    pack_main();\n{GL_DEPTH}{flip}}}\n"
             ),
             attributes: if matches!(geometry, Geometry::Terrain | Geometry::Water) {
-                &[("mc_Entity", "pomme_mc_Entity")]
+                // Eternal: the tangent and sprite centre packs' parallax reads.
+                &[
+                    ("mc_Entity", "pomme_mc_Entity"),
+                    ("at_tangent", "pomme_at_tangent"),
+                    ("mc_midTexCoord", "pomme_mc_midTexCoord"),
+                ]
             } else {
                 &[]
             },
@@ -283,6 +288,8 @@ layout(location = 4) in vec4 pomme_in_light_tint;
 layout(location = 7) in vec4 pomme_in_shade;
 layout(location = 8) in uint pomme_in_entity;
 vec4 pomme_mc_Entity;
+vec4 pomme_at_tangent; // Eternal
+vec4 pomme_mc_midTexCoord; // Eternal
 {TERRAIN_ORIGIN}
 // Level-0 sprite rectangles in atlas texels, as the atlas uploads them.
 layout(std430, set = 2, binding = 0) readonly buffer PommeSprites {{
@@ -298,6 +305,16 @@ const vec3 POMME_FACE_NORMALS[7] = vec3[7](
     vec3(0.0, 0.0, 1.0),
     vec3(-1.0, 0.0, 0.0),
     vec3(1.0, 0.0, 0.0));
+
+// Eternal: the same order, each face's direction of increasing U.
+const vec3 POMME_FACE_TANGENTS[7] = vec3[7](
+    vec3(1.0, 0.0, 0.0),
+    vec3(1.0, 0.0, 0.0),
+    vec3(1.0, 0.0, 0.0),
+    vec3(-1.0, 0.0, 0.0),
+    vec3(1.0, 0.0, 0.0),
+    vec3(0.0, 0.0, 1.0),
+    vec3(0.0, 0.0, -1.0));
 "
     )
 }
@@ -314,6 +331,10 @@ const TERRAIN_SETUP: &str = "
     vec2 atlas_uv = (vec2(rect.xy) + sprite_uv * vec2(rect.zw)) / pomme_atlas_size.xy;
     pomme_MultiTexCoord0 = vec4(atlas_uv, 0.0, 1.0);
     pomme_MultiTexCoord1 = vec4(round(pomme_in_light_tint.r * 255.0), float(pomme_in_uv >> 24), 0.0, 1.0);
+    // Eternal: Iris's `at_tangent` and `mc_midTexCoord`; a pack's nether portal
+    // and parallax read them, and zeros sample outside the sprite.
+    pomme_at_tangent = vec4(POMME_FACE_TANGENTS[min(pomme_in_sprite >> POMME_SPRITE_BITS, 6u)], 1.0);
+    pomme_mc_midTexCoord = vec4((vec2(rect.xy) + vec2(rect.zw) * 0.5) / pomme_atlas_size.xy, 0.0, 1.0);
     // Iris's unpacking: the block id, then whether the quad is a fluid's.
     pomme_mc_Entity = vec4(float(int(pomme_in_entity >> 1u) - 1), float(pomme_in_entity & 1u), 0.0, 1.0);
 ";

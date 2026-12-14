@@ -637,6 +637,7 @@ impl MainMenu {
                 address: FEATURED_ADDRESS.to_owned(),
                 protocol: None,
                 accept_textures: None,
+                accepted_code_of_conduct: None,
                 extra: Default::default(),
             };
             let join_y = side_bottom - PROFILE_ROW_H - TILE_BUTTON_H;

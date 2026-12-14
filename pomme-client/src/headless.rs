@@ -203,7 +203,7 @@ fn open(play: QuickPlay, dirs: &DataDirs, rd: u32) -> Result<(Transport, Option<
                 .get(&folder)
                 .ok_or_else(|| format!("No world in {}", saves_dir.join(&folder).display()))?;
             let (world, end) =
-                crate::singleplayer::open(summary, &saves_dir.join(&folder), rd as u8)?;
+                crate::singleplayer::open(summary, &saves_dir.join(&folder), rd as u8, rd as u8)?;
             Ok((
                 Transport::Memory {
                     end,

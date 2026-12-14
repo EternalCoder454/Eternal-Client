@@ -502,7 +502,7 @@ pub struct ChunkStore {
     grid: ChunkGrid,
     height: u32,
     min_y: i32,
-    pub light_data: std::collections::HashMap<(i32, i32), Arc<ChunkLightData>>,
+    pub light_data: crate::world::light::fast_hash::Map<(i32, i32), Arc<ChunkLightData>>, /* Eternal: quick hash */
     pub block_entities: BlockEntities,
 }
 
@@ -524,7 +524,7 @@ impl ChunkStore {
             grid: ChunkGrid::new(view_distance.max(MAX_VIEW_DISTANCE)),
             height,
             min_y,
-            light_data: std::collections::HashMap::new(),
+            light_data: Default::default(),
             block_entities: BlockEntities::default(),
         }
     }

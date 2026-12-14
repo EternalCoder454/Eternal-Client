@@ -329,7 +329,7 @@ fn add_sky_light(store: &mut ChunkStore, block_state_table: BlockStateTable, rad
 /// hollow towers walled in glass, stained glass, tinted glass and panes, for
 /// connected glass (`renderer::chunk::ctm`).
 pub fn build_glass_world(block_state_table: BlockStateTable) -> ChunkStore {
-    let mut store = build_world(Scene::Plains, block_state_table);
+    let store = build_world(Scene::Plains, block_state_table);
     let t = block_state_table;
     let walls = [
         t.find_state("glass", &[]),

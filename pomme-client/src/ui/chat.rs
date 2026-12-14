@@ -553,6 +553,8 @@ pub struct ChatState {
     options: ChatOptions,
     messages: VecDeque<ChatLine>,
     input: TextFieldState,
+    /// Eternal: `ClientboundCustomChatCompletionsPacket`'s entries.
+    custom_completions: Vec<String>,
     open: bool,
     /// Vanilla `InBedChatScreen`: Enter submits without closing.
     in_bed: bool,
@@ -661,6 +663,7 @@ impl ChatState {
             options: ChatOptions::default(),
             messages: VecDeque::new(),
             input: TextFieldState::new(MAX_MESSAGE_LEN),
+            custom_completions: Vec::new(),
             open: false,
             in_bed: false,
             sent_history: VecDeque::new(),
@@ -1379,6 +1382,11 @@ impl ChatState {
         }
     }
 
+    /// Eternal: the server's custom completions, for a plain message.
+    pub fn set_custom_completions(&mut self, entries: Vec<String>) {
+        self.custom_completions = entries;
+    }
+
     /// Vanilla `CommandSuggestions.hide`.
     fn hide_suggestions(&mut self) {
         self.suggestions.clear();
@@ -1448,9 +1456,22 @@ impl ChatState {
                 self.update_usage_info(Some(tree));
             }
         } else if !java_is_blank(&value) {
-            // TODO: vanilla completes non-blank messages from the server's
-            // `ClientboundCustomChatCompletions` entries, which Pomme ignores.
-            self.pending_suggestions = None;
+            // Eternal: vanilla completes non-blank messages from the server's
+            // `ClientboundCustomChatCompletions` entries.
+            let typed = &value[..cursor.min(value.len())];
+            let start = last_word_index(typed);
+            let list = crate::world::server_state::matching_completions(
+                &self.custom_completions,
+                &typed[start..],
+            )
+            .into_iter()
+            .map(|text| ChatSuggestion::plain(text.to_owned()))
+            .collect();
+            self.pending_suggestions = Some(PendingSuggestions::Done(SuggestionSet {
+                range: start..typed.len(),
+                list,
+            }));
+            self.update_usage_info(None);
             if !self.messages_allowed() {
                 self.command_usage
                     .push(restricted_line("chat_screen.messages_not_allowed"));
@@ -2532,7 +2553,7 @@ const CONFIRM_LINK_BUTTON_WIDTH: i32 = 100;
 /// Vanilla `GuiGraphicsExtractor.componentHoverEffect`. `width0` measures
 /// styled runs in gui units, as for chat wrapping.
 #[allow(clippy::too_many_arguments)]
-fn push_hover_tooltip(
+pub(crate) fn push_hover_tooltip(
     elements: &mut Vec<MenuElement>,
     hover: &HoverEvent,
     cursor: (f32, f32),
@@ -3599,6 +3620,21 @@ mod tests {
         });
         chat.previous_message_time = Some(Instant::now());
         chat
+    }
+
+    /// Eternal: a plain message completes from the server's custom entries.
+    #[test]
+    fn plain_messages_complete_from_custom_completions() {
+        let mut chat = open_chat(ChatMethod::Message, None);
+        chat.set_custom_completions(vec!["Hello_World".to_owned(), "other".to_owned()]);
+        chat.input.set_value("say wor", 200.0, &|_| 0.0);
+        chat.update_command_info(None);
+        let Some(PendingSuggestions::Done(set)) = &chat.pending_suggestions else {
+            panic!("no completions");
+        };
+        assert_eq!(set.range, 4..7);
+        assert_eq!(set.list.len(), 1);
+        assert_eq!(set.list[0].text, "Hello_World");
     }
 
     #[test]

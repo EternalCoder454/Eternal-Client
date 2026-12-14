@@ -94,6 +94,11 @@ pub enum PlayerPacket {
         pos: (i32, i32, i32),
         is_front_text: bool,
     },
+    /// Eternal: `ClientboundOpenBookPacket`: the hand holding the book to
+    /// show (0 main, 1 off).
+    OpenBook {
+        hand: u32,
+    },
 }
 
 /// Decodes packet `name`, or `None` if it isn't a player-state packet.
@@ -191,6 +196,8 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<PlayerPacket>> {
                 is_front_text: r.bool()?,
             })
         },
+        // ClientboundOpenBookPacket.java:15
+        "open_book" => |r| Ok(PlayerPacket::OpenBook { hand: r.varint()? }),
         _ => return None,
     };
     Some(read(r))
@@ -446,5 +453,15 @@ mod tests {
             ("set_camera/other", PlayerPacket::Camera { entity: 300 }),
         ];
         assert_decoded(read, cases);
+    }
+
+    /// Eternal: `ClientboundOpenBookPacket` is the hand's id.
+    #[test]
+    fn open_book_is_the_hand() {
+        let mut r = Reader::new(&[1]);
+        assert_eq!(
+            read("open_book", &mut r).unwrap().unwrap(),
+            PlayerPacket::OpenBook { hand: 1 }
+        );
     }
 }

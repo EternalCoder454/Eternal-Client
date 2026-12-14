@@ -1,0 +1,84 @@
+# Eternal: the packets pomme used to skip, against the vanilla test server:
+# `set_default_spawn_position` (a held compass points at it), `player_look_at`
+# (`/tp ... facing`), `change_difficulty`, `set_entity_link` (a leashed cow) and
+# `block_destruction` (injected, as a second player's dig).
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 0 0"
+
+[[step]]
+expect = { player = { position = [500.5, -60.0, 489.5] } }
+
+# Rotates by `player_look_at`: facing +x is yaw -90.
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 facing 530.5 -60 489.5"
+
+[[step]]
+expect = { player = { y_rot = -90.0 } }
+
+[[step]]
+chat = "/difficulty hard"
+
+[[step]]
+chat = "/setworldspawn 500 -60 520"
+
+[[step]]
+chat = "/give @s minecraft:compass"
+
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 0 20"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "compass_ahead"
+
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 90 20"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "compass_left"
+
+# A cow tied to a fence post.
+[[step]]
+chat = "/tp @s 500.5 -59 480.5 0 15"
+
+[[step]]
+chat = "/setblock 500 -60 485 minecraft:oak_fence"
+
+[[step]]
+chat = "/summon minecraft:cow 502.5 -60 485.5 {NoAI:1b,leash:[I;500,-60,485]}"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+look_at = [501.5, -59.0, 485.5]
+
+[[step]]
+screenshot = "leash"
+
+# A second player's dig, as `block_destruction` shows it.
+[[step]]
+chat = "/setblock 498 -60 485 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [498, -60, 485] }
+
+[[step]]
+break_progress = { breaker = 424242, at = [498, -60, 485], stage = 6 }
+
+[[step]]
+look_at = [498.5, -59.5, 485.5]
+
+[[step]]
+screenshot = "cracks"

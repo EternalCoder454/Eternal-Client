@@ -1198,10 +1198,11 @@ pub struct EntityRenderer {
     texture_sampler: rhi::backend::Sampler,
     /// REPEAT-wrap sampler for the scrolling swirl overlay.
     texture_sampler_repeat: rhi::backend::Sampler,
-    mobs: HashMap<EntityKind, MobEntry>,
+    // Eternal: quick-hashed, looked up per drawn entity each frame.
+    mobs: crate::world::light::fast_hash::Map<EntityKind, MobEntry>,
     armor_assets: HashMap<String, ArmorAsset>,
     armor_meshes: ArmorMeshes,
-    player_skins: HashMap<uuid::Uuid, PlayerSkinTexture>,
+    player_skins: crate::world::light::fast_hash::Map<uuid::Uuid, PlayerSkinTexture>,
     /// Eternal: the pack's entity features.
     features: features::FeatureState,
 }
@@ -3105,7 +3106,7 @@ impl EntityRenderer {
         let armor_assets = load_armor_assets(device, texture_layout, texture_sampler, resources);
         let armor_meshes = build_armor_meshes(device);
 
-        let mut mobs = HashMap::new();
+        let mut mobs = crate::world::light::fast_hash::Map::default();
 
         for def in defs {
             let mut build = |v: VariantDef| {
@@ -3192,7 +3193,7 @@ impl EntityRenderer {
             mobs,
             armor_assets,
             armor_meshes,
-            player_skins: HashMap::new(),
+            player_skins: Default::default(),
             features: Default::default(),
         };
         // Eternal: the pack's random textures and custom models.

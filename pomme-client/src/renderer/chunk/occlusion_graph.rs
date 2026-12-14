@@ -2,7 +2,7 @@
 //! 6x6 face-to-face connectivity set at mesh time (vanilla's `VisGraph` flood
 //! fill); the per-frame occlusion walk (`SectionOcclusionGraph`) consumes it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -10,6 +10,12 @@ use glam::DVec3;
 
 use super::buffer::column_is_near;
 use crate::position::ChunkPos;
+use crate::world::light::fast_hash::{Map as FastMap, Set as FastSet};
+
+/// Each loaded column's visibility sets, by section index; a section past the
+/// end (or never meshed) is see-through. Eternal: one quick-hashed lookup a
+/// column per walk, not a SipHash lookup per section reached.
+pub type SectionVis = FastMap<ChunkPos, Vec<VisibilitySet>>;
 
 /// The six block faces, ordinals matching vanilla `Direction`
 /// (DOWN, UP, NORTH, SOUTH, WEST, EAST).
@@ -263,6 +269,17 @@ impl WalkGrid {
         self.visible[slot / sections] |= 1 << (slot % sections);
     }
 
+    /// The visible section mask of column `pos`; 0 outside the grid.
+    fn mask_at(&self, pos: ChunkPos) -> u32 {
+        let (dx, dz) = (pos.x - self.corner.0, pos.z - self.corner.1);
+        if (0..self.side).contains(&dx) && (0..self.side).contains(&dz) {
+            self.visible[(dx * self.side + dz) as usize]
+        } else {
+            0
+        }
+    }
+
+    #[cfg(any(test, feature = "cpu-bench"))]
     fn into_visible(self) -> HashMap<ChunkPos, u32> {
         let Self { corner, side, .. } = self;
         self.visible
@@ -285,8 +302,9 @@ impl WalkGrid {
 /// see-through, so the result only ever under-culls (never hides geometry that
 /// should show). Frustum culling is applied separately (on the GPU), so this is
 /// occlusion only.
+#[cfg(any(test, feature = "cpu-bench"))]
 pub fn compute_visible_mask(
-    section_vis: &HashMap<(ChunkPos, i32), VisibilitySet>,
+    section_vis: &SectionVis,
     cam_col: ChunkPos,
     cam_si: i32,
     eye: DVec3,
@@ -294,7 +312,36 @@ pub fn compute_visible_mask(
     section_count: i32,
     render_distance: i32,
 ) -> HashMap<ChunkPos, u32> {
+    walk_grid(
+        section_vis,
+        cam_col,
+        cam_si,
+        eye,
+        min_y,
+        section_count,
+        render_distance,
+    )
+    .into_visible()
+}
+
+fn walk_grid(
+    section_vis: &SectionVis,
+    cam_col: ChunkPos,
+    cam_si: i32,
+    eye: DVec3,
+    min_y: i32,
+    section_count: i32,
+    render_distance: i32,
+) -> WalkGrid {
     let mut grid = WalkGrid::new(cam_col, render_distance, section_count);
+    // The grid's columns' sets, found once: the walk then reads them by slot.
+    let side = grid.side;
+    let column_vis: Vec<&[VisibilitySet]> = (0..side * side)
+        .map(|c| {
+            let pos = ChunkPos::new(grid.corner.0 + c / side, grid.corner.1 + c % side);
+            section_vis.get(&pos).map_or(&[][..], Vec::as_slice)
+        })
+        .collect();
     let mut queue: VecDeque<(i32, i32, i32)> = VecDeque::new();
 
     let cam_center = DVec3::new(
@@ -313,8 +360,8 @@ pub fn compute_visible_mask(
     while let Some((x, si, z)) = queue.pop_front() {
         let slot = grid.section((x, si, z)).expect("queued from the grid");
         let Node { source, cone } = grid.nodes[slot].expect("queued once reached");
-        let vis = section_vis
-            .get(&(ChunkPos::new(x, z), si))
+        let vis = column_vis[slot / section_count as usize]
+            .get(si as usize)
             .copied()
             .unwrap_or_else(VisibilitySet::all);
         let distant = (x - cam_col.x).abs() > ADV_CULL_SECTION_DIST
@@ -371,7 +418,7 @@ pub fn compute_visible_mask(
             queue.push_back(next);
         }
     }
-    grid.into_visible()
+    grid
 }
 
 /// Step from the distant section's corner facing the camera toward the camera
@@ -479,7 +526,6 @@ pub enum Update {
     Load(ChunkPos),
     Unload {
         pos: ChunkPos,
-        sections: i32,
     },
     /// The meshes went: every section's set goes, the columns stay loaded.
     ClearSections,
@@ -513,11 +559,7 @@ pub struct Visibility {
 }
 
 impl Walk {
-    fn run(
-        &self,
-        section_vis: &HashMap<(ChunkPos, i32), VisibilitySet>,
-        columns: &HashSet<ChunkPos>,
-    ) -> Visibility {
+    fn run(&self, section_vis: &SectionVis, columns: &FastSet<ChunkPos>) -> Visibility {
         let cam_si = ((self.eye.y - self.min_y as f64) / 16.0).floor() as i32;
         // Bound the walk by the loaded radius (a server can stream terrain
         // past the client render distance).
@@ -530,7 +572,7 @@ impl Walk {
             })
             .max()
             .unwrap_or(0);
-        let bfs = compute_visible_mask(
+        let bfs = walk_grid(
             section_vis,
             self.cam_col,
             cam_si,
@@ -549,11 +591,7 @@ impl Walk {
             // Near columns always draw fully; otherwise a column draws only the
             // sections the graph proved occlusion-visible (none => fully
             // hidden).
-            let mask = if near {
-                full
-            } else {
-                bfs.get(&pos).copied().unwrap_or(0)
-            };
+            let mask = if near { full } else { bfs.mask_at(pos) };
             if mask != 0
                 && (near
                     || column_frustum_tier(
@@ -628,8 +666,8 @@ impl Walker {
 /// The walk thread's view of the world.
 #[derive(Default)]
 struct WalkState {
-    section_vis: HashMap<(ChunkPos, i32), VisibilitySet>,
-    columns: HashSet<ChunkPos>,
+    section_vis: SectionVis,
+    columns: FastSet<ChunkPos>,
 }
 
 impl WalkState {
@@ -640,16 +678,18 @@ impl WalkState {
         );
         match update {
             Update::Section { pos, si, vis } => {
-                self.section_vis.insert((pos, si), vis);
+                let column = self.section_vis.entry(pos).or_default();
+                if column.len() <= si as usize {
+                    column.resize(si as usize + 1, VisibilitySet::all());
+                }
+                column[si as usize] = vis;
             }
             Update::Load(pos) => {
                 self.columns.insert(pos);
             }
-            Update::Unload { pos, sections } => {
+            Update::Unload { pos, .. } => {
                 self.columns.remove(&pos);
-                for si in 0..sections {
-                    self.section_vis.remove(&(pos, si));
-                }
+                self.section_vis.remove(&pos);
             }
             Update::ClearSections => self.section_vis.clear(),
             Update::Clear => {
@@ -724,7 +764,7 @@ mod tests {
         // reach every section within render distance (monotonic paths cover the
         // box). rd > the advanced-culling distance so the ray-march runs too —
         // in open space it must never false-cull.
-        let section_vis = HashMap::new();
+        let section_vis = SectionVis::default();
         let sc = 8;
         let rd = 6;
         let eye = DVec3::new(8.0, 72.0, 8.0);
@@ -745,14 +785,168 @@ mod tests {
     fn solid_wall_hides_sections_behind_it() {
         // A solid section directly north of the camera should block the
         // sections beyond it (same row) from being reached.
-        let mut section_vis = HashMap::new();
-        section_vis.insert((ChunkPos::new(0, -1), 4), VisibilitySet::none());
+        let mut section_vis = SectionVis::default();
+        let mut column = vec![VisibilitySet::all(); 8];
+        column[4] = VisibilitySet::none();
+        section_vis.insert(ChunkPos::new(0, -1), column);
         let eye = DVec3::new(8.0, 72.0, 8.0);
         let mask = compute_visible_mask(&section_vis, ChunkPos::new(0, 0), 4, eye, 0, 8, 4);
         // The wall section itself is reached (visible face)...
         assert!(mask.get(&ChunkPos::new(0, -1)).copied().unwrap_or(0) & (1 << 4) != 0);
         // ...but the section directly behind it on the same row/height is not.
         assert!(mask.get(&ChunkPos::new(0, -2)).copied().unwrap_or(0) & (1 << 4) == 0);
+    }
+
+    /// The walk written the plain way, with std's hashed maps and sets: a
+    /// reference for the dense grid.
+    fn reference_walk(
+        sets: &HashMap<(ChunkPos, i32), VisibilitySet>,
+        cam_col: ChunkPos,
+        cam_si: i32,
+        eye: DVec3,
+        min_y: i32,
+        section_count: i32,
+        rd: i32,
+    ) -> HashMap<ChunkPos, u32> {
+        use std::collections::HashSet;
+        type Key = (i32, i32, i32);
+        let inside = |(x, si, z): Key| {
+            (x - cam_col.x).abs() <= rd
+                && (z - cam_col.z).abs() <= rd
+                && (0..section_count).contains(&si)
+        };
+        let cam_center = DVec3::new(
+            (cam_col.x * 16 + 8) as f64,
+            (min_y + cam_si * 16 + 8) as f64,
+            (cam_col.z * 16 + 8) as f64,
+        );
+        let (lo, hi) = (min_y as f64, (min_y + section_count * 16) as f64);
+        let start = (cam_col.x, cam_si.clamp(0, section_count - 1), cam_col.z);
+        let mut nodes: HashMap<Key, Node> = HashMap::new();
+        let mut seen: HashSet<Key> = HashSet::new();
+        nodes.insert(start, Node { source: 0, cone: 0 });
+        seen.insert(start);
+        let mut queue = VecDeque::from([start]);
+        while let Some(key @ (x, si, z)) = queue.pop_front() {
+            let Node { source, cone } = nodes[&key];
+            let vis = sets
+                .get(&(ChunkPos::new(x, z), si))
+                .copied()
+                .unwrap_or_else(VisibilitySet::all);
+            let distant = (x - cam_col.x).abs() > ADV_CULL_SECTION_DIST
+                || (si - cam_si).abs() > ADV_CULL_SECTION_DIST
+                || (z - cam_col.z).abs() > ADV_CULL_SECTION_DIST;
+            for face in Face::ALL {
+                if cone & face.opposite().bit() != 0 {
+                    continue;
+                }
+                if source != 0
+                    && !Face::ALL.into_iter().any(|sf| {
+                        source & sf.bit() != 0 && vis.visible_between(sf.opposite(), face)
+                    })
+                {
+                    continue;
+                }
+                if distant {
+                    let (ox, oy, oz) = ((x * 16) as f64, (min_y + si * 16) as f64, (z * 16) as f64);
+                    let corner = |axis: u8, c: f64, o: f64| {
+                        let max = if face.axis() == axis { c > o } else { c < o };
+                        o + if max { 16.0 } else { 0.0 }
+                    };
+                    let mut check = DVec3::new(
+                        corner(0, cam_center.x, ox),
+                        corner(1, cam_center.y, oy),
+                        corner(2, cam_center.z, oz),
+                    );
+                    let step = (eye - check).normalize() * CEILED_SECTION_DIAGONAL;
+                    let mut blocked = false;
+                    while check.distance_squared(eye) > ADV_CULL_MIN_DIST_SQ {
+                        check += step;
+                        if check.y > hi || check.y < lo {
+                            break;
+                        }
+                        let at = (
+                            (check.x / 16.0).floor() as i32,
+                            ((check.y - min_y as f64) / 16.0).floor() as i32,
+                            (check.z / 16.0).floor() as i32,
+                        );
+                        if !(inside(at) && seen.contains(&at)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if blocked {
+                        continue;
+                    }
+                }
+                let (dx, dy, dz) = face.offset();
+                let next = (x + dx, si + dy, z + dz);
+                if !inside(next) {
+                    continue;
+                }
+                if let Some(existing) = nodes.get_mut(&next) {
+                    existing.source |= face.bit();
+                    continue;
+                }
+                nodes.insert(
+                    next,
+                    Node {
+                        source: face.bit(),
+                        cone: cone | face.bit(),
+                    },
+                );
+                seen.insert(next);
+                queue.push_back(next);
+            }
+        }
+        let mut out: HashMap<ChunkPos, u32> = HashMap::new();
+        for (x, si, z) in seen {
+            *out.entry(ChunkPos::new(x, z)).or_default() |= 1 << si;
+        }
+        out
+    }
+
+    #[test]
+    fn dense_walk_matches_the_reference_on_random_graphs() {
+        let (sc, min_y) = (12, -64);
+        for seed in 0..8u64 {
+            let mut rng = fastrand::Rng::with_seed(seed);
+            let rd = rng.i32(4..11);
+            let cam_col = ChunkPos::new(rng.i32(-3..4), rng.i32(-3..4));
+            let cam_si = rng.i32(0..sc);
+            let eye = DVec3::new(
+                (cam_col.x * 16) as f64 + rng.f64() * 16.0,
+                (min_y + cam_si * 16) as f64 + rng.f64() * 16.0,
+                (cam_col.z * 16) as f64 + rng.f64() * 16.0,
+            );
+            let mut sets = HashMap::new();
+            let mut dense = SectionVis::default();
+            for x in -rd..=rd {
+                for z in -rd..=rd {
+                    let pos = ChunkPos::new(cam_col.x + x, cam_col.z + z);
+                    let mut column = Vec::new();
+                    for si in 0..sc {
+                        // Mostly solid or open, some partial, some never
+                        // meshed.
+                        let vis = match rng.u32(0..10) {
+                            0..=2 => VisibilitySet::none(),
+                            3..=4 => VisibilitySet(rng.u64(..) & ((1 << 36) - 1)),
+                            5 => {
+                                column.resize(si as usize, VisibilitySet::all());
+                                break;
+                            }
+                            _ => VisibilitySet::all(),
+                        };
+                        sets.insert((pos, si), vis);
+                        column.push(vis);
+                    }
+                    dense.insert(pos, column);
+                }
+            }
+            let new = compute_visible_mask(&dense, cam_col, cam_si, eye, min_y, sc, rd);
+            let old = reference_walk(&sets, cam_col, cam_si, eye, min_y, sc, rd);
+            assert_eq!(new, old, "seed {seed}");
+        }
     }
 
     fn far_walk() -> Walk {

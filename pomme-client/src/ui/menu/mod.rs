@@ -117,6 +117,9 @@ struct Settings {
     advanced_item_tooltips: bool,
     #[serde(default = "default_true")]
     vignette: bool,
+    // Eternal: a pulsing red screen edge below 20% health.
+    #[serde(default)]
+    low_health_warning: bool,
     #[serde(default = "default_true")]
     entity_shadows: bool,
     #[serde(default = "default_true")]
@@ -498,6 +501,7 @@ impl Default for Settings {
             advanced_item_tooltips: false,
             show_autosave_indicator: true,
             vignette: true,
+            low_health_warning: false,
             entity_shadows: true,
             entity_culling: true,
             dynamic_lights: default_dynamic_lights(),
@@ -1245,6 +1249,8 @@ pub struct MainMenu {
     pub advanced_item_tooltips: bool,
     pub show_autosave_indicator: bool,
     pub vignette: bool,
+    /// Eternal: the low-health screen edge warning.
+    pub low_health_warning: bool,
     pub entity_shadows: bool,
     /// Eternal: hide entities the terrain hides from the camera.
     pub entity_culling: bool,
@@ -1524,6 +1530,7 @@ impl MainMenu {
             advanced_item_tooltips: settings.advanced_item_tooltips,
             show_autosave_indicator: settings.show_autosave_indicator,
             vignette: settings.vignette,
+            low_health_warning: settings.low_health_warning,
             entity_shadows: settings.entity_shadows,
             entity_culling: settings.entity_culling,
             dynamic_lights: settings.dynamic_lights,
@@ -1882,6 +1889,7 @@ impl MainMenu {
                 advanced_item_tooltips: self.advanced_item_tooltips,
                 show_autosave_indicator: self.show_autosave_indicator,
                 vignette: self.vignette,
+                low_health_warning: self.low_health_warning,
                 entity_shadows: self.entity_shadows,
                 entity_culling: self.entity_culling,
                 dynamic_lights: self.dynamic_lights,

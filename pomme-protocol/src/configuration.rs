@@ -73,6 +73,8 @@ pub enum ConfigPacket {
     /// `ClientboundUpdateEnabledFeaturesPacket`: the feature flags the
     /// server runs with.
     EnabledFeatures(Vec<String>),
+    /// Eternal: `ClientboundCodeOfConductPacket`.
+    CodeOfConduct(String),
 }
 
 /// `ClientboundRegistryDataPacket`: one synced registry's entries, in
@@ -106,6 +108,9 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<ConfigPacket>> {
         "update_enabled_features" => r
             .list(r.remaining(), |r| r.identifier().map(str::to_owned))
             .map(ConfigPacket::EnabledFeatures),
+        "code_of_conduct" => r
+            .utf(MAX_STRING_LENGTH)
+            .map(|text| ConfigPacket::CodeOfConduct(text.to_owned())),
         _ => return None,
     })
 }
@@ -218,5 +223,16 @@ mod tests {
     #[test]
     fn other_packets_are_left_to_their_modules() {
         assert!(read("keep_alive", &mut Reader::new(&[])).is_none());
+    }
+
+    /// Eternal: `ClientboundCodeOfConductPacket` is one string.
+    #[test]
+    fn a_code_of_conduct_is_one_string() {
+        let mut r = Reader::new(&[5, b'b', b'e', b' ', b'n', b'i']);
+        assert_eq!(
+            read("code_of_conduct", &mut r).unwrap().unwrap(),
+            ConfigPacket::CodeOfConduct("be ni".into())
+        );
+        r.ensure_eof().unwrap();
     }
 }

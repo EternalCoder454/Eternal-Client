@@ -950,6 +950,41 @@ impl MenuGeometry {
                         8.0,
                     );
                 }
+                MenuElement::CameraTexture {
+                    which,
+                    x,
+                    y,
+                    w,
+                    h,
+                    alpha,
+                } => {
+                    let uv = match which {
+                        CameraTexture::PowderSnowOutline => self.overlay_uvs.powder_snow,
+                        CameraTexture::SpyglassScope => self.overlay_uvs.spyglass,
+                        CameraTexture::Nausea => self.overlay_uvs.nausea,
+                    };
+                    let [u0, v0, u1, v1] = uv;
+                    push_quad(
+                        &mut vertices,
+                        *x,
+                        *y,
+                        *w,
+                        *h,
+                        u0,
+                        v0,
+                        u1,
+                        v1,
+                        match which {
+                            // `extractConfusionOverlay`'s tint, drawn with
+                            // alpha rather than vanilla's additive blend.
+                            CameraTexture::Nausea => [0.5, 1.0, 0.5, *alpha],
+                            _ => [1.0, 1.0, 1.0, *alpha],
+                        },
+                        7.0,
+                        [0.0, 0.0],
+                        0.0,
+                    );
+                }
                 MenuElement::PumpkinOverlay { w, h } => {
                     push_fullscreen_quad(
                         &mut vertices,
@@ -2608,6 +2643,16 @@ pub enum MenuElement {
         w: f32,
         h: f32,
     },
+    /// Eternal: a camera overlay picture (`Hud.extractTextureOverlay`) in the
+    /// rectangle, white at `alpha`.
+    CameraTexture {
+        which: CameraTexture,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        alpha: f32,
+    },
     /// Full-screen pumpkin-blur camera overlay.
     PumpkinOverlay {
         w: f32,
@@ -2737,12 +2782,55 @@ pub enum SpriteId {
     SmithingBackground,
     SmithingError,
     StonecutterBackground,
+    // Eternal: workstation and mount screens (`ui/workstation.rs`,
+    // `ui/mount.rs`).
+    GrindstoneError,
+    SlotFrame,
+    LoomError,
+    LoomPattern,
+    LoomPatternHighlighted,
+    LoomPatternSelected,
+    LoomScroller,
+    LoomScrollerDisabled,
+    CartographyError,
+    CartographyScaledMap,
+    CartographyDuplicatedMap,
+    CartographyMap,
+    CartographyLocked,
+    BeaconButton,
+    BeaconButtonDisabled,
+    BeaconButtonHighlighted,
+    BeaconButtonSelected,
+    BeaconConfirm,
+    BeaconCancel,
+    HorseChestSlots,
+    EmptyBanner,
+    EmptyDye,
+    EmptyBannerPattern,
+    EmptySaddle,
+    EmptyHorseArmor,
+    EmptyLlamaArmor,
+    EmptyNautilusArmorInventory,
+    GrindstoneBackground,
+    LoomBackground,
+    CartographyBackground,
+    BeaconBackground,
+    HorseBackground,
+    NautilusBackground,
+    /// Index into `ui::workstation::BANNER_PATTERN_ASSETS`.
+    BannerPattern(u8),
     StonecutterScroller,
     StonecutterScrollerDisabled,
     StonecutterRecipe,
     StonecutterRecipeHighlighted,
     StonecutterRecipeSelected,
     VillagerBackground,
+    // Eternal: the book screens' page and the turn buttons.
+    BookBackground,
+    BookPageForward,
+    BookPageForwardHighlighted,
+    BookPageBackward,
+    BookPageBackwardHighlighted,
     VillagerOutOfStock,
     VillagerXpBarBackground,
     VillagerXpBarCurrent,
@@ -3559,6 +3647,147 @@ fn build_sprite_atlas(
             0.0,
         ),
         (
+            SpriteId::GrindstoneError,
+            resource_id!("minecraft:textures/gui/sprites/container/grindstone/error.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomError,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/error.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomPattern,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/pattern.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomPatternHighlighted,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/pattern_highlighted.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomPatternSelected,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/pattern_selected.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomScroller,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/scroller.png"),
+            0.0,
+        ),
+        (
+            SpriteId::LoomScrollerDisabled,
+            resource_id!("minecraft:textures/gui/sprites/container/loom/scroller_disabled.png"),
+            0.0,
+        ),
+        (
+            SpriteId::CartographyError,
+            resource_id!("minecraft:textures/gui/sprites/container/cartography_table/error.png"),
+            0.0,
+        ),
+        (
+            SpriteId::CartographyScaledMap,
+            resource_id!(
+                "minecraft:textures/gui/sprites/container/cartography_table/scaled_map.png"
+            ),
+            0.0,
+        ),
+        (
+            SpriteId::CartographyDuplicatedMap,
+            resource_id!(
+                "minecraft:textures/gui/sprites/container/cartography_table/duplicated_map.png"
+            ),
+            0.0,
+        ),
+        (
+            SpriteId::CartographyMap,
+            resource_id!("minecraft:textures/gui/sprites/container/cartography_table/map.png"),
+            0.0,
+        ),
+        (
+            SpriteId::CartographyLocked,
+            resource_id!("minecraft:textures/gui/sprites/container/cartography_table/locked.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconButton,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/button.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconButtonDisabled,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/button_disabled.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconButtonHighlighted,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/button_highlighted.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconButtonSelected,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/button_selected.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconConfirm,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/confirm.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BeaconCancel,
+            resource_id!("minecraft:textures/gui/sprites/container/beacon/cancel.png"),
+            0.0,
+        ),
+        (
+            SpriteId::HorseChestSlots,
+            resource_id!("minecraft:textures/gui/sprites/container/horse/chest_slots.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyBanner,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/banner.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyDye,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/dye.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyBannerPattern,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/banner_pattern.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptySaddle,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/saddle.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyHorseArmor,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/horse_armor.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyLlamaArmor,
+            resource_id!("minecraft:textures/gui/sprites/container/slot/llama_armor.png"),
+            0.0,
+        ),
+        (
+            SpriteId::EmptyNautilusArmorInventory,
+            resource_id!(
+                "minecraft:textures/gui/sprites/container/slot/nautilus_armor_inventory.png"
+            ),
+            0.0,
+        ),
+        (
+            SpriteId::SlotFrame,
+            resource_id!("minecraft:textures/gui/sprites/container/slot.png"),
+            0.0,
+        ),
+        (
             SpriteId::StonecutterScroller,
             resource_id!("minecraft:textures/gui/sprites/container/stonecutter/scroller.png"),
             0.0,
@@ -3613,6 +3842,26 @@ fn build_sprite_atlas(
             resource_id!(
                 "minecraft:textures/gui/sprites/container/villager/experience_bar_result.png"
             ),
+            0.0,
+        ),
+        (
+            SpriteId::BookPageForward,
+            resource_id!("minecraft:textures/gui/sprites/widget/page_forward.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BookPageForwardHighlighted,
+            resource_id!("minecraft:textures/gui/sprites/widget/page_forward_highlighted.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BookPageBackward,
+            resource_id!("minecraft:textures/gui/sprites/widget/page_backward.png"),
+            0.0,
+        ),
+        (
+            SpriteId::BookPageBackwardHighlighted,
+            resource_id!("minecraft:textures/gui/sprites/widget/page_backward_highlighted.png"),
             0.0,
         ),
         (
@@ -4433,6 +4682,17 @@ fn build_sprite_atlas(
                 0.0,
             )
         });
+    let banner_patterns = crate::ui::workstation::BANNER_PATTERN_ASSETS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            (
+                SpriteId::BannerPattern(i as u8),
+                ResourceId::from_parts("minecraft", &format!("textures/entity/banner/{name}.png"))
+                    .expect("valid banner pattern resource ID"),
+                0.0,
+            )
+        });
     let mut boss_bar_sprites: Vec<(SpriteId, ResourceId, f32)> = Vec::new();
     let mut boss_bar_sprite = |id: SpriteId, name: &str, kind: &str| {
         boss_bar_sprites.push((
@@ -4485,6 +4745,7 @@ fn build_sprite_atlas(
     for (id, asset_key, border) in sprites
         .into_iter()
         .chain(effect_icons)
+        .chain(banner_patterns)
         .chain(boss_bar_sprites)
         .chain(advancement_sprites())
         .chain(statistics_sprites())
@@ -4734,6 +4995,48 @@ fn build_sprite_atlas(
             INV_TEX_H,
         ),
         (
+            SpriteId::GrindstoneBackground,
+            resource_id!("minecraft:textures/gui/container/grindstone.png"),
+            (0, 0),
+            176,
+            166,
+        ),
+        (
+            SpriteId::LoomBackground,
+            resource_id!("minecraft:textures/gui/container/loom.png"),
+            (0, 0),
+            176,
+            166,
+        ),
+        (
+            SpriteId::CartographyBackground,
+            resource_id!("minecraft:textures/gui/container/cartography_table.png"),
+            (0, 0),
+            176,
+            166,
+        ),
+        (
+            SpriteId::BeaconBackground,
+            resource_id!("minecraft:textures/gui/container/beacon.png"),
+            (0, 0),
+            230,
+            219,
+        ),
+        (
+            SpriteId::HorseBackground,
+            resource_id!("minecraft:textures/gui/container/horse.png"),
+            (0, 0),
+            176,
+            166,
+        ),
+        (
+            SpriteId::NautilusBackground,
+            resource_id!("minecraft:textures/gui/container/nautilus.png"),
+            (0, 0),
+            176,
+            166,
+        ),
+        (
             SpriteId::StonecutterBackground,
             resource_id!("minecraft:textures/gui/container/stonecutter.png"),
             (0, 0),
@@ -4746,6 +5049,13 @@ fn build_sprite_atlas(
             (0, 0),
             276,
             166,
+        ),
+        (
+            SpriteId::BookBackground,
+            resource_id!("minecraft:textures/gui/book.png"),
+            (0, 0),
+            192,
+            192,
         ),
         (
             SpriteId::EnchantingTableBackground,
@@ -5004,12 +5314,23 @@ fn load_overlay_rgba(
     }
 }
 
+/// Eternal: the pictures a [`MenuElement::CameraTexture`] draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CameraTexture {
+    PowderSnowOutline,
+    SpyglassScope,
+    Nausea,
+}
+
 /// The full-screen overlays `build_camera_overlay_texture` composes, in
 /// [`OverlayUvs`]' order.
-const CAMERA_OVERLAYS: [ResourceId; 3] = [
+const CAMERA_OVERLAYS: [ResourceId; 6] = [
     resource_id!("minecraft:textures/misc/vignette.png"),
     resource_id!("minecraft:textures/misc/pumpkinblur.png"),
     resource_id!("minecraft:textures/misc/credits_vignette.png"),
+    resource_id!("minecraft:textures/misc/powder_snow_outline.png"),
+    resource_id!("minecraft:textures/misc/spyglass_scope.png"),
+    resource_id!("minecraft:textures/misc/nausea.png"),
 ];
 
 /// Each full-screen overlay's UV rect in the image
@@ -5018,6 +5339,9 @@ struct OverlayUvs {
     vignette: [f32; 4],
     pumpkin: [f32; 4],
     credits_vignette: [f32; 4],
+    powder_snow: [f32; 4],
+    spyglass: [f32; 4],
+    nausea: [f32; 4],
 }
 
 /// Compose the full-screen overlay textures side by side into one
@@ -5030,7 +5354,14 @@ fn build_camera_overlay_texture(resources: &dyn ResourceManager) -> (AtlasImage,
     let mut pixels = vec![0u8; (w * h * 4) as usize];
     let (iw, ih) = (w as f32, h as f32);
     let mut x = 0;
-    let [vignette, pumpkin, credits_vignette] = images.map(|(image, width, height)| {
+    let [
+        vignette,
+        pumpkin,
+        credits_vignette,
+        powder_snow,
+        spyglass,
+        nausea,
+    ] = images.map(|(image, width, height)| {
         blit_image(&mut pixels, w, &image, width, x, 0, width, height);
         let uv = [
             (x as f32 + 0.5) / iw,
@@ -5051,6 +5382,9 @@ fn build_camera_overlay_texture(resources: &dyn ResourceManager) -> (AtlasImage,
             vignette,
             pumpkin,
             credits_vignette,
+            powder_snow,
+            spyglass,
+            nausea,
         },
     )
 }

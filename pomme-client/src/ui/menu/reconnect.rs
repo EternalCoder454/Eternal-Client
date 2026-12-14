@@ -103,6 +103,7 @@ mod tests {
             name: "A".into(),
             address: "a.example".into(),
             pack_status: ServerPackStatus::Prompt,
+            accepted_code_of_conduct: None,
         }
     }
 

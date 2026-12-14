@@ -1,6 +1,8 @@
 use super::*;
 use crate::app::core::AppCore;
-use crate::app::input::controls::MAX_SPRINT_WINDOW;
+use crate::app::input::controls::{
+    MAX_SPRINT_WINDOW, SORT_DELAY_MAX, SORT_DELAY_MIN, SORT_DELAY_STEP,
+};
 use crate::app::input::{InputKey, NOT_BOUND};
 use crate::app::phases::in_game::GameState;
 use crate::chat_component::ComponentText;
@@ -9,17 +11,26 @@ use crate::resources::packs::{Pack, PackCompat};
 use crate::ui::common::BTN_H;
 use crate::ui::text::TextSpan;
 
+// Eternal: Video Settings in Sodium's layout, with Pomme Settings' pages.
+pub(crate) mod video_settings;
+// Eternal: the Language screen.
+mod language;
+
 /// `KeyBindsList.KeyEntry`'s collision stripe.
 const COLLISION_STRIPE: [f32; 4] = common::rgb(0xffff00);
 
 /// A row in a vanilla-style options list: 25px pitch, a 310px `Big` widget, or
 /// two 150px widgets per `Pair` (`PairLeft` for an odd trailing widget).
 pub(super) enum OptRow<'a> {
+    // Eternal: unused since Video Settings, its one user, went Sodium-style.
+    #[allow(dead_code)]
     Header(&'a str),
     Big(&'a str),
     Pair(&'a str, &'a str),
     PairLeft(&'a str),
     /// One 150px widget centred on the screen.
+    // Eternal: no grid uses it since Plugins joined the last row.
+    #[allow(dead_code)]
     Center(&'a str),
 }
 
@@ -71,7 +82,7 @@ impl RootLayout {
     }
 }
 
-fn option_enabled(label: &str, disabled: &[&str]) -> bool {
+pub(super) fn option_enabled(label: &str, disabled: &[&str]) -> bool {
     !disabled.iter().any(|prefix| label.starts_with(prefix))
 }
 
@@ -104,8 +115,55 @@ impl ResourcePackRow {
             compat: pack.metadata().compatibility,
             is_server,
             enabled,
+            folder: pack
+                .location()
+                .id
+                .strip_prefix("file/")
+                .and_then(|path| path.rsplit_once('/'))
+                .map(|(folder, _)| folder.to_owned()),
         }
     }
+}
+
+/// A line of the Available list: a folder's header, or a pack.
+enum AvailableLine {
+    Folder {
+        name: String,
+        count: usize,
+        open: bool,
+    },
+    Pack(ResourcePackRow),
+}
+
+/// The Available list with each folder's packs gathered under its header,
+/// folders first. A closed folder hides its packs; a search opens them all.
+fn available_lines(
+    packs: Vec<ResourcePackRow>,
+    open: &std::collections::HashSet<String>,
+    searching: bool,
+) -> Vec<AvailableLine> {
+    let mut folders: std::collections::BTreeMap<String, Vec<ResourcePackRow>> = Default::default();
+    let mut loose = Vec::new();
+    for pack in packs {
+        match pack.folder.clone() {
+            Some(folder) => folders.entry(folder).or_default().push(pack),
+            None => loose.push(pack),
+        }
+    }
+    let mut lines = Vec::new();
+    for (name, packs) in folders {
+        let shown = searching || open.contains(&name);
+        lines.push(AvailableLine::Folder {
+            count: packs.len(),
+            open: shown,
+            name,
+        });
+        if shown {
+            lines.extend(packs.into_iter().map(AvailableLine::Pack));
+        }
+    }
+    lines.extend(loose.into_iter().map(AvailableLine::Pack));
+    lines
 }
 
 fn available_resource_packs<'a>(
@@ -163,8 +221,16 @@ pub(crate) fn apply_resource_pack_options(
     renderer: &mut Renderer,
     game: Option<&mut GameState>,
 ) {
+    // Eternal: the folder is walked and every `pack.mcmeta` read on a worker;
+    // the main thread only builds the catalog from that, with no disk access.
+    // The screen shows the current list until the scan lands.
     if std::mem::take(&mut core.menu.rescan_packs) {
-        core.rescan_resource_packs();
+        let scan = core.folder_scan_params();
+        core.menu.pack_scan = Some(super::bg_load::BgLoad::spawn(move || scan.run()));
+    }
+    if let Some(scanned) = core.menu.pack_scan.as_ref().and_then(|load| load.poll()) {
+        core.menu.pack_scan = None;
+        core.rescan_resource_packs_with(scanned);
         core.menu.available_packs = available_resource_packs(
             core.resource_catalog().available_packs(),
             core.completed_resource_ids(),
@@ -178,6 +244,8 @@ pub(crate) fn apply_resource_pack_options(
         }
         sync_resource_packs(core);
     }
+    // Eternal: Modrinth updates keep an enabled pack enabled.
+    super::modrinth::pump(core);
 }
 
 // Chat option label prefixes, shared by the labels and their handlers.
@@ -194,6 +262,55 @@ const MENU_BACKGROUND_BLUR: &str = "Menu Background Blur:";
 const CHUNK_DETAIL: &str = "Chunk Detail:";
 const DISTANT_TERRAIN: &str = "Distant Terrain:";
 const SHADER_PACK: &str = "Shader Pack:";
+/// Eternal: opens the Modrinth browser for shaders.
+pub(super) const BROWSE_SHADERS: &str = "Browse Modrinth Shaders...";
+const PARTICLES: &str = "Particles:";
+const ALWAYS_SPRINT: &str = "Always Sprint:";
+// Eternal: InvMove (`app/input/inv_move.rs`).
+const INV_MOVE: &str = "Move in Inventories:";
+const INV_MOVE_SNEAK: &str = "Sneak in Inventories:";
+const INV_MOVE_HYPIXEL: &str = "Move on Hypixel:";
+const ENTITY_CULLING: &str = "Entity Culling:";
+const DYNAMIC_LIGHTS: &str = "Dynamic Lights:";
+const DYNAMIC_LIGHT_ENTITIES: &str = "Entity Dynamic Lights:";
+const LEAF_CULLING: &str = "Leaf Culling:";
+const BEAM_CULLING: &str = "Beam Culling:";
+const SIGN_TEXT_CULLING: &str = "Sign Text Culling:";
+const FRAME_CULLING: &str = "Frame Culling:";
+const WEATHER_CULLING: &str = "Weather Culling:";
+const ASYNC_PARTICLES: &str = "Async Particles:";
+// Eternal: connected textures (`renderer/chunk/ctm`).
+const CONNECTED_TEXTURES: &str = "Connected Textures:";
+const CONNECTED_GLASS: &str = "Connected Glass:";
+// Eternal: resource packs' custom animations (`renderer/custom_anim`).
+const CUSTOM_ANIMATIONS: &str = "Custom Animations:";
+const BETTER_GRASS: &str = "Better Grass:";
+const EMISSIVE_TEXTURES: &str = "Emissive Textures:";
+// Eternal: resource packs' entity models and textures
+// (`renderer/optifine_entity`).
+const CUSTOM_ENTITY_MODELS: &str = "Custom Entity Models:";
+const RANDOM_ENTITY_TEXTURES: &str = "Random/Emissive Entity Textures:";
+const CUSTOM_ITEM_TEXTURES: &str = "Custom Item Textures:";
+const GENERATE_DISTANT: &str = "Generate Distant Terrain:";
+const MIPMAP_LEVELS: &str = "Mipmap Levels:";
+
+/// Vanilla `ParticleStatus`'s captions.
+fn particles_name(status: u8) -> &'static str {
+    match status {
+        0 => "All",
+        1 => "Decreased",
+        _ => "Minimal",
+    }
+}
+
+/// Vanilla's Mipmap Levels caption, which reads OFF at 0.
+fn mipmap_label(levels: u8) -> String {
+    if levels == 0 {
+        format!("{MIPMAP_LEVELS} {}", on_off(false))
+    } else {
+        format!("{MIPMAP_LEVELS} {levels}")
+    }
+}
 const CLIENT_UPDATES: &str = "Client Updates:";
 
 /// The Client Updates button's value and hover text on `channel`.
@@ -213,6 +330,9 @@ fn client_updates_text(channel: Channel) -> (&'static str, &'static str) {
     }
 }
 const CHUNK_FADE: &str = "Chunk Fade:";
+/// Eternal: Video Settings > Quality.
+const RENDER_SCALE: &str = "Render Scale:";
+const UPSCALE_SHARPENING: &str = "Upscale Sharpening:";
 const INACTIVITY_FPS_LIMIT: &str = "Reduce fps when:";
 
 /// Vanilla `genericValueOrOffLabel`.
@@ -230,6 +350,21 @@ const AUTO_SUGGESTIONS: &str = "Command Suggestions:";
 const HIDE_MATCHED_NAMES: &str = "Hide Matched Names:";
 const ONLY_SHOW_SECURE_CHAT: &str = "Only Show Secure Chat:";
 const SAVE_CHAT_DRAFTS: &str = "Save Unsent Chats:";
+// Eternal: settings profiles' rows (`ui/menu/profiles.rs`).
+const LOAD_PROFILE: &str = "Load Profile:";
+const SAVE_PROFILE: &str = "Save Profile:";
+// Eternal: Video Settings' options Pomme had stubbed.
+const SMOOTH_LIGHTING: &str = "Smooth Lighting:";
+const LEAVES: &str = "Leaves:";
+const BIOME_BLEND: &str = "Biome Blend:";
+const ENTITY_DISTANCE: &str = "Entity Distance:";
+const WEATHER_RADIUS: &str = "Weather Radius:";
+const CLOUD_RANGE: &str = "Cloud Range:";
+const ANISOTROPY: &str = "Anisotropic Filtering:";
+// Eternal: chat extras (`ui/chat_extras.rs`).
+const STACK_REPEATS: &str = "Stack Repeats:";
+const TIMESTAMPS: &str = "Timestamps:";
+const CHAT_HEADS: &str = "Player Heads:";
 const FORCE_UNICODE_FONT: &str = "Force Unicode Font:";
 const JAPANESE_GLYPH_VARIANTS: &str = "Japanese Glyph Variants:";
 const INVERT_MOUSE_X: &str = "Invert Mouse X:";
@@ -239,6 +374,9 @@ const ATTACK: &str = "Attack/Destroy:";
 const USE: &str = "Use Item/Place Block:";
 const AUTO_JUMP: &str = "Auto-Jump:";
 const SPRINT_WINDOW: &str = "Sprint Window:";
+// Eternal: the pace of an inventory sort.
+const SORT_DELAY: &str = "Sort Delay Min:";
+const SORT_DELAY_TOP: &str = "Sort Delay Max:";
 const OPERATOR_ITEMS_TAB: &str = "Operator Items Tab:";
 const INVERT_MOUSE_Y: &str = "Invert Mouse Y:";
 
@@ -342,38 +480,33 @@ impl MainMenu {
             format!("FOV: {}", self.fov)
         };
         // The first row is the header's (`RootLayout`).
+        // Eternal: no Telemetry Data; Video Settings, Controls, Chat
+        // Settings, Accessibility Settings and Plugins are one Settings
+        // screen with a tab each, and Key Binds sits beside it.
         let rows: Vec<OptRow> = vec![
             OptRow::Pair(&fov_label, "Online..."),
             OptRow::Pair("Skin Customization...", "Music & Sounds..."),
-            OptRow::Pair("Video Settings...", "Controls..."),
-            OptRow::Pair("Language...", "Chat Settings..."),
-            OptRow::Pair("Resource Packs...", "Accessibility Settings..."),
-            OptRow::Pair("Telemetry Data...", "Credits & Attribution..."),
-            // The one way into Pomme's own settings (Pomme-only), as a last
-            // grid row so the others keep their order.
-            OptRow::Center("Pomme Settings..."),
+            OptRow::Pair("Settings...", "Key Binds..."),
+            OptRow::Pair("Resource Packs...", "Language..."),
+            OptRow::PairLeft("Credits & Attribution..."),
         ];
 
         let nav: &[(&str, Screen)] = &[
             ("Online...", Screen::OptionsOnline),
             ("Skin Customization...", Screen::OptionsSkinCustomization),
             ("Music & Sounds...", Screen::OptionsMusicSounds),
-            ("Video Settings...", Screen::OptionsVideo),
-            ("Controls...", Screen::OptionsControls),
-            ("Language...", Screen::OptionsLanguage),
-            ("Chat Settings...", Screen::OptionsChatSettings),
+            ("Settings...", Screen::OptionsVideo),
+            ("Key Binds...", Screen::OptionsKeybinds),
             ("Resource Packs...", Screen::OptionsResourcePacks),
-            ("Accessibility Settings...", Screen::OptionsAccessibility),
-            ("Telemetry Data...", Screen::OptionsTelemetry),
             ("Credits & Attribution...", Screen::OptionsCredits),
-            ("Pomme Settings...", Screen::OptionsPomme),
+            ("Language...", Screen::OptionsLanguage),
         ];
 
         let fov_frac = (self.fov as f32 - 30.0) / 80.0;
         let sliders: &[(&str, f32)] = &[("FOV:", fov_frac)];
         // Nav rows are disabled only where the target is a `build_options_stub`
         // page; screens with real (if inert) controls stay reachable.
-        let disabled = &["Language...", "Telemetry Data..."];
+        let disabled = &[];
         self.build_options_grid(
             sw,
             sh,
@@ -446,7 +579,17 @@ impl MainMenu {
             CHAT_DELAY => CHAT_DELAY_MAX_TENTHS as f32,
             MENU_BACKGROUND_BLUR => f32::from(MAX_MENU_BACKGROUND_BLURRINESS),
             CHUNK_FADE => f32::from(super::MAX_CHUNK_FADE),
+            RENDER_SCALE => 10.0,
+            MIPMAP_LEVELS => f32::from(super::MAX_MIPMAP_LEVELS),
             SPRINT_WINDOW => f32::from(MAX_SPRINT_WINDOW),
+            SORT_DELAY | SORT_DELAY_TOP => {
+                f32::from((SORT_DELAY_MAX - SORT_DELAY_MIN) / SORT_DELAY_STEP)
+            }
+            // Eternal: Video Settings.
+            BIOME_BLEND => crate::renderer::chunk::mesh_options::MAX_BIOME_BLEND as f32,
+            ENTITY_DISTANCE => 18.0,
+            WEATHER_RADIUS => 7.0,
+            CLOUD_RANGE => (crate::renderer::view_options::max_cloud_range() - 2) as f32,
             _ => return None,
         })
     }
@@ -463,279 +606,126 @@ impl MainMenu {
         self.server_render_distance.max(32)
     }
 
-    pub(super) fn build_options_video(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let fullscreen_label = match self.display_mode {
-            DisplayMode::Windowed => "Fullscreen: Windowed",
-            DisplayMode::Borderless => "Fullscreen: Borderless",
-            DisplayMode::Fullscreen => "Fullscreen: Exclusive",
-        };
-        let rd = format!("Render Distance: {} chunks", self.render_distance);
-        let sd = format!("Simulation Distance: {} chunks", self.simulation_distance);
-        let mf = if self.max_framerate >= super::MAX_FRAMERATE_UNLIMITED {
-            "Max Framerate: Unlimited".to_string()
-        } else {
-            format!("Max Framerate: {} fps", self.max_framerate)
-        };
-        let gui_label = if self.gui_scale_setting == 0 {
-            "GUI Scale: Auto".to_string()
-        } else {
-            format!("GUI Scale: {}", self.gui_scale_setting)
-        };
-        let vsync_label = if self.vsync {
-            "VSync: ON"
-        } else {
-            "VSync: OFF"
-        };
-        let clouds_label = format!("Clouds: {}", self.cloud_mode.label());
-        let inactivity_label = format!(
-            "{INACTIVITY_FPS_LIMIT} {}",
-            self.inactivity_fps_limit.label()
-        );
-        let attack_label = format!("Attack Indicator: {}", self.attack_indicator.label());
-        let vignette_label = if self.vignette {
-            "Vignette: ON"
-        } else {
-            "Vignette: OFF"
-        };
-        let autosave_label = if self.show_autosave_indicator {
-            "Show Autosave Indicator: ON"
-        } else {
-            "Show Autosave Indicator: OFF"
-        };
-        let entity_shadows_label = if self.entity_shadows {
-            "Entity Shadows: ON"
-        } else {
-            "Entity Shadows: OFF"
-        };
-        let (blur_label, blur_frac) = self.menu_background_blur_slider();
-        let (fade_label, fade_frac) = self.chunk_fade_slider();
-        let brightness = brightness_label(self.brightness);
-        let rows: Vec<OptRow> = vec![
-            OptRow::Header("Display"),
-            OptRow::Big("Fullscreen Resolution: Current"),
-            OptRow::Pair(&mf, vsync_label),
-            OptRow::Pair(&inactivity_label, &gui_label),
-            OptRow::Pair(fullscreen_label, "Exclusive Fullscreen: OFF"),
-            OptRow::Pair(&brightness, "Graphics Backend: Default"),
-            OptRow::Header("Quality"),
-            OptRow::Big("Graphics: Fancy"),
-            OptRow::Pair("Biome Blend: 5x5", &rd),
-            // TODO: static stub, not wired (see mesher::enqueue).
-            OptRow::Pair("Prioritize Chunk Updates: None", &sd),
-            OptRow::Pair("Smooth Lighting: ON", &clouds_label),
-            OptRow::Pair("Particles: All", "Mipmap Levels: 4"),
-            OptRow::Pair(entity_shadows_label, "Entity Distance: 100%"),
-            OptRow::Pair(&blur_label, "Cloud Range: 128"),
-            OptRow::Pair("Cutout Leaves: Fancy", "Improved Transparency: OFF"),
-            OptRow::Pair("Texture Filtering: None", "Max Anisotropy: 1"),
-            OptRow::PairLeft("Weather Radius: 10"),
-            OptRow::Header("Preferences"),
-            OptRow::Pair(autosave_label, vignette_label),
-            OptRow::Pair(&attack_label, &fade_label),
-        ];
-        let rd_frac = ((self.render_distance as f32 - 2.0)
-            / (self.render_distance_max() as f32 - 2.0))
-            .clamp(0.0, 1.0);
-        let sd_frac = (self.simulation_distance as f32 - 5.0) / 27.0;
-        let mf_frac = (self.max_framerate as f32 - 10.0) / 250.0;
-        let sliders: &[(&str, f32)] = &[
-            ("Render Distance:", rd_frac),
-            ("Simulation Distance:", sd_frac),
-            ("Max Framerate:", mf_frac),
-            (BRIGHTNESS, self.brightness),
-            (MENU_BACKGROUND_BLUR, blur_frac),
-            (CHUNK_FADE, fade_frac),
-        ];
-        let disabled = &[
-            "Fullscreen Resolution:",
-            "Exclusive Fullscreen:",
-            "Graphics Backend:",
-            "Graphics:",
-            "Biome Blend:",
-            "Prioritize Chunk Updates:",
-            "Simulation Distance:",
-            "Smooth Lighting:",
-            "Particles:",
-            "Mipmap Levels:",
-            "Entity Distance:",
-            "Cloud Range:",
-            "Cutout Leaves:",
-            "Improved Transparency:",
-            "Texture Filtering:",
-            "Max Anisotropy:",
-            "Weather Radius:",
-        ];
-        let tooltips: &[(&str, &str)] = &[
-            (INACTIVITY_FPS_LIMIT, self.inactivity_fps_limit.tooltip()),
-            (
-                CHUNK_FADE,
-                "How long in seconds chunks should fade in when they're first rendered, if at all.",
-            ),
-        ];
-        self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Video Settings",
-            Screen::Options,
-            &rows,
-            &[],
-            sliders,
-            disabled,
-            true,
-            tooltips,
-            text_width_fn,
-            key_bindings,
+    /// The Entity Culling row's label.
+    pub(super) fn entity_culling_label(&self) -> String {
+        format!("{ENTITY_CULLING} {}", on_off(self.entity_culling))
+    }
+
+    pub(super) fn dynamic_lights_label(&self) -> String {
+        let mode =
+            crate::renderer::dynamic_lights::DynamicLightMode::from_index(self.dynamic_lights);
+        format!("{DYNAMIC_LIGHTS} {}", mode.label())
+    }
+
+    pub(super) fn dynamic_light_entities_label(&self) -> String {
+        format!(
+            "{DYNAMIC_LIGHT_ENTITIES} {}",
+            on_off(self.dynamic_light_entities)
         )
     }
 
-    /// Pomme's own settings (Pomme-only): everything the options screens
-    /// have no place for, one sub-screen per category, laid out as Controls
-    /// lays out its own.
-    pub(super) fn build_options_pomme(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let mut rows = vec![OptRow::Pair("Performance...", "Shaders...")];
-        // Phones and tablets don't update themselves (`update::enabled`).
-        if cfg!(not(mobile)) {
-            rows.push(OptRow::PairLeft("Updates..."));
+    pub(super) fn async_particles_label(&self) -> String {
+        format!("{ASYNC_PARTICLES} {}", on_off(self.async_particles))
+    }
+
+    pub(super) fn leaf_culling_label(&self) -> String {
+        format!("{LEAF_CULLING} {}", self.leaf_culling.name())
+    }
+
+    pub(super) fn beam_culling_label(&self) -> String {
+        format!("{BEAM_CULLING} {}", on_off(self.beam_culling))
+    }
+
+    pub(super) fn sign_text_culling_label(&self) -> String {
+        format!("{SIGN_TEXT_CULLING} {}", on_off(self.sign_text_culling))
+    }
+
+    pub(super) fn frame_culling_label(&self) -> String {
+        format!("{FRAME_CULLING} {}", on_off(self.frame_culling))
+    }
+
+    pub(super) fn weather_culling_label(&self) -> String {
+        format!("{WEATHER_CULLING} {}", on_off(self.weather_culling))
+    }
+
+    /// Eternal: the Connected Textures and Connected Glass rows' labels.
+    pub(super) fn connected_textures_label(&self) -> String {
+        format!("{CONNECTED_TEXTURES} {}", on_off(self.connected_textures))
+    }
+
+    pub(super) fn better_grass_label(&self) -> String {
+        let mode = match self.better_grass {
+            0 => "Off",
+            1 => "Fast",
+            _ => "Fancy",
+        };
+        format!("{BETTER_GRASS} {mode}")
+    }
+
+    pub(super) fn custom_animations_label(&self) -> String {
+        format!("{CUSTOM_ANIMATIONS} {}", on_off(self.custom_animations))
+    }
+
+    pub(super) fn connected_glass_label(&self) -> String {
+        format!("{CONNECTED_GLASS} {}", on_off(self.connected_glass))
+    }
+
+    pub(super) fn emissive_textures_label(&self) -> String {
+        format!("{EMISSIVE_TEXTURES} {}", on_off(self.emissive_textures))
+    }
+
+    /// Eternal: the Custom Entity Models and Random/Emissive Entity
+    /// Textures rows' labels.
+    pub(super) fn custom_entity_models_label(&self) -> String {
+        format!(
+            "{CUSTOM_ENTITY_MODELS} {}",
+            on_off(self.custom_entity_models)
+        )
+    }
+
+    pub(super) fn random_entity_textures_label(&self) -> String {
+        format!(
+            "{RANDOM_ENTITY_TEXTURES} {}",
+            on_off(self.random_entity_textures)
+        )
+    }
+
+    /// Eternal: the Custom Item Textures row's label.
+    pub(super) fn custom_item_textures_label(&self) -> String {
+        format!(
+            "{CUSTOM_ITEM_TEXTURES} {}",
+            on_off(self.custom_item_textures)
+        )
+    }
+
+    /// Eternal: the Generate Distant Terrain row's label.
+    pub(super) fn generate_distant_label(&self) -> String {
+        format!(
+            "{GENERATE_DISTANT} {}",
+            on_off(self.generate_distant_terrain)
+        )
+    }
+
+    /// The Always Sprint row's label.
+    pub(super) fn always_sprint_label(&self) -> String {
+        format!("{ALWAYS_SPRINT} {}", on_off(self.controls.always_sprint))
+    }
+
+    /// Eternal: Render Scale, snapped to whole steps of 10 within 50 to 150.
+    pub fn set_render_scale(&mut self, percent: u32) {
+        let percent = super::snap_render_scale(percent);
+        if percent != self.render_scale {
+            self.render_scale = percent;
+            self.settings_dirty = true;
         }
-        let nav: &[(&str, Screen)] = &[
-            ("Performance...", Screen::OptionsPommePerformance),
-            ("Shaders...", Screen::OptionsPommeShaders),
-            ("Updates...", Screen::OptionsPommeUpdates),
-        ];
-        self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Pomme Settings",
-            Screen::Options,
-            &rows,
-            nav,
-            &[],
-            &[],
-            true,
-            &[],
-            text_width_fn,
-            key_bindings,
-        )
     }
 
-    /// Pomme Settings' Performance category (Pomme-only).
-    pub(super) fn build_options_pomme_performance(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let cd = chunks_label(
-            CHUNK_DETAIL,
-            self.chunk_detail,
-            self.chunk_detail >= super::CHUNK_DETAIL_OFF,
-        );
-        let dt = chunks_label(
-            DISTANT_TERRAIN,
-            self.distant_terrain,
-            self.distant_terrain == 0,
-        );
-        let rows = [OptRow::Pair(&cd, &dt)];
-        let cd_frac = (self.chunk_detail.saturating_sub(super::CHUNK_DETAIL_MIN) as f32
-            / super::CHUNK_DETAIL_SPAN)
-            .clamp(0.0, 1.0);
-        let dt_frac = super::distant_terrain_step(self.distant_terrain) as f32
-            / super::DISTANT_TERRAIN_STEPS as f32;
-        let sliders: &[(&str, f32)] = &[(CHUNK_DETAIL, cd_frac), (DISTANT_TERRAIN, dt_frac)];
-        self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Performance",
-            Screen::OptionsPomme,
-            &rows,
-            &[],
-            sliders,
-            &[],
-            true,
-            &[],
-            text_width_fn,
-            key_bindings,
-        )
-    }
-
-    /// Pomme Settings' Shaders category (Pomme-only).
-    pub(super) fn build_options_pomme_shaders(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let shader_label = format!(
-            "{SHADER_PACK} {}",
-            self.shader_pack.as_deref().unwrap_or("OFF")
-        );
-        let rows = [OptRow::PairLeft(&shader_label)];
-        self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Shaders",
-            Screen::OptionsPomme,
-            &rows,
-            &[],
-            &[],
-            &[],
-            true,
-            &[],
-            text_width_fn,
-            key_bindings,
-        )
-    }
-
-    /// Pomme Settings' Updates category (Pomme-only).
-    pub(super) fn build_options_pomme_updates(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let (value, tooltip) = client_updates_text(self.update_channel());
-        let label = format!("{CLIENT_UPDATES} {value}");
-        let rows = [OptRow::PairLeft(&label)];
-        let tooltips: &[(&str, &str)] = &[(CLIENT_UPDATES, tooltip)];
-        self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Updates",
-            Screen::OptionsPomme,
-            &rows,
-            &[],
-            &[],
-            &[],
-            true,
-            tooltips,
-            text_width_fn,
-            key_bindings,
-        )
+    /// Sets Mipmap Levels and rebuilds the block atlas with it.
+    #[cfg(feature = "test-harness")]
+    pub fn set_mipmap_levels_now(&mut self, levels: u8) {
+        self.mipmap_levels = levels.min(super::MAX_MIPMAP_LEVELS);
+        crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(self.mipmap_levels));
+        self.reload_assets = true;
     }
 
     pub(super) fn build_options_controls(
@@ -760,25 +750,54 @@ impl MainMenu {
             format!("{SPRINT_WINDOW} {}", o.sprint_window)
         };
         let operator_tab = format!("{OPERATOR_ITEMS_TAB} {}", on_off(o.operator_items_tab));
+        // Eternal: Always Sprint beside Operator Items Tab.
+        let always_sprint = self.always_sprint_label();
+        let sort_delay = format!("{SORT_DELAY} {} ms", o.sort_delay_ms);
+        let sort_delay_top = format!("{SORT_DELAY_TOP} {} ms", o.sort_delay_max_ms);
         let rows: Vec<OptRow> = vec![
             OptRow::Pair("Mouse Settings...", "Key Binds..."),
             OptRow::Pair(&sneak, &sprint),
             OptRow::Pair(&attack, &use_item),
             OptRow::Pair(&auto_jump, &sprint_window),
-            OptRow::PairLeft(&operator_tab),
+            OptRow::Pair(&operator_tab, &always_sprint),
+            OptRow::Pair(&sort_delay, &sort_delay_top),
         ];
         let nav: &[(&str, Screen)] = &[
             ("Mouse Settings...", Screen::OptionsMouse),
             ("Key Binds...", Screen::OptionsKeybinds),
         ];
-        let sliders: &[(&str, f32)] = &[(
-            SPRINT_WINDOW,
-            f32::from(o.sprint_window) / f32::from(MAX_SPRINT_WINDOW),
-        )];
-        let tooltips: &[(&str, &str)] = &[(
-            SPRINT_WINDOW,
-            "Time window in ticks where double-tapping the forward key activates sprint.",
-        )];
+        let sliders: &[(&str, f32)] = &[
+            (
+                SPRINT_WINDOW,
+                f32::from(o.sprint_window) / f32::from(MAX_SPRINT_WINDOW),
+            ),
+            (
+                SORT_DELAY,
+                f32::from(o.sort_delay_ms.saturating_sub(SORT_DELAY_MIN))
+                    / f32::from(SORT_DELAY_MAX - SORT_DELAY_MIN),
+            ),
+            (
+                SORT_DELAY_TOP,
+                f32::from(o.sort_delay_max_ms.saturating_sub(SORT_DELAY_MIN))
+                    / f32::from(SORT_DELAY_MAX - SORT_DELAY_MIN),
+            ),
+        ];
+        let tooltips: &[(&str, &str)] = &[
+            (
+                SPRINT_WINDOW,
+                "Time window in ticks where double-tapping the forward key activates sprint.",
+            ),
+            (
+                SORT_DELAY,
+                "The shortest wait between an inventory sort's clicks (middle-click a slot \
+                 to sort). Each click waits a random time between Min and Max.",
+            ),
+            (
+                SORT_DELAY_TOP,
+                "The longest wait between an inventory sort's clicks. Each click waits a \
+                 random time between Min and Max, as a player's clicks would.",
+            ),
+        ];
         self.build_options_grid(
             sw,
             sh,
@@ -876,7 +895,8 @@ impl MainMenu {
         let input = if capturing { &neutral_input } else { input };
 
         if input.escape {
-            self.set_screen(Screen::OptionsControls, key_bindings);
+            // Eternal: back to what opened it, Options or Settings' Controls.
+            self.set_screen(self.keybinds_back.clone_screen(), key_bindings);
             return empty_result();
         }
 
@@ -1106,7 +1126,8 @@ impl MainMenu {
             "Done",
             true,
         ) {
-            self.set_screen(Screen::OptionsControls, key_bindings);
+            // Eternal: back to what opened it, Options or Settings' Controls.
+            self.set_screen(self.keybinds_back.clone_screen(), key_bindings);
             let mut result = empty_result();
             result.clicked_button = true;
             return result;
@@ -1145,6 +1166,9 @@ impl MainMenu {
         let hide_matched = format!("{HIDE_MATCHED_NAMES} ON");
         let secure = format!("{ONLY_SHOW_SECURE_CHAT} {}", on_off(o.only_secure));
         let drafts = format!("{SAVE_CHAT_DRAFTS} {}", on_off(o.save_drafts));
+        let stack = format!("{STACK_REPEATS} {}", on_off(o.stack_repeats));
+        let times = format!("{TIMESTAMPS} {}", on_off(o.timestamps));
+        let heads = format!("{CHAT_HEADS} {}", on_off(o.heads));
         let rows: Vec<OptRow> = vec![
             OptRow::Pair(&chat, &colors),
             OptRow::Pair(&links, &prompt),
@@ -1152,9 +1176,12 @@ impl MainMenu {
             OptRow::Pair(&scale, &spacing),
             OptRow::Pair(&delay, &width),
             OptRow::Pair(&focused, &unfocused),
-            OptRow::Pair("Narrator: OFF", &suggestions),
-            OptRow::Pair(&hide_matched, "Reduced Debug Info: OFF"),
-            OptRow::Pair(&secure, &drafts),
+            // Eternal: no narrator, so the rest move up a place.
+            OptRow::Pair(&suggestions, &hide_matched),
+            OptRow::Pair("Reduced Debug Info: OFF", &secure),
+            // Eternal: with the chat extras beside and below it.
+            OptRow::Pair(&drafts, &stack),
+            OptRow::Pair(&times, &heads),
         ];
         let sliders: &[(&str, f32)] = &[
             (CHAT_OPACITY, o.opacity),
@@ -1182,7 +1209,7 @@ impl MainMenu {
                 "Unsent messages will be saved and can be sent the next time chat is opened.",
             ),
         ];
-        let disabled = &["Narrator:", HIDE_MATCHED_NAMES, "Reduced Debug Info:"];
+        let disabled = &[HIDE_MATCHED_NAMES, "Reduced Debug Info:"];
         self.build_options_grid(
             sw,
             sh,
@@ -1264,17 +1291,17 @@ impl MainMenu {
         let delay = chat_delay_label(o.delay_secs);
         let (blur_label, blur_frac) = self.menu_background_blur_slider();
         let rows: Vec<OptRow> = vec![
-            OptRow::Pair("Narrator: OFF", self.show_subtitles_label()),
-            OptRow::Pair("High Contrast: OFF", &blur_label),
-            OptRow::Pair(&bg_opacity, "Background for Chat Only: OFF"),
-            OptRow::Pair(&chat_opacity, &spacing),
-            OptRow::Pair(&delay, "Notification Time: 10.0s"),
-            OptRow::Pair(self.view_bobbing_label(), "Distortion Effects: 100%"),
-            OptRow::Pair(&fov_effect_label, "Darkness Pulsing: 100%"),
-            OptRow::Pair(&damage_tilt_label, "Glint Speed: 100%"),
-            OptRow::Pair("Glint Strength: 100%", "Hide Lightning Flashes: OFF"),
-            OptRow::Pair("Dark Loading Screen: OFF", "Panorama Scroll Speed: 100%"),
-            OptRow::Pair("Hide Splash Texts: OFF", "Narrator Hotkey: ON"),
+            // Eternal: no narrator or its hotkey; the rest pair up anew.
+            OptRow::Pair(self.show_subtitles_label(), "High Contrast: OFF"),
+            OptRow::Pair(&blur_label, &bg_opacity),
+            OptRow::Pair("Background for Chat Only: OFF", &chat_opacity),
+            OptRow::Pair(&spacing, &delay),
+            OptRow::Pair("Notification Time: 10.0s", self.view_bobbing_label()),
+            OptRow::Pair("Distortion Effects: 100%", &fov_effect_label),
+            OptRow::Pair("Darkness Pulsing: 100%", &damage_tilt_label),
+            OptRow::Pair("Glint Speed: 100%", "Glint Strength: 100%"),
+            OptRow::Pair("Hide Lightning Flashes: OFF", "Dark Loading Screen: OFF"),
+            OptRow::Pair("Panorama Scroll Speed: 100%", "Hide Splash Texts: OFF"),
             OptRow::Pair("Rotate with Minecart: OFF", "High Contrast Outlines: OFF"),
         ];
         let back = self.settings_back.clone_screen();
@@ -1288,7 +1315,6 @@ impl MainMenu {
             (MENU_BACKGROUND_BLUR, blur_frac),
         ];
         let disabled = &[
-            "Narrator:",
             "High Contrast:",
             "Background for Chat Only:",
             "Notification Time:",
@@ -1300,7 +1326,6 @@ impl MainMenu {
             "Dark Loading Screen:",
             "Panorama Scroll Speed:",
             "Hide Splash Texts:",
-            "Narrator Hotkey:",
             "Rotate with Minecart:",
             "High Contrast Outlines:",
         ];
@@ -1525,6 +1550,387 @@ impl MainMenu {
         )
     }
 
+    /// What clicking the options button labelled `label` changes, past the
+    /// screens it leads to.
+    pub(super) fn apply_option_click(
+        &mut self,
+        label: &str,
+        sw: f32,
+        sh: f32,
+        key_bindings: &KeyBindings,
+    ) {
+        if label.starts_with("GUI Scale:") {
+            // Capped at what Auto resolves to, as vanilla's range
+            // is.
+            let max = crate::ui::hud::gui_scale(sw, sh, 0, self.force_unicode_font) as u32;
+            self.gui_scale_setting = (self.gui_scale_setting + 1) % (max + 1);
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Fullscreen:") {
+            self.set_display_mode(self.display_mode.cycle(), key_bindings);
+        }
+        if label.starts_with("Clouds:") {
+            self.cloud_mode = self.cloud_mode.cycle();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CLIENT_UPDATES) {
+            self.nightly_builds = !self.nightly_builds;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(PARTICLES) {
+            self.particles = (self.particles + 1) % 3;
+            crate::particle::set_status(self.particles);
+            self.save_settings(key_bindings);
+        }
+        // Eternal: the Modrinth shader browser.
+        if label.starts_with(BROWSE_SHADERS) {
+            self.open_modrinth(crate::modrinth::api::Kind::Shader, key_bindings);
+            return;
+        }
+        // Eternal: the shader pack's settings screen.
+        if label.starts_with(super::shader_settings::SHADER_SETTINGS) {
+            self.open_shader_settings(key_bindings);
+            return;
+        }
+        if label.starts_with(SHADER_PACK) {
+            self.shader_pack =
+                next_shader_pack(&self.shader_packs_dir, self.shader_pack.as_deref());
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(INACTIVITY_FPS_LIMIT) {
+            self.inactivity_fps_limit = self.inactivity_fps_limit.cycle();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Attack Indicator:") {
+            self.attack_indicator = self.attack_indicator.cycle();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("View Bobbing:") {
+            self.view_bobbing = !self.view_bobbing;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Show Autosave Indicator:") {
+            self.show_autosave_indicator = !self.show_autosave_indicator;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(UPSCALE_SHARPENING) {
+            self.upscale_sharpening = !self.upscale_sharpening;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("VSync:") {
+            self.vsync = self.vsync.next();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Show Subtitles:") {
+            self.show_subtitles = !self.show_subtitles;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(FORCE_UNICODE_FONT) {
+            self.force_unicode_font = !self.force_unicode_font;
+            self.reload_fonts = true;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(JAPANESE_GLYPH_VARIANTS) {
+            self.japanese_glyph_variants = !self.japanese_glyph_variants;
+            self.reload_fonts = true;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(INVERT_MOUSE_X) {
+            self.invert_mouse_x = !self.invert_mouse_x;
+            self.save_settings(key_bindings);
+        }
+        let controls = &mut self.controls;
+        let control = [
+            (SNEAK, &mut controls.toggle_crouch),
+            (SPRINT, &mut controls.toggle_sprint),
+            (ATTACK, &mut controls.toggle_attack),
+            (USE, &mut controls.toggle_use),
+            (AUTO_JUMP, &mut controls.auto_jump),
+            (OPERATOR_ITEMS_TAB, &mut controls.operator_items_tab),
+            (ALWAYS_SPRINT, &mut controls.always_sprint),
+            // Eternal: InvMove.
+            (INV_MOVE, &mut controls.inv_move),
+            (INV_MOVE_SNEAK, &mut controls.inv_move_sneak),
+            (INV_MOVE_HYPIXEL, &mut controls.inv_move_hypixel),
+        ]
+        .into_iter()
+        .find(|(prefix, _)| label.starts_with(prefix));
+        if let Some((_, value)) = control {
+            *value = !*value;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(INVERT_MOUSE_Y) {
+            self.invert_mouse_y = !self.invert_mouse_y;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Low Health Warning:") {
+            self.low_health_warning = !self.low_health_warning;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Vignette:") {
+            self.vignette = !self.vignette;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(GENERATE_DISTANT) {
+            self.generate_distant_terrain = !self.generate_distant_terrain;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(ENTITY_CULLING) {
+            self.entity_culling = !self.entity_culling;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(DYNAMIC_LIGHT_ENTITIES) {
+            self.dynamic_light_entities = !self.dynamic_light_entities;
+            self.save_settings(key_bindings);
+        } else if label.starts_with(DYNAMIC_LIGHTS) {
+            self.dynamic_lights =
+                crate::renderer::dynamic_lights::DynamicLightMode::from_index(self.dynamic_lights)
+                    .next()
+                    .index();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(ASYNC_PARTICLES) {
+            self.async_particles = !self.async_particles;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(LEAF_CULLING) {
+            self.leaf_culling = self.leaf_culling.next();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(BEAM_CULLING) {
+            self.beam_culling = !self.beam_culling;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(SIGN_TEXT_CULLING) {
+            self.sign_text_culling = !self.sign_text_culling;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(FRAME_CULLING) {
+            self.frame_culling = !self.frame_culling;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(WEATHER_CULLING) {
+            self.weather_culling = !self.weather_culling;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CONNECTED_TEXTURES) {
+            self.connected_textures = !self.connected_textures;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(BETTER_GRASS) {
+            self.better_grass = (self.better_grass + 1) % 3;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CUSTOM_ANIMATIONS) {
+            self.custom_animations = !self.custom_animations;
+            crate::renderer::custom_anim::set_enabled(self.custom_animations);
+            // The textures go back to their first frame.
+            self.reload_assets = true;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CONNECTED_GLASS) {
+            self.connected_glass = !self.connected_glass;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(EMISSIVE_TEXTURES) {
+            self.emissive_textures = !self.emissive_textures;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CUSTOM_ENTITY_MODELS) {
+            self.custom_entity_models = !self.custom_entity_models;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(RANDOM_ENTITY_TEXTURES) {
+            self.random_entity_textures = !self.random_entity_textures;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CUSTOM_ITEM_TEXTURES) {
+            self.custom_item_textures = !self.custom_item_textures;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Entity Shadows:") {
+            self.entity_shadows = !self.entity_shadows;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Show Online Status:") {
+            self.show_online_status = !self.show_online_status;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Show Current Server:") {
+            self.show_current_server = !self.show_current_server;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CHAT_VISIBILITY) {
+            self.chat_options.visibility = self.chat_options.visibility.cycle();
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CHAT_COLORS) {
+            self.chat_options.colors = !self.chat_options.colors;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CHAT_LINKS) {
+            self.chat_options.links = !self.chat_options.links;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(CHAT_LINKS_PROMPT) {
+            self.chat_options.links_prompt = !self.chat_options.links_prompt;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(AUTO_SUGGESTIONS) {
+            self.chat_options.auto_suggestions = !self.chat_options.auto_suggestions;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(ONLY_SHOW_SECURE_CHAT) {
+            self.chat_options.only_secure = !self.chat_options.only_secure;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(SAVE_CHAT_DRAFTS) {
+            self.chat_options.save_drafts = !self.chat_options.save_drafts;
+            self.save_settings(key_bindings);
+        }
+        // Eternal: settings profiles.
+        if let Some(name) = label.strip_prefix(LOAD_PROFILE) {
+            self.load_profile(name.trim());
+        }
+        if let Some(name) = label.strip_prefix(SAVE_PROFILE) {
+            self.save_profile(name.trim());
+        }
+        // Eternal: a language on the Language screen.
+        if let Some(code) = language::code_of(label) {
+            self.choose_language(code);
+        }
+        // Eternal: Video Settings.
+        if label.starts_with(SMOOTH_LIGHTING) {
+            self.smooth_lighting = !self.smooth_lighting;
+            self.settings_dirty = true;
+        }
+        if label.starts_with(LEAVES) {
+            self.fast_leaves = !self.fast_leaves;
+            self.settings_dirty = true;
+        }
+        if label.starts_with(ANISOTROPY) {
+            self.anisotropy = match self.anisotropy {
+                1 => 2,
+                2 => 4,
+                4 => 8,
+                8 => 16,
+                _ => 1,
+            };
+            self.settings_dirty = true;
+        }
+        // Eternal: chat extras.
+        for (prefix, flag) in [
+            (STACK_REPEATS, &mut self.chat_options.stack_repeats),
+            (TIMESTAMPS, &mut self.chat_options.timestamps),
+            (CHAT_HEADS, &mut self.chat_options.heads),
+        ] {
+            if label.starts_with(prefix) {
+                *flag = !*flag;
+                self.settings_dirty = true;
+            }
+        }
+        if label.starts_with("Cape:") {
+            self.skin_cape = !self.skin_cape;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Jacket:") {
+            self.skin_jacket = !self.skin_jacket;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Left Sleeve:") {
+            self.skin_left_sleeve = !self.skin_left_sleeve;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Right Sleeve:") {
+            self.skin_right_sleeve = !self.skin_right_sleeve;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Left Pants Leg:") {
+            self.skin_left_pants = !self.skin_left_pants;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Right Pants Leg:") {
+            self.skin_right_pants = !self.skin_right_pants;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Hat:") {
+            self.skin_hat = !self.skin_hat;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with("Main Hand:") {
+            self.set_main_hand_right(!self.skin_main_hand_right, key_bindings);
+        }
+    }
+
+    /// Sets the option behind the slider `prefix` to `v`, 0 to 1 along.
+    pub(super) fn apply_slider(&mut self, prefix: &str, v: f32) {
+        let span = self.discrete_slider_span(prefix).unwrap_or(1.0);
+        match prefix {
+            "Render Distance:" => self.render_distance = (2.0 + v * span).round() as u32,
+            CHUNK_DETAIL => self.chunk_detail = super::CHUNK_DETAIL_MIN + (v * span).round() as u32,
+            DISTANT_TERRAIN => {
+                self.distant_terrain = super::distant_terrain_chunks((v * span).round() as u32)
+            }
+            "Simulation Distance:" => self.simulation_distance = (5.0 + v * span).round() as u32,
+            "Max Framerate:" => self.max_framerate = 10 + 10 * (v * span).round() as u32,
+            "FOV:" => self.fov = (30.0 + v * span).round() as u32,
+            MENU_BACKGROUND_BLUR => self.set_menu_background_blurriness((v * span).round() as u8),
+            CHUNK_FADE => self.set_chunk_fade((v * span).round() as u8),
+            RENDER_SCALE => self.set_render_scale(50 + 10 * (v * span).round() as u32),
+            MIPMAP_LEVELS => {
+                let levels = (v * span).round() as u8;
+                if levels != self.mipmap_levels {
+                    self.mipmap_built.get_or_insert(self.mipmap_levels);
+                    self.mipmap_levels = levels;
+                    self.settings_dirty = true;
+                }
+            }
+            SPRINT_WINDOW => self.controls.sprint_window = (v * span).round() as u8,
+            // Eternal: the sort's delays, the other one moving to keep
+            // Min at most Max.
+            SORT_DELAY => {
+                let ms = SORT_DELAY_MIN + (v * span).round() as u16 * SORT_DELAY_STEP;
+                self.controls.sort_delay_ms = ms;
+                self.controls.sort_delay_max_ms = self.controls.sort_delay_max_ms.max(ms);
+            }
+            SORT_DELAY_TOP => {
+                let ms = SORT_DELAY_MIN + (v * span).round() as u16 * SORT_DELAY_STEP;
+                self.controls.sort_delay_max_ms = ms;
+                self.controls.sort_delay_ms = self.controls.sort_delay_ms.min(ms);
+            }
+            // Eternal: Video Settings.
+            BIOME_BLEND => self.biome_blend = (v * span).round() as u8,
+            ENTITY_DISTANCE => self.entity_distance = 0.5 + 0.25 * (v * span).round(),
+            WEATHER_RADIUS => self.weather_radius = 3 + (v * span).round() as u8,
+            CLOUD_RANGE => self.cloud_range = 2 + (v * span).round() as u16,
+            "FOV Effects:" => self.fov_effect_scale = v,
+            "Damage Tilt:" => self.damage_tilt_strength = v,
+            BRIGHTNESS => self.brightness = v,
+            "Sensitivity:" => self.sensitivity = v,
+            "Master Volume:" => self.master_volume = v,
+            "Music:" => self.music_volume = v,
+            "Jukebox/Note Blocks:" => self.jukebox_volume = v,
+            "Weather:" => self.weather_volume = v,
+            "Blocks:" => self.blocks_volume = v,
+            "Hostile Creatures:" => self.hostile_volume = v,
+            "Friendly Creatures:" => self.friendly_volume = v,
+            "Players:" => self.players_volume = v,
+            "Ambient/Environment:" => self.ambient_volume = v,
+            "Voice/Speech:" => self.voice_volume = v,
+            "UI:" => self.ui_volume = v,
+            CHAT_OPACITY => self.chat_options.opacity = v,
+            TEXT_BACKGROUND_OPACITY => self.chat_options.text_background_opacity = v,
+            CHAT_SCALE => self.chat_options.scale = v,
+            CHAT_LINE_SPACING => self.chat_options.line_spacing = v,
+            CHAT_DELAY => self.chat_options.delay_secs = chat_delay_from_slider(v),
+            CHAT_WIDTH => self.chat_options.width = v,
+            CHAT_HEIGHT_FOCUSED => self.chat_options.height_focused = v,
+            CHAT_HEIGHT_UNFOCUSED => self.chat_options.height_unfocused = v,
+            _ => return,
+        }
+        self.settings_dirty = true;
+    }
+
     /// An options screen: `rows` under its title and over Done. With
     /// `options_list` they scroll as an `OptionsList` between the shared
     /// header and footer; without, they take the Options screen's own layout
@@ -1634,10 +2040,11 @@ impl MainMenu {
         let scrollbar_x = cx + 163.0 * gs;
         if scrollable {
             let max_scroll = (list_h - content_h).max(0.0);
-            if common::hit_test(cursor, [0.0, content_top, sw, content_h]) {
-                self.scroll_offset -= input.scroll_delta * 20.0 * gs;
-            }
-            self.scroll_offset = self.scroll_offset.clamp(0.0, max_scroll);
+            self.glide_list(
+                common::hit_test(cursor, [0.0, content_top, sw, content_h]),
+                -input.scroll_delta * 20.0 * gs,
+                max_scroll,
+            );
             any_hovered |= self.drag_scrollbar(
                 input,
                 scrollbar_x,
@@ -1803,214 +2210,14 @@ impl MainMenu {
                             self.pack_search.set_focused(true);
                         }
                     }
-                    if label.starts_with("GUI Scale:") {
-                        // Capped at what Auto resolves to, as vanilla's range
-                        // is.
-                        let max =
-                            crate::ui::hud::gui_scale(sw, sh, 0, self.force_unicode_font) as u32;
-                        self.gui_scale_setting = (self.gui_scale_setting + 1) % (max + 1);
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Fullscreen:") {
-                        self.set_display_mode(self.display_mode.cycle(), key_bindings);
-                    }
-                    if label.starts_with("Clouds:") {
-                        self.cloud_mode = self.cloud_mode.cycle();
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(CLIENT_UPDATES) {
-                        self.nightly_builds = !self.nightly_builds;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(SHADER_PACK) {
-                        self.shader_pack =
-                            next_shader_pack(&self.shader_packs_dir, self.shader_pack.as_deref());
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(INACTIVITY_FPS_LIMIT) {
-                        self.inactivity_fps_limit = self.inactivity_fps_limit.cycle();
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Attack Indicator:") {
-                        self.attack_indicator = self.attack_indicator.cycle();
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("View Bobbing:") {
-                        self.view_bobbing = !self.view_bobbing;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Show Autosave Indicator:") {
-                        self.show_autosave_indicator = !self.show_autosave_indicator;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("VSync:") {
-                        self.vsync = !self.vsync;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Show Subtitles:") {
-                        self.show_subtitles = !self.show_subtitles;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(FORCE_UNICODE_FONT) {
-                        self.force_unicode_font = !self.force_unicode_font;
-                        self.reload_fonts = true;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(JAPANESE_GLYPH_VARIANTS) {
-                        self.japanese_glyph_variants = !self.japanese_glyph_variants;
-                        self.reload_fonts = true;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(INVERT_MOUSE_X) {
-                        self.invert_mouse_x = !self.invert_mouse_x;
-                        self.save_settings(key_bindings);
-                    }
-                    let controls = &mut self.controls;
-                    let control = [
-                        (SNEAK, &mut controls.toggle_crouch),
-                        (SPRINT, &mut controls.toggle_sprint),
-                        (ATTACK, &mut controls.toggle_attack),
-                        (USE, &mut controls.toggle_use),
-                        (AUTO_JUMP, &mut controls.auto_jump),
-                        (OPERATOR_ITEMS_TAB, &mut controls.operator_items_tab),
-                    ]
-                    .into_iter()
-                    .find(|(prefix, _)| label.starts_with(prefix));
-                    if let Some((_, value)) = control {
-                        *value = !*value;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(INVERT_MOUSE_Y) {
-                        self.invert_mouse_y = !self.invert_mouse_y;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Vignette:") {
-                        self.vignette = !self.vignette;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Entity Shadows:") {
-                        self.entity_shadows = !self.entity_shadows;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Show Online Status:") {
-                        self.show_online_status = !self.show_online_status;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Show Current Server:") {
-                        self.show_current_server = !self.show_current_server;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(CHAT_VISIBILITY) {
-                        self.chat_options.visibility = self.chat_options.visibility.cycle();
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(CHAT_COLORS) {
-                        self.chat_options.colors = !self.chat_options.colors;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(CHAT_LINKS) {
-                        self.chat_options.links = !self.chat_options.links;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(CHAT_LINKS_PROMPT) {
-                        self.chat_options.links_prompt = !self.chat_options.links_prompt;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(AUTO_SUGGESTIONS) {
-                        self.chat_options.auto_suggestions = !self.chat_options.auto_suggestions;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(ONLY_SHOW_SECURE_CHAT) {
-                        self.chat_options.only_secure = !self.chat_options.only_secure;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with(SAVE_CHAT_DRAFTS) {
-                        self.chat_options.save_drafts = !self.chat_options.save_drafts;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Cape:") {
-                        self.skin_cape = !self.skin_cape;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Jacket:") {
-                        self.skin_jacket = !self.skin_jacket;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Left Sleeve:") {
-                        self.skin_left_sleeve = !self.skin_left_sleeve;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Right Sleeve:") {
-                        self.skin_right_sleeve = !self.skin_right_sleeve;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Left Pants Leg:") {
-                        self.skin_left_pants = !self.skin_left_pants;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Right Pants Leg:") {
-                        self.skin_right_pants = !self.skin_right_pants;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Hat:") {
-                        self.skin_hat = !self.skin_hat;
-                        self.save_settings(key_bindings);
-                    }
-                    if label.starts_with("Main Hand:") {
-                        self.set_main_hand_right(!self.skin_main_hand_right, key_bindings);
-                    }
+                    self.apply_option_click(label, sw, sh, key_bindings);
                 }
             }
             y_cursor += row_advance(i, row);
         }
 
         for (prefix, value) in &slider_results {
-            let v = *value;
-            let span = self.discrete_slider_span(prefix).unwrap_or(1.0);
-            match *prefix {
-                "Render Distance:" => self.render_distance = (2.0 + v * span).round() as u32,
-                CHUNK_DETAIL => {
-                    self.chunk_detail = super::CHUNK_DETAIL_MIN + (v * span).round() as u32
-                }
-                DISTANT_TERRAIN => {
-                    self.distant_terrain = super::distant_terrain_chunks((v * span).round() as u32)
-                }
-                "Simulation Distance:" => {
-                    self.simulation_distance = (5.0 + v * span).round() as u32
-                }
-                "Max Framerate:" => self.max_framerate = 10 + 10 * (v * span).round() as u32,
-                "FOV:" => self.fov = (30.0 + v * span).round() as u32,
-                MENU_BACKGROUND_BLUR => {
-                    self.set_menu_background_blurriness((v * span).round() as u8)
-                }
-                CHUNK_FADE => self.set_chunk_fade((v * span).round() as u8),
-                SPRINT_WINDOW => self.controls.sprint_window = (v * span).round() as u8,
-                "FOV Effects:" => self.fov_effect_scale = v,
-                "Damage Tilt:" => self.damage_tilt_strength = v,
-                BRIGHTNESS => self.brightness = v,
-                "Sensitivity:" => self.sensitivity = v,
-                "Master Volume:" => self.master_volume = v,
-                "Music:" => self.music_volume = v,
-                "Jukebox/Note Blocks:" => self.jukebox_volume = v,
-                "Weather:" => self.weather_volume = v,
-                "Blocks:" => self.blocks_volume = v,
-                "Hostile Creatures:" => self.hostile_volume = v,
-                "Friendly Creatures:" => self.friendly_volume = v,
-                "Players:" => self.players_volume = v,
-                "Ambient/Environment:" => self.ambient_volume = v,
-                "Voice/Speech:" => self.voice_volume = v,
-                "UI:" => self.ui_volume = v,
-                CHAT_OPACITY => self.chat_options.opacity = v,
-                TEXT_BACKGROUND_OPACITY => self.chat_options.text_background_opacity = v,
-                CHAT_SCALE => self.chat_options.scale = v,
-                CHAT_LINE_SPACING => self.chat_options.line_spacing = v,
-                CHAT_DELAY => self.chat_options.delay_secs = chat_delay_from_slider(v),
-                CHAT_WIDTH => self.chat_options.width = v,
-                CHAT_HEIGHT_FOCUSED => self.chat_options.height_focused = v,
-                CHAT_HEIGHT_UNFOCUSED => self.chat_options.height_unfocused = v,
-                _ => continue,
-            }
-            self.settings_dirty = true;
+            self.apply_slider(prefix, *value);
         }
 
         if options_list {
@@ -2090,18 +2297,42 @@ impl MainMenu {
         let mut any_hovered = false;
 
         common::push_menu_background(&mut elements, sw, sh);
+        // Eternal: dimmed behind, so the lists read over a bright world.
+        elements.push(MenuElement::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: sw,
+            h: sh,
+            corner_radius: 0.0,
+            color: [0.0, 0.0, 0.0, 0.45],
+        });
 
+        // Eternal: full-size descriptions in a light grey, a tighter indent
+        // (no icons are drawn in the space vanilla keeps for one) and a
+        // clearer hover.
         let pad = 4.0 * gs;
         let entry_h = 36.0 * gs;
         let entry_gap = 2.0 * gs;
-        let small_fs = 6.0 * gs;
+        let small_fs = fs;
         let list_w = 200.0 * gs;
         let list_gap = 15.0 * gs;
         let left_x = cx - list_gap - list_w;
         let right_x = cx + list_gap;
-        let text_x = 34.0 * gs;
+        let text_x = 6.0 * gs;
         let field_h = 15.0 * gs;
-        let hover_color: [f32; 4] = [1.0, 1.0, 1.0, 0.1];
+        let hover_color: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
+        let desc_color: [f32; 4] = [0.72, 0.72, 0.72, 1.0];
+        let desc_w = list_w - text_x - 4.0 * gs;
+        let fit = |text: &str| -> String {
+            if text_width_fn(text, fs) <= desc_w {
+                return text.to_owned();
+            }
+            let mut out: String = text.to_owned();
+            while !out.is_empty() && text_width_fn(&format!("{out}..."), fs) > desc_w {
+                out.pop();
+            }
+            format!("{}...", out.trim_end())
+        };
         let drag_text = "Drag and drop files into this window to add packs";
 
         let mut header_y = pad;
@@ -2119,7 +2350,8 @@ impl MainMenu {
             y: header_y,
             text: drag_text.into(),
             scale: fs,
-            color: COL_DIM,
+            // Eternal: light grey, readable over the world.
+            color: [0.72, 0.72, 0.72, 1.0],
             centered: true,
         });
         header_y += fs + pad;
@@ -2184,6 +2416,26 @@ impl MainMenu {
         });
 
         let entries_top = list_top + label_h + pad;
+        // Eternal: a solid, bordered panel behind each list.
+        for x in [left_x, right_x] {
+            let (top, bottom) = (entries_top - 2.0 * gs, content_bottom - pad);
+            elements.push(MenuElement::Rect {
+                x: x - gs,
+                y: top - gs,
+                w: list_w + 2.0 * gs,
+                h: bottom - top + 2.0 * gs,
+                corner_radius: 0.0,
+                color: [1.0, 1.0, 1.0, 0.18],
+            });
+            elements.push(MenuElement::Rect {
+                x,
+                y: top,
+                w: list_w,
+                h: bottom - top,
+                corner_radius: 0.0,
+                color: [0.06, 0.06, 0.07, 0.88],
+            });
+        }
 
         let search_lower = self.pack_search.value().to_lowercase();
         let available: Vec<_> = self
@@ -2222,7 +2474,7 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: panel_x + text_x,
                 y: ey + 4.0 * gs,
-                text: name.into(),
+                text: fit(name),
                 scale: fs,
                 color: name_color,
                 centered: false,
@@ -2230,9 +2482,9 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: panel_x + text_x,
                 y: ey + 4.0 * gs + fs + gs,
-                text: desc.into(),
+                text: fit(desc),
                 scale: small_fs,
-                color: COL_DIM,
+                color: desc_color,
                 centered: false,
             });
             let (ct, cc) = compat_label(compat);
@@ -2248,21 +2500,64 @@ impl MainMenu {
             hovered
         };
 
-        for (i, pack) in available.iter().enumerate() {
-            let ey = entries_top + i as f32 * (entry_h + entry_gap);
-            if push_entry(
-                &mut elements,
-                &mut any_hovered,
-                left_x,
-                ey,
-                &pack.name,
-                &pack.description,
-                WHITE,
-                pack.compat,
-                true,
-            ) && clicked
-            {
-                self.toggle_resource_pack(pack.id.clone(), true);
+        // Eternal: packs in folders of `resourcepacks/` gather under the
+        // folder's header, which opens and closes on a click.
+        let folder_h = 14.0 * gs;
+        let mut ey = entries_top;
+        let lines = available_lines(available, &self.open_pack_folders, !search_lower.is_empty());
+        for line in lines {
+            match line {
+                AvailableLine::Folder { name, count, open } => {
+                    let hovered = common::hit_test(cursor, [left_x, ey, list_w, folder_h]);
+                    elements.push(MenuElement::Rect {
+                        x: left_x,
+                        y: ey,
+                        w: list_w,
+                        h: folder_h,
+                        corner_radius: 0.0,
+                        color: if hovered {
+                            hover_color
+                        } else {
+                            [1.0, 1.0, 1.0, 0.07]
+                        },
+                    });
+                    let arrow = if open { "v" } else { ">" };
+                    elements.push(MenuElement::Text {
+                        x: left_x + 4.0 * gs,
+                        y: ey + (folder_h - fs) / 2.0,
+                        text: format!("{arrow} {name} ({count})"),
+                        scale: fs,
+                        color: if hovered {
+                            [1.0, 1.0, 0.63, 1.0]
+                        } else {
+                            WHITE
+                        },
+                        centered: false,
+                    });
+                    any_hovered |= hovered;
+                    if hovered && clicked && !self.open_pack_folders.remove(&name) {
+                        self.open_pack_folders.insert(name);
+                    }
+                    ey += folder_h + entry_gap;
+                }
+                AvailableLine::Pack(pack) => {
+                    let indent = if pack.folder.is_some() { 6.0 * gs } else { 0.0 };
+                    if push_entry(
+                        &mut elements,
+                        &mut any_hovered,
+                        left_x + indent,
+                        ey,
+                        &pack.name,
+                        &pack.description,
+                        WHITE,
+                        pack.compat,
+                        true,
+                    ) && clicked
+                    {
+                        self.toggle_resource_pack(pack.id.clone(), true);
+                    }
+                    ey += entry_h + entry_gap;
+                }
             }
         }
 
@@ -2312,11 +2607,12 @@ impl MainMenu {
 
         elements.push(MenuElement::ScissorPop);
 
-        let btn_w = 150.0 * gs;
+        // Eternal: a Browse Modrinth button between the two.
+        let btn_w = 110.0 * gs;
         let h = common::push_button(
             &mut elements,
             cursor,
-            cx - btn_w - gap / 2.0,
+            cx - btn_w * 1.5 - gap,
             done_y,
             btn_w,
             btn_h,
@@ -2333,7 +2629,31 @@ impl MainMenu {
         let h = common::push_button(
             &mut elements,
             cursor,
-            cx + gap / 2.0,
+            cx - btn_w / 2.0,
+            done_y,
+            btn_w,
+            btn_h,
+            gs,
+            fs,
+            "Browse Modrinth",
+            true,
+        );
+        any_hovered |= h;
+        if clicked && h {
+            self.pack_search.clear();
+            self.open_modrinth(crate::modrinth::api::Kind::ResourcePack, key_bindings);
+            return MainMenuResult {
+                elements,
+                action: MenuAction::None,
+                cursor_pointer: any_hovered,
+                clicked_button: false,
+            };
+        }
+
+        let h = common::push_button(
+            &mut elements,
+            cursor,
+            cx + btn_w / 2.0 + gap,
             done_y,
             btn_w,
             btn_h,
@@ -2357,6 +2677,8 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
+    // Eternal: unused since Language and Telemetry Data went.
+    #[allow(dead_code)]
     pub(super) fn build_options_stub(
         &mut self,
         sw: f32,
@@ -2671,6 +2993,8 @@ mod tests {
     fn escape_capture_unbinds_instead_of_navigating_back() {
         let mut key_bindings = KeyBindings::default();
         let mut menu = test_menu("pomme-keybind-unbind-test", &mut key_bindings);
+        // Eternal: from Settings' Controls tab, which Key Binds returns to.
+        menu.set_screen(Screen::OptionsControls, &key_bindings);
         menu.set_screen(Screen::OptionsKeybinds, &key_bindings);
         menu.action_binding = Some(Action::Jump);
         menu.build_options_keybinds(
@@ -2698,7 +3022,9 @@ mod tests {
             &|_, _| 0.0,
             &mut key_bindings,
         );
-        assert!(matches!(menu.screen, Screen::OptionsControls));
+        // Eternal: Controls is Settings' Controls tab.
+        assert!(matches!(menu.screen, Screen::OptionsVideo));
+        assert_eq!(menu.video_tab, video_settings::VideoTab::Controls);
     }
 
     /// Clicks `cursor` on an 800-wide Key Binds screen at GUI scale 1.
@@ -2950,6 +3276,52 @@ mod tests {
     }
 
     #[test]
+    fn foldered_packs_gather_under_their_folder() {
+        let row = |name: &str, folder: Option<&str>| ResourcePackRow {
+            id: PackId::allocate(),
+            name: name.to_owned(),
+            description: String::new(),
+            compat: PackCompat::Compatible,
+            is_server: false,
+            enabled: false,
+            folder: folder.map(str::to_owned),
+        };
+        let packs = || {
+            vec![
+                row("Loose", None),
+                row("A", Some("PvP")),
+                row("B", Some("PvP")),
+            ]
+        };
+        let names = |lines: Vec<AvailableLine>| -> Vec<String> {
+            lines
+                .into_iter()
+                .map(|line| match line {
+                    AvailableLine::Folder { name, count, open } => {
+                        format!("{name} {count} {open}")
+                    }
+                    AvailableLine::Pack(pack) => pack.name,
+                })
+                .collect()
+        };
+        let mut open = std::collections::HashSet::new();
+        assert_eq!(
+            names(available_lines(packs(), &open, false)),
+            ["PvP 2 false", "Loose"]
+        );
+        open.insert("PvP".to_owned());
+        assert_eq!(
+            names(available_lines(packs(), &open, false)),
+            ["PvP 2 true", "A", "B", "Loose"]
+        );
+        // A search shows what is inside closed folders too.
+        assert_eq!(
+            names(available_lines(packs(), &Default::default(), true)),
+            ["PvP 2 true", "A", "B", "Loose"]
+        );
+    }
+
+    #[test]
     fn the_controls_screen_labels_follow_its_options() {
         let mut key_bindings = KeyBindings::default();
         let mut menu = test_menu("pomme-controls-labels-test", &mut key_bindings);
@@ -3179,11 +3551,7 @@ mod tests {
 
         menu.build_options_mouse(sw, sh, &input, tw, &key_bindings);
         menu.build_options(sw, sh, &input, tw, &key_bindings);
-        menu.build_options_video(sw, sh, &input, tw, &key_bindings);
-        menu.build_options_pomme(sw, sh, &input, tw, &key_bindings);
-        menu.build_options_pomme_performance(sw, sh, &input, tw, &key_bindings);
-        menu.build_options_pomme_shaders(sw, sh, &input, tw, &key_bindings);
-        menu.build_options_pomme_updates(sw, sh, &input, tw, &key_bindings);
+        menu.build_video_settings(sw, sh, &input, tw, &key_bindings);
         menu.build_options_controls(sw, sh, &input, tw, &key_bindings);
         menu.build_options_chat(sw, sh, &input, tw, &key_bindings);
         menu.build_options_accessibility(sw, sh, &input, tw, &key_bindings);
@@ -3225,16 +3593,20 @@ mod tests {
         assert_eq!(rows[..2], [(246.0, 29.0), (404.0, 29.0)]);
         assert_eq!(rows[2..4], [(246.0, 91.0), (404.0, 91.0)]);
         assert_eq!(rows[4].1, 115.0);
-        // Pomme's row, centred under the five of the grid.
-        assert_eq!(rows[12], (325.0, 211.0));
+        // Eternal: Resource Packs and Language, then Credits alone, the
+        // last of the grid.
+        assert_eq!(rows[6..8], [(246.0, 139.0), (404.0, 139.0)]);
+        assert_eq!(rows[8], (246.0, 163.0));
         assert_eq!(options_frames(&mut menu, 600.0, 200.0), [(300.0, 574.0)]);
 
         // Too short for that: the grid moves up until it clears the footer.
-        let rows = options_frames(&mut menu, 240.0, 150.0);
+        // Eternal: a row shorter than vanilla's, since five screens became
+        // Settings.
+        let rows = options_frames(&mut menu, 216.0, 150.0);
         assert_eq!(rows[1].1, 29.0);
-        assert_eq!(rows[2].1, 63.0);
-        assert_eq!(rows[12].1, 183.0);
-        assert_eq!(options_frames(&mut menu, 240.0, 200.0), [(300.0, 214.0)]);
+        assert_eq!(rows[2].1, 87.0);
+        assert_eq!(rows[8].1, 159.0);
+        assert_eq!(options_frames(&mut menu, 216.0, 200.0), [(300.0, 190.0)]);
     }
 
     #[test]
@@ -3263,14 +3635,25 @@ mod tests {
     }
 
     #[test]
-    fn the_pomme_settings_button_opens_its_categories() {
+    fn the_grid_opens_settings_key_binds_and_language() {
         let mut key_bindings = KeyBindings::default();
         let mut menu = test_menu("pomme-settings-entry-test", &mut key_bindings);
-        let (x, y) = *options_frames(&mut menu, 600.0, 150.0)
-            .last()
-            .expect("the centred row");
-        let click = click_at(x + 75.0, y + BTN_H / 2.0);
-        menu.build_options(800.0, 600.0, &click, &|_, _| 0.0, &key_bindings);
-        assert!(matches!(menu.screen, Screen::OptionsPomme));
+        let rows = options_frames(&mut menu, 600.0, 150.0);
+        // Eternal: Settings, which Video Settings, Controls, Chat,
+        // Accessibility and Plugins joined, with Key Binds beside it.
+        for (row, expect) in [
+            (4, Screen::OptionsVideo),
+            (5, Screen::OptionsKeybinds),
+            (7, Screen::OptionsLanguage),
+        ] {
+            menu.set_screen(Screen::Options, &key_bindings);
+            let (x, y) = rows[row];
+            let click = click_at(x + 75.0, y + BTN_H / 2.0);
+            menu.build_options(800.0, 600.0, &click, &|_, _| 0.0, &key_bindings);
+            assert_eq!(
+                std::mem::discriminant(&menu.screen),
+                std::mem::discriminant(&expect)
+            );
+        }
     }
 }

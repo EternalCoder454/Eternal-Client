@@ -104,6 +104,22 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
             game.block_light_flicker = 0.0;
             Ok(Value::Null)
         }
+        Command::BreakProgress(p) => {
+            let pos = crate::position::BlockPos::new(p.at[0], p.at[1], p.at[2]);
+            let tick = game.tick_count;
+            game.server.block_destruction(p.breaker, pos, p.stage, tick);
+            Ok(Value::Null)
+        }
+        Command::Leash { mob, holder } => {
+            game.server.apply(
+                &crate::net::misc_wire::ServerEvent::EntityLink {
+                    source: *mob,
+                    dest: *holder,
+                },
+                game.tick_count,
+            );
+            Ok(Value::Null)
+        }
         Command::ChunkArenas(arenas) => {
             if gfx
                 .renderer
@@ -448,6 +464,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     // Eternal: not a menu option; for timing runs.
     if let Some(on) = options.block_entity_batching {
         crate::renderer::pipelines::block_entity::set_batching(on);
+    }
+    if let Some(on) = options.low_health_warning {
+        core.menu.low_health_warning = on;
     }
     if let Some(on) = options.always_sprint {
         core.menu.controls.always_sprint = on;

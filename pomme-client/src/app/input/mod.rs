@@ -307,6 +307,7 @@ impl InputState {
                     if game.creative_inventory_open
                         || game.open_container.is_some()
                         || game.inventory_open
+                        || game.book_screen.is_some()
                     {
                         game.close_inventory();
                         should_apply_cursor_grab = true;
@@ -335,6 +336,10 @@ impl InputState {
                         should_apply_cursor_grab = true;
                     } else if game.sign_editor.is_some() {
                         game.close_sign_editor(&connection.packet_tx);
+                        should_apply_cursor_grab = true;
+                    } else if game.book_screen.is_some() {
+                        // Eternal: Escape closes a book without saving.
+                        game.close_book_screen();
                         should_apply_cursor_grab = true;
                     } else if game.chunk_load_bench.is_some() {
                         // Cancel a running benchmark instead of opening the

@@ -107,6 +107,23 @@ pub enum Command {
     /// Shrinks or caps the chunk arenas, so a small render distance fills
     /// them.
     ChunkArenas(ChunkArenas),
+    /// Eternal: as `block_destruction` from another player would: that
+    /// breaker's crack stage (0-9; else cleared) on a block.
+    BreakProgress(BreakProgress),
+    /// Eternal: as `set_entity_link`: `mob` leashed to `holder` (0 frees it).
+    Leash {
+        mob: i32,
+        holder: i32,
+    },
+}
+
+/// A breaker's progress on a block.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BreakProgress {
+    pub breaker: i32,
+    pub at: [i32; 3],
+    pub stage: i32,
 }
 
 /// Chunk arenas of `vertices` each, at most `max` of them.
@@ -180,6 +197,8 @@ pub struct OptionSet {
     pub particles: Option<u8>,
     /// Sprint whenever walking forward.
     pub always_sprint: Option<bool>,
+    /// Eternal: the low-health warning.
+    pub low_health_warning: Option<bool>,
     /// Eternal's raytraced entity culling.
     pub entity_culling: Option<bool>,
     /// Eternal: Dynamic Lights, 0 Off, 1 Fast, 2 Fancy.
@@ -401,12 +420,25 @@ pub fn inventory(game: &GameState) -> InventoryInfo {
         "creative".into()
     } else {
         match game.open_menu_id() {
+            Some(_)
+                if game
+                    .book_screen
+                    .as_ref()
+                    .is_some_and(|s| s.lectern_id().is_some()) =>
+            {
+                "lectern".into()
+            }
             Some(0) => "inventory".into(),
             Some(id) => id.to_string(),
             None if game.paused && !matches!(game.pause_screen, PauseScreen::Hidden) => {
                 "pause".into()
             }
             None if game.sign_editor.is_some() => "sign".into(),
+            None if game.book_screen.is_some() => game
+                .book_screen
+                .as_ref()
+                .map_or("", |screen| screen.harness_name())
+                .into(),
             None if game.win_screen.is_some() => "win".into(),
             None => "none".into(),
         }
@@ -414,8 +446,16 @@ pub fn inventory(game: &GameState) -> InventoryInfo {
     let container = game.open_container.as_ref();
     InventoryInfo {
         menu,
-        menu_type: container.map(|c| c.menu.to_str().trim_start_matches("minecraft:")),
-        title: container.map(|c| c.title.clone()),
+        // Eternal: a mount's inventory has no menu type, so call it `mount`.
+        menu_type: container.map(|c| match c.screen {
+            crate::app::phases::in_game::ContainerScreen::Mount { .. } => "mount",
+            _ => c.menu.to_str().trim_start_matches("minecraft:"),
+        }),
+        title: container.map(|c| c.title.clone()).or_else(|| {
+            game.book_screen
+                .as_ref()
+                .map(|screen| screen.harness_counter())
+        }),
         slots: game
             .menu_slots()
             .iter()
@@ -456,6 +496,11 @@ pub struct LivingInfo {
     pub variant_name: Option<String>,
     pub baby: bool,
     pub glowing: bool,
+    /// Eternal: an enderman's screaming flag, a spider's climbing flag and
+    /// whether a creeper's fuse is lit.
+    pub creepy: bool,
+    pub climbing: bool,
+    pub lit: bool,
     pub crouching: bool,
     pub sleeping: bool,
     pub custom_name: Option<String>,
@@ -519,6 +564,9 @@ pub fn entities(game: &GameState) -> EntitiesInfo {
                 variant_name: order.get(entity.variant as usize).map(|v| v.to_string()),
                 baby: entity.is_baby,
                 glowing: entity.is_glowing,
+                creepy: entity.is_creepy,
+                climbing: entity.is_climbing,
+                lit: entity.creeper.dir > 0 || entity.creeper.ignited,
                 crouching: entity.is_crouching,
                 sleeping: entity.sleeping_pos.is_some(),
                 custom_name: entity.custom_name.clone(),
@@ -543,6 +591,9 @@ pub fn entities(game: &GameState) -> EntitiesInfo {
                 variant_name: entity.painting.as_ref().map(|shape| bare(&shape.asset_id)),
                 baby: false,
                 glowing: entity.is_glowing(),
+                creepy: false,
+                climbing: false,
+                lit: false,
                 crouching: false,
                 sleeping: false,
                 custom_name: None,
@@ -710,6 +761,21 @@ pub fn block(game: &GameState, [x, y, z]: [i32; 3]) -> String {
             .block_state_data(game.chunk_store.get_block_state(x, y, z))
             .id(),
     )
+}
+
+/// Eternal: the properties of the block state at `at`, sorted, e.g.
+/// `facing=south,half=bottom`.
+pub fn block_properties(game: &GameState, [x, y, z]: [i32; 3]) -> String {
+    let data = game
+        .block_registry
+        .block_state_data(game.chunk_store.get_block_state(x, y, z));
+    let mut props: Vec<_> = data
+        .properties()
+        .entries()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    props.sort();
+    props.join(",")
 }
 
 /// The biome the client stores at `at`, e.g. `swamp`.

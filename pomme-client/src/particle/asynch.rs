@@ -187,6 +187,7 @@ impl ParticleStore {
         }
         state.finish(true);
         self.tick_emitters();
+        self.tick_tracking(None); // Eternal: crit emitters
         let state = &mut self.asynch;
         let pending = std::mem::take(&mut self.pending);
         if !state.wanted_known {
@@ -251,6 +252,7 @@ mod tests {
             explosion: frames(),
             flame: AtlasRegion::UNIT,
             nautilus: AtlasRegion::UNIT,
+            crit: AtlasRegion::UNIT,
             splash: [AtlasRegion::UNIT; 4],
             bubble: AtlasRegion::UNIT,
             lava: AtlasRegion::UNIT,

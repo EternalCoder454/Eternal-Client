@@ -170,6 +170,14 @@ impl ActiveMobEffects {
             .map(|effect| effect.amplifier)
     }
 
+    /// The amplifier of the effect named `name`, by registry path.
+    pub fn amplifier_of(&self, name: &str) -> Option<i32> {
+        self.0
+            .iter()
+            .find(|e| info(e.effect_id).is_some_and(|i| i.name == name))
+            .map(|e| e.amplifier)
+    }
+
     /// Vanilla `MobEffectUtil.getDigSpeedAmplification`, `None` without
     /// Haste or Conduit Power.
     pub fn dig_speed_amplifier(&self) -> Option<i32> {

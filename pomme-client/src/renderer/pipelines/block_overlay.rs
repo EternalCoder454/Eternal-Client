@@ -116,35 +116,44 @@ impl BlockOverlayPipeline {
         self.camera_buffers[frame].write(bytes);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw(
+    /// Draws each block's destroy-stage overlay: the local player's and,
+    /// as vanilla's `LevelRenderer` does for every `BlockDestructionProgress`,
+    /// other breakers'. The blocks share one vertex write (Eternal).
+    pub fn draw_all(
         &mut self,
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
         registry: BlockRenderView<'_>,
-        state: BlockState,
-        block_pos: &BlockPos,
+        blocks: &[(BlockPos, u32, BlockState)],
         anchor: glam::DVec3,
-        stage: u32,
     ) {
-        let vertices = build_overlay_vertices(registry, state, block_pos, anchor);
+        let mut vertices: Vec<OverlayVertex> = Vec::new();
+        let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
+        for (block_pos, stage, state) in blocks {
+            let built = build_overlay_vertices(registry, *state, block_pos, anchor);
+            if built.is_empty() || vertices.len() + built.len() > MAX_OVERLAY_VERTS {
+                continue;
+            }
+            ranges.push((vertices.len() as u32, built.len() as u32, *stage));
+            vertices.extend(built);
+        }
         if vertices.is_empty() {
             return;
         }
-        // TODO: one overlay per frame; multiple draws would need a write
-        // cursor.
         let bytes = bytemuck::cast_slice::<OverlayVertex, u8>(&vertices);
         self.vertex_buffers[frame].write(bytes);
 
         pass.set_pipeline(&self.pipeline);
-        let push = OverlayPush {
-            v_base: stage as f32 / STAGE_COUNT as f32,
-            v_scale: 1.0 / STAGE_COUNT as f32,
-        };
-        pass.set_push_constants(rhi::ShaderStages::FRAGMENT, 0, bytemuck::bytes_of(&push));
         pass.set_bind_groups(0, &[self.camera_sets[frame], self.texture_set]);
         pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
-        pass.draw(vertices.len() as u32, 1, 0, 0);
+        for (first, count, stage) in ranges {
+            let push = OverlayPush {
+                v_base: stage as f32 / STAGE_COUNT as f32,
+                v_scale: 1.0 / STAGE_COUNT as f32,
+            };
+            pass.set_push_constants(rhi::ShaderStages::FRAGMENT, 0, bytemuck::bytes_of(&push));
+            pass.draw(count, 1, first, 0);
+        }
     }
 
     pub fn recreate_pipeline(

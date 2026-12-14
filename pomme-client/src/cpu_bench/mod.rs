@@ -23,6 +23,7 @@ use crate::dirs::DataDirs;
 /// Runs every bench whose id contains `filter` (all when `None`); returns the
 /// process exit code.
 pub fn run(version: &str, dirs: &DataDirs, filter: Option<&str>) -> i32 {
+    apply_blend_env();
     let block_state_table = block_state_table(version);
 
     let mut c = Criterion::default();
@@ -63,6 +64,7 @@ pub fn run(version: &str, dirs: &DataDirs, filter: Option<&str>) -> i32 {
 /// Prints [`mesh_hash::scene_hashes`] for every bench scene; returns the
 /// process exit code.
 pub fn mesh_hash(version: &str, dirs: &DataDirs) -> i32 {
+    apply_blend_env();
     let Some(assets) = load_assets(version, dirs, block_state_table(version)) else {
         return 1;
     };
@@ -72,6 +74,17 @@ pub fn mesh_hash(version: &str, dirs: &DataDirs) -> i32 {
         println!("{:<8} {geometry:016x} {all:016x}", scene.name());
     }
     0
+}
+
+/// Eternal: `POMME_BENCH_BLEND=<radius>` sets the Biome Blend the mesh benches
+/// and hash run at (default: the game's).
+fn apply_blend_env() {
+    if let Some(r) = std::env::var("POMME_BENCH_BLEND")
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok())
+    {
+        crate::renderer::chunk::mesh_options::set(true, false, r);
+    }
 }
 
 fn block_state_table(version: &str) -> crate::world::block::BlockStateTable {

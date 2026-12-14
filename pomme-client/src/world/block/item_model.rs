@@ -176,11 +176,19 @@ enum Select {
 
 #[derive(Clone, Debug)]
 enum Range {
-    UseDuration { remaining: bool },
+    UseDuration {
+        remaining: bool,
+    },
     UseCycle(f32),
-    Damage { normalize: bool },
-    Count { normalize: bool },
+    Damage {
+        normalize: bool,
+    },
+    Count {
+        normalize: bool,
+    },
     CustomModelData(usize),
+    /// Eternal: `compass` aimed at the world spawn.
+    CompassSpawn,
     Unsupported,
 }
 
@@ -925,7 +933,14 @@ impl Range {
             },
             "custom_model_data" => Self::CustomModelData(index(node)?),
             "time" => unread(node, "source", Self::Unsupported)?,
-            "compass" => unread(node, "target", Self::Unsupported)?,
+            // Eternal: the spawn target; lodestone and recovery stay at 0.
+            "compass" => {
+                if required(node, "target").is_ok_and(|t| t.as_str() == Some("spawn")) {
+                    Self::CompassSpawn
+                } else {
+                    unread(node, "target", Self::Unsupported)?
+                }
+            }
             _ => Self::Unsupported,
         })
     }
@@ -967,6 +982,7 @@ impl Range {
                 .component::<CustomModelData>()
                 .and_then(|data| data.floats.get(*i).copied())
                 .unwrap_or(0.0),
+            Self::CompassSpawn => crate::world::server_state::compass_angle(),
             Self::Unsupported => 0.0,
         }
     }

@@ -890,6 +890,8 @@ pub struct LivingEntity {
     /// Enderman screaming flag — raises the head and jitters the render
     /// position.
     pub is_creepy: bool,
+    /// Eternal: `Spider.DATA_FLAGS_ID` bit 0, which the test harness reports.
+    pub is_climbing: bool,
     /// `EnderMan.DATA_CARRY_STATE`'s state id.
     pub carried_block: Option<u32>,
     /// Zombie-family conversion (drowning / villager cure) — body-yaw shake.
@@ -1444,6 +1446,7 @@ impl LivingEntity {
             slime_size: 1,
             phantom_size: 0,
             is_creepy: false,
+            is_climbing: false,
             carried_block: None,
             is_converting: false,
             is_sitting: false,
@@ -2804,6 +2807,7 @@ impl EntityStore {
             (EntityKind::Creeper, 18, Bool(b)) => entity.creeper.ignited = b,
             (EntityKind::Enderman, 16, OptionalBlockState(state)) => entity.carried_block = state,
             (EntityKind::Enderman, 17, Bool(b)) => entity.is_creepy = b,
+            (EntityKind::Spider, 16, Byte(f)) => entity.is_climbing = f & 1 != 0, // Eternal
             // Zombie-family underwater conversion / zombie villager curing.
             (EntityKind::Zombie | EntityKind::Husk | EntityKind::Drowned, 18, Bool(b))
             | (EntityKind::ZombieVillager, 19, Bool(b)) => entity.is_converting = b,

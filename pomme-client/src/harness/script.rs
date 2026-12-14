@@ -78,6 +78,8 @@ struct StepFile {
     deterministic: Option<bool>,
     hold_packets: Option<bool>,
     chunk_arenas: Option<protocol::ChunkArenas>,
+    break_progress: Option<protocol::BreakProgress>,
+    leash: Option<[i32; 2]>,
     hover: Option<protocol::Hover>,
     cursor: Option<[f32; 2]>,
     cursor_to_button: Option<String>,
@@ -117,6 +119,9 @@ enum Expect {
     Hud(HudExpect),
     Sound(SoundExpect),
     Corrections(CorrectionsExpect),
+    PositionCorrections(PositionCorrectionsExpect),
+    PositionMark(PositionMarkExpect),
+    PositionSinceMark(PositionSinceMarkExpect),
     Block(BlockExpect),
     Biome(BiomeExpect),
     Terrain(TerrainExpect),
@@ -156,6 +161,11 @@ struct EntityExpect {
     name: Option<String>,
     baby: Option<bool>,
     glowing: Option<bool>,
+    /// Eternal: an enderman's screaming flag, a spider's climbing flag, a
+    /// creeper's lit fuse.
+    creepy: Option<bool>,
+    climbing: Option<bool>,
+    lit: Option<bool>,
     /// A villager's type, e.g. `desert`.
     villager_type: Option<String>,
     profession: Option<String>,
@@ -204,6 +214,29 @@ struct SoundExpect {
 #[serde(deny_unknown_fields)]
 struct CorrectionsExpect {
     container_corrections: u32,
+}
+
+/// Eternal: how many `ClientboundPlayerPosition` packets the server has sent
+/// (the spawn teleport counts, as does every `/tp`), so a scripted walk that
+/// the client predicted exactly leaves it unchanged.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PositionCorrectionsExpect {
+    position_corrections: u32,
+}
+
+/// Eternal: remember the position packet count (always holds).
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PositionMarkExpect {
+    position_mark: bool,
+}
+
+/// Eternal: position packets since the `position_mark`.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PositionSinceMarkExpect {
+    position_since_mark: u32,
 }
 
 /// The HUD text; each field is checked when given.
@@ -260,6 +293,10 @@ struct PlayerFields {
     day_time: Option<u64>,
     /// Within 0.01 blocks.
     position: Option<[f64; 3]>,
+    /// Eternal: every coordinate at least this.
+    position_min: Option<[f64; 3]>,
+    /// Eternal: every coordinate at most this.
+    position_max: Option<[f64; 3]>,
     /// Yaw, within 0.01 degrees.
     y_rot: Option<f32>,
     spectating: Option<String>,
@@ -277,6 +314,9 @@ struct BlockExpect {
     at: [i32; 3],
     /// The stored block entity's type, e.g. `sign`.
     block_entity: Option<String>,
+    /// Eternal: the state's properties, every one listed, e.g.
+    /// `facing=south,half=bottom`.
+    state: Option<String>,
 }
 
 /// The biome the client holds at `at`, e.g. `swamp`.
@@ -477,6 +517,12 @@ impl StepFile {
         }
         if let Some(hold) = self.hold_packets {
             steps.push(Step::Run(Command::HoldPackets { hold }));
+        }
+        if let Some(progress) = self.break_progress {
+            steps.push(Step::Run(Command::BreakProgress(progress)));
+        }
+        if let Some([mob, holder]) = self.leash {
+            steps.push(Step::Run(Command::Leash { mob, holder }));
         }
         if let Some(arenas) = self.chunk_arenas {
             steps.push(Step::Run(Command::ChunkArenas(arenas)));
@@ -956,6 +1002,9 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             name,
             baby,
             glowing,
+            creepy,
+            climbing,
+            lit,
             villager_type,
             profession,
             item,
@@ -983,6 +1032,9 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                             .is_none_or(|n| e.custom_name.as_deref() == Some(n))
                         && baby.is_none_or(|b| e.baby == b)
                         && glowing.is_none_or(|g| e.glowing == g)
+                        && creepy.is_none_or(|c| e.creepy == c)
+                        && climbing.is_none_or(|c| e.climbing == c)
+                        && lit.is_none_or(|c| e.lit == c)
                         && villager(e, villager_type, |v| &v.kind)
                         && villager(e, profession, |v| &v.profession)
                 }),
@@ -1032,6 +1084,16 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                             .zip(seen.position)
                             .all(|(want, seen)| (want - seen).abs() <= 0.01)
                     })
+                    && want.position_min.is_none_or(|p| {
+                        p.iter()
+                            .zip(seen.position)
+                            .all(|(want, seen)| seen >= *want)
+                    })
+                    && want.position_max.is_none_or(|p| {
+                        p.iter()
+                            .zip(seen.position)
+                            .all(|(want, seen)| seen <= *want)
+                    })
                     && want
                         .y_rot
                         .is_none_or(|y| angle_between(seen.rotation[0], y) <= 0.01)
@@ -1061,6 +1123,26 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             let seen = crate::player::click_sync::corrections();
             ensure(seen == *container_corrections, || {
                 format!("{seen} predicted clicks were answered by the server")
+            })
+        }
+        Expect::PositionCorrections(PositionCorrectionsExpect {
+            position_corrections,
+        }) => {
+            let seen = crate::physics::corrections::count();
+            ensure(seen == *position_corrections, || {
+                format!("the server sent {seen} position packets")
+            })
+        }
+        Expect::PositionMark(_) => {
+            crate::physics::corrections::mark();
+            Ok(())
+        }
+        Expect::PositionSinceMark(PositionSinceMarkExpect {
+            position_since_mark,
+        }) => {
+            let seen = crate::physics::corrections::since_mark();
+            ensure(seen == *position_since_mark, || {
+                format!("the server sent {seen} position packets since the mark")
             })
         }
         Expect::Hud(HudExpect { hud: want }) => {
@@ -1098,15 +1180,18 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             block,
             at,
             block_entity,
+            state,
         }) => {
             let seen = protocol::block(game, *at);
             let entity = protocol::block_entity(game, *at);
+            let props = protocol::block_properties(game, *at);
             ensure(
                 seen == *block
                     && block_entity
                         .as_ref()
-                        .is_none_or(|kind| entity.as_ref() == Some(kind)),
-                || format!("{at:?} holds {seen} with block entity {entity:?}"),
+                        .is_none_or(|kind| entity.as_ref() == Some(kind))
+                    && state.as_ref().is_none_or(|want| *want == props),
+                || format!("{at:?} holds {seen}[{props}] with block entity {entity:?}"),
             )
         }
         Expect::Terrain(TerrainExpect { terrain }) => {
@@ -1365,6 +1450,7 @@ wait_ms = 1"
                 mipmap_levels: None,
                 particles: None,
                 always_sprint: None,
+                low_health_warning: None,
                 entity_culling: None,
                 dynamic_lights: None,
                 dynamic_light_entities: None,

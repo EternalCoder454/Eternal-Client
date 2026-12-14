@@ -1,10 +1,23 @@
+mod combat_effects; // Eternal: crit sparks, death poof, firework burst
+mod combat_sounds; // Eternal: hurt and death sounds
 mod copper_golem;
+// Eternal: refresh-rate-aware frame pacing.
 pub mod core;
 mod ender_dragon;
+// Eternal: broken tools and armour play their break sound and crumbs.
+mod equipment_break;
+// Eternal: the user's own window icon.
+mod frame_pacing;
 mod guardian;
 mod illusioner;
 pub mod input;
 mod install;
+mod rejoin; // Eternal: rejoin as the version a server asks for
+mod window_icon;
+pub(crate) use equipment_break::slot_for_event as equipment_break_slot;
+// Eternal: plugin input and the Plugins page's switches.
+mod plugin_hooks;
+pub(crate) use plugin_hooks::{scroll_world, sync_plugins};
 pub mod level_load;
 pub(crate) mod phantom;
 pub mod phases;
@@ -158,6 +171,56 @@ fn disconnect(
     core.menu
         .show_after_disconnect(to_title || world.is_some(), &core.input.key_bindings);
     leave_world(core, gfx, panorama, connection, world, AfterSaving::Menu)
+}
+
+/// Eternal: vanilla `handleTransfer`. Drops the connection and joins the
+/// address the server named, with the cookies it stored, under the usual
+/// connecting screen.
+fn transfer(
+    core: &mut AppCore,
+    gfx: Gfx,
+    panorama: Panorama,
+    connection: ConnectionHandle,
+) -> AppPhase {
+    let Some((host, port, cookies)) = core.pending_transfer.take() else {
+        return leave_world(core, gfx, panorama, connection, None, AfterSaving::Menu);
+    };
+    tracing::info!("Transferring to {host}:{port}");
+    let server = transfer_address(&host, port);
+    match leave_world(core, gfx, panorama, connection, None, AfterSaving::Menu) {
+        AppPhase::InMenu { gfx, panorama } => {
+            let joined = core.menu.saved_server(&server);
+            core.begin_server_packs(Some(joined.clone()));
+            let username = core.user.username.clone();
+            core.menu.remember_join(&joined, &username, None);
+            let mut args = in_menu::connect_args(
+                core,
+                Transport::Remote {
+                    server,
+                    protocol: None,
+                },
+                username,
+            );
+            args.cookies = cookies.snapshot();
+            args.transferred = true;
+            start_connecting(core, gfx, panorama, args, None)
+        }
+        other => other,
+    }
+}
+
+/// `host:port` as the address parser reads it; the default port is left off.
+fn transfer_address(host: &str, port: u16) -> String {
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    if port == 25565 {
+        host
+    } else {
+        format!("{host}:{port}")
+    }
 }
 
 /// The tail of every exit from a world or server.
@@ -484,10 +547,17 @@ impl App {
         self.install = install::Install::new(&self.core, true);
     }
 
+    /// Starts the built-in plugins and those in the game folder's `plugins`
+    /// directory.
+    pub fn load_plugins(&mut self) {
+        self.core.plugins = crate::plugins::PluginHost::load(&self.core.data_dirs.game_dir);
+    }
+
     /// No launcher passed an account; see `MainMenu::require_account`.
     /// Holds the menu, and any quick play, until an account is signed in,
     /// restoring the stored one in the background meanwhile.
-    pub fn require_account(&mut self) {
+    pub fn require_account(&mut self, preferred: Option<String>) {
+        self.core.menu.preferred_account = preferred;
         self.core
             .menu
             .require_account(&self.core.input.key_bindings);
@@ -559,7 +629,21 @@ impl App {
                 .max(self.core.input.gamepad_used_at())
                 .elapsed()
         });
-        framerate_limit(iconified, idle, in_level, self.core.menu.max_framerate)
+        let limit = framerate_limit(iconified, idle, in_level, self.core.menu.max_framerate);
+        // Eternal: see `frame_pacing`.
+        let menu = !in_level && !iconified && idle.is_none_or(|idle| idle.as_secs() <= 60);
+        let refresh_hz = self
+            .phase
+            .gfx_mut()
+            .and_then(|gfx| crate::ui::eternal_debug::refresh_rate_hz(&gfx.window));
+        let max_framerate = self.core.menu.max_framerate;
+        frame_pacing::adjust(
+            limit,
+            menu,
+            self.core.menu.vsync.paces_frames(),
+            refresh_hz,
+            (max_framerate < crate::ui::menu::MAX_FRAMERATE_UNLIMITED).then_some(max_framerate),
+        )
     }
 }
 
@@ -648,11 +732,16 @@ fn create_window(
     core: &AppCore,
 ) -> Result<Arc<Window>, winit::error::OsError> {
     let window_icon = {
-        let img = crate::assets::load_resource_image(
-            core.resources(),
-            &crate::resources::pack_resources::POMME_ICON,
-        )
-        .expect("failed to decode icon");
+        // Eternal: the user's own icon wins over the built-in one.
+        let img = window_icon::user_icon()
+            .map(image::DynamicImage::from)
+            .unwrap_or_else(|| {
+                crate::assets::load_resource_image(
+                    core.resources(),
+                    &crate::resources::pack_resources::POMME_ICON,
+                )
+                .expect("failed to decode icon")
+            });
         let rgba = img.to_rgba8();
         let (w, h) = (rgba.width(), rgba.height());
         winit::window::Icon::from_rgba(rgba.into_raw(), w, h).ok()
@@ -664,11 +753,22 @@ fn create_window(
     // otherwise make it the desktop size, and it never reports visibility, so
     // the first frame couldn't show a hidden one.
     let mut window_attrs = Window::default_attributes()
-        .with_title("Pomme")
+        .with_title(crate::APP_NAME)
         .with_fullscreen(core.display_mode.fullscreen_for(monitor))
         .with_visible(cfg!(mobile))
         .with_active(!core.test_window)
         .with_window_icon(window_icon);
+    // Eternal: the launcher's app id, so docks and taskbars show the game
+    // with the installed menu entry's icon.
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        window_attrs =
+            WindowAttributesExtWayland::with_name(window_attrs, "eternal-client", "eternal-client");
+    }
     if core.test_window {
         // In pixels, as vanilla's `--width` is, so shots are the same size at
         // any display scale.
@@ -686,8 +786,8 @@ fn create_window(
 pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     tracing::error!("Failed to create renderer: {error}");
     show_error_dialog(&format!(
-        "Pomme couldn't start its renderer:\n{error}\n\n\
-         Pomme needs a graphics card and driver with Vulkan 1.2 support. On \
+        "Eternal Client couldn't start its renderer:\n{error}\n\n\
+         It needs a graphics card and driver with Vulkan 1.2 support. On \
          Intel integrated graphics that means 6th generation (Skylake) or \
          newer. Updating the graphics driver may help."
     ));
@@ -712,7 +812,7 @@ fn show_error_dialog(text: &str) {
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("Pomme").as_ptr(),
+            wide(crate::APP_NAME).as_ptr(),
             MB_ICONERROR,
         );
     }
@@ -727,6 +827,8 @@ impl ApplicationHandler for App {
         self.core.menu.restore_bench_render_distance();
         // Minecraft.exitWorldAndClose runs screen().removed() before close().
         self.core.menu.flush_settings(&self.core.input.key_bindings);
+        // Eternal: the menus write their files on their own thread.
+        crate::ui::menu::disk_writer::flush();
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
@@ -1040,6 +1142,7 @@ impl ApplicationHandler for App {
                                     }
                                 } else if game.server_dialog.is_some()
                                     || game.pack_prompt.is_some()
+                                    || game.code_of_conduct.is_some()
                                     || (game.chat.has_pending_modal_prompt()
                                         && !game.chat.is_open())
                                 {
@@ -1223,6 +1326,8 @@ impl ApplicationHandler for App {
                     AppPhase::InGame { game, .. }
                         if game.dialog_open()
                             || game.options_from_game
+                            // Eternal: Advancements and Statistics scroll.
+                            || game.progress_open()
                             || game.creative_inventory_open
                             || game.inventory_open
                             || game.open_container.is_some() =>
@@ -1257,7 +1362,7 @@ impl ApplicationHandler for App {
                         }
                     }
                     AppPhase::InGame { game, .. } if game.input_live() => {
-                        self.core.input.on_scroll(scroll)
+                        scroll_world(&mut self.core, scroll)
                     }
                     _ => {}
                 }
@@ -1332,6 +1437,7 @@ impl ApplicationHandler for App {
                 };
 
                 let core = &mut self.core;
+                sync_plugins(core);
 
                 // The title, connecting and saving screens are screens too.
                 if !matches!(self.phase.get(), AppPhase::InGame { .. }) {
@@ -1397,6 +1503,18 @@ impl ApplicationHandler for App {
                             ConnectingUpdateResult::ManualDisconnect => {
                                 disconnect(core, gfx, panorama, connection, world, false)
                             }
+                            ConnectingUpdateResult::Disconnected { .. }
+                                if core.pending_transfer.is_some() =>
+                            {
+                                transfer(core, gfx, panorama, connection)
+                            }
+                            // Eternal: "Incompatible client! Please use 26.4".
+                            ConnectingUpdateResult::Disconnected { .. }
+                                if world.is_none()
+                                    && crate::net::protocol_hint::rejoin_pending() =>
+                            {
+                                rejoin::rejoin(core, gfx, panorama, connection)
+                            }
                             ConnectingUpdateResult::Disconnected { reason } => {
                                 let singleplayer = world.is_some();
                                 let disconnection = if connect_phase.logged_in() {
@@ -1445,12 +1563,43 @@ impl ApplicationHandler for App {
                         mut game,
                         mut world,
                     } => {
+                        // Vanilla `IntegratedServer.tickServer`: the server
+                        // streams as far as the client renders.
+                        if let Some(world) = &world {
+                            world.set_view_distance(core.view_distance());
+                            // Eternal: simulation follows its option too,
+                            // and the server stands still behind the pause
+                            // screen (vanilla `isPaused`; no LAN here).
+                            world.set_simulation_distance(core.simulation_distance());
+                            world.set_paused(game.paused);
+                        }
+                        // Eternal: land past the server's chunks, generated
+                        // from the world's seed.
+                        game.distant.set_generator(
+                            world
+                                .as_ref()
+                                .filter(|_| core.menu.generate_distant_terrain)
+                                .and_then(World::terrain_source),
+                            u32::from(core.view_distance()).saturating_sub(1),
+                        );
                         let update_result = match world.as_mut().map(World::poll) {
                             Some(Err(reason)) => GameUpdateResult::Disconnected { reason },
                             _ => update_game(core, dt, raw_dt, &mut gfx, &connection, &mut game),
                         };
+                        if !matches!(update_result, GameUpdateResult::None) {
+                            core.plugins.leave_world();
+                        }
 
                         match update_result {
+                            // Eternal: the proxy said "Incompatible client!
+                            // Please use 26.4" in chat or as a kick.
+                            GameUpdateResult::None | GameUpdateResult::Disconnected { .. }
+                                if world.is_none()
+                                    && core.pending_transfer.is_none()
+                                    && crate::net::protocol_hint::rejoin_pending() =>
+                            {
+                                rejoin::rejoin(core, gfx, Panorama::new(), connection)
+                            }
                             GameUpdateResult::None => AppPhase::InGame {
                                 gfx,
                                 connection,
@@ -1466,6 +1615,11 @@ impl ApplicationHandler for App {
                                 world,
                                 matches!(result, GameUpdateResult::ExitToTitle),
                             ),
+                            GameUpdateResult::Disconnected { .. }
+                                if core.pending_transfer.is_some() && world.is_none() =>
+                            {
+                                transfer(core, gfx, Panorama::new(), connection)
+                            }
                             GameUpdateResult::Disconnected { reason } => {
                                 core.menu.show_disconnect(
                                     Disconnection::lost(reason, world.is_some()),

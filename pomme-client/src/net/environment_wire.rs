@@ -294,15 +294,22 @@ pub(super) fn environment(
         .filter_map(|id| timeline_registry?.map.get(&Identifier::new(id)))
         .collect();
     let biome_registry = super::connection::biome_registry(registries);
-    let biomes: Vec<Option<&NbtCompound>> = biome_registry
-        .map(|registry| {
-            registry
-                .map
-                .values()
-                .map(|biome| biome.compound("attributes"))
-                .collect()
-        })
-        .unwrap_or_default();
+    // Eternal: a pre-26 server behind a proxy can leave the colours unset.
+    let legacy = biome_registry.and_then(|registry| {
+        super::legacy_biome_colors::fill(attributes, registry.map.values(), has_weather)
+    });
+    let biomes: Vec<Option<&NbtCompound>> = match &legacy {
+        Some(filled) => filled.iter().map(Some).collect(),
+        None => biome_registry
+            .map(|registry| {
+                registry
+                    .map
+                    .values()
+                    .map(|biome| biome.compound("attributes"))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
     let rgb = |attribute| layers::<Vec3>(attribute, attributes, &biomes, &timelines);
     let argb = |attribute| layers::<Vec4>(attribute, attributes, &biomes, &timelines);
     let float = |attribute| layers::<f32>(attribute, attributes, &biomes, &timelines);
@@ -340,6 +347,7 @@ pub(super) fn environment(
         sky_fog_end_distance: float(EnvAttribute::SkyFogEndDistance),
         has_weather,
         piglins_zombify: piglins_zombify(attributes),
+        fast_lava: gameplay_flag(attributes, "minecraft:gameplay/fast_lava", false),
         skybox: match extra
             .get("skybox")
             .and_then(NbtTag::string)
@@ -366,12 +374,18 @@ pub(super) fn environment(
 // booleans (`BooleanModifier`'s and/or/xor ops); that also brings its biome and
 // timeline layers, which no vanilla biome or timeline sets.
 fn piglins_zombify(attributes: Option<&NbtCompound>) -> bool {
+    gameplay_flag(attributes, "minecraft:gameplay/piglins_zombify", true)
+}
+
+/// A boolean `gameplay/*` attribute from its `default` through the
+/// dimension's `BooleanModifier`, or a bare override.
+fn gameplay_flag(attributes: Option<&NbtCompound>, key: &str, default: bool) -> bool {
     let flag = |tag: &NbtTag| match tag {
         NbtTag::Byte(b) => Some(*b != 0),
         _ => None,
     };
-    let Some(tag) = attributes.and_then(|map| map.get("minecraft:gameplay/piglins_zombify")) else {
-        return true;
+    let Some(tag) = attributes.and_then(|map| map.get(key)) else {
+        return default;
     };
     let (op, argument) = match tag.compound().filter(|entry| entry.contains("modifier")) {
         Some(entry) => (
@@ -381,9 +395,9 @@ fn piglins_zombify(attributes: Option<&NbtCompound>) -> bool {
         None => (None, flag(tag)),
     };
     let Some(argument) = argument else {
-        return true;
+        return default;
     };
-    let subject = true;
+    let subject = default;
     match op
         .as_deref()
         .map(|name| name.strip_prefix("minecraft:").unwrap_or(name))
@@ -396,7 +410,7 @@ fn piglins_zombify(attributes: Option<&NbtCompound>) -> bool {
         Some("xor") => argument ^ subject,
         Some("xnor") => argument == subject,
         Some(name) => {
-            tracing::warn!("gameplay/piglins_zombify: unsupported modifier {name}, ignoring it");
+            tracing::warn!("{key}: unsupported modifier {name}, ignoring it");
             subject
         }
     }

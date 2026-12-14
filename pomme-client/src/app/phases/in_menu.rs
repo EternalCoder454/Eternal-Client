@@ -24,7 +24,14 @@ pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpd
         .menu
         .world_to_launch(folder)
         .ok_or_else(|| "Could not find a world with the provided identifier".to_owned())
-        .and_then(|(summary, dir)| singleplayer::open(&summary, &dir, core.view_distance()));
+        .and_then(|(summary, dir)| {
+            singleplayer::open(
+                &summary,
+                &dir,
+                core.view_distance(),
+                core.simulation_distance(),
+            )
+        });
     let (world, client_end) = match opened {
         Ok(opened) => opened,
         Err(reason) => {
@@ -58,15 +65,20 @@ pub fn quick_play(core: &mut AppCore, play: QuickPlay) -> MenuUpdateResult {
     match play {
         QuickPlay::Multiplayer(server) => {
             core.begin_server_packs(Some(core.menu.saved_server(&server)));
+            // Eternal: the saved list's protocol for this address skips the
+            // join-time probe.
+            let protocol = core
+                .menu
+                .saved_entry(&server)
+                .and_then(|entry| entry.protocol);
+            // Eternal: for the Disconnected screen's Reconnect.
+            let joined = core.menu.saved_server(&server);
+            let username = core.user.username.clone();
+            core.menu.remember_join(&joined, &username, protocol);
             MenuUpdateResult::Connect {
-                // TODO: read the saved server list's protocol for this address
-                // to skip the join-time probe.
                 connect_args: Box::new(connect_args(
                     core,
-                    Transport::Remote {
-                        server,
-                        protocol: None,
-                    },
+                    Transport::Remote { server, protocol },
                     core.user.username.clone(),
                 )),
                 world: None,
@@ -85,6 +97,9 @@ pub fn connect_args(core: &AppCore, transport: Transport, username: String) -> C
         view_distance: core.view_distance(),
         chat_options: core.menu.chat_options,
         skin_options: core.menu.skin_options(),
+        // Eternal: a fresh connect carries no cookies.
+        cookies: Default::default(),
+        transferred: false,
     }
 }
 
@@ -154,6 +169,8 @@ pub fn update_menu(
         .set_menu_blur_radius(core.menu.menu_background_blurriness);
     gfx.renderer.set_chunk_fade_ms(core.menu.chunk_fade_ms());
 
+    // Eternal: swaps in a pack reload a worker has finished building.
+    core.poll_reload(None, &mut gfx.renderer, None);
     apply_resource_pack_options(core, &mut gfx.renderer, None);
     core.apply_font_options(&mut gfx.renderer);
 
@@ -169,6 +186,8 @@ pub fn update_menu(
             protocol,
         } => {
             core.audio.stop_menu_music();
+            // Eternal: for the Disconnected screen's Reconnect.
+            core.menu.remember_join(&server, &username, protocol);
             let address = server.address.clone();
             core.begin_server_packs(Some(server));
 

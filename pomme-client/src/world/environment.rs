@@ -485,6 +485,8 @@ pub struct Environment {
     /// `EnvironmentAttributes.PIGLINS_ZOMBIFY`: hoglins and piglins convert
     /// here.
     pub piglins_zombify: bool,
+    /// `EnvironmentAttributes.FAST_LAVA`: lava flows (and pushes) faster.
+    pub fast_lava: bool,
     pub skybox: Skybox,
     /// The `minecraft:plains` biome's id, which a cell in an unloaded chunk
     /// reads as (`ClientLevel.getUncachedNoiseBiome`).

@@ -25,13 +25,7 @@ pub(super) enum ConfigFrame {
     Cookie(super::cookies::CookiePacket),
 }
 
-// TODO: vanilla shows `code_of_conduct` and answers it.
-const IGNORED_PACKETS: &[&str] = &[
-    "code_of_conduct",
-    "custom_payload",
-    "custom_report_details",
-    "reset_chat",
-];
+const IGNORED_PACKETS: &[&str] = &["custom_payload", "custom_report_details", "reset_chat"];
 
 /// Decodes a native configuration frame; `None` for a packet pomme ignores.
 /// The dialog packets and `server_links` are read by

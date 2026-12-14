@@ -316,7 +316,7 @@ enum RenderMode<'a> {
         shown_hands: HandRenderSelection,
         player_team_color: Option<u32>,
         render_first_person_hand: bool,
-        destroy_info: Option<(BlockPos, u32, BlockState)>,
+        destroy_info: Vec<(BlockPos, u32, BlockState)>, // Eternal: every breaker's
         /// The targeted block's outline shape and where it sits.
         block_outline: Option<(glam::DVec3, &'static [LocalBox])>,
         show_chunk_borders: bool,
@@ -2253,7 +2253,7 @@ impl Renderer {
         shown_hands: HandRenderSelection,
         player_team_color: Option<u32>,
         render_first_person_hand: bool,
-        destroy_info: Option<(BlockPos, u32, BlockState)>,
+        destroy_info: Vec<(BlockPos, u32, BlockState)>, // Eternal: every breaker's
         block_outline: Option<(glam::DVec3, &'static [LocalBox])>,
         show_chunk_borders: bool,
         mut sky: SkyState,
@@ -3806,15 +3806,13 @@ impl Renderer {
 
                     let anchor = self.camera.anchor();
 
-                    if let Some((block_pos, stage, state)) = destroy_info {
-                        self.block_overlay_pipeline.draw(
+                    if !destroy_info.is_empty() {
+                        self.block_overlay_pipeline.draw_all(
                             &mut pass,
                             frame,
                             *block_render,
-                            *state,
-                            block_pos,
+                            destroy_info,
                             anchor,
-                            *stage,
                         );
                     }
                     let ent_frustum = self.camera.frustum_planes();

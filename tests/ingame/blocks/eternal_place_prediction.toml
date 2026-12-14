@@ -1,0 +1,333 @@
+# Eternal: placing a multi-state block shows the state vanilla's
+# `getStateForPlacement` picks right after the click, before the server's
+# reply: a stair facing the way the player looks, a slab pair merging into a
+# double slab, a log on its side, a door with both halves and its hinge, and a
+# bed with both halves. The server's replies are held while the click is
+# checked, then released and the same states checked again, so a wrong
+# prediction would show as a correction.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 7500.5 -60 7497.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [7500, -61, 7499] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "grass_block", at = [7504, -61, 7491] }
+timeout_ms = 20000
+
+[[step]]
+chat = "/fill 7497 -60 7488 7508 -57 7502 minecraft:air"
+
+[[step]]
+press = { key = "key.keyboard.1" }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:stone_stairs 4"
+
+[[step]]
+expect = { slot = 36, item = "stone_stairs" }
+
+[[step]]
+chat = "/tp @s 7500.5 -60 7497.5 0 0"
+
+[[step]]
+expect = { player = { position = [7500.5, -60.0, 7497.5] } }
+
+[[step]]
+look_at = [7500.5, -60.05, 7499.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "stone_stairs", at = [7500, -60, 7499], state = "facing=south,half=bottom,shape=straight,waterlogged=false" }
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "stone_stairs", at = [7500, -60, 7499], state = "facing=south,half=bottom,shape=straight,waterlogged=false" }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:stone_slab 4"
+
+[[step]]
+expect = { slot = 36, item = "stone_slab" }
+
+[[step]]
+chat = "/tp @s 7503.5 -60 7497.5 0 0"
+
+[[step]]
+expect = { player = { position = [7503.5, -60.0, 7497.5] } }
+
+[[step]]
+look_at = [7503.5, -60.05, 7499.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "stone_slab", at = [7503, -60, 7499], state = "type=bottom,waterlogged=false" }
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "stone_slab", at = [7503, -60, 7499], state = "type=bottom,waterlogged=false" }
+
+[[step]]
+look_at = [7503.5, -59.55, 7499.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "stone_slab", at = [7503, -60, 7499], state = "type=double,waterlogged=false" }
+
+[[step]]
+screenshot = "slabs_predicted"
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "stone_slab", at = [7503, -60, 7499], state = "type=double,waterlogged=false" }
+
+[[step]]
+chat = "/setblock 7506 -60 7499 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [7506, -60, 7499] }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:oak_log 4"
+
+[[step]]
+expect = { slot = 36, item = "oak_log" }
+
+[[step]]
+chat = "/tp @s 7504.5 -60 7499.5 270 0"
+
+[[step]]
+expect = { player = { position = [7504.5, -60.0, 7499.5] } }
+
+[[step]]
+look_at = [7506.05, -59.5, 7499.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "oak_log", at = [7505, -60, 7499], state = "axis=x" }
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "oak_log", at = [7505, -60, 7499], state = "axis=x" }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:oak_door 4"
+
+[[step]]
+expect = { slot = 36, item = "oak_door" }
+
+[[step]]
+chat = "/tp @s 7500.5 -60 7491.5 0 0"
+
+[[step]]
+expect = { player = { position = [7500.5, -60.0, 7491.5] } }
+
+[[step]]
+look_at = [7500.25, -60.05, 7493.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "oak_door", at = [7500, -60, 7493], state = "facing=south,half=lower,hinge=right,open=false,powered=false" }
+
+[[step]]
+expect = { block = "oak_door", at = [7500, -59, 7493], state = "facing=south,half=upper,hinge=right,open=false,powered=false" }
+
+[[step]]
+screenshot = "door_predicted"
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "oak_door", at = [7500, -60, 7493], state = "facing=south,half=lower,hinge=right,open=false,powered=false" }
+
+[[step]]
+expect = { block = "oak_door", at = [7500, -59, 7493], state = "facing=south,half=upper,hinge=right,open=false,powered=false" }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:red_bed 4"
+
+[[step]]
+expect = { slot = 36, item = "red_bed" }
+
+[[step]]
+chat = "/tp @s 7504.5 -60 7491.5 0 0"
+
+[[step]]
+expect = { player = { position = [7504.5, -60.0, 7491.5] } }
+
+[[step]]
+look_at = [7504.5, -60.05, 7493.5]
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+hold_packets = true
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "red_bed", at = [7504, -60, 7493], state = "facing=south,occupied=false,part=foot" }
+
+[[step]]
+expect = { block = "red_bed", at = [7504, -60, 7494], state = "facing=south,occupied=false,part=head" }
+
+[[step]]
+hold_packets = false
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+expect = { block = "red_bed", at = [7504, -60, 7493], state = "facing=south,occupied=false,part=foot" }
+
+[[step]]
+expect = { block = "red_bed", at = [7504, -60, 7494], state = "facing=south,occupied=false,part=head" }
+
+[[step]]
+chat = "/tp @s 7502.5 -60 7488.5 0 0"
+
+[[step]]
+expect = { player = { position = [7502.5, -60.0, 7488.5] } }
+
+[[step]]
+look_at = [7502.5, -59.0, 7497.0]
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "all_placed"
+
+[[step]]
+chat = "/fill 7497 -60 7488 7508 -57 7502 minecraft:air"
+
+[[step]]
+chat = "/clear @s"

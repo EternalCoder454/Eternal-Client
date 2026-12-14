@@ -4,6 +4,7 @@ mod advancement_wire;
 mod block_wire;
 mod border_wire;
 // Eternal: filled maps.
+pub(crate) mod bundle;
 pub(crate) mod capture;
 pub(crate) mod chat;
 pub(crate) mod chat_security;
@@ -28,8 +29,10 @@ mod hud_wire;
 pub mod item_codec;
 pub mod known_packs;
 pub(crate) mod level_shape; // Eternal: chunk parse state shared with the game thread
+mod legacy_biome_colors; // Eternal: sky colours for pre-26 servers
 mod lifecycle_wire;
 mod map_wire;
+pub(crate) mod misc_wire;
 mod player_info_wire;
 mod player_wire;
 pub mod protocol_hint; // Eternal: per-server protocol preferences
@@ -163,6 +166,8 @@ pub enum NetworkEvent {
     ItemTags(crate::recipe::ItemTags),
     /// The painting variants `#minecraft:placeable` lists, by registry id.
     PlaceablePaintings(Vec<i32>),
+    /// Eternal: the `minecraft:damage_type` ids of `#minecraft:no_hurt_sound`.
+    NoHurtSoundDamage(Vec<i32>),
     BlockTags {
         tags: Vec<(String, Vec<i32>)>,
     },
@@ -238,6 +243,10 @@ pub enum NetworkEvent {
         entity_id: i32,
         slots: Vec<(EquipmentSlot, ItemStack)>,
     },
+    /// Eternal: `bundle_delimiter`; the packets between two apply together.
+    BundleDelimiter,
+    /// Eternal: a packet pomme used to skip; see `misc_wire`.
+    Server(misc_wire::ServerEvent),
     Waypoint {
         operation: pomme_protocol::waypoint::WaypointOperation,
         waypoint: pomme_protocol::waypoint::TrackedWaypoint,
@@ -285,6 +294,21 @@ pub enum NetworkEvent {
         container_id: i32,
         menu_type: pomme_registry::builtin::MenuKind,
         title: String,
+    },
+    // Eternal: `ClientboundMountScreenOpenPacket`.
+    MountScreenOpen {
+        container_id: i32,
+        columns: u32,
+        entity_id: i32,
+    },
+    /// Eternal: `ClientboundOpenBookPacket`: show the written book held in
+    /// `hand`.
+    OpenBook {
+        hand: u32,
+    },
+    /// Eternal: `ClientboundCodeOfConductPacket`, in configuration.
+    CodeOfConduct {
+        text: String,
     },
     OpenSignEditor {
         pos: crate::position::BlockPos,
@@ -756,8 +780,23 @@ pub enum NetworkEvent {
     },
     EntityDamaged {
         id: i32,
+        // Eternal: the `damage_type` registry id, for the hurt sound.
+        damage_type: u32,
     },
     EntityDied {
+        id: i32,
+    },
+    // Eternal: `ClientboundAnimatePacket`'s critical hit actions.
+    CombatHit {
+        id: i32,
+        magic: bool,
+    },
+    // Eternal: entity event 60, a mob's death poof.
+    DeathPoof {
+        id: i32,
+    },
+    // Eternal: entity event 17, a firework rocket's burst.
+    FireworkBurst {
         id: i32,
     },
     // Eternal: `LivingEntity.handleEntityEvent` 47..=52, 65 and 68.
