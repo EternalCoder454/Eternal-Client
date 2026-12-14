@@ -337,7 +337,7 @@ fn interpolate(boat: &mut LivingEntity) {
 /// The head of vanilla `tick`, before `super.tick()`.
 fn tick_status(boat: &mut LivingEntity, chunk_store: &ChunkStore, table: BlockStateTable) {
     let hull = boat_aabb(boat);
-    let sim = &mut boat.boat_sim;
+    let sim = &mut *boat.boat_sim;
     sim.old_status = sim.status;
     sim.status = status(&hull, sim, chunk_store, table);
     sim.out_of_control_ticks = if sim.is_under_water() {
@@ -414,7 +414,7 @@ pub fn tick_controlled(
 fn float_boat(boat: &mut LivingEntity, world: CollisionWorld<'_>) {
     let height = EntityDimensions::of(boat.entity_type).height;
     let hull = boat_aabb(boat);
-    let sim = &mut boat.boat_sim;
+    let sim = &mut *boat.boat_sim;
     let mut vspeed = if sim.no_gravity { 0.0 } else { -BOAT_GRAVITY };
     let mut buoyancy = 0.0f64;
     if sim.old_status == BoatStatus::InAir
@@ -466,7 +466,7 @@ fn float_boat(boat: &mut LivingEntity, world: CollisionWorld<'_>) {
 
 /// Vanilla `controlBoat`.
 fn control_boat(boat: &mut LivingEntity) {
-    let sim = &mut boat.boat_sim;
+    let sim = &mut *boat.boat_sim;
     let BoatInput {
         left,
         right,
@@ -521,7 +521,7 @@ fn move_boat(boat: &mut LivingEntity, world: CollisionWorld<'_>, tags: &BlockTag
     let below = vertical_collision && delta.y < 0.0;
     boat.on_ground = below;
     let hull = boat_aabb(boat);
-    let sim = &mut boat.boat_sim;
+    let sim = &mut *boat.boat_sim;
     check_supporting_block(
         &mut sim.supporting_block,
         &mut sim.on_ground_no_blocks,

@@ -40,7 +40,7 @@ pub(super) fn start_digging_sound(audio: &mut AudioEngine, game: &mut GameState,
     if let Some(sound) = play_bound(audio, game, id, "entity.sniffer.digging", 1.0, 1.0)
         && let Some(e) = game.entity_store.living.get_mut(&id)
     {
-        e.sniffer_dig_sounds.push(sound);
+        e.sniffer.dig_sounds.push(sound);
     }
 }
 
@@ -59,7 +59,7 @@ pub(super) fn tick(audio: &mut AudioEngine, game: &mut GameState, camera_pos: DV
         };
         // `SnifferSoundInstance.tick`; `getTarget()` is never set client-side.
         if !e.sniffer_state.can_play_digging_sound() {
-            for sound in e.sniffer_dig_sounds.drain(..) {
+            for sound in e.sniffer.dig_sounds.drain(..) {
                 audio.stop(sound);
             }
         }

@@ -17,6 +17,7 @@ pub mod mannequin;
 pub mod minecart;
 pub mod minecart_lerp;
 pub mod non_living;
+pub mod rare; // Eternal: boxed rare per-mob state
 pub mod shadow;
 pub mod vehicle;
 pub mod villager;
@@ -32,6 +33,7 @@ use pomme_item::components::{EquipmentSlot, nbt_int};
 use pomme_item::hash::Names;
 use pomme_registry::Identifier;
 use pomme_registry::builtin::{EntityKind, ItemKind};
+use rare::{Equipment, Rare, SnifferSim};
 use simdnbt::owned::NbtCompound;
 
 use crate::attribute::AttributeMap;
@@ -989,7 +991,7 @@ pub struct LivingEntity {
     pub prev_mouth_anim: f32,
     pub has_chest: bool,
     /// Latest server equipment by slot (`SetEquipment`).
-    pub equipment: HashMap<EquipmentSlot, ItemStack>,
+    pub equipment: Equipment, // Eternal: boxed slot array
     /// Indexed like `ARMOR_SLOTS`, refreshed by `set_equipment`.
     pub armor: [Option<ArmorRenderInfo>; 4],
     /// Packet-driven velocity (vanilla remote entities never integrate their
@@ -1003,7 +1005,7 @@ pub struct LivingEntity {
     pub is_in_water: bool,
     /// Boat control state (vanilla `AbstractBoat`); only meaningful while
     /// the kind is a `*_boat`/`*_raft`.
-    pub boat_sim: boat::BoatSim,
+    pub boat_sim: Rare<boat::BoatSim>,
     /// Squid client sim (vanilla `Squid.aiStep`), degrees.
     pub x_body_rot: f32,
     pub prev_x_body_rot: f32,
@@ -1022,23 +1024,23 @@ pub struct LivingEntity {
     /// events and cleared in `aiStep`.
     pub party_parrot: bool,
     pub jukebox: Option<BlockPos>,
-    /// Playing `SnifferSoundInstance`s, stopped once digging ends.
-    pub sniffer_dig_sounds: Vec<u64>,
-    pub allay: AllayAnim,
-    pub copper_golem: CopperGolemAnim,
+    /// Eternal: the sniffer's playing sounds.
+    pub sniffer: Rare<SnifferSim>,
+    pub allay: Rare<AllayAnim>,
+    pub copper_golem: Rare<CopperGolemAnim>,
     /// Sulfur cube fuse ticks left, -1 while unprimed (`SulfurCube.fuse`).
     pub sulfur_fuse: i32,
     pub fox: FoxSim,
-    pub panda: PandaSim,
-    pub axolotl: AxolotlSim,
-    pub armadillo: ArmadilloSim,
+    pub panda: Rare<PandaSim>,
+    pub axolotl: Rare<AxolotlSim>,
+    pub armadillo: Rare<ArmadilloSim>,
     pub goat: GoatSim,
-    pub ender_dragon: ender_dragon::EnderDragonSim,
-    pub illusioner: illusioner::IllusionerSim,
-    pub guardian: guardian::GuardianSim,
-    pub creaking: creaking::CreakingSim,
-    pub warden: warden::WardenSim,
-    pub wither: wither::WitherSim,
+    pub ender_dragon: Rare<ender_dragon::EnderDragonSim>,
+    pub illusioner: Rare<illusioner::IllusionerSim>,
+    pub guardian: Rare<guardian::GuardianSim>,
+    pub creaking: Rare<creaking::CreakingSim>,
+    pub warden: Rare<warden::WardenSim>,
+    pub wither: Rare<wither::WitherSim>,
     body_control: body_rotation::BodyRotationControl,
     /// `Turtle.HAS_EGG` / `LAYING_EGG`.
     pub has_egg: bool,
@@ -1103,6 +1105,21 @@ pub struct LivingEntity {
     /// Eternal: its random textures (`renderer::optifine_entity`).
     pub etf: crate::renderer::optifine_entity::EntityChoices,
 }
+
+rare::shared_defaults!(
+    boat::BoatSim,
+    AllayAnim,
+    CopperGolemAnim,
+    PandaSim,
+    AxolotlSim,
+    ArmadilloSim,
+    ender_dragon::EnderDragonSim,
+    illusioner::IllusionerSim,
+    guardian::GuardianSim,
+    creaking::CreakingSim,
+    warden::WardenSim,
+    wither::WitherSim,
+);
 
 /// Vanilla `Creeper`'s swell, which the client ticks itself from the synced
 /// `DATA_SWELL_DIR` and `DATA_IS_IGNITED`.
@@ -1509,12 +1526,12 @@ impl LivingEntity {
             mouth_anim: 0.0,
             prev_mouth_anim: 0.0,
             has_chest: false,
-            equipment: HashMap::new(),
+            equipment: Equipment::default(),
             armor: Default::default(),
             velocity: DVec3::ZERO,
             prev_velocity: DVec3::ZERO,
             is_in_water: false,
-            boat_sim: boat::BoatSim::default(),
+            boat_sim: Rare::default(),
             x_body_rot: 0.0,
             prev_x_body_rot: 0.0,
             z_body_rot: 0.0,
@@ -1528,21 +1545,21 @@ impl LivingEntity {
             bee: BeeSim::default(),
             party_parrot: false,
             jukebox: None,
-            sniffer_dig_sounds: Vec::new(),
-            allay: AllayAnim::default(),
-            copper_golem: CopperGolemAnim::default(),
+            sniffer: Rare::default(),
+            allay: Rare::default(),
+            copper_golem: Rare::default(),
             sulfur_fuse: -1,
             fox: FoxSim::default(),
-            panda: PandaSim::default(),
-            axolotl: AxolotlSim::default(),
-            armadillo: ArmadilloSim::default(),
+            panda: Rare::default(),
+            axolotl: Rare::default(),
+            armadillo: Rare::default(),
             goat: GoatSim::default(),
-            ender_dragon: ender_dragon::EnderDragonSim::default(),
-            illusioner: illusioner::IllusionerSim::default(),
-            guardian: guardian::GuardianSim::default(),
-            creaking: creaking::CreakingSim::default(),
-            warden: warden::WardenSim::default(),
-            wither: wither::WitherSim::default(),
+            ender_dragon: Rare::default(),
+            illusioner: Rare::default(),
+            guardian: Rare::default(),
+            creaking: Rare::default(),
+            warden: Rare::default(),
+            wither: Rare::default(),
             body_control: body_rotation::BodyRotationControl::default(),
             has_egg: false,
             laying_egg: false,
@@ -3668,6 +3685,42 @@ fn probes_water(kind: &EntityKind) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Eternal: `LivingEntity`'s size and its parts', printed with
+    /// `--nocapture`; the bound keeps every loaded mob light.
+    #[test]
+    fn living_entity_size() {
+        use std::mem::size_of;
+        eprintln!("LivingEntity {}", size_of::<LivingEntity>());
+        // 3136 bytes before the rare sims were boxed.
+        assert!(size_of::<LivingEntity>() <= 1280);
+        eprintln!(
+            "boat {} bee {} allay {} copper_golem {} fox {} panda {} axolotl {} armadillo {} goat {} ender_dragon {} illusioner {} guardian {} creaking {} warden {} wither {} equipment {} etf {} attributes {} elytra {} armor {} armor_stand {} creeper {} body_control {}",
+            size_of::<boat::BoatSim>(),
+            size_of::<BeeSim>(),
+            size_of::<AllayAnim>(),
+            size_of::<CopperGolemAnim>(),
+            size_of::<FoxSim>(),
+            size_of::<PandaSim>(),
+            size_of::<AxolotlSim>(),
+            size_of::<ArmadilloSim>(),
+            size_of::<GoatSim>(),
+            size_of::<ender_dragon::EnderDragonSim>(),
+            size_of::<illusioner::IllusionerSim>(),
+            size_of::<guardian::GuardianSim>(),
+            size_of::<creaking::CreakingSim>(),
+            size_of::<warden::WardenSim>(),
+            size_of::<wither::WitherSim>(),
+            size_of::<HashMap<EquipmentSlot, ItemStack>>(),
+            size_of::<crate::renderer::optifine_entity::EntityChoices>(),
+            size_of::<AttributeMap>(),
+            size_of::<elytra::ElytraAnimationState>(),
+            size_of::<[Option<ArmorRenderInfo>; 4]>(),
+            size_of::<ArmorStandState>(),
+            size_of::<CreeperSwell>(),
+            size_of::<body_rotation::BodyRotationControl>(),
+        );
+    }
+
     use pomme_registry::builtin::ItemKind;
     use simdnbt::owned::NbtTag;
 
@@ -4292,7 +4345,7 @@ mod tests {
         for _ in 0..5 {
             tick(&mut store);
         }
-        let sim = store.living[&1].axolotl;
+        let sim = *store.living[&1].axolotl;
         assert_eq!(sim.playing_dead_animator.factor(1.0), 0.5);
         assert_eq!(sim.in_water_animator.factor(1.0), 0.0);
         assert_eq!(sim.baby_anim, None);

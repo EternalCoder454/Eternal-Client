@@ -218,7 +218,7 @@ fn minecart_interact(kind: EntityKind, passengers: usize, clicker: Clicker) -> O
 
 /// Vanilla `AbstractBoat.interact` and `AbstractChestBoat.interact`.
 fn boat_interact(target: Target, clicker: Clicker) -> Option<Taken> {
-    let sim = &target.entity.boat_sim;
+    let sim = &*target.entity.boat_sim;
     if let Some(taken) = leashable_interact(clicker) {
         return Some(taken);
     }
