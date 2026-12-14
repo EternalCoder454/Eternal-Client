@@ -1,0 +1,67 @@
+# Eternal: the inventory sort uses few clicks. A messy inventory (part stacks
+# of two items, a gap, and stacks out of order) sorts in about a second of
+# paced clicks; the result must be merged and ordered.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear"
+
+[[step]]
+chat = "/item replace entity @s inventory.0 with minecraft:sand 20"
+
+[[step]]
+chat = "/item replace entity @s inventory.1 with minecraft:cobblestone 10"
+
+[[step]]
+chat = "/item replace entity @s inventory.3 with minecraft:dirt 5"
+
+[[step]]
+chat = "/item replace entity @s inventory.4 with minecraft:cobblestone 60"
+
+[[step]]
+chat = "/item replace entity @s inventory.8 with minecraft:dirt 7"
+
+[[step]]
+expect = { slot = 17, item = "dirt", count = 7 }
+
+[[step]]
+open_inventory = true
+
+[[step]]
+cursor = [248, 180]
+
+[[step]]
+mouse_down = "middle"
+
+[[step]]
+mouse_up = "middle"
+
+# Nine clicks at most, at 50 to 125 ms each.
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "sorted"
+
+[[step]]
+expect = { slot = 9, item = "dirt", count = 12 }
+
+[[step]]
+expect = { slot = 10, item = "cobblestone", count = 64 }
+
+[[step]]
+expect = { slot = 11, item = "cobblestone", count = 6 }
+
+[[step]]
+expect = { slot = 12, item = "sand", count = 20 }
+
+[[step]]
+expect = { slot = 13, item = "air" }
+
+[[step]]
+expect = { slot = 17, item = "air" }

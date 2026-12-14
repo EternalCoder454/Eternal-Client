@@ -26,7 +26,7 @@ use pomme_item::components::{Food, MaxStackSize};
 use pomme_item::defaults::ItemKindExt;
 
 use crate::player::click::{ClickOperation, PickupClick, SwapClick};
-use crate::player::menu_click::{self, BundleClick, ContainerKind};
+use crate::player::menu_click::ContainerKind;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
 use crate::ui::common;
 use crate::ui::text_edit::{SystemClipboard, TextFieldState, TextInputEvent};
@@ -444,7 +444,10 @@ pub fn next_sort_click(
                 .flatten()
                 .map(|slot| ClickOperation::Pickup(PickupClick::Left { slot: Some(slot) }));
         }
-        let step = sort.steps.pop_front()?;
+        let Some(step) = sort.steps.pop_front() else {
+            state.sort = None;
+            return None;
+        };
         sort.expect = step.after;
         if sort.steps.is_empty() {
             state.sort = None;
@@ -453,7 +456,7 @@ pub fn next_sort_click(
     })
 }
 
-fn max_stack(stack: &ItemStack) -> i32 {
+pub(super) fn max_stack(stack: &ItemStack) -> i32 {
     stack.as_present().map_or(64, |data| {
         data.component::<MaxStackSize>()
             .map_or_else(|| data.kind.max_stack_size(), |size| size.count)
@@ -461,92 +464,25 @@ fn max_stack(stack: &ItemStack) -> i32 {
 }
 
 /// Same item, same components; counts aside.
-fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
+pub(super) fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
     match (a.as_present(), b.as_present()) {
         (Some(a), Some(b)) => a.kind == b.kind && a.component_patch == b.component_patch,
         _ => false,
     }
 }
 
-/// The order a sort leaves stacks in: by item, then fullest first.
-fn sort_key(stack: &ItemStack) -> (bool, u32, String, i32) {
-    match stack.as_present() {
-        Some(data) => (
-            false,
-            data.kind as u32,
-            format!("{:?}", data.component_patch),
-            -data.count,
-        ),
-        None => (true, 0, String::new(), 0),
-    }
-}
-
-/// The left clicks that sort `section`, worked out by playing them on a copy
-/// of the menu as the server will, each with what it leaves.
+/// The left clicks that sort `section`, worked out by `sort_plan`, each with
+/// what it leaves in the section and on the cursor.
 fn sort_clicks(kind: ContainerKind, slots: &[ItemStack], section: &[u16]) -> Vec<SortStep> {
-    let mut sim = slots.to_vec();
-    let mut cursor = ItemStack::Empty;
-    let mut clicks = Vec::new();
-    let mut click = |sim: &mut Vec<ItemStack>, cursor: &mut ItemStack, slot: u16| {
-        let op = ClickOperation::Pickup(PickupClick::Left { slot: Some(slot) });
-        let changed =
-            menu_click::apply_click(kind, sim, cursor, &op, false, &mut BundleClick::default());
-        for (num, stack) in changed {
-            if let Some(cell) = sim.get_mut(num as usize) {
-                *cell = stack;
-            }
-        }
-        clicks.push(SortStep {
-            op,
-            after: (section_of(sim, section), cursor.clone()),
-        });
-    };
-    let get = |sim: &[ItemStack], slot: u16| sim.get(slot as usize).cloned().unwrap_or_default();
-
-    // Merge part stacks of the same item, earlier slots first.
-    for (i, &a) in section.iter().enumerate() {
-        for &b in &section[i + 1..] {
-            let (sa, sb) = (get(&sim, a), get(&sim, b));
-            if same_item(&sa, &sb) && sa.count() < max_stack(&sa) {
-                click(&mut sim, &mut cursor, b);
-                click(&mut sim, &mut cursor, a);
-                if cursor.is_present() {
-                    click(&mut sim, &mut cursor, b);
-                }
-            }
-        }
-    }
-
-    // Then put each slot's stack where the sorted order wants it.
-    let mut wanted: Vec<ItemStack> = section.iter().map(|&s| get(&sim, s)).collect();
-    wanted.sort_by_key(sort_key);
-    for (i, &slot) in section.iter().enumerate() {
-        let here = get(&sim, slot);
-        if wanted[i].is_empty() {
-            break;
-        }
-        if same_item(&here, &wanted[i]) && here.count() == wanted[i].count() {
-            continue;
-        }
-        let Some(&from) = section[i + 1..].iter().find(|&&s| {
-            let there = get(&sim, s);
-            same_item(&there, &wanted[i]) && there.count() == wanted[i].count()
-        }) else {
-            continue;
-        };
-        click(&mut sim, &mut cursor, from);
-        click(&mut sim, &mut cursor, slot);
-        if cursor.is_present() {
-            click(&mut sim, &mut cursor, from);
-        }
-    }
-    // Anything still carried goes back to an empty slot of the section.
-    if cursor.is_present()
-        && let Some(&empty) = section.iter().find(|&&s| get(&sim, s).is_empty())
-    {
-        click(&mut sim, &mut cursor, empty);
-    }
-    clicks
+    super::sort_plan::plan(kind, slots, section)
+        .into_iter()
+        .map(|click| SortStep {
+            op: ClickOperation::Pickup(PickupClick::Left {
+                slot: Some(click.slot),
+            }),
+            after: click.after,
+        })
+        .collect()
 }
 
 /// Whether Q may drop from hotbar column `col` outside a screen.
@@ -559,6 +495,7 @@ mod tests {
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
+    use crate::player::menu_click::{self, BundleClick};
 
     fn play(kind: ContainerKind, slots: &mut [ItemStack], clicks: &[ClickOperation]) {
         let mut cursor = ItemStack::Empty;
