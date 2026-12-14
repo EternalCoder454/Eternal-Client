@@ -423,6 +423,8 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
     for (i, target, pivot) in attached {
         parts[i].offset = pivot - place[target];
     }
+    // Eternal: a Fresh Animations `root` moves the whole model.
+    super::root::adopt_into_root(&mut parts, n);
 
     let mut vertices = Vec::new();
     let mut ranges = Vec::with_capacity(parts.len());

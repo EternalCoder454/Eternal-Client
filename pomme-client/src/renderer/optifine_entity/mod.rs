@@ -13,6 +13,10 @@ pub mod cem;
 mod living;
 pub mod properties;
 pub mod random;
+// Eternal: radians, continuous `rot_y`.
+pub mod rot;
+// Eternal: a pseudo `root` part that parents the whole model.
+mod root;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;

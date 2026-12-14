@@ -467,14 +467,21 @@ fn anim_inputs(info: &EntityRenderInfo) -> Inputs {
         crate::entity::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg),
     );
     i.set(Param::HeadPitch, info.head_x_rot_deg);
-    i.set(Param::RotY, info.body_y_rot_deg);
+    // Eternal: radians and continuous, as Fresh Animations' turn speeds need.
+    i.set(
+        Param::RotY,
+        crate::renderer::optifine_entity::rot::rot_y_radians(
+            info.cull_id.unwrap_or(i32::MIN),
+            info.body_y_rot_deg,
+        ),
+    );
     i.set(Param::PosX, info.position.x as f32);
     i.set(Param::PosY, info.position.y as f32);
     i.set(Param::PosZ, info.position.z as f32);
     let (frame_time, frame_counter) = frame_clock();
     i.set(Param::FrameTime, frame_time);
     i.set(Param::FrameCounter, frame_counter as f32);
-    i.set(Param::RotX, info.head_x_rot_deg);
+    i.set(Param::RotX, info.head_x_rot_deg.to_radians());
     let ticks = START.get_or_init(Instant::now).elapsed().as_secs_f32() * 20.0;
     i.set(Param::Time, ticks % 27720.0);
     i.set(Param::Health, live.health);

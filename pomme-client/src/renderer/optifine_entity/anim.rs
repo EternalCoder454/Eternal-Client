@@ -989,7 +989,13 @@ pub fn compile(jem: &JemModel, model: &BakedEntityModel) -> Option<std::sync::Ar
         };
         top.extend(idx);
     }
-    let is_top = |i: usize| top.contains(&i) || model.parts[i].parent.is_none();
+    // Eternal: parts hung from the pseudo `root` are still top-level ones.
+    let is_top = |i: usize| {
+        top.contains(&i)
+            || model.parts[i]
+                .parent
+                .is_none_or(|p| model.parts[p].parent.is_none() && model.parts[p].name == "root")
+    };
     let frames = touched
         .iter()
         .map(|&i| match model.parts[i].parent {
@@ -1120,8 +1126,11 @@ impl Animations {
             if s.dirty & D_POS != 0 {
                 let part = &model.parts[i];
                 let abs = self.abs_of(model, anim, state, i);
+                // Eternal: a top-level part's translation is from the model
+                // origin, whether or not a `root` carries it.
                 let parent = part
                     .parent
+                    .filter(|_| self.frames[slot] != Frame::Top)
                     .map_or(Vec3::ZERO, |p| self.abs_of(model, anim, state, p));
                 let mut extra = abs - parent - part.offset;
                 if part.parent.is_none() {

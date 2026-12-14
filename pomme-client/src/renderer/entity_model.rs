@@ -299,7 +299,12 @@ impl BakedEntityModel {
         for (i, part) in self.parts.iter().enumerate() {
             let local = self.local_transform(anim, i);
             let transform = if let Some(parent_idx) = part.parent {
-                transforms[parent_idx] * local
+                // Eternal: a CEM `root` sits after the parts it parents.
+                if parent_idx >= i {
+                    self.compute_part_transform(anim, parent_idx) * local
+                } else {
+                    transforms[parent_idx] * local
+                }
             } else {
                 self.root_transform(local)
             };
