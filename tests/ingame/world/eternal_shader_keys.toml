@@ -1,0 +1,73 @@
+# Eternal: the shader keys over Complementary (a pack the user supplies,
+# git-ignored in fixtures/shaderpacks). K switches shaders off, K again on,
+# R reloads and says so in chat, O opens Video Settings' Shaders tab.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+screenshot = "on"
+
+[[step]]
+press = { action = "key.eternal.shaderToggle" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+press = { action = "key.eternal.shaderToggle" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+press = { action = "key.eternal.shaderReload" }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+expect = { chat = "Reloaded shaders" }
+
+[[step]]
+screenshot = "reloaded"
+keep_chat = true
+
+[[step]]
+press = { action = "key.eternal.shaderSelect" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "select"

@@ -11,6 +11,7 @@ mod held_memo;
 // Eternal: resource reloads build their CPU half on a worker.
 pub(crate) mod async_reload;
 pub mod entity_model;
+pub mod pack_status; // Eternal
 // Eternal: random, emissive and custom entity textures and models.
 pub(crate) mod fog;
 pub mod optifine_entity;
@@ -469,6 +470,8 @@ pub struct Renderer {
     /// The pack last asked for, loaded or not, so a broken one isn't retried
     /// every frame.
     shader_pack_selected: Option<std::path::PathBuf>,
+    /// Eternal: why the selected pack could not be built, for the shader keys.
+    pack_error: Option<String>,
     /// What the selected pack reads about the player's surroundings.
     pack_world: pipelines::shaderpack::PackWorld,
     chunk_buffers: ChunkBufferStore,
@@ -852,6 +855,7 @@ impl Renderer {
             shader_pack: None,
             pack_compile: None,
             shader_pack_selected: None,
+            pack_error: None, // Eternal
             pack_world: Default::default(),
             chunk_border_pipeline,
             hitbox_pipeline,
@@ -1234,6 +1238,7 @@ impl Renderer {
                 Ok(programs) => programs,
                 Err(e) => {
                     tracing::error!("Shader pack {} failed: {e}", files.name);
+                    self.pack_error = Some(e.to_string()); // Eternal
                     self.shader_pack = None;
                     return false;
                 }
@@ -1251,6 +1256,7 @@ impl Renderer {
                 Ok(pack) => *built = Some(pack),
                 Err(e) => {
                     tracing::error!("Shader pack {} failed: {e}", files.name);
+                    self.pack_error = Some(e.to_string()); // Eternal
                     self.shader_pack = None;
                     return false;
                 }
@@ -3737,6 +3743,17 @@ impl Renderer {
                     // `gbuffers_line`.
                     if let Some((_, Some(pack))) = &mut self.shader_pack {
                         pack.draw_final(&self.ctx.device, &mut pass, frame);
+                    }
+                    // Eternal: block-break cracks, over the final image against
+                    // the pack's depth.
+                    if !destroy_info.is_empty() {
+                        self.block_overlay_pipeline.draw_all(
+                            &mut pass,
+                            frame,
+                            *block_render,
+                            destroy_info,
+                            self.camera.anchor(),
+                        );
                     }
                     // Eternal: dropped and thrown items, over the final image
                     // against the pack's depth, until `gbuffers_*` draws them.

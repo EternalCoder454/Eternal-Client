@@ -1562,6 +1562,47 @@ impl CommandEncoder {
         );
     }
 
+    /// Eternal: like [`Self::copy_depth`], with the rows in reverse order: a
+    /// shader pack draws bottom-up (OpenGL), the swapchain top-down. One
+    /// region per row, since a copy cannot flip and a depth blit needs a
+    /// format feature not every device has.
+    pub fn copy_depth_flipped(&self, src: TextureHandle, dst: TextureHandle, extent: Extent) {
+        let layers = vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::Depth,
+            mip_level: 0,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let regions: Vec<_> = (0..extent.height)
+            .map(|y| vk::ImageCopy {
+                src_subresource: layers,
+                src_offset: vk::Offset3D {
+                    x: 0,
+                    y: y as i32,
+                    z: 0,
+                },
+                dst_subresource: layers,
+                dst_offset: vk::Offset3D {
+                    x: 0,
+                    y: (extent.height - 1 - y) as i32,
+                    z: 0,
+                },
+                extent: vk::Extent3D {
+                    width: extent.width,
+                    height: 1,
+                    depth: 1,
+                },
+            })
+            .collect();
+        self.cmd.copy_image(
+            src.image,
+            TextureUse::DepthCopySrc.layout(),
+            dst.image,
+            TextureUse::DepthCopyDst.layout(),
+            &regions,
+        );
+    }
+
     /// Uploads `copies` of `staging` into `range` of a fresh `image`, leaving
     /// it ready to sample.
     pub fn upload_texture(

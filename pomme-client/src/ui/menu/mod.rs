@@ -18,8 +18,10 @@ mod main_screen;
 // Eternal: the Modrinth pack browser's screens.
 pub(crate) mod modrinth;
 // Eternal: a shader pack's settings screen.
+mod keybind_filter;
 mod options;
-mod shader_settings;
+mod shader_keys; // Eternal
+mod shader_settings; // Eternal
 // Eternal: reconnecting from the Disconnected screen.
 mod reconnect;
 // Eternal: settings profiles.
@@ -1391,6 +1393,11 @@ pub struct MainMenu {
     debug_search: TextFieldState,
     /// Eternal: Key Binds' search.
     keybind_search: TextFieldState,
+    /// Eternal: the shader keys' state.
+    pub shader_keys: shader_keys::ShaderKeyState,
+    /// Eternal: the Key Binds search last drawn, to scroll back to the top
+    /// when it changes.
+    keybind_seen: String,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1640,6 +1647,8 @@ impl MainMenu {
             shader_settings: shader_settings::ShaderSettingsUi::default(),
             debug_search: TextFieldState::new(MAX_SEARCH),
             keybind_search: TextFieldState::new(MAX_SEARCH),
+            shader_keys: Default::default(), // Eternal
+            keybind_seen: String::new(),     // Eternal
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.

@@ -37,6 +37,7 @@ pub mod leash;
 pub mod non_living;
 pub mod saving;
 pub mod server_events;
+pub mod shader_keys; // Eternal
 pub mod spawner;
 
 pub struct Gfx {

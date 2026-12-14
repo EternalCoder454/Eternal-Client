@@ -101,6 +101,12 @@ action_categories! {
         fallback: "Zoom",
         ui_order: 9,
     },
+    // Eternal: the shader pack keys, as Iris has them.
+    Shaders => {
+        translation_id: None,
+        fallback: "Shaders",
+        ui_order: 10,
+    },
 }
 
 // Keep persistent IDs, display labels, categories and default inputs in one
@@ -256,6 +262,34 @@ actions! {
         listed: true,
         ui_order: 3,
         defaults: [],
+    },
+    // Eternal: shader pack keys (R reload, K toggle, O pack list).
+    ShaderReload => {
+        id: "key.eternal.shaderReload",
+        translation_id: None,
+        fallback: "Reload Shaders",
+        category: Shaders,
+        listed: true,
+        ui_order: 0,
+        defaults: [Keyboard(KeyCode::KeyR)],
+    },
+    ShaderToggle => {
+        id: "key.eternal.shaderToggle",
+        translation_id: None,
+        fallback: "Toggle Shaders",
+        category: Shaders,
+        listed: true,
+        ui_order: 1,
+        defaults: [Keyboard(KeyCode::KeyK)],
+    },
+    ShaderSelect => {
+        id: "key.eternal.shaderSelect",
+        translation_id: None,
+        fallback: "Select Shader Pack",
+        category: Shaders,
+        listed: true,
+        ui_order: 2,
+        defaults: [Keyboard(KeyCode::KeyO)],
     },
     Destroy => {
         id: "key.attack",

@@ -1309,7 +1309,8 @@ impl PackRenderer {
             ),
         ];
         encoder.transition_textures(&transitions);
-        encoder.copy_depth(self.depth.handle(), target, self.extent);
+        // Eternal: the pack's rows run bottom-up; the swapchain's, top-down.
+        encoder.copy_depth_flipped(self.depth.handle(), target, self.extent);
         encoder.transition_textures(&reversed(&transitions));
     }
 

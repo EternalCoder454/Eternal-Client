@@ -1,0 +1,43 @@
+# Block-break cracks must show with a shader pack on.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/fill 70 -61 49 72 -58 49 minecraft:stone"
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 10"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 3500
+
+[[step]]
+screenshot = "crack_sh"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/fill 70 -61 49 72 -58 49 minecraft:air"

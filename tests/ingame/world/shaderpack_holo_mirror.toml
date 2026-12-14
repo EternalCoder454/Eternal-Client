@@ -1,0 +1,116 @@
+# Vertically asymmetric scene: text high on screen, leaves/grass close at the bottom.
+# Shader-pack depth must not be mirrored onto the late text pass.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/weather clear"
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -15"
+
+[[step]]
+expect = { player = { position = [71.5, -60.0, 46.5] } }
+
+[[step]]
+chat = "/summon minecraft:text_display 71.5 -51.5 56.5 {text:'{\"text\":\"MIRROR TEST HOLOGRAM\",\"color\":\"gold\"}',billboard:\"center\",background:-1426063361,line_width:300,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]},Tags:[\"pack\"]}"
+
+[[step]]
+chat = "/summon minecraft:armor_stand 66.5 -51.5 56.5 {CustomName:'{\"text\":\"STAND LEFT\",\"color\":\"white\"}',CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+
+[[step]]
+chat = "/summon minecraft:armor_stand 76.5 -51.5 56.5 {CustomName:'{\"text\":\"STAND RIGHT\",\"color\":\"white\"}',CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+
+[[step]]
+chat = "/fill 66 -60 50 77 -59 51 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 66 -61 50 77 -61 51 minecraft:short_grass"
+
+[[step]]
+expect = { entity = "text_display" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "mirror_sh_a"
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -22"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "mirror_sh_b"
+
+[[step]]
+chat = "/fill 69 -57 52 74 -53 52 minecraft:stone"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "mirror_sh_occluded"
+
+[[step]]
+chat = "/fill 69 -57 52 74 -53 52 minecraft:air"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -15"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "mirror_off_a"
+
+[[step]]
+chat = "/fill 66 -60 50 77 -61 51 minecraft:air"
+
+[[step]]
+chat = "/fill 66 -60 50 77 -59 51 minecraft:air"
+
+[[step]]
+chat = "/kill @e[tag=pack]"
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+press = { action = "key.toggleGui" }

@@ -1,0 +1,102 @@
+# Eternal: Key Binds' search box. "sprint" leaves the Sprint row (and any
+# other whose name or key matches); "f5" leaves Toggle Perspective, found by
+# its key.
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Key Binds..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "all"
+
+[[step]]
+text = "sprint"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "sprint"
+
+# Each visit starts with an empty search.
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Key Binds..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+
+[[step]]
+text = "f5"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "f5"

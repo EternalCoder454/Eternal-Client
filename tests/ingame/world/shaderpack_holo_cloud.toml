@@ -1,0 +1,49 @@
+# Eternal: hologram text and text_display plates seen against the pack's clouds, from just under the cloud layer.
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/gamemode creative"
+[[step]]
+chat = "/time set 6000"
+[[step]]
+chat = "/weather clear"
+[[step]]
+option = { fov = 110 }
+[[step]]
+chat = "/tp @s 71.5 175 46.5 0 0"
+[[step]]
+wait_ms = 1500
+[[step]]
+chat = "/summon minecraft:text_display 71.5 178 50.5 {text:{text:\"#9 LEADERBOARD CLOUD\",color:\"white\"},billboard:\"center\",background:-1424062464,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:text_display 66.5 180 49.5 {text:{text:\"#10 asdfasd LEFT\",color:\"white\"},billboard:\"center\",background:-1424062464,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:armor_stand 76.5 177 49.5 {CustomName:{text:\"Random Server\",color:\"gold\"},CustomNameVisible:1b,Invisible:1b,Marker:1b,Tags:[\"pack\"]}"
+[[step]]
+expect = { entity = "text_display" }
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+[[step]]
+wait_ms = 15000
+[[step]]
+expect = { terrain = "settled" }
+[[step]]
+chat = "/tp @s 71.5 175 46.5 0 -20"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "cloud_a"
+[[step]]
+chat = "/tp @s 71.5 175 46.5 -25 -35"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "cloud_b"
+[[step]]
+chat = "/tp @s 71.5 179 48.5 0 -5"
+[[step]]
+wait_ms = 1200
+[[step]]
+screenshot = "cloud_close"

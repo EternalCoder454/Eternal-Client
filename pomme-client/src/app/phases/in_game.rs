@@ -6993,10 +6993,11 @@ pub fn update_game(
     // the cursor mid-frame), so the renderer doesn't re-hide it from a stale
     // value.
     let hide_cursor = game.input_live() && !game.dead && core.input.is_cursor_captured();
+    // Eternal: the shader keys (reload, toggle, pack list).
+    crate::app::phases::shader_keys::update(core, gfx, game);
     let shader_pack = core
         .menu
-        .shader_pack
-        .as_ref()
+        .active_shader_pack()
         .map(|name| core.menu.shader_packs_dir.join(name));
     if shader_pack.is_some() {
         gfx.renderer.set_pack_world(pack_world(game));
@@ -7006,6 +7007,7 @@ pub fn update_game(
         gfx.renderer.reload_shader_pack();
     }
     if let Err(e) = gfx.renderer.set_shader_pack(shader_pack.as_deref()) {
+        gfx.renderer.note_pack_error(e.clone()); // Eternal
         tracing::error!(
             "Shader pack {}: {e}",
             shader_pack.unwrap_or_default().display()

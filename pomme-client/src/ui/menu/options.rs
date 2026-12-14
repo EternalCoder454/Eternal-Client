@@ -923,17 +923,70 @@ impl MainMenu {
             })
             .collect();
         entries.sort_by(|(left, ..), (right, ..)| left.compare_ui(*right));
-        let categories: Vec<_> = entries
+        // Eternal: a search box under the title.
+        let search_header = HEADER_FOOTER_H + 22.0;
+        let chrome = push_chrome_frame(&mut elements, sw, sh, gs, search_header);
+        elements.push(MenuElement::Text {
+            x: common::gui_half_width(sw, gs),
+            y: 8.0 * gs,
+            text: "Key Binds".into(),
+            scale: fs,
+            color: WHITE,
+            centered: true,
+        });
+        let search_w = 200.0 * gs;
+        let search_x = (sw - search_w) / 2.0;
+        let search_y = 8.0 * gs + fs + 5.0 * gs;
+        self.text_field(
+            &mut elements,
+            TextTarget::KeybindSearch,
+            0,
+            input,
+            search_x,
+            search_y,
+            search_w,
+            btn_h,
+            fs,
+            gs,
+            text_width_fn,
+        );
+        push_field_hint(
+            &mut elements,
+            &self.keybind_search,
+            self.focused_field == Some(0),
+            search_x,
+            search_y,
+            btn_h,
+            fs,
+            gs,
+            "Search...",
+        );
+        // Only what fits the search is listed; a new search starts at the top.
+        let query = self.keybind_search.value().to_string();
+        if query != self.keybind_seen {
+            self.scroll_offset = 0.0;
+            self.keybind_seen = query.clone();
+        }
+        let visible: Vec<_> = entries
+            .iter()
+            .copied()
+            .filter(|&(action, bound, _)| {
+                super::keybind_filter::matches(
+                    &query,
+                    &action.display_name(),
+                    bound.map(|input| input.display_name()).as_deref(),
+                )
+            })
+            .collect();
+        let categories: Vec<_> = visible
             .chunk_by(|(left, ..), (right, ..)| left.category() == right.category())
             .collect();
-
-        let chrome = push_screen_chrome(&mut elements, sw, sh, gs, "Key Binds");
 
         // KeyBindsList: 20-high entries in a 340-wide row over the content
         // area, the first 2 below its top, plus 4 of content padding.
         let list_y = chrome.content_top;
         let list_h = chrome.content_bottom - list_y;
-        let rows = entries.len() + categories.len();
+        let rows = visible.len() + categories.len();
         let total_h = rows as f32 * btn_h + 4.0 * gs;
         let (row_cursor, row_clicked) = self.scroll_list(input, sw, list_y, list_h, total_h, btn_h);
 
@@ -3064,20 +3117,20 @@ mod tests {
         };
         // The track is 6 wide, 8 right of the 340-wide rows, and takes the
         // pointer cursor.
-        assert!(mouse(&mut menu, (581.0, 50.0), false, false));
-        assert!(!mouse(&mut menu, (590.0, 50.0), false, false));
-        mouse(&mut menu, (581.0, 50.0), true, true);
-        mouse(&mut menu, (581.0, 80.0), false, true);
+        assert!(mouse(&mut menu, (581.0, 72.0), false, false));
+        assert!(!mouse(&mut menu, (590.0, 72.0), false, false));
+        mouse(&mut menu, (581.0, 72.0), true, true);
+        mouse(&mut menu, (581.0, 102.0), false, true);
         let dragged = menu.scroll_offset;
         assert!(dragged >= 30.0, "scrolled {dragged}");
         mouse(&mut menu, (581.0, 590.0), false, true);
         let max = menu.scroll_offset;
         assert!(max > dragged);
         mouse(&mut menu, (581.0, 590.0), false, false);
-        mouse(&mut menu, (581.0, 50.0), false, false);
+        mouse(&mut menu, (581.0, 72.0), false, false);
         assert_eq!(menu.scroll_offset, max, "a released bar stays put");
         // A click beside the track doesn't grab it.
-        mouse(&mut menu, (590.0, 50.0), true, true);
+        mouse(&mut menu, (590.0, 72.0), true, true);
         mouse(&mut menu, (590.0, 300.0), false, true);
         assert_eq!(menu.scroll_offset, max);
     }
@@ -3089,8 +3142,9 @@ mod tests {
         menu.set_screen(Screen::OptionsKeybinds, &key_bindings);
         key_bindings.set(Action::Jump, Vec::new());
         key_bindings.set(Action::DropItem, Vec::new());
-        // Jump is the first Movement entry: list top 33, + 2, + a category row.
-        click_keybinds(&mut menu, 600.0, (540.0, 65.0), &mut key_bindings);
+        // Jump is the first Movement entry: list top 55 (a search box under the
+        // title), + 2, + a category row.
+        click_keybinds(&mut menu, 600.0, (540.0, 87.0), &mut key_bindings);
         assert!(key_bindings.is_default(Action::Jump));
         assert!(!key_bindings.all_default());
         // Reset Keys, left of centre in the footer.
@@ -3135,10 +3189,10 @@ mod tests {
         menu.set_screen(Screen::OptionsKeybinds, &key_bindings);
         key_bindings.set(Action::Jump, Vec::new());
         menu.scroll_offset = 40.0;
-        // Jump's Reset now sits at y 15..35, under the header.
-        click_keybinds(&mut menu, 200.0, (540.0, 20.0), &mut key_bindings);
+        // Jump's Reset now sits at y 37..57, partly under the header.
+        click_keybinds(&mut menu, 200.0, (540.0, 42.0), &mut key_bindings);
         assert!(!key_bindings.is_default(Action::Jump));
-        click_keybinds(&mut menu, 200.0, (540.0, 34.0), &mut key_bindings);
+        click_keybinds(&mut menu, 200.0, (540.0, 56.0), &mut key_bindings);
         assert!(key_bindings.is_default(Action::Jump));
     }
 
