@@ -9,3 +9,7 @@ __pycache__/
 
 # Eternal: game dirs left by keybind unit tests
 /pomme-client/pomme-keybind-*-test/
+
+# Eternal: temporary copies of the user's own packs for tests, never committed
+tests/ingame/fixtures/resourcepacks/tmp*
+tests/ingame/fixtures/resourcepacks/*.zip

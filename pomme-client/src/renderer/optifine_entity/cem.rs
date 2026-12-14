@@ -106,18 +106,22 @@ pub fn parse_jem(
         // A `.jpm` holds the part's model; keys beside `model` add to it.
         let mut node_json = m.clone();
         if let Some(file) = m.get("model").and_then(Value::as_str) {
-            let Some(jpm) = load_jpm(file).and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            else {
+            let Some(jpm_text) = load_jpm(file) else {
                 tracing::warn!("CEM: missing part model {file}");
                 continue;
             };
-            if let Some(t) = jpm.get("animations") {
-                let text = serde_json::json!({ "animations": t }).to_string();
-                for mut block in super::anim::read_animations(&text) {
-                    block.id = m.get("id").and_then(Value::as_str).map(str::to_owned);
-                    block.part = Some(part.to_owned());
-                    animations.push(block);
-                }
+            let Some(jpm) = serde_json::from_str::<Value>(&jpm_text).ok() else {
+                tracing::warn!("CEM: missing part model {file}");
+                continue;
+            };
+            // Eternal: read from the text, not from `jpm`: a `Value` object
+            // sorts its keys, and the steps must run in the file's order (a
+            // Fresh Animations `body.ty = head.ty + ..` reads what `head.ty`
+            // wrote just before).
+            for mut block in super::anim::read_animations(&jpm_text) {
+                block.id = m.get("id").and_then(Value::as_str).map(str::to_owned);
+                block.part = Some(part.to_owned());
+                animations.push(block);
             }
             if let (Value::Object(base), Value::Object(own)) = (&mut node_json, jpm) {
                 for (k, v) in own {
@@ -756,5 +760,29 @@ mod tests {
         let j = parse_jem(r#"{"models": [{"part": "wing"}]}"#, &|_| None).unwrap();
         assert!(apply(&j, &bake_pig_model()).is_none());
         assert!(parse_jem("not json", &|_| None).is_err());
+    }
+
+    /// A part file's animations run in the file's order, not sorted by key:
+    /// Fresh Animations' `body.ty = head.ty + ..` reads what `head.ty` wrote
+    /// a line before, though `body` sorts before `head`.
+    #[test]
+    fn part_file_animations_keep_file_order() {
+        let jem = parse_jem(
+            r#"{"models": [{"part": "root", "id": "root", "model": "a.jpm"}]}"#,
+            &|_| {
+                Some(
+                    r#"{"animations": [{"var.z": "1", "head.ty": "2", "body.ty": "head.ty",
+                        "arms.ty": "body.ty"}]}"#
+                        .to_owned(),
+                )
+            },
+        )
+        .unwrap();
+        let keys: Vec<_> = jem.animations[0]
+            .entries
+            .iter()
+            .map(|e| e.0.as_str())
+            .collect();
+        assert_eq!(keys, ["var.z", "head.ty", "body.ty", "arms.ty"]);
     }
 }
