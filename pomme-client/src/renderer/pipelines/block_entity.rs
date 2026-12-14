@@ -44,6 +44,9 @@ pub struct BlockEntityRenderInfo {
     /// Eternal: added to every part's texture V, a frame of an animated
     /// strip (the conduit's wind).
     pub uv_v: f32,
+    /// Eternal: a lectern book's dye (`ui::book_tooltip::lectern_tint`);
+    /// white for every other kind.
+    pub tint: [f32; 4],
 }
 
 /// Eternal: how the parts of a block entity are posed beyond a chest's lid
@@ -1079,7 +1082,7 @@ impl BlockEntityPipeline {
                     push_part(
                         pass,
                         model_mat * part_transforms[i],
-                        WHITE_TINT,
+                        info.tint,
                         info.light,
                         info.uv_v,
                     );
@@ -1146,7 +1149,7 @@ impl BlockEntityPipeline {
                 if range.1 > 0 {
                     let mut instance = PartInstance::new(
                         model_mat * part_transforms[i],
-                        WHITE_TINT,
+                        info.tint,
                         info.light,
                         info.uv_v,
                     );

@@ -4444,6 +4444,10 @@ pub fn update_game(
             &attack,
             &|t, s| gfx.renderer.menu_text_width(t, s),
         );
+        // Eternal: the book under the crosshair on a lectern or shelf.
+        if core.menu.controls.book_tooltip && game.world_has_pointer() {
+            super::book_hover::build(game, &mut elements, sw, sh, gs);
+        }
         if core.input.touch().seen() && game.world_has_pointer() {
             let layout = input::touch::TouchLayout {
                 width: sw,
@@ -6248,6 +6252,7 @@ pub fn update_game(
                         || e.is_suffocating
                         || e.is_zombifying(game.environment.piglins_zombify),
                     main_hand: main_hand_kind(e),
+                    writing_book: false,
                     held_items: held_items(e),
                     head_item: worn_head_item(e),
                     fishing_arm: fishers
@@ -6430,6 +6435,11 @@ pub fn update_game(
             main_hand: game.player.inventory.hotbar_slots()[core.input.selected_slot() as usize]
                 .as_present()
                 .map(|stack| stack.kind),
+            // Eternal: the writing motion in F5.
+            writing_book: matches!(
+                game.book_screen,
+                Some(crate::app::phases::book::BookScreen::Edit(_))
+            ),
             outline_color: outline(game.player.glowing, true, &|| viewer.clone()),
             visibility: visibility(game.player.invisible, &|| viewer.clone()),
             pack_shadow: if spectating {

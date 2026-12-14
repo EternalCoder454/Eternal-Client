@@ -159,6 +159,7 @@ impl CachedItem {
                 sides: Arc::new([front, back, left, right]),
             }
         });
+        let draw_tint = drawn.as_ref().map_or([1.0; 4], |draw| draw.tint);
         let (more, placement, variant, skin, pose) = match drawn {
             Some(draw) => (
                 draw.more,
@@ -189,6 +190,7 @@ impl CachedItem {
                 skin,
                 pose,
                 uv_v: 0.0,
+                tint: draw_tint,
             },
             more,
             container: matches!(

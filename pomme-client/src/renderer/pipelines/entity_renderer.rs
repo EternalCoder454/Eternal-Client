@@ -25,6 +25,7 @@ use crate::world::block::BedDirection;
 pub const MAX_OVERLAYS: usize = 5;
 
 // Eternal: random and emissive textures and custom models.
+mod book_pose;
 mod features;
 
 fn flip_degrees(kind: EntityKind) -> f32 {
@@ -253,6 +254,8 @@ pub struct EntityRenderInfo {
     pub is_converting: bool,
     /// Vanilla `getMainHandItem()`'s kind.
     pub main_hand: Option<ItemKind>,
+    /// Eternal: the local player has a book and quill's screen open.
+    pub writing_book: bool,
     /// Witch per-entity nose-wobble rate, resolved from the entity id.
     pub nose_wobble_speed: f32,
     /// Tamable sitting pose (wolf/cat).
@@ -431,6 +434,7 @@ impl Default for EntityRenderInfo {
             is_creepy: false,
             is_converting: false,
             main_hand: None,
+            writing_book: false,
             nose_wobble_speed: 0.0,
             is_sitting: false,
             is_passenger: false,
@@ -3565,6 +3569,8 @@ impl EntityRenderer {
                     anim.scale.push((part, glam::Vec3::ZERO));
                 }
             }
+            // Eternal: the reading pose.
+            self.pose_book_arm(model, info, &mut anim);
         }
         anim
     }

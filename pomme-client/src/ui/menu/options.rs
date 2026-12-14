@@ -279,6 +279,7 @@ pub(super) const MT_WHEEL_DIRECTION: &str = "Wheel Direction:";
 pub(super) const MT_SEARCH: &str = "Wheel Search Order:";
 pub(super) const MT_ALT: &str = "Alt Drop:";
 pub(super) const MT_HYPIXEL: &str = "Tweaks on Hypixel:";
+pub(super) const BOOK_TOOLTIP: &str = "Book Tooltip:";
 const ENTITY_CULLING: &str = "Entity Culling:";
 const DYNAMIC_LIGHTS: &str = "Dynamic Lights:";
 const DYNAMIC_LIGHT_ENTITIES: &str = "Entity Dynamic Lights:";
@@ -1723,6 +1724,7 @@ impl MainMenu {
             (MT_SEARCH, &mut controls.mt_last_first),
             (MT_ALT, &mut controls.mt_alt_drop),
             (MT_HYPIXEL, &mut controls.mt_hypixel),
+            (BOOK_TOOLTIP, &mut controls.book_tooltip),
         ]
         .into_iter()
         .find(|(prefix, _)| label.starts_with(prefix));

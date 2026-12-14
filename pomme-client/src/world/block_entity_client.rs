@@ -337,6 +337,11 @@ pub enum ClientState {
     Conduit(ConduitClient),
     /// A campfire's four slots.
     Campfire(Box<[Option<ItemStackData>; 4]>),
+    /// Eternal: a lectern's book, when the server sent it or the lectern's
+    /// screen showed it (`ui::book_tooltip`).
+    Lectern(Option<Box<ItemStackData>>),
+    /// Eternal: a chiseled bookshelf's six slots (`ui::book_tooltip`).
+    Shelf(Box<[Option<ItemStackData>; 6]>),
 }
 
 impl ClientState {
@@ -358,7 +363,19 @@ impl ClientState {
                     .and_then(uuid_from_ints),
                 ..ConduitClient::default()
             }),
-            BlockEntityKind::Campfire => Self::Campfire(Box::new(campfire_items(nbt, registries))),
+            BlockEntityKind::Campfire => Self::Campfire(Box::new(slot_items(nbt, registries))),
+            // Eternal: `LecternBlockEntity`'s `Book`.
+            BlockEntityKind::Lectern => Self::Lectern(
+                nbt.compound("Book")
+                    .and_then(|book| {
+                        pomme_item::ItemStack::from_nbt(book, &SessionNames(registries))
+                    })
+                    .and_then(|stack| stack.as_present().cloned())
+                    .map(Box::new),
+            ),
+            BlockEntityKind::ChiseledBookshelf => {
+                Self::Shelf(Box::new(slot_items(nbt, registries)))
+            }
             _ => Self::None,
         }
     }
@@ -381,14 +398,21 @@ impl ClientState {
                 new.active_rotation = old.active_rotation;
                 new.effect_blocks = old.effect_blocks.clone();
             }
+            // Eternal: a lectern's update without the book keeps the one
+            // its screen showed.
+            (Self::Lectern(new @ None), Self::Lectern(old)) => *new = old.clone(),
             _ => {}
         }
     }
 }
 
-/// `CampfireBlockEntity.loadAdditional`: the `Items` list into its slots.
-fn campfire_items(nbt: &NbtCompound, registries: &RegistryHolder) -> [Option<ItemStackData>; 4] {
-    let mut items: [Option<ItemStackData>; 4] = Default::default();
+/// `CampfireBlockEntity.loadAdditional`'s and
+/// `ChiseledBookShelfBlockEntity`'s: the `Items` list into `N` slots.
+fn slot_items<const N: usize>(
+    nbt: &NbtCompound,
+    registries: &RegistryHolder,
+) -> [Option<ItemStackData>; N] {
+    let mut items: [Option<ItemStackData>; N] = std::array::from_fn(|_| None);
     let Some(list) = nbt.list("Items").and_then(|list| list.compounds()) else {
         return items;
     };

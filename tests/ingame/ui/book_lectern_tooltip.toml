@@ -1,0 +1,58 @@
+# A lectern's book: the client learns it once the lectern is opened, and the
+# crosshair then shows its title and author; a dyed book tints the model.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = '/setblock 0 -60 3 minecraft:lectern[facing=north,has_book=true]{Book:{id:"minecraft:written_book",count:1,components:{"minecraft:dyed_color":16711680,"minecraft:written_book_content":{title:"Lecture",author:"Eternal",pages:["First page","Second page"]}}},Page:0}'
+
+[[step]]
+expect = { block = "lectern", at = [0, -60, 3], block_entity = "lectern" }
+
+[[step]]
+look_at = [0.5, -59.3, 3.5]
+
+[[step]]
+wait_ms = 700
+
+# Not opened yet: nothing is known of the book.
+[[step]]
+screenshot = "unopened"
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "lectern", title = "Page 1 of 2" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "opened"

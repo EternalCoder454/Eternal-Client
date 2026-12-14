@@ -54,6 +54,9 @@ pub struct ControlOptions {
     pub mt_alt_drop: bool,
     /// The tweaks work on Hypixel too.
     pub mt_hypixel: bool,
+    /// Eternal: the tooltip of the book at the crosshair on a lectern or a
+    /// chiseled bookshelf (`ui/book_tooltip.rs`).
+    pub book_tooltip: bool,
 }
 
 /// Eternal: Sort Click Delay's range and step, in milliseconds.
@@ -87,6 +90,7 @@ impl Default for ControlOptions {
             mt_last_first: false,
             mt_alt_drop: true,
             mt_hypixel: false,
+            book_tooltip: true,
         }
     }
 }

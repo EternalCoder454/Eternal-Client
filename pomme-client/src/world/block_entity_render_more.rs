@@ -46,6 +46,8 @@ pub struct Draw {
     pub variant: u32,
     pub skin: Option<Arc<[String]>>,
     pub pose: Pose,
+    /// A lectern book's dye; white otherwise.
+    pub tint: [f32; 4],
 }
 
 impl Draw {
@@ -56,6 +58,7 @@ impl Draw {
             variant,
             skin: None,
             pose: Pose::Rest,
+            tint: [1.0; 4],
         }
     }
 }
@@ -156,6 +159,8 @@ pub fn prepare(entity: &StoredBlockEntity, id: &str, props: &PropMap) -> Prepare
                     flip1: 0.1,
                     flip2: 0.9,
                 },
+                // Eternal: the book's `dyed_color`, once the client knows it.
+                tint: crate::ui::book_tooltip::lectern_tint(entity),
                 ..Draw::still(
                     0,
                     Some((

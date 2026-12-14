@@ -334,6 +334,17 @@ pub fn sync_block_entity(
         if map.get(&pos).is_none_or(|e| e.kind != kind) {
             map.insert(pos, StoredBlockEntity::new(kind, NbtCompound::default()));
         }
+        // Eternal: a lectern that lost its book forgets the one it knew.
+        if kind == BlockEntityKind::Lectern
+            && block_state_data.properties().get("has_book") != Some("true")
+            && let Some(entity) = map.get_mut(&pos)
+            && matches!(
+                &entity.client,
+                crate::world::block_entity_client::ClientState::Lectern(Some(_))
+            )
+        {
+            entity.client = crate::world::block_entity_client::ClientState::Lectern(None);
+        }
     } else if !is_block_entity_block(id) || map.get(&pos).is_some_and(|e| is_synthesized(e.kind)) {
         // A synthesized entry is also stale when the block swaps directly to a
         // different block-entity block (e.g. /setblock chest -> sign).
@@ -526,7 +537,7 @@ pub fn is_block_entity_block(name: &str) -> bool {
         // Misc block entities
         | "conduit" | "decorated_pot" | "end_portal" | "end_gateway"
         | "beacon" | "spawner" | "trial_spawner" | "vault"
-        | "brewing_stand" | "lectern" | "campfire" | "soul_campfire" | "enchanting_table"
+        | "brewing_stand" | "chiseled_bookshelf" | "lectern" | "campfire" | "soul_campfire" | "enchanting_table"
         | "beehive" | "bee_nest" | "bell" | "suspicious_sand" | "suspicious_gravel"
         | "crafter"
     )

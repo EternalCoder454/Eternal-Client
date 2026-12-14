@@ -65,7 +65,7 @@ pub(super) struct VariantCem {
 pub(super) struct FeatureState {
     pub(super) rules: Arc<KindRules>,
     /// Whether the variants with a custom model draw it now.
-    cem_shown: bool,
+    pub(super) cem_shown: bool,
     any_emissive: bool,
 }
 

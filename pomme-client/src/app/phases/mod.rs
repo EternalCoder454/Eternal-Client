@@ -17,6 +17,8 @@ use crate::ui::common;
 pub mod beacon_beam;
 // Eternal: the book and lectern screens.
 pub mod book;
+// Eternal: the lectern and chiseled bookshelf tooltip.
+pub mod book_hover;
 // Eternal: More Culling helpers.
 pub mod campfire_items;
 pub mod connecting;

@@ -1,0 +1,50 @@
+# A chiseled bookshelf: the crosshair shows the book in the slot looked at.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 3] }
+timeout_ms = 30000
+
+[[step]]
+chat = '/setblock 0 -60 3 minecraft:chiseled_bookshelf[facing=north,slot_0_occupied=true,slot_4_occupied=true,slot_5_occupied=true]{Items:[{Slot:0b,id:"minecraft:written_book",count:1,components:{"minecraft:written_book_content":{title:"Top Left",author:"Eternal",pages:["x"]}}},{Slot:4b,id:"minecraft:enchanted_book",count:1},{Slot:5b,id:"minecraft:book",count:1}]}'
+
+[[step]]
+expect = { block = "chiseled_bookshelf", at = [0, -60, 3] }
+
+[[step]]
+look_at = [0.85, -59.25, 3.0]
+
+[[step]]
+wait_ms = 900
+
+[[step]]
+screenshot = "slot0"
+
+[[step]]
+look_at = [0.5, -59.75, 3.0]
+
+[[step]]
+wait_ms = 900
+
+[[step]]
+screenshot = "slot4"
+
+[[step]]
+look_at = [0.15, -59.75, 3.0]
+
+[[step]]
+wait_ms = 900
+
+[[step]]
+screenshot = "slot5"

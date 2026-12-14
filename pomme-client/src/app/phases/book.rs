@@ -140,6 +140,8 @@ impl GameState {
 
     /// `LecternScreen.bookChanged`.
     pub fn set_lectern_book(&mut self, item: &ItemStack) {
+        // Eternal: the tooltip and dye know the book from here on.
+        self.remember_lectern_book(item);
         if let Some(BookScreen::Lectern(lectern)) = &mut self.book_screen {
             lectern.view.set_pages(pages_of(item).unwrap_or_default());
         }

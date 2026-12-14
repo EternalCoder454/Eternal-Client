@@ -278,6 +278,16 @@ impl MainMenu {
                      action. Turn it on at your own risk.",
                 ),
             ],
+            // Eternal: the lectern and chiseled bookshelf tooltip.
+            vec![
+                header("Books"),
+                setting(
+                    format!("{BOOK_TOOLTIP} {}", on_off(o.book_tooltip)),
+                    "Shows the book's title and author near the crosshair when you look at \
+                     a lectern's book or a slot of a chiseled bookshelf. A lectern's book is \
+                     known once you have opened it.",
+                ),
+            ],
             // Eternal: InvMove (`app/input/inv_move.rs`).
             vec![
                 header("Inventory Movement"),
