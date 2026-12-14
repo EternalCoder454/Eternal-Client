@@ -387,6 +387,21 @@ fn check_status(resp: &reqwest::Response, by_name: bool) -> Result<(), String> {
     })
 }
 
+/// Eternal: posts our presence on its own, without reading the friends back.
+pub fn post_presence(rt: &tokio::runtime::Runtime, access_token: String, status: &'static str) {
+    rt.spawn(async move {
+        let result = crate::net::http::client()
+            .post(PRESENCE_URL)
+            .bearer_auth(access_token)
+            .json(&serde_json::json!({ "status": status }))
+            .send()
+            .await;
+        if let Err(error) = result {
+            tracing::debug!("Presence post failed: {error}");
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,19 +441,4 @@ mod tests {
         let names: Vec<_> = friends.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["Bob", "carl", "alice", "zed"]);
     }
-}
-
-/// Eternal: posts our presence on its own, without reading the friends back.
-pub fn post_presence(rt: &tokio::runtime::Runtime, access_token: String, status: &'static str) {
-    rt.spawn(async move {
-        let result = crate::net::http::client()
-            .post(PRESENCE_URL)
-            .bearer_auth(access_token)
-            .json(&serde_json::json!({ "status": status }))
-            .send()
-            .await;
-        if let Err(error) = result {
-            tracing::debug!("Presence post failed: {error}");
-        }
-    });
 }

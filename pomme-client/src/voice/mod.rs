@@ -491,53 +491,6 @@ pub(crate) fn split_host(s: &str) -> (String, Option<u16>) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_forms() {
-        assert_eq!(
-            split_host("mc.example.com"),
-            ("mc.example.com".into(), None)
-        );
-        assert_eq!(
-            split_host("mc.example.com:25565"),
-            ("mc.example.com".into(), Some(25565))
-        );
-        assert_eq!(split_host("[::1]:24454"), ("::1".into(), Some(24454)));
-        assert_eq!(split_host("::1"), ("::1".into(), None));
-    }
-
-    #[test]
-    fn voice_host_chooses_the_address() {
-        let secret = |host: &str, port: i32| SecretMsg {
-            secret: [0; 16],
-            server_port: port,
-            player: Uuid::nil(),
-            codec: pomme_voice::opus::Codec::Voip,
-            mtu: 1024,
-            distance: 48.0,
-            keep_alive_ms: 1000,
-            groups_enabled: false,
-            voice_host: host.into(),
-            allow_recording: false,
-        };
-        let target = Target {
-            host: "127.0.0.1:25565".into(),
-            local: false,
-        };
-        assert_eq!(
-            resolve(&target, &secret("", 24454)),
-            Some("127.0.0.1:24454".parse().unwrap())
-        );
-        assert_eq!(
-            resolve(&target, &secret("127.0.0.2:30000", 24454)),
-            Some("127.0.0.2:30000".parse().unwrap())
-        );
-    }
-}
-
 /// Keys the voice chat reads each frame.
 pub struct Keys {
     pub ptt: bool,
@@ -647,5 +600,52 @@ impl Voice {
             other => return Err(format!("unknown voice option {other:?}")),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_forms() {
+        assert_eq!(
+            split_host("mc.example.com"),
+            ("mc.example.com".into(), None)
+        );
+        assert_eq!(
+            split_host("mc.example.com:25565"),
+            ("mc.example.com".into(), Some(25565))
+        );
+        assert_eq!(split_host("[::1]:24454"), ("::1".into(), Some(24454)));
+        assert_eq!(split_host("::1"), ("::1".into(), None));
+    }
+
+    #[test]
+    fn voice_host_chooses_the_address() {
+        let secret = |host: &str, port: i32| SecretMsg {
+            secret: [0; 16],
+            server_port: port,
+            player: Uuid::nil(),
+            codec: pomme_voice::opus::Codec::Voip,
+            mtu: 1024,
+            distance: 48.0,
+            keep_alive_ms: 1000,
+            groups_enabled: false,
+            voice_host: host.into(),
+            allow_recording: false,
+        };
+        let target = Target {
+            host: "127.0.0.1:25565".into(),
+            local: false,
+        };
+        assert_eq!(
+            resolve(&target, &secret("", 24454)),
+            Some("127.0.0.1:24454".parse().unwrap())
+        );
+        assert_eq!(
+            resolve(&target, &secret("127.0.0.2:30000", 24454)),
+            Some("127.0.0.2:30000".parse().unwrap())
+        );
     }
 }
