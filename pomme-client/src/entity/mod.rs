@@ -8,6 +8,8 @@ pub mod elytra;
 pub mod ender_dragon;
 pub mod glowing;
 pub mod guardian;
+// Eternal: F3+B entity hitbox geometry.
+pub mod hitbox_debug;
 pub mod illusioner;
 pub mod light;
 // Eternal: vanilla 26.x mannequins.

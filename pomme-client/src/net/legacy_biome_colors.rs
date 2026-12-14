@@ -52,8 +52,13 @@ pub(super) fn fill<'a>(
     // What a server's biome carries, for diagnosing a black sky.
     if let Some(first) = biomes.clone().next() {
         let keys = |c: Option<&NbtCompound>| {
-            c.map(|c| c.keys().map(|k| k.to_string()).collect::<Vec<_>>().join(","))
-                .unwrap_or_default()
+            c.map(|c| {
+                c.keys()
+                    .map(|k| k.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default()
         };
         tracing::info!(
             "First biome: keys [{}], attributes [{}], effects [{}]",
@@ -69,7 +74,9 @@ pub(super) fn fill<'a>(
             let sky_only = matches!(fallback, Fallback::FromTemperature);
             (has_skylight || !sky_only)
                 && !sets(dimension)
-                && !biomes.clone().any(|biome| sets(biome.compound("attributes")))
+                && !biomes
+                    .clone()
+                    .any(|biome| sets(biome.compound("attributes")))
         })
         .collect();
     if missing.is_empty() {

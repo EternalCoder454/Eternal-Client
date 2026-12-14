@@ -387,6 +387,8 @@ pub struct GameState {
     pub sky_state: crate::renderer::SkyState,
     pub show_debug: bool,
     pub show_chunk_borders: bool,
+    /// Eternal: F3+B entity hitboxes; like vanilla, not persisted.
+    pub show_hitboxes: bool,
     /// F1 (vanilla `hideGui`): the HUD, chat, and overlays don't render.
     pub hide_gui: bool,
     /// A chord fired while F3 was held, so releasing F3 must not toggle the
@@ -762,6 +764,7 @@ impl GameState {
             sky_state: SkyState::default_day(),
             show_debug: false,
             show_chunk_borders: false,
+            show_hitboxes: false,
             hide_gui: false,
             f3_chord_consumed: false,
             debug_overlay_pending: false,
@@ -1666,7 +1669,16 @@ impl GameState {
                 self.debug_feedback("Reloading all chunks");
                 true
             }
-            // TODO: F3+B show hitboxes (no entity hitbox renderer yet)
+            // Eternal: F3+B entity hitboxes.
+            _ if bindings.matches(Action::DebugHitboxes, &input) => {
+                self.show_hitboxes = !self.show_hitboxes;
+                self.debug_feedback(if self.show_hitboxes {
+                    "Hitboxes: shown"
+                } else {
+                    "Hitboxes: hidden"
+                });
+                true
+            }
             _ if bindings.matches(Action::DebugCopyLocation, &input) => {
                 // Vanilla also crashes the game when held for 10s; not ported.
                 let p = &self.player;
@@ -6421,6 +6433,21 @@ pub fn update_game(
         );
     }
 
+    // Eternal: F3+B entity hitboxes.
+    {
+        let mut lines = Vec::new();
+        if game.show_hitboxes {
+            crate::entity::hitbox_debug::collect(
+                &game.entity_store,
+                &game.non_living_store,
+                gfx.renderer.camera_render_position(),
+                partial_tick,
+                &mut lines,
+            );
+        }
+        gfx.renderer.set_hitbox_lines(&lines);
+    }
+
     #[cfg(feature = "test-harness")]
     if gfx.renderer.write_gpu_report_if_asked()
         && let Some(path) = std::env::var_os("ETERNAL_GPU_REPORT")
@@ -8123,6 +8150,21 @@ fn eternal_debug_overlay<'a>(
             props,
         ))
     });
+    let target_entity = match game.interaction.target {
+        Some(HitResult::Entity(hit)) => game
+            .entity_store
+            .living
+            .get(&hit.entity_id)
+            .map(|e| e.entity_type)
+            .or_else(|| {
+                game.non_living_store
+                    .entities()
+                    .find(|(id, _)| *id == hit.entity_id)
+                    .map(|(_, e)| e.kind)
+            })
+            .map(|kind| (hit.entity_pos, kind.to_str().to_owned())),
+        _ => None,
+    };
     let mut entities = EntityCounts {
         items: game.item_entity_store.len() as u32,
         other: game.non_living_store.len() as u32,
@@ -8163,6 +8205,7 @@ fn eternal_debug_overlay<'a>(
             y_rot_deg: look.y_rot_deg(),
             x_rot_deg: look.x_rot_deg(),
             target,
+            target_entity,
             chunks_loaded: gfx.renderer.loaded_chunk_count(),
             sections_drawn: gfx.renderer.sections_drawn(),
             difficulty: game.server.difficulty_label(),

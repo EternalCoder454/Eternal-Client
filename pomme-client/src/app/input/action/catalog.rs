@@ -380,6 +380,15 @@ actions! {
         listed: true,
         defaults: [Keyboard(KeyCode::KeyG)],
     },
+    // Eternal: F3+B entity hitboxes.
+    DebugHitboxes => {
+        id: "key.debug.showHitboxes",
+        translation_id: Some(StringId::new("key.debug.showHitboxes")),
+        fallback: "Show Hitboxes",
+        category: Debug,
+        listed: true,
+        defaults: [Keyboard(KeyCode::KeyB)],
+    },
     DebugAdvancedTooltips => {
         id: "key.debug.showAdvancedTooltips",
         translation_id: Some(StringId::new("key.debug.showAdvancedTooltips")),

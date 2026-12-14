@@ -529,6 +529,11 @@ impl NonLivingEntity {
         }
     }
 
+    /// Eternal: its width and height, for the F3+B hitboxes.
+    pub fn dimensions_size(&self) -> (f32, f32) {
+        self.size()
+    }
+
     /// Its box at `position`.
     pub fn dimensions_box(&self, position: DVec3) -> Aabb {
         let (width, height) = self.size();

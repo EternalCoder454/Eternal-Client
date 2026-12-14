@@ -1,0 +1,63 @@
+# Eternal: F3+B entity hitboxes and the F3 "Targeted Entity" line. A cow, an
+# invisible marker armor stand with a custom name, and a text display stand
+# in a row; F3+B draws their boxes, then F3 names the cow under the crosshair.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 5"
+
+[[step]]
+expect = { player = { position = [0.5, -60.0, 0.5] } }
+
+[[step]]
+chat = "/summon minecraft:cow 0.5 -60 3.5 {NoAI:1b,Rotation:[180f,0f]}"
+
+[[step]]
+expect = { entity = "cow" }
+
+[[step]]
+chat = "/summon minecraft:armor_stand -1.5 -60 3.5 {Invisible:1b,Marker:1b,CustomName:'\"Holo Stand\"',CustomNameVisible:1b}"
+
+[[step]]
+chat = "/summon minecraft:text_display 2.5 -59 3.5 {billboard:\"center\",text:'\"Holo Text\"'}"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+look_at = [0.5, -59.3, 3.5]
+
+[[step]]
+key_down = { action = "key.debug.modifier" }
+
+[[step]]
+press = { action = "key.debug.showHitboxes" }
+
+[[step]]
+key_up = { action = "key.debug.modifier" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "hitboxes"
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "f3_cow"
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+chat = "/kill @e[type=!player]"

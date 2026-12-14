@@ -28,8 +28,8 @@ pub(crate) mod http;
 mod hud_wire;
 pub mod item_codec;
 pub mod known_packs;
-pub(crate) mod level_shape; // Eternal: chunk parse state shared with the game thread
 mod legacy_biome_colors; // Eternal: sky colours for pre-26 servers
+pub(crate) mod level_shape; // Eternal: chunk parse state shared with the game thread
 mod lifecycle_wire;
 mod map_wire;
 pub(crate) mod misc_wire;

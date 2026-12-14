@@ -21,12 +21,22 @@ pub struct ChunkBorderPipeline {
     camera_buffers: Vec<rhi::backend::Buffer>,
     vertex_buffers: Vec<rhi::backend::Buffer>,
     lines: Vec<LineVertex>,
+    max_vertices: usize,
     /// Frames whose vertex buffer predates the last `update_lines`.
     stale: [bool; MAX_FRAMES_IN_FLIGHT],
 }
 
 impl ChunkBorderPipeline {
     pub fn new(device: &rhi::backend::Device, targets: rhi::backend::PipelineTargets) -> Self {
+        Self::with_capacity(device, targets, MAX_VERTICES)
+    }
+
+    // Eternal: the F3+B hitbox lines reuse this pipeline with more room.
+    pub fn with_capacity(
+        device: &rhi::backend::Device,
+        targets: rhi::backend::PipelineTargets,
+        max_vertices: usize,
+    ) -> Self {
         let camera_layout = rhi::backend::create_bind_group_layout(device, util::VERTEX_UNIFORM);
         let pipeline_layout = rhi::backend::create_pipeline_layout(device, &[camera_layout], None);
 
@@ -41,7 +51,7 @@ impl ChunkBorderPipeline {
 
         let vertex_buffers = util::create_per_frame_host_buffers(
             device,
-            (MAX_VERTICES * size_of::<LineVertex>()) as u64,
+            (max_vertices * size_of::<LineVertex>()) as u64,
             rhi::BufferUsages::VERTEX,
             "chunk_border_verts",
         );
@@ -54,6 +64,7 @@ impl ChunkBorderPipeline {
             camera_buffers,
             vertex_buffers,
             lines: Vec::new(),
+            max_vertices,
             stale: [false; MAX_FRAMES_IN_FLIGHT],
         }
     }
@@ -146,8 +157,36 @@ impl ChunkBorderPipeline {
             push_line(&mut verts, x1, y, z0, x1, y, z1, YELLOW);
         }
 
-        verts.truncate(MAX_VERTICES);
+        verts.truncate(self.max_vertices);
         self.lines = verts;
+        self.stale = [true; MAX_FRAMES_IN_FLIGHT];
+    }
+
+    // Eternal: world-space segments (the entity hitboxes), made eye-relative
+    // here; an empty slice clears them.
+    pub fn set_world_lines(
+        &mut self,
+        lines: &[crate::entity::hitbox_debug::Line],
+        eye: glam::DVec3,
+    ) {
+        if lines.is_empty() && self.lines.is_empty() {
+            return;
+        }
+        let rel = |p: glam::DVec3| {
+            let p = p - eye;
+            [p.x as f32, p.y as f32, p.z as f32]
+        };
+        self.lines.clear();
+        for line in lines.iter().take(self.max_vertices / 2) {
+            self.lines.push(LineVertex {
+                position: rel(line.a),
+                color: line.color,
+            });
+            self.lines.push(LineVertex {
+                position: rel(line.b),
+                color: line.color,
+            });
+        }
         self.stale = [true; MAX_FRAMES_IN_FLIGHT];
     }
 

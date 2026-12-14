@@ -94,6 +94,8 @@ pub struct Location {
     pub x_rot_deg: f32,
     /// The block looked at and its state's properties.
     pub target: Option<(glam::IVec3, String, Vec<String>)>,
+    /// Eternal: vanilla's "Targeted Entity": its position and registry id.
+    pub target_entity: Option<(DVec3, String)>,
     pub chunks_loaded: u32,
     pub sections_drawn: u32,
     /// Eternal: the server's `change_difficulty`.
@@ -304,6 +306,13 @@ impl Painter<'_, '_> {
             lines.push(kv("Looking at", format!("{} {} {}", at.x, at.y, at.z)));
             lines.push(vec![(format!("  {id}"), VALUE)]);
             lines.extend(props.iter().map(|p| vec![(format!("  {p}"), LABEL)]));
+        }
+        if let Some((at, id)) = &l.target_entity {
+            lines.push(kv(
+                "Targeted Entity",
+                format!("{:.2}, {:.2}, {:.2}", at.x, at.y, at.z),
+            ));
+            lines.push(vec![(format!("  {id}"), VALUE)]);
         }
         lines.push(kv(
             "Chunks",

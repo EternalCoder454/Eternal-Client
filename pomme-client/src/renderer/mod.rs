@@ -411,6 +411,8 @@ pub struct Renderer {
     skin_preview: SkinPreviewPipeline,
     book_preview: BookPreviewPipeline,
     chunk_border_pipeline: ChunkBorderPipeline,
+    // Eternal: F3+B entity hitbox lines.
+    hitbox_pipeline: ChunkBorderPipeline,
     item_entity_pipeline: ItemEntityPipeline,
     /// Eternal: the local player's hand (0 main, 1 off) holding the rod they
     /// fish with, which draws cast.
@@ -764,6 +766,13 @@ impl Renderer {
             swapchain_state.targets(),
         );
 
+        // Eternal: F3+B entity hitboxes.
+        let hitbox_pipeline = pipelines::chunk_borders::ChunkBorderPipeline::with_capacity(
+            &ctx.device,
+            swapchain_state.targets(),
+            crate::entity::hitbox_debug::MAX_LINES * 2,
+        );
+
         let chunk_buffers = ChunkBufferStore::new(&ctx.device, ctx.indirect_draw);
 
         let mut item_entity_pipeline = pipelines::item_entity::ItemEntityPipeline::new(
@@ -845,6 +854,7 @@ impl Renderer {
             shader_pack_selected: None,
             pack_world: Default::default(),
             chunk_border_pipeline,
+            hitbox_pipeline,
             item_entity_pipeline,
             held_item_pipeline,
             weather_pipeline,
@@ -1523,6 +1533,8 @@ impl Renderer {
             self.cloud_pipeline
                 .recreate_pipeline(&self.ctx.device, targets);
             self.chunk_border_pipeline
+                .recreate_pipeline(&self.ctx.device, targets);
+            self.hitbox_pipeline
                 .recreate_pipeline(&self.ctx.device, targets);
         }
         self.entity_outline
@@ -2226,6 +2238,12 @@ impl Renderer {
 
     pub fn render_assets(&self) -> &BlockRenderAssets {
         &self.render_assets
+    }
+
+    /// Eternal: the F3+B hitbox lines for this frame; empty clears them.
+    pub fn set_hitbox_lines(&mut self, lines: &[crate::entity::hitbox_debug::Line]) {
+        let eye = self.camera_render_position();
+        self.hitbox_pipeline.set_world_lines(lines, eye);
     }
 
     pub fn update_chunk_borders(&mut self, min_y: i32, max_y: i32) {
@@ -3243,6 +3261,7 @@ impl Renderer {
             self.entity_shadow_pipeline.update_camera(frame, &uniform);
             self.block_entity_pipeline.update_camera(frame, &uniform);
             self.chunk_border_pipeline.update_camera(frame, &uniform);
+            self.hitbox_pipeline.update_camera(frame, &uniform);
             self.item_entity_pipeline.update_camera(frame, &uniform);
             self.weather_pipeline.update_camera(frame, &uniform);
             self.world_border_pipeline.update_camera(frame, &uniform);
@@ -3719,6 +3738,14 @@ impl Renderer {
                     if let Some((_, Some(pack))) = &mut self.shader_pack {
                         pack.draw_final(&self.ctx.device, &mut pass, frame);
                     }
+                    // Eternal: dropped and thrown items, over the final image
+                    // against the pack's depth, until `gbuffers_*` draws them.
+                    self.item_entity_pipeline.draw(
+                        &self.ctx.device,
+                        &mut pass,
+                        frame,
+                        item_entities,
+                    );
                     // Eternal: holograms and name tags, over the final image.
                     self.world_text_pipeline.draw(&mut pass, frame);
                     0.0
@@ -3919,6 +3946,7 @@ impl Renderer {
                     if *show_chunk_borders {
                         self.chunk_border_pipeline.draw(&mut pass, frame);
                     }
+                    self.hitbox_pipeline.draw(&mut pass, frame);
                     self.world_text_pipeline.draw(&mut pass, frame);
                     // Last in the pass, as in vanilla: the walls write depth,
                     // which would cut off anything drawn behind them after.
@@ -4379,6 +4407,7 @@ impl Drop for Renderer {
         self.moving_block_buffers.destroy(&self.ctx.device);
         self.block_entity_pipeline.destroy(&self.ctx.device);
         self.chunk_border_pipeline.destroy(&self.ctx.device);
+        self.hitbox_pipeline.destroy(&self.ctx.device);
         self.item_entity_pipeline.destroy(&self.ctx.device);
         self.held_item_pipeline.destroy(&self.ctx.device);
         if let Some(glint) = self.glint_texture.take() {

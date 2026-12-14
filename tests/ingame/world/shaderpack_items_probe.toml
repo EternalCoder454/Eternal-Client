@@ -1,0 +1,55 @@
+# Probe: do item/snowball entities draw with a shader pack, near and high up?
+[[step]]
+wait_ms = 2000
+[[step]]
+chat = "/gamemode creative"
+[[step]]
+chat = "/time set 6000"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 0"
+[[step]]
+expect = { player = { position = [71.5, -60.0, 46.5] } }
+[[step]]
+chat = "/summon minecraft:item 70.5 -58.5 50.5 {Item:{id:\"minecraft:diamond_sword\",count:1},NoGravity:1b,Age:-32768,PickupDelay:32767,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:snowball 72.5 -58.5 50.5 {NoGravity:1b,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:item 70.5 -48 56.5 {Item:{id:\"minecraft:diamond_sword\",count:1},NoGravity:1b,Age:-32768,PickupDelay:32767,Tags:[\"pack\"]}"
+[[step]]
+chat = "/summon minecraft:snowball 72.5 -48 56.5 {NoGravity:1b,Tags:[\"pack\"]}"
+[[step]]
+expect = { entity = "snowball" }
+[[step]]
+press = { action = "key.toggleGui" }
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+[[step]]
+wait_ms = 15000
+[[step]]
+expect = { terrain = "settled" }
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -5"
+[[step]]
+wait_ms = 1000
+[[step]]
+screenshot = "sh_near"
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -40"
+[[step]]
+wait_ms = 1000
+[[step]]
+screenshot = "sh_high"
+[[step]]
+option = { shader_pack = "" }
+[[step]]
+wait_ms = 2500
+[[step]]
+chat = "/tp @s 71.5 -60 46.5 0 -5"
+[[step]]
+wait_ms = 1000
+[[step]]
+screenshot = "off_near"
+[[step]]
+chat = "/kill @e[tag=pack]"
+[[step]]
+press = { action = "key.toggleGui" }
