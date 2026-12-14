@@ -1,5 +1,6 @@
-//! Blocks a piston is moving, drawn as terrain: meshed each frame by
-//! `MeshDispatcher::mesh_moving_block` and drawn through the chunk pipelines
+//! Blocks a piston is moving, drawn as terrain: meshed by
+//! `MeshDispatcher::mesh_moving_block` (Eternal: once a tick, moved each
+//! frame) and drawn through the chunk pipelines
 //! with a one-instance origin per block, like vanilla's `solidMovingBlock`,
 //! `cutoutMovingBlock` and `translucentMovingBlock` render types.
 

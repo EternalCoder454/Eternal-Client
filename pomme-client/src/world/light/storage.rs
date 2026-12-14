@@ -12,9 +12,8 @@
 //! - `retainData` is never called on the vanilla client, so the retained-
 //!   column re-stash in `markNewInconsistencies` is omitted.
 
-use std::collections::{HashMap, HashSet};
-
 use super::data::DataLayer;
+use super::fast_hash::{Map as HashMap, Set as HashSet};
 use super::queue::Dir;
 
 /// A block position in the light engine's world space.
@@ -137,15 +136,27 @@ pub(crate) struct StorageCore {
 impl StorageCore {
     pub fn new() -> Self {
         Self {
-            section_states: HashMap::new(),
-            columns_with_sources: HashSet::new(),
-            updating: HashMap::new(),
-            queued: HashMap::new(),
-            to_remove: HashSet::new(),
-            changed_sections: HashSet::new(),
-            affected_sections: HashSet::new(),
+            section_states: HashMap::default(),
+            columns_with_sources: HashSet::default(),
+            updating: HashMap::default(),
+            queued: HashMap::default(),
+            to_remove: HashSet::default(),
+            changed_sections: HashSet::default(),
+            affected_sections: HashSet::default(),
             has_inconsistencies: false,
         }
+    }
+
+    /// Eternal: hands back the room maps and sets kept from a bigger world.
+    pub fn shrink(&mut self) {
+        use crate::shrink::ShrinkSparse;
+        self.section_states.shrink_sparse();
+        self.columns_with_sources.shrink_sparse();
+        self.updating.shrink_sparse();
+        self.queued.shrink_sparse();
+        self.to_remove.shrink_sparse();
+        self.changed_sections.shrink_sparse();
+        self.affected_sections.shrink_sparse();
     }
 
     pub fn storing_light_for_section(&self, key: SectionKey) -> bool {

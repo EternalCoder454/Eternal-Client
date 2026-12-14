@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Eternal: custom item models, as a server's own pack draws its items",
+    "min_format": 97,
+    "max_format": 97
+  }
+}

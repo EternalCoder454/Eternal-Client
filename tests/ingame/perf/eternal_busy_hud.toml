@@ -1,0 +1,654 @@
+# Eternal: a timing run, not a check. A busy HUD: a screen full of coloured
+# and clickable chat (100 lines of history), a 15-row sidebar with team
+# prefixes, a tab-list column objective, three boss bars, a title, an action
+# bar and the survival bars, with VSync and the frame limit off. One
+# `frame_times` line.
+
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = '/gamemode survival'
+
+[[step]]
+chat = '/xp set @s 30 levels'
+
+[[step]]
+chat = '/time set noon'
+
+[[step]]
+chat = '/tp @s 0 -60 0 0 20'
+
+[[step]]
+chat = '/scoreboard objectives add lobby dummy "Hypixel SkyBlock"'
+
+[[step]]
+chat = '/scoreboard objectives setdisplay sidebar lobby'
+
+[[step]]
+chat = '/scoreboard objectives add hp dummy "Health"'
+
+[[step]]
+chat = '/scoreboard objectives setdisplay list hp'
+
+[[step]]
+chat = '/team add t00'
+
+[[step]]
+chat = '/team modify t00 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t00 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t00 Player00'
+
+[[step]]
+chat = '/scoreboard players set Player00 lobby 100'
+
+[[step]]
+chat = '/scoreboard players set Player00 hp 20'
+
+[[step]]
+chat = '/team add t01'
+
+[[step]]
+chat = '/team modify t01 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t01 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t01 Player01'
+
+[[step]]
+chat = '/scoreboard players set Player01 lobby 99'
+
+[[step]]
+chat = '/scoreboard players set Player01 hp 19'
+
+[[step]]
+chat = '/team add t02'
+
+[[step]]
+chat = '/team modify t02 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t02 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t02 Player02'
+
+[[step]]
+chat = '/scoreboard players set Player02 lobby 98'
+
+[[step]]
+chat = '/scoreboard players set Player02 hp 18'
+
+[[step]]
+chat = '/team add t03'
+
+[[step]]
+chat = '/team modify t03 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t03 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t03 Player03'
+
+[[step]]
+chat = '/scoreboard players set Player03 lobby 97'
+
+[[step]]
+chat = '/scoreboard players set Player03 hp 17'
+
+[[step]]
+chat = '/team add t04'
+
+[[step]]
+chat = '/team modify t04 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t04 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t04 Player04'
+
+[[step]]
+chat = '/scoreboard players set Player04 lobby 96'
+
+[[step]]
+chat = '/scoreboard players set Player04 hp 16'
+
+[[step]]
+chat = '/team add t05'
+
+[[step]]
+chat = '/team modify t05 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t05 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t05 Player05'
+
+[[step]]
+chat = '/scoreboard players set Player05 lobby 95'
+
+[[step]]
+chat = '/scoreboard players set Player05 hp 15'
+
+[[step]]
+chat = '/team add t06'
+
+[[step]]
+chat = '/team modify t06 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t06 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t06 Player06'
+
+[[step]]
+chat = '/scoreboard players set Player06 lobby 94'
+
+[[step]]
+chat = '/scoreboard players set Player06 hp 14'
+
+[[step]]
+chat = '/team add t07'
+
+[[step]]
+chat = '/team modify t07 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t07 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t07 Player07'
+
+[[step]]
+chat = '/scoreboard players set Player07 lobby 93'
+
+[[step]]
+chat = '/scoreboard players set Player07 hp 13'
+
+[[step]]
+chat = '/team add t08'
+
+[[step]]
+chat = '/team modify t08 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t08 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t08 Player08'
+
+[[step]]
+chat = '/scoreboard players set Player08 lobby 92'
+
+[[step]]
+chat = '/scoreboard players set Player08 hp 12'
+
+[[step]]
+chat = '/team add t09'
+
+[[step]]
+chat = '/team modify t09 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t09 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t09 Player09'
+
+[[step]]
+chat = '/scoreboard players set Player09 lobby 91'
+
+[[step]]
+chat = '/scoreboard players set Player09 hp 11'
+
+[[step]]
+chat = '/team add t10'
+
+[[step]]
+chat = '/team modify t10 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t10 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t10 Player10'
+
+[[step]]
+chat = '/scoreboard players set Player10 lobby 90'
+
+[[step]]
+chat = '/scoreboard players set Player10 hp 10'
+
+[[step]]
+chat = '/team add t11'
+
+[[step]]
+chat = '/team modify t11 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t11 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t11 Player11'
+
+[[step]]
+chat = '/scoreboard players set Player11 lobby 89'
+
+[[step]]
+chat = '/scoreboard players set Player11 hp 9'
+
+[[step]]
+chat = '/team add t12'
+
+[[step]]
+chat = '/team modify t12 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t12 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t12 Player12'
+
+[[step]]
+chat = '/scoreboard players set Player12 lobby 88'
+
+[[step]]
+chat = '/scoreboard players set Player12 hp 8'
+
+[[step]]
+chat = '/team add t13'
+
+[[step]]
+chat = '/team modify t13 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t13 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t13 Player13'
+
+[[step]]
+chat = '/scoreboard players set Player13 lobby 87'
+
+[[step]]
+chat = '/scoreboard players set Player13 hp 7'
+
+[[step]]
+chat = '/team add t14'
+
+[[step]]
+chat = '/team modify t14 prefix {text:"[MVP+] ",color:"aqua"}'
+
+[[step]]
+chat = '/team modify t14 suffix {text:" **",color:"gold"}'
+
+[[step]]
+chat = '/team join t14 Player14'
+
+[[step]]
+chat = '/scoreboard players set Player14 lobby 86'
+
+[[step]]
+chat = '/scoreboard players set Player14 hp 6'
+
+[[step]]
+chat = '/bossbar add pomme:b0 {text:"Boss bar 0",color:"red"}'
+
+[[step]]
+chat = '/bossbar set pomme:b0 players @a'
+
+[[step]]
+chat = '/bossbar set pomme:b0 value 30'
+
+[[step]]
+chat = '/bossbar add pomme:b1 {text:"Boss bar 1",color:"red"}'
+
+[[step]]
+chat = '/bossbar set pomme:b1 players @a'
+
+[[step]]
+chat = '/bossbar set pomme:b1 value 50'
+
+[[step]]
+chat = '/bossbar add pomme:b2 {text:"Boss bar 2",color:"red"}'
+
+[[step]]
+chat = '/bossbar set pomme:b2 players @a'
+
+[[step]]
+chat = '/bossbar set pomme:b2 value 70'
+
+[[step]]
+chat = '/title @a times 0 100000 0'
+
+[[step]]
+chat = '/title @a subtitle {text:"a subtitle",color:"yellow"}'
+
+[[step]]
+chat = '/title @a title {text:"BED WARS",color:"gold",bold:true}'
+
+[[step]]
+chat = '/title @a actionbar {text:"+12 Coins  Combo x5",color:"green"}'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[0] ","color":"gray"},{"text":"[MVP+] Player0","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player0 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 0","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[1] ","color":"gray"},{"text":"[MVP+] Player1","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player1 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 1","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[2] ","color":"gray"},{"text":"[MVP+] Player2","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player2 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 2","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[3] ","color":"gray"},{"text":"[MVP+] Player3","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player3 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 3","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[4] ","color":"gray"},{"text":"[MVP+] Player4","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player4 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 4","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[5] ","color":"gray"},{"text":"[MVP+] Player5","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player5 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 5","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[6] ","color":"gray"},{"text":"[MVP+] Player6","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player6 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 6","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[7] ","color":"gray"},{"text":"[MVP+] Player7","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player7 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 7","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[8] ","color":"gray"},{"text":"[MVP+] Player8","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player8 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 8","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[9] ","color":"gray"},{"text":"[MVP+] Player9","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player9 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 9","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[10] ","color":"gray"},{"text":"[MVP+] Player10","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player10 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 10","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[11] ","color":"gray"},{"text":"[MVP+] Player11","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player11 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 11","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[12] ","color":"gray"},{"text":"[MVP+] Player12","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player12 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 12","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[13] ","color":"gray"},{"text":"[MVP+] Player13","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player13 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 13","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[14] ","color":"gray"},{"text":"[MVP+] Player14","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player14 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 14","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[15] ","color":"gray"},{"text":"[MVP+] Player15","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player15 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 15","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[16] ","color":"gray"},{"text":"[MVP+] Player16","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player16 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 16","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[17] ","color":"gray"},{"text":"[MVP+] Player17","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player17 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 17","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[18] ","color":"gray"},{"text":"[MVP+] Player18","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player18 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 18","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[19] ","color":"gray"},{"text":"[MVP+] Player19","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player19 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 19","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[20] ","color":"gray"},{"text":"[MVP+] Player20","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player20 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 20","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[21] ","color":"gray"},{"text":"[MVP+] Player21","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player21 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 21","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[22] ","color":"gray"},{"text":"[MVP+] Player22","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player22 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 22","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[23] ","color":"gray"},{"text":"[MVP+] Player23","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player23 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 23","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[24] ","color":"gray"},{"text":"[MVP+] Player24","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player24 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 24","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[25] ","color":"gray"},{"text":"[MVP+] Player25","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player25 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 25","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[26] ","color":"gray"},{"text":"[MVP+] Player26","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player26 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 26","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[27] ","color":"gray"},{"text":"[MVP+] Player27","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player27 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 27","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[28] ","color":"gray"},{"text":"[MVP+] Player28","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player28 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 28","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[29] ","color":"gray"},{"text":"[MVP+] Player29","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player29 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 29","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[30] ","color":"gray"},{"text":"[MVP+] Player30","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player30 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 30","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[31] ","color":"gray"},{"text":"[MVP+] Player31","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player31 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 31","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[32] ","color":"gray"},{"text":"[MVP+] Player32","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player32 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 32","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[33] ","color":"gray"},{"text":"[MVP+] Player33","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player33 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 33","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[34] ","color":"gray"},{"text":"[MVP+] Player34","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player34 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 34","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[35] ","color":"gray"},{"text":"[MVP+] Player35","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player35 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 35","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[36] ","color":"gray"},{"text":"[MVP+] Player36","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player36 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 36","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[37] ","color":"gray"},{"text":"[MVP+] Player37","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player37 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 37","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[38] ","color":"gray"},{"text":"[MVP+] Player38","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player38 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 38","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[39] ","color":"gray"},{"text":"[MVP+] Player39","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player39 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 39","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[40] ","color":"gray"},{"text":"[MVP+] Player40","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player40 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 40","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[41] ","color":"gray"},{"text":"[MVP+] Player41","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player41 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 41","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[42] ","color":"gray"},{"text":"[MVP+] Player42","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player42 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 42","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[43] ","color":"gray"},{"text":"[MVP+] Player43","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player43 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 43","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[44] ","color":"gray"},{"text":"[MVP+] Player44","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player44 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 44","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[45] ","color":"gray"},{"text":"[MVP+] Player45","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player45 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 45","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[46] ","color":"gray"},{"text":"[MVP+] Player46","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player46 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 46","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[47] ","color":"gray"},{"text":"[MVP+] Player47","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player47 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 47","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[48] ","color":"gray"},{"text":"[MVP+] Player48","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player48 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 48","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[49] ","color":"gray"},{"text":"[MVP+] Player49","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player49 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 49","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[50] ","color":"gray"},{"text":"[MVP+] Player50","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player50 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 50","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[51] ","color":"gray"},{"text":"[MVP+] Player51","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player51 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 51","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[52] ","color":"gray"},{"text":"[MVP+] Player52","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player52 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 52","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[53] ","color":"gray"},{"text":"[MVP+] Player53","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player53 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 53","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[54] ","color":"gray"},{"text":"[MVP+] Player54","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player54 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 54","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[55] ","color":"gray"},{"text":"[MVP+] Player55","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player55 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 55","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[56] ","color":"gray"},{"text":"[MVP+] Player56","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player56 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 56","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[57] ","color":"gray"},{"text":"[MVP+] Player57","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player57 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 57","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[58] ","color":"gray"},{"text":"[MVP+] Player58","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player58 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 58","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[59] ","color":"gray"},{"text":"[MVP+] Player59","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player59 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 59","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[60] ","color":"gray"},{"text":"[MVP+] Player60","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player60 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 60","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[61] ","color":"gray"},{"text":"[MVP+] Player61","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player61 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 61","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[62] ","color":"gray"},{"text":"[MVP+] Player62","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player62 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 62","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[63] ","color":"gray"},{"text":"[MVP+] Player63","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player63 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 63","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[64] ","color":"gray"},{"text":"[MVP+] Player64","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player64 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 64","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[65] ","color":"gray"},{"text":"[MVP+] Player65","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player65 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 65","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[66] ","color":"gray"},{"text":"[MVP+] Player66","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player66 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 66","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[67] ","color":"gray"},{"text":"[MVP+] Player67","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player67 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 67","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[68] ","color":"gray"},{"text":"[MVP+] Player68","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player68 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 68","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[69] ","color":"gray"},{"text":"[MVP+] Player69","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player69 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 69","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[70] ","color":"gray"},{"text":"[MVP+] Player70","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player70 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 70","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[71] ","color":"gray"},{"text":"[MVP+] Player71","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player71 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 71","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[72] ","color":"gray"},{"text":"[MVP+] Player72","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player72 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 72","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[73] ","color":"gray"},{"text":"[MVP+] Player73","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player73 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 73","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[74] ","color":"gray"},{"text":"[MVP+] Player74","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player74 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 74","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[75] ","color":"gray"},{"text":"[MVP+] Player75","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player75 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 75","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[76] ","color":"gray"},{"text":"[MVP+] Player76","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player76 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 76","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[77] ","color":"gray"},{"text":"[MVP+] Player77","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player77 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 77","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[78] ","color":"gray"},{"text":"[MVP+] Player78","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player78 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 78","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[79] ","color":"gray"},{"text":"[MVP+] Player79","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player79 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 79","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[80] ","color":"gray"},{"text":"[MVP+] Player80","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player80 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 80","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[81] ","color":"gray"},{"text":"[MVP+] Player81","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player81 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 81","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[82] ","color":"gray"},{"text":"[MVP+] Player82","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player82 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 82","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[83] ","color":"gray"},{"text":"[MVP+] Player83","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player83 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 83","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[84] ","color":"gray"},{"text":"[MVP+] Player84","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player84 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 84","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[85] ","color":"gray"},{"text":"[MVP+] Player85","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player85 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 85","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[86] ","color":"gray"},{"text":"[MVP+] Player86","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player86 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 86","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[87] ","color":"gray"},{"text":"[MVP+] Player87","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player87 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 87","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[88] ","color":"gray"},{"text":"[MVP+] Player88","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player88 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 88","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[89] ","color":"gray"},{"text":"[MVP+] Player89","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player89 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 89","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[90] ","color":"gray"},{"text":"[MVP+] Player90","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player90 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 90","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[91] ","color":"gray"},{"text":"[MVP+] Player91","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player91 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 91","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[92] ","color":"gray"},{"text":"[MVP+] Player92","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player92 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 92","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[93] ","color":"gray"},{"text":"[MVP+] Player93","color":"yellow","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player93 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 93","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[94] ","color":"gray"},{"text":"[MVP+] Player94","color":"green","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player94 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 94","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[95] ","color":"gray"},{"text":"[MVP+] Player95","color":"aqua","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player95 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 95","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[96] ","color":"gray"},{"text":"[MVP+] Player96","color":"light_purple","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player96 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 96","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[97] ","color":"gray"},{"text":"[MVP+] Player97","color":"white","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player97 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 97","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[98] ","color":"gray"},{"text":"[MVP+] Player98","color":"red","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player98 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 98","color":"white"}]'
+
+[[step]]
+chat = '/tellraw @s [{"text":"[99] ","color":"gray"},{"text":"[MVP+] Player99","color":"gold","bold":true,"clickEvent":{"action":"suggest_command","value":"/msg Player99 "},"hoverEvent":{"action":"show_text","contents":"Click to message"}},{"text":": the quick brown fox jumps over the lazy dog 99","color":"white"}]'
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "busy_hud"
+
+[[step]]
+frame_times = { ms = 6000 }

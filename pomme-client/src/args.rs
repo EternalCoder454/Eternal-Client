@@ -3,7 +3,7 @@ use clap::Parser;
 use crate::dirs::DataDirs;
 
 #[derive(Parser, Debug)]
-#[command(name = "pomme", about = "Minecraft client")]
+#[command(name = "eternal-client", about = "Minecraft client")]
 pub struct LaunchArgs {
     #[arg(long)]
     pub version: Option<String>,
@@ -25,6 +25,12 @@ pub struct LaunchArgs {
     #[arg(long)]
     pub access_token: Option<String>,
 
+    /// Which stored Microsoft account to restore, by uuid, when there are
+    /// several (Eternal Client's launcher passes the one picked there). It
+    /// only chooses among accounts already signed in on this computer.
+    #[arg(long)]
+    pub account: Option<String>,
+
     /// Passed by the old launcher, which keeps its own copies of the client
     /// up to date; it turns off the client's own update.
     #[arg(long)]
@@ -34,6 +40,11 @@ pub struct LaunchArgs {
     /// Client Updates option when the newest build won't start.
     #[arg(long)]
     pub no_update: bool,
+
+    /// Starts without loading the native plugins in the `plugins` folder,
+    /// e.g. when one keeps the game from starting.
+    #[arg(long)]
+    pub no_plugins: bool,
 
     #[arg(long)]
     pub assets_dir: Option<String>,

@@ -4,6 +4,7 @@
 #include "camera_ubo.glsl"
 #include "packing.glsl"
 #include "lightmap.glsl"
+#include "dyn_light.glsl"
 
 // Binding 0: packed section-local terrain vertex.
 layout(location = 0) in vec2 in_pos_xy;
@@ -27,7 +28,10 @@ void main() {
     vec3 rel = vec3(in_origin - camera_block.xyz) - camera_pos.xyz + local;
     gl_Position = view_proj * vec4(rel, 1.0);
     v_sprite_uv = unpack_sprite_uv(in_uv);
-    v_color = terrain_vertex_color(in_light_tint, in_uv);
+    // Eternal: dynamic lights raise the block light.
+    vec2 light = vec2(round(in_light_tint.r * 255.0), float(in_uv >> 24));
+    if (dyn_info.x > 0.5) light.x = max(light.x, dynamic_block_level(rel) * 16.0);
+    v_color = in_light_tint.gba * sample_lightmap(light).rgb;
     // Vanilla `terrain.vsh`: fully visible within 16 blocks, the section's
     // fade by 32.
     const float FULLY_VISIBLE_RANGE = 16.0;

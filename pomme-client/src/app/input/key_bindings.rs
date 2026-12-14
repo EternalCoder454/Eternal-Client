@@ -30,6 +30,17 @@ impl Default for KeyBindings {
     }
 }
 
+impl KeyBindings {
+    /// Eternal: one shared copy of [`KeyBindings::default`], for text
+    /// formatting with no player bindings at hand, which runs per sign and
+    /// tooltip line every frame.
+    pub fn defaults() -> &'static KeyBindings {
+        static DEFAULTS: std::sync::LazyLock<KeyBindings> =
+            std::sync::LazyLock::new(KeyBindings::default);
+        &DEFAULTS
+    }
+}
+
 impl Serialize for KeyBindings {
     /// Sorted by action id so options.json stays stable across saves.
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>

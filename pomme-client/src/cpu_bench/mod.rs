@@ -8,10 +8,13 @@ mod collision;
 mod dispatch;
 mod distant;
 mod fixtures;
+mod light;
 mod lists;
 mod mesh;
 mod mesh_hash;
+mod net;
 mod occlusion;
+mod tab_list;
 
 use criterion::Criterion;
 
@@ -39,14 +42,19 @@ pub fn run(version: &str, dirs: &DataDirs, filter: Option<&str>) -> i32 {
             return 1;
         };
         mesh::bench(&mut c, &assets);
+        light::bench_flat(&mut c, &assets);
         dispatch::bench(&mut c, &assets);
         occlusion::bench_sections(&mut c, &assets);
         distant::bench(&mut c, &assets);
     }
+    light::bench_engine(&mut c, block_state_table);
+    light::bench_edits(&mut c, block_state_table); // Eternal:
     chunk_decode::bench(&mut c, block_state_table);
     collision::bench(&mut c, block_state_table);
+    net::bench(&mut c, block_state_table);
     lists::bench(&mut c);
     occlusion::bench_walk(&mut c);
+    tab_list::bench(&mut c); // Eternal:
 
     c.final_summary();
     0

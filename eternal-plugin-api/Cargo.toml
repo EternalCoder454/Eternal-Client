@@ -1,0 +1,10 @@
+[package]
+name = "eternal-plugin-api"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Write native Eternal Client plugins in Rust"
+
+# No dependencies on purpose: a plugin links only this crate, and nothing in
+# it crosses the boundary except `#[repr(C)]` types and `extern "C"` functions.
+[dependencies]

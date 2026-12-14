@@ -25,7 +25,7 @@ use crate::world::block::BlockStateTable;
 /// it names, so a fix forces its entry out.
 const KNOWN_GAPS: &[Gap] = &[
     // TODO: one 26.3 registry element doesn't decode.
-    gap("26.3", "26.3", "registry_data", "an element"),
+    gap("26.3", "26.4", "registry_data", "an element"),
     gap("1.20.1", "1.21.1", "recipe", "no native equivalent"),
     gap(
         "1.20.1",
@@ -36,7 +36,7 @@ const KNOWN_GAPS: &[Gap] = &[
     gap("1.20.1", "1.20.4", "update_advancements", "old-form icons"),
     gap("1.20.1", "1.20.2", "server_data", "never read"),
     gap("1.20.1", "1.20.1", "update_enabled_features", "never read"),
-    gap("26.3", "26.3", "post_effects", "never read"),
+    gap("26.3", "26.4", "post_effects", "never read"),
 ];
 
 struct Gap {

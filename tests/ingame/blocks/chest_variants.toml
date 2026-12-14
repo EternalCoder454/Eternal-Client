@@ -1,0 +1,101 @@
+# Every chest draws as its model in its own texture: a row of single chests
+# (normal, trapped, ender, the four copper stages and a waxed one), and
+# behind it double chests of normal, trapped and copper, each half in its
+# material's left or right sheet. Their items draw too, each in its own
+# sheet: in the hotbar, and the trapped chest in hand.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 2304.5 -59 8.5 180 25"
+
+[[step]]
+expect = { block = "grass_block", at = [2304, -61, 0] }
+
+[[step]]
+chat = "/setblock 2300 -60 3 minecraft:chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2301 -60 3 minecraft:trapped_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2302 -60 3 minecraft:ender_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2303 -60 3 minecraft:copper_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2304 -60 3 minecraft:exposed_copper_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2305 -60 3 minecraft:weathered_copper_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2306 -60 3 minecraft:oxidized_copper_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2307 -60 3 minecraft:waxed_weathered_copper_chest[facing=south]"
+
+[[step]]
+chat = "/setblock 2300 -60 0 minecraft:chest[facing=south,type=right]"
+
+[[step]]
+chat = "/setblock 2301 -60 0 minecraft:chest[facing=south,type=left]"
+
+[[step]]
+chat = "/setblock 2303 -60 0 minecraft:trapped_chest[facing=south,type=right]"
+
+[[step]]
+chat = "/setblock 2304 -60 0 minecraft:trapped_chest[facing=south,type=left]"
+
+[[step]]
+chat = "/setblock 2306 -60 0 minecraft:oxidized_copper_chest[facing=south,type=right]"
+
+[[step]]
+chat = "/setblock 2307 -60 0 minecraft:oxidized_copper_chest[facing=south,type=left]"
+
+[[step]]
+expect = { block = "oxidized_copper_chest", at = [2307, -60, 0] }
+
+[[step]]
+chat = "/give @s minecraft:trapped_chest"
+
+[[step]]
+chat = "/give @s minecraft:chest"
+
+[[step]]
+chat = "/give @s minecraft:ender_chest"
+
+[[step]]
+chat = "/give @s minecraft:copper_chest"
+
+[[step]]
+chat = "/give @s minecraft:exposed_copper_chest"
+
+[[step]]
+chat = "/give @s minecraft:weathered_copper_chest"
+
+[[step]]
+chat = "/give @s minecraft:oxidized_copper_chest"
+
+[[step]]
+chat = "/give @s minecraft:waxed_oxidized_copper_chest"
+
+[[step]]
+expect = { slot = 43, item = "waxed_oxidized_copper_chest" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "chests"
+
+[[step]]
+chat = "/fill 2299 -60 -1 2308 -59 4 minecraft:air"

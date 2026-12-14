@@ -6,7 +6,7 @@
 use std::io::{self, Read as _};
 
 use flate2::Compression;
-use flate2::bufread::{ZlibDecoder, ZlibEncoder};
+use flate2::bufread::ZlibEncoder;
 use pomme_protocol::wire::{read_varint, write_varint};
 use thiserror::Error;
 
@@ -53,6 +53,12 @@ pub fn split(bytes: &[u8]) -> Result<Option<(&[u8], usize)>, FrameError> {
         .map(|frame| (frame, start + length)))
 }
 
+thread_local! {
+    /// Eternal: see [`unpack`].
+    static INFLATER: std::cell::RefCell<flate2::Decompress> =
+        std::cell::RefCell::new(flate2::Decompress::new(true));
+}
+
 /// `CompressionDecoder.decode`: a frame's packet, inflated when the server
 /// compressed it. `compressed` is whether a threshold is set.
 // Vanilla's client leaves the declared size unchecked
@@ -78,9 +84,13 @@ pub fn unpack(frame: &[u8], compressed: bool) -> Result<Box<[u8]>, FrameError> {
     let mut packet = Vec::with_capacity(declared);
     // Vanilla inflates into a buffer of the declared size, so a longer
     // payload is cut off there and only a shorter one is an error.
-    ZlibDecoder::new(body)
-        .take(declared as u64)
-        .read_to_end(&mut packet)
+    // Eternal: through one inflater per thread, reset for each packet,
+    // rather than a new one (its state and 32 KiB window) every time.
+    INFLATER
+        .with_borrow_mut(|inflater| {
+            inflater.reset(true);
+            inflater.decompress_vec(body, &mut packet, flate2::FlushDecompress::Finish)
+        })
         .map_err(|e| FrameError::Compression(e.to_string()))?;
     if packet.len() != declared {
         return Err(FrameError::Compression(format!(
@@ -199,6 +209,44 @@ mod tests {
             unpack(&huge, true),
             Err(FrameError::Compression(_))
         ));
+    }
+
+    /// Eternal: inflating a join's worth of chunk-sized packets, timed
+    /// (`cargo test --release -p pomme-client --lib frame::tests::inflate_speed
+    /// -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn inflate_speed() {
+        // A column's worth of packed palette indices and light: runs of a
+        // few values with some noise, as terrain is.
+        let mut seed = 0x2545_f491_u32;
+        let packet: Vec<u8> = (0..48 * 1024)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                if seed % 5 == 0 {
+                    seed as u8
+                } else {
+                    (i / 97 % 6) as u8
+                }
+            })
+            .collect();
+        let wire = pack(&packet, Some(256)).unwrap();
+        let (frame, _) = split(&wire).unwrap().unwrap();
+        let started = std::time::Instant::now();
+        let runs = 4000;
+        for _ in 0..runs {
+            assert_eq!(unpack(frame, true).unwrap().len(), packet.len());
+        }
+        let elapsed = started.elapsed();
+        println!(
+            "INFLATE {runs} x {} KiB ({} KiB on the wire): {:?}, {:.1} us each",
+            packet.len() / 1024,
+            frame.len() / 1024,
+            elapsed,
+            elapsed.as_secs_f64() * 1e6 / f64::from(runs),
+        );
     }
 
     #[test]

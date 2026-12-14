@@ -33,6 +33,19 @@ pub fn server_hash(server_id: &str, shared_secret: &[u8], public_key: &[u8]) -> 
     }
 }
 
+/// Eternal: opens the shared HTTP client's connection to the session server
+/// in the background, so a join that has to authenticate doesn't wait on
+/// its DNS, TCP and TLS handshakes. The pool keeps it for the 90 s a join
+/// can take; what the request returns doesn't matter.
+pub fn warm() {
+    tokio::spawn(async {
+        let _ = super::http::client()
+            .head("https://sessionserver.mojang.com/")
+            .send()
+            .await;
+    });
+}
+
 /// POSTs the join to the session server; `Err` holds a readable reason.
 pub async fn join(access_token: &str, uuid: &uuid::Uuid, server_hash: &str) -> Result<(), String> {
     let response = super::http::client()

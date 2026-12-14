@@ -158,6 +158,8 @@ fn main() {
         ("sky.vert", shaderc::ShaderKind::Vertex),
         ("sky.frag", shaderc::ShaderKind::Fragment),
         ("cull.comp", shaderc::ShaderKind::Compute),
+        // Eternal: the translucent draws far to near.
+        ("water_order.comp", shaderc::ShaderKind::Compute),
         ("blur.vert", shaderc::ShaderKind::Vertex),
         ("entity.vert", shaderc::ShaderKind::Vertex),
         ("custom_geometry.vert", shaderc::ShaderKind::Vertex),
@@ -180,6 +182,8 @@ fn main() {
             shaderc::ShaderKind::Fragment,
         ),
         ("post_blit.frag", shaderc::ShaderKind::Fragment),
+        // Eternal: Render Scale.
+        ("world_upscale.frag", shaderc::ShaderKind::Fragment),
         ("lightmap.frag", shaderc::ShaderKind::Fragment),
         ("post_flip.frag", shaderc::ShaderKind::Fragment),
         ("post_invert.frag", shaderc::ShaderKind::Fragment),
@@ -194,6 +198,8 @@ fn main() {
         ("item_entity.vert", shaderc::ShaderKind::Vertex),
         ("item_entity_world.vert", shaderc::ShaderKind::Vertex),
         ("item_entity.frag", shaderc::ShaderKind::Fragment),
+        // Eternal: the enchantment glint.
+        ("item_glint.frag", shaderc::ShaderKind::Fragment),
         ("item_outline.vert", shaderc::ShaderKind::Vertex),
         ("weather.vert", shaderc::ShaderKind::Vertex),
         ("weather.frag", shaderc::ShaderKind::Fragment),
@@ -206,6 +212,9 @@ fn main() {
         ("world_text.vert", shaderc::ShaderKind::Vertex),
         ("world_text_see_through.vert", shaderc::ShaderKind::Vertex),
         ("world_text.frag", shaderc::ShaderKind::Fragment),
+        // Eternal: filled maps.
+        ("map.vert", shaderc::ShaderKind::Vertex),
+        ("map.frag", shaderc::ShaderKind::Fragment),
         ("world_border.vert", shaderc::ShaderKind::Vertex),
         ("world_border.frag", shaderc::ShaderKind::Fragment),
     ];

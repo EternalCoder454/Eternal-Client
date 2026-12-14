@@ -1,5 +1,6 @@
-# Video Settings' scrollbar sits 8 right of its rows and drags the list:
-# held from near its top, moving the cursor down scrolls to the end.
+# An options list's scrollbar drags the list: held from near its top,
+# moving the cursor down scrolls to the end. Key Binds is long enough to
+# scroll in any window; Video Settings is Sodium-style (Eternal) and fits.
 
 [[step]]
 press = { action = "key.menu" }
@@ -7,9 +8,8 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
 [[step]]
-cursor = [161, 151]
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -17,9 +17,33 @@ mouse_down = "left"
 [[step]]
 mouse_up = "left"
 
-# Video Settings...
 [[step]]
-cursor_to_button = "Video Settings..."
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Key Binds..."
 
 [[step]]
 mouse_down = "left"
@@ -33,23 +57,24 @@ wait_ms = 300
 [[step]]
 expect = { list = "top" }
 
+# The scrollbar, 178 right of the centre at GUI scale 2.
 [[step]]
-screenshot = "top"
-
-[[step]]
-cursor = [379, 50]
+cursor = [501, 60]
 
 [[step]]
 mouse_down = "left"
 
 [[step]]
-cursor = [379, 120]
+cursor = [501, 200]
 
 [[step]]
-cursor = [379, 190]
+wait_ms = 100
 
 [[step]]
-wait_ms = 300
+cursor = [501, 340]
+
+[[step]]
+wait_ms = 100
 
 [[step]]
 mouse_up = "left"
@@ -58,11 +83,7 @@ mouse_up = "left"
 expect = { list = "end" }
 
 [[step]]
-screenshot = "dragged"
-
-# Done, then Done again on Options.
-[[step]]
-cursor = [213, 223]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"
@@ -74,7 +95,19 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor = [213, 223]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"

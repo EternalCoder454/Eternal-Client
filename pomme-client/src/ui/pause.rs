@@ -6,6 +6,17 @@ const FULL_W: f32 = 204.0;
 const HALF_W: f32 = 98.0;
 const PADDING: f32 = 4.0;
 const MENU_PADDING_TOP: f32 = 50.0;
+/// How far the title sits above the grid's top, which is `MENU_PADDING_TOP`
+/// above the first button.
+const TITLE_ABOVE_GRID: f32 = MENU_PADDING_TOP - 40.0;
+
+/// Eternal: the grid's top, putting its buttons in the middle of the screen
+/// with the title its usual distance above them. Vanilla's `PauseScreen`
+/// aligns the grid a quarter of the way down (`alignInRectangle(.., 0.5f,
+/// 0.25f)`), leaving the menu high on the screen.
+fn centered_grid_y(screen_h: f32, grid_h: f32, gs: f32) -> f32 {
+    common::gui_centered(screen_h, grid_h / gs - MENU_PADDING_TOP, gs) - MENU_PADDING_TOP * gs
+}
 
 /// Which pause screen is showing. The pause menu is a small stack:
 /// `Main` -> `Benchmark` -> `ChunkLoader`.
@@ -15,6 +26,9 @@ pub enum PauseScreen {
     Main,
     Benchmark,
     ChunkLoader,
+    /// Eternal: `ui/progress.rs`'s screens, drawn in the pause menu's place.
+    Advancements,
+    Statistics,
     /// F3+Esc: paused with no menu rendered (vanilla `pauseGame(true)`).
     Hidden,
 }
@@ -25,12 +39,14 @@ pub enum PauseAction {
     Resume,
     Disconnect,
     Options,
-    ReportBugs,
     OpenBenchmark,
     StartFpsBenchmark,
     OpenChunkLoader,
     StartChunkLoad(u32),
     Back,
+    // Eternal: the Advancements and Statistics screens.
+    OpenAdvancements,
+    OpenStatistics,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -44,10 +60,13 @@ pub fn build_pause_menu(
     screen: PauseScreen,
     server_rd: u32,
     singleplayer: bool,
+    dev_tools: bool,
 ) -> PauseAction {
     match screen {
         // The F3+Esc pause renders nothing; update_game skips building it.
         PauseScreen::Hidden => PauseAction::None,
+        // Eternal: drawn by `ui/progress.rs` instead.
+        PauseScreen::Advancements | PauseScreen::Statistics => PauseAction::None,
         PauseScreen::Main => build_main(
             elements,
             screen_w,
@@ -56,6 +75,7 @@ pub fn build_pause_menu(
             clicked,
             gs,
             singleplayer,
+            dev_tools,
         ),
         PauseScreen::Benchmark => build_submenu(
             elements,
@@ -99,6 +119,7 @@ pub fn build_pause_menu(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_main(
     elements: &mut Vec<MenuElement>,
     screen_w: f32,
@@ -107,6 +128,7 @@ fn build_main(
     clicked: bool,
     gs: f32,
     singleplayer: bool,
+    dev_tools: bool,
 ) -> PauseAction {
     let mut action = PauseAction::None;
     let fs = common::FONT_SIZE * gs;
@@ -120,11 +142,11 @@ fn build_main(
     let top_pad = MENU_PADDING_TOP * gs;
 
     let grid_w = (half_w + pad) * 2.0 + pad * 2.0;
-    let grid_h = (top_pad + btn_h) + 4.0 * (pad + btn_h);
+    // Eternal: one row fewer, without Give Feedback and Report Bugs.
+    let grid_h = (top_pad + btn_h) + 3.0 * (pad + btn_h);
 
     let grid_x = common::gui_centered(screen_w, grid_w / gs, gs);
-    // `PauseScreen`: `alignInRectangle(.., 0.5f, 0.25f)`.
-    let grid_y = common::gui_aligned(screen_h, grid_h / gs, gs, 0.25);
+    let grid_y = centered_grid_y(screen_h, grid_h, gs);
 
     let col1_x = grid_x + pad;
     let col2_x = col1_x + half_w + pad * 2.0;
@@ -134,7 +156,7 @@ fn build_main(
 
     elements.push(MenuElement::Text {
         x: common::gui_half_width(screen_w, gs),
-        y: grid_y + 40.0 * gs - top_pad,
+        y: grid_y - TITLE_ABOVE_GRID * gs,
         text: "Game".into(),
         scale: fs,
         color: WHITE,
@@ -157,7 +179,8 @@ fn build_main(
         action = PauseAction::Resume;
     }
 
-    common::push_button(
+    // Eternal: both open their screens (`ui/progress.rs`).
+    if common::push_button(
         elements,
         cursor,
         col1_x,
@@ -167,9 +190,12 @@ fn build_main(
         gs,
         fs,
         "Advancements",
-        false,
-    );
-    common::push_button(
+        true,
+    ) && clicked
+    {
+        action = PauseAction::OpenAdvancements;
+    }
+    if common::push_button(
         elements,
         cursor,
         col2_x,
@@ -179,43 +205,21 @@ fn build_main(
         gs,
         fs,
         "Statistics",
-        false,
-    );
-
-    common::push_button(
-        elements,
-        cursor,
-        col1_x,
-        row_y(2),
-        half_w,
-        btn_h,
-        gs,
-        fs,
-        "Give Feedback",
-        false,
-    );
-    if common::push_button(
-        elements,
-        cursor,
-        col2_x,
-        row_y(2),
-        half_w,
-        btn_h,
-        gs,
-        fs,
-        "Report Bugs",
         true,
     ) && clicked
     {
-        action = PauseAction::ReportBugs;
+        action = PauseAction::OpenStatistics;
     }
 
+    // Eternal: Options takes the whole row unless developer tools put
+    // Benchmark beside it.
+    let options_w = if dev_tools { half_w } else { full_w };
     if common::push_button(
         elements,
         cursor,
         col1_x,
-        row_y(3),
-        half_w,
+        row_y(2),
+        options_w,
         btn_h,
         gs,
         fs,
@@ -225,18 +229,20 @@ fn build_main(
     {
         action = PauseAction::Options;
     }
-    if common::push_button(
-        elements,
-        cursor,
-        col2_x,
-        row_y(3),
-        half_w,
-        btn_h,
-        gs,
-        fs,
-        "Benchmark",
-        true,
-    ) && clicked
+    if dev_tools
+        && common::push_button(
+            elements,
+            cursor,
+            col2_x,
+            row_y(2),
+            half_w,
+            btn_h,
+            gs,
+            fs,
+            "Benchmark",
+            true,
+        )
+        && clicked
     {
         action = PauseAction::OpenBenchmark;
     }
@@ -251,7 +257,7 @@ fn build_main(
         elements,
         cursor,
         full_x,
-        row_y(4),
+        row_y(3),
         full_w,
         btn_h,
         gs,
@@ -292,10 +298,10 @@ fn build_submenu(
 
     let n = items.len() as f32;
     let grid_h = top_pad + n * btn_h + (n - 1.0).max(0.0) * pad;
-    let grid_y = common::gui_aligned(screen_h, grid_h / gs, gs, 0.25);
+    let grid_y = centered_grid_y(screen_h, grid_h, gs);
     let x = common::gui_centered(screen_w, FULL_W, gs);
 
-    let title_y = grid_y + 40.0 * gs - top_pad;
+    let title_y = grid_y - TITLE_ABOVE_GRID * gs;
     elements.push(MenuElement::Text {
         x: common::gui_half_width(screen_w, gs),
         y: title_y,

@@ -1,0 +1,149 @@
+# Eternal: in singleplayer, Distant Terrain past what was seen is generated
+# from the world's seed. With Render Distance 4 and Distant Terrain 256, the
+# horizon fills in within seconds; client.log reports columns a second.
+# Compare the off, start, filling and east shots.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+# High over the land, out of the trees.
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 0 220 0"
+
+[[step]]
+expect = { player = { position = [0.5, 220.0, 0.5] } }
+timeout_ms = 20000
+
+# Off first: only what the server sent shows past Render Distance.
+[[step]]
+option = { render_distance = 4, distant_terrain = 256, generate_distant_terrain = false }
+
+[[step]]
+look_at = [3000.0, 60.0, 0.0]
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { generate_distant_terrain = true }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "start"
+
+[[step]]
+wait_ms = 10000
+
+[[step]]
+screenshot = "filling"
+
+[[step]]
+wait_ms = 50000
+
+[[step]]
+screenshot = "east"
+
+[[step]]
+look_at = [0.0, 60.0, 3000.0]
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "south"
+
+[[step]]
+look_at = [-3000.0, 60.0, 0.0]
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "west"
+
+[[step]]
+look_at = [0.0, 60.0, -3000.0]
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "north"
+
+# Where the server's chunks meet generated ones: no seam.
+[[step]]
+look_at = [90.0, 60.0, 30.0]
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "seam"

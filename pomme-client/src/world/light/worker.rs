@@ -57,8 +57,8 @@ struct Report {
 /// The thread's columns, and which changed since the last report.
 #[derive(Default)]
 pub(crate) struct LightMap {
-    columns: HashMap<(i32, i32), Arc<ChunkLightData>>,
-    touched: HashSet<(i32, i32)>,
+    pub(super) columns: super::fast_hash::Map<(i32, i32), Arc<ChunkLightData>>,
+    touched: super::fast_hash::Set<(i32, i32)>,
 }
 
 impl LightMap {
@@ -74,8 +74,12 @@ impl LightMap {
     }
 
     pub fn remove(&mut self, column: (i32, i32)) {
+        use crate::shrink::ShrinkSparse;
         self.columns.remove(&column);
         self.touched.remove(&column);
+        // Eternal: a teleport leaves the maps at their peak size.
+        self.columns.shrink_sparse();
+        self.touched.shrink_sparse();
     }
 
     fn take_touched(&mut self) -> Vec<((i32, i32), Arc<ChunkLightData>)> {
@@ -236,6 +240,9 @@ impl LightWorker {
             out.columns
                 .extend(report.dirty.columns.into_iter().filter(|c| current(c)));
             this.unloaded.retain(|_, seq| *seq > report.handled);
+            // Eternal: a teleport leaves these at their peak size.
+            crate::shrink::ShrinkSparse::shrink_sparse(&mut this.unloaded);
+            crate::shrink::ShrinkSparse::shrink_sparse(&mut this.light_on);
             if this.awaited.is_some_and(|seq| report.handled >= seq) {
                 this.awaited = None;
             }
@@ -267,6 +274,7 @@ fn run(
     let mut handled = 0u64;
     for first in messages {
         let mut out = LightDirty::default();
+        let mut unloaded = false;
         for message in std::iter::once(first).chain(messages.try_iter()) {
             handled += 1;
             match message {
@@ -276,6 +284,7 @@ fn run(
                     engine.on_chunk_loaded(&world, pos, &mut light_data);
                 }
                 Message::ChunkUnloaded(pos) => {
+                    unloaded = true;
                     world.remove(pos);
                     light_data.remove(pos);
                     engine.on_chunk_unloaded(pos);
@@ -291,6 +300,10 @@ fn run(
             }
         }
         engine.run(&world, &mut light_data, &mut out);
+        if unloaded {
+            // Eternal: a teleport leaves the engine's maps at their peak.
+            engine.shrink();
+        }
         let report = Report {
             handled,
             columns: light_data.take_touched(),
@@ -336,7 +349,9 @@ mod tests {
             handled,
             columns: vec![(column, Arc::new(data))],
             dirty: LightDirty {
-                sections: HashSet::from([SectionKey::new(column.0, 0, column.1)]),
+                sections: [SectionKey::new(column.0, 0, column.1)]
+                    .into_iter()
+                    .collect(),
                 columns: vec![column],
                 enabled: vec![(column, true)],
             },

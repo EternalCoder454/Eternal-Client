@@ -1,0 +1,62 @@
+# Eternal: a resource pack's OptiFine-format custom animations
+# (fixtures/resourcepacks/eternal_anim). An 8x8 patch of a stone block and the
+# creeper's face cycle three flat colours a second each (red, green, blue;
+# magenta, yellow, cyan). "a" and "b" are 1.5 s apart, which in a cycle of
+# three always lands on a different colour.
+
+deterministic = false
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+option = { resource_pack = "eternal_anim" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s -30 -58.8 30 0 12"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/setblock -31 -60 33 minecraft:stone"
+
+[[step]]
+chat = "/summon minecraft:creeper -29 -60 33 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+expect = { entity = "creeper" }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "stone", at = [-31, -60, 33] }
+timeout_ms = 20000
+
+# Hidden GUI keeps command feedback off the scene.
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "a"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "b"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { resource_pack = "-eternal_anim" }

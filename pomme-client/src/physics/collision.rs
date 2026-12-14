@@ -142,6 +142,16 @@ impl CollisionWorld<'_> {
     /// `BlockState.getCollisionShape` at `pos`, as boxes in the world.
     pub fn block_boxes(&self, pos: BlockPos, ctx: &CollisionContext) -> Vec<Aabb> {
         let state = self.chunks.get_block_state(pos.x, pos.y, pos.z);
+        self.block_boxes_of(state, pos, ctx)
+    }
+
+    /// Eternal: [`Self::block_boxes`] for a state the caller already read.
+    pub fn block_boxes_of(
+        &self,
+        state: pomme_block::BlockState,
+        pos: BlockPos,
+        ctx: &CollisionContext,
+    ) -> Vec<Aabb> {
         let mut boxes = Vec::new();
         if !self.special_boxes(state, pos, &mut boxes) {
             state_boxes(

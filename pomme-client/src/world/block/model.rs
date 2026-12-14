@@ -28,6 +28,8 @@ pub(crate) struct ModelInputs {
     pub(crate) models: BTreeMap<ResourceId, ResourceContent>,
     pub(crate) items: BTreeMap<ResourceId, ResourceContent>,
     grass_colormap: Option<ResourceContent>,
+    /// Eternal: the pack's custom item texture rules.
+    pub(crate) cit: std::sync::Arc<super::cit::CitRules>,
 }
 
 impl ModelInputs {
@@ -47,16 +49,28 @@ impl ModelInputs {
             .into_iter()
             .map(|(id, stack)| (id, stack.into_iter().map(|r| r.content().clone()).collect()))
             .collect();
-        let models = resources
+        let mut models: BTreeMap<ResourceId, ResourceContent> = resources
             .list_resources("models", &|id| id.path().ends_with(".json"))?
             .into_iter()
             .map(|(id, resource)| (id, resource.content().clone()))
             .collect();
-        let items = resources
+        let mut items: BTreeMap<ResourceId, ResourceContent> = resources
             .list_resources("items", &|id| id.path().ends_with(".json"))?
             .into_iter()
             .map(|(id, resource)| (id, resource.content().clone()))
             .collect();
+        // Eternal: custom item textures bake as generated models and item
+        // definitions beside the pack's own.
+        let cit = super::cit::load(resources);
+        if !cit.is_empty() {
+            let synth = cit.synthesize(resources);
+            for (id, bytes) in synth.models {
+                models.insert(id.clone(), ResourceContent::from_bytes(id, bytes));
+            }
+            for (id, bytes) in synth.items {
+                items.insert(id.clone(), ResourceContent::from_bytes(id, bytes));
+            }
+        }
         let grass_colormap = resources
             .get_resource(&crate::resources::resource_id!(
                 "minecraft:textures/colormap/grass.png"
@@ -67,6 +81,7 @@ impl ModelInputs {
             models,
             items,
             grass_colormap,
+            cit,
         })
     }
 }
@@ -156,7 +171,7 @@ impl<'a> ModelLoader<'a> {
 
 #[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum GuiLight {
+pub(super) enum GuiLight {
     Front,
     #[default]
     Side,
@@ -264,6 +279,10 @@ struct ElementDef {
     faces: HashMap<String, FaceDef>,
     #[serde(default = "default_true")]
     shade: bool,
+    /// Eternal: 26.4's `shade_direction_override`, the face a quad shades as
+    /// whatever way it points (fire's flames shade as `up`).
+    #[serde(default)]
+    shade_direction_override: Option<String>,
     #[serde(default)]
     light_emission: u8,
 }
@@ -272,11 +291,22 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Default)]
 struct ElementRotation {
     origin: [f32; 3],
+    // Eternal: 1.21.11's `EulerXYZRotation` (`x`, `y`, `z` in degrees)
+    // stands in for `axis` and `angle`, which Pomme required, so models
+    // written in it (vanilla's hanging signs, Hypixel's) failed to load.
+    #[serde(default)]
     axis: String,
+    #[serde(default)]
     angle: f32,
+    #[serde(default)]
+    x: f32,
+    #[serde(default)]
+    y: f32,
+    #[serde(default)]
+    z: f32,
     #[serde(default)]
     rescale: bool,
 }
@@ -922,13 +952,15 @@ fn parse_item_tint_sources(
         .collect()
 }
 
-/// The key `blockstates/(glow_)item_frame.json`'s model for `map=false`
-/// bakes under: its path behind a `#`, which no item definition's id holds.
-pub fn item_frame_model_key(glow: bool) -> &'static str {
-    if glow {
-        "#block/glow_item_frame"
-    } else {
-        "#block/item_frame"
+/// The key `blockstates/(glow_)item_frame.json`'s model for `map` bakes
+/// under: its path behind a `#`, which no item definition's id holds.
+pub fn item_frame_model_key(glow: bool, map: bool) -> &'static str {
+    match (glow, map) {
+        (false, false) => "#block/item_frame",
+        (true, false) => "#block/glow_item_frame",
+        // Eternal: the frame round a map, the whole block wide.
+        (false, true) => "#block/item_frame_map",
+        (true, true) => "#block/glow_item_frame_map",
     }
 }
 
@@ -964,6 +996,16 @@ pub fn bake_item_models(
         let mut ground_transform: Option<Mat4> = None;
         let mut gui_transform: Option<DisplayTransform> = None;
         let mut gui_light: Option<GuiLight> = None;
+        // Eternal: a composite of generated (layered) parts, as Hypixel's
+        // drills are (a head and a handle), stacks their layers into one flat
+        // item; Pomme drew a generated part only alone, so these drew nothing.
+        let all_flat = parts.len() > 1
+            && parts.iter().all(|part| {
+                resolve_model(&part.path, inputs, &mut model_cache)
+                    .elements
+                    .is_empty()
+            });
+        let mut flat_layers: Vec<Option<String>> = Vec::new();
         for part in parts {
             let resolved = resolve_model(&part.path, inputs, &mut model_cache);
             match ground_transform {
@@ -994,6 +1036,22 @@ pub fn bake_item_models(
             let part_tints =
                 parse_item_tint_sources(&part.tints, &grass_colormap).unwrap_or_default();
             let tint_base = item_tints.len() as u32;
+            if all_flat {
+                // Layer N tints from palette entry N, so each part's tints
+                // start where its layers do; a layer without one is white.
+                let base = flat_layers.len();
+                let own: Vec<Option<String>> = (0..5)
+                    .map_while(|layer| resolved.textures.get(&format!("layer{layer}")))
+                    .map(|value| texture_to_name(value))
+                    .collect();
+                for key in own.iter().flatten() {
+                    flat_item_textures.insert(key.clone());
+                }
+                item_tints.resize(base, ItemTintSource::Constant(0xFFFF_FFFF));
+                item_tints.extend(part_tints.into_iter().take(own.len()));
+                flat_layers.extend(own);
+                continue;
+            }
             // A generated flat item may have several layers. Vanilla assigns
             // tint index N to layerN, so keep every layer in order instead of
             // collapsing the item to layer0.
@@ -1041,6 +1099,9 @@ pub fn bake_item_models(
                 }
             });
         }
+        if flat_layers.iter().any(Option::is_some) {
+            flat_keys.insert(name.to_string(), flat_layers);
+        }
         if let Some(transform) = ground_transform {
             ground_transforms.insert(name.to_string(), transform);
         }
@@ -1059,6 +1120,11 @@ pub fn bake_item_models(
         }
     };
 
+    // Eternal: each chest item's special mesh, in its own texture.
+    let christmas = super::chest_items::is_christmas();
+    let mut chest_items = Vec::new();
+    // Eternal: shulker boxes, banners, the conduit and copper golem statues.
+    let mut special_items = Vec::new();
     for (id, content) in &inputs.items {
         LoadProgress::step(progress);
         let Some(item_name) = item_definition_key(id) else {
@@ -1071,6 +1137,13 @@ pub fn bake_item_models(
         let Ok(json): Result<serde_json::Value, _> = serde_json::from_str(&contents) else {
             continue;
         };
+        // Eternal: see `chest_items`.
+        if let Some(chest) = super::chest_items::chest_item(&json, christmas) {
+            chest_items.push((item_name.to_owned(), chest));
+        }
+        if let Some(special) = super::special_items::special_item(item_name, &json) {
+            special_items.push(special);
+        }
 
         // `ClientItemInfoLoader` drops a definition that doesn't decode, which
         // then draws the missing model.
@@ -1133,6 +1206,34 @@ pub fn bake_item_models(
         &chest,
         bake_chest_item_model(chest.gui_transform, chest.gui_light),
     );
+    // Eternal: every chest item, the chest included, in the texture its
+    // definition names, over the normal-textured `chest` above (which stays
+    // for assets without item definitions).
+    for (name, chest_item) in &chest_items {
+        let base = resolve_model(&chest_item.base, inputs, &mut model_cache);
+        register_special(
+            name,
+            &base,
+            bake_chest_item_model_textured(base.gui_transform, base.gui_light, &chest_item.texture),
+        );
+    }
+
+    // Eternal: see `special_items`.
+    for special in &special_items {
+        let base = resolve_model(&special.base, inputs, &mut model_cache);
+        let model = super::special_items::bake(special, base.gui_transform, base.gui_light);
+        if !special.tints.is_empty() {
+            tint_sources.insert(
+                special.name.clone(),
+                special
+                    .tints
+                    .iter()
+                    .map(|&color| ItemTintSource::Constant(color))
+                    .collect(),
+            );
+        }
+        register_special(&special.name, &base, model);
+    }
 
     for kind in SkullKind::ALL {
         let (name, texture) = kind.item_and_texture();
@@ -1183,8 +1284,8 @@ pub fn bake_item_models(
 
     // `BlockStateDefinitions.getItemFrameFakeState`'s models, which
     // `ItemFrameRenderer` draws the frame with.
-    for glow in [false, true] {
-        let key = item_frame_model_key(glow);
+    for (glow, map) in [(false, false), (true, false), (false, true), (true, true)] {
+        let key = item_frame_model_key(glow, map);
         let resolved = resolve_model(key.trim_start_matches('#'), inputs, &mut model_cache);
         if let Some(baked) = bake_resolved_model(&resolved, 0, 0, false, Tint::None) {
             item_models.insert(key.to_string(), baked);
@@ -1391,7 +1492,15 @@ fn bake_decorated_pot_item_model(gui: DisplayTransform, gui_light: GuiLight) -> 
 }
 
 fn bake_chest_item_model(gui: DisplayTransform, gui_light: GuiLight) -> BakedModel {
-    let tex = "entity/chest/normal";
+    bake_chest_item_model_textured(gui, gui_light, "entity/chest/normal")
+}
+
+/// Eternal: [`bake_chest_item_model`] in any chest sheet.
+fn bake_chest_item_model_textured(
+    gui: DisplayTransform,
+    gui_light: GuiLight,
+    tex: &str,
+) -> BakedModel {
     let mut quads = Vec::new();
     let shades = vanilla_gui_face_shades(gui, gui_light);
     add_chest_cube(
@@ -1470,20 +1579,20 @@ fn items_flat_lights() -> ([f32; 3], [f32; 3]) {
     (transform(0.2, 1.0, -0.7), transform(-0.2, 1.0, 0.7))
 }
 
-fn gui_lights(gui_light: GuiLight) -> ([f32; 3], [f32; 3]) {
+pub(super) fn gui_lights(gui_light: GuiLight) -> ([f32; 3], [f32; 3]) {
     match gui_light {
         GuiLight::Front => items_flat_lights(),
         GuiLight::Side => items_3d_lights(),
     }
 }
 
-fn lambert_shade(world_normal: [f32; 3], l0: [f32; 3], l1: [f32; 3]) -> f32 {
+pub(super) fn lambert_shade(world_normal: [f32; 3], l0: [f32; 3], l1: [f32; 3]) -> f32 {
     let d0 = (l0[0] * world_normal[0] + l0[1] * world_normal[1] + l0[2] * world_normal[2]).max(0.0);
     let d1 = (l1[0] * world_normal[0] + l1[1] * world_normal[1] + l1[2] * world_normal[2]).max(0.0);
     ((d0 + d1) * 0.6 + 0.4).min(1.0)
 }
 
-fn transform_gui_normal(n_mesh: [f32; 3], display: DisplayTransform) -> [f32; 3] {
+pub(super) fn transform_gui_normal(n_mesh: [f32; 3], display: DisplayTransform) -> [f32; 3] {
     // GuiItemAtlas applies (slot, -slot, slot) before ItemTransform. Vanilla's
     // PoseStack transforms normals by the inverse-transpose of that composed
     // pose, including each model's actual GUI rotation/scale.
@@ -2002,9 +2111,18 @@ fn bake_resolved_model(
 
             // Vanilla `FaceBakery.bakeQuad`: the shade direction is the
             // rotated quad's nearest cardinal, `UP` for a degenerate quad.
-            let shade_face = element
-                .shade
-                .then(|| direction_from_positions(&positions).unwrap_or(Direction::Up));
+            let shade_face =
+                element
+                    .shade
+                    .then(|| match element.shade_direction_override.as_deref() {
+                        Some("up") => Direction::Up,
+                        Some("down") => Direction::Down,
+                        Some("north") => Direction::North,
+                        Some("south") => Direction::South,
+                        Some("west") => Direction::West,
+                        Some("east") => Direction::East,
+                        _ => direction_from_positions(&positions).unwrap_or(Direction::Up),
+                    });
 
             quads.push(BakedQuad {
                 positions,
@@ -2113,6 +2231,9 @@ fn apply_element_rotation(
     let Some(rot) = rotation else {
         return positions;
     };
+    if rot.axis.is_empty() {
+        return euler_rotation(positions, rot);
+    }
 
     let origin = [
         rot.origin[0] / 16.0,
@@ -2156,6 +2277,20 @@ fn apply_element_rotation(
         pos[2] = origin[2] + nz * sz;
     }
 
+    positions
+}
+
+/// Eternal: vanilla `EulerXYZRotation`, `rotationZYX(z, y, x)` about the
+/// origin.
+// TODO: its `rescale`, which no model seen uses.
+fn euler_rotation(mut positions: [[f32; 3]; 4], rot: &ElementRotation) -> [[f32; 3]; 4] {
+    let origin = Vec3::from_array(rot.origin) / 16.0;
+    let rotation = glam::Mat3::from_rotation_z(rot.z.to_radians())
+        * glam::Mat3::from_rotation_y(rot.y.to_radians())
+        * glam::Mat3::from_rotation_x(rot.x.to_radians());
+    for pos in &mut positions {
+        *pos = (origin + rotation * (Vec3::from_array(*pos) - origin)).to_array();
+    }
     positions
 }
 
@@ -2653,6 +2788,7 @@ mod tests {
                 faces: HashMap::from([("west".to_string(), face)]),
                 shade: true,
                 light_emission: 0,
+                shade_direction_override: None,
             }],
             ambient_occlusion: true,
             gui_transform: DisplayTransform::IDENTITY,
@@ -2686,6 +2822,7 @@ mod tests {
                     .collect(),
                 shade: true,
                 light_emission: 0,
+                shade_direction_override: None,
             }],
             ambient_occlusion: true,
             gui_transform: DisplayTransform::IDENTITY,
@@ -2757,6 +2894,7 @@ mod tests {
                 faces: HashMap::from([("south".to_string(), face)]),
                 shade: true,
                 light_emission: 0,
+                shade_direction_override: None,
             }],
             ambient_occlusion: true,
             gui_transform: DisplayTransform::IDENTITY,
@@ -2765,6 +2903,27 @@ mod tests {
         };
         let baked = bake_resolved_model(&resolved, 0, 0, false, Tint::None).unwrap();
         assert_eq!(baked.quads[0].tint_index, Some(1));
+    }
+
+    #[test]
+    fn an_euler_rotation_turns_as_the_same_single_axis_one() {
+        // Eternal: `{"y": -90}` is `{"axis": "y", "angle": -90}`.
+        let euler: ElementRotation =
+            serde_json::from_str(r#"{"x":0,"y":-90,"z":0,"origin":[8,8,8]}"#).unwrap();
+        let single: ElementRotation =
+            serde_json::from_str(r#"{"axis":"y","angle":-90,"origin":[8,8,8]}"#).unwrap();
+        let quad = [
+            [0.75, 0.25, 0.5],
+            [0.5, 0.25, 0.9],
+            [0.1, 0.6, 0.5],
+            [0.5, 1.0, 0.2],
+        ];
+        let [a, b] = [euler, single].map(|rotation| apply_element_rotation(quad, &Some(rotation)));
+        for (a, b) in a.iter().zip(b) {
+            for (a, b) in a.iter().zip(b) {
+                assert!((a - b).abs() < 1e-5, "{a} != {b}");
+            }
+        }
     }
 
     #[test]
@@ -2781,6 +2940,7 @@ mod tests {
                 axis: axis.to_string(),
                 angle: 45.0,
                 rescale: true,
+                ..Default::default()
             });
             let rotated = apply_element_rotation(positions, &rotation);
             for (before, after) in positions.iter().zip(rotated) {
@@ -2796,6 +2956,7 @@ mod tests {
             axis: "y".to_string(),
             angle: 90.0,
             rescale: true,
+            ..Default::default()
         });
         let rotated = apply_element_rotation([[0.75, 0.5, 0.5]; 4], &quarter_turn);
         assert!((rotated[0][0] - 0.5).abs() < 1.0e-6);
@@ -2807,6 +2968,7 @@ mod tests {
             axis: "y".to_string(),
             angle: 67.5,
             rescale: true,
+            ..Default::default()
         });
         let rotated = apply_element_rotation([[0.75, 0.5, 0.5]; 4], &steep_turn);
         let expected_x = 0.5 + 0.25 * 67.5_f32.to_radians().tan().recip();

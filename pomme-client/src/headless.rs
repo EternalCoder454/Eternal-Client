@@ -86,7 +86,12 @@ pub fn user(
     rt: &tokio::runtime::Runtime,
 ) -> UserData {
     let stored = (args.username.is_none() && matches!(play, QuickPlay::Multiplayer(_)))
-        .then(|| rt.block_on(crate::account::restore(&*crate::account::store(game_dir))))
+        .then(|| {
+            rt.block_on(crate::account::restore(
+                &*crate::account::store(game_dir),
+                None,
+            ))
+        })
         .flatten();
     match stored {
         Some(account) => UserData::from_account(&account),
@@ -145,6 +150,8 @@ pub fn run(
             view_distance: rd as u8,
             chat_options,
             skin_options,
+            cookies: Default::default(),
+            transferred: false,
         },
     );
     let mut game = GameState::new(
@@ -261,12 +268,10 @@ fn drive(
                     game.player.entity_id = entity_id;
                     game.start_level_load();
                 }
-                NetworkEvent::ChunkLoaded {
-                    pos,
-                    data,
-                    heightmaps,
-                    light,
-                } => game.load_chunk(pos, &data, &heightmaps, &light),
+                NetworkEvent::ChunkLoaded { pos, chunk, light } => {
+                    crate::net::level_shape::column_taken();
+                    game.load_chunk(pos, *chunk, &light);
+                }
                 NetworkEvent::LightUpdate { pos, light } => game.apply_light_update(pos, &light),
                 NetworkEvent::ChunkUnloaded { pos } => {
                     game.unload_chunk(pos);
@@ -303,7 +308,7 @@ fn drive(
         game.last_update_phases.net_decode_ms = ms(t_net);
         // Meshing doesn't wait on visibility, which only orders the drawing.
         let t_rescan = Instant::now();
-        game.rescan_mesh_jobs(chunk_detail);
+        game.rescan_mesh_jobs(chunk_detail, *game.player.position);
         game.last_update_phases.rescan_ms = ms(t_rescan);
 
         let mut batch = game.drain_meshes();

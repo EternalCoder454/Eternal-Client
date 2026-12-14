@@ -1,0 +1,98 @@
+# Eternal: Connected Glass. A wall of glass, red stained glass and tinted
+# glass, with rows of glass panes and blue stained glass panes above. With
+# the option on ("on") each 3x3 patch draws one frame around its outside;
+# off ("off") every block and pane keeps its own frame, as vanilla draws it.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 5001 -57 5003 0 0"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 4996 -60 5010 4998 -58 5010 minecraft:glass"
+
+[[step]]
+chat = "/fill 5000 -60 5010 5002 -58 5010 minecraft:red_stained_glass"
+
+[[step]]
+chat = "/fill 5004 -60 5010 5006 -58 5010 minecraft:tinted_glass"
+
+[[step]]
+chat = "/fill 4996 -56 5010 4998 -54 5010 minecraft:glass_pane[east=true,west=true]"
+
+[[step]]
+chat = "/fill 5000 -56 5010 5002 -54 5010 minecraft:blue_stained_glass_pane[east=true,west=true]"
+
+[[step]]
+chat = "/fill 5004 -56 5010 5006 -54 5010 minecraft:glass_pane"
+
+# The server may still be loading the area: wait, then build again.
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 4996 -60 5010 4998 -58 5010 minecraft:glass"
+
+[[step]]
+chat = "/fill 5000 -60 5010 5002 -58 5010 minecraft:red_stained_glass"
+
+[[step]]
+chat = "/fill 5004 -60 5010 5006 -58 5010 minecraft:tinted_glass"
+
+[[step]]
+chat = "/fill 4996 -56 5010 4998 -54 5010 minecraft:glass_pane[east=true,west=true]"
+
+[[step]]
+chat = "/fill 5000 -56 5010 5002 -54 5010 minecraft:blue_stained_glass_pane[east=true,west=true]"
+
+[[step]]
+chat = "/fill 5004 -56 5010 5006 -54 5010 minecraft:glass_pane"
+
+[[step]]
+expect = { block = "glass_pane", at = [5006, -54, 5010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "glass", at = [4997, -59, 5010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "red_stained_glass", at = [5001, -59, 5010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "tinted_glass", at = [5005, -59, 5010] }
+timeout_ms = 20000
+
+
+[[step]]
+option = { connected_glass = true }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "on"
+
+[[step]]
+option = { connected_glass = false }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { connected_glass = true }
+
+[[step]]
+wait_ms = 2000

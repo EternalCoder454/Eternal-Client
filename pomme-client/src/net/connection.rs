@@ -53,6 +53,11 @@ pub enum ConnectionError {
 
     #[error("joining {0} servers is not supported yet")]
     Unjoinable(String),
+
+    /// Eternal: the server sent `transfer`; not a failure, the app joins
+    /// the new address.
+    #[error("transferred to {host}:{port}")]
+    Transfer { host: String, port: u16 },
 }
 
 impl From<super::resolve::ConnectError> for ConnectionError {
@@ -88,6 +93,10 @@ pub struct ConnectArgs {
     pub view_distance: u8,
     pub chat_options: crate::ui::chat::ChatOptions,
     pub skin_options: crate::ui::menu::SkinOptions,
+    /// Eternal: a transfer's cookies; empty for a fresh connect.
+    pub cookies: super::cookies::Cookies,
+    /// Eternal: the handshake's intent is `Transfer`, not `Login`.
+    pub transferred: bool,
 }
 
 pub struct ConnectionHandle {
@@ -105,15 +114,33 @@ impl Drop for ConnectionHandle {
 }
 
 pub fn spawn_connection(rt: &tokio::runtime::Runtime, args: ConnectArgs) -> ConnectionHandle {
-    // Chunk events carry their section and light bytes (up to ~150 KB each),
-    // so the queue stays short; a full queue blocks the network task until the
-    // game thread drains it, which it does every frame.
-    let (event_tx, event_rx) = crossbeam_channel::bounded(256);
+    // Eternal: the F3 screen's network card names the server.
+    if let Transport::Remote { server, .. } = &args.transport {
+        crate::ui::eternal_debug::set_server(server);
+    }
+    // Eternal: one unbounded FIFO, so the network task never waits on the game
+    // thread (a stall there would leave keep-alives unanswered). Chunk flow is
+    // paced by counting queued columns (`level_shape`), not by blocking.
+    super::level_shape::reset_backlog();
+    let (event_tx, event_rx) = crossbeam_channel::unbounded();
     let (packet_tx, packet_rx) = mpsc::unbounded_channel::<Outbound>();
     let game_packet_tx = packet_tx.clone();
     let packet_tx = PacketSender::new(packet_tx);
+    let cookies = args.cookies.clone();
     let task = rt.spawn(async move {
         if let Err(e) = connect_to_server(args, event_tx.clone(), game_packet_tx, packet_rx).await {
+            if let ConnectionError::Transfer { host, port } = e {
+                tracing::info!("Transferring to {host}:{port}");
+                send_ordered(
+                    &event_tx,
+                    NetworkEvent::Transfer {
+                        host,
+                        port,
+                        cookies,
+                    },
+                );
+                return;
+            }
             tracing::error!("Network error: {e}");
             let reason = friendly_error_reason(&e);
             send_ordered(&event_tx, NetworkEvent::Disconnected { reason });
@@ -140,16 +167,42 @@ pub async fn connect_to_server(
         view_distance,
         chat_options,
         skin_options,
+        cookies,
+        transferred,
     } = args;
+    let intent = if transferred {
+        ClientIntent::Transfer
+    } else {
+        ClientIntent::Login
+    };
 
     let (mut conn, wire) = match transport {
         Transport::Remote { server, protocol } => {
             let server_addr = ServerAddr::parse(&server)
                 .ok_or_else(|| ConnectionError::InvalidAddress(server.clone()))?;
-            let wire = negotiate_wire_version(&server_addr, protocol).await?;
+            // Eternal: the session server's connection opens now, so its
+            // TLS is done by the time the server asks for the join.
+            if access_token.is_some() {
+                super::session::warm();
+            }
+            // Eternal: resolved once for both connections below, then the
+            // login connection opens while the version probe runs instead
+            // of after it.
+            let _ = super::resolve::resolve_candidates(&server_addr).await;
+            // Eternal: what the server last asked for (`protocol_hint`)
+            // outranks a list ping, and skips the probe.
+            super::protocol_hint::begin_join(&server, transferred);
+            let known = super::protocol_hint::preferred(&server)
+                .or(protocol)
+                .or_else(|| remembered_protocol(&server_addr));
+            let (wire, stream) = tokio::join!(
+                negotiate_wire_version(&server_addr, known),
+                super::resolve::open_stream(&server_addr),
+            );
+            let wire = wire?;
             select_block_protocol(&event_tx, wire);
             (
-                super::resolve::connect(&server_addr, ClientIntent::Login).await?,
+                super::resolve::handshake(stream?, &server_addr, intent).await?,
                 wire,
             )
         }
@@ -160,13 +213,14 @@ pub async fn connect_to_server(
             adopt_wire_protocol(protocol);
             select_block_protocol(&event_tx, protocol);
             let mut conn = Conn::from_memory(end);
-            super::resolve::send_intention(&mut conn, "localhost", 0, ClientIntent::Login).await?;
+            super::resolve::send_intention(&mut conn, "localhost", 0, intent).await?;
             (conn, protocol)
         }
     };
 
     conn.translation =
         super::translate::TranslationSession::for_protocol(wire).map(std::sync::Arc::new);
+    conn.cookies = cookies;
 
     let frame = ServerboundLogin::Hello {
         name: username.clone(),
@@ -188,7 +242,15 @@ pub async fn connect_to_server(
         );
     }
 
-    let profile_id = login_sequence(&mut conn, &uuid, access_token.as_deref()).await?;
+    let login = if crate::version::session_protocol() == LOGIN_778 {
+        login_sequence_778(&mut conn, &username, &uuid, access_token.as_deref()).await?
+    } else {
+        LoginOutcome {
+            profile_id: login_sequence(&mut conn, &uuid, access_token.as_deref()).await?,
+            outbound_threshold: None,
+        }
+    };
+    let profile_id = login.profile_id;
 
     // 1.20.1 and older have no configuration phase: the server enters play as
     // soon as it has sent the profile, and the registries ride in the game
@@ -199,6 +261,9 @@ pub async fn connect_to_server(
         .is_some_and(|t| t.no_config_phase());
     if !no_config {
         send_login(&mut conn, ServerboundLogin::LoginAcknowledged).await?;
+    }
+    if let Some(threshold) = login.outbound_threshold {
+        conn.set_outbound_compression(threshold);
     }
     send_ordered(&event_tx, NetworkEvent::LoggedIn);
 
@@ -225,6 +290,7 @@ pub async fn connect_to_server(
     tracing::info!("Entering game state");
     let (key_pair_tx, key_pair_rx) = mpsc::unbounded_channel();
     let biome_colors = extract_biome_climate(&joined.configured.registries);
+    publish_enchantment_names(&joined.configured.registries); // Eternal: CIT
     send_ordered(
         &event_tx,
         NetworkEvent::BiomeColors {
@@ -333,10 +399,14 @@ async fn negotiate_wire_version(
                 let (status, _) = super::resolve::request_status(server_addr).await.ok()?;
                 Some(status.version?.protocol)
             };
-            tokio::time::timeout(std::time::Duration::from_secs(5), probe)
+            let probed = tokio::time::timeout(std::time::Duration::from_secs(5), probe)
                 .await
                 .ok()
-                .flatten()
+                .flatten();
+            if let Some(probed) = probed {
+                remember_protocol(server_addr, probed);
+            }
+            probed
         }
     };
     let wire = resolve_wire(probed, selected).map_err(|p| {
@@ -348,6 +418,26 @@ async fn negotiate_wire_version(
     tracing::info!("Negotiated wire protocol {wire}");
     adopt_wire_protocol(wire);
     Ok(wire)
+}
+
+/// Eternal: each server's protocol from its last probe this run, so joining
+/// it again (or a direct connect after a disconnect) skips the probe.
+static PROBED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, i32>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn protocol_key(server: &ServerAddr) -> String {
+    format!("{}:{}", server.host.to_ascii_lowercase(), server.port)
+}
+
+fn remembered_protocol(server: &ServerAddr) -> Option<i32> {
+    PROBED.lock().unwrap().get(&protocol_key(server)).copied()
+}
+
+fn remember_protocol(server: &ServerAddr, protocol: i32) {
+    PROBED
+        .lock()
+        .unwrap()
+        .insert(protocol_key(server), protocol);
 }
 
 /// Publish the adopted wire identity before either transport starts login.
@@ -411,33 +501,190 @@ async fn login_sequence(
                 conn.set_compression_threshold(threshold);
                 tracing::info!("Compression enabled (threshold: {threshold})");
             }
-            LoginPacket::Finished(finished) => {
-                let id = uuid::Uuid::from_u128(finished.profile.id);
-                tracing::info!("Login success: {} ({id})", finished.profile.name);
-                return Ok(id);
-            }
-            LoginPacket::Disconnect(reason) => {
-                let reason = crate::ui::text::component_from_json(&reason).plain_text();
-                return Err(ConnectionError::Disconnected(
-                    crate::ui::text::strip_formatting(&reason),
-                ));
-            }
-            // TODO: vanilla answers from the cookies an earlier transfer
-            // stored.
-            LoginPacket::CookieRequest(key) => {
-                send_login(
-                    conn,
-                    ServerboundLogin::CookieResponse { key, payload: None },
-                )
-                .await?;
-            }
-            // Vanilla `handleCustomQuery`: every query is answered as not
-            // understood, which a server waiting on one needs to carry on.
-            LoginPacket::CustomQuery { transaction_id } => {
-                send_login(conn, ServerboundLogin::CustomQueryAnswer { transaction_id }).await?;
+            other => {
+                if let Some(id) = shared_login_packet(conn, other).await? {
+                    return Ok(id);
+                }
             }
         }
     }
+}
+
+/// The login packets every version handles alike; `Some` is the profile id
+/// once `login_finished` arrives.
+async fn shared_login_packet(
+    conn: &mut Conn,
+    packet: LoginPacket,
+) -> Result<Option<uuid::Uuid>, ConnectionError> {
+    match packet {
+        LoginPacket::Finished(finished) => {
+            let id = uuid::Uuid::from_u128(finished.profile.id);
+            tracing::info!("Login success: {} ({id})", finished.profile.name);
+            return Ok(Some(id));
+        }
+        LoginPacket::Hello(_) | LoginPacket::Compression(_) => {
+            return Err(ConnectionError::Encryption(
+                "the server mixed login handshakes of different versions".into(),
+            ));
+        }
+        LoginPacket::Disconnect(reason) => {
+            let reason = crate::ui::text::component_from_json(&reason).plain_text();
+            return Err(ConnectionError::Disconnected(
+                crate::ui::text::strip_formatting(&reason),
+            ));
+        }
+        // Vanilla `handleRequestCookie`: from what an earlier transfer
+        // carried over.
+        LoginPacket::CookieRequest(key) => {
+            let payload = conn.cookies.get(&key);
+            send_login(conn, ServerboundLogin::CookieResponse { key, payload }).await?;
+        }
+        // Vanilla `handleCustomQuery`: every query is answered as not
+        // understood, which a server waiting on one needs to carry on.
+        LoginPacket::CustomQuery { transaction_id } => {
+            send_login(conn, ServerboundLogin::CustomQueryAnswer { transaction_id }).await?;
+        }
+    }
+    Ok(None)
+}
+
+/// The protocol whose login [`login_sequence_778`] speaks.
+const LOGIN_778: i32 = 778;
+/// 26.4's clientbound login ids that differ from the native table's
+/// (`protocol-26.4.json`): `key` and `setup_compression` took `hello`'s and
+/// `login_compression`'s slots, and `apply_options` was appended. The rest
+/// keep their native ids and layouts, but for `login_finished`'s trailing
+/// options byte.
+const KEY_778: u32 = 1;
+const FINISHED_778: u32 = 2;
+const SETUP_COMPRESSION_778: u32 = 3;
+const APPLY_OPTIONS_778: u32 = 6;
+/// Serverbound: `key` keeps its id, `options_applied` was appended.
+const SERVERBOUND_KEY_778: u32 = 1;
+const OPTIONS_APPLIED_778: u32 = 5;
+/// `ConnectionOptionsPacket.Flags`.
+const OPTION_ENCRYPTION: u8 = 0x01;
+const OPTION_COMPRESSION: u8 = 0x02;
+
+/// What login leaves the connection with.
+struct LoginOutcome {
+    profile_id: uuid::Uuid,
+    /// 26.4 compresses outbound only once `login_acknowledged` has gone out
+    /// uncompressed.
+    outbound_threshold: Option<i32>,
+}
+
+/// 26.4's login, as `ClientHandshakePacketListenerImpl` runs it:
+/// - `key` carries the server's X25519 key; the client joins the session server
+///   with the exchange's hash, then answers with its own key and the integrity
+///   digest (`session_keys`), still in plaintext
+/// - `apply_options` turns encryption on: inbound at once, outbound after the
+///   client's `options_applied`
+/// - `setup_compression` only stores the threshold; `login_finished`'s options
+///   turn compression on, inbound at once and outbound after
+///   `login_acknowledged`
+async fn login_sequence_778(
+    conn: &mut Conn,
+    username: &str,
+    uuid: &uuid::Uuid,
+    access_token: Option<&str>,
+) -> Result<LoginOutcome, ConnectionError> {
+    let mut keys = None;
+    let mut threshold = -1;
+    loop {
+        let raw = conn.reader.read().await?;
+        super::capture::record(Phase::Login, &raw);
+        let mut r = pomme_protocol::codec::Reader::new(&raw);
+        match r.varint()? {
+            KEY_778 => {
+                let salt = r.i64()?;
+                let server_id = r.utf(20)?.to_owned();
+                let server_key = r.byte_array(384)?.to_vec();
+                let should_authenticate = r.bool()?;
+                let exchange =
+                    super::session_keys::key_exchange(&super::session_keys::KeyExchangeParams {
+                        username,
+                        protocol: LOGIN_778,
+                        salt,
+                        should_authenticate,
+                        server_id: &server_id,
+                        server_key: &server_key,
+                    })
+                    .map_err(ConnectionError::Encryption)?;
+                if should_authenticate {
+                    authenticate(access_token, uuid, &exchange.server_hash).await?;
+                }
+                let mut frame = Vec::with_capacity(2 + exchange.client_key.len() + 32);
+                pomme_protocol::wire::write_varint(&mut frame, SERVERBOUND_KEY_778);
+                pomme_protocol::wire::write_varint(&mut frame, exchange.client_key.len() as u32);
+                frame.extend_from_slice(&exchange.client_key);
+                frame.extend_from_slice(&exchange.signature);
+                conn.writer.write(&frame).await?;
+                keys = Some(exchange.stream_keys);
+            }
+            APPLY_OPTIONS_778 => {
+                let options = r.u8()?;
+                if options & OPTION_ENCRYPTION != 0 {
+                    let keys = keys.as_ref().ok_or_else(|| {
+                        ConnectionError::Encryption("encryption asked for before a key".into())
+                    })?;
+                    conn.set_inbound_stream(keys);
+                    let mut ack = Vec::with_capacity(1);
+                    pomme_protocol::wire::write_varint(&mut ack, OPTIONS_APPLIED_778);
+                    conn.writer.write(&ack).await?;
+                    conn.set_outbound_stream(keys);
+                    tracing::info!("Encryption enabled");
+                } else {
+                    let mut ack = Vec::with_capacity(1);
+                    pomme_protocol::wire::write_varint(&mut ack, OPTIONS_APPLIED_778);
+                    conn.writer.write(&ack).await?;
+                }
+                if options & OPTION_COMPRESSION != 0 {
+                    conn.set_compression_threshold(threshold);
+                }
+            }
+            SETUP_COMPRESSION_778 => threshold = r.var_i32()?,
+            FINISHED_778 => {
+                let (&options, frame) = raw
+                    .split_last()
+                    .ok_or_else(|| r.error("login_finished options"))?;
+                let packet = login::read_frame(frame)?;
+                let compress = options & OPTION_COMPRESSION != 0 && threshold >= 0;
+                if compress {
+                    conn.set_inbound_compression(threshold);
+                    tracing::info!("Compression enabled (threshold: {threshold})");
+                }
+                if let Some(profile_id) = shared_login_packet(conn, packet).await? {
+                    return Ok(LoginOutcome {
+                        profile_id,
+                        outbound_threshold: compress.then_some(threshold),
+                    });
+                }
+            }
+            _ => {
+                let packet = login::read_frame(&raw)?;
+                shared_login_packet(conn, packet).await?;
+            }
+        }
+    }
+}
+
+/// Joins the session server as `uuid` with `server_hash`, which the server
+/// then checks with `hasJoined`.
+async fn authenticate(
+    access_token: Option<&str>,
+    uuid: &uuid::Uuid,
+    server_hash: &str,
+) -> Result<(), ConnectionError> {
+    let access_token = access_token.ok_or_else(|| {
+        ConnectionError::Auth("server requires authentication but no access token provided".into())
+    })?;
+    tracing::info!("Authenticating with session server (uuid: {uuid})");
+    super::session::join(access_token, uuid, server_hash)
+        .await
+        .map_err(ConnectionError::Auth)?;
+    tracing::info!("Session server authentication successful");
+    Ok(())
 }
 
 async fn send_login(conn: &mut Conn, packet: ServerboundLogin) -> std::io::Result<()> {
@@ -454,18 +701,8 @@ async fn handle_encryption(
         .map_err(ConnectionError::Encryption)?;
 
     if hello.should_authenticate {
-        let access_token = access_token.ok_or_else(|| {
-            ConnectionError::Auth(
-                "server requires authentication but no access token provided".into(),
-            )
-        })?;
-
-        tracing::info!("Authenticating with session server (uuid: {uuid})");
         let hash = super::session::server_hash(&hello.server_id, &e.secret_key, &hello.public_key);
-        super::session::join(access_token, uuid, &hash)
-            .await
-            .map_err(ConnectionError::Auth)?;
-        tracing::info!("Session server authentication successful");
+        authenticate(access_token, uuid, &hash).await?;
     } else {
         tracing::info!("Server does not require authentication");
     }
@@ -514,6 +751,8 @@ async fn config_sequence(
     // Older wire versions translate each frame first (765's registry_data
     // fans out into several, hence the queue).
     let mut pending = std::collections::VecDeque::new();
+    // Eternal: unknown ids in a row; see `config_wire::is_unknown_id`.
+    let mut unknown_run = 0u32;
     loop {
         let packet = if let Some(packet) = pending.pop_front() {
             packet
@@ -534,6 +773,28 @@ async fn config_sequence(
                         ) {
                             continue;
                         }
+                        // Eternal: the server went on in play while the client
+                        // waits in configuration; vanilla disconnects on the
+                        // first such frame, so don't hang behind a stream of them.
+                        if super::config_wire::is_unknown_id(&frame) {
+                            unknown_run += 1;
+                            if unknown_run == 1 {
+                                tracing::warn!(
+                                    len = frame.len(),
+                                    "Configuration frame with an unknown id: {:02x?}",
+                                    &frame[..frame.len().min(8)]
+                                );
+                            }
+                            if unknown_run >= 16 {
+                                return Err(ConnectionError::Disconnected(
+                                    "Network Protocol Error: the server kept sending \
+                                     packets the configuration phase doesn't have"
+                                        .into(),
+                                ));
+                            }
+                            continue;
+                        }
+                        unknown_run = 0;
                         pending.extend(super::config_wire::read_or_skip(&frame));
                     }
                     continue;
@@ -625,18 +886,35 @@ async fn config_sequence(
                     super::lifecycle_wire::disconnect_reason(&reason),
                 ));
             }
-            // TODO: vanilla answers from the cookies an earlier transfer
-            // stored.
             ConfigFrame::Config(ConfigPacket::CookieRequest(key)) => {
-                let response = ServerboundConfig::CookieResponse { key, payload: None };
+                let payload = conn.cookies.get(&key);
+                let response = ServerboundConfig::CookieResponse { key, payload };
                 write_config_frame(conn, response.encode()).await?;
             }
+            ConfigFrame::Cookie(super::cookies::CookiePacket::Store { key, payload }) => {
+                conn.cookies.store(key, payload);
+            }
+            ConfigFrame::Cookie(super::cookies::CookiePacket::Transfer { host, port }) => {
+                return Err(ConnectionError::Transfer { host, port });
+            }
+            ConfigFrame::Cookie(super::cookies::CookiePacket::Request(_)) => {}
             ConfigFrame::ResourcePack(packet) => {
                 super::resource_pack_wire::handle_resource_pack_packet(packet, event_tx);
             }
             // The other lifecycle packets belong to the game phase.
             ConfigFrame::Lifecycle(_) => {}
         }
+    }
+}
+
+/// Eternal: the synced enchantment names by protocol id, for custom item
+/// texture rules that name enchantments.
+fn publish_enchantment_names(holder: &crate::net::registry_holder::RegistryHolder) {
+    let id = pomme_registry::identifier::Identifier::new(crate::net::ENCHANTMENT_REGISTRY);
+    if let Some(registry) = holder.get(&id) {
+        crate::world::block::cit::set_enchantment_names(
+            registry.map.keys().map(ToString::to_string).collect(),
+        );
     }
 }
 
@@ -661,6 +939,10 @@ fn extract_biome_climate(
 
     let mut result = std::collections::HashMap::new();
     if let Some(registry) = biome_registry(holder) {
+        // Eternal: connected-texture rules limited by `biomes=` read these.
+        crate::renderer::chunk::ctm::overlay::set_biome_names(
+            registry.map.keys().map(ToString::to_string),
+        );
         for (id, (_, nbt)) in registry.map.iter().enumerate() {
             let temp = nbt_float(nbt, "temperature").unwrap_or(0.8);
             let downfall = nbt_float(nbt, "downfall").unwrap_or(0.4);
@@ -903,7 +1185,12 @@ async fn game_loop(
             // server on a bounded pipe can deadlock; split the writer out.
             tokio::select! {
                 Some(out) = outbound_rx.recv() => {
-                    write_outbound(&mut conn.writer, out, translation, &mut chat, &shared_tree)
+                    // Eternal: what the game queued meanwhile goes in the
+                    // same write; nothing waits for more.
+                    conn.writer
+                        .queue_ready(out, &mut outbound_rx, |writer, out| {
+                            queue_outbound(writer, out, translation, &mut chat, &shared_tree)
+                        })
                         .await?;
                     continue;
                 }
@@ -943,6 +1230,29 @@ async fn game_loop(
             Some(Ok(())) => continue,
             None => {}
         }
+        match super::cookies::read_game_frame(&raw) {
+            Some(Ok(super::cookies::CookiePacket::Store { key, payload })) => {
+                conn.cookies.store(key, payload);
+                continue;
+            }
+            Some(Ok(super::cookies::CookiePacket::Request(key))) => {
+                let payload = conn.cookies.get(&key);
+                if let Some(frame) =
+                    super::cookies::response_frame(Phase::Game, &key, payload.as_deref())
+                {
+                    write_game_frame(&mut conn.writer, translation, frame).await?;
+                }
+                continue;
+            }
+            Some(Ok(super::cookies::CookiePacket::Transfer { host, port })) => {
+                return Err(ConnectionError::Transfer { host, port });
+            }
+            Some(Err(e)) => {
+                tracing::warn!("Skipping malformed cookie or transfer packet: {e}");
+                continue;
+            }
+            None => {}
+        }
         if let Some(login) = super::lifecycle_wire::read_login(&raw) {
             match login {
                 Ok(mut login) => {
@@ -971,6 +1281,9 @@ async fn game_loop(
         }
         match super::read_raw_frame(&raw, START_CONFIGURATION) {
             Some(Ok(())) => {
+                // Eternal: logged on the net thread, in order with the frames
+                // around it, to tell a real reconfiguration from a stray one.
+                tracing::info!("start_configuration received ({} bytes)", raw.len());
                 // Vanilla clears the client level before acknowledging
                 // (ClientPacketListener.handleConfigurationStart); chat
                 // survives the transition, block tags don't. Whatever the
@@ -979,9 +1292,9 @@ async fn game_loop(
                 // TODO: chat events still in flight to the game thread
                 // miss this ack; the next login resets the tracker anyway.
                 send_ordered(event_tx, NetworkEvent::Reconfiguring);
+                // Queued, and sent with the acknowledgement below.
                 while let Ok(out) = outbound_rx.try_recv() {
-                    write_outbound(&mut conn.writer, out, translation, &mut chat, &shared_tree)
-                        .await?;
+                    queue_outbound(&mut conn.writer, out, translation, &mut chat, &shared_tree)?;
                 }
                 if let Some(frame) = chat.flush_ack() {
                     write_game_frame(&mut conn.writer, translation, frame).await?;
@@ -1000,6 +1313,7 @@ async fn game_loop(
                 .await?;
                 if !std::sync::Arc::ptr_eq(&next.registries, &configured.registries) {
                     chat_types = chat_types_from_registry_holder(&next.registries);
+                    publish_enchantment_names(&next.registries); // Eternal: CIT
                     send_ordered(event_tx, NetworkEvent::Registries(next.registries.clone()));
                     send_ordered(
                         event_tx,
@@ -1043,8 +1357,9 @@ async fn game_loop(
 pub(super) const START_CONFIGURATION: super::RawRead<()> =
     |name, _| (name == "start_configuration").then_some(Ok(()));
 
-/// Writes what one queued outbound item sends, if anything.
-async fn write_outbound(
+/// Eternal: queues, without sending, what one outbound item sends, if
+/// anything.
+fn queue_outbound(
     writer: &mut RawWriter,
     out: Outbound,
     translation: Option<&super::translate::TranslationSession>,
@@ -1054,12 +1369,12 @@ async fn write_outbound(
     if let Outbound::UseSwing(hand) = out {
         // Already the wire version's frame: the native one has no such packet.
         if let Some(frame) = translation.and_then(|t| t.use_swing_frame(hand)) {
-            writer.write(&frame).await?;
+            writer.queue(&frame)?;
         }
         return Ok(());
     }
     if let Some(frame) = outbound_frame(out, translation, chat, tree)? {
-        write_game_frame(writer, translation, frame).await?;
+        queue_game_frame(writer, translation, frame)?;
     }
     Ok(())
 }
@@ -1125,12 +1440,22 @@ async fn write_game_frame(
     translation: Option<&super::translate::TranslationSession>,
     frame: Vec<u8>,
 ) -> Result<(), ConnectionError> {
+    queue_game_frame(writer, translation, frame)?;
+    Ok(writer.flush().await?)
+}
+
+/// Eternal: [`write_game_frame`] without the send.
+fn queue_game_frame(
+    writer: &mut RawWriter,
+    translation: Option<&super::translate::TranslationSession>,
+    frame: Vec<u8>,
+) -> Result<(), ConnectionError> {
     let frames = match translation {
         Some(t) if t.translates_outbound() => t.translate_outbound_game_frame(frame),
         _ => vec![frame],
     };
     for frame in frames {
-        writer.write(&frame).await?;
+        writer.queue(&frame)?;
     }
     Ok(())
 }
@@ -1275,6 +1600,18 @@ mod tests {
     /// 762 (1.19.4) is not a supported version at all, so it never gains a
     /// wire translation; 775 has one.
     #[test]
+    fn a_proxy_echoing_the_status_protocol_is_joined_natively() {
+        // Launched as 26.4, a multi-version proxy answers the status request
+        // with the protocol it was asked in: the native one, which the
+        // servers behind it accept.
+        let native = NATIVE.protocol;
+        assert_eq!(crate::net::resolve::status_protocol(), native);
+        assert_eq!(resolve_wire(Some(native), 778), Ok(native));
+        // A plain 26.4 server answers with its own protocol.
+        assert_eq!(resolve_wire(Some(778), 778), Ok(778));
+    }
+
+    #[test]
     fn resolve_wire_gates_unjoinable_versions() {
         let native = NATIVE.protocol;
         // Launched as the native version.
@@ -1337,6 +1674,8 @@ mod tests {
                 view_distance: 8,
                 chat_options: crate::ui::chat::ChatOptions::default(),
                 skin_options: crate::ui::menu::SkinOptions::default(),
+                cookies: Default::default(),
+                transferred: false,
             },
             event_tx,
             packet_tx,
@@ -1416,6 +1755,8 @@ mod tests {
                 view_distance: 8,
                 chat_options: crate::ui::chat::ChatOptions::default(),
                 skin_options: crate::ui::menu::SkinOptions::default(),
+                cookies: Default::default(),
+                transferred: false,
             },
             event_tx,
             packet_tx,
@@ -1477,5 +1818,152 @@ mod tests {
         assert!(matches!(events[3], NetworkEvent::Connected));
 
         client.abort();
+    }
+    /// A server stores a cookie in configuration and again in play, asks for
+    /// both back, then sends `transfer`: the client answers from its map and
+    /// reports the transfer with the cookies and its handshake intent.
+    #[test]
+    fn a_transfer_carries_cookies_to_the_event() {
+        use pomme_protocol::codec::Reader;
+        use pomme_protocol::wire::{write_utf, write_varint};
+
+        use crate::net::conn::memory_pipes;
+        use crate::net::cookies::Cookies;
+
+        async fn next(peer: &mut Conn, phase: Phase) -> (String, Vec<u8>) {
+            let frame = peer.reader.read().await.unwrap();
+            let mut r = Reader::new(&frame);
+            let id = r.varint().unwrap();
+            let name = PacketTable::native()
+                .name_of(phase, Direction::Serverbound, id)
+                .unwrap()
+                .to_owned();
+            (name, frame[r.pos()..].to_vec())
+        }
+        async fn until(peer: &mut Conn, phase: Phase, wanted: &str) -> Vec<u8> {
+            loop {
+                let (name, body) = next(peer, phase).await;
+                if name == wanted {
+                    return body;
+                }
+            }
+        }
+        fn store(key: &str, bytes: &[u8]) -> Vec<u8> {
+            let mut body = Vec::new();
+            write_utf(&mut body, key);
+            write_varint(&mut body, bytes.len() as u32);
+            body.extend(bytes);
+            body
+        }
+        fn utf(s: &str) -> Vec<u8> {
+            let mut b = Vec::new();
+            write_utf(&mut b, s);
+            b
+        }
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (client_end, server_end) = memory_pipes();
+        let mut peer = Conn::from_memory(server_end);
+        // The first connection already holds a cookie from an earlier hop.
+        let carried = Cookies::default();
+        carried.store("eternal:old".into(), vec![4, 5]);
+        let handle = spawn_connection(
+            &rt,
+            ConnectArgs {
+                transport: Transport::Memory {
+                    end: client_end,
+                    protocol: NATIVE.protocol,
+                },
+                username: "Steve".to_owned(),
+                uuid: uuid::Uuid::nil(),
+                access_token: None,
+                view_distance: 8,
+                chat_options: crate::ui::chat::ChatOptions::default(),
+                skin_options: crate::ui::menu::SkinOptions::default(),
+                cookies: carried,
+                transferred: true,
+            },
+        );
+
+        rt.block_on(async {
+            let intention = until(&mut peer, Phase::Handshake, "intention").await;
+            let mut r = Reader::new(&intention);
+            r.var_i32().unwrap();
+            r.utf(255).unwrap();
+            r.u16().unwrap();
+            assert_eq!(r.varint(), Ok(3), "the transfer intent");
+            until(&mut peer, Phase::Login, "hello").await;
+
+            let mut finished = uuid::Uuid::nil().as_bytes().to_vec();
+            write_utf(&mut finished, "Steve");
+            finished.push(0);
+            finished.extend(uuid::Uuid::nil().as_bytes());
+            // A login-phase request is answered from the carried cookie.
+            peer.writer
+                .write(&frame(Phase::Login, "cookie_request", &utf("eternal:old")))
+                .await
+                .unwrap();
+            let answer = until(&mut peer, Phase::Login, "cookie_response").await;
+            assert_eq!(answer, [utf("eternal:old"), vec![1, 2, 4, 5]].concat());
+            peer.writer
+                .write(&frame(Phase::Login, "login_finished", &finished))
+                .await
+                .unwrap();
+            until(&mut peer, Phase::Login, "login_acknowledged").await;
+
+            let cfg = |name: &str, body: &[u8]| frame(Phase::Configuration, name, body);
+            peer.writer
+                .write(&cfg("store_cookie", &store("eternal:cfg", &[1])))
+                .await
+                .unwrap();
+            peer.writer
+                .write(&cfg("cookie_request", &utf("eternal:cfg")))
+                .await
+                .unwrap();
+            let answer = until(&mut peer, Phase::Configuration, "cookie_response").await;
+            assert_eq!(answer, [utf("eternal:cfg"), vec![1, 1, 1]].concat());
+            peer.writer
+                .write(&cfg("cookie_request", &utf("eternal:none")))
+                .await
+                .unwrap();
+            let answer = until(&mut peer, Phase::Configuration, "cookie_response").await;
+            assert_eq!(answer, [utf("eternal:none"), vec![0]].concat());
+            peer.writer
+                .write(&cfg("finish_configuration", &[]))
+                .await
+                .unwrap();
+            until(&mut peer, Phase::Configuration, "finish_configuration").await;
+
+            let game = |name: &str, body: &[u8]| frame(Phase::Game, name, body);
+            peer.writer
+                .write(&game("store_cookie", &store("eternal:game", &[9, 9])))
+                .await
+                .unwrap();
+            peer.writer
+                .write(&game("cookie_request", &utf("eternal:game")))
+                .await
+                .unwrap();
+            let answer = until(&mut peer, Phase::Game, "cookie_response").await;
+            assert_eq!(answer, [utf("eternal:game"), vec![1, 2, 9, 9]].concat());
+            let mut body = utf("next.example.com");
+            write_varint(&mut body, 25570);
+            peer.writer.write(&game("transfer", &body)).await.unwrap();
+        });
+
+        let transfer = std::iter::from_fn(|| handle.event_rx.recv().ok())
+            .find_map(|event| match event {
+                NetworkEvent::Transfer {
+                    host,
+                    port,
+                    cookies,
+                } => Some((host, port, cookies)),
+                _ => None,
+            })
+            .expect("a transfer event");
+        assert_eq!(transfer.0, "next.example.com");
+        assert_eq!(transfer.1, 25570);
+        assert_eq!(transfer.2.get("eternal:old"), Some(vec![4, 5]));
+        assert_eq!(transfer.2.get("eternal:cfg"), Some(vec![1]));
+        assert_eq!(transfer.2.get("eternal:game"), Some(vec![9, 9]));
     }
 }

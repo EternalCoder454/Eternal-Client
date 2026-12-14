@@ -12,26 +12,65 @@ use crate::ui::text::TextSpan;
 
 pub const MAX_WORLD_TEXT_VERTS: usize = 65536;
 
-/// The two triangles `push_quad` draws a quad with.
-const QUAD_VERTS: usize = 6;
+/// Eternal: a quad's vertices, its corners; [`QUAD_INDICES`] makes them its
+/// two triangles. Six vertices a quad, as these were, wrote half again the
+/// bytes, every frame.
+const QUAD_VERTS: usize = 4;
 
+/// The two triangles of each quad, over its corners: 0, 1, 3 and 1, 2, 3.
+const QUAD_INDICES: [u32; 6] = [0, 1, 3, 1, 2, 3];
+
+/// Eternal: 32 bytes, where the layer, texture select, colour and light lane
+/// were 48 as floats; written to the GPU every frame, text was 1.4 MB of
+/// them in a busy hub.
 #[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct WorldTextVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
-    pub layer: f32,
-    pub tex: f32,
-    pub color: [f32; 4],
-    /// The light lane (`LightLevels::lane`).
-    pub light: f32,
+    /// The colour as four 16-bit unorm channels, finer than the 8 bits it
+    /// is drawn in.
+    pub color: [u16; 4],
+    /// Atlas layer in bits 0..16, texture select in 16..18 (see
+    /// [`pack_flags`]), light in 18..26 as `sky << 4 | block`, and bit 26
+    /// for an unlit lane.
+    pub flags: u32,
 }
 
 impl WorldTextVertex {
-    pub const BUFFER: rhi::VertexBufferLayout<'static> = rhi::vertex_buffer!(
-        Self,
-        [Float32x3, Float32x2, Float32, Float32, Float32x4, Float32]
-    );
+    pub const BUFFER: rhi::VertexBufferLayout<'static> =
+        rhi::vertex_buffer!(Self, [Float32x3, Float32x2, Unorm16x2, Unorm16x2, Uint32]);
+}
+
+const TEX_SHIFT: u32 = 16;
+const LIGHT_SHIFT: u32 = 18;
+const UNLIT_BIT: u32 = 1 << 26;
+
+/// The vertex's `flags` for an atlas `layer`, a `tex` select (-1.0 none,
+/// 0.0 the grey atlas, 1.0 the colour one) and a light `lane`
+/// (`LightLevels::lane`, or negative for unlit).
+fn pack_flags(layer: f32, tex: f32, lane: f32) -> u32 {
+    let tex_code = if tex < -0.5 {
+        2
+    } else if tex > 0.5 {
+        1
+    } else {
+        0
+    };
+    let light = if lane < 0.0 {
+        UNLIT_BIT
+    } else {
+        // `block * 16 + sky * 4096`.
+        let lane = lane as u32;
+        let (block, sky) = ((lane & 0xFF) >> 4, lane >> 12);
+        (sky << 4 | block) << LIGHT_SHIFT
+    };
+    (layer as u32 & 0xFFFF) | tex_code << TEX_SHIFT | light
+}
+
+fn pack_color(color: [f32; 4]) -> [u16; 4] {
+    // `as` saturates, so out-of-range channels clamp.
+    color.map(|channel| (channel * 65535.0 + 0.5) as u16)
 }
 
 /// One frame's text: drawn over terrain, then depth-tested.
@@ -42,6 +81,12 @@ pub struct WorldTextVertices {
 }
 
 impl WorldTextVertices {
+    /// Eternal: empties both lists, keeping their room for the next frame.
+    pub(crate) fn clear(&mut self) {
+        self.see_through.clear();
+        self.depth_tested.clear();
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.see_through.len() + self.depth_tested.len()
     }
@@ -59,6 +104,9 @@ pub struct WorldTextPipeline {
     /// The shared [`Lightmap`]'s group, set 2.
     lightmap_set: rhi::backend::BindGroup,
     vertex_buffers: Vec<rhi::backend::Buffer>,
+    /// Eternal: [`QUAD_INDICES`] for every quad the vertex buffers hold.
+    /// `None` once destroyed.
+    index_buffer: Option<rhi::backend::Buffer>,
     see_through_counts: Vec<u32>,
     depth_tested_counts: Vec<u32>,
 }
@@ -116,6 +164,16 @@ impl WorldTextPipeline {
             "world_text_vertices",
         );
 
+        let indices: Vec<u32> = (0..(MAX_WORLD_TEXT_VERTS / QUAD_VERTS) as u32)
+            .flat_map(|quad| QUAD_INDICES.map(|corner| quad * QUAD_VERTS as u32 + corner))
+            .collect();
+        let index_buffer = rhi::backend::Buffer::with_data(
+            device,
+            "world_text_indices",
+            bytemuck::cast_slice(&indices),
+            rhi::BufferUsages::INDEX,
+        );
+
         Self {
             depth_tested_pipeline,
             see_through_pipeline,
@@ -127,6 +185,7 @@ impl WorldTextPipeline {
             font_set,
             lightmap_set: lightmap.group,
             vertex_buffers,
+            index_buffer: Some(index_buffer),
             see_through_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
             depth_tested_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
         }
@@ -153,6 +212,31 @@ impl WorldTextPipeline {
         );
     }
 
+    /// Eternal: [`Self::rebind_font`] without waiting for the GPU; the old
+    /// group is retired.
+    pub fn rebind_font_retiring(
+        &mut self,
+        device: &rhi::backend::Device,
+        font_texture: rhi::backend::TextureHandle,
+        font_color_texture: rhi::backend::TextureHandle,
+        font_sampler: rhi::backend::Sampler,
+        retired: &mut util::Retired,
+    ) {
+        let group = device.create_bind_group(
+            self.font_layout,
+            &[
+                (0, rhi::backend::BindingResource::Texture(font_texture)),
+                (
+                    1,
+                    rhi::backend::BindingResource::Texture(font_color_texture),
+                ),
+                (2, rhi::backend::BindingResource::Sampler(font_sampler)),
+            ],
+        );
+        let old = std::mem::replace(&mut self.font_set, group);
+        retired.defer(move |device| old.destroy(device));
+    }
+
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
         let bytes = bytemuck::bytes_of(uniform);
         self.camera_buffers[frame].write(bytes);
@@ -171,15 +255,23 @@ impl WorldTextPipeline {
 
     /// Uploads this frame's vertices, see-through first; past the buffer's
     /// room the last-pushed depth-tested quads are left out.
-    pub fn prepare(&mut self, frame: usize, verts: WorldTextVertices) {
-        let mut combined = verts.see_through;
-        let see_through = combined.len();
+    pub fn prepare(&mut self, frame: usize, verts: &WorldTextVertices) {
+        let see_through = verts.see_through.len();
         let room = (MAX_WORLD_TEXT_VERTS - see_through) / QUAD_VERTS * QUAD_VERTS;
-        combined.extend(verts.depth_tested.into_iter().take(room));
+        let depth_tested = &verts.depth_tested[..verts.depth_tested.len().min(room)];
         self.see_through_counts[frame] = see_through as u32;
-        self.depth_tested_counts[frame] = (combined.len() - see_through) as u32;
-        if !combined.is_empty() {
-            self.vertex_buffers[frame].write(bytemuck::cast_slice(&combined));
+        self.depth_tested_counts[frame] = depth_tested.len() as u32;
+        // Eternal: both straight into the mapped buffer, one after the
+        // other, where they were first copied into one list.
+        let buffer = &mut self.vertex_buffers[frame];
+        if see_through > 0 {
+            buffer.write(bytemuck::cast_slice(&verts.see_through));
+        }
+        if !depth_tested.is_empty() {
+            buffer.write_at(
+                see_through * std::mem::size_of::<WorldTextVertex>(),
+                bytemuck::cast_slice(depth_tested),
+            );
         }
     }
 
@@ -187,11 +279,17 @@ impl WorldTextPipeline {
         let see_count = self.see_through_counts[frame];
         let depth_count = self.depth_tested_counts[frame];
 
+        let Some(index_buffer) = &self.index_buffer else {
+            return;
+        };
         if see_count == 0 && depth_count == 0 {
             return;
         }
 
         pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
+        pass.set_index_buffer(index_buffer.handle());
+        // Six indices for each quad's four vertices.
+        let indices = |verts: u32| verts / QUAD_VERTS as u32 * QUAD_INDICES.len() as u32;
 
         if see_count > 0 {
             pass.set_pipeline(&self.see_through_pipeline);
@@ -199,7 +297,7 @@ impl WorldTextPipeline {
                 0,
                 &[self.camera_sets[frame], self.font_set, self.lightmap_set],
             );
-            pass.draw(see_count, 1, 0, 0);
+            pass.draw_indexed(indices(see_count), 1, 0, 0, 0);
         }
 
         if depth_count > 0 {
@@ -208,13 +306,16 @@ impl WorldTextPipeline {
                 0,
                 &[self.camera_sets[frame], self.font_set, self.lightmap_set],
             );
-            pass.draw(depth_count, 1, see_count, 0);
+            pass.draw_indexed(indices(depth_count), 1, indices(see_count), 0, 0);
         }
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.camera_buffers);
         util::destroy_buffers(device, &mut self.vertex_buffers);
+        if let Some(buffer) = self.index_buffer.take() {
+            buffer.destroy(device);
+        }
         self.depth_tested_pipeline.destroy(device);
         self.see_through_pipeline.destroy(device);
         self.pipeline_layout.destroy(device);
@@ -276,13 +377,12 @@ pub(crate) fn push_quad(
     if verts.len() + QUAD_VERTS > MAX_WORLD_TEXT_VERTS {
         return;
     }
+    let (color, flags) = (pack_color(color), pack_flags(layer, tex, light));
     let vertex = |corner: usize, uv: [f32; 2]| WorldTextVertex {
         position: corners[corner].into(),
         uv,
-        layer,
-        tex,
         color,
-        light,
+        flags,
     };
     let quad = [
         vertex(0, [u0, v0]),
@@ -290,7 +390,7 @@ pub(crate) fn push_quad(
         vertex(2, [u1, v1]),
         vertex(3, [u0, v1]),
     ];
-    verts.extend([0, 1, 3, 1, 2, 3].map(|i| quad[i]));
+    verts.extend(quad);
 }
 
 /// The glyphs of `spans` from text x `start_x` on a line whose top is text
@@ -362,4 +462,37 @@ pub(crate) fn spans_advance(spans: &[TextSpan], glyph_map: &GlyphMap) -> f32 {
         }
     }
     w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer::chunk::block_lighter::LightLevels;
+
+    #[test]
+    fn flags_round_trip_light_and_select() {
+        let lane = LightLevels::new(13, 5).lane();
+        let flags = pack_flags(7.0, -1.0, lane);
+        assert_eq!(flags & 0xFFFF, 7);
+        assert_eq!(flags >> TEX_SHIFT & 3, 2);
+        let light = flags >> LIGHT_SHIFT & 0xFF;
+        assert_eq!((light >> 4, light & 15), (13, 5));
+        assert_eq!(flags & UNLIT_BIT, 0);
+        assert_eq!(pack_flags(0.0, 1.0, -1.0) >> TEX_SHIFT & 3, 1);
+        assert_ne!(pack_flags(0.0, 0.0, -1.0) & UNLIT_BIT, 0);
+    }
+
+    #[test]
+    fn colour_keeps_eight_bit_values() {
+        for byte in 0..=255u32 {
+            let packed = pack_color([byte as f32 / 255.0, 0.0, 0.0, 0.0])[0];
+            let back = (f32::from(packed) / 65535.0 * 255.0).round() as u32;
+            assert_eq!(back, byte);
+        }
+    }
+
+    #[test]
+    fn vertex_is_32_bytes() {
+        assert_eq!(std::mem::size_of::<WorldTextVertex>(), 32);
+    }
 }

@@ -10,6 +10,9 @@ pub(super) struct AdvancementLayout {
     /// Through 1.21.4 the packet lacks the trailing `showAdvancements`
     /// bool, true in every vanilla send path.
     pub append_show: bool,
+    /// From 26.4 the screen position already follows each entry, as 26.3
+    /// sends it, instead of ending its `DisplayInfo`.
+    pub positioned: bool,
 }
 
 /// Rewrites `update_advancements` into the native layout: each display's
@@ -55,9 +58,11 @@ pub(super) fn translate_update_advancements(
                 skip_utf(&mut cur)?; // background
             }
             copy(&cur, &mut display, tail_at);
-            let position_at = cur.position() as usize;
-            advance(&mut cur, 8)?; // x, y
-            position.copy_from_slice(&payload[position_at..position_at + 8]);
+            if !layout.positioned {
+                let position_at = cur.position() as usize;
+                advance(&mut cur, 8)?; // x, y
+                position.copy_from_slice(&payload[position_at..position_at + 8]);
+            }
             icon
         };
 
@@ -68,11 +73,18 @@ pub(super) fn translate_update_advancements(
             }
         }
         advance(&mut cur, 1)?; // sends telemetry
+        if layout.positioned {
+            let position_at = cur.position() as usize;
+            advance(&mut cur, 8)?; // x, y
+            position.copy_from_slice(&payload[position_at..position_at + 8]);
+        }
         out.push(u8::from(shown));
         if shown {
             out.extend_from_slice(&display);
         }
-        out.extend_from_slice(&payload[rest_at..cur.position() as usize]);
+        out.extend_from_slice(
+            &payload[rest_at..cur.position() as usize - if layout.positioned { 8 } else { 0 }],
+        );
         out.extend_from_slice(&position);
     }
     out.extend_from_slice(&payload[cur.position() as usize..]);

@@ -57,6 +57,9 @@ pub struct MeshColumns {
     changed: bool,
     /// Camera 8-block bucket the last requests were ordered from.
     camera: (i32, i32),
+    /// Eternal: what the columns' LOD was last checked against (see
+    /// [`Self::idle`]).
+    lod_key: Option<(ChunkPos, u32)>,
 }
 
 impl Default for MeshColumns {
@@ -66,11 +69,25 @@ impl Default for MeshColumns {
             next_generation: 0,
             changed: true,
             camera: (i32::MIN, i32::MIN),
+            lod_key: None,
         }
     }
 }
 
 impl MeshColumns {
+    /// Eternal: whether [`Self::requests`] would find nothing to do, so the
+    /// caller needn't gather every loaded column for it each frame: the
+    /// LOD's inputs `key` (the player's chunk and the detail setting) are
+    /// as last time, nothing was marked and the camera kept its bucket.
+    pub fn idle(&mut self, key: (ChunkPos, u32), camera: glam::DVec3) -> bool {
+        let same_lod = self.lod_key.replace(key) == Some(key);
+        let bucket = (
+            (camera.x / 8.0).floor() as i32,
+            (camera.z / 8.0).floor() as i32,
+        );
+        same_lod && !self.changed && bucket == self.camera
+    }
+
     fn next_generation(&mut self) -> u64 {
         self.next_generation += 1;
         self.next_generation
@@ -248,6 +265,39 @@ mod tests {
         columns
             .requests(loaded, CAMERA, FULL, |_| lod, |_| 0, |_| true)
             .unwrap_or_default()
+    }
+
+    /// Eternal: the scan is skipped only while nothing it reads moved.
+    #[test]
+    fn idle_until_the_work_the_lod_or_the_camera_moves() {
+        let pos = ChunkPos::new(0, 0);
+        let key = (pos, 8);
+        let mut columns = MeshColumns::default();
+        assert!(!columns.idle(key, CAMERA), "the first frame scans");
+        columns.mark(pos, FULL, false);
+        assert_eq!(requests(&mut columns, &[pos], 0).len(), 1);
+        assert!(columns.idle(key, CAMERA));
+
+        columns.mark(pos, 1, true);
+        assert!(!columns.idle(key, CAMERA), "a marked section");
+        requests(&mut columns, &[pos], 0);
+        assert!(columns.idle(key, CAMERA));
+
+        assert!(
+            !columns.idle((ChunkPos::new(1, 0), 8), CAMERA),
+            "the player moved chunk"
+        );
+        requests(&mut columns, &[pos], 0);
+        assert!(
+            !columns.idle((ChunkPos::new(1, 0), 4), CAMERA),
+            "the detail changed"
+        );
+        requests(&mut columns, &[pos], 0);
+        let far = CAMERA + glam::DVec3::X * 16.0;
+        assert!(
+            !columns.idle((ChunkPos::new(1, 0), 4), far),
+            "the camera left its bucket"
+        );
     }
 
     #[test]

@@ -8,4 +8,8 @@ layout(set = 0, binding = 0) uniform CameraUniform {
     vec4 fog_color;
     ivec4 camera_block;
     vec4 fog_env;
+    // Eternal: Dynamic Lights (`dynamic_lights.rs`). x: count; each light is
+    // an anchor-relative position and its block light level in w.
+    vec4 dyn_info;
+    vec4 dyn_lights[64];
 };

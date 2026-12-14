@@ -1047,6 +1047,12 @@ impl DistantBuffers {
             {
                 continue;
             }
+            if update.models_reset {
+                // Eternal: drawn with model ids the coming tiles reuse.
+                let view = self.view.take();
+                self.clear();
+                self.view = view;
+            }
             if let Some(tints) = update.tints {
                 self.pending_tints = Some(tints);
             }

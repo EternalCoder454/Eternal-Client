@@ -1,12 +1,13 @@
 //! Vanilla `BlockLightEngine`; the generic drive loop lives in
 //! [`LightEngine`].
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use pomme_block::BlockState;
 
 use super::data::DataLayer;
 use super::engine::LightEngine;
+use super::fast_hash::Set as HashSet;
 use super::opacity;
 use super::queue::{self as entry, Dir};
 use super::storage::{LightPos, NoHooks, SectionKey, StorageCore};
@@ -21,9 +22,18 @@ pub(crate) struct BlockLightEngine {
 }
 
 impl BlockLightEngine {
+    /// Eternal: see [`StorageCore::shrink`].
+    pub fn shrink(&mut self) {
+        use crate::shrink::ShrinkSparse;
+        self.nodes_to_check.shrink_sparse();
+        self.decrease_queue.shrink_sparse();
+        self.increase_queue.shrink_sparse();
+        self.storage.shrink();
+    }
+
     pub fn new() -> Self {
         Self {
-            nodes_to_check: HashSet::new(),
+            nodes_to_check: HashSet::default(),
             decrease_queue: VecDeque::new(),
             increase_queue: VecDeque::new(),
             storage: StorageCore::new(),

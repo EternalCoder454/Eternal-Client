@@ -417,6 +417,9 @@ pub struct Translation {
     login_hello_optional_uuid: Option<u32>,
     /// Whether `login_finished` lacks the session-id UUID 26.2 appended.
     login_session_pad: bool,
+    /// Whether `login_finished` ends in 26.4's options byte (compression on
+    /// or off), which 26.3 lacks.
+    login_finished_options: bool,
     /// The rewrites 26.2 introduced, for wire versions below it.
     v775: Option<Ids775>,
     /// Handled outside [`GameIds`]: the attribute ids need remapping even on
@@ -531,6 +534,9 @@ struct GameIds {
     /// version (`client_tick_end`, `player_loaded`, the pick pair); suppressed
     /// quietly.
     quiet_suppressed: Box<[u32]>,
+    /// The layouts 26.4 changed, for a 26.4 wire: lowered inbound, raised
+    /// outbound (see [`v778`]).
+    v778: Option<v778::Ids778>,
 }
 
 /// Native-space dispatch ids for the frame rewrites protocols at or below
@@ -858,6 +864,8 @@ struct RecipeLayout {
     /// Through 1.21.4 `smithing_trim`'s pattern is a `SlotDisplay` (the
     /// template item), not a `Holder<TrimPattern>`.
     trim_pattern_display: bool,
+    /// From 26.4 a `tag` display is already the `HolderSet` 26.3 reads.
+    tag_holder_set: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -904,6 +912,9 @@ mod v773;
 mod v776;
 use v776::*;
 
+mod v778;
+use v778::*;
+
 mod v763;
 use v763::*;
 
@@ -943,6 +954,11 @@ mod recipe_translation_tests;
 
 #[cfg(test)]
 mod dispatch_tests;
+// Eternal: click hashes against vanilla's.
+#[cfg(test)]
+mod item_hash_vanilla;
+#[cfg(test)]
+mod item_hash_vanilla_data;
 
 pub use shared::{active, native_id, prewarm};
 

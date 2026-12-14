@@ -80,6 +80,9 @@ A script that needs other server settings sets `server_properties`, a table of
 server of its own, like a resource pack's, and `just ingame-server <script>` starts
 the server with them for the vanilla comparison.
 
+A `chat` step can name the server it joined: `{server_host}` and `{server_port}` become
+its host and port (`chat = "/transfer {server_host} {server_port}"`).
+
 A script that needs a singleplayer save names one of `fixtures/saves` in
 `save = "<name>"`. The runner copies it into the client's saves folder for that
 script alone and removes it afterwards, since any save turns the Singleplayer
@@ -179,7 +182,8 @@ cursor_to_button = "Disconnect"               # cursor to the middle of the
 
 [[step]]
 scroll = -2                                   # mouse wheel over the open
-                                              # screen, lines (up is positive)
+                                              # screen, lines (up is positive),
+                                              # in a world or on the menu
 [[step]]
 text = "stone"                                # types into the focused field
 
@@ -206,6 +210,7 @@ option = { main_hand = "left" }               # sets client options, as the
                                               # brightness, render_distance
                                               # (chunks), distant_terrain
                                               # (chunks, 0 for off),
+                                              # generate_distant_terrain,
                                               # show_subtitles, chunk_fade
                                               # (seconds),
                                               # inactivity_fps_limit
@@ -221,7 +226,14 @@ option = { main_hand = "left" }               # sets client options, as the
                                               # none) and resource_pack (a name
                                               # in fixtures/resourcepacks to
                                               # select as the pack screen does,
-                                              # "-name" to deselect)
+                                              # "-name" to deselect), and
+                                              # fake_friends (made-up lists
+                                              # for the Friends screen:
+                                              # populated, requests, empty,
+                                              # loading or failed). An option
+                                              # step with only gui_scale and
+                                              # fake_friends works on the
+                                              # title screens too
 [[step]]
 deterministic = true                          # holds flicker, particles,
                                               # animated textures, clouds, view
@@ -323,4 +335,4 @@ echo '{"cmd":"inventory"}' | nc 127.0.0.1 25599
 The commands are `status`, `chat` (`text`), `open_inventory`, `close_menu`,
 `click` (`slot`, `op`), `creative_set_slot` (`slot`, `from`), `inventory`,
 `entities`, `advancements`, `player`, `hud`, `sounds`, `block` (`at`), `look_at` (`at`),
-`mouse_down` and `mouse_up` (`button`), `press` (`action`, a key binding id like `key.drop`, or `key`, an input id like `key.keyboard.j`; optional `ctrl`), `key_down` and `key_up` (the same `action` or `key`, held between them; `key_down` takes an optional `repeat`), `bind` (`action`, optional `keys`), `option` (`main_hand`: `left` or `right`; `skin_parts`: a table of `PlayerModelPart` ids to shown or not; `gui_scale`, 0 for Auto; saved as closing its options screen would, so the server is told), `modifiers` (`shift`, held until the next `modifiers`), `hover` (`slot` 36-44 or `catalog` cell in a creative item tab, a `tab` id, or on the inventory tab a `slot` 5-45 or `trash`; optional `offset`), `cursor` (`at`, GUI px), `cursor_to_button` (`label`), `scroll` (`y`, wheel lines), `text` (`text`), `chat_log` and `screenshot` (`path`, optional `keep_chat`).
+`mouse_down` and `mouse_up` (`button`), `press` (`action`, a key binding id like `key.drop`, or `key`, an input id like `key.keyboard.j`; optional `ctrl`), `key_down` and `key_up` (the same `action` or `key`, held between them; `key_down` takes an optional `repeat`), `bind` (`action`, optional `keys`), `option` (`main_hand`: `left` or `right`; `skin_parts`: a table of `PlayerModelPart` ids to shown or not; `gui_scale`, 0 for Auto; `theme`: `java` or `eternal`; `mipmap_levels`, 0 to 4, rebuilding the block atlas at once; `particles`, 0 All, 1 Decreased, 2 Minimal; `always_sprint`; `entity_culling`; saved as closing its options screen would, so the server is told), `modifiers` (`shift`, held until the next `modifiers`), `hover` (`slot` 36-44 or `catalog` cell in a creative item tab, a `tab` id, or on the inventory tab a `slot` 5-45 or `trash`; optional `offset`), `cursor` (`at`, GUI px), `cursor_to_button` (`label`), `scroll` (`y`, wheel lines, over the open screen or else in the world), `text` (`text`), `chat_log` and `screenshot` (`path`, optional `keep_chat`).

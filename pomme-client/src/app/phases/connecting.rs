@@ -72,6 +72,7 @@ pub fn update_connecting(
                     // (and moves) later in it. Hand this tick and the rest to
                     // the game phase, which runs them before handling packets.
                     core.carried_ticks = ticks - done;
+                    tracing::info!("Joined in {} ms", game.join_started.elapsed().as_millis());
                     return ConnectingUpdateResult::JoinGame;
                 }
                 AppCore::send_client_tick_end(connection);

@@ -1,6 +1,6 @@
-# Chunk Detail, in Pomme Settings' Performance category (Pomme-only): the
-# slider defaults to Off at its right end and steps down to 8 chunks at its
-# left. Ends back on Off, since the options save.
+# Chunk Detail, on Video Settings' Performance tab (Pomme-only): the slider
+# defaults to Off at its right end and steps down to 8 chunks at its left.
+# Ends back on Off, since the options save.
 
 pomme_only = true
 
@@ -10,19 +10,9 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
+# Options..., then Settings...
 [[step]]
-cursor = [161, 151]
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-# Pomme Settings, then its Performance category.
-[[step]]
-cursor_to_button = "Pomme Settings..."
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -31,7 +21,22 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-cursor_to_button = "Performance..."
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Performance"
 
 [[step]]
 mouse_down = "left"
@@ -46,7 +51,7 @@ wait_ms = 300
 screenshot = "off"
 
 [[step]]
-cursor = [60, 50]
+cursor_to_button = "Chunk Detail: min"
 
 [[step]]
 mouse_down = "left"
@@ -61,17 +66,7 @@ wait_ms = 300
 screenshot = "eight"
 
 [[step]]
-cursor = [207, 50]
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-# Done on Performance, on Pomme Settings, then on Options.
-[[step]]
-cursor = [213, 223]
+cursor_to_button = "Chunk Detail: max"
 
 [[step]]
 mouse_down = "left"
@@ -83,7 +78,23 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor = [213, 223]
+screenshot = "off_again"
+
+[[step]]
+cursor_to_button = "General"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Done on Video Settings, then on Options.
+[[step]]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"
@@ -95,7 +106,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor = [213, 223]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"

@@ -1,0 +1,69 @@
+# Eternal: placing a block whose item does not say which of its states it
+# places (a log, by its axis) swings the arm and dips the held block like
+# any other placement.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 2320.5 -60 2320.5 0 0"
+
+[[step]]
+expect = { player = { position = [2320.5, -60.0, 2320.5] } }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:oak_log 16"
+
+[[step]]
+expect = { slot = 36, item = "oak_log" }
+
+# The teleport's own rotation can land after an early `look_at`.
+[[step]]
+wait_ticks = 10
+
+[[step]]
+look_at = [2320.5, -60.0, 2322.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+screenshot = "rest"
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+expect = { player = { swinging = true } }
+timeout_ms = 2000
+
+[[step]]
+screenshot = "swing"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+screenshot = "rising"
+
+[[step]]
+expect = { block = "oak_log", at = [2320, -60, 2322] }
+
+[[step]]
+wait_ticks = 20
+
+[[step]]
+screenshot = "settled"
+
+[[step]]
+# Holding the button places a second block nearer.
+chat = "/fill 2320 -60 2321 2320 -59 2323 minecraft:air"

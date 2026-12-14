@@ -1,0 +1,4 @@
+assets/eternal_test/font/montserrat.ttf is Montserrat Medium by The Montserrat
+Project Authors (https://github.com/JulietaUla/Montserrat), licensed under the
+SIL Open Font License 1.1 (https://openfontlicense.org). It is the same unmodified
+file the client embeds from pomme-client/src/renderer/fonts.

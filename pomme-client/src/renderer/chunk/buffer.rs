@@ -13,14 +13,22 @@ use crate::position::{BlockPos, ChunkPos};
 use crate::renderer::rhi::IndirectDrawFeatures;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
-/// An arena of vanilla's 128 MiB vertex heap (`UberGpuBuffer`) at the
-/// vanilla format's 16-byte vertex.
-const ARENA_SIZE: ArenaSize = ArenaSize::new(8 << 20);
+/// An arena: half of vanilla's 128 MiB vertex heap (`UberGpuBuffer`) at the
+/// vanilla format's 16-byte vertex. Eternal: the arenas fill one at a time and
+/// the last is part empty, so a smaller one wastes less VRAM (a render
+/// distance of 12 needs ~165 MB: three of these where two of vanilla's
+/// still left a third of them idle).
+const ARENA_SIZE: ArenaSize = ArenaSize::new(4 << 20);
 const INDEX_SIZE: u64 = size_of::<u32>() as u64;
 /// Discrete GPUs batch a frame's uploads through the staging buffer in one
 /// transfer, so it holds several columns to keep sub-flushes rare. Sized for
 /// vanilla vertices; a shader pack's larger ones flush sooner.
 const STAGING_SIZE: u64 = 12 << 20;
+/// Eternal: what a staging buffer shrinks to once uploads stop for
+/// [`STAGING_IDLE`], and regrows from (to [`STAGING_SIZE`]) when a batch
+/// needs more than half of this.
+const STAGING_IDLE_SIZE: u64 = 1 << 20;
+const STAGING_IDLE: Duration = Duration::from_secs(8);
 /// Without `VK_EXT_memory_budget`, the share of the arenas' memory heaps
 /// they may take.
 const BUDGET_FRACTION: f64 = 0.25;
@@ -28,7 +36,7 @@ const BUDGET_FRACTION: f64 = 0.25;
 const MIN_BUDGET_HEADROOM: u64 = 512 << 20;
 /// Compaction starts once the arenas' contents would fit one fewer arena
 /// filled this far.
-const COMPACT_FILL: f64 = 0.8;
+const COMPACT_FILL: f64 = 0.9;
 /// Vertices compaction moves per frame.
 const COMPACT_VERTICES_PER_FRAME: u32 = 1 << 18;
 /// Past the eviction frontier, starved columns come back only while this
@@ -54,8 +62,21 @@ struct ArenaSize {
 }
 
 impl ArenaSize {
-    /// Room for `vertices`, and six indices per four-vertex quad.
+    /// Room for `vertices`. Eternal: and no indices, which come from the
+    /// shared [`super::quad_indices`] buffer; the index heap stays, empty,
+    /// so every slice still pairs a vertex and an (empty) index range.
     const fn new(vertices: u32) -> Self {
+        Self {
+            vertices,
+            indices: 0,
+        }
+    }
+
+    /// Room for `vertices` and six indices per four-vertex quad, as arenas
+    /// held before the shared quad indices: the allocator tests still drive
+    /// both heaps.
+    #[cfg(test)]
+    const fn with_indices(vertices: u32) -> Self {
         Self {
             vertices,
             indices: vertices / 2 * 3,
@@ -80,7 +101,13 @@ const CULL_BINDINGS: &[rhi::BindGroupLayoutEntry] = &[
     rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::COMPUTE),
     rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::COMPUTE),
     rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::COMPUTE),
+    // Eternal: the water's far-to-near order (`water_order.comp`).
+    rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::COMPUTE),
 ];
+/// Eternal: the water order buffer's words ahead of its slots: a start and
+/// length per run, then the run count. Runs share the translucent count
+/// buffer's per-arena draw counts, so there are as many at most.
+const ORDER_HEADER_WORDS: usize = 2 * MAX_ARENAS + 1;
 /// A draw count per arena, then an index count per arena.
 const COUNTS_SIZE: u64 = (2 * MAX_ARENAS * size_of::<u32>()) as u64;
 const FRUSTUM_SIZE: u64 = size_of::<FrustumData>() as u64;
@@ -206,6 +233,10 @@ pub(crate) struct ChunkMeta {
     /// for none.
     uploaded_ms: u32,
     _pad: u32,
+    /// Eternal: quads per facing, solid then cutout, two to a word (see
+    /// [`super::face_groups`]).
+    face_quads: [u32; 6],
+    _pad2: [u32; 2],
 }
 
 impl ChunkMeta {
@@ -222,13 +253,14 @@ impl ChunkMeta {
     /// The squared distance from `eye` to the section's center, as the
     /// front-to-back sort orders by; the origin is rebased in f64 for
     /// precision at extreme coordinates.
+    ///
+    /// Eternal: the section's own center, not its geometry's, as vanilla
+    /// sorts sections: the translucent pass draws in this order reversed,
+    /// and two neighbours only come out on the right sides of the face they
+    /// share when both centers sit the same way in their cubes (an iceberg
+    /// raising one section's box flipped them, leaving seams in the sea).
     fn center_dist_sq(&self, eye: DVec3) -> f64 {
-        let center = DVec3::new(
-            f64::from((self.aabb_min[0] + self.aabb_max[0]) * 0.5),
-            f64::from((self.aabb_min[1] + self.aabb_max[1]) * 0.5),
-            f64::from((self.aabb_min[2] + self.aabb_max[2]) * 0.5),
-        );
-        (origin_dvec(self.origin) + center - eye).length_squared()
+        (origin_dvec(self.origin) + DVec3::splat(8.0) - eye).length_squared()
     }
 }
 
@@ -363,11 +395,19 @@ struct FrustumData {
     /// four to a row as std140 lays `uint` arrays out.
     arena_base: [[u32; 4]; MAX_ARENAS / 4],
     arena_len: [[u32; 4]; MAX_ARENAS / 4],
+    /// Eternal: a shadow view's direction towards the light, xyz, with w 1
+    /// when the opaque layer may skip the faces turned from it.
+    light: [f32; 4],
 }
 
+/// Eternal: the most runs one section's opaque layer draws in once the
+/// faces turned away are skipped (`cull.comp`): three groups hidden at most,
+/// one per axis, split seven groups into four runs.
+const FACE_RUNS: usize = 4;
+
 // The sizes `cull.comp` lays these out at.
-const _: () = assert!(size_of::<ChunkMeta>() == 80);
-const _: () = assert!(size_of::<FrustumData>() == 2192);
+const _: () = assert!(size_of::<ChunkMeta>() == 112);
+const _: () = assert!(size_of::<FrustumData>() == 2208);
 
 /// The columns with uploaded sections, each in a slot the visibility masks
 /// and the metas refer to it by.
@@ -546,7 +586,17 @@ pub(crate) struct Lists {
     sort_at: Option<usize>,
     /// Eye position at the last front-to-back sort, if one ran.
     last_sort_cam: Option<DVec3>,
+    /// Eternal: sections listed since the last sort began, appended out of
+    /// order, and sort steps since the last sort finished. The translucent
+    /// pass draws a segment's water in its order, so newcomers are sorted
+    /// in once things settle even if the eye stays put.
+    listed_since_sort: u32,
+    steps_idle: u32,
 }
+
+/// Eternal: sort steps after a sort before sections listed since start
+/// another, though the eye hasn't moved.
+const SORT_NEWCOMERS_AFTER: u32 = 30;
 
 impl Lists {
     /// Meta slots over every segment, headroom included.
@@ -576,6 +626,7 @@ impl Lists {
             self.segments.resize_with(arena + 1, Segment::default);
         }
         let at = self.segments[arena].metas.len() as u32;
+        self.listed_since_sort += 1;
         self.section_at(slot, section_index).meta_index = at;
         let segment = &mut self.segments[arena];
         segment.metas.push(meta);
@@ -681,9 +732,15 @@ impl Lists {
         let moved = self
             .last_sort_cam
             .is_none_or(|last| (eye - last).length_squared() > SORT_RECAM_SQ);
-        if self.sort_at.is_none() && moved {
+        if self.sort_at.is_none() {
+            self.steps_idle = self.steps_idle.saturating_add(1);
+        }
+        let newcomers = self.listed_since_sort > 0 && self.steps_idle >= SORT_NEWCOMERS_AFTER;
+        if self.sort_at.is_none() && (moved || newcomers) {
             self.last_sort_cam = Some(eye);
             self.sort_at = Some(0);
+            self.listed_since_sort = 0;
+            self.steps_idle = 0;
         }
         let Some(start) = self.sort_at else {
             return;
@@ -703,6 +760,53 @@ impl Lists {
         let segment = &mut self.segments[arena];
         segment.metas = metas;
         segment.mark(0, segment.metas.len() as u32);
+    }
+
+    /// Eternal: every section with water, back to front, as runs of one
+    /// arena each, `(arena, first, sections)` into the slot list, and the
+    /// words `water_order.comp` reads: the runs, their count, the slots.
+    ///
+    /// Vanilla draws translucent sections farthest first by their centers.
+    /// Taken strictly, that order hops between arenas hundreds of times, a
+    /// draw call each; but only sections that touch can blend over each
+    /// other out of order (ice shows the water right under it, a block or
+    /// so behind), so each need only come after its farther neighbours
+    /// ([`water_runs`]). Past [`MAX_ARENAS`] runs even so, each arena's water
+    /// draws as one run, in order within it.
+    fn water_order(&self, eye: DVec3) -> (Vec<(u16, u32, u32)>, Vec<u32>) {
+        let mut water: Vec<WaterSection> = self
+            .segments
+            .iter()
+            .enumerate()
+            .flat_map(|(arena, segment)| {
+                segment
+                    .metas
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.translucent_index_count != 0)
+                    .map(move |(i, m)| WaterSection {
+                        distance: m.center_dist_sq(eye),
+                        arena: arena as u16,
+                        slot: segment.base + i as u32,
+                        section: m.origin.map(|c| c.div_euclid(16)),
+                    })
+            })
+            .collect();
+        water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+        let mut order = water_runs(&water);
+        let mut runs = runs_of(&water, &order);
+        if runs.len() > MAX_ARENAS {
+            order.sort_by_key(|&i| water[i].arena);
+            runs = runs_of(&water, &order);
+        }
+        let mut words = vec![0u32; ORDER_HEADER_WORDS];
+        for (i, &(_, first, len)) in runs.iter().enumerate() {
+            words[2 * i] = first;
+            words[2 * i + 1] = len;
+        }
+        words[2 * MAX_ARENAS] = runs.len() as u32;
+        words.extend(order.iter().map(|&i| water[i].slot));
+        (runs, words)
     }
 
     /// Hands the slots marked since to `write`, as `(byte offset, metas)`,
@@ -777,6 +881,8 @@ pub(crate) struct SectionAlloc {
     epoch: u64,
     /// Where its meta sits in its arena's list.
     meta_index: u32,
+    /// Eternal: quads per facing, as `ChunkMeta.face_quads`.
+    faces: [u32; 6],
 }
 
 impl SectionAlloc {
@@ -802,7 +908,9 @@ impl SectionAlloc {
             arena: u32::from(self.arena),
             aabb_max: [max_x, max_y, max_z],
             index_count: self.index_count,
-            first_index: self.first_index,
+            // Eternal: a section's quads start the shared quad index buffer,
+            // and `vertex_offset` puts them on its vertices.
+            first_index: 0,
             vertex_offset: self.vertex_offset,
             visibility: 1.0f32.to_bits(),
             solid_index_count: self.solid_index_count,
@@ -812,6 +920,8 @@ impl SectionAlloc {
             section: self.section_index as u32,
             uploaded_ms: self.uploaded_ms,
             _pad: 0,
+            face_quads: self.faces,
+            _pad2: [0; 2],
         }
     }
 }
@@ -873,6 +983,7 @@ impl SectionAlloc {
             uploaded_ms: 0,
             epoch: 0,
             meta_index: 0,
+            faces: [0; 6],
         }
     }
 }
@@ -1179,8 +1290,8 @@ impl Waitlist {
 /// from the shared allocator, on integrated GPUs.
 struct Arena {
     vertex_buffer: rhi::backend::Buffer,
-    index_buffer: rhi::backend::Buffer,
     vertices: Tlsf,
+    /// Eternal: always empty (see [`ArenaSize::new`]).
     indices: Tlsf,
     /// Empty, and destroyed at this `frame_seq` once no in-flight frame reads
     /// it. Never allocated from or drawn meanwhile.
@@ -1202,22 +1313,8 @@ impl Arena {
             u64::from(size.vertices) * format.vertex_size(),
             rhi::BufferUsages::VERTEX,
         )?;
-        let index_buffer = match create_pool(
-            device,
-            use_staging,
-            "index_arena",
-            u64::from(size.indices) * INDEX_SIZE,
-            rhi::BufferUsages::INDEX,
-        ) {
-            Ok(buffer) => buffer,
-            Err(error) => {
-                vertex_buffer.destroy(device);
-                return Err(error);
-            }
-        };
         Ok(Self {
             vertex_buffer,
-            index_buffer,
             vertices: Tlsf::new(size.vertices),
             indices: Tlsf::new(size.indices),
             doomed: None,
@@ -1230,7 +1327,6 @@ impl Arena {
 
     fn destroy(self, device: &rhi::backend::Device) {
         self.vertex_buffer.destroy(device);
-        self.index_buffer.destroy(device);
     }
 }
 
@@ -1326,10 +1422,9 @@ fn record_copies(
         let Some(dst) = arenas[group[0].0 as usize].as_ref() else {
             continue;
         };
+        // Eternal: the index ranges are all empty now.
         let vertex: Vec<_> = group.iter().map(|&(_, v, _)| v).collect();
-        let index: Vec<_> = group.iter().map(|&(.., i)| i).collect();
         encoder.copy_buffer(src.0, dst.vertex_buffer.handle(), &vertex);
-        encoder.copy_buffer(src.1, dst.index_buffer.handle(), &index);
     }
 }
 
@@ -1361,6 +1456,17 @@ fn draw_lists<'a>(
 
 pub struct ChunkBufferStore {
     indirect_draw: IndirectDrawFeatures,
+    /// Eternal: per frame slot, the water's far-to-near order for
+    /// `water_order.comp` ([`Lists::water_order`]).
+    order_buffers: Vec<rhi::backend::Buffer>,
+    /// The order's runs as `(arena, first draw, sections)`, which the
+    /// translucent pass draws in turn, and the words to write.
+    water_runs: Vec<(u16, u32, u32)>,
+    order_words: Vec<u32>,
+    /// Frame slots still to write `order_words` to, and the eye's block the
+    /// order was made from.
+    order_pending: u32,
+    order_block: Option<[i64; 3]>,
     /// By id; a destroyed arena's slot is reused by the next one.
     arenas: Vec<Option<Arena>>,
     /// A frame's uploads, written during the update and copied into the
@@ -1370,6 +1476,9 @@ pub struct ChunkBufferStore {
     /// the `frame_seq` until which frames may still read it.
     staging_used: [(usize, usize); STAGING_SLOTS],
     staging_busy: [u64; STAGING_SLOTS],
+    /// Eternal: when a batch last staged vertices, for shrinking the staging
+    /// buffers once uploads go quiet.
+    last_staged: Instant,
     /// When the frame began, and the [`upload_budget`] its batches have.
     frame_began: Instant,
     upload_budget: Duration,
@@ -1384,6 +1493,8 @@ pub struct ChunkBufferStore {
     /// A frame began since the pending copies and moves were recorded.
     unrecorded: bool,
     use_staging: bool,
+    /// Eternal: the indices every section draws through.
+    quad_indices: super::quad_indices::QuadIndices,
     format: TerrainFormat,
     arena_size: ArenaSize,
     /// The most arenas there may be, whatever the budget.
@@ -1444,6 +1555,9 @@ pub struct ChunkBufferStore {
     bare_uploads: HashMap<ChunkPos, Vec<(i32, u32)>>,
 
     compute_pipeline: rhi::backend::ComputePipeline,
+    /// Eternal: `water_order.comp`, which lays the water draws out far to
+    /// near after the cull.
+    order_pipeline: rhi::backend::ComputePipeline,
     compute_layout: rhi::backend::PipelineLayout,
     cull_layout: rhi::backend::BindGroupLayout,
 
@@ -1512,22 +1626,36 @@ impl ChunkBufferStore {
             "cull",
             shader::include_shader!("cull.comp"),
         );
+        let order_pipeline = rhi::backend::create_compute_pipeline(
+            device,
+            compute_layout,
+            "water order",
+            shader::include_shader!("water_order.comp"),
+        );
         let meta_buffers = meta_buffers(device, INITIAL_META);
         let visibility_buffers = visibility_buffers(device, INITIAL_COLUMNS);
+        let order_buffers = order_buffers(device, INITIAL_META);
         let camera = DrawList::new(
             device,
             cull_layout,
             &meta_buffers,
             &visibility_buffers,
+            &order_buffers,
             INITIAL_META,
         );
 
         Self {
             indirect_draw,
+            order_buffers,
+            water_runs: Vec::new(),
+            order_words: Vec::new(),
+            order_pending: 0,
+            order_block: None,
             arenas: Vec::new(),
             staging,
             staging_used: [(0, 0); STAGING_SLOTS],
             staging_busy: [0; STAGING_SLOTS],
+            last_staged: Instant::now(),
             frame_began: Instant::now(),
             upload_budget: Duration::ZERO,
             pending_copies: Vec::new(),
@@ -1535,6 +1663,7 @@ impl ChunkBufferStore {
             moved_from: Vec::new(),
             unrecorded: false,
             use_staging,
+            quad_indices: super::quad_indices::QuadIndices::new(device, use_staging),
             format,
             arena_size: ARENA_SIZE,
             max_arenas: MAX_ARENAS,
@@ -1572,6 +1701,7 @@ impl ChunkBufferStore {
             eye: None,
             epoch: std::time::Instant::now(),
             compute_pipeline,
+            order_pipeline,
             compute_layout,
             cull_layout,
             fade_enabled: false,
@@ -1645,7 +1775,7 @@ impl ChunkBufferStore {
         encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::CopySrc);
         record_grouped(encoder, &self.arenas, &mut self.pending_moves, |from| {
             let src = self.arenas[from as usize].as_ref()?;
-            Some((src.vertex_buffer.handle(), src.index_buffer.handle()))
+            Some((src.vertex_buffer.handle(), src.vertex_buffer.handle()))
         });
         self.pending_moves.clear();
         let moved = std::mem::take(&mut self.moved_from);
@@ -1678,8 +1808,9 @@ impl ChunkBufferStore {
             section_index: i32,
             verts: &'a [u8],
             vertex_count: u32,
-            indices: &'a [u32],
-            translucent_indices: &'a [u32],
+            /// Eternal: index counts only; the shared buffer holds them.
+            opaque_index_count: u32,
+            translucent_index_count: u32,
             index_len: u32,
             arena: u16,
             vtx_off: u32,
@@ -1687,21 +1818,10 @@ impl ChunkBufferStore {
             solid_index_count: u32,
             aabb: ChunkAABB,
             origin: [i32; 3],
+            faces: [u32; 6],
         }
 
         impl Plan<'_> {
-            /// Writes the opaque then water indices at byte `off`, returning
-            /// how many bytes that took.
-            fn write_indices(&self, buffer: &mut rhi::backend::Buffer, off: usize) -> usize {
-                let opaque: &[u8] = bytemuck::cast_slice(self.indices);
-                buffer.write_at(off, opaque);
-                buffer.write_at(
-                    off + opaque.len(),
-                    bytemuck::cast_slice(self.translucent_indices),
-                );
-                opaque.len() + size_of_val(self.translucent_indices)
-            }
-
             fn slice(&self) -> Slice {
                 Slice::new(
                     self.arena,
@@ -1722,7 +1842,6 @@ impl ChunkBufferStore {
             }
         }
 
-        let staging_half = STAGING_SIZE as usize / 2;
         let vertex_size = self.format.vertex_size();
         let slot = self.upload_slot();
         // A frame that began but never drew left its staging buffer waiting
@@ -1731,6 +1850,10 @@ impl ChunkBufferStore {
             device.wait_idle();
             self.flush_now(device);
         }
+        // Eternal: a shrunk staging buffer grows back for a batch that needs
+        // it.
+        self.regrow_staging(device, slot, meshes);
+        let staging_half = self.staging_half(slot);
         let now_ms = self.now_ms();
 
         // Without staging the batch is held to the same amount: the bytes
@@ -1763,10 +1886,10 @@ impl ChunkBufferStore {
                 .filter(|s| s.vertices.format() == self.format)
                 .collect();
             let v_bytes: usize = upload_secs.iter().map(|s| s.vertices.bytes().len()).sum();
-            let i_bytes: usize = upload_secs
-                .iter()
-                .map(|s| s.index_len() as usize * INDEX_SIZE as usize)
-                .sum();
+            // Eternal: indices are the shared buffer's, never uploaded.
+            let i_bytes: usize = 0;
+            let quads = upload_secs.iter().map(|s| s.quads()).max().unwrap_or(0);
+            self.quad_indices.ensure(device, quads);
             let (used_v, used_i) = if self.use_staging {
                 self.staging_used[slot]
             } else {
@@ -1813,8 +1936,9 @@ impl ChunkBufferStore {
             let mut no_room = beyond;
             for sec in &upload_secs {
                 let vcount = sec.vertices.len() as u32;
-                let icount = sec.index_len();
-                if vcount == 0 || icount == 0 {
+                // Eternal: no index slice of its own.
+                let icount = 0;
+                if vcount == 0 {
                     continue;
                 }
                 lens.insert(sec.section_index, (vcount, icount));
@@ -1834,13 +1958,14 @@ impl ChunkBufferStore {
                     section_index: sec.section_index,
                     verts: sec.vertices.bytes(),
                     vertex_count: vcount,
-                    indices: &sec.indices,
-                    translucent_indices: &sec.translucent_indices,
+                    opaque_index_count: sec.opaque_index_count,
+                    translucent_index_count: sec.translucent_index_count,
                     index_len: icount,
                     arena,
                     vtx_off,
                     idx_off,
                     solid_index_count: sec.solid_index_count,
+                    faces: sec.faces,
                     aabb: sec.aabb,
                     origin: [
                         mesh.pos.x * 16,
@@ -1908,7 +2033,7 @@ impl ChunkBufferStore {
                 if stg_v + mv > staging_half || stg_i + mi > staging_half {
                     self.flush_now(device);
                 }
-                let (mut stg_v, mut stg_i) = self.staging_used[slot];
+                let (mut stg_v, stg_i) = self.staging_used[slot];
                 for p in &plans {
                     self.staging[slot].write_at(stg_v, p.verts);
                     let vbytes = p.verts.len();
@@ -1918,18 +2043,16 @@ impl ChunkBufferStore {
                         size: vbytes as u64,
                     };
                     stg_v += vbytes;
-
-                    let off = staging_half + stg_i;
-                    let ibytes = p.write_indices(&mut self.staging[slot], off);
+                    // Eternal: no indices to copy; `record_copies` skips it.
                     let index = rhi::BufferCopy {
-                        src_offset: off as u64,
-                        dst_offset: u64::from(p.idx_off) * INDEX_SIZE,
-                        size: ibytes as u64,
+                        src_offset: 0,
+                        dst_offset: 0,
+                        size: 0,
                     };
-                    stg_i += ibytes;
                     self.pending_copies.push((slot, (p.arena, vertex, index)));
                 }
                 self.staging_used[slot] = (stg_v, stg_i);
+                self.last_staged = Instant::now();
             } else {
                 for p in &plans {
                     let Some(arena) = self.arenas[p.arena as usize].as_mut() else {
@@ -1937,10 +2060,6 @@ impl ChunkBufferStore {
                     };
                     let base = u64::from(p.vtx_off) * vertex_size;
                     arena.vertex_buffer.write_at(base as usize, p.verts);
-                    p.write_indices(
-                        &mut arena.index_buffer,
-                        p.idx_off as usize * INDEX_SIZE as usize,
-                    );
                 }
             }
 
@@ -1953,9 +2072,10 @@ impl ChunkBufferStore {
                     origin: p.origin,
                     arena: p.arena,
                     first_index: p.idx_off,
-                    index_count: p.indices.len() as u32,
+                    index_count: p.opaque_index_count,
                     solid_index_count: p.solid_index_count,
-                    translucent_index_count: p.translucent_indices.len() as u32,
+                    faces: p.faces,
+                    translucent_index_count: p.translucent_index_count,
                     idx_len: p.index_len,
                     vertex_offset: p.vtx_off as i32,
                     vtx_len: p.vertex_count,
@@ -2038,6 +2158,9 @@ impl ChunkBufferStore {
                 .max(self.max_meta * 2);
             util::destroy_buffers(device, &mut self.meta_buffers);
             self.meta_buffers = meta_buffers(device, self.max_meta);
+            util::destroy_buffers(device, &mut self.order_buffers);
+            self.order_buffers = order_buffers(device, self.max_meta);
+            self.order_block = None;
             for segment in &mut self.lists.segments {
                 segment.mark(0, segment.cap);
             }
@@ -2057,6 +2180,7 @@ impl ChunkBufferStore {
                 self.cull_layout,
                 &self.meta_buffers,
                 &self.visibility_buffers,
+                &self.order_buffers,
             );
         }
     }
@@ -2198,9 +2322,12 @@ impl ChunkBufferStore {
 
     fn log_arenas(&self, change: &str) {
         let arenas = self.arena_count();
+        // Eternal: the vertices in use too, to see how full the arenas run.
+        let used: u64 = self.live_use().map(|(_, v, _)| u64::from(v)).sum();
         tracing::info!(
-            "Chunk arena {change}: {arenas} arenas, {} MB",
-            arenas * self.arena_size.bytes(self.format) / (1024 * 1024)
+            "Chunk arena {change}: {arenas} arenas, {} MB ({} MB in use)",
+            arenas * self.arena_size.bytes(self.format) / (1024 * 1024),
+            used * self.format.vertex_size() / (1024 * 1024)
         );
     }
 
@@ -2343,6 +2470,70 @@ impl ChunkBufferStore {
         self.free_empty_arenas(device);
         self.refresh_alloc_order();
         self.compact(device);
+        self.shrink_idle_staging(device);
+    }
+
+    /// Eternal: half a slot's staging buffer, the most one chunk may stage.
+    fn staging_half(&self, slot: usize) -> usize {
+        self.staging[slot].size() as usize / 2
+    }
+
+    /// Eternal: gives `slot` a full-size staging buffer when `meshes` hold
+    /// more than half of its shrunk one (so none is dropped as too large).
+    /// What it staged this frame is flushed first.
+    fn regrow_staging(
+        &mut self,
+        device: &rhi::backend::Device,
+        slot: usize,
+        meshes: &[ChunkMeshData],
+    ) {
+        if !self.use_staging || self.staging[slot].size() >= STAGING_SIZE {
+            return;
+        }
+        let bytes: usize = meshes
+            .iter()
+            .flat_map(|mesh| &mesh.sections)
+            .map(|section| section.vertices.bytes().len())
+            .sum();
+        if bytes <= self.staging_half(slot) {
+            return;
+        }
+        if self.staging_used[slot] != (0, 0) {
+            self.flush_now(device);
+        }
+        let grown = rhi::backend::Buffer::new(
+            device,
+            "staging",
+            STAGING_SIZE,
+            rhi::BufferUsages::COPY_SRC,
+            rhi::MemoryLocation::Host,
+        );
+        // Nothing reads the old one: its copies were flushed or never recorded.
+        std::mem::replace(&mut self.staging[slot], grown).destroy(device);
+    }
+
+    /// Eternal: after [`STAGING_IDLE`] without an upload, swaps each idle
+    /// full-size staging buffer for a small one.
+    fn shrink_idle_staging(&mut self, device: &rhi::backend::Device) {
+        if !self.use_staging || self.last_staged.elapsed() < STAGING_IDLE {
+            return;
+        }
+        for slot in 0..STAGING_SLOTS {
+            if self.staging[slot].size() <= STAGING_IDLE_SIZE
+                || self.staging_used[slot] != (0, 0)
+                || self.staging_busy[slot] > self.frame_seq
+            {
+                continue;
+            }
+            let small = rhi::backend::Buffer::new(
+                device,
+                "staging",
+                STAGING_IDLE_SIZE,
+                rhi::BufferUsages::COPY_SRC,
+                rhi::MemoryLocation::Host,
+            );
+            std::mem::replace(&mut self.staging[slot], small).destroy(device);
+        }
     }
 
     /// Destroys doomed arenas no frame reads any more, and dooms the empty
@@ -2676,7 +2867,10 @@ impl ChunkBufferStore {
                 return Some(format!("a slice in arena {}, which is gone", slice.arena));
             };
             vertex.push((slice.vertex_offset, slice.vertex_len));
-            index.push((slice.first_index, slice.index_len));
+            // Eternal: empty index ranges sit nowhere.
+            if slice.index_len > 0 {
+                index.push((slice.first_index, slice.index_len));
+            }
         }
         ranges
             .into_iter()
@@ -2746,6 +2940,7 @@ impl ChunkBufferStore {
         anchor: DVec3,
         eye: DVec3,
         use_visibility: bool,
+        light: Option<[f32; 3]>,
     ) -> FrustumData {
         let mut data = FrustumData {
             planes: *frustum,
@@ -2758,6 +2953,7 @@ impl ChunkBufferStore {
             _pad: [0; 2],
             arena_base: [[0; 4]; MAX_ARENAS / 4],
             arena_len: [[0; 4]; MAX_ARENAS / 4],
+            light: light.map_or([0.0; 4], |l| [l[0], l[1], l[2], 1.0]), // Eternal:
         };
         for (id, segment) in self.lists.segments.iter().enumerate() {
             data.arena_base[id / 4][id % 4] = segment.base;
@@ -2799,6 +2995,20 @@ impl ChunkBufferStore {
         // Front-to-back order is an early-Z optimization, so it follows the
         // camera a list per frame, once it has moved far enough.
         self.lists.sort_step(eye);
+        // Eternal: the water's order follows the lists and the eye's block.
+        let block = eye.floor().as_i64vec3().to_array();
+        if self.order_block != Some(block) || self.lists.segments.iter().any(|s| s.dirty.is_some())
+        {
+            self.order_block = Some(block);
+            let (runs, words) = self.lists.water_order(eye);
+            self.water_runs = runs;
+            self.order_words = words;
+            self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
+        }
+        if self.order_pending > 0 {
+            self.order_buffers[frame].write(bytemuck::cast_slice(&self.order_words));
+            self.order_pending -= 1;
+        }
         let meta = &mut self.meta_buffers[frame];
         self.lists.write_pending(|offset, metas| {
             meta.write_at(offset, bytemuck::cast_slice(metas));
@@ -2825,12 +3035,13 @@ impl ChunkBufferStore {
             }
             (draws, indices)
         });
-        let data = self.frustum_data(frustum, anchor, eye, true);
+        let data = self.frustum_data(frustum, anchor, eye, true, None);
         self.camera.cull(
             encoder,
-            &self.compute_pipeline,
+            [&self.compute_pipeline, &self.order_pipeline],
             frame,
             &data,
+            self.water_runs.len() as u32,
             !self.indirect_draw.count,
         );
         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::CopySrc);
@@ -2859,6 +3070,7 @@ impl ChunkBufferStore {
     /// Culls every section, the camera's occluded ones too, against a shader
     /// pack's shadow view `frustum`, after this frame's
     /// [`Self::dispatch_cull`].
+    #[allow(clippy::too_many_arguments)] // Eternal: the light direction
     pub fn dispatch_shadow_cull(
         &mut self,
         device: &rhi::backend::Device,
@@ -2867,11 +3079,12 @@ impl ChunkBufferStore {
         frustum: &[[f32; 4]; 6],
         anchor: DVec3,
         eye: DVec3,
+        toward_light: [f32; 3], // Eternal:
     ) {
         if self.lists.columns.is_empty() {
             return;
         }
-        let data = self.frustum_data(frustum, anchor, eye, false);
+        let data = self.frustum_data(frustum, anchor, eye, false, Some(toward_light));
         // Both culls write the sections' fade.
         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::StorageWrite);
         let shadow = self.shadow.get_or_insert_with(|| {
@@ -2880,14 +3093,16 @@ impl ChunkBufferStore {
                 self.cull_layout,
                 &self.meta_buffers,
                 &self.visibility_buffers,
+                &self.order_buffers,
                 self.max_meta,
             )
         });
         shadow.cull(
             encoder,
-            &self.compute_pipeline,
+            [&self.compute_pipeline, &self.order_pipeline],
             frame,
             &data,
+            self.water_runs.len() as u32,
             !self.indirect_draw.count,
         );
     }
@@ -2897,9 +3112,9 @@ impl ChunkBufferStore {
     /// matching pipeline first. The layers share each arena's vertex/index
     /// buffers, the meta buffer and the cull-written draw lists.
     ///
-    /// TODO: water isn't depth-sorted (the cull appends it in no set order,
-    /// arena by arena), so overlapping translucent surfaces (oceans at
-    /// grazing angles, water seen through water) can blend out of order.
+    /// Eternal: water draws far to near across the arenas, in runs
+    /// ([`Lists::water_order`], `water_order.comp`); within a section the
+    /// mesher sorts the quads.
     pub fn draw_indirect(
         &self,
         pass: &rhi::backend::RenderPassEncoder,
@@ -2921,15 +3136,25 @@ impl ChunkBufferStore {
         // origin + fade (indexed by `first_instance`).
         pass.set_vertex_buffer(1, self.meta_buffers[frame].handle());
         let stride = size_of::<DrawCommand>() as u32;
+        if layer == Layer::Translucent {
+            self.draw_water_runs(pass, indirect, count);
+            return;
+        }
         for (id, (slot, segment)) in self.arenas.iter().zip(&self.lists.segments).enumerate() {
             let Some(arena) = live(slot).filter(|_| !segment.metas.is_empty()) else {
                 continue;
             };
             // Binding 0: the arena's packed vertices.
             pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
-            pass.set_index_buffer(arena.index_buffer.handle());
-            let max_draws = segment.metas.len() as u32;
-            let offset = u64::from(segment.base * stride);
+            pass.set_index_buffer(self.quad_indices.handle());
+            // Eternal: an opaque layer's section draws in up to
+            // `FACE_RUNS` runs of the faces that look at the camera.
+            let runs = match layer {
+                Layer::Solid | Layer::Cutout => FACE_RUNS as u32,
+                Layer::Translucent => 1,
+            };
+            let max_draws = segment.metas.len() as u32 * runs;
+            let offset = u64::from(segment.base * runs) * u64::from(stride);
             if self.indirect_draw.count {
                 let count_offset = (id * size_of::<u32>()) as u64;
                 pass.draw_indexed_indirect_count(
@@ -2950,20 +3175,158 @@ impl ChunkBufferStore {
         }
     }
 
+    /// Eternal: the water's runs in order, far to near, each from its arena
+    /// (`water_order.comp` filled them and counted each run's draws in the
+    /// per-arena counts).
+    fn draw_water_runs(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        indirect: rhi::backend::BufferHandle,
+        count: rhi::backend::BufferHandle,
+    ) {
+        let stride = size_of::<DrawCommand>() as u32;
+        let mut bound = None;
+        for (i, &(id, first, len)) in self.water_runs.iter().enumerate() {
+            let Some(arena) = self.arenas.get(id as usize).and_then(live) else {
+                continue;
+            };
+            if bound != Some(id) {
+                pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
+                pass.set_index_buffer(self.quad_indices.handle());
+                bound = Some(id);
+            }
+            let offset = u64::from(first) * u64::from(stride);
+            if self.indirect_draw.count {
+                let count_offset = (i * size_of::<u32>()) as u64;
+                pass.draw_indexed_indirect_count(
+                    indirect,
+                    offset,
+                    count,
+                    count_offset,
+                    len,
+                    stride,
+                );
+            } else if self.indirect_draw.multi_draw {
+                pass.draw_indexed_indirect(indirect, offset, len, stride);
+            } else {
+                for j in 0..len {
+                    pass.draw_indexed_indirect(indirect, offset + u64::from(j * stride), 1, stride);
+                }
+            }
+        }
+    }
+
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         self.drop_arenas(device);
         util::destroy_buffers(device, &mut self.staging);
         util::destroy_buffers(device, &mut self.meta_buffers);
         util::destroy_buffers(device, &mut self.visibility_buffers);
+        util::destroy_buffers(device, &mut self.order_buffers);
         for list in draw_lists(&mut self.camera, &mut self.shadow) {
             list.destroy(device);
         }
         util::destroy_buffers(device, &mut self.count_readbacks);
 
+        self.quad_indices.destroy(device);
         self.compute_pipeline.destroy(device);
+        self.order_pipeline.destroy(device);
         self.compute_layout.destroy(device);
         self.cull_layout.destroy(device);
     }
+}
+
+/// Eternal: a section with water, for [`Lists::water_order`].
+struct WaterSection {
+    distance: f64,
+    arena: u16,
+    slot: u32,
+    /// Its section coordinates.
+    section: [i32; 3],
+}
+
+/// Eternal: `water` (sorted farthest first) in an order that keeps every
+/// section after the touching ones (sharing a face, edge or corner) farther
+/// than it, staying in one arena while any of its sections may go next
+/// (farthest first among them), then moving to the arena whose farthest
+/// ready section is farthest. As indices into `water`.
+fn water_runs(water: &[WaterSection]) -> Vec<usize> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let at: HashMap<[i32; 3], usize> = water
+        .iter()
+        .enumerate()
+        .map(|(i, w)| (w.section, i))
+        .collect();
+    // Per section, the nearer neighbours waiting on it, and how many
+    // farther ones it waits on.
+    let mut nearer: Vec<Vec<usize>> = vec![Vec::new(); water.len()];
+    let mut waiting = vec![0u32; water.len()];
+    for (i, w) in water.iter().enumerate() {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let n = [w.section[0] + dx, w.section[1] + dy, w.section[2] + dz];
+                    if let Some(&j) = at.get(&n)
+                        && j > i
+                    {
+                        nearer[i].push(j);
+                        waiting[j] += 1;
+                    }
+                }
+            }
+        }
+    }
+    let arenas = water
+        .iter()
+        .map(|w| w.arena as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut ready: Vec<BinaryHeap<Reverse<usize>>> =
+        (0..arenas).map(|_| BinaryHeap::new()).collect();
+    for (i, w) in water.iter().enumerate() {
+        if waiting[i] == 0 {
+            ready[w.arena as usize].push(Reverse(i));
+        }
+    }
+    let mut order = Vec::with_capacity(water.len());
+    let mut current = water.first().map_or(0, |w| w.arena as usize);
+    while order.len() < water.len() {
+        let next = match ready[current].pop() {
+            Some(Reverse(i)) => i,
+            None => {
+                let Some(arena) = (0..arenas)
+                    .filter_map(|a| ready[a].peek().map(|&Reverse(i)| (i, a)))
+                    .min()
+                    .map(|(_, a)| a)
+                else {
+                    break;
+                };
+                current = arena;
+                continue;
+            }
+        };
+        order.push(next);
+        for &j in &nearer[next] {
+            waiting[j] -= 1;
+            if waiting[j] == 0 {
+                ready[water[j].arena as usize].push(Reverse(j));
+            }
+        }
+    }
+    order
+}
+
+/// Eternal: `order`'s runs of one arena, as `(arena, first, sections)`.
+fn runs_of(water: &[WaterSection], order: &[usize]) -> Vec<(u16, u32, u32)> {
+    let mut runs: Vec<(u16, u32, u32)> = Vec::new();
+    for (i, &w) in order.iter().enumerate() {
+        let arena = water[w].arena;
+        match runs.last_mut() {
+            Some(run) if run.0 == arena => run.2 += 1,
+            _ => runs.push((arena, i as u32, 1)),
+        }
+    }
+    runs
 }
 
 /// Per frame slot, a meta buffer of `draws` slots.
@@ -2973,6 +3336,16 @@ fn meta_buffers(device: &rhi::backend::Device, draws: usize) -> Vec<rhi::backend
         (draws * size_of::<ChunkMeta>()) as u64,
         rhi::BufferUsages::STORAGE | rhi::BufferUsages::VERTEX,
         "chunk_meta",
+    )
+}
+
+/// Eternal: per frame slot, a water order buffer for `draws` meta slots.
+fn order_buffers(device: &rhi::backend::Device, draws: usize) -> Vec<rhi::backend::Buffer> {
+    util::create_per_frame_host_buffers(
+        device,
+        ((ORDER_HEADER_WORDS + draws) * size_of::<u32>()) as u64,
+        rhi::BufferUsages::STORAGE,
+        "water_order",
     )
 }
 
@@ -3238,6 +3611,7 @@ impl DrawList {
         layout: rhi::backend::BindGroupLayout,
         meta: &[rhi::backend::Buffer],
         visibility: &[rhi::backend::Buffer],
+        order: &[rhi::backend::Buffer],
         draws: usize,
     ) -> Self {
         let count = |name: &str| {
@@ -3266,19 +3640,24 @@ impl DrawList {
             ],
         };
         this.regrow(device, draws);
-        this.bind(device, layout, meta, visibility);
+        this.bind(device, layout, meta, visibility, order);
         this
     }
 
     /// Remakes the per-frame indirect buffers to hold `draws`; the caller
     /// binds after.
     fn regrow(&mut self, device: &rhi::backend::Device, draws: usize) {
-        let size = (draws * size_of::<DrawCommand>()) as u64;
-        for (buffers, name) in self.draws.iter_mut().zip([
-            "indirect_cmds",
-            "indirect_cmds_cutout",
-            "indirect_cmds_water",
-        ]) {
+        for ((buffers, name), runs) in self
+            .draws
+            .iter_mut()
+            .zip([
+                "indirect_cmds",
+                "indirect_cmds_cutout",
+                "indirect_cmds_water",
+            ])
+            .zip([FACE_RUNS, FACE_RUNS, 1])
+        {
+            let size = (draws * runs * size_of::<DrawCommand>()) as u64;
             util::destroy_buffers(device, buffers);
             *buffers = util::create_per_frame_host_buffers(
                 device,
@@ -3296,6 +3675,7 @@ impl DrawList {
         layout: rhi::backend::BindGroupLayout,
         meta: &[rhi::backend::Buffer],
         visibility: &[rhi::backend::Buffer],
+        order: &[rhi::backend::Buffer],
     ) {
         let storage = rhi::backend::BindingResource::storage;
         let uniform = rhi::backend::BindingResource::uniform;
@@ -3315,6 +3695,7 @@ impl DrawList {
                 (6, draws(Layer::Translucent)),
                 (7, counts(Layer::Translucent)),
                 (8, storage(&visibility[i], visibility[i].size())),
+                (9, storage(&order[i], order[i].size())),
             ];
             self.cull_sets[i].replace(device, layout, &bindings);
         }
@@ -3324,12 +3705,16 @@ impl DrawList {
     /// frame slot's draw lists.
     /// `zero_indirect`: without drawIndirectCount the whole draw list is
     /// drawn, so slots the cull leaves unfilled must read as no-op draws.
+    ///
+    /// Eternal: then `order` lays the water draws of each of the `runs`
+    /// out far to near.
     fn cull(
         &mut self,
         encoder: &rhi::backend::CommandEncoder,
-        pipeline: &rhi::backend::ComputePipeline,
+        [pipeline, order]: [&rhi::backend::ComputePipeline; 2],
         frame: usize,
         data: &FrustumData,
+        runs: u32,
         zero_indirect: bool,
     ) {
         self.frustum_buffers[frame].write(bytemuck::bytes_of(data));
@@ -3347,6 +3732,10 @@ impl DrawList {
             &[],
             [data.chunk_count.div_ceil(64), 1, 1],
         );
+        if runs > 0 {
+            encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::StorageWrite);
+            encoder.dispatch(order, self.cull_sets[frame], &[], [runs, 1, 1]);
+        }
         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::DrawInput);
     }
 
@@ -3467,6 +3856,53 @@ mod tests {
     }
 
     #[test]
+    fn sections_listed_since_are_sorted_in_once_things_settle() {
+        let mut lists = Lists::default();
+        let pos = ChunkPos::new(0, 0);
+        lists.list(pos, -64, [0, 1], 0);
+        // The first sort.
+        lists.sort_step(DVec3::ZERO);
+        lists.sort_step(DVec3::ZERO);
+        assert_eq!(lists.sort_at, None);
+        // A newcomer waits out the settle, then a sort starts from here.
+        lists.list(ChunkPos::new(1, 0), -64, [0, 1], 0);
+        for _ in 0..SORT_NEWCOMERS_AFTER - 1 {
+            lists.sort_step(DVec3::ZERO);
+            assert_eq!(lists.sort_at, None);
+        }
+        lists.sort_step(DVec3::ZERO);
+        assert_eq!(lists.sort_at, Some(1));
+    }
+
+    #[test]
+    fn water_keeps_after_its_farther_neighbours_but_groups_by_arena() {
+        let section = |distance: f64, arena: u16, x: i32| WaterSection {
+            distance,
+            arena,
+            slot: x as u32,
+            section: [x, 3, 0],
+        };
+        // A row of sections farthest first, alternating arenas, then a
+        // lone one far off in arena 0.
+        let water = [
+            section(9.0, 0, 0),
+            section(8.0, 1, 1),
+            section(7.0, 0, 2),
+            section(6.0, 1, 3),
+            section(5.0, 0, 20),
+        ];
+        let order = water_runs(&water);
+        // Touching ones keep far before near.
+        let rank = |i: usize| order.iter().position(|&o| o == i).unwrap();
+        for i in 0..3 {
+            assert!(rank(i) < rank(i + 1), "{order:?}");
+        }
+        // The lone one rides along with the first run of arena 0.
+        assert_eq!(order, [0, 4, 1, 2, 3]);
+        assert_eq!(runs_of(&water, &order).len(), 4);
+    }
+
+    #[test]
     fn segments_lie_back_to_back_with_headroom() {
         let mut lists = Lists::default();
         let pos = ChunkPos::new(0, 0);
@@ -3490,16 +3926,17 @@ mod tests {
         // slots included, for each frame slot in flight.
         let mut writes = Vec::new();
         lists.write_pending(|offset, metas| writes.push((offset, metas.len())));
-        assert_eq!(writes, [(0, 128), (128 * 80, 64), (192 * 80, 64)]);
+        let meta = size_of::<ChunkMeta>();
+        assert_eq!(writes, [(0, 128), (128 * meta, 64), (192 * meta, 64)]);
         for _ in 1..MAX_FRAMES_IN_FLIGHT {
             lists.write_pending(|_, _| {});
         }
         lists.remove_sections(0, |s| s.section_index != 2);
         writes.clear();
         lists.write_pending(|offset, metas| writes.push((offset, metas.len())));
-        assert_eq!(writes, [(192 * 80, 1)]);
+        assert_eq!(writes, [(192 * meta, 1)]);
         lists.write_pending(|offset, metas| writes.push((offset, metas.len())));
-        assert_eq!(writes, [(192 * 80, 1), (192 * 80, 1)]);
+        assert_eq!(writes, [(192 * meta, 1), (192 * meta, 1)]);
     }
 
     fn need(vertices: u64) -> Need {
@@ -3648,7 +4085,7 @@ mod tests {
 
     #[test]
     fn compaction_helps_while_an_arena_fits_the_others_free_room() {
-        let size = ArenaSize::new(1000);
+        let size = ArenaSize::with_indices(1000);
         let used = |vertices: u32| (vertices, vertices / 2 * 3);
         assert!(!compaction_can_help(&[used(100)], size));
         assert!(compaction_can_help(&[used(500), used(500)], size));
@@ -3678,7 +4115,7 @@ mod tests {
             4.0,
             true,
             || 1.0,
-            ArenaSize::new(4096),
+            ArenaSize::with_indices(4096),
         );
         assert_eq!(retry, [(pos, false)]);
         assert_eq!(frontier_sq, 4.0);
@@ -3802,7 +4239,7 @@ mod tests {
     impl Sim {
         fn new(vertices: u32) -> Self {
             Self {
-                size: ArenaSize::new(vertices),
+                size: ArenaSize::with_indices(vertices),
                 max_arenas: 2,
                 heaps: Vec::new(),
                 meshes: HashMap::new(),

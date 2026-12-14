@@ -16,7 +16,8 @@ use pomme_registry::Registry;
 use pomme_registry::builtin::{DataComponentKind, ItemKind};
 
 /// Vanilla `ItemStack`: empty, or an item with a positive count.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// Eternal: `Hash`, for caches keyed by a stack.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ItemStack {
     #[default]
     Empty,
@@ -134,7 +135,7 @@ impl From<ItemKind> for ItemStack {
 }
 
 /// A stack that isn't empty: its item, count and component patch.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ItemStackData {
     pub kind: ItemKind,
     pub count: i32,
@@ -257,7 +258,7 @@ impl From<ItemKind> for ItemStackData {
 /// Vanilla `DataComponentPatch`: the components a stack sets, each as its
 /// `STREAM_CODEC` bytes, and the default ones it removes. Both are kept in
 /// component order, so two patches saying the same compare equal.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ComponentPatch {
     added: Vec<(DataComponentKind, Box<[u8]>)>,
     removed: Vec<DataComponentKind>,

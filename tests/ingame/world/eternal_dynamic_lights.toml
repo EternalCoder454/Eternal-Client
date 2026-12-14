@@ -1,0 +1,119 @@
+# Eternal: Dynamic Lights. In a sealed stone room at midnight (dark, brightness
+# 0), a held torch, a dropped glowstone and a burning zombie each light their
+# surroundings with Dynamic Lights on (Fancy), and nothing with them Off. Shots
+# `*_off` and `*_fancy` of each scene; the Fancy ones must be visibly brighter
+# around the source and unchanged far away.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+option = { brightness = 0.0, dynamic_lights = 0 }
+
+[[step]]
+chat = "/time set midnight"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/gamerule doMobSpawning false"
+
+[[step]]
+chat = "/fill -8 -61 -8 12 -52 12 minecraft:air"
+
+[[step]]
+chat = "/fill -8 -61 -8 12 -52 12 minecraft:stone hollow"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 5"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+# --- torch
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = "/give @s minecraft:torch"
+
+[[step]]
+option = { dynamic_lights = 0 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "torch_off"
+
+[[step]]
+option = { dynamic_lights = 2 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "torch_fancy"
+
+# --- glowstone
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = '/summon minecraft:item 0.5 -59.5 5.5 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Motion:[0.0,0.0,0.0]}'
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { dynamic_lights = 0 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "glowstone_off"
+
+[[step]]
+option = { dynamic_lights = 2 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "glowstone_fancy"
+
+# --- zombie
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = '/summon minecraft:zombie 0.5 -60 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,Fire:32000s,Rotation:[180f,0f]}'
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { dynamic_lights = 0 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "zombie_off"
+
+[[step]]
+option = { dynamic_lights = 2 }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "zombie_fancy"

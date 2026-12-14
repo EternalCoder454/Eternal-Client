@@ -125,6 +125,7 @@ pub fn push_gateway_beam(
     partial_tick: f32,
     game_time: u64,
     max_y: i32,
+    visible: &dyn Fn(i32, i32) -> bool,
 ) {
     let (percent, distance, color) = if gateway.is_spawning() {
         (
@@ -152,7 +153,7 @@ pub fn push_gateway_beam(
         solid_radius: 0.15,
         glow_radius: 0.175,
     }
-    .push(quads, origin);
+    .push_culled(quads, origin, visible);
 }
 
 #[cfg(test)]
@@ -165,7 +166,7 @@ mod tests {
     fn gateway_beam_follows_its_timers() {
         let beam = |gateway: &GatewayBeam| {
             let mut quads = Vec::new();
-            push_gateway_beam(&mut quads, gateway, Vec3::ZERO, 0.0, 0, 319);
+            push_gateway_beam(&mut quads, gateway, Vec3::ZERO, 0.0, 0, 319, &|_, _| true);
             quads.first().map(|quad| {
                 let [r, g, b, _] = quad.corners[0].color;
                 ([r, g, b], quad.corners[0].position[1])

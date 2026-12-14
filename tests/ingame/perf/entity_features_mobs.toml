@@ -1,0 +1,140 @@
+# Eternal: a timing run, not a check. 256 mobs in view (128 pigs, 64
+# zombies, 64 creepers) with VSync and the frame limit off, three
+# `frame_times` lines: vanilla's packs; the `eternal_entity_features`
+# fixture pack, whose pigs wear random textures, zombies emissive eyes and
+# creepers a custom model; and that pack with both settings off.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = '/gamemode creative'
+
+[[step]]
+chat = '/time set noon'
+
+[[step]]
+chat = '/gamerule doMobSpawning false'
+
+[[step]]
+chat = '/gamerule doDaylightCycle false'
+
+[[step]]
+chat = '/kill @e[type=!minecraft:player]'
+
+[[step]]
+chat = '/tp @s 0 -58 -4 0 25'
+
+[[step]]
+chat = '/summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/spreadplayers 0 12 0 10 false @e[tag=p]'
+
+[[step]]
+chat = '/summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/spreadplayers 0 12 0 10 false @e[tag=z]'
+
+[[step]]
+chat = '/summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/execute as @e[tag=c] at @s run summon minecraft:creeper 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:["c"]}'
+
+[[step]]
+chat = '/spreadplayers 0 12 0 10 false @e[tag=c]'
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "vanilla"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { resource_pack = "eternal_entity_features" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+screenshot = "pack"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { custom_entity_models = false, random_entity_textures = false }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { custom_entity_models = true, random_entity_textures = true }
+
+[[step]]
+option = { resource_pack = "-eternal_entity_features" }

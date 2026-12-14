@@ -1,0 +1,99 @@
+# Singleplayer follows Render Distance raised in game: the integrated
+# server streams as far as the client renders, as vanilla's does. Compare
+# the two frame_times lines' section counts and the rd4/rd20 shots.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+option = { render_distance = 4 }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 60000
+
+[[step]]
+screenshot = "rd4"
+
+[[step]]
+frame_times = { ms = 2000 }
+
+# Raised in game: the integrated server must follow.
+[[step]]
+option = { render_distance = 20 }
+
+[[step]]
+wait_ms = 30000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 60000
+
+[[step]]
+screenshot = "rd20"
+
+[[step]]
+frame_times = { ms = 2000 }

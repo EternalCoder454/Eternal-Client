@@ -1,0 +1,25 @@
+# Eternal: a proxy's red "Incompatible client! Please use <version>" system
+# line rejoins the same server once, speaking that version. The client joins
+# the test server as the launched version, so the line asks for the other
+# one. The "Rejoining" line stays in the chat backlog across the rejoin; the
+# client log shows both "Negotiated wire protocol" lines.
+
+# The test server is vanilla 26.4 and refuses the 26.3 join with "Please use
+# 26.4": the proof that the client rejoined (once, as 26.3: see the log's two
+# "Negotiated wire protocol" lines) and, as the guard stops a second rejoin,
+# that it ends on the Disconnected screen instead of looping.
+
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = '/tellraw @s {"text":"Unable to connect to Hadeon: Incompatible client! Please use 1.7.2-26.3","color":"red"}'
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+expect = { button = "Back to Server List" }
+timeout_ms = 15000

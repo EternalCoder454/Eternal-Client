@@ -30,6 +30,8 @@ layout(set = 3, binding = 0) readonly buffer Positions {
 // colour.
 layout(location = 0) flat out uvec3 v_data;
 layout(location = 1) out vec2 v_uv;
+// Eternal: blocks per voxel, so textures repeat per block at every level.
+layout(location = 2) flat out float v_scale;
 
 uint field(uvec2 quad, uint bits, uint shift) {
     uint word = shift < 32u ? quad.x : quad.y;
@@ -74,6 +76,7 @@ void main() {
     vec3 point = origin_scale.xyz + (start + swizzle(axis, vec3(extent * mask, 0.0))) * origin_scale.w;
     gl_Position = distant_view_proj * vec4(point, 1.0);
     v_uv = bounds.xz + extent * mask;
+    v_scale = origin_scale.w;
 
     // A face short of its side cuts out once a quad spans more than one
     // block.

@@ -1,0 +1,284 @@
+# Eternal: the block entities the client used to leave undrawn: placed skulls
+# and heads (floor, wall, every kind, a player head with a profile), a rung
+# bell's body (rung by a right click, shot mid-swing), the lectern's book, the
+# enchanting table's floating book, an active conduit in a sealed glass box of
+# water (its cage, wind and eye, the nautilus particles flying to it, and the
+# hunting eye and particles toward a zombie in the water) and the items on a
+# campfire. Particles run, so shots of them are not reproducible. Compare each
+# shot with vanilla 26.4 at the same spots.
+
+deterministic = false
+
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 303.5 -60 -2.5 0 0"
+
+[[step]]
+expect = { player = { position = [303.5, -60.0, -2.5] } }
+
+[[step]]
+expect = { block = "grass_block", at = [303, -61, 3] }
+
+[[step]]
+chat = "/setblock 297 -60 3 minecraft:skeleton_skull[rotation=0]"
+
+[[step]]
+chat = "/setblock 299 -60 3 minecraft:wither_skeleton_skull[rotation=4]"
+
+[[step]]
+chat = "/setblock 301 -60 3 minecraft:zombie_head[rotation=8]"
+
+[[step]]
+chat = "/setblock 303 -60 3 minecraft:creeper_head[rotation=12]"
+
+[[step]]
+chat = "/setblock 305 -60 3 minecraft:dragon_head[rotation=2]"
+
+[[step]]
+chat = "/setblock 307 -60 3 minecraft:piglin_head[rotation=6]"
+
+[[step]]
+chat = '/setblock 309 -60 3 minecraft:player_head[rotation=10]{profile:{properties:[{name:"textures",value:"ewogICJ0aW1lc3RhbXAiIDogMTc5NzEzMzQ5Nzk4MSwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ=="}]}}'
+
+[[step]]
+chat = '/setblock 311 -60 3 minecraft:player_head[rotation=0]{profile:{properties:[{name:"textures",value:"ewogICJ0aW1lc3RhbXAiIDogMTc5NzE5ODc3NjYzOCwKICAicHJvZmlsZUlkIiA6ICI4NTNjODBlZjNjMzc0OWZkYWE0OTkzOGI2NzRhZGFlNiIsCiAgInByb2ZpbGVOYW1lIiA6ICJqZWJfIiwKICAidGV4dHVyZXMiIDogewogICAgIlNLSU4iIDogewogICAgICAidXJsIiA6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzdmZDliYTQyYTdjODFlZWVhMjJmMTUyNDI3MWFlODVhOGUwNDVjZTBhZjVhNmFlMTZjNjQwNmFlOTE3ZTY4YjUiCiAgICB9LAogICAgIkNBUEUiIDogewogICAgICAidXJsIiA6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzllNTA3YWZjNTYzNTk5NzhhM2ViM2UzMjM2NzA0MmI4NTNjZGRkMDk5NWQxN2QwZGE5OTU2NjI5MTNmYjAwZjciCiAgICB9CiAgfQp9"}]}}'
+
+[[step]]
+chat = "/fill 297 -60 6 309 -59 6 minecraft:stone"
+
+[[step]]
+chat = "/setblock 299 -59 5 minecraft:skeleton_wall_skull[facing=south]"
+
+[[step]]
+chat = "/setblock 303 -59 5 minecraft:creeper_wall_head[facing=south]"
+
+[[step]]
+chat = "/setblock 307 -59 5 minecraft:dragon_wall_head[facing=south]"
+
+[[step]]
+expect = { block = "player_head", at = [309, -60, 3], block_entity = "skull" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+look_at = [303.5, -59.5, 3.5]
+
+[[step]]
+screenshot = "skulls"
+
+# The two skins' heads close up: the second one's outer layer (a hat) over its
+# face.
+[[step]]
+chat = "/tp @s 310 -60 0.5 0 0"
+
+[[step]]
+look_at = [310.0, -59.5, 3.5]
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "heads_hat"
+
+[[step]]
+chat = "/fill 296 -60 3 312 -59 6 minecraft:air"
+
+[[step]]
+chat = "/tp @s 303.5 -60 8 0 0"
+
+[[step]]
+chat = "/setblock 300 -60 12 minecraft:bell[attachment=floor,facing=north]"
+
+[[step]]
+chat = "/setblock 302 -60 12 minecraft:lectern[facing=south,has_book=true]"
+
+[[step]]
+chat = "/setblock 304 -60 12 minecraft:enchanting_table"
+
+[[step]]
+chat = '/setblock 306 -60 12 minecraft:campfire[facing=north,lit=false]{Items:[{Slot:0b,id:"minecraft:beef",count:1},{Slot:1b,id:"minecraft:potato",count:1},{Slot:2b,id:"minecraft:cod",count:1},{Slot:3b,id:"minecraft:chicken",count:1}],CookingTimes:[0,0,0,0],CookingTotalTimes:[600,600,600,600]}'
+
+[[step]]
+expect = { block = "bell", at = [300, -60, 12] }
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+look_at = [303.0, -59.5, 12.5]
+
+[[step]]
+screenshot = "still"
+
+# Ring it with a right click on its south side (a floor bell facing north
+# rings from the north or south), from a little to the west so the swing's
+# lean shows. It swings out to its first lean 5 ticks after, then the other
+# way at about 15.
+[[step]]
+chat = "/tp @s 299.3 -60 14.3 0 0"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+look_at = [300.5, -59.5, 12.9]
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "bell_aim"
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { sound = "block.bell.use" }
+
+[[step]]
+screenshot = "bell_swing_a"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+screenshot = "bell_swing_b"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+screenshot = "bell_swing_c"
+
+[[step]]
+chat = "/tp @s 304.5 -60 10.5 0 0"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+look_at = [304.5, -59.2, 12.5]
+
+[[step]]
+screenshot = "table_book"
+
+[[step]]
+wait_ms = 1500
+
+# A conduit in the middle of a frame of 42 prismarine, in a sealed glass box
+# of water: the cage, wind and eye, then the nautilus particles.
+[[step]]
+chat = "/tp @s 311.5 -60 14.5 0 0"
+
+[[step]]
+chat = "/fill 306 -60 19 316 -50 29 minecraft:glass hollow"
+
+[[step]]
+chat = "/fill 307 -59 20 315 -51 28 minecraft:water"
+
+[[step]]
+chat = "/fill 311 -57 22 311 -53 26 minecraft:prismarine hollow"
+
+[[step]]
+chat = "/fill 309 -55 22 313 -55 26 minecraft:prismarine hollow"
+
+[[step]]
+chat = "/fill 309 -57 24 313 -53 24 minecraft:prismarine hollow"
+
+[[step]]
+chat = "/fill 310 -56 23 312 -54 25 minecraft:water"
+
+[[step]]
+chat = "/setblock 311 -55 24 minecraft:conduit[waterlogged=true]"
+
+[[step]]
+expect = { block = "conduit", at = [311, -55, 24] }
+
+# It looks at its frame every 40 ticks.
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 318.5 -53.6 17.0 0 0"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+look_at = [311.5, -54.3, 24.5]
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "conduit_far"
+
+[[step]]
+chat = "/tp @s 310.3 -56.4 23.3 -50 0"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+look_at = [311.5, -54.2, 24.5]
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "conduit_near"
+
+# A zombie in the water: the conduit takes it as its target, and its
+# particles go to it.
+[[step]]
+chat = '/summon minecraft:zombie 313.5 -57 22.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}'
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 314.0 -55.7 21.0 -40 0"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+look_at = [312.4, -55.8, 23.0]
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "conduit_hunting"
+
+# The eye shows open once the conduit has its 42 blocks, close up.
+[[step]]
+chat = "/tp @s 310.3 -56.4 23.3 -50 0"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+look_at = [311.5, -54.2, 24.5]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "conduit_near_hunting"

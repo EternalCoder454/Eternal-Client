@@ -1,0 +1,60 @@
+# Eternal: entering water throws splash and bubble particles at the surface
+# and plays the splash sound; bobbing at the surface re-enters it. The
+# harness can't count particles, so the shots show them.
+
+deterministic = false
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 2480.5 -57 2480.5 0 20"
+
+[[step]]
+expect = { player = { position = [2480.5, -57.0, 2480.5] } }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/fill 2480 -61 2480 2487 -58 2487 minecraft:water"
+
+[[step]]
+expect = { block = "water", at = [2480, -59, 2482] }
+
+[[step]]
+chat = "/tp @s 2480.5 -57 2482.5 0 20"
+
+[[step]]
+expect = { player = { position = [2480.5, -57.0, 2482.5] } }
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+wait_ticks = 8
+
+[[step]]
+screenshot = "falling"
+
+[[step]]
+expect = { sound = "entity.player.splash" }
+timeout_ms = 3000
+
+[[step]]
+screenshot = "splash_0"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+screenshot = "splash_1"
+
+[[step]]
+wait_ticks = 3
+
+[[step]]
+screenshot = "splash_2"

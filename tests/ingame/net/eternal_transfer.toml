@@ -1,0 +1,50 @@
+# Eternal: the server's `transfer` packet. /transfer sends the player to the
+# test server's own address, which the client joins again, with the handshake
+# intent Transfer, under the connecting screen. The server saves the player
+# where they stood, so the rejoin lands there. The chat box is left open
+# first: it is state of the old session, so finding it closed afterwards means
+# the client really left and joined again.
+
+pomme_only = true
+server_properties = { "accepts-transfers" = true }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/tp @s 40.5 -60 40.5 0 0"
+
+[[step]]
+expect = { player = { position = [40.5, -60.0, 40.5] } }
+
+[[step]]
+press = { action = "key.chat" }
+
+[[step]]
+expect = { hud = { chat_open = true } }
+
+[[step]]
+screenshot = "before_transfer"
+
+[[step]]
+chat = "/transfer {server_host} {server_port}"
+
+# The old connection ends and the new one joins; the next steps wait for it.
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { hud = { chat_open = false } }
+timeout_ms = 20000
+
+[[step]]
+expect = { player = { position = [40.5, -60.0, 40.5] } }
+
+[[step]]
+chat = "/say after the transfer"
+
+[[step]]
+expect = { chat = "after the transfer" }
+
+[[step]]
+screenshot = "after_transfer"

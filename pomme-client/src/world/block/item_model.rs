@@ -19,12 +19,17 @@ use super::model::{
 };
 
 /// The most leaf combinations one definition bakes; a tree reaching more
-/// draws its default for the rest.
-// TODO: bake combinations on first draw, so no tree has a limit.
-const MAX_COMBINATIONS: usize = 256;
+/// draws its default for the rest. This only bounds the cross product of a
+/// composite's branching children: a select or range with any number of cases
+/// bakes one mesh per case, so GUI definitions with hundreds of
+/// `custom_model_data` cases are covered. Resolving is one hash lookup however
+/// many there are.
+// TODO: compose a composite's children at draw time past this.
+// Eternal: raised from 256, which broke definitions with more cases.
+const MAX_COMBINATIONS: usize = 8192;
 
 /// Vanilla `ItemDisplayContext`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DisplayContext {
     #[default]
     None,
@@ -89,19 +94,22 @@ impl DisplayContext {
 }
 
 /// The holder's use of the stack drawn (`getUseItem() == itemStack`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Eternal: `Hash`, as GUI icons are cached by holder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ItemUse {
     pub duration: i32,
     pub remaining: i32,
 }
 
 /// The living entity holding the stack drawn, as the properties read it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ItemHolder {
     pub using: Option<ItemUse>,
     /// The local player's selected stack (`IsSelected`).
     pub selected: bool,
     pub right_handed: bool,
+    /// Eternal: the rod its holder is fishing with (`FishingRodCast`).
+    pub fishing: bool,
 }
 
 impl ItemHolder {
@@ -112,11 +120,12 @@ impl ItemHolder {
         using: None,
         selected: false,
         right_handed: true,
+        fishing: false,
     };
 }
 
 /// Where and by whom a stack is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ItemContext {
     pub display: DisplayContext,
     pub holder: Option<ItemHolder>,
@@ -128,8 +137,8 @@ impl ItemContext {
     }
 }
 
-// TODO: `carried`, `extended_view`, `keybind_down`, `view_entity`,
-// `fishing_rod/cast` and `component` read false; `trim_material`,
+// TODO: `carried`, `extended_view`, `keybind_down`, `view_entity` and
+// `component` read false; `trim_material`,
 // `context_dimension`, `context_entity_type`, `local_time` and `component`
 // select their fallback; `cooldown`, `compass`, `time`, `crossbow/pull` and
 // `bundle/fullness` read 0.
@@ -144,6 +153,8 @@ enum Condition {
     },
     CustomModelData(usize),
     Selected,
+    /// Eternal: `FishingRodCast`, the holder's [`ItemHolder::fishing`].
+    FishingRodCast,
     /// Reads false: `push_selected_icon` composes the selected stack.
     BundleHasSelectedItem,
     Unsupported,
@@ -275,8 +286,12 @@ impl ItemModelTree {
             Some("special") => {
                 // TODO: each renderer's own fields.
                 let special = node_type(required(node, "model")?);
+                // Eternal: an unknown type (a pack's own, or one this client
+                // doesn't draw) draws nothing, rather than failing the whole
+                // definition.
                 if !special.is_some_and(|ty| SPECIAL_MODELS.contains(&ty)) {
-                    return Err("an unknown special model".to_owned());
+                    tracing::warn!("{}: skipping an unknown special model", self.name);
+                    return Ok(Node::Empty);
                 }
                 let base = string(node, "base")?;
                 Node::Special(self.push_part(base, transform, node, true))
@@ -754,6 +769,7 @@ impl Condition {
             },
             "custom_model_data" => Self::CustomModelData(index(node)?),
             "selected" => Self::Selected,
+            "fishing_rod/cast" => Self::FishingRodCast,
             "bundle/has_selected_item" => Self::BundleHasSelectedItem,
             "keybind_down" => unread(node, "keybind", Self::Unsupported)?,
             "component" => unread(node, "predicate", Self::Unsupported)?,
@@ -781,6 +797,7 @@ impl Condition {
                 .component::<CustomModelData>()
                 .is_some_and(|data| data.flags.get(*i) == Some(&true)),
             Self::Selected => holder.is_some_and(|h| h.selected),
+            Self::FishingRodCast => holder.is_some_and(|h| h.fishing),
             Self::BundleHasSelectedItem | Self::Unsupported => false,
         }
     }
@@ -957,7 +974,7 @@ impl Range {
 
 #[cfg(test)]
 mod tests {
-    use pomme_item::components::Unbreakable;
+    use pomme_item::components::{CustomModelData, Unbreakable};
     use serde_json::json;
 
     use super::*;
@@ -1041,6 +1058,40 @@ mod tests {
         assert_eq!(at(DisplayContext::Ground), MISSING_MODEL);
     }
 
+    /// A definition with far more cases than the old 256-mesh limit draws
+    /// each case's own model, on `minecraft:air` and any other item.
+    #[test]
+    fn six_hundred_select_cases_each_draw_their_own_model() {
+        let cases: Vec<_> = (0..600)
+            .map(|i| json!({"when": format!("icon_{i}"), "model": model(&format!("gui/icon_{i}"))}))
+            .collect();
+        let mut picker = ItemModelTree::parse(
+            "air",
+            &json!({"model": {
+                "type": "select",
+                "property": "custom_model_data",
+                "cases": cases,
+                "fallback": model("gui/blank")
+            }}),
+        )
+        .unwrap();
+        let meshes: HashMap<_, _> = picker.meshes().into_iter().collect();
+        assert_eq!(meshes.len(), 601, "600 cases and the fallback");
+        for i in [0, 1, 255, 256, 257, 511, 599] {
+            let with = stack(ItemKind::Stick).with(&CustomModelData {
+                strings: vec![format!("icon_{i}")],
+                ..Default::default()
+            });
+            let resolved = picker.resolve(&with, &gui()).unwrap();
+            let parts = &meshes[&resolved.model];
+            assert_eq!(parts.len(), 1);
+            assert_eq!(parts[0].path, format!("gui/icon_{i}"));
+            assert_eq!(resolved.display.unwrap(), format!("gui/icon_{i}"));
+        }
+        let none = picker.resolve(&stack(ItemKind::Stick), &gui()).unwrap();
+        assert_eq!(meshes[&none.model][0].path, "gui/blank");
+    }
+
     #[test]
     fn a_definition_that_doesnt_decode_is_rejected() {
         let parse = |model| ItemModelTree::parse("item", &json!({ "model": model }));
@@ -1075,7 +1126,9 @@ mod tests {
         let special =
             |ty| parse(json!({"type": "special", "base": "item/a", "model": {"type": ty}}));
         assert!(special("minecraft:shield").is_ok());
-        assert!(special("minecraft:nope").is_err());
+        // Eternal: an unknown special type draws nothing rather than failing
+        // the whole definition (`special_items`).
+        assert!(special("minecraft:nope").is_ok());
         let cycle = |period| {
             parse(
                 json!({"type": "range_dispatch", "property": "use_cycle", "period": period, "entries": []}),

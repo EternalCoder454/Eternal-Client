@@ -13,6 +13,7 @@
 mod block;
 mod data;
 mod engine;
+mod fast_hash;
 mod queue;
 mod sky;
 mod sources;
@@ -20,7 +21,7 @@ mod storage;
 pub(crate) mod worker;
 mod world;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use block::BlockLightEngine;
@@ -75,8 +76,13 @@ pub(crate) fn has_different_light_properties(
 /// One light section's payload from a chunk-load or light-update packet,
 /// mirroring vanilla `readSectionList`: present bytes, explicitly empty, or
 /// untouched.
+#[derive(Clone)]
 pub(crate) enum SectionEntry {
     Data(Arc<[u8; LAYER_BYTES]>),
+    /// Eternal: bytes all one light level, kept as that level alone. The
+    /// server sends every open-sky section as 2 KB of 15s; held as bytes
+    /// they came to tens of megabytes at a long render distance.
+    Filled(u8),
     Empty,
     Skip,
 }
@@ -86,10 +92,17 @@ impl SectionEntry {
     fn to_layer(&self) -> Option<DataLayer> {
         match self {
             SectionEntry::Data(bytes) => Some(DataLayer::from_bytes(Arc::clone(bytes))),
+            SectionEntry::Filled(level) => Some(DataLayer::filled(*level)),
             SectionEntry::Empty => Some(DataLayer::new()),
             SectionEntry::Skip => None,
         }
     }
+}
+
+/// Eternal: the light level every nibble of `bytes` holds, if they agree.
+fn uniform_level(bytes: &[u8]) -> Option<u8> {
+    let first = *bytes.first()?;
+    (first >> 4 == first & 0xF && bytes.iter().all(|&b| b == first)).then_some(first & 0xF)
 }
 
 /// A light packet's section mask, as the `java.util.BitSet` vanilla reads
@@ -126,11 +139,14 @@ pub(crate) fn section_entries(
         .map(|i| {
             if y_mask.get(i) {
                 let entry = match updates.get(next) {
-                    Some(bytes) if bytes.len() == LAYER_BYTES => {
-                        let mut data = [0u8; LAYER_BYTES];
-                        data.copy_from_slice(bytes);
-                        SectionEntry::Data(Arc::new(data))
-                    }
+                    Some(bytes) if bytes.len() == LAYER_BYTES => match uniform_level(bytes) {
+                        Some(level) => SectionEntry::Filled(level),
+                        None => {
+                            let mut data = [0u8; LAYER_BYTES];
+                            data.copy_from_slice(bytes);
+                            SectionEntry::Data(Arc::new(data))
+                        }
+                    },
                     _ => SectionEntry::Skip,
                 };
                 next += 1;
@@ -180,7 +196,7 @@ pub(crate) enum LightTask {
 #[derive(Default)]
 pub(crate) struct LightDirty {
     /// World-space light sections whose rendered light may have changed.
-    pub sections: HashSet<SectionKey>,
+    pub sections: fast_hash::Set<SectionKey>,
     /// Columns whose chunk-load light applied: remesh column + neighbors.
     pub columns: Vec<(i32, i32)>,
     /// Vanilla `setLightEnabled` calls, in order.
@@ -214,6 +230,17 @@ impl LevelLightEngine {
             min_section_y: min_y >> 4,
             section_count: (height / 16) as i32,
         }
+    }
+
+    /// Eternal: hands back the room the engine's maps and queues kept from
+    /// a bigger world; the thread calls it after unloads.
+    pub fn shrink(&mut self) {
+        use crate::shrink::ShrinkSparse;
+        self.block.shrink();
+        if let Some(sky) = &mut self.sky {
+            sky.shrink();
+        }
+        self.tasks.shrink_sparse();
     }
 
     pub fn light_section_count(&self) -> usize {
@@ -528,12 +555,177 @@ impl LevelLightEngine {
     }
 }
 
+/// Eternal: a join's burst of chunk loads for `cpu-bench`: `store`'s light
+/// as a server would send it, then every column loaded and lit at once, as
+/// the light thread takes them.
+#[cfg(feature = "cpu-bench")]
+pub(crate) mod bench {
+    use super::*;
+
+    /// Each column's sky light as the packets' entries, block light none.
+    pub fn server_light(store: &ChunkStore) -> Vec<((i32, i32), Vec<SectionEntry>)> {
+        store
+            .light_data
+            .iter()
+            .map(|(&pos, light)| {
+                let sky = light
+                    .sky_sections
+                    .iter()
+                    .map(|layer| match layer {
+                        None => SectionEntry::Empty,
+                        Some(layer) => match layer.as_bytes() {
+                            Some(bytes) => match uniform_level(&bytes[..]) {
+                                Some(level) => SectionEntry::Filled(level),
+                                None => SectionEntry::Data(Arc::new(*bytes)),
+                            },
+                            None => SectionEntry::Filled(layer.get(0, 0, 0)),
+                        },
+                    })
+                    .collect();
+                (pos, sky)
+            })
+            .collect()
+    }
+
+    /// Loads and lights every column of `light`; returns the columns lit.
+    pub fn load_burst(
+        store: &ChunkStore,
+        block_state_table: BlockStateTable,
+        light: &[((i32, i32), Vec<SectionEntry>)],
+    ) -> usize {
+        let mut engine =
+            LevelLightEngine::new(store.section_count() as u32 * 16, store.min_y(), true);
+        let mut world = LightWorld::new(block_state_table, store.min_y());
+        let mut light_data = LightMap::default();
+        for (pos, sky) in light {
+            let chunk = store
+                .get_chunk(&crate::position::ChunkPos::new(pos.0, pos.1))
+                .expect("the scene's columns are loaded");
+            world.insert(*pos, chunk);
+            engine.on_chunk_loaded(&world, *pos, &mut light_data);
+            engine.queue_task(LightTask::ApplyLight {
+                pos: *pos,
+                block: vec![SectionEntry::Empty; sky.len()],
+                sky: sky.clone(),
+                enable: true,
+            });
+        }
+        let mut out = LightDirty::default();
+        engine.run(&world, &mut light_data, &mut out);
+        out.columns.len()
+    }
+
+    /// Eternal: a lit world to edit: the burst loaded, run once.
+    pub struct Edits<'a> {
+        store: &'a ChunkStore,
+        engine: LevelLightEngine,
+        world: LightWorld,
+        light_data: LightMap,
+        table: BlockStateTable,
+    }
+
+    impl<'a> Edits<'a> {
+        pub fn new(
+            store: &'a ChunkStore,
+            table: BlockStateTable,
+            light: &[((i32, i32), Vec<SectionEntry>)],
+        ) -> Self {
+            let mut engine =
+                LevelLightEngine::new(store.section_count() as u32 * 16, store.min_y(), true);
+            let mut world = LightWorld::new(table, store.min_y());
+            let mut light_data = LightMap::default();
+            for (pos, sky) in light {
+                let chunk = store
+                    .get_chunk(&crate::position::ChunkPos::new(pos.0, pos.1))
+                    .expect("the scene's columns are loaded");
+                world.insert(*pos, chunk);
+                engine.on_chunk_loaded(&world, *pos, &mut light_data);
+                engine.queue_task(LightTask::ApplyLight {
+                    pos: *pos,
+                    block: vec![SectionEntry::Empty; sky.len()],
+                    sky: sky.clone(),
+                    enable: true,
+                });
+            }
+            let mut out = LightDirty::default();
+            engine.run(&world, &mut light_data, &mut out);
+            Self {
+                store,
+                engine,
+                world,
+                light_data,
+                table,
+            }
+        }
+
+        /// The first air block above ground in the column at (x, z).
+        pub fn surface(&self, x: i32, z: i32) -> i32 {
+            let top = self.store.min_y() + self.store.section_count() as i32 * 16;
+            (self.store.min_y()..top)
+                .rev()
+                .find(|&y| self.store.get_block_state(x, y, z) != BlockState::AIR)
+                .map_or(self.store.min_y(), |y| y + 1)
+        }
+
+        /// Sets a block named `name` (or air) and relights, as the light
+        /// thread does for an edit.
+        pub fn set(&mut self, x: i32, y: i32, z: i32, name: Option<&str>) {
+            let state = name.map_or(BlockState::AIR, |n| {
+                self.table.first_state_of(n).expect("block exists")
+            });
+            let (old, flip) = self
+                .store
+                .set_block_state_tracked(x, y, z, state, self.table);
+            self.engine
+                .on_block_changed(&self.world, LightPos::new(x, y, z), old, state, flip);
+            let mut out = LightDirty::default();
+            self.engine.run(&self.world, &mut self.light_data, &mut out);
+            std::hint::black_box(&out);
+        }
+
+        /// Every published light byte of every column, for tests.
+        pub fn digest(&self) -> u64 {
+            use std::hash::{Hash, Hasher};
+            let mut cols: Vec<_> = self.light_data.columns.iter().collect();
+            cols.sort_by_key(|(k, _)| **k);
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for (k, d) in cols {
+                k.hash(&mut h);
+                for l in d.sky_sections.iter().chain(d.block_sections.iter()) {
+                    for (x, y, z) in [(0, 0, 0)] {
+                        l.as_ref().map(|l| l.get(x, y, z)).hash(&mut h);
+                    }
+                    if let Some(l) = l {
+                        for i in 0..4096i32 {
+                            l.get(i & 15, (i >> 8) & 15, (i >> 4) & 15).hash(&mut h);
+                        }
+                    }
+                }
+            }
+            h.finish()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use super::world::LightBlockGetter;
     use super::*;
+    use crate::world::chunk::Chunk;
+
+    #[test]
+    fn uniform_light_arrives_as_its_level_alone() {
+        assert_eq!(uniform_level(&[0xFF; LAYER_BYTES]), Some(15));
+        assert_eq!(uniform_level(&[0x00; LAYER_BYTES]), Some(0));
+        assert_eq!(uniform_level(&[0x77; LAYER_BYTES]), Some(7));
+        // Two levels in one byte, or one byte off, keeps the bytes.
+        assert_eq!(uniform_level(&[0xF0; LAYER_BYTES]), None);
+        let mut bytes = [0xFF; LAYER_BYTES];
+        bytes[2047] = 0xEF;
+        assert_eq!(uniform_level(&bytes), None);
+    }
 
     fn find_state(name: &str, props: &[(&str, &str)]) -> BlockState {
         BlockStateTable::native().find_state(name, props)
@@ -839,6 +1031,131 @@ mod tests {
 
         let column = light_data.get_mut((0, 0)).unwrap();
         assert_eq!(column.get_block_light(9, 8, 8), 13);
+    }
+
+    /// Eternal: lights a random 3×3 of columns, a cave under a holed stone
+    /// roof with torches, glowstone, water, leaves and slabs, through chunk
+    /// loads and then a hundred block edits; returns every block's sky and
+    /// block light and every remesh the runs asked for.
+    fn light_random_world(seed: u64) -> (Vec<u8>, Vec<SectionKey>, Vec<(i32, i32)>) {
+        let table = BlockStateTable::native();
+        let mut chunks = ChunkStore::new(2);
+        let sections = chunks.section_count() as usize;
+        for x in -1..=1 {
+            for z in -1..=1 {
+                chunks.insert_chunk(crate::position::ChunkPos::new(x, z), Chunk::empty(sections));
+            }
+        }
+        let min_y = chunks.min_y();
+        let kinds = [
+            BlockState::AIR,
+            find_state("stone", &[]),
+            find_state("torch", &[]),
+            find_state("glowstone", &[]),
+            find_state("water", &[("level", "0")]),
+            find_state("oak_leaves", &[]),
+            find_state("oak_slab", &[("type", "top"), ("waterlogged", "false")]),
+            find_state("glass", &[]),
+        ];
+        let stone = kinds[1];
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let span = -16..32;
+        let roof = min_y + 40;
+        for x in span.clone() {
+            for z in span.clone() {
+                chunks.set_block_state(x, min_y, z, stone, table);
+                if rng.u32(0..12) != 0 {
+                    chunks.set_block_state(x, roof, z, stone, table);
+                }
+                for y in min_y + 1..roof {
+                    if rng.u32(0..20) == 0 {
+                        let state = kinds[rng.usize(..kinds.len())];
+                        chunks.set_block_state(x, y, z, state, table);
+                    }
+                }
+            }
+        }
+        let mut world = LightWorld::new(table, min_y);
+        let mut engine = LevelLightEngine::new(sections as u32 * 16, min_y, true);
+        let mut light_data = LightMap::default();
+        let mut dirty_sections = Vec::new();
+        let mut dirty_columns = Vec::new();
+        let mut collect = |out: LightDirty| {
+            dirty_sections.extend(out.sections);
+            dirty_columns.extend(out.columns);
+        };
+        for x in -1..=1 {
+            for z in -1..=1 {
+                world.insert(
+                    (x, z),
+                    chunks
+                        .get_chunk(&crate::position::ChunkPos::new(x, z))
+                        .unwrap(),
+                );
+                engine.on_chunk_loaded(&world, (x, z), &mut light_data);
+                // As a server sends a column: its block light, the
+                // glowstone's own cells, and no sky light, so the edits'
+                // relights spread the sky.
+                engine.queue_task(LightTask::ApplyLight {
+                    pos: (x, z),
+                    sky: vec![SectionEntry::Skip; engine.light_section_count()],
+                    block: vec![SectionEntry::Empty; engine.light_section_count()],
+                    enable: true,
+                });
+            }
+        }
+        let mut out = LightDirty::default();
+        engine.run(&world, &mut light_data, &mut out);
+        collect(out);
+        for _ in 0..100 {
+            let (x, z) = (rng.i32(span.clone()), rng.i32(span.clone()));
+            let y = if rng.bool() {
+                roof
+            } else {
+                rng.i32(min_y + 1..roof)
+            };
+            let state = kinds[rng.usize(..kinds.len())];
+            let (old, empty_flip) = chunks.set_block_state_tracked(x, y, z, state, table);
+            engine.on_block_changed(&world, LightPos::new(x, y, z), old, state, empty_flip);
+            if rng.u32(0..4) == 0 {
+                let mut out = LightDirty::default();
+                engine.run(&world, &mut light_data, &mut out);
+                collect(out);
+            }
+        }
+        let mut out = LightDirty::default();
+        engine.run(&world, &mut light_data, &mut out);
+        collect(out);
+
+        let mut levels = Vec::new();
+        for x in span.clone() {
+            for z in span.clone() {
+                let column = light_data.get_mut((x >> 4, z >> 4)).unwrap();
+                for y in min_y - 16..roof + 32 {
+                    levels
+                        .push(column.get_sky_light(x, y, z) << 4 | column.get_block_light(x, y, z));
+                }
+            }
+        }
+        dirty_sections.sort_by_key(|k| (k.x, k.y, k.z));
+        dirty_sections.dedup();
+        (levels, dirty_sections, dirty_columns)
+    }
+
+    /// Eternal: the engine's maps hash with [`fast_hash`] now, where they
+    /// hashed with std's SipHash. Every light level, and every remesh, comes
+    /// out the same.
+    #[test]
+    fn fast_hashing_lights_the_same() {
+        for seed in 0..6 {
+            let before = fast_hash::tests::with_std_hashing(|| light_random_world(seed));
+            let after = light_random_world(seed);
+            assert!(before.0.iter().any(|&l| l >> 4 == 15), "the sky reached in");
+            assert!(before.0.iter().any(|&l| l & 15 > 0), "a block lit");
+            assert!(before.0 == after.0, "seed {seed}: levels differ");
+            assert_eq!(before.1, after.1, "seed {seed}");
+            assert_eq!(before.2, after.2, "seed {seed}");
+        }
     }
 
     #[test]

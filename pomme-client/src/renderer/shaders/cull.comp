@@ -22,7 +22,14 @@ struct ChunkMeta {
     uint column;
     uint section;
     uint uploaded_ms;
+    // Eternal: set by the cull when the section's water draws this frame,
+    // for `water_order.comp` to lay out far to near.
     uint pad;
+    // Eternal: quads per facing (Down, Up, North, South, West, East), solid
+    // then cutout, two 16-bit counts to a word; each layer's indices hold the
+    // unaligned quads, then these groups in order.
+    uint face_quads[6];
+    uint pad2[2];
 };
 
 struct DrawCmd {
@@ -63,6 +70,8 @@ layout(set = 0, binding = 1) uniform FrustumBuf {
     // many sections it holds; the rest of the segment is headroom.
     uvec4 arena_base[64];
     uvec4 arena_len[64];
+    // Eternal: a shadow view's direction towards the light (w 1), else w 0.
+    vec4 light;
 };
 
 layout(set = 0, binding = 2) writeonly buffer IndirectBuf {
@@ -98,6 +107,11 @@ const uint SOLID = 0u;
 const uint CUTOUT = 1u;
 const uint WATER = 2u;
 const uint MAX_ARENAS = 256u;
+// Eternal: the most runs a section's opaque layer draws in (`FACE_RUNS`).
+const uint FACE_RUNS = 4u;
+// How far past a face group's plane the camera must sit before the whole
+// group counts as turned away.
+const float FACE_EPSILON = 0.001;
 
 // Emit one indexed draw covering [first..first+count) for this section into
 // its arena's draws of `layer`. The per-instance attributes (origin + fade)
@@ -124,10 +138,58 @@ void emit(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer) 
     }
 }
 
+// Eternal: whether the camera sees each facing group of a section whose
+// camera-relative box is mn..mx: the faces of a direction all turn away
+// once the camera is past the box's far side for them.
+void facing_seen(vec3 mn, vec3 mx, out bool seen[7]) {
+    seen[0] = true;
+    seen[1] = mx.y >= -FACE_EPSILON; // Down: the camera is below the top.
+    seen[2] = mn.y <= FACE_EPSILON;  // Up
+    seen[3] = mx.z >= -FACE_EPSILON; // North (-Z)
+    seen[4] = mn.z <= FACE_EPSILON;  // South (+Z)
+    seen[5] = mx.x >= -FACE_EPSILON; // West (-X)
+    seen[6] = mn.x <= FACE_EPSILON;  // East (+X)
+}
+
+// Eternal: emits `layer`'s indices [first..first+count) as runs of the
+// facing groups in `seen`; `quads` gives the six direction groups' sizes,
+// the unaligned group taking what's left.
+void emit_faces(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer,
+                uint quads[6], bool seen[7]) {
+    if (count == 0u) return;
+    uint sizes[7];
+    uint aligned = 0u;
+    for (int i = 0; i < 6; i++) {
+        sizes[i + 1] = quads[i] * 6u;
+        aligned += sizes[i + 1];
+    }
+    // A count that disagrees with the indices draws them all.
+    if (aligned > count) {
+        emit(m, base, count, first, idx, layer);
+        return;
+    }
+    sizes[0] = count - aligned;
+    uint run_start = first;
+    uint run_len = 0u;
+    uint at = first;
+    for (int i = 0; i < 7; i++) {
+        if (seen[i]) {
+            if (run_len == 0u) run_start = at;
+            run_len += sizes[i];
+        } else {
+            emit(m, base, run_len, run_start, idx, layer);
+            run_len = 0u;
+        }
+        at += sizes[i];
+    }
+    emit(m, base, run_len, run_start, idx, layer);
+}
+
 void main() {
     uint idx = gl_GlobalInvocationID.x;
     if (idx >= chunk_count) return;
 
+    chunks[idx].pad = 0u;
     ChunkMeta m = chunks[idx];
     if (m.index_count == 0u && m.water_index_count == 0u) return;
     uint base = arena_base[m.arena >> 2][m.arena & 3u];
@@ -160,9 +222,48 @@ void main() {
         if (d < 0.0) return;
     }
 
-    // Indices split solid first, then cutout, then water.
+    // Indices split solid first, then cutout, then water. Eternal: the
+    // opaque layers skip the faces turned away from the camera, which a
+    // shadow view (no occlusion masks) can't judge from the eye.
+    bool seen[7];
+    facing_seen(mn, mx, seen);
+    // Eternal: a shadow view can't judge faces from the eye, so the cutout
+    // layer (leaves and thin quads cast through their holes) draws all of
+    // them, and the opaque layer those not turned away from the light.
+    bool seen_cutout[7] = seen;
+    if (use_visibility == 0u) {
+        for (int i = 0; i < 7; i++) {
+            seen[i] = true;
+            seen_cutout[i] = true;
+        }
+        if (light.w != 0.0) {
+            // Down, Up, North, South, West, East.
+            seen[1] = -light.y >= -FACE_EPSILON;
+            seen[2] = light.y >= -FACE_EPSILON;
+            seen[3] = -light.z >= -FACE_EPSILON;
+            seen[4] = light.z >= -FACE_EPSILON;
+            seen[5] = -light.x >= -FACE_EPSILON;
+            seen[6] = light.x >= -FACE_EPSILON;
+        }
+    }
+    uint solid_quads[6];
+    uint cutout_quads[6];
+    for (int i = 0; i < 6; i++) {
+        uint word = m.face_quads[i >> 1];
+        solid_quads[i] = (i & 1) == 0 ? (word & 0xFFFFu) : (word >> 16);
+    }
+    for (int i = 0; i < 6; i++) {
+        uint word = m.face_quads[3 + (i >> 1)];
+        cutout_quads[i] = (i & 1) == 0 ? (word & 0xFFFFu) : (word >> 16);
+    }
     uint solid_count = m.solid_index_count;
-    emit(m, base, solid_count, m.first_index, idx, SOLID);
-    emit(m, base, m.index_count - solid_count, m.first_index + solid_count, idx, CUTOUT);
-    emit(m, base, m.water_index_count, m.first_index + m.index_count, idx, WATER);
+    uint opaque_base = base * FACE_RUNS;
+    emit_faces(m, opaque_base, solid_count, m.first_index, idx, SOLID, solid_quads, seen);
+    emit_faces(m, opaque_base, m.index_count - solid_count, m.first_index + solid_count, idx,
+               CUTOUT, cutout_quads, seen_cutout);
+    // Eternal: `water_order.comp` writes the water draws, far to near.
+    if (m.water_index_count != 0u) {
+        chunks[idx].pad = 1u;
+        atomicAdd(water_draw_counts[MAX_ARENAS + m.arena], m.water_index_count);
+    }
 }

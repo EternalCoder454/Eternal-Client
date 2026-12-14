@@ -1,0 +1,119 @@
+# Eternal: past Render Distance 8, the chunks thin out in a dither over
+# the last stretch before their edge and distant terrain shows through, so
+# their edge doesn't show (renderer/pipelines/distant.rs `crossfade`).
+# Compare the edge shots: no line where the chunks end, no holes, and water
+# no darker where they thin out.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+# Over the land, low enough to look across the chunks' edge.
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 0 110 0"
+
+[[step]]
+expect = { player = { position = [0.5, 110.0, 0.5] } }
+timeout_ms = 20000
+
+[[step]]
+option = { render_distance = 10, distant_terrain = 48, generate_distant_terrain = true }
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 40000
+
+[[step]]
+screenshot = "edge_east"
+
+[[step]]
+look_at = [0.0, 70.0, 170.0]
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "edge_south"
+
+[[step]]
+look_at = [-170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "edge_west"
+
+# Below the crossfade's reach: chunks end as before.
+[[step]]
+option = { render_distance = 7 }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "no_crossfade"

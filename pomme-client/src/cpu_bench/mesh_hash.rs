@@ -22,7 +22,17 @@ pub fn scene_hashes(assets: &Assets, scene: Scene) -> [u64; 2] {
     let geometry = |v: &PackedVertex| (v.pos, v.sprite_uv_fixed(), names.get(&v.sprite).copied());
     let mut hashers = [DefaultHasher::new(), DefaultHasher::new()];
     for section in &data.sections {
-        let (solid, cutout) = section.indices.split_at(section.solid_index_count as usize);
+        // Eternal: the layers' indices are implicit, six per quad in turn.
+        let quads = |from: u32, count: u32| -> Vec<u32> {
+            crate::renderer::chunk::quad_indices::pattern(from / 6 + count / 6)
+                .split_off(from as usize)
+        };
+        let solid = quads(0, section.solid_index_count);
+        let cutout = quads(
+            section.solid_index_count,
+            section.opaque_index_count - section.solid_index_count,
+        );
+        let translucent = quads(section.opaque_index_count, section.translucent_index_count);
         for hasher in &mut hashers {
             section.section_index.hash(hasher);
         }
@@ -30,7 +40,7 @@ pub fn scene_hashes(assets: &Assets, scene: Scene) -> [u64; 2] {
             .vertices
             .vanilla()
             .expect("benches mesh vanilla vertices");
-        for indices in [solid, cutout, &section.translucent_indices[..]] {
+        for indices in [&solid[..], &cutout[..], &translucent[..]] {
             let vertex = |i: u32| &vertices[i as usize];
             quads_hash(indices, |i| geometry(vertex(i))).hash(&mut hashers[0]);
             triangles_hash(indices, |i| {

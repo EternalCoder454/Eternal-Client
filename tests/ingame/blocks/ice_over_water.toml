@@ -1,0 +1,172 @@
+# A frozen sea, as frozen oceans have it: ice over water with open holes
+# and ice pillars, across several chunks, seen at a shallow slant from
+# above. Every ice face is a whole square: no faces missing in rows, no
+# sides cut into triangles, no lines along chunk borders.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 3048 -40 3048 0 90"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 3000 -66 3000 3031 -62 3031 minecraft:water"
+
+[[step]]
+chat = "/fill 3000 -61 3000 3031 -61 3031 minecraft:ice"
+
+[[step]]
+chat = "/fill 3000 -66 3032 3031 -62 3063 minecraft:water"
+
+[[step]]
+chat = "/fill 3000 -61 3032 3031 -61 3063 minecraft:ice"
+
+[[step]]
+chat = "/fill 3000 -66 3064 3031 -62 3095 minecraft:water"
+
+[[step]]
+chat = "/fill 3000 -61 3064 3031 -61 3095 minecraft:ice"
+
+[[step]]
+chat = "/fill 3032 -66 3000 3063 -62 3031 minecraft:water"
+
+[[step]]
+chat = "/fill 3032 -61 3000 3063 -61 3031 minecraft:ice"
+
+[[step]]
+chat = "/fill 3032 -66 3032 3063 -62 3063 minecraft:water"
+
+[[step]]
+chat = "/fill 3032 -61 3032 3063 -61 3063 minecraft:ice"
+
+[[step]]
+chat = "/fill 3032 -66 3064 3063 -62 3095 minecraft:water"
+
+[[step]]
+chat = "/fill 3032 -61 3064 3063 -61 3095 minecraft:ice"
+
+[[step]]
+chat = "/fill 3064 -66 3000 3095 -62 3031 minecraft:water"
+
+[[step]]
+chat = "/fill 3064 -61 3000 3095 -61 3031 minecraft:ice"
+
+[[step]]
+chat = "/fill 3064 -66 3032 3095 -62 3063 minecraft:water"
+
+[[step]]
+chat = "/fill 3064 -61 3032 3095 -61 3063 minecraft:ice"
+
+[[step]]
+chat = "/fill 3064 -66 3064 3095 -62 3095 minecraft:water"
+
+[[step]]
+chat = "/fill 3064 -61 3064 3095 -61 3095 minecraft:ice"
+
+[[step]]
+chat = "/fill 3041 -61 3019 3046 -61 3021 minecraft:water"
+
+[[step]]
+chat = "/fill 3009 -61 3068 3011 -61 3072 minecraft:water"
+
+[[step]]
+chat = "/fill 3074 -61 3007 3080 -61 3010 minecraft:water"
+
+[[step]]
+chat = "/fill 3004 -61 3011 3009 -61 3016 minecraft:water"
+
+[[step]]
+chat = "/fill 3008 -61 3030 3010 -61 3036 minecraft:water"
+
+[[step]]
+chat = "/fill 3054 -61 3007 3060 -61 3009 minecraft:water"
+
+[[step]]
+chat = "/fill 3028 -61 3080 3034 -61 3082 minecraft:water"
+
+[[step]]
+chat = "/fill 3073 -61 3074 3078 -61 3076 minecraft:water"
+
+[[step]]
+chat = "/fill 3028 -61 3005 3034 -61 3008 minecraft:water"
+
+[[step]]
+chat = "/fill 3037 -61 3053 3040 -61 3059 minecraft:water"
+
+[[step]]
+chat = "/fill 3015 -61 3073 3019 -61 3079 minecraft:water"
+
+[[step]]
+chat = "/fill 3087 -61 3023 3089 -61 3029 minecraft:water"
+
+[[step]]
+chat = "/fill 3073 -61 3081 3076 -61 3085 minecraft:water"
+
+[[step]]
+chat = "/fill 3012 -61 3070 3014 -61 3076 minecraft:water"
+
+[[step]]
+chat = "/fill 3012 -60 3084 3015 -53 3088 minecraft:packed_ice"
+
+[[step]]
+chat = "/fill 3013 -60 3083 3014 -55 3089 minecraft:ice"
+
+[[step]]
+chat = "/fill 3068 -60 3073 3071 -50 3077 minecraft:packed_ice"
+
+[[step]]
+chat = "/fill 3069 -60 3072 3070 -52 3078 minecraft:ice"
+
+[[step]]
+chat = "/fill 3045 -60 3064 3048 -49 3068 minecraft:packed_ice"
+
+[[step]]
+chat = "/fill 3046 -60 3063 3047 -51 3069 minecraft:ice"
+
+[[step]]
+chat = "/fill 3051 -60 3043 3054 -53 3047 minecraft:packed_ice"
+
+[[step]]
+chat = "/fill 3052 -60 3042 3053 -55 3048 minecraft:ice"
+
+[[step]]
+chat = "/fill 3028 -60 3036 3031 -55 3040 minecraft:packed_ice"
+
+[[step]]
+chat = "/fill 3029 -60 3035 3030 -57 3041 minecraft:ice"
+
+[[step]]
+expect = { block = "ice", at = [3095, -61, 3095] }
+
+[[step]]
+chat = "/tp @s 2992 -44 2992 -45 22"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "slant"
+
+[[step]]
+chat = "/tp @s 3048 -30 2980 0 40"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "far"

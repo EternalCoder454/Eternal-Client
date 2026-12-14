@@ -1,0 +1,57 @@
+# Eternal: a timing run, not a check. Render Scale 50%. Natural terrain under a shader pack's
+# shadow pass (Complementary Reimagined, a pack the user supplies,
+# git-ignored in fixtures/shaderpacks), VSync and the frame limit off. The
+# `gpu` pass times in the report line show the shadow pass's cost.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260, render_scale = 50 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set 4000"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s -120 100 160 45 25"
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+screenshot = "shadow_a"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+chat = "/tp @s -120 100 160 200 20"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "shadow_b"
+
+[[step]]
+frame_times = { ms = 6000 }

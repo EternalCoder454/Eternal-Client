@@ -1,0 +1,92 @@
+# A timing run, not a check: a real world at render distance 16, looking
+# out over the terrain, then looking down at 300 mobs sealed in a cave under
+# the ground, where the terrain hides them. Read the two `frame_times` lines
+# in the report: their terrain and entities passes, and the triangles drawn.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 16, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 16 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s -120 130 160 45 15"
+
+[[step]]
+wait_ms = 70000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "out"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+# A sealed cave under the player, full of mobs that never move.
+[[step]]
+chat = "/fill -126 40 154 -114 45 166 minecraft:air"
+
+[[step]]
+chat = "/execute positioned -120 41 160 run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/execute as @e[type=minecraft:zombie] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+
+[[step]]
+chat = "/tp @s -120 100 160 0 89"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "down"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+# The same view with Eternal's entity culling off, for comparison.
+[[step]]
+option = { entity_culling = false }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "down_unculled"
+
+[[step]]
+frame_times = { ms = 6000 }

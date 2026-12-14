@@ -1,0 +1,114 @@
+# Eternal's additions: packs in a folder of resourcepacks/ gather under its
+# header in Resource Packs and can be selected, Mipmap Levels rebuilds the
+# block atlas, and Particles and Always Sprint take their settings.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Resource Packs..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "packs_closed"
+
+[[step]]
+text = "folder"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "packs_search"
+
+[[step]]
+option = { resource_pack = "Eternal Folder/folder_test" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "packs_selected"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Return to Game"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+option = { mipmap_levels = 0, particles = 2, always_sprint = true }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "mipmap_off"
+
+[[step]]
+option = { mipmap_levels = 4 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "mipmap_4"

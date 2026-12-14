@@ -1,0 +1,355 @@
+//! Eternal: back-to-front translucent terrain, as vanilla draws it.
+//!
+//! The blended pass doesn't write depth, so whatever draws last lands on
+//! top: water meshed after the ice beside it painted over that ice, in a
+//! grid that flipped chunk by chunk with the camera's side. Vanilla's
+//! `SectionCompiler` sorts each section's translucent quads far to near
+//! from the camera, and
+//! `SectionRenderDispatcher.RenderSection.resortTransparency` sorts them again
+//! once the camera has moved to where that order no longer holds
+//! (`TranslucencyPointOfView`). Here the mesher sorts them
+//! ([`sort_far_to_near`]) and [`TranslucentSorts`] remeshes the sections
+//! the camera has moved around.
+
+use std::collections::HashMap;
+
+use crate::position::ChunkPos;
+
+/// Sorts `indices` (six to a quad) so the quads farthest from `camera` come
+/// first, by their centres' distance as vanilla's `VertexSorting.byDistance`
+/// sorts them, and returns the box around them; `None` when there are none,
+/// or when no camera could see them in another order ([`order_free`]), so
+/// the section never needs sorting again.
+pub(crate) fn sort_far_to_near(
+    position: impl Fn(u32) -> [f32; 3],
+    indices: &mut Vec<u32>,
+    camera: [f32; 3],
+) -> Option<[[f32; 3]; 2]> {
+    let quads = indices.as_chunks::<6>().0;
+    if quads.is_empty() {
+        return None;
+    }
+    let mut bounds = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+    let mut keyed: Vec<(f32, [u32; 6])> = quads
+        .iter()
+        .map(|quad| {
+            let mut centre = [0.0f32; 3];
+            for &i in &[quad[0], quad[1], quad[2], quad[4]] {
+                let p = position(i);
+                for axis in 0..3 {
+                    centre[axis] += p[axis] * 0.25;
+                    bounds[0][axis] = bounds[0][axis].min(p[axis]);
+                    bounds[1][axis] = bounds[1][axis].max(p[axis]);
+                }
+            }
+            let distance = (0..3)
+                .map(|axis| (centre[axis] - camera[axis]).powi(2))
+                .sum::<f32>();
+            (distance, *quad)
+        })
+        .collect();
+    // Stable, so equally far quads keep the mesher's order.
+    keyed.sort_by(|a, b| b.0.total_cmp(&a.0));
+    indices.clear();
+    indices.extend(keyed.iter().flat_map(|(_, quad)| *quad));
+    // Eternal: a calm sea's surface is drawn the same in any order.
+    if order_free(&position, indices.as_chunks::<6>().0) {
+        return None;
+    }
+    Some(bounds)
+}
+
+/// Eternal: whether every order of `quads` draws the same pixels: they all
+/// lie in one axis-aligned plane, and none overlaps another except one over
+/// the very same rectangle (water's top and its underside). Quads side by
+/// side in a plane never cover each other, so the sea's flat surface needs
+/// no sorting however the camera moves, where it was sorted again each
+/// block the camera moved over it. The coinciding pairs stay in the
+/// mesher's order: their centres are the same, so the sort kept them as the
+/// mesher made them, and back-face culling draws only one of each pair
+/// anyway, except under a shader pack, which draws water both sides.
+fn order_free(position: impl Fn(u32) -> [f32; 3], quads: &[[u32; 6]]) -> bool {
+    let corners = |quad: &[u32; 6]| [quad[0], quad[1], quad[2], quad[4]].map(&position);
+    let Some(first) = quads.first().map(corners) else {
+        return true;
+    };
+    let Some(axis) = (0..3).find(|&axis| first.iter().all(|p| p[axis] == first[0][axis])) else {
+        return false;
+    };
+    let plane = first[0][axis];
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut rects = Vec::with_capacity(quads.len());
+    for quad in quads {
+        let corners = corners(quad);
+        if corners.iter().any(|p| p[axis] != plane) {
+            return false;
+        }
+        let mut rect = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        for p in corners {
+            rect[0] = rect[0].min(p[u]);
+            rect[1] = rect[1].min(p[v]);
+            rect[2] = rect[2].max(p[u]);
+            rect[3] = rect[3].max(p[v]);
+        }
+        rects.push(rect);
+    }
+    rects.sort_by(|a, b| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| a.total_cmp(b))
+            .find(|o| o.is_ne())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    rects.dedup();
+    // By left edge, so each rectangle need only be checked against those
+    // starting before it ends.
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            if b[0] >= a[2] {
+                break;
+            }
+            if b[1] < a[3] && a[1] < b[3] {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Where the camera sits against a section's translucent box along one
+/// axis: past either side, or within it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Side {
+    Below,
+    Above,
+    /// Within the box; at which block when the section is near enough for
+    /// each block the camera moves to reorder what it sees.
+    Within(Option<i32>),
+}
+
+/// Sections nearer the camera than this, in sections on every axis, sort
+/// again whenever the camera moves a block inside their box.
+const NEAR_SECTIONS: i32 = 2;
+/// Vanilla resorts at most 15 sections a frame, nearest first.
+const RESORTS_PER_FRAME: usize = 15;
+
+/// Vanilla `TranslucencyPointOfView`, against the quads' box rather than
+/// the whole section, so the sea's sections don't resort while the camera
+/// is above them.
+type PointOfView = [Side; 3];
+
+fn point_of_view(bounds: &[[f64; 3]; 2], section: [i32; 3], camera: glam::DVec3) -> PointOfView {
+    let camera = camera.to_array();
+    let camera_section = camera.map(|c| (c.floor() as i32).div_euclid(16));
+    let near = (0..3).all(|axis| (camera_section[axis] - section[axis]).abs() <= NEAR_SECTIONS);
+    std::array::from_fn(|axis| {
+        let c = camera[axis];
+        if c < bounds[0][axis] {
+            Side::Below
+        } else if c > bounds[1][axis] {
+            Side::Above
+        } else {
+            Side::Within(near.then(|| c.floor() as i32))
+        }
+    })
+}
+
+struct Sorted {
+    /// The translucent quads' box, in world space.
+    bounds: [[f64; 3]; 2],
+    /// Where the camera was against it when its quads were sorted (or a
+    /// resort was asked for).
+    seen_from: PointOfView,
+}
+
+/// The sections that draw translucent quads, and where the camera was for
+/// their order.
+#[derive(Default)]
+pub struct TranslucentSorts {
+    sections: HashMap<(ChunkPos, i32), Sorted>,
+    /// The camera's block when the sections were last checked.
+    checked_at: Option<[i32; 3]>,
+    /// Some sections were left for a later frame by the per-frame cap.
+    behind: bool,
+}
+
+impl TranslucentSorts {
+    /// Records a column's freshly meshed sections in `replaced`: those of
+    /// `sections` with translucent quads, sorted from `camera`.
+    pub fn meshed(
+        &mut self,
+        pos: ChunkPos,
+        min_y: i32,
+        replaced: std::ops::Range<i32>,
+        sections: &[super::mesher::SectionMesh],
+        camera: glam::DVec3,
+    ) {
+        for si in replaced {
+            self.sections.remove(&(pos, si));
+        }
+        for section in sections {
+            let Some(local) = section.translucent_bounds else {
+                continue;
+            };
+            let origin = [pos.x * 16, min_y + section.section_index * 16, pos.z * 16];
+            let bounds: [[f64; 3]; 2] = std::array::from_fn(|corner| {
+                std::array::from_fn(|axis| f64::from(origin[axis]) + f64::from(local[corner][axis]))
+            });
+            let section_pos = [pos.x, origin[1].div_euclid(16), pos.z];
+            self.sections.insert(
+                (pos, section.section_index),
+                Sorted {
+                    seen_from: point_of_view(&bounds, section_pos, camera),
+                    bounds,
+                },
+            );
+        }
+    }
+
+    /// Forgets an unloaded column's `sections`.
+    pub fn forget(&mut self, pos: ChunkPos, sections: i32) {
+        for si in 0..sections {
+            self.sections.remove(&(pos, si));
+        }
+        // Eternal: a teleport leaves the map at its peak size.
+        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.sections);
+    }
+
+    /// Forgets every section, for a new level.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The sections the camera has moved around since their quads were
+    /// sorted, nearest first and at most [`RESORTS_PER_FRAME`], as
+    /// `(column, section index)`; each counts as sorted from here on, so
+    /// it's asked for once.
+    pub fn due(&mut self, camera: glam::DVec3, min_y: i32) -> Vec<(ChunkPos, i32)> {
+        let block = camera.floor().as_ivec3().to_array();
+        if self.checked_at == Some(block) && !self.behind {
+            return Vec::new();
+        }
+        self.checked_at = Some(block);
+        let mut due: Vec<(f64, (ChunkPos, i32), PointOfView)> = self
+            .sections
+            .iter()
+            .filter_map(|(&(pos, si), sorted)| {
+                let section = [pos.x, (min_y + si * 16).div_euclid(16), pos.z];
+                let now = point_of_view(&sorted.bounds, section, camera);
+                (now != sorted.seen_from).then(|| {
+                    let centre = glam::DVec3::from_array(std::array::from_fn(|axis| {
+                        (sorted.bounds[0][axis] + sorted.bounds[1][axis]) * 0.5
+                    }));
+                    (centre.distance_squared(camera), (pos, si), now)
+                })
+            })
+            .collect();
+        self.behind = due.len() > RESORTS_PER_FRAME;
+        if self.behind {
+            due.select_nth_unstable_by(RESORTS_PER_FRAME, |a, b| a.0.total_cmp(&b.0));
+            due.truncate(RESORTS_PER_FRAME);
+        }
+        due.into_iter()
+            .map(|(_, key, now)| {
+                if let Some(sorted) = self.sections.get_mut(&key) {
+                    sorted.seen_from = now;
+                }
+                key
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A unit quad at height `y` over the cell at `x`, indexed `a b c c d a`.
+    fn quad(vertices: &mut Vec<[f32; 3]>, x: f32, y: f32) -> [u32; 6] {
+        let first = vertices.len() as u32;
+        vertices.extend([
+            [x, y, 0.0],
+            [x, y, 1.0],
+            [x + 1.0, y, 1.0],
+            [x + 1.0, y, 0.0],
+        ]);
+        [first, first + 1, first + 2, first + 2, first + 3, first]
+    }
+
+    #[test]
+    fn farthest_quads_draw_first() {
+        let mut vertices = Vec::new();
+        let ice = quad(&mut vertices, 0.0, 1.0);
+        let water = quad(&mut vertices, 0.0, 0.9);
+        let far_water = quad(&mut vertices, 5.0, 0.9);
+        let mut indices: Vec<u32> = [ice, water, far_water].concat();
+        let bounds =
+            sort_far_to_near(|i| vertices[i as usize], &mut indices, [0.5, 3.0, 0.5]).unwrap();
+        assert_eq!(indices, [far_water, water, ice].concat());
+        assert_eq!(bounds, [[0.0, 0.9, 0.0], [6.0, 1.0, 1.0]]);
+    }
+
+    /// Eternal: a flat sea's top faces, both ways up, never resort; ice a
+    /// block above them, or a quad overlapping another, still do.
+    #[test]
+    fn a_flat_surface_needs_no_sorting() {
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for x in 0..4 {
+            let top = quad(&mut vertices, x as f32, 0.875);
+            let under = [top[0], top[4], top[2], top[2], top[1], top[0]];
+            indices.extend(top);
+            indices.extend(under);
+        }
+        let mut sorted = indices.clone();
+        assert_eq!(
+            sort_far_to_near(|i| vertices[i as usize], &mut sorted, [0.5, 3.0, 0.5]),
+            None
+        );
+        // Every quad is still there, drawn far to near.
+        assert_eq!(sorted.len(), indices.len());
+        assert_eq!(&sorted[sorted.len() - 12..], &indices[..12]);
+
+        let mut with_ice = indices.clone();
+        with_ice.extend(quad(&mut vertices, 0.0, 1.0));
+        assert!(
+            sort_far_to_near(|i| vertices[i as usize], &mut with_ice, [0.5, 3.0, 0.5]).is_some()
+        );
+
+        let mut overlapping = indices.clone();
+        overlapping.extend(quad(&mut vertices, 0.5, 0.875));
+        assert!(
+            sort_far_to_near(|i| vertices[i as usize], &mut overlapping, [0.5, 3.0, 0.5]).is_some()
+        );
+    }
+
+    #[test]
+    fn no_quads_have_no_bounds() {
+        let mut indices = Vec::new();
+        assert_eq!(sort_far_to_near(|_| [0.0; 3], &mut indices, [0.0; 3]), None);
+    }
+
+    #[test]
+    fn moving_above_the_sea_resorts_nothing() {
+        let mut sorts = TranslucentSorts::default();
+        let pos = ChunkPos::new(0, 0);
+        let bounds = [[0.0, 61.0, 0.0], [16.0, 63.0, 16.0]];
+        sorts.sections.insert(
+            (pos, 4),
+            Sorted {
+                seen_from: point_of_view(&bounds, [0, 3, 0], glam::DVec3::new(-40.0, 70.0, 8.0)),
+                bounds,
+            },
+        );
+        // Still west of and above the box: same view.
+        assert!(sorts.due(glam::DVec3::new(-39.0, 71.0, 8.0), 0).is_empty());
+        // Crossing into its X span changes it, once.
+        assert_eq!(sorts.due(glam::DVec3::new(3.0, 71.0, 8.0), 0), [(pos, 4)]);
+        assert!(sorts.due(glam::DVec3::new(3.5, 71.0, 8.0), 0).is_empty());
+    }
+}

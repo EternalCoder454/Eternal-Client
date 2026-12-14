@@ -153,6 +153,36 @@ enum Iteration {
 
 /// The screen-size targets, remade with the swapchain
 /// ([`DistantPipeline::drop_targets`]).
+/// Eternal: the band, from the camera across, over which the chunks thin
+/// out into distant terrain, as Distant Horizons dithers them: from none
+/// at its start to all at its end, just short of the render distance, so
+/// the chunks' edge never shows. `None` for render distances too short to
+/// spare one.
+fn crossfade(render_distance_blocks: f32) -> Option<(f32, f32)> {
+    if render_distance_blocks < 128.0 {
+        return None;
+    }
+    let end = render_distance_blocks - 4.0;
+    Some((end - (render_distance_blocks * 0.15).clamp(16.0, 48.0), end))
+}
+
+/// The crossfade for the shaders: its start and end, zero for none.
+fn crossfade_constants(render_distance_blocks: f32) -> [f32; 4] {
+    let (start, end) = crossfade(render_distance_blocks).unwrap_or_default();
+    [start, end, 0.0, 0.0]
+}
+
+/// How far the drawn chunks' boxes bound distant terrain: the render
+/// distance, or (Eternal) short of the crossfade by a box's diagonal, so
+/// distant terrain is there to show through where chunks thin out.
+fn bound_distance(render_distance: u32) -> f32 {
+    let blocks = (render_distance * 16) as f32;
+    crossfade(blocks).map_or(blocks, |(start, _)| start - 24.0)
+}
+
+/// Eternal: how dark distant terrain's ambient occlusion gets, 0 for none.
+const DISTANT_AO_STRENGTH: f32 = 1.0;
+
 struct Targets {
     color: rhi::backend::Texture,
     depth: rhi::backend::Texture,
@@ -163,6 +193,8 @@ struct Targets {
     hiz: rhi::backend::Texture,
     hiz_width: u32,
     hiz_height: u32,
+    /// Eternal: the screen's height, for the ambient occlusion's reach.
+    height: u32,
     hiz_levels: u32,
     /// Per Hi-Z level, what it reduces: the depth, then the level before.
     hiz_sets: Vec<rhi::backend::BindGroup>,
@@ -265,11 +297,14 @@ impl DistantPipeline {
             &[camera_layout, buffers.bound_layout()],
             push(rhi::ShaderStages::VERTEX, 80),
         );
-        let setup_layout = pipeline_layout(&[texture_layout], None);
-        // The inverse distant view projection, then the fade.
+        // Eternal: the inverse camera view projection and the crossfade.
+        let setup_layout =
+            pipeline_layout(&[texture_layout], push(rhi::ShaderStages::FRAGMENT, 80));
+        // The inverse distant view projection, the fade, then (Eternal) the
+        // crossfade.
         let blit_layout = pipeline_layout(
             &[camera_fragment_layout, blit_inputs_layout],
-            push(rhi::ShaderStages::FRAGMENT, 80),
+            push(rhi::ShaderStages::FRAGMENT, 96),
         );
         let cull_layout = pipeline_layout(&[cull_set_layout], None);
         // Its push constant is the iteration.
@@ -583,6 +618,7 @@ impl DistantPipeline {
             hiz,
             hiz_width,
             hiz_height,
+            height: extent.height.max(1),
             hiz_levels,
             hiz_sets,
             traversal_sets,
@@ -672,7 +708,7 @@ impl DistantPipeline {
             pass.set_pipeline(&self.bound);
             pass.set_bind_groups(0, &[self.camera_sets[frame], bounds.group(frame)]);
             let mut push = view_proj.to_cols_array().to_vec();
-            push.extend([(render_distance * 16) as f32, 0.0, 0.0, 0.0]);
+            push.extend([bound_distance(render_distance), 0.0, 0.0, 0.0]);
             pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, bytemuck::cast_slice(&push));
             pass.set_index_buffer(indices);
             pass.draw_indexed(36, bounds.count(), CUBE_FIRST_INDEX, 0, 0);
@@ -694,6 +730,16 @@ impl DistantPipeline {
         let mut pass = self.begin_image_pass(device, encoder, targets, extent, true);
         pass.set_pipeline(&self.setup);
         pass.set_bind_group(0, targets.setup_set);
+        // Eternal: where the chunks give way to distant terrain.
+        let mut push = camera
+            .view_projection()
+            .as_dmat4()
+            .inverse()
+            .as_mat4()
+            .to_cols_array()
+            .to_vec();
+        push.extend(crossfade_constants((render_distance * 16) as f32));
+        pass.set_push_constants(rhi::ShaderStages::FRAGMENT, 0, bytemuck::cast_slice(&push));
         pass.draw(3, 1, 0, 0);
         self.bind_quads(&mut pass, frame, targets, false);
         buffers.draw(&pass, Region::Opaque);
@@ -1023,7 +1069,11 @@ impl DistantPipeline {
         };
         let inverse = camera.distant_view_projection(DISTANT_FAR).inverse();
         let mut constants = inverse.to_cols_array().to_vec();
-        constants.extend([-start * scale, scale, 0.0, 0.0]);
+        // Eternal: a pixel's width a block away, for the ambient occlusion
+        // (distant_blit.frag), and its strength.
+        let pixel = 2.0 * (camera.render_fov_radians() * 0.5).tan() / targets.height as f32;
+        constants.extend([-start * scale, scale, pixel, DISTANT_AO_STRENGTH]);
+        constants.extend(crossfade_constants(render_distance_blocks));
         pass.set_pipeline(&self.blit);
         pass.set_bind_groups(0, &[self.camera_fragment_sets[frame], targets.blit_set]);
         pass.set_push_constants(
@@ -1294,6 +1344,21 @@ fn create_blit_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crossfade_ends_inside_the_render_distance_past_the_boxes() {
+        assert_eq!(crossfade(112.0), None);
+        assert_eq!(bound_distance(7), 112.0);
+        for chunks in [8, 12, 32, 64] {
+            let blocks = (chunks * 16) as f32;
+            let (start, end) = crossfade(blocks).unwrap();
+            assert!(start < end && end < blocks);
+            assert!(start >= blocks * 0.7, "{chunks}: most chunks stay");
+            // A box drawn bounds no farther than its nearest point plus
+            // its diagonal.
+            assert!(bound_distance(chunks) + 16.0 * 2f32.sqrt() < start);
+        }
+    }
 
     #[test]
     fn the_nether_shades_down_faces_as_up_ones() {

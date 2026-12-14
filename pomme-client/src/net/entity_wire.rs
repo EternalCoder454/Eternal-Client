@@ -200,6 +200,11 @@ fn entity_event(id: i32, event: i8) -> Option<NetworkEvent> {
         63 => NetworkEvent::SnifferDigging { id },
         64 => NetworkEvent::ArmadilloPeek { id },
         61 | 62 | 66 | 70 => NetworkEvent::MobEvent { id, event },
+        // Eternal: a tool or armour piece broke.
+        _ if crate::app::equipment_break_slot(event).is_some() => NetworkEvent::EquipmentBreak {
+            id,
+            slot: crate::app::equipment_break_slot(event)?,
+        },
         _ => return None,
     })
 }

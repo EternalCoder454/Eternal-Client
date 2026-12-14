@@ -1,0 +1,311 @@
+# Eternal: a timing run, not a check. Render Scale 50%; see eternal_lobby_heavy for 100%. A heavy server hub: 128 hologram
+# armor stands, 128 armored and named player-model NPCs (mannequins), 64
+# minion armor stands wearing heads and dyed leather, 64 floating items, and
+# a wall of 50 item frames, 25 signs and 25 banners, all in view, with VSync
+# and the frame limit off. One `frame_times` line.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260, render_scale = 50 }
+
+[[step]]
+chat = '/gamemode creative'
+
+[[step]]
+chat = '/time set noon'
+
+[[step]]
+chat = '/gamerule doMobSpawning false'
+
+[[step]]
+chat = '/gamerule doDaylightCycle false'
+
+[[step]]
+chat = '/kill @e[type=!minecraft:player]'
+
+[[step]]
+chat = '/tp @s 0 -60 0 0 20'
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = '/summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 9 false @e[tag=h]'
+
+[[step]]
+chat = '/summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=m] at @s run summon minecraft:mannequin 0 -60 12 {CustomNameVisible:1b,CustomName:{text:"[NPC] Shopkeeper",color:"aqua"},Tags:["m"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:golden_leggings"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 9 false @e[tag=m]'
+
+[[step]]
+chat = '/summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=a] at @s run summon minecraft:armor_stand 0 -60 12 {Small:1b,ShowArms:1b,NoGravity:1b,Tags:["a"],equipment:{head:{id:"minecraft:player_head"},chest:{id:"minecraft:leather_chestplate",components:{"minecraft:dyed_color":16711680}},legs:{id:"minecraft:leather_leggings"},feet:{id:"minecraft:leather_boots"},mainhand:{id:"minecraft:golden_pickaxe"}}}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 9 false @e[tag=a]'
+
+[[step]]
+chat = '/summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item 0 -59 12 {Item:{id:"minecraft:emerald",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 9 false @e[tag=i]'
+
+[[step]]
+chat = '/fill -12 -60 26 12 -55 26 minecraft:stone_bricks'
+
+[[step]]
+chat = '/summon minecraft:item_frame -12 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -12 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -11 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -11 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -10 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -10 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -9 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -9 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -8 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -8 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -7 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -7 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -6 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -6 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -5 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -5 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -4 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -4 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -3 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -3 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -2 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -2 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -1 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -1 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 0 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 0 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 1 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 1 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 2 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 2 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 3 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 3 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 4 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 4 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 5 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 5 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 6 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 6 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 7 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 7 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 8 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 8 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 9 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 9 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 10 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 10 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 11 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 11 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 12 -59 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame 12 -57 25 {Facing:2b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/fill -12 -60 25 12 -60 25 minecraft:oak_wall_sign[facing=north]{front_text:{messages:["",{text:"Bed Wars",color:"red"},"Click to join","1,234 playing"]}}'
+
+[[step]]
+chat = '/fill -12 -56 25 12 -56 25 minecraft:red_wall_banner[facing=north]'
+
+[[step]]
+expect = { block = "red_wall_banner", at = [0, -56, 25] }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "lobby"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = "/fill -12 -60 25 12 -55 26 minecraft:air"

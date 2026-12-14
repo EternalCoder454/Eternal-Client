@@ -1,0 +1,115 @@
+# Eternal: a timing run, not a check. A busy lobby like a server's hub: 128
+# nametag holograms, 128 armored and named mobs and 64 dropped items, all in
+# view, with VSync and the frame limit off. Two `frame_times` lines: the
+# empty world, then the lobby.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0 -60 0 0 20"
+
+[[step]]
+chat = "/gamerule doMobSpawning false"
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+frame_times = { ms = 4000 }
+
+[[step]]
+chat = '/summon minecraft:armor_stand 0 -60 12 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand ~ ~ ~ {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:"Hologram",Tags:["h"]}'
+
+[[step]]
+chat = "/spreadplayers 0 14 0 9 false @e[tag=h]"
+
+[[step]]
+chat = '/summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,Silent:1b,PersistenceRequired:1b,CustomNameVisible:1b,CustomName:"NPC",Tags:["z"],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:iron_chestplate"},mainhand:{id:"minecraft:diamond_sword"}}}'
+
+[[step]]
+chat = "/spreadplayers 0 14 0 9 false @e[tag=z]"
+
+[[step]]
+chat = '/summon minecraft:item 0 -59 12 {Item:{id:"minecraft:diamond",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = '/execute as @e[tag=i] at @s run summon minecraft:item ~ ~ ~ {Item:{id:"minecraft:golden_apple",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768,Tags:["i"]}'
+
+[[step]]
+chat = "/spreadplayers 0 14 0 9 false @e[tag=i]"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "lobby"
+
+[[step]]
+frame_times = { ms = 6000 }

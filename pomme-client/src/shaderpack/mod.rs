@@ -4,6 +4,7 @@
 
 pub mod alpha_test;
 pub mod block_ids;
+pub mod custom_textures; // Eternal: `texture.*` in shaders.properties
 pub mod directives;
 pub mod expr;
 pub mod glsl;
@@ -13,6 +14,7 @@ pub mod prelude;
 pub mod preprocess;
 pub mod programs;
 pub mod properties;
+pub mod settings;
 pub mod source;
 pub mod uniforms;
 

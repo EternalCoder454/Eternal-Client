@@ -322,6 +322,11 @@ impl Translation {
     pub fn translate_login_frame(&self, raw: Box<[u8]>) -> Box<[u8]> {
         let mut cur = Cursor::new(&raw[..]);
         let id = var_u32(&mut cur);
+        if self.login_finished_options && id == Some(self.login_finished_id) {
+            let mut out = raw.into_vec();
+            out.pop();
+            return out.into_boxed_slice();
+        }
         if self.login_session_pad && id == Some(self.login_finished_id) {
             // 26.2 appended a session-id UUID; zero is fine, pomme only
             // reads the game profile. The 1.20.5/1.21-era trailing
@@ -397,6 +402,11 @@ impl Translation {
     ) -> Vec<Box<[u8]>> {
         // The client drops every entity on entering configuration.
         state.forget_entities();
+        if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v778.as_ref())
+            && !v.observe_config(&raw, state)
+        {
+            return Vec::new();
+        }
         let Some(ids) = self.config_ids.as_ref().filter(|ids| !ids.inbound_identity) else {
             return vec![raw];
         };
@@ -455,6 +465,14 @@ impl Translation {
         {
             let frame = translate_add_player_763(v, &raw[id_end..])?;
             return self.translate_game_frame_with_state(frame.into_boxed_slice(), state);
+        }
+        // 26.4's add_entity_motion has no 26.3 packet: an explosion's
+        // impulse joins the explode that follows it.
+        if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v778.as_ref())
+            && wire_id == v.add_entity_motion_wire_id
+        {
+            v.observe_entity_motion(&raw[id_end..], state);
+            return None;
         }
         // So does add_experience_orb before 1.21.5.
         if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v769.as_ref())

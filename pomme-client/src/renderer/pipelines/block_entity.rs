@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use pomme_registry::builtin::BlockEntityKind;
 
@@ -10,10 +11,11 @@ use crate::renderer::pipelines::entity_renderer::{
     BlendMode, ENTITY_ALPHA_CUTOFF, ModelInput, WHITE_TINT, create_pipeline, fallback_texture,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
-use crate::renderer::{block_entity_model, rhi, util};
+use crate::renderer::{block_entity_model, block_entity_model_more, rhi, util};
 use crate::resources::{ResourceId, ResourceManager, resource_id};
 use crate::world::block_entity::DYE_COLOR_NAMES;
 
+#[derive(Clone)]
 pub struct BlockEntityRenderInfo {
     pub pos: BlockPos,
     pub kind: BlockEntityKind,
@@ -33,22 +35,49 @@ pub struct BlockEntityRenderInfo {
     pub placement: Option<(u32, glam::Mat4)>,
     pub banner: Option<BannerRender>,
     pub pot: Option<PotRender>,
+    /// Eternal: a player head's skin keys in preference order
+    /// (`HeadProfile::skin_keys`); the first the pipeline holds draws, else
+    /// the default skin in the variant's slot.
+    pub skin: Option<Arc<[String]>>,
+    /// Eternal: how a skull, bell or book's parts are posed.
+    pub pose: Pose,
+    /// Eternal: added to every part's texture V, a frame of an animated
+    /// strip (the conduit's wind).
+    pub uv_v: f32,
+}
+
+/// Eternal: how the parts of a block entity are posed beyond a chest's lid
+/// and a banner's flag.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Pose {
+    #[default]
+    Rest,
+    /// A powered dragon or piglin head: `SkullModelBase.State.animationPos`.
+    Skull(f32),
+    /// A ringing bell body's `xRot` and `zRot`.
+    Bell(f32, f32),
+    /// A book: `BookModel.State`'s openness and its two flipping pages.
+    Book { open: f32, flip1: f32, flip2: f32 },
 }
 
 /// A decorated pot's four sides.
+#[derive(Clone)]
 pub struct PotRender {
     /// `DecoratedPotRenderer.getSideSprite`'s pattern `asset_id` per side, in
-    /// front, back, left, right; `None` is the blank side.
-    pub sides: [Option<String>; 4],
+    /// front, back, left, right; `None` is the blank side. Eternal: shared,
+    /// as the kept lists (`world::block_entity_render`) hand it out each
+    /// frame.
+    pub sides: Arc<[Option<String>; 4]>,
 }
 
 /// A banner's sway and the layers drawn over its flag.
+#[derive(Clone)]
 pub struct BannerRender {
     /// `BannerRenderState.phase`.
     pub phase: f32,
     /// Each layer's pattern `asset_id` and dye tint, [`BANNER_PATTERN_BASE`]
-    /// first.
-    pub layers: Vec<(String, [f32; 4])>,
+    /// first. Eternal: shared, as [`PotRender::sides`] is.
+    pub layers: Arc<[(String, [f32; 4])]>,
 }
 
 /// The block entities to draw, the first `camera_len` of them the ones the
@@ -82,6 +111,9 @@ struct KindEntry {
     /// Model variants sharing one vertex buffer; their `part_ranges` are
     /// rebased to be buffer-absolute at build time.
     models: Vec<BakedEntityModel>,
+    /// Eternal: each model's parts at rest (a shut lid, a still flag), posed
+    /// once.
+    rest: Vec<Vec<glam::Mat4>>,
     vertex_buffer: rhi::backend::Buffer,
     textures: Vec<TextureSlot>,
 }
@@ -141,6 +173,53 @@ const DECORATED_POT_DIR: &str = "textures/entity/decorated_pot";
 /// `Sheets.DECORATED_POT_SIDE`: a side with no pattern.
 const POT_SIDE_BLANK: &str = "minecraft:decorated_pot_side";
 const HANGING_SIGN_TEXTURES: &[&[ResourceId]] = sign_textures!("hanging/");
+
+/// Eternal: `SkullBlockRenderer.SKIN_BY_TYPE`, in `SkullKind::ALL`'s order.
+const SKULL_TEXTURES: &[&[ResourceId]] = &[
+    &[resource_id!(
+        "minecraft:textures/entity/skeleton/skeleton.png"
+    )],
+    &[resource_id!(
+        "minecraft:textures/entity/skeleton/wither_skeleton.png"
+    )],
+    &[resource_id!(
+        "minecraft:textures/entity/player/wide/steve.png"
+    )],
+    &[resource_id!("minecraft:textures/entity/zombie/zombie.png")],
+    &[resource_id!(
+        "minecraft:textures/entity/creeper/creeper.png"
+    )],
+    &[resource_id!("minecraft:textures/entity/piglin/piglin.png")],
+    &[resource_id!(
+        "minecraft:textures/entity/enderdragon/dragon.png"
+    )],
+];
+
+/// Eternal: `BellRenderer.BELL_TEXTURE`.
+const BELL_TEXTURES: &[&[ResourceId]] =
+    &[&[resource_id!("minecraft:textures/entity/bell/bell_body.png")]];
+
+/// Eternal: `EnchantTableRenderer.BOOK_TEXTURE`, the lectern's too.
+const BOOK_TEXTURES: &[&[ResourceId]] = &[&[resource_id!(
+    "minecraft:textures/entity/enchantment/enchanting_table_book.png"
+)]];
+
+/// Eternal: `ConduitRenderer`'s sprites, in
+/// `block_entity_model_more::conduit_part`'s order.
+const CONDUIT_TEXTURES: &[&[ResourceId]] = &[
+    &[resource_id!("minecraft:textures/entity/conduit/base.png")],
+    &[resource_id!("minecraft:textures/entity/conduit/cage.png")],
+    &[resource_id!("minecraft:textures/entity/conduit/wind.png")],
+    &[resource_id!(
+        "minecraft:textures/entity/conduit/wind_vertical.png"
+    )],
+    &[resource_id!(
+        "minecraft:textures/entity/conduit/open_eye.png"
+    )],
+    &[resource_id!(
+        "minecraft:textures/entity/conduit/closed_eye.png"
+    )],
+];
 
 /// A texture only the assets from before 26.2 have. From 26.2 a sign is a
 /// block model, which the mesher draws.
@@ -279,9 +358,10 @@ fn push_part(
     matrix: glam::Mat4,
     tint: [f32; 4],
     light: LightLevels,
+    uv_v: f32,
 ) {
     let no_overlay = [0.0f32, 0.0, 0.0, 1.0];
-    let uv_params = [0.0f32, 0.0, ENTITY_ALPHA_CUTOFF, light.lane()];
+    let uv_params = [0.0f32, uv_v, ENTITY_ALPHA_CUTOFF, light.lane()];
     let mut bytes = [0u8; 112];
     bytes[..64].copy_from_slice(bytemuck::cast_slice(&matrix.to_cols_array()));
     bytes[64..80].copy_from_slice(bytemuck::cast_slice(&tint));
@@ -302,9 +382,66 @@ fn base_part_count(info: &BlockEntityRenderInfo, model: &BakedEntityModel) -> us
 
 /// The parts' pose: a chest's or shulker box's lid, or a banner's flag.
 fn part_anim(info: &BlockEntityRenderInfo, model: &BakedEntityModel) -> PartAnim {
-    match &info.banner {
-        Some(banner) => flag_anim(model, banner.phase),
-        None => lid_anim(info.kind, info.lid_open),
+    match info.pose {
+        Pose::Rest => match &info.banner {
+            Some(banner) => flag_anim(model, banner.phase),
+            None => lid_anim(info.kind, info.lid_open),
+        },
+        Pose::Skull(animation) => skull_anim(model, animation),
+        // `BellModel.setupAnim`.
+        Pose::Bell(x_rot, z_rot) => PartAnim {
+            rotation: vec![(0, glam::Vec3::new(x_rot, 0.0, z_rot))],
+            ..Default::default()
+        },
+        Pose::Book { open, flip1, flip2 } => book_anim(open, flip1, flip2),
+    }
+}
+
+/// Eternal: `DragonHeadModel.setupAnim` and `PiglinHeadModel.setupAnim`, by
+/// the parts the model has: the dragon's jaw opens and closes, the piglin's
+/// ears flap.
+fn skull_anim(model: &BakedEntityModel, animation: f32) -> PartAnim {
+    use std::f32::consts::PI;
+
+    let part = |name: &str| model.parts.iter().position(|part| part.name == name);
+    let mut anim = PartAnim::default();
+    if let Some(jaw) = part("jaw") {
+        let x_rot = (f64::from(animation * PI * 0.2).sin() as f32 + 1.0) * 0.2;
+        anim.rotation.push((jaw, glam::Vec3::new(x_rot, 0.0, 0.0)));
+    }
+    if let (Some(left), Some(right)) = (part("left_ear"), part("right_ear")) {
+        let wave = |factor: f32| f64::from(animation * PI * 0.2 * factor).cos() as f32 + 2.5;
+        anim.rotation
+            .push((left, glam::Vec3::new(0.0, 0.0, -wave(1.2) * 0.2)));
+        anim.rotation
+            .push((right, glam::Vec3::new(0.0, 0.0, wave(1.0) * 0.2)));
+    }
+    anim
+}
+
+/// Eternal: `BookModel.setupAnim`.
+fn book_anim(open: f32, flip1: f32, flip2: f32) -> PartAnim {
+    use block_entity_model_more::book_part as part;
+
+    let turn = |index, angle| (index, glam::Vec3::new(0.0, angle, 0.0));
+    let x = crate::physics::movement::mth_sin(open);
+    let shift = |index| (index, glam::Vec3::new(x, 0.0, 0.0));
+    PartAnim {
+        rotation: vec![
+            turn(part::LEFT_LID, std::f32::consts::PI + open),
+            turn(part::RIGHT_LID, -open),
+            turn(part::LEFT_PAGES, open),
+            turn(part::RIGHT_PAGES, -open),
+            turn(part::FLIP_PAGE_1, open - open * 2.0 * flip1),
+            turn(part::FLIP_PAGE_2, open - open * 2.0 * flip2),
+        ],
+        translation: vec![
+            shift(part::LEFT_PAGES),
+            shift(part::RIGHT_PAGES),
+            shift(part::FLIP_PAGE_1),
+            shift(part::FLIP_PAGE_2),
+        ],
+        ..Default::default()
     }
 }
 
@@ -507,13 +644,177 @@ fn base_kind_definitions() -> Vec<KindDef> {
             tex_variants: DECORATED_POT_TEXTURES,
             tex_size: 32,
         },
+        // Eternal: the ones the client never drew.
+        KindDef {
+            kind: BlockEntityKind::Skull,
+            models: block_entity_model::SkullKind::ALL
+                .map(block_entity_model::bake_skull_model)
+                .into(),
+            tex_variants: SKULL_TEXTURES,
+            tex_size: 64,
+        },
+        KindDef {
+            kind: BlockEntityKind::Bell,
+            models: vec![block_entity_model_more::bake_bell_model()],
+            tex_variants: BELL_TEXTURES,
+            tex_size: 32,
+        },
+        KindDef {
+            kind: BlockEntityKind::EnchantingTable,
+            models: vec![block_entity_model_more::bake_book_model()],
+            tex_variants: BOOK_TEXTURES,
+            tex_size: 64,
+        },
+        KindDef {
+            kind: BlockEntityKind::Lectern,
+            models: vec![block_entity_model_more::bake_book_model()],
+            tex_variants: BOOK_TEXTURES,
+            tex_size: 64,
+        },
+        KindDef {
+            kind: BlockEntityKind::Conduit,
+            models: block_entity_model_more::bake_conduit_models(),
+            tex_variants: CONDUIT_TEXTURES,
+            tex_size: 32,
+        },
     ]
+}
+
+/// Eternal: bumped each time a pipeline is made, so lists kept against the
+/// old one's resources (`world::block_entity_render`) are built again.
+static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Eternal: which [`BlockEntityPipeline`] is current; see [`EPOCH`].
+pub fn epoch() -> u64 {
+    EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Eternal: whether block entities draw batched from kept lists. Off, they
+/// draw as before, one draw per part and layer, from lists built each frame,
+/// to compare: `ETERNAL_BE_UNBATCHED=1`, or the harness's
+/// `block_entity_batching` option.
+static BATCHING: std::sync::LazyLock<std::sync::atomic::AtomicBool> =
+    std::sync::LazyLock::new(|| {
+        std::sync::atomic::AtomicBool::new(
+            std::env::var_os("ETERNAL_BE_UNBATCHED").is_none_or(|v| v != "1"),
+        )
+    });
+
+pub fn batching() -> bool {
+    BATCHING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-harness")]
+pub fn set_batching(on: bool) {
+    BATCHING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Eternal: one part's draw constants as an instance of the entity pipeline
+/// (`entity.vert`, `INSTANCED_BUFFERS`): the same values [`push_part`] pushes.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PartInstance {
+    model: [f32; 16],
+    tint: [f32; 4],
+    overlay: [f32; 4],
+    uv_params: [f32; 4],
+}
+
+impl PartInstance {
+    fn new(matrix: glam::Mat4, tint: [f32; 4], light: LightLevels, uv_v: f32) -> Self {
+        Self {
+            model: matrix.to_cols_array(),
+            tint,
+            overlay: [0.0, 0.0, 0.0, 1.0],
+            uv_params: [0.0, uv_v, ENTITY_ALPHA_CUTOFF, light.lane()],
+        }
+    }
+
+    /// Drawn with a skin's own alpha, as `entityTranslucent` does: only
+    /// what is clear is dropped.
+    fn translucent(mut self) -> Self {
+        self.uv_params[2] = TRANSLUCENT_ALPHA_CUTOFF;
+        self
+    }
+}
+
+/// Eternal: the group order of a profiled player head, drawn after
+/// everything else with its skin's alpha (`SkullBlockRenderer`'s
+/// `getPlayerSkinRenderType`, `entityTranslucent`: its hat layer is
+/// partly clear).
+const TRANSLUCENT_HEAD_ORDER: u32 = 1 << 20;
+
+/// `entityTranslucent` drops fragments clearer than this.
+const TRANSLUCENT_ALPHA_CUTOFF: f32 = 0.001;
+
+/// Eternal: what draws a group of instances at once: when it draws (0 the
+/// base parts, 1 the pot sides, 2 and on each banner pattern layer in turn,
+/// blended), its texture and its vertices. Texture slots and kind entries
+/// stay put for the pipeline's life, so their addresses name them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct GroupKey {
+    order: u32,
+    texture: usize,
+    entry: usize,
+    first_vertex: u32,
+    vertex_count: u32,
+}
+
+struct Group {
+    key: GroupKey,
+    set: rhi::backend::BindGroup,
+    vertex_buffer: rhi::backend::BufferHandle,
+    instances: Vec<PartInstance>,
+    first_instance: u32,
+}
+
+/// Eternal: the frame's instances by group, kept between frames for their
+/// allocations.
+#[derive(Default)]
+struct Batch {
+    index: HashMap<GroupKey, usize>,
+    groups: Vec<Group>,
+    /// `groups` in draw order.
+    order: Vec<usize>,
+    transforms: Vec<glam::Mat4>,
+}
+
+impl Batch {
+    fn push(
+        &mut self,
+        key: GroupKey,
+        set: rhi::backend::BindGroup,
+        vertex_buffer: rhi::backend::BufferHandle,
+        instance: PartInstance,
+    ) {
+        let groups = &mut self.groups;
+        let order = &mut self.order;
+        let i = *self.index.entry(key).or_insert_with(|| {
+            groups.push(Group {
+                key,
+                set,
+                vertex_buffer,
+                instances: Vec::new(),
+                first_instance: 0,
+            });
+            order.push(groups.len() - 1);
+            order.sort_by_key(|&i| (groups[i].key.order, i));
+            groups.len() - 1
+        });
+        self.groups[i].instances.push(instance);
+    }
 }
 
 pub struct BlockEntityPipeline {
     pipeline: rhi::backend::RenderPipeline,
     /// `RenderPipelines.BANNER_PATTERN`: blended, no depth write.
     pattern_pipeline: rhi::backend::RenderPipeline,
+    /// Eternal: [`Self::pipeline`] and [`Self::pattern_pipeline`] reading
+    /// each part's constants from an instance buffer, so all the parts
+    /// sharing a texture draw at once.
+    instanced: [rhi::backend::RenderPipeline; 3],
+    instance_buffers: Vec<rhi::backend::Buffer>,
+    batch: Batch,
     pipeline_layout: rhi::backend::PipelineLayout,
     camera_layout: rhi::backend::BindGroupLayout,
     texture_layout: rhi::backend::BindGroupLayout,
@@ -530,6 +831,18 @@ pub struct BlockEntityPipeline {
     banner_patterns: HashMap<String, TextureSlot>,
     /// The decorated pot's side textures by `asset_id`.
     pot_sides: HashMap<String, TextureSlot>,
+    /// Eternal: placed player heads' skins by head key.
+    head_skins: HashMap<String, SkinSlot>,
+    /// Eternal: how many skins were ever made, to name them apart.
+    skin_serial: usize,
+}
+
+/// Eternal: a skin uploaded for the player heads placed in the world, and
+/// the id that names it in a draw batch (a map's value moves, so its address
+/// can't).
+pub struct SkinSlot {
+    slot: TextureSlot,
+    id: usize,
 }
 
 impl BlockEntityPipeline {
@@ -551,6 +864,17 @@ impl BlockEntityPipeline {
         );
 
         let [pipeline, pattern_pipeline] = create_pipelines(device, targets, pipeline_layout);
+        let instanced = create_instanced_pipelines(device, targets, pipeline_layout);
+        let instance_buffers = util::create_per_frame_host_buffers(
+            device,
+            INITIAL_INSTANCE_BYTES,
+            rhi::BufferUsages::VERTEX,
+            "block_entity_instances",
+        );
+        EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if !batching() {
+            tracing::info!("Block entities draw unbatched (ETERNAL_BE_UNBATCHED=1)");
+        }
 
         let defs = kind_definitions(resources);
 
@@ -608,6 +932,9 @@ impl BlockEntityPipeline {
         Self {
             pipeline,
             pattern_pipeline,
+            instanced,
+            instance_buffers,
+            batch: Batch::default(),
             pipeline_layout,
             camera_layout,
             texture_layout,
@@ -619,6 +946,8 @@ impl BlockEntityPipeline {
             entries,
             banner_patterns,
             pot_sides,
+            head_skins: HashMap::new(),
+            skin_serial: 0,
         }
     }
 
@@ -627,14 +956,92 @@ impl BlockEntityPipeline {
         self.camera_buffers[frame].write(bytes);
     }
 
+    /// Eternal: the texture `info` draws with and what names it for the
+    /// batch: a player head's own skin if the pipeline holds one of its
+    /// keys, else the variant's slot of `entry`.
+    fn slot_for<'a>(
+        head_skins: &'a HashMap<String, SkinSlot>,
+        entry: &'a KindEntry,
+        info: &BlockEntityRenderInfo,
+    ) -> (&'a TextureSlot, usize) {
+        if let Some(skin) = info
+            .skin
+            .as_ref()
+            .and_then(|keys| keys.iter().find_map(|key| head_skins.get(key)))
+        {
+            return (&skin.slot, skin.id);
+        }
+        let variant = (info.variant as usize).min(entry.textures.len().saturating_sub(1));
+        let slot = &entry.textures[variant];
+        (slot, std::ptr::from_ref(slot) as usize)
+    }
+
+    /// Eternal: the skins held, for a pipeline made again to keep.
+    pub fn take_head_skins(&mut self) -> (HashMap<String, SkinSlot>, usize) {
+        (std::mem::take(&mut self.head_skins), self.skin_serial)
+    }
+
+    pub fn restore_head_skins(&mut self, (skins, serial): (HashMap<String, SkinSlot>, usize)) {
+        self.head_skins = skins;
+        self.skin_serial = serial;
+    }
+
+    /// Eternal: the 64x64 skins placed player heads draw with, by head key
+    /// (`HeadProfile::skin_key`): uploads the ones not held and frees the
+    /// ones no longer listed, once no frame in flight can draw them.
+    pub fn sync_head_skins<'a>(
+        &mut self,
+        device: &rhi::backend::Device,
+        heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        retired: &mut util::Retired,
+    ) {
+        let mut wanted = std::collections::HashSet::new();
+        for (key, pixels) in heads {
+            wanted.insert(key);
+            if !self.head_skins.contains_key(key) {
+                let texture = util::create_sampled_texture(device, "head_skin", pixels, 64, 64);
+                let set = util::create_texture_group(
+                    device,
+                    self.texture_layout,
+                    texture.handle(),
+                    self.texture_sampler,
+                );
+                // Past any address a slot can have, so no key is another's.
+                let id = (1usize << 62) + self.skin_serial;
+                self.skin_serial += 1;
+                self.head_skins.insert(
+                    key.to_owned(),
+                    SkinSlot {
+                        slot: TextureSlot { texture, set },
+                        id,
+                    },
+                );
+            }
+        }
+        let dropped: Vec<SkinSlot> = self
+            .head_skins
+            .extract_if(|key, _| !wanted.contains(key.as_str()))
+            .map(|(_, skin)| skin)
+            .collect();
+        for skin in dropped {
+            retired.retire(skin.slot.texture, skin.slot.set);
+        }
+    }
+
     pub fn draw(
-        &self,
+        &mut self,
+        device: &rhi::backend::Device,
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
         anchor: glam::DVec3,
         items: &[BlockEntityRenderInfo],
     ) {
         if items.is_empty() {
+            return;
+        }
+        // Eternal: a shader pack's programs take the constants per draw.
+        if self.pack_binding.is_none() && batching() {
+            self.draw_batched(device, pass, frame, anchor, items);
             return;
         }
 
@@ -650,8 +1057,7 @@ impl BlockEntityPipeline {
             let Some(entry) = self.entries.get(&info.kind) else {
                 continue;
             };
-            let variant_idx = (info.variant as usize).min(entry.textures.len().saturating_sub(1));
-            let slot = &entry.textures[variant_idx];
+            let slot = Self::slot_for(&self.head_skins, entry, info).0;
 
             let entry_ptr: *const KindEntry = entry;
             if bound_entry != entry_ptr {
@@ -670,13 +1076,213 @@ impl BlockEntityPipeline {
             let drawn = base_part_count(info, model);
             for (i, &(start, count)) in model.part_ranges.iter().enumerate().take(drawn) {
                 if count > 0 {
-                    push_part(pass, model_mat * part_transforms[i], WHITE_TINT, info.light);
+                    push_part(
+                        pass,
+                        model_mat * part_transforms[i],
+                        WHITE_TINT,
+                        info.light,
+                        info.uv_v,
+                    );
                     pass.draw(count, 1, start, 0);
                 }
             }
         }
         self.draw_pot_sides(pass, frame, anchor, items);
         self.draw_banner_patterns(pass, frame, anchor, items);
+    }
+
+    /// Eternal: [`Self::draw`] with each part an instance, grouped by
+    /// texture and part: a handful of draws for any number of block
+    /// entities, where each part of each took one. Every instance carries
+    /// the matrix, tint and light the per-draw path pushes, so they draw the
+    /// same. The groups keep that path's order where it matters: base parts,
+    /// then pot sides, then the banner layers one layer at a time, each over
+    /// the one before as each banner's were.
+    fn draw_batched(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        anchor: glam::DVec3,
+        items: &[BlockEntityRenderInfo],
+    ) {
+        for group in &mut self.batch.groups {
+            group.instances.clear();
+        }
+        let mut transforms = std::mem::take(&mut self.batch.transforms);
+        let pot_entry = self.entries.get(&BlockEntityKind::DecoratedPot);
+        for info in items {
+            let Some(entry) = self.entries.get(&info.kind) else {
+                continue;
+            };
+            let entry_id = std::ptr::from_ref(entry) as usize;
+            let vertex_buffer = entry.vertex_buffer.handle();
+            let (slot, slot_id) = Self::slot_for(&self.head_skins, entry, info);
+            let model_index = info.placement.map_or(info.variant, |(model, _)| model) as usize
+                % entry.models.len();
+            let model = &entry.models[model_index];
+            let model_mat = model_matrix(info, model, anchor);
+            // At rest the parts' pose is the one posed once.
+            let posed = info.banner.is_some() || info.lid_open > 0.0 || info.pose != Pose::Rest;
+            if posed {
+                model.compute_part_transforms_into(&part_anim(info, model), &mut transforms);
+            }
+            let part_transforms = if posed {
+                &transforms[..]
+            } else {
+                &entry.rest[model_index][..]
+            };
+            let group = |order, texture: usize, (first_vertex, vertex_count)| GroupKey {
+                order,
+                texture,
+                entry: entry_id,
+                first_vertex,
+                vertex_count,
+            };
+            let drawn = base_part_count(info, model);
+            // A head with its owner's skin; a slot id past any address.
+            let skinned = slot_id >= 1 << 62;
+            for (i, &range) in model.part_ranges.iter().enumerate().take(drawn) {
+                if range.1 > 0 {
+                    let mut instance = PartInstance::new(
+                        model_mat * part_transforms[i],
+                        WHITE_TINT,
+                        info.light,
+                        info.uv_v,
+                    );
+                    if skinned {
+                        instance = instance.translucent();
+                    }
+                    self.batch.push(
+                        group(
+                            if skinned { TRANSLUCENT_HEAD_ORDER } else { 0 },
+                            slot_id,
+                            range,
+                        ),
+                        slot.set,
+                        vertex_buffer,
+                        instance,
+                    );
+                }
+            }
+            if let Some(pot) = &info.pot
+                && pot_entry.is_some_and(|pot_entry| std::ptr::eq(pot_entry, entry))
+            {
+                for (side, asset_id) in pot.sides.iter().enumerate() {
+                    let part = block_entity_model::POT_BASE_PARTS + side;
+                    let Some(slot) = self
+                        .pot_sides
+                        .get(asset_id.as_deref().unwrap_or(POT_SIDE_BLANK))
+                        .or_else(|| self.pot_sides.get(POT_SIDE_BLANK))
+                    else {
+                        continue;
+                    };
+                    self.batch.push(
+                        group(
+                            1,
+                            std::ptr::from_ref(slot) as usize,
+                            model.part_ranges[part],
+                        ),
+                        slot.set,
+                        vertex_buffer,
+                        PartInstance::new(
+                            model_mat * part_transforms[part],
+                            WHITE_TINT,
+                            info.light,
+                            0.0,
+                        ),
+                    );
+                }
+            }
+            if let Some(banner) = &info.banner
+                && info.kind == BlockEntityKind::Banner
+                && let Some(flag) = flag_part(model)
+            {
+                let flag_mat = model_mat * part_transforms[flag];
+                for (layer, (asset_id, tint)) in banner.layers.iter().enumerate() {
+                    let Some(slot) = self.banner_patterns.get(asset_id) else {
+                        continue;
+                    };
+                    self.batch.push(
+                        group(
+                            2 + layer as u32,
+                            std::ptr::from_ref(slot) as usize,
+                            model.part_ranges[flag],
+                        ),
+                        slot.set,
+                        vertex_buffer,
+                        PartInstance::new(flag_mat, *tint, info.light, 0.0),
+                    );
+                }
+            }
+        }
+        self.batch.transforms = transforms;
+
+        // One buffer for the frame, each group's instances in turn.
+        let total: usize = self.batch.groups.iter().map(|g| g.instances.len()).sum();
+        if total == 0 {
+            return;
+        }
+        let bytes = (total * size_of::<PartInstance>()) as u64;
+        let buffer = &mut self.instance_buffers[frame];
+        if buffer.size() < bytes {
+            // This frame's buffer is free: its last frame has finished.
+            std::mem::take(buffer).destroy(device);
+            *buffer = rhi::backend::Buffer::new(
+                device,
+                "block_entity_instances",
+                bytes.next_power_of_two(),
+                rhi::BufferUsages::VERTEX,
+                rhi::MemoryLocation::Host,
+            );
+        }
+        let mut first = 0u32;
+        for &i in &self.batch.order {
+            let group = &mut self.batch.groups[i];
+            group.first_instance = first;
+            if !group.instances.is_empty() {
+                buffer.write_at(
+                    first as usize * size_of::<PartInstance>(),
+                    bytemuck::cast_slice(&group.instances),
+                );
+                first += group.instances.len() as u32;
+            }
+        }
+        let instance_buffer = buffer.handle();
+
+        let mut bound_pipeline = None;
+        let mut bound_vertices = rhi::backend::BufferHandle::default();
+        let mut bound_set = rhi::backend::BindGroup::default();
+        for &i in &self.batch.order {
+            let group = &self.batch.groups[i];
+            if group.instances.is_empty() {
+                continue;
+            }
+            let blended = match group.key.order {
+                ..2 => 0,
+                2..TRANSLUCENT_HEAD_ORDER => 1,
+                _ => 2,
+            };
+            if bound_pipeline != Some(blended) {
+                pass.set_pipeline(&self.instanced[blended]);
+                pass.set_vertex_buffer(1, instance_buffer);
+                bound_pipeline = Some(blended);
+            }
+            if bound_vertices != group.vertex_buffer {
+                pass.set_vertex_buffer(0, group.vertex_buffer);
+                bound_vertices = group.vertex_buffer;
+            }
+            if bound_set != group.set {
+                self.bind_texture(pass, frame, group.set);
+                bound_set = group.set;
+            }
+            pass.draw(
+                group.key.vertex_count,
+                group.instances.len() as u32,
+                group.key.first_vertex,
+                group.first_instance,
+            );
+        }
     }
 
     /// `DecoratedPotRenderer.submit`: each side in its pattern's texture.
@@ -709,7 +1315,13 @@ impl BlockEntityPipeline {
                 };
                 let (start, count) = model.part_ranges[part];
                 self.bind_texture(pass, frame, slot.set);
-                push_part(pass, model_mat * transforms[part], WHITE_TINT, info.light);
+                push_part(
+                    pass,
+                    model_mat * transforms[part],
+                    WHITE_TINT,
+                    info.light,
+                    0.0,
+                );
                 pass.draw(count, 1, start, 0);
             }
         }
@@ -748,12 +1360,12 @@ impl BlockEntityPipeline {
             let (start, count) = model.part_ranges[flag];
             let flag_mat = model_matrix(info, model, anchor)
                 * model.compute_part_transforms(&part_anim(info, model))[flag];
-            for (asset_id, tint) in &banner.layers {
+            for (asset_id, tint) in banner.layers.iter() {
                 let Some(slot) = self.banner_patterns.get(asset_id) else {
                     continue;
                 };
                 self.bind_texture(pass, frame, slot.set);
-                push_part(pass, flag_mat, *tint, info.light);
+                push_part(pass, flag_mat, *tint, info.light, 0.0);
                 pass.draw(count, 1, start, 0);
             }
         }
@@ -785,10 +1397,18 @@ impl BlockEntityPipeline {
         self.pattern_pipeline.destroy(device);
         [self.pipeline, self.pattern_pipeline] =
             create_pipelines(device, targets, self.pipeline_layout);
+        for pipeline in &mut self.instanced {
+            pipeline.destroy(device);
+        }
+        self.instanced = create_instanced_pipelines(device, targets, self.pipeline_layout);
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.camera_buffers);
+        util::destroy_buffers(device, &mut self.instance_buffers);
+        for pipeline in &mut self.instanced {
+            pipeline.destroy(device);
+        }
         self.texture_sampler.destroy(device);
         for entry in self.entries.values_mut() {
             std::mem::take(&mut entry.vertex_buffer).destroy(device);
@@ -800,6 +1420,7 @@ impl BlockEntityPipeline {
             .banner_patterns
             .values_mut()
             .chain(self.pot_sides.values_mut())
+            .chain(self.head_skins.values_mut().map(|skin| &mut skin.slot))
         {
             slot.destroy(device);
         }
@@ -821,6 +1442,24 @@ fn create_pipelines(
 ) -> [rhi::backend::RenderPipeline; 2] {
     [BlendMode::Opaque, BlendMode::Translucent]
         .map(|blend| create_pipeline(device, targets, layout, blend, ModelInput::PushConstant))
+}
+
+/// Eternal: room for this many bytes of instances at first, grown as needed.
+const INITIAL_INSTANCE_BYTES: u64 = 256 * 1024;
+
+/// Eternal: [`create_pipelines`]' pair, instanced.
+fn create_instanced_pipelines(
+    device: &rhi::backend::Device,
+    targets: rhi::backend::PipelineTargets,
+    layout: rhi::backend::PipelineLayout,
+) -> [rhi::backend::RenderPipeline; 3] {
+    // The third is vanilla's `entityTranslucent`, a profiled player head's.
+    [
+        BlendMode::Opaque,
+        BlendMode::Translucent,
+        BlendMode::TranslucentDepthWrite,
+    ]
+    .map(|blend| create_pipeline(device, targets, layout, blend, ModelInput::Instanced))
 }
 
 /// Every texture under `dir`, by the `asset_id` that names it
@@ -885,8 +1524,13 @@ fn build_entry(
         })
         .collect();
 
+    let rest = models
+        .iter()
+        .map(|model| model.compute_part_transforms(&PartAnim::default()))
+        .collect();
     KindEntry {
         models,
+        rest,
         vertex_buffer,
         textures,
     }

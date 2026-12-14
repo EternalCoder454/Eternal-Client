@@ -19,6 +19,8 @@ pub mod action;
 
 pub mod controls;
 pub mod input_key;
+// Eternal: InvMove, walking with an inventory open.
+pub mod inv_move;
 pub mod key_bindings;
 mod metadata;
 pub mod touch;
@@ -47,6 +49,8 @@ pub struct InputState {
     /// The Controls screen's options, as the menu holds them.
     pub controls: ControlOptions,
     toggle_keys: controls::ToggleKeys,
+    /// Eternal's Auto Walk: forward is held until it is toggled off.
+    pub auto_walk: bool,
     pressed: HashSet<KeyCode>,
     modifiers: Modifiers,
     /// Ctrl held by a harness `press`, for one frame.
@@ -206,6 +210,7 @@ impl InputState {
             key_bindings: KeyBindings::default(),
             controls: ControlOptions::default(),
             toggle_keys: controls::ToggleKeys::default(),
+            auto_walk: false,
             pressed: HashSet::new(),
             modifiers: Modifiers::default(),
             #[cfg(feature = "test-harness")]
@@ -357,6 +362,10 @@ impl InputState {
                                     game.pause_screen = PauseScreen::Benchmark
                                 }
                                 PauseScreen::Benchmark => game.pause_screen = PauseScreen::Main,
+                                // Eternal: back to the pause menu.
+                                PauseScreen::Advancements | PauseScreen::Statistics => {
+                                    game.pause_screen = PauseScreen::Main
+                                }
                                 PauseScreen::Main | PauseScreen::Hidden => game.paused = false,
                             }
                         } else {
@@ -567,6 +576,9 @@ impl InputState {
 
     /// Whether any input bound to `action` is held.
     pub fn action_held(&self, action: Action) -> bool {
+        if action == Action::Forward && self.auto_walk && self.gameplay() {
+            return true;
+        }
         self.key_bindings
             .inputs_for_action(action)
             .any(|input| self.input_pressed(input))
@@ -591,6 +603,7 @@ impl InputState {
             // Controller-only; keyboard Escape closes via OpenMenu and the chat
             // path.
             Action::Close => self.bound_gamepad_button_down(action),
+            Action::Sprint if self.controls.always_sprint && self.gameplay() => true,
             _ if self.controls.toggles(action) => self.toggle_keys.is_down(action),
             // DropItem and SwapOffhand are click-count driven
             // (`consume_click`); this is their held state only.
@@ -714,6 +727,39 @@ impl InputState {
     /// (vanilla `AbstractContainerScreen.keyPressed`'s `keyDrop`).
     pub fn drop_key_just_pressed(&self) -> bool {
         self.action_input_just_pressed(Action::DropItem)
+    }
+
+    /// The keys pressed since the last `end_frame`, repeats included.
+    pub fn just_pressed_keys(&self) -> Vec<KeyCode> {
+        self.just_pressed.iter().copied().collect()
+    }
+
+    /// Forgets this frame's press of `code`, and the clicks it queued, so
+    /// nothing else acts on it (a plugin took it).
+    pub fn swallow_key(&mut self, code: KeyCode) {
+        self.unclick(code);
+        self.just_pressed.remove(&code);
+    }
+
+    /// Eternal: the mouse buttons pressed since the last `end_frame`.
+    pub fn just_pressed_mouse(&self) -> Vec<MouseButton> {
+        self.mouse_buttons_just_pressed.iter().copied().collect()
+    }
+
+    /// [`Self::swallow_key`] for any input, mouse buttons included.
+    pub fn swallow_input(&mut self, input: InputKey) {
+        match input {
+            InputKey::Keyboard(code) => self.swallow_key(code),
+            InputKey::Mouse(button) => {
+                for action in self.bound_actions(input) {
+                    if let Some(count) = self.click_counts.get_mut(&action) {
+                        *count = count.saturating_sub(1);
+                    }
+                }
+                self.mouse_buttons_just_pressed.remove(&button);
+            }
+            _ => {}
+        }
     }
 
     pub fn key_just_pressed(&self, key: KeyCode) -> bool {
@@ -987,6 +1033,8 @@ impl InputState {
         }
         for action in actions {
             match action {
+                Action::AutoWalk if gameplay => self.auto_walk = !self.auto_walk,
+                Action::Forward | Action::Backward if gameplay => self.auto_walk = false,
                 Action::ToggleInventory if !self.text_capture => {
                     self.recent_actions.insert(action, true);
                 }
@@ -1906,6 +1954,34 @@ mod binding_lookup_tests {
         assert!(input.performing_action(Action::Sprint));
         input.on_key(KeyCode::ControlLeft, ElementState::Released, false);
         assert!(!input.performing_action(Action::Sprint));
+    }
+
+    #[test]
+    fn always_sprint_sprints_without_the_key() {
+        let mut input = InputState::released();
+        assert!(!input.performing_action(Action::Sprint));
+        input.controls.always_sprint = true;
+        assert!(input.performing_action(Action::Sprint));
+        // Not while a screen takes the keys.
+        input.menu_capture = true;
+        assert!(!input.performing_action(Action::Sprint));
+    }
+
+    #[test]
+    fn auto_walk_holds_forward_until_toggled_or_moved() {
+        let mut input = InputState::released();
+        let key = KeyCode::KeyG;
+        input
+            .key_bindings
+            .set(Action::AutoWalk, vec![InputKey::Keyboard(key)]);
+        tap(&mut input, key);
+        assert!(input.action_held(Action::Forward));
+        tap(&mut input, key);
+        assert!(!input.action_held(Action::Forward));
+
+        tap(&mut input, key);
+        tap(&mut input, KeyCode::KeyS);
+        assert!(!input.action_held(Action::Forward));
     }
 
     #[test]

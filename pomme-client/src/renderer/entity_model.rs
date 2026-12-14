@@ -202,7 +202,7 @@ pub struct BakedEntityModel {
     pub part_scales: Vec<f32>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)] // Eternal: Clone
 pub struct PartAnim {
     pub rotation: Vec<(usize, Vec3)>,
     pub translation: Vec<(usize, Vec3)>,
@@ -286,82 +286,112 @@ impl BakedEntityModel {
 
     pub fn compute_part_transforms(&self, anim: &PartAnim) -> Vec<Mat4> {
         let mut transforms = Vec::with_capacity(self.parts.len());
+        self.compute_part_transforms_into(anim, &mut transforms);
+        transforms
+    }
+
+    /// Eternal: [`Self::compute_part_transforms`] into `transforms`, reusing
+    /// its allocation (the entity renderer keeps them between frames).
+    pub fn compute_part_transforms_into(&self, anim: &PartAnim, transforms: &mut Vec<Mat4>) {
+        transforms.clear();
+        transforms.reserve(self.parts.len());
 
         for (i, part) in self.parts.iter().enumerate() {
-            let mut rot = part.default_rotation;
-            for &(idx, r) in &anim.rotation {
-                if idx == i {
-                    rot = r;
-                    break;
-                }
-            }
-            let mut extra_translation = Vec3::ZERO;
-            for &(idx, t) in &anim.translation {
-                if idx == i {
-                    extra_translation = t;
-                    break;
-                }
-            }
-            // Scaled roots (`bake_scaled`) pre-bake `offset * factor`, so an
-            // anim translation must scale too; children inherit the scale
-            // through the parent matrix instead. No-op at the default 1.0.
-            if part.parent.is_none() {
-                extra_translation *= self.part_scales.get(i).copied().unwrap_or(1.0);
-            }
-
-            let pivot = part.offset + extra_translation;
-            let offset = match self.convention {
-                ModelConvention::EntityYDown => {
-                    // Child pivots are relative to their parent (already
-                    // re-based), so they only mirror.
-                    let rebase = if part.parent.is_some() {
-                        0.0
-                    } else {
-                        MODEL_REBASE_Y
-                    };
-                    Vec3::new(pivot.x, rebase - pivot.y, pivot.z)
-                }
-                ModelConvention::BlockYUp => pivot,
-            } / 16.0;
-
-            // Vanilla's `translateAndRotate` ZYX euler product. Only the
-            // Y-negate lives inside the part frames (the X flip is prepended
-            // outside, below), so the y-down convention conjugates rotations
-            // by diag(1,-1,1): x and z angles negate, y keeps its sign,
-            // order stays ZYX — matching the pivot's y-only mirror above.
-            let rot_mat = match self.convention {
-                ModelConvention::EntityYDown => {
-                    Mat4::from_rotation_z(-rot.z)
-                        * Mat4::from_rotation_y(rot.y)
-                        * Mat4::from_rotation_x(-rot.x)
-                }
-                ModelConvention::BlockYUp => {
-                    Mat4::from_rotation_z(rot.z)
-                        * Mat4::from_rotation_y(rot.y)
-                        * Mat4::from_rotation_x(rot.x)
-                }
-            };
-            let mut scale = Vec3::splat(self.part_scales.get(i).copied().unwrap_or(1.0));
-            if let Some(&(_, s)) = anim.scale.iter().find(|&&(idx, _)| idx == i) {
-                scale *= s;
-            }
-
-            let local = Mat4::from_translation(offset) * rot_mat * Mat4::from_scale(scale);
-
+            let local = self.local_transform(anim, i);
             let transform = if let Some(parent_idx) = part.parent {
                 transforms[parent_idx] * local
-            } else if self.convention == ModelConvention::EntityYDown {
-                // The X half of vanilla's `scale(-1,-1,1)` (the bake negates
-                // Y); without it every model renders left-right mirrored.
-                Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)) * local
             } else {
-                local
+                self.root_transform(local)
             };
 
             transforms.push(transform);
         }
+    }
 
-        transforms
+    /// Eternal: [`Self::compute_part_transforms`]' transform of part `i`
+    /// alone, through its parents: the same steps in the same order, so the
+    /// same matrix, without posing the rest of the model.
+    pub fn compute_part_transform(&self, anim: &PartAnim, i: usize) -> Mat4 {
+        let local = self.local_transform(anim, i);
+        match self.parts[i].parent {
+            Some(parent_idx) => self.compute_part_transform(anim, parent_idx) * local,
+            None => self.root_transform(local),
+        }
+    }
+
+    /// Part `i`'s own pivot, rotation and scale.
+    fn local_transform(&self, anim: &PartAnim, i: usize) -> Mat4 {
+        let part = &self.parts[i];
+        let mut rot = part.default_rotation;
+        for &(idx, r) in &anim.rotation {
+            if idx == i {
+                rot = r;
+                break;
+            }
+        }
+        let mut extra_translation = Vec3::ZERO;
+        for &(idx, t) in &anim.translation {
+            if idx == i {
+                extra_translation = t;
+                break;
+            }
+        }
+        // Scaled roots (`bake_scaled`) pre-bake `offset * factor`, so an
+        // anim translation must scale too; children inherit the scale
+        // through the parent matrix instead. No-op at the default 1.0.
+        if part.parent.is_none() {
+            extra_translation *= self.part_scales.get(i).copied().unwrap_or(1.0);
+        }
+
+        let pivot = part.offset + extra_translation;
+        let offset = match self.convention {
+            ModelConvention::EntityYDown => {
+                // Child pivots are relative to their parent (already
+                // re-based), so they only mirror.
+                let rebase = if part.parent.is_some() {
+                    0.0
+                } else {
+                    MODEL_REBASE_Y
+                };
+                Vec3::new(pivot.x, rebase - pivot.y, pivot.z)
+            }
+            ModelConvention::BlockYUp => pivot,
+        } / 16.0;
+
+        // Vanilla's `translateAndRotate` ZYX euler product. Only the
+        // Y-negate lives inside the part frames (the X flip is prepended
+        // outside, below), so the y-down convention conjugates rotations
+        // by diag(1,-1,1): x and z angles negate, y keeps its sign,
+        // order stays ZYX — matching the pivot's y-only mirror above.
+        let rot_mat = match self.convention {
+            ModelConvention::EntityYDown => {
+                Mat4::from_rotation_z(-rot.z)
+                    * Mat4::from_rotation_y(rot.y)
+                    * Mat4::from_rotation_x(-rot.x)
+            }
+            ModelConvention::BlockYUp => {
+                Mat4::from_rotation_z(rot.z)
+                    * Mat4::from_rotation_y(rot.y)
+                    * Mat4::from_rotation_x(rot.x)
+            }
+        };
+        let mut scale = Vec3::splat(self.part_scales.get(i).copied().unwrap_or(1.0));
+        if let Some(&(_, s)) = anim.scale.iter().find(|&&(idx, _)| idx == i) {
+            scale *= s;
+        }
+
+        Mat4::from_translation(offset) * rot_mat * Mat4::from_scale(scale)
+    }
+
+    /// A root part's transform from its local one.
+    fn root_transform(&self, local: Mat4) -> Mat4 {
+        if self.convention == ModelConvention::EntityYDown {
+            // The X half of vanilla's `scale(-1,-1,1)` (the bake negates
+            // Y); without it every model renders left-right mirrored.
+            Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)) * local
+        } else {
+            local
+        }
     }
 }
 
@@ -6577,7 +6607,7 @@ pub(crate) fn cube_face_uvs(cube: &ModelCube) -> [[f32; 4]; 6] {
 /// The outward normal of [`cube_face_positions`]' face `slot`: its
 /// `ModelPart.Polygon` direction, with y negated for `y_down` and x for a
 /// mirrored cube, as the positions are.
-fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 4] {
+pub(crate) fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 4] {
     let x = if mirror { -1.0 } else { 1.0 };
     let y = if y_down { -1.0 } else { 1.0 };
     pack_normal(match slot {
@@ -6596,7 +6626,7 @@ fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 4] {
 /// hands the maxY face a V-reversed rect on purpose). The visible half of
 /// vanilla's mirror is the minX/maxX swap in `cube_face_positions`; `mirror`
 /// here only reverses the quad to restore vanilla's winding parity.
-fn push_face(
+pub(crate) fn push_face(
     positions: &[[f32; 3]; 4],
     [u0, v0, u1, v1]: [f32; 4],
     mirror: bool,
@@ -6725,6 +6755,39 @@ fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Eternal: one part's transform equals its entry in the whole set,
+    /// for posed models with parents, scales and both conventions.
+    #[test]
+    fn one_part_transform_matches_the_whole_set() {
+        let models = [
+            bake_player_model(false),
+            bake_player_model(true),
+            bake_skeleton_model(),
+            bake_zombie_model(),
+            bake_baby_zombie_model(),
+            bake_pig_model(),
+            bake_wolf_model(),
+        ];
+        for model in &models {
+            let mut anim = PartAnim::default();
+            for (i, _) in model.parts.iter().enumerate() {
+                let f = i as f32;
+                anim.rotation
+                    .push((i, Vec3::new(0.3 * f, -0.2 * f, 0.1 * f)));
+                anim.translation.push((i, Vec3::new(0.5, -f, 0.25)));
+                if i % 3 == 0 {
+                    anim.scale.push((i, Vec3::new(1.1, 0.9, 1.0)));
+                }
+            }
+            for anim in [PartAnim::default(), anim] {
+                let all = model.compute_part_transforms(&anim);
+                for (i, &whole) in all.iter().enumerate() {
+                    assert_eq!(model.compute_part_transform(&anim, i), whole);
+                }
+            }
+        }
+    }
 
     /// One scaled root over the spider's parts, shifted down so the feet
     /// stay on the ground.

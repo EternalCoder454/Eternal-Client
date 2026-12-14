@@ -1,29 +1,12 @@
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-#[cfg(feature = "ttf-fonts")]
-use std::ffi::CStr;
 use std::io::{BufRead, BufReader, Cursor};
-#[cfg(feature = "ttf-fonts")]
-use std::os::raw::c_char;
-#[cfg(feature = "ttf-fonts")]
-use std::ptr;
 
 use serde_json::{Map, Value};
 
 use crate::assets::AssetId;
 use crate::resources::{ResourceContent, ResourceId, ResourceManager};
-
-#[cfg(feature = "ttf-fonts")]
-unsafe extern "C" {
-    fn FT_Get_Font_Format(face: freetype::ffi::FT_Face) -> *const c_char;
-    fn FT_Library_Version(
-        library: freetype::ffi::FT_Library,
-        major: *mut freetype::ffi::FT_Int,
-        minor: *mut freetype::ffi::FT_Int,
-        patch: *mut freetype::ffi::FT_Int,
-    );
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FontOptions {
@@ -129,17 +112,59 @@ impl GlyphUpload {
     }
 }
 
+/// A Unifont glyph's rows, cut to its visible columns and shifted to the
+/// high bit. Nearly every glyph is 16 pixels wide or less, so it fits in
+/// half the space of the full 32-bit rows.
+#[derive(Clone)]
+enum UnihexRows {
+    Narrow([u16; 16]),
+    Wide(Box<[u32; 16]>),
+}
+
 #[derive(Clone)]
 struct UnihexGlyph {
     ch: char,
-    rows: [u32; 16],
     left: u8,
     right: u8,
+    rows: UnihexRows,
 }
 
 impl UnihexGlyph {
+    /// `rows` as parsed: bit 31 is the bitmap's first column.
+    fn new(ch: char, rows: [u32; 16], left: u8, right: u8) -> Self {
+        let width = u32::from(right.saturating_sub(left)) + 1;
+        let trimmed = rows.map(|row| row.checked_shl(u32::from(left)).unwrap_or(0));
+        let rows = if width <= 16 {
+            UnihexRows::Narrow(trimmed.map(|row| (row >> 16) as u16))
+        } else {
+            UnihexRows::Wide(Box::new(trimmed))
+        };
+        Self {
+            ch,
+            left,
+            right,
+            rows,
+        }
+    }
+
+    /// Row `index` with the glyph's first visible column at bit 31.
+    fn row(&self, index: usize) -> u32 {
+        match &self.rows {
+            UnihexRows::Narrow(rows) => u32::from(rows[index]) << 16,
+            UnihexRows::Wide(rows) => rows[index],
+        }
+    }
+
     fn pixel_width(&self) -> u32 {
         u32::from(self.right - self.left + 1)
+    }
+
+    /// Its entry as a provider glyph, baked on first use.
+    fn provider_glyph(&self, index: usize) -> ProviderGlyph {
+        ProviderGlyph {
+            metrics: self.metrics(),
+            source: ProviderGlyphSource::Lazy(LazyGlyph::Unihex(index)),
+        }
     }
 
     /// Vanilla `UnihexProvider.Glyph.info`: half-size pixels, the advance's
@@ -160,10 +185,7 @@ const MAX_GRAYSCALE_FONT_LAYERS: u32 = 512;
 const MAX_COLORED_FONT_LAYERS: u32 = 128;
 const DEFAULT_FONT: &str = "minecraft:default";
 const MAX_FONT_DEFINITION_BYTES: usize = 4 * 1024 * 1024;
-#[cfg(feature = "ttf-fonts")]
 const MAX_TTF_BYTES: usize = 64 * 1024 * 1024;
-#[cfg(feature = "ttf-fonts")]
-const MIN_PACK_FREETYPE_VERSION: (i32, i32, i32) = (2, 15, 0);
 const MAX_BITMAP_FILE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BITMAP_DECODED_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_UNIHEX_ZIP_BYTES: u64 = 64 * 1024 * 1024;
@@ -449,17 +471,21 @@ struct BitmapSheet {
     top: f32,
 }
 
-#[cfg(feature = "ttf-fonts")]
+/// A pack TrueType font, rasterized in pure Rust with `ab_glyph` (the `ttf`
+/// provider of vanilla `TrueTypeGlyphProvider`, which uses FreeType).
 struct TtfFont {
-    face: freetype::Face,
+    font: ab_glyph::FontVec,
+    /// Scale for `size * oversample` pixels per em.
+    scale: ab_glyph::PxScale,
     oversample: f32,
+    /// `shift` in oversampled pixels, y down like `ab_glyph`.
+    shift: (f32, f32),
 }
 
 enum ProviderBacking {
     None,
     Bitmap(BitmapSheet),
     Unihex(Vec<UnihexGlyph>),
-    #[cfg(feature = "ttf-fonts")]
     Ttf(TtfFont),
 }
 
@@ -470,9 +496,8 @@ enum LazyGlyph {
         row: u32,
     },
     Unihex(usize),
-    #[cfg(feature = "ttf-fonts")]
     Ttf {
-        glyph_index: u32,
+        glyph_id: u16,
         width: u32,
         height: u32,
         left: f32,
@@ -502,8 +527,36 @@ impl ProviderGlyph {
 }
 
 struct LoadedProvider {
+    /// Every glyph, except a Unihex provider's: those are looked up in its
+    /// sorted backing instead, saving a ~60k-entry map.
     glyphs: HashMap<char, ProviderGlyph>,
     backing: ProviderBacking,
+}
+
+impl LoadedProvider {
+    fn get(&self, ch: char) -> Option<ProviderGlyph> {
+        if let Some(&glyph) = self.glyphs.get(&ch) {
+            return Some(glyph);
+        }
+        match &self.backing {
+            ProviderBacking::Unihex(glyphs) => glyphs
+                .binary_search_by_key(&ch, |glyph| glyph.ch)
+                .ok()
+                .map(|index| glyphs[index].provider_glyph(index)),
+            _ => None,
+        }
+    }
+
+    fn for_each_glyph(&self, mut f: impl FnMut(char, ProviderGlyph)) {
+        for (&ch, &glyph) in &self.glyphs {
+            f(ch, glyph);
+        }
+        if let ProviderBacking::Unihex(glyphs) = &self.backing {
+            for (index, glyph) in glyphs.iter().enumerate() {
+                f(glyph.ch, glyph.provider_glyph(index));
+            }
+        }
+    }
 }
 
 enum UnresolvedProvider {
@@ -525,12 +578,14 @@ struct ResolvedProvider {
 }
 
 pub(crate) struct FontSetData {
-    /// The provider of each codepoint's first glyph.
-    glyphs: HashMap<char, usize>,
+    /// The provider of each codepoint's first glyph. A `u32` index, not a
+    /// `usize`: the map holds every codepoint Unifont covers, and the narrower
+    /// entry halves it.
+    glyphs: HashMap<char, u32>,
     /// Vanilla `SelectedGlyphs.nonFishy` for codepoints whose first glyph has
     /// a fishy advance: the provider of the first later non-fishy glyph, or
     /// MISSING (`None`).
-    non_fishy: HashMap<char, Option<usize>>,
+    non_fishy: HashMap<char, Option<u32>>,
     /// Vanilla `FontSet.glyphsByWidth`.
     obfuscation_glyphs: HashMap<i32, Vec<char>>,
     /// Vanilla `FontSet.glyphCache`: the glyphs drawn or measured so far.
@@ -585,7 +640,6 @@ impl GlyphStore {
 
     /// Vanilla `UnbakedGlyph.bake`: stitches a lazy glyph from its provider's
     /// `backing`, or `None` when it can't be, which renders MISSING.
-    #[cfg_attr(not(feature = "ttf-fonts"), allow(unused_variables))]
     fn bake(
         &mut self,
         backing: &ProviderBacking,
@@ -623,10 +677,9 @@ impl GlyphStore {
                 })?;
                 Some(unihex_glyph_info(placement, glyph))
             }
-            #[cfg(feature = "ttf-fonts")]
             (
                 LazyGlyph::Ttf {
-                    glyph_index,
+                    glyph_id,
                     width,
                     height,
                     left,
@@ -634,41 +687,24 @@ impl GlyphStore {
                 },
                 ProviderBacking::Ttf(ttf),
             ) => {
-                if let Err(error) = ttf
-                    .face
-                    .load_glyph(glyph_index, freetype::face::LoadFlag::RENDER)
-                {
-                    tracing::warn!("failed to render TTF glyph U+{:06X}: {error:?}", ch as u32);
+                let Some(outlined) = ttf.outline(glyph_id) else {
+                    tracing::warn!("failed to outline TTF glyph U+{:06X}", ch as u32);
                     return None;
-                }
-                let rendered = ttf.face.glyph().bitmap();
-                if rendered.pixel_mode() != Ok(freetype::bitmap::PixelMode::Gray) {
-                    tracing::warn!(
-                        "rendered TTF glyph U+{:06X} was not 8-bit grayscale",
-                        ch as u32
-                    );
-                    return None;
-                }
-                if rendered.width() != width as i32 || rendered.rows() != height as i32 {
+                };
+                let bounds = outlined.px_bounds();
+                if bounds.width() as u32 != width || bounds.height() as u32 != height {
                     tracing::warn!(
                         "rendered TTF glyph U+{:06X} changed size from {width}x{height} to {}x{}",
                         ch as u32,
-                        rendered.width(),
-                        rendered.rows()
-                    );
-                    return None;
-                }
-                let required = width as usize * height as usize;
-                let buffer = rendered.buffer();
-                if buffer.len() < required {
-                    tracing::warn!(
-                        "rendered TTF glyph U+{:06X} has a truncated bitmap buffer",
-                        ch as u32
+                        bounds.width(),
+                        bounds.height()
                     );
                     return None;
                 }
                 let (atlas_layer, atlas_x, atlas_y) = self.stitch(false, width, height, |dst| {
-                    dst.copy_from_slice(&buffer[..required]);
+                    outlined.draw(|x, y, coverage| {
+                        dst[(y * width + x) as usize] = (coverage * 255.0 + 0.5) as u8;
+                    });
                 })?;
                 Some(GlyphInfo {
                     atlas_layer,
@@ -787,7 +823,7 @@ impl GlyphMap {
             return glyph;
         }
         let glyph = set.glyphs.get(&ch).map_or(self.missing_glyph, |&provider| {
-            self.provider_glyph(provider, ch)
+            self.provider_glyph(provider as usize, ch)
         });
         set.cache.borrow_mut().insert(ch, glyph);
         glyph
@@ -815,7 +851,7 @@ impl GlyphMap {
         let ch = bucket[pick(bucket.len())];
         match set.non_fishy.get(&ch) {
             Some(&provider) => provider.map_or(self.missing_glyph, |provider| {
-                self.provider_glyph(provider, ch)
+                self.provider_glyph(provider as usize, ch)
             }),
             None => self.glyph_in(Some(set), ch),
         }
@@ -824,8 +860,10 @@ impl GlyphMap {
     /// `provider`'s glyph for `ch`, stitched on first use. A glyph that won't
     /// fit renders as MISSING, like vanilla `FontSet.wrappedStitcher`.
     fn provider_glyph(&self, provider: usize, ch: char) -> GlyphInfo {
-        let LoadedProvider { glyphs, backing } = &self.providers[provider];
-        let ProviderGlyph { metrics, source } = glyphs[&ch];
+        let backing = &self.providers[provider].backing;
+        let ProviderGlyph { metrics, source } = self.providers[provider]
+            .get(ch)
+            .expect("a font set only names a provider for its own glyphs");
         let lazy = match source {
             ProviderGlyphSource::Ready(glyph) => return glyph,
             ProviderGlyphSource::Lazy(lazy) => lazy,
@@ -953,7 +991,6 @@ struct UnihexOverride {
     right: u8,
 }
 
-#[cfg_attr(not(feature = "ttf-fonts"), allow(dead_code))]
 struct TtfDefinition {
     file: String,
     size: f32,
@@ -1246,17 +1283,7 @@ fn load_provider(
             hex_file,
             overrides,
         } => load_unihex_provider(hex_file, overrides, ctx)?,
-        #[cfg(feature = "ttf-fonts")]
         ProviderDefinition::Ttf(definition) => return load_ttf_provider(definition, ctx),
-        #[cfg(not(feature = "ttf-fonts"))]
-        ProviderDefinition::Ttf(definition) => {
-            // TODO: a pure-Rust rasterizer so ttf fonts load without FreeType.
-            tracing::warn!(
-                "Skipping ttf font {}: built without the ttf-fonts feature",
-                definition.file
-            );
-            return Ok(None);
-        }
         ProviderDefinition::Reference(_) => unreachable!("references are resolved, not loaded"),
     }))
 }
@@ -1341,27 +1368,25 @@ fn resolve_font_providers(
 }
 
 fn build_font_set(loaded: &[LoadedProvider], providers: &[ResolvedProvider]) -> FontSetData {
-    let mut glyphs: HashMap<char, usize> = HashMap::new();
-    let mut non_fishy: HashMap<char, Option<usize>> = HashMap::new();
+    let mut glyphs: HashMap<char, u32> = HashMap::new();
+    let mut non_fishy: HashMap<char, Option<u32>> = HashMap::new();
     for resolved in providers {
-        let provider = resolved.provider_id;
-        for (&ch, glyph) in &loaded[provider].glyphs {
-            match glyphs.entry(ch) {
-                Entry::Vacant(entry) => {
-                    if glyph.metrics.fishy() {
-                        non_fishy.insert(ch, None);
-                    }
-                    entry.insert(provider);
+        let provider = resolved.provider_id as u32;
+        loaded[resolved.provider_id].for_each_glyph(|ch, glyph| match glyphs.entry(ch) {
+            Entry::Vacant(entry) => {
+                if glyph.metrics.fishy() {
+                    non_fishy.insert(ch, None);
                 }
-                Entry::Occupied(_) => {
-                    if let Some(slot @ None) = non_fishy.get_mut(&ch)
-                        && !glyph.metrics.fishy()
-                    {
-                        *slot = Some(provider);
-                    }
+                entry.insert(provider);
+            }
+            Entry::Occupied(_) => {
+                if let Some(slot @ None) = non_fishy.get_mut(&ch)
+                    && !glyph.metrics.fishy()
+                {
+                    *slot = Some(provider);
                 }
             }
-        }
+        });
     }
 
     // The bucket order is unobservable: vanilla picks from it with a randomly
@@ -1370,7 +1395,11 @@ fn build_font_set(loaded: &[LoadedProvider], providers: &[ResolvedProvider]) -> 
     supported.sort_unstable();
     let mut obfuscation_glyphs: HashMap<i32, Vec<char>> = HashMap::new();
     for ch in supported {
-        let advance = loaded[glyphs[&ch]].glyphs[&ch].metrics.advance;
+        let advance = loaded[glyphs[&ch] as usize]
+            .get(ch)
+            .expect("the provider that supplied it")
+            .metrics
+            .advance;
         obfuscation_glyphs
             .entry(advance.ceil() as i32)
             .or_default()
@@ -1469,51 +1498,32 @@ fn load_unihex_provider(
 ) -> Result<LoadedProvider, String> {
     let path = ctx.sources.resolve(&resource_id(hex_file, "")?)?;
     let unihex = load_unihex_zip(&path, overrides)?;
-    let mut glyphs = HashMap::with_capacity(unihex.len());
-    for (index, glyph) in unihex.iter().enumerate() {
-        glyphs.insert(
-            glyph.ch,
-            ProviderGlyph {
-                metrics: glyph.metrics(),
-                source: ProviderGlyphSource::Lazy(LazyGlyph::Unihex(index)),
-            },
-        );
-    }
+    // No map: `LoadedProvider::get` searches the sorted glyphs.
     Ok(LoadedProvider {
-        glyphs,
+        glyphs: HashMap::new(),
         backing: ProviderBacking::Unihex(unihex),
     })
 }
 
-/// Reads the version of the FreeType library actually linked at runtime.
-#[cfg(feature = "ttf-fonts")]
-fn freetype_version(library: &freetype::Library) -> (i32, i32, i32) {
-    let (mut major, mut minor, mut patch) = (0, 0, 0);
-    // SAFETY: library owns a live FT_Library and each output is writable.
-    unsafe { FT_Library_Version(library.raw(), &mut major, &mut minor, &mut patch) };
-    (major, minor, patch)
+impl TtfFont {
+    /// The glyph placed like vanilla's FreeType transform: scaled to
+    /// `size * oversample` pixels per em and moved by `shift`.
+    fn outline(&self, glyph_id: u16) -> Option<ab_glyph::OutlinedGlyph> {
+        use ab_glyph::{Font, point};
+        let glyph = ab_glyph::GlyphId(glyph_id)
+            .with_scale_and_position(self.scale, point(self.shift.0, self.shift.1));
+        self.font.outline_glyph(glyph)
+    }
 }
 
-/// Loads TrueType metrics using a patched FreeType, deferring glyph
-/// rasterization until render time. Older runtimes skip the provider so the
-/// rest of the font stack can still load.
-#[cfg(feature = "ttf-fonts")]
+/// Vanilla `TrueTypeGlyphProvider`: pixel size `round(size * oversample)`,
+/// outlines moved by `shift * oversample`, advances and bearings divided by
+/// `oversample`. Metrics load now, bitmaps when a glyph is first drawn.
 fn load_ttf_provider(
     definition: &TtfDefinition,
     ctx: &LoadContext<'_>,
 ) -> Result<Option<LoadedProvider>, String> {
-    let library = freetype::Library::init()
-        .map_err(|error| format!("failed to initialize FreeType: {error:?}"))?;
-    let (major, minor, patch) = freetype_version(&library);
-    // Check before opening a pack font. The version bundled at build time
-    // and the version a dynamic linker loads can differ.
-    if (major, minor, patch) < MIN_PACK_FREETYPE_VERSION {
-        tracing::warn!(
-            "Skipping ttf font {}: FreeType {major}.{minor}.{patch} predates the Minecraft2Shell fix",
-            definition.file
-        );
-        return Ok(None);
-    }
+    use ab_glyph::Font;
     let TtfDefinition {
         size,
         oversample,
@@ -1532,95 +1542,46 @@ fn load_ttf_provider(
         .sources
         .resolve(&resource_id(&definition.file, "font/")?)?;
     let bytes = read_file_bounded(&path, MAX_TTF_BYTES, "TTF font")?;
-    let mut face = library
-        .new_memory_face(bytes, 0)
-        .map_err(|error| format!("failed to parse ttf font {}: {error:?}", path.id()))?;
-    let face_ptr = face.raw_mut() as freetype::ffi::FT_Face;
+    let font = ab_glyph::FontVec::try_from_vec(bytes)
+        .map_err(|error| format!("failed to parse ttf font {}: {error}", path.id()))?;
 
-    let format_ptr = unsafe { FT_Get_Font_Format(face_ptr) };
-    if format_ptr.is_null() {
-        return Err(format!("could not determine font format for {}", path.id()));
+    let pixels_per_em = (size * oversample).round();
+    if !pixels_per_em.is_finite() || pixels_per_em <= 0.0 || pixels_per_em > u32::MAX as f32 {
+        return Err(format!("invalid ttf pixel size {pixels_per_em}"));
     }
-    let format = unsafe { CStr::from_ptr(format_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    if format != "TrueType" {
-        return Err(format!(
-            "font {} is not in TTF format, was {format}",
-            path.id()
-        ));
-    }
-
-    let charmap_error =
-        unsafe { freetype::ffi::FT_Select_Charmap(face_ptr, freetype::ffi::FT_ENCODING_UNICODE) };
-    if charmap_error != freetype::ffi::FT_Err_Ok {
-        return Err(format!(
-            "failed to select Unicode charmap for {}: FreeType error {charmap_error}",
-            path.id()
-        ));
-    }
-
-    let pixels_per_em_f = (size * oversample).round();
-    if !pixels_per_em_f.is_finite() || pixels_per_em_f <= 0.0 || pixels_per_em_f > u32::MAX as f32 {
-        return Err(format!("invalid ttf pixel size {pixels_per_em_f}"));
-    }
-    let pixels_per_em = pixels_per_em_f as u32;
-    face.set_pixel_sizes(pixels_per_em, pixels_per_em)
-        .map_err(|error| format!("failed to set TTF pixel size: {error:?}"))?;
-
-    let mut delta = freetype::Vector {
-        x: (shift.0 * oversample * 64.0).round() as freetype::ffi::FT_Pos,
-        y: (-shift.1 * oversample * 64.0).round() as freetype::ffi::FT_Pos,
+    let units_per_em = font
+        .units_per_em()
+        .filter(|units| *units > 0.0)
+        .ok_or_else(|| format!("font {} has no units per em", path.id()))?;
+    // `PxScale` is the ascent-to-descent height, not the em.
+    let em_scale = pixels_per_em / units_per_em;
+    let scale = ab_glyph::PxScale::from(em_scale * font.height_unscaled());
+    // FreeType's y axis points up; `ab_glyph`'s points down.
+    let ttf = TtfFont {
+        font,
+        scale,
+        oversample,
+        shift: (shift.0 * oversample, shift.1 * oversample),
     };
-    unsafe {
-        freetype::ffi::FT_Set_Transform(face_ptr, ptr::null_mut(), &mut delta);
-    }
 
-    let mut supported_entries = Vec::new();
-    for (codepoint, index) in face.chars() {
-        let Some(ch) = u32::try_from(codepoint).ok().and_then(char::from_u32) else {
-            continue;
-        };
-        if skip.contains(&ch) {
+    let mut glyphs = HashMap::new();
+    for (id, ch) in ttf.font.codepoint_ids() {
+        if id.0 == 0 || skip.contains(&ch) {
             continue;
         }
-        if supported_entries.len() >= MAX_PROVIDER_GLYPHS {
+        if glyphs.len() >= MAX_PROVIDER_GLYPHS {
             return Err(format!(
                 "TTF provider {} exposes more than {MAX_PROVIDER_GLYPHS} Unicode glyphs",
                 path.id()
             ));
         }
-        supported_entries.push((ch, index.get()));
-    }
-    let mut glyphs = HashMap::with_capacity(supported_entries.len());
-
-    // Vanilla loads metrics with the raw flags 0x400008
-    // (FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_NO_BITMAP); freetype-rs 0.38 has
-    // no named constant for the former.
-    const VANILLA_METRICS_LOAD_FLAGS: freetype::ffi::FT_Int32 = 0x400008;
-
-    for (ch, index) in supported_entries {
-        let load_error =
-            unsafe { freetype::ffi::FT_Load_Glyph(face_ptr, index, VANILLA_METRICS_LOAD_FLAGS) };
-        if load_error != freetype::ffi::FT_Err_Ok {
-            return Err(format!(
-                "failed to load TTF metrics for U+{:06X}: FreeType error {load_error}",
-                ch as u32
-            ));
-        }
-        let slot = face.glyph();
-        let advance = slot.advance().x as f32 / 64.0 / oversample;
-        let bitmap = slot.bitmap();
-        let width = u32::try_from(bitmap.width())
-            .map_err(|_| format!("negative TTF bitmap width for U+{:06X}", ch as u32))?;
-        let height = u32::try_from(bitmap.rows())
-            .map_err(|_| format!("negative TTF bitmap height for U+{:06X}", ch as u32))?;
-        let bearing_left = slot.bitmap_left() as f32 / oversample;
-        let bearing_top = slot.bitmap_top() as f32 / oversample;
-        if width == 0 || height == 0 {
+        // FreeType hints metrics, which rounds the advance to whole pixels.
+        let advance = (ttf.font.h_advance_unscaled(id) * em_scale).round() / oversample;
+        let bounds = ttf.outline(id.0).map(|outlined| outlined.px_bounds());
+        let Some(bounds) = bounds.filter(|b| b.width() >= 1.0 && b.height() >= 1.0) else {
             glyphs.insert(ch, ProviderGlyph::ready(space_glyph(advance)));
             continue;
-        }
+        };
         glyphs.insert(
             ch,
             ProviderGlyph {
@@ -1629,11 +1590,12 @@ fn load_ttf_provider(
                     bold_offset: 1.0,
                 },
                 source: ProviderGlyphSource::Lazy(LazyGlyph::Ttf {
-                    glyph_index: index,
-                    width,
-                    height,
-                    left: bearing_left,
-                    top: 7.0 - bearing_top,
+                    glyph_id: id.0,
+                    width: bounds.width() as u32,
+                    height: bounds.height() as u32,
+                    left: bounds.min.x / oversample,
+                    // Vanilla: `7 - bitmap_top`, and `bitmap_top = -min.y`.
+                    top: 7.0 + bounds.min.y / oversample,
                 }),
             },
         );
@@ -1641,7 +1603,7 @@ fn load_ttf_provider(
 
     Ok(Some(LoadedProvider {
         glyphs,
-        backing: ProviderBacking::Ttf(TtfFont { face, oversample }),
+        backing: ProviderBacking::Ttf(ttf),
     }))
 }
 
@@ -1719,15 +1681,13 @@ fn load_unihex_zip(
                 .find(|range| (range.from..=range.to).contains(&codepoint))
                 .map(|range| (range.left, range.right))
                 .unwrap_or_else(|| calculate_unihex_bounds(&rows, bit_width));
-            Some(UnihexGlyph {
-                ch,
-                rows,
-                left,
-                right,
-            })
+            Some(UnihexGlyph::new(ch, rows, left, right))
         })
         .collect();
-    glyphs.sort_unstable_by_key(|glyph| glyph.ch as u32);
+    glyphs.sort_unstable_by_key(|glyph| glyph.ch);
+    // Collected from a filter, the Vec grew by doubling: up to twice the
+    // glyphs' size, held for the whole session.
+    glyphs.shrink_to_fit();
     Ok(glyphs)
 }
 
@@ -1818,10 +1778,10 @@ fn unihex_glyph_info(placement: (u32, u32, u32), glyph: &UnihexGlyph) -> GlyphIn
 
 fn blit_unihex_glyph(dst: &mut [u8], glyph: &UnihexGlyph) {
     let width = glyph.pixel_width();
-    for (row_index, &row) in glyph.rows.iter().enumerate() {
+    for row_index in 0..16 {
+        let row = glyph.row(row_index);
         for column in 0..width {
-            let bit = u32::from(glyph.left) + column;
-            let on = bit < 32 && (row & (1u32 << (31 - bit))) != 0;
+            let on = column < 32 && (row & (1u32 << (31 - column))) != 0;
             dst[row_index * width as usize + column as usize] = if on { 255 } else { 0 };
         }
     }
@@ -2097,12 +2057,7 @@ mod tests {
         let (left, right) = calculate_unihex_bounds(&rows, bit_width);
         assert_eq!((left, right), (4, 11));
 
-        let glyph = UnihexGlyph {
-            ch: '☃',
-            rows,
-            left,
-            right,
-        };
+        let glyph = UnihexGlyph::new('☃', rows, left, right);
         let info = unihex_glyph_info((2, 13, 29), &glyph);
         assert_eq!((info.pixel_w, info.pixel_h), (8, 16));
         assert_eq!((info.draw_w, info.draw_h), (4.0, 8.0));
@@ -2111,16 +2066,41 @@ mod tests {
         assert_eq!(info.shadow_offset, 0.5);
     }
 
+    /// Packing a glyph's rows to its visible columns draws the same pixels,
+    /// narrow (16 bits a row) or wide.
+    #[test]
+    fn unihex_rows_keep_their_pixels_once_packed() {
+        let mut rows = [0u32; 16];
+        rows[3] = 0b1010_1100 << 20;
+        rows[9] = 0x8000_0001;
+        for (left, right) in [(4u8, 11u8), (0, 15), (0, 31), (2, 29)] {
+            let glyph = UnihexGlyph::new('x', rows, left, right);
+            assert_eq!(
+                matches!(glyph.rows, UnihexRows::Narrow(_)),
+                right - left < 16
+            );
+            let width = glyph.pixel_width() as usize;
+            let mut dst = vec![0u8; width * 16];
+            blit_unihex_glyph(&mut dst, &glyph);
+            for (r, row) in rows.iter().enumerate() {
+                for c in 0..width {
+                    let bit = usize::from(left) + c;
+                    let want = row & (1 << (31 - bit)) != 0;
+                    assert_eq!(
+                        dst[r * width + c] == 255,
+                        want,
+                        "{left}..{right} row {r} col {c}"
+                    );
+                }
+            }
+        }
+    }
+
     /// An odd-width glyph's advance stays whole, so obfuscation's same-width
     /// swap never moves the pen.
     #[test]
     fn unihex_advance_rounds_an_odd_width_down() {
-        let glyph = UnihexGlyph {
-            ch: 'a',
-            rows: [0; 16],
-            left: 0,
-            right: 6,
-        };
+        let glyph = UnihexGlyph::new('a', [0; 16], 0, 6);
         assert_eq!(glyph.metrics().advance, 4.0);
     }
 
@@ -2662,10 +2642,10 @@ mod tests {
         assert!(map.pending_uploads().1.is_empty());
     }
 
-    /// Patched FreeType renders pack fonts and older FreeType skips them.
-    #[cfg(feature = "ttf-fonts")]
+    /// The pure-Rust rasterizer loads pack fonts, honours `skip`, `shift`
+    /// and `oversample`.
     #[test]
-    fn ttf_provider_uses_font_prefix_list_skip_and_patched_freetype() {
+    fn ttf_provider_uses_font_prefix_list_skip_shift_and_oversample() {
         let fixture = Fixture::new();
         fixture.write("jar_assets/minecraft/font/default.json", DEFAULT_SPACE);
         fixture.write(
@@ -2673,19 +2653,39 @@ mod tests {
             r#"{"providers":[{"type":"ttf","file":"example:test.ttf","size":8.0,"skip":["A"]}]}"#,
         );
         fixture.write(
+            "jar_assets/example/font/shifted.json",
+            r#"{"providers":[{"type":"ttf","file":"example:test.ttf","size":8.0,"shift":[0,2]}]}"#,
+        );
+        fixture.write(
+            "jar_assets/example/font/sharp.json",
+            r#"{"providers":[{"type":"ttf","file":"example:test.ttf","size":8.0,"oversample":4}]}"#,
+        );
+        fixture.write(
             "jar_assets/example/font/test.ttf",
             include_bytes!("../renderer/fonts/Montserrat-Medium.ttf"),
         );
         let map = fixture.load().unwrap();
-        let library = freetype::Library::init().unwrap();
-        let set = map.font_sets.get("example:custom");
-        if freetype_version(&library) < MIN_PACK_FREETYPE_VERSION {
-            assert!(set.is_none(), "old FreeType must never load the provider");
-            return;
-        }
-        let set = set.unwrap();
+        let set = map.font_sets.get("example:custom").unwrap();
         assert!(!set.glyphs.contains_key(&'A'), "list-form skip must apply");
         let b = map.glyph('B', Some("example:custom"));
         assert!(b.advance > 0.0 && b.pixel_w > 0 && b.pixel_h > 0 && !b.colored);
+        assert!(
+            b.draw_h > 4.0 && b.draw_h < 9.0,
+            "an 8px font's capital is about 6px tall, not {}",
+            b.draw_h
+        );
+        // `shift` y moves the glyph down by two pixels.
+        let down = map.glyph('B', Some("example:shifted"));
+        assert!(
+            (down.top - b.top - 2.0).abs() < 0.01,
+            "{} {}",
+            down.top,
+            b.top
+        );
+        // Oversampling renders more texels for the same drawn size.
+        let sharp = map.glyph('B', Some("example:sharp"));
+        assert!(sharp.pixel_w > b.pixel_w * 3);
+        assert!((sharp.draw_w - b.draw_w).abs() < 2.0);
+        assert!((sharp.advance - b.advance).abs() < 0.5);
     }
 }

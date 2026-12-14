@@ -1,0 +1,56 @@
+# In third person the local player holds what it holds in first person: the
+# selected hotbar stack in the main hand and the offhand's in the other.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/give @s minecraft:shield"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { action = "key.swapOffhand" }
+
+[[step]]
+chat = "/give @s minecraft:diamond_sword"
+
+[[step]]
+wait_ms = 500
+
+# The sword lands in the second hotbar slot.
+[[step]]
+press = { key = "key.keyboard.2" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "back"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "front"
+
+# Back to first person: the held items draw in the hand only, not where
+# the unseen body would hold them.
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "first"

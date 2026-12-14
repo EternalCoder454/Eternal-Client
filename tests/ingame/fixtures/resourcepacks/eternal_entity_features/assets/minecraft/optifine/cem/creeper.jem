@@ -1,0 +1,72 @@
+{
+  "texture": "creeper_cube.png",
+  "textureSize": [
+    64,
+    32
+  ],
+  "models": [
+    {
+      "part": "head",
+      "id": "head",
+      "invertAxis": "xy",
+      "translate": [
+        0,
+        -18,
+        0
+      ],
+      "boxes": [
+        {
+          "textureOffset": [
+            16,
+            0
+          ],
+          "coordinates": [
+            -5,
+            18,
+            -5,
+            10,
+            10,
+            10
+          ]
+        }
+      ],
+      "submodels": [
+        {
+          "id": "antenna",
+          "invertAxis": "xy",
+          "translate": [
+            0,
+            -28,
+            0
+          ],
+          "boxes": [
+            {
+              "textureOffset": [
+                56,
+                0
+              ],
+              "coordinates": [
+                -1,
+                28,
+                -1,
+                2,
+                6,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "animations": [
+        {
+          "antenna.rz": "sin(age * 0.15) * 0.7",
+          "antenna.rx": "cos(age * 0.15) * 0.7"
+        }
+      ]
+    },
+    {
+      "part": "body",
+      "model": "creeper_body.jpm"
+    }
+  ]
+}

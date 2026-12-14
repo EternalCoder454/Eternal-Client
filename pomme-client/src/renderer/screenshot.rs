@@ -57,6 +57,11 @@ impl ScreenshotCapture {
         self.target = Some(path);
     }
 
+    /// Eternal: a capture waits for the next presented frame.
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+
     /// A capture is somewhere between armed and written to disk; drives the
     /// HUD saving indicator.
     pub fn saving(&self) -> bool {
@@ -72,13 +77,16 @@ impl ScreenshotCapture {
 
     /// If armed, record the image->buffer copy into `encoder` after the final
     /// render pass, while the image is ready to present, and hand it back to
-    /// present after.
+    /// present after. Eternal: `held` is how the image is held then
+    /// (presenting, or a copy's source for an offscreen frame).
+    #[allow(clippy::too_many_arguments)]
     pub fn record_if_armed(
         &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
         frame: usize,
         image: rhi::backend::TextureHandle,
+        held: rhi::TextureUse,
         extent: rhi::Extent,
         bgra: bool,
     ) {
@@ -97,7 +105,7 @@ impl ScreenshotCapture {
         );
         encoder.transition_textures(&[rhi::backend::TextureTransition::color(
             image,
-            rhi::TextureUse::Present,
+            held,
             rhi::TextureUse::CopySrc,
         )]);
 
@@ -110,7 +118,7 @@ impl ScreenshotCapture {
         encoder.transition_textures(&[rhi::backend::TextureTransition::color(
             image,
             rhi::TextureUse::CopySrc,
-            rhi::TextureUse::Present,
+            held,
         )]);
         // Makes the copy visible to the mapped host read that follows the frame
         // fence; without the HOST stage that read races the copy.
@@ -192,16 +200,58 @@ fn encode_and_write(
         }
     }
 
-    let (path, name) = match target {
+    let (path, name, by_hand) = match target {
         Some(path) => {
             let name = path.display().to_string();
-            (path, name)
+            (path, name, false)
         }
-        None => next_filename(dir)?,
+        None => {
+            let (path, name) = next_filename(dir)?;
+            (path, name, true)
+        }
     };
     write_png(&path, &rgb, width, height)?;
+    // Eternal: an F2 screenshot lands on the clipboard too.
+    if by_hand {
+        copy_to_clipboard(&rgb, width, height);
+    }
     Ok(name)
 }
+
+/// Eternal: puts the screenshot on the system clipboard as an image. The
+/// clipboard stays alive for the game's life: on X11 the data is served
+/// from this process, and would go with it.
+#[cfg(not(mobile))]
+fn copy_to_clipboard(rgb: &[u8], width: u32, height: u32) {
+    static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+    for px in rgb.as_chunks::<3>().0 {
+        rgba.extend_from_slice(&[px[0], px[1], px[2], 0xFF]);
+    }
+    let image = arboard::ImageData {
+        width: width as usize,
+        height: height as usize,
+        bytes: rgba.into(),
+    };
+    let mut clipboard = CLIPBOARD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if clipboard.is_none() {
+        match arboard::Clipboard::new() {
+            Ok(new) => *clipboard = Some(new),
+            Err(error) => {
+                tracing::warn!("Couldn't copy the screenshot: {error}");
+                return;
+            }
+        }
+    }
+    if let Some(Err(error)) = clipboard.as_mut().map(|cb| cb.set_image(image)) {
+        tracing::warn!("Couldn't copy the screenshot: {error}");
+    }
+}
+
+#[cfg(mobile)]
+fn copy_to_clipboard(_rgb: &[u8], _width: u32, _height: u32) {}
 
 /// `Screenshot.getFile`: `<game dir>/screenshots/<timestamp>.png`; on
 /// collision the counter starts at 2 (`name.png`, `name_2.png`, ...).
@@ -237,6 +287,9 @@ fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), Str
     let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
+    // Eternal: as small as a lossless PNG gets here; it encodes off-thread.
+    encoder.set_compression(png::Compression::Best);
+    encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer.write_image_data(rgb).map_err(|e| e.to_string())?;
     Ok(())

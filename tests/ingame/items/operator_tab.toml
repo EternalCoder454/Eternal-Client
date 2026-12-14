@@ -16,7 +16,7 @@ expect = { menu = "pause" }
 
 # Options...
 [[step]]
-cursor = [161, 151]
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -25,7 +25,17 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-cursor_to_button = "Controls..."
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
 
 [[step]]
 mouse_down = "left"
@@ -121,7 +131,7 @@ expect = { menu = "pause" }
 
 # Options...
 [[step]]
-cursor = [161, 151]
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -130,7 +140,17 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-cursor_to_button = "Controls..."
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
 
 [[step]]
 mouse_down = "left"

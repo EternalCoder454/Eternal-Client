@@ -1,0 +1,57 @@
+# Eternal: Leaf Culling's modes over a solid block of leaves: Off, Depth
+# (default), Check and Fast. Depth and Off look the same from outside.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 4040 -50 4000"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 4030 -60 4010 4040 -53 4020 minecraft:oak_leaves[persistent=true]"
+
+[[step]]
+chat = "/tp @s 4036 -57 4004 0 0"
+
+[[step]]
+option = { leaf_mode = "off" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { leaf_mode = "depth" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "depth"
+
+[[step]]
+option = { leaf_mode = "check" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "check"
+
+[[step]]
+option = { leaf_mode = "fast" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "fast"

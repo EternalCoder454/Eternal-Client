@@ -106,6 +106,9 @@ pub fn is_non_living(kind: EntityKind) -> bool {
                 | EntityKind::Interaction
                 | EntityKind::Cushion
                 | EntityKind::ShulkerBullet
+                // Eternal: Pomme dropped fishing hooks; they move with the
+                // server's updates alone.
+                | EntityKind::FishingBobber
         )
         || is_minecart(kind)
         || super::display::is_display(kind)
@@ -222,9 +225,18 @@ pub struct NonLivingEntity {
     interaction_resized: bool,
     /// `Cushion.DATA_COLOR`: a `DyeColor` id.
     pub color: u8,
+    /// Eternal: `FishingHook.currentState` is `BOBBING` (it has met water).
+    hook_bobbing: bool,
+    /// Eternal: `FishingHook.DATA_HOOKED_ENTITY` is set.
+    hook_hooked: bool,
 }
 
 impl NonLivingEntity {
+    /// Eternal: `Projectile.getOwner`'s id, when it was loaded at spawn.
+    pub fn owner(&self) -> Option<i32> {
+        self.owner
+    }
+
     fn new(
         kind: EntityKind,
         uuid: uuid::Uuid,
@@ -297,6 +309,8 @@ impl NonLivingEntity {
             interaction_response: false,
             interaction_resized: false,
             color: 0,
+            hook_bobbing: false,
+            hook_hooked: false,
         }
     }
 
@@ -595,7 +609,12 @@ impl NonLivingEntity {
         if self.minecart.lerp.is_some() {
             return Some(0);
         }
-        if self.kind == EntityKind::ExperienceOrb || is_minecart(self.kind) {
+        // Eternal: `FishingHook.createInterpolationHandler` is the default
+        // `LinearInterpolationHandler`.
+        if self.kind == EntityKind::ExperienceOrb
+            || self.kind == EntityKind::FishingBobber
+            || is_minecart(self.kind)
+        {
             return Some(INTERPOLATION_STEPS);
         }
         Some(self.display.as_ref()?.pos_rot_duration.max(0) as u32)
@@ -857,6 +876,20 @@ impl NonLivingStore {
         }
     }
 
+    /// Eternal: how many are loaded, for the F3 screen.
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    /// Eternal: the entities a fishing hook belongs to (`Player.fishing`).
+    pub fn fishing_owners(&self) -> std::collections::HashSet<i32> {
+        self.entities
+            .values()
+            .filter(|e| e.kind == EntityKind::FishingBobber)
+            .filter_map(|e| e.owner)
+            .collect()
+    }
+
     pub fn contains(&self, id: i32) -> bool {
         self.entities.contains_key(&id)
     }
@@ -955,6 +988,10 @@ impl NonLivingStore {
         match (index, value) {
             (0, MetaValue::Byte(flags)) => e.shared_flags = flags,
             (5, MetaValue::Bool(no_gravity)) => e.no_gravity = no_gravity,
+            // Eternal: `FishingHook.DATA_HOOKED_ENTITY` (id + 1, 0 for none).
+            (8, MetaValue::Int(hooked)) if e.kind == EntityKind::FishingBobber => {
+                e.hook_hooked = hooked > 0;
+            }
             // `HangingEntity.DATA_DIRECTION`.
             (8, MetaValue::Direction(direction)) if e.is_hanging() => {
                 e.set_direction(Direction::from_3d(direction as i32));
@@ -1137,6 +1174,11 @@ impl NonLivingStore {
                 }
                 EntityKind::ExperienceOrb => {
                     tick_orb(e, world);
+                    true
+                }
+                // Eternal: the hook moves on its own between server updates.
+                EntityKind::FishingBobber => {
+                    tick_fishing_hook(e, world);
                     true
                 }
                 EntityKind::EndCrystal => {
@@ -1786,6 +1828,73 @@ fn tick_minecart(
 
 /// `ExperienceOrb.tick` as the client runs it: merging, unsticking and
 /// pickup are server-side.
+/// Eternal: `FishingHook.tick`'s movement on the client, so a hook flies,
+/// splashes in and bobs on the water between the server's moves instead of
+/// jumping from one to the next. Biting, catching and hooked entities stay
+/// the server's.
+fn tick_fishing_hook(e: &mut NonLivingEntity, world: &TickWorld<'_>) {
+    const GRAVITY: f64 = 0.03;
+    const SIZE: f64 = 0.25;
+    // `baseTick`'s fluid push.
+    update_in_water(e, world, true);
+    if e.hook_hooked {
+        // `HOOKED_IN_ENTITY`: it rides the entity, which the server moves.
+        e.velocity = DVec3::ZERO;
+        return;
+    }
+    // The fluid's height in the block the hook is in.
+    let block_y = e.position.y.floor();
+    let thin = Aabb::new(
+        DVec3::new(
+            e.position.x - SIZE / 2.0,
+            block_y,
+            e.position.z - SIZE / 2.0,
+        ),
+        DVec3::new(
+            e.position.x + SIZE / 2.0,
+            block_y + 0.002,
+            e.position.z + SIZE / 2.0,
+        ),
+    );
+    let fluid =
+        crate::player::water_contact(world.chunks, world.block_state_table, world.tags, &thin)
+            .height
+            .min(1.0) as f32;
+    let in_water = fluid > 0.0;
+    if !e.hook_bobbing {
+        if in_water {
+            e.velocity *= DVec3::new(0.3, 0.2, 0.3);
+            e.hook_bobbing = true;
+            return;
+        }
+    } else {
+        let mut d = e.position.y + e.velocity.y - block_y - f64::from(fluid);
+        if d.abs() < 0.01 {
+            d += if d == 0.0 { 0.0 } else { d.signum() } * 0.1;
+        }
+        // `random.nextFloat()`, which nothing but this wobble reads.
+        let random = f64::from(fastrand::f32());
+        e.velocity = DVec3::new(
+            e.velocity.x * 0.9,
+            e.velocity.y - d * random * 0.2,
+            e.velocity.z * 0.9,
+        );
+    }
+    if !in_water && !e.on_ground {
+        e.velocity.y -= GRAVITY;
+    }
+    let before = e.velocity;
+    move_self(e, world, SIZE);
+    if !e.hook_bobbing {
+        let blocked =
+            (before.x != 0.0 && e.velocity.x == 0.0) || (before.z != 0.0 && e.velocity.z == 0.0);
+        if e.on_ground || blocked {
+            e.velocity = DVec3::ZERO;
+        }
+    }
+    e.velocity *= 0.92;
+}
+
 fn tick_orb(e: &mut NonLivingEntity, world: &TickWorld<'_>) {
     const GRAVITY: f64 = 0.03;
     const SIZE: f64 = 0.5;
@@ -2343,6 +2452,52 @@ mod tests {
         e.shake_time = 0;
         e.set_in_ground(true);
         assert_eq!(e.shake_time, 0);
+    }
+
+    /// Eternal: a hook falls and slows by itself between server moves, and
+    /// eases to a move over three ticks.
+    #[test]
+    fn a_fishing_hook_flies_between_server_moves() {
+        let chunks = ChunkStore::with_origin_chunk();
+        let world = quiet_world(&chunks);
+        let mut store = spawn(EntityKind::FishingBobber, DVec3::new(0.5, 80.0, 0.5), 0);
+        store.set_motion(1, DVec3::new(0.5, 0.0, 0.0));
+        store.tick(&world);
+        let hook = store.get(1).unwrap();
+        // Gravity applies before the move, drag after.
+        assert_eq!(hook.position.x, 1.0);
+        assert_eq!(hook.position.y, 80.0 - 0.03);
+        assert_eq!(hook.velocity.x, 0.5 * 0.92);
+        // A server move is eased to over `INTERPOLATION_STEPS`.
+        store.teleport(1, Position::from(DVec3::new(5.0, 80.0, 0.5)), None);
+        let hook = store.get(1).unwrap();
+        assert_eq!(hook.interpolation.unwrap().steps, INTERPOLATION_STEPS);
+        assert_eq!(hook.position.x, 1.0);
+    }
+
+    /// Eternal: a hook that lands in water slows, then bobs at its surface.
+    #[test]
+    fn a_fishing_hook_settles_in_water() {
+        let chunks = ChunkStore::with_origin_chunk();
+        let table = BlockStateTable::native();
+        let water = table.find_state("water", &[]);
+        for y in 60..64 {
+            for x in -3..4 {
+                for z in -3..4 {
+                    chunks.set_block_state(x, y, z, water, table);
+                }
+            }
+        }
+        let world = quiet_world(&chunks);
+        let mut store = spawn(EntityKind::FishingBobber, DVec3::new(0.5, 63.5, 0.5), 0);
+        store.set_motion(1, DVec3::new(0.0, -0.5, 0.0));
+        for _ in 0..80 {
+            store.tick(&world);
+        }
+        let hook = store.get(1).unwrap();
+        assert!(hook.hook_bobbing);
+        // Near the surface of a full block of water (y 64).
+        assert!((hook.position.y - 63.9).abs() < 0.6, "{}", hook.position.y);
     }
 
     /// `LinearInterpolationHandler` eases an orb even before its first tick.

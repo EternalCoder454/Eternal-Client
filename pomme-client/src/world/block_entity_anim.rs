@@ -62,6 +62,11 @@ impl BlockEntityAnimStore {
         self.containers.get(pos)
     }
 
+    /// Eternal: whether no lid is moving or open.
+    pub fn containers_idle(&self) -> bool {
+        self.containers.is_empty()
+    }
+
     pub fn drop_chunk(&mut self, chunk_x: i32, chunk_z: i32) {
         self.containers
             .retain(|p, _| p.x.div_euclid(16) != chunk_x || p.z.div_euclid(16) != chunk_z);

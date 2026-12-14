@@ -8,6 +8,40 @@ use crate::resources::{ResourceId, ResourceManager};
 
 const LANG_PATH: &str = "lang/en_us.json";
 
+/// Eternal: the chosen language, loaded over `en_us` as vanilla's
+/// `ClientLanguage` does.
+static LANGUAGE: RwLock<String> = RwLock::new(String::new());
+
+/// Eternal: the chosen language's code, `en_us` by default.
+pub fn language() -> String {
+    let code = LANGUAGE.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if code.is_empty() {
+        "en_us".to_owned()
+    } else {
+        code
+    }
+}
+
+/// Eternal: chooses the language the next resource reload loads; true when
+/// it changed.
+pub fn set_language(code: &str) -> bool {
+    let mut current = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
+    let changed = *current != code;
+    *current = code.to_owned();
+    if changed {
+        UNSENT.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    changed
+}
+
+/// Eternal: set when the language changes until the server is told.
+static UNSENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: whether the server hasn't heard of the language yet; clears it.
+pub fn take_unsent() -> bool {
+    UNSENT.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Values are interned, so strings handed out before a reload stay valid.
 static LANG: RwLock<Option<HashMap<String, &'static str>>> = RwLock::new(None);
 
@@ -52,31 +86,39 @@ fn read(resources: &dyn ResourceManager) -> Option<HashMap<String, String>> {
     namespaces.sort_unstable();
     let mut translations = HashMap::new();
     let mut found = false;
-    for namespace in namespaces {
-        let Ok(id) = ResourceId::from_parts(&namespace, LANG_PATH) else {
-            continue;
-        };
-        let stack = match resources.get_resource_stack(&id) {
-            Ok(stack) => stack,
-            Err(error) => {
-                tracing::warn!(%id, %error, "Couldn't look up translations");
+    // Eternal: en_us first, then the chosen language over it.
+    let chosen = format!("lang/{}.json", language());
+    let mut paths = vec![LANG_PATH];
+    if chosen != LANG_PATH {
+        paths.push(&chosen);
+    }
+    for path in paths {
+        for namespace in &namespaces {
+            let Ok(id) = ResourceId::from_parts(namespace, path) else {
                 continue;
-            }
-        };
-        found |= !stack.is_empty();
-        // `ClientLanguage.appendFrom`: a file that fails skips only itself.
-        for resource in stack {
-            let parsed = resource
-                .content()
-                .open()
-                .map_err(|e| e.to_string())
-                .and_then(|reader| {
-                    serde_json::from_reader::<_, HashMap<String, String>>(reader)
-                        .map_err(|e| e.to_string())
-                });
-            match parsed {
-                Ok(entries) => translations.extend(entries),
-                Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),
+            };
+            let stack = match resources.get_resource_stack(&id) {
+                Ok(stack) => stack,
+                Err(error) => {
+                    tracing::warn!(%id, %error, "Couldn't look up translations");
+                    continue;
+                }
+            };
+            found |= !stack.is_empty();
+            // `ClientLanguage.appendFrom`: a file that fails skips only itself.
+            for resource in stack {
+                let parsed = resource
+                    .content()
+                    .open()
+                    .map_err(|e| e.to_string())
+                    .and_then(|reader| {
+                        serde_json::from_reader::<_, HashMap<String, String>>(reader)
+                            .map_err(|e| e.to_string())
+                    });
+                match parsed {
+                    Ok(entries) => translations.extend(entries),
+                    Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),
+                }
             }
         }
     }

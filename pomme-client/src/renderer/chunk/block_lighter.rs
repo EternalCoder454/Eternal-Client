@@ -186,6 +186,8 @@ enum Size {
 struct Shape {
     cubic: bool,
     partial: bool,
+    /// Eternal: the face lies inside the block, off its boundary.
+    inset: bool,
     bounds: [f32; 12],
 }
 
@@ -214,6 +216,14 @@ impl Shape {
             Direction::West => min_x == max_x && (min_x < MIN || full()),
             Direction::East => min_x == max_x && (max_x > MAX || full()),
         };
+        let inset = match quad.direction {
+            Direction::Down => min_y >= MIN,
+            Direction::Up => max_y <= MAX,
+            Direction::North => min_z >= MIN,
+            Direction::South => max_z <= MAX,
+            Direction::West => min_x >= MIN,
+            Direction::East => max_x <= MAX,
+        };
         let mut bounds = [0.0; 12];
         for (size, value) in [
             (Size::West, min_x),
@@ -234,6 +244,7 @@ impl Shape {
         Self {
             cubic,
             partial,
+            inset,
             bounds,
         }
     }
@@ -250,7 +261,18 @@ struct Adjacency {
     weights: [[[Size; 2]; 4]; 4],
 }
 
-fn adjacency(direction: Direction) -> Adjacency {
+/// Eternal: [`adjacency`] for each direction, by `Direction as usize`, built
+/// once rather than for every quad.
+static ADJACENCY: [Adjacency; 6] = [
+    adjacency(Direction::Down),
+    adjacency(Direction::Up),
+    adjacency(Direction::North),
+    adjacency(Direction::South),
+    adjacency(Direction::West),
+    adjacency(Direction::East),
+];
+
+const fn adjacency(direction: Direction) -> Adjacency {
     use Direction as D;
     use Size::*;
     let (corners, weights) = match direction {
@@ -497,17 +519,31 @@ pub(super) fn ambient_occlusion(
     pos: [i32; 3],
     quad: &Quad,
 ) -> [VertexLight; 4] {
-    let shape = Shape::new(quad, world.state_data(pos));
+    let own = world.state_data(pos);
+    let shape = Shape::new(quad, own);
+    // Eternal: a slime block's inner cube isn't shadowed by slime. Vanilla
+    // shades slime like a solid block (0.2, from its full collision box), so
+    // the cube inside each one darkened under its own shell and its
+    // neighbours', nearly black down the sides on a slime floor. For a
+    // face inside a block that joins its own kind (`culls_same`), its kind
+    // shades like glass; anything else, and every other face, as vanilla.
+    let clear_kin = shape.inset && own.culls_same(quad.direction);
+    let shade_of = |data: &BlockStateData| {
+        if clear_kin && data.id() == own.id() {
+            1.0
+        } else {
+            data.render().shade_brightness()
+        }
+    };
     let dir = quad.direction.offset();
     let next = offset(pos, dir);
     let base = if shape.cubic { next } else { pos };
-    let info = adjacency(quad.direction);
+    let info = &ADJACENCY[quad.direction as usize];
     let corner = info.corners.map(|d| d.offset());
+    // Eternal: each position's state is read once for its light and shade.
     let sample = |at: [i32; 3]| {
-        (
-            light_coords(world, at),
-            world.state_data(at).render().shade_brightness(),
-        )
+        let data = world.state_data(at);
+        (light_coords_of(data, world, at), shade_of(data))
     };
     let edges = corner.map(|c| sample(offset(base, c)));
     let permeable =
@@ -525,13 +561,14 @@ pub(super) fn ambient_occlusion(
     let c12 = diagonal(1, 2);
     let c13 = diagonal(1, 3);
 
-    let center = if shape.cubic || !is_solid_render(world.state_data(next)) {
-        next
+    let next_data = world.state_data(next);
+    let (center, center_data) = if shape.cubic || !is_solid_render(next_data) {
+        (next, next_data)
     } else {
-        pos
+        (pos, own)
     };
-    let light_center = light_coords(world, center);
-    let shade_center = world.state_data(base).render().shade_brightness();
+    let light_center = light_coords_of(center_data, world, center);
+    let shade_center = shade_of(if shape.cubic { next_data } else { own });
 
     // Vanilla's vertices 0..3: edges (3, 0), (2, 0), (2, 1), (3, 1) and the
     // diagonal between each pair.
@@ -673,6 +710,48 @@ mod tests {
         }
     }
 
+    /// Eternal: a slime floor on stone. The inner cube's sides take the
+    /// stone's shadow at their foot, but none from the slime around them;
+    /// vanilla's slime shadow left them at 0.275 to 0.525.
+    #[test]
+    fn slime_doesnt_shadow_the_cubes_inside_slime() {
+        let mut world = World::new(LightLevels::new(15, 0));
+        for x in -2..=2 {
+            for z in -2..=2 {
+                world.set([x, -1, z], "stone");
+                world.set([x, 0, z], "slime_block");
+                world.light.insert([x, 0, z], LightLevels::new(15, 0));
+            }
+        }
+        let inner = |dir| {
+            let positions =
+                crate::world::block::model::face_positions(dir, [3.0 / 16.0; 3], [13.0 / 16.0; 3]);
+            ambient_occlusion(&world, |_| 1.0, [0, 0, 0], &quad(&positions, dir)).map(|l| l.ao)
+        };
+        for dir in [Direction::East, Direction::South] {
+            let ao = inner(dir);
+            // (0.2 + 1 + 0.2 + 1) / 4 at the foot, 1 at the top, weighted.
+            let (foot, top) = (
+                0.6 * 13.0 / 16.0 + 3.0 / 16.0,
+                0.6 * 3.0 / 16.0 + 13.0 / 16.0,
+            );
+            let mut sorted = ao;
+            sorted.sort_by(f32::total_cmp);
+            for (got, want) in sorted.iter().zip([foot, foot, top, top]) {
+                assert!((got - want).abs() < 1e-5, "{dir:?}: {ao:?}");
+            }
+        }
+        assert_eq!(inner(Direction::Up), [1.0; 4]);
+
+        // The slime's own outer faces still shade as vanilla's: the top of
+        // the floor beside a wall of slime is darkened by it.
+        world.set([1, 1, 0], "slime_block");
+        world.light.insert([1, 1, 0], LightLevels::new(15, 0));
+        let positions = up_face();
+        let top = ambient_occlusion(&world, |_| 1.0, [0, 0, 0], &quad(&positions, Direction::Up));
+        assert!(top.iter().any(|l| l.ao < 1.0), "{top:?}");
+    }
+
     #[test]
     fn smooth_blend_keeps_a_dark_centre_dark() {
         let blended = smooth_blend([LightLevels(0); 3], LightLevels::new(0, 2));
@@ -756,6 +835,209 @@ mod tests {
             1.0
         );
         assert_eq!(data("soul_sand", &[]).render().shade_brightness(), 0.2);
+    }
+
+    /// Eternal: the ambient occlusion as it was before each position's
+    /// state was read once, to compare against.
+    fn ambient_occlusion_reference(
+        world: &impl LightSource,
+        cardinal: impl Fn(Option<Direction>) -> f32,
+        pos: [i32; 3],
+        quad: &Quad,
+    ) -> [VertexLight; 4] {
+        let own = world.state_data(pos);
+        let shape = Shape::new(quad, own);
+        // Eternal: a slime block's inner cube isn't shadowed by slime. Vanilla
+        // shades slime like a solid block (0.2, from its full collision box),
+        // so the cube inside each one darkened under its own shell and its
+        // neighbours', nearly black down the sides on a slime floor. For a
+        // face inside a block that joins its own kind (`culls_same`), its kind
+        // shades like glass; anything else, and every other face, as vanilla.
+        let clear_kin = shape.inset && own.culls_same(quad.direction);
+        let shade_of = |data: &BlockStateData| {
+            if clear_kin && data.id() == own.id() {
+                1.0
+            } else {
+                data.render().shade_brightness()
+            }
+        };
+        let dir = quad.direction.offset();
+        let next = offset(pos, dir);
+        let base = if shape.cubic { next } else { pos };
+        let info = adjacency(quad.direction);
+        let corner = info.corners.map(|d| d.offset());
+        let sample = |at: [i32; 3]| (light_coords(world, at), shade_of(world.state_data(at)));
+        let edges = corner.map(|c| sample(offset(base, c)));
+        let permeable =
+            corner.map(|c| is_light_permeable(world.state_data(offset(offset(base, c), dir))));
+        // Vanilla falls back to edge 0 for every unreachable diagonal.
+        let diagonal = |a: usize, b: usize| {
+            if permeable[b] || permeable[a] {
+                sample(offset(offset(base, corner[a]), corner[b]))
+            } else {
+                edges[0]
+            }
+        };
+        let c02 = diagonal(0, 2);
+        let c03 = diagonal(0, 3);
+        let c12 = diagonal(1, 2);
+        let c13 = diagonal(1, 3);
+
+        let center = if shape.cubic || !is_solid_render(world.state_data(next)) {
+            next
+        } else {
+            pos
+        };
+        let light_center = light_coords(world, center);
+        let shade_center = shade_of(world.state_data(base));
+
+        // Vanilla's vertices 0..3: edges (3, 0), (2, 0), (2, 1), (3, 1) and the
+        // diagonal between each pair.
+        let corners = [
+            (edges[3], edges[0], c03),
+            (edges[2], edges[0], c02),
+            (edges[2], edges[1], c12),
+            (edges[3], edges[1], c13),
+        ];
+        let shades = corners.map(|(a, b, c)| (a.1 + b.1 + c.1 + shade_center) * 0.25);
+        let lights = corners.map(|(a, b, c)| {
+            smooth_blend([a.0, b.0, c.0], light_center).with_emission(quad.emission)
+        });
+        let face_shade = cardinal(quad.shade_face);
+        let mut out = [VertexLight::flat(0.0, LightLevels(0)); 4];
+        for (vertex, &target) in remap(quad.direction).iter().enumerate() {
+            let (shade, light) = if shape.partial {
+                let weights = info.weights[vertex].map(|pair| shape.weight(pair));
+                let weighted = |value: &dyn Fn(usize) -> f32| -> f32 {
+                    (0..4).map(|i| value(i) * weights[i]).sum()
+                };
+                (
+                    weighted(&|i| shades[i]).clamp(0.0, 1.0),
+                    Smooth {
+                        block: weighted(&|i| lights[i].block).trunc(),
+                        sky: weighted(&|i| lights[i].sky).trunc(),
+                    },
+                )
+            } else {
+                (shades[vertex], lights[vertex])
+            };
+            out[target] = VertexLight {
+                ao: shade,
+                face: face_shade,
+                block: light.block as u8,
+                sky: light.sky as u8,
+            };
+        }
+        out
+    }
+
+    /// A random world of states and light levels around the origin.
+    struct RandomWorld {
+        table: BlockStateTable,
+        states: HashMap<[i32; 3], pomme_block::BlockState>,
+        light: HashMap<[i32; 3], LightLevels>,
+    }
+
+    impl LightSource for RandomWorld {
+        fn state_data(&self, at: [i32; 3]) -> &BlockStateData {
+            self.table.block_state_data(
+                self.states
+                    .get(&at)
+                    .copied()
+                    .unwrap_or(pomme_block::BlockState::AIR),
+            )
+        }
+
+        fn levels(&self, at: [i32; 3]) -> LightLevels {
+            self.light.get(&at).copied().unwrap_or(LightLevels(0))
+        }
+    }
+
+    /// Eternal: on random worlds of cubes, slabs, stairs, glass, slime,
+    /// leaves, snow, glowstone and magma, every vertex of every face (whole,
+    /// partial and inset, with and without emission) lights as before each
+    /// position's state was read once.
+    #[test]
+    fn ambient_occlusion_matches_the_reference() {
+        let table = BlockStateTable::native();
+        let kinds = [
+            table.find_state("air", &[]),
+            table.find_state("stone", &[]),
+            table.find_state("glass", &[]),
+            table.find_state("slime_block", &[]),
+            table.find_state("oak_leaves", &[]),
+            table.find_state("glowstone", &[]),
+            table.find_state("magma_block", &[]),
+            table.find_state("snow", &[("layers", "1")]),
+            table.find_state("snow", &[("layers", "8")]),
+            table.find_state("oak_slab", &[("type", "bottom"), ("waterlogged", "false")]),
+            table.find_state("oak_slab", &[("type", "top"), ("waterlogged", "false")]),
+            table.find_state("oak_stairs", &[]),
+            table.find_state("torch", &[]),
+            table.find_state("water", &[("level", "0")]),
+        ];
+        let bounds = [0.0, 3.0 / 16.0, 0.5, 13.0 / 16.0, 1.0];
+        let mut rng = fastrand::Rng::with_seed(0xA0);
+        let mut checked = 0;
+        for _ in 0..30 {
+            let mut world = RandomWorld {
+                table,
+                states: HashMap::new(),
+                light: HashMap::new(),
+            };
+            for x in -3..=3 {
+                for y in -3..=3 {
+                    for z in -3..=3 {
+                        if rng.u32(0..3) == 0 {
+                            world
+                                .states
+                                .insert([x, y, z], kinds[rng.usize(..kinds.len())]);
+                        }
+                        let level = |rng: &mut fastrand::Rng| match rng.u32(0..4) {
+                            0 => 0,
+                            1 => 15,
+                            _ => rng.u8(0..16),
+                        };
+                        let levels = LightLevels::new(level(&mut rng), level(&mut rng));
+                        world.light.insert([x, y, z], levels);
+                    }
+                }
+            }
+            for pos in [[0, 0, 0], [1, 0, 0], [0, 1, -1]] {
+                for direction in Direction::VALUES {
+                    for _ in 0..6 {
+                        let (from, to) = if rng.bool() {
+                            ([0.0; 3], [1.0; 3])
+                        } else {
+                            let mut from = [0.0; 3];
+                            let mut to = [1.0; 3];
+                            for axis in 0..3 {
+                                let (a, b) = (rng.usize(..bounds.len()), rng.usize(..bounds.len()));
+                                from[axis] = bounds[a.min(b)];
+                                to[axis] = bounds[a.max(b)];
+                            }
+                            (from, to)
+                        };
+                        let positions =
+                            crate::world::block::model::face_positions(direction, from, to);
+                        let quad = Quad {
+                            positions: &positions,
+                            direction,
+                            shade_face: rng.bool().then_some(direction),
+                            emission: if rng.u32(0..4) == 0 { rng.u8(1..16) } else { 0 },
+                        };
+                        let cardinal = |face: Option<Direction>| {
+                            face.map_or(1.0, |d| 0.5 + d as u8 as f32 * 0.1)
+                        };
+                        let new = ambient_occlusion(&world, cardinal, pos, &quad);
+                        let old = ambient_occlusion_reference(&world, cardinal, pos, &quad);
+                        assert_eq!(new, old, "{direction:?} {from:?} {to:?} at {pos:?}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 30 * 3 * 6 * 6);
     }
 
     #[test]

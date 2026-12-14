@@ -1851,18 +1851,23 @@ impl MenuOverlayPipeline {
         &mut self,
         device: &rhi::backend::Device,
         font_sources: FontSources<'_>,
+        retired: &mut util::Retired,
     ) -> Result<(), String> {
         let glyph_map = GlyphMap::load(font_sources, self.font_layer_limit)?;
         let (gray, color) = create_font_textures(device, true)?;
         self.tex_slots[3] = gray.slot();
         self.tex_slots[8] = color.slot();
-        self.rebind_textures(device);
-
-        destroy_texture_resources(device, &mut std::mem::replace(&mut self.mc_font, gray));
-        destroy_texture_resources(
-            device,
-            &mut std::mem::replace(&mut self.mc_font_color, color),
-        );
+        // Eternal: the old group and font textures are retired, not waited out.
+        let group =
+            device.create_bind_group(self.tex_layout, &texture_slot_bindings(&self.tex_slots));
+        let old_set = std::mem::replace(&mut self.tex_set, group);
+        let mut old_gray = std::mem::replace(&mut self.mc_font, gray);
+        let mut old_color = std::mem::replace(&mut self.mc_font_color, color);
+        retired.defer(move |device| {
+            old_set.destroy(device);
+            destroy_texture_resources(device, &mut old_gray);
+            destroy_texture_resources(device, &mut old_color);
+        });
         self.mc_font_layers = INITIAL_GRAYSCALE_FONT_LAYERS;
         self.mc_font_color_layers = INITIAL_COLORED_FONT_LAYERS;
         self.geometry.mc_glyph_map = Some(glyph_map);
@@ -2227,12 +2232,20 @@ impl MenuOverlayPipeline {
         &mut self,
         device: &rhi::backend::Device,
         favicons: &[(String, Vec<u8>, u32)],
+        retired: &mut util::Retired,
     ) {
         if favicons.is_empty() {
             return;
         }
 
-        let icon_size = 64u32;
+        // Eternal: cells as big as the biggest picture (Modrinth's gallery
+        // shots are 256); servers' 64px favicons keep 64.
+        let icon_size = favicons
+            .iter()
+            .map(|f| f.2)
+            .max()
+            .unwrap_or(64)
+            .clamp(64, 256);
         let cols = (favicons.len() as f32).sqrt().ceil() as u32;
         let rows = (favicons.len() as u32).div_ceil(cols);
         let atlas_w = cols * icon_size;
@@ -2265,18 +2278,21 @@ impl MenuOverlayPipeline {
             regions.insert(addr.clone(), [u0, v0, u1, v1]);
         }
 
-        device.wait_idle();
-
-        std::mem::replace(
+        // Eternal: a new atlas and texture set, the old pair freed once no
+        // frame in flight reads them, in place of `wait_idle` (which stalled
+        // the frame every time a face or favicon arrived).
+        let old_texture = std::mem::replace(
             &mut self.favicon.texture,
             util::create_sampled_texture(device, "favicon_atlas", &pixels, atlas_w, atlas_h),
-        )
-        .destroy(device);
+        );
         self.geometry.favicon_regions = regions;
         self.favicon_atlas_size = atlas_w;
 
-        let (texture, sampler) = self.favicon.slot();
-        self.set_texture(device, 5, texture, sampler);
+        self.tex_slots[5] = self.favicon.slot();
+        let new_set =
+            device.create_bind_group(self.tex_layout, &texture_slot_bindings(&self.tex_slots));
+        let old_set = std::mem::replace(&mut self.tex_set, new_set);
+        retired.retire(old_texture, old_set);
     }
 
     pub fn recreate_pipeline(
@@ -2663,6 +2679,12 @@ pub enum SpriteId {
     BossBarNotchedBackground(u8),
     BossBarNotchedProgress(u8),
     ChatModified,
+    // Eternal: the Advancements screen's frames (task, goal, challenge;
+    // obtained or not: kind * 2 + obtained) and tabs (selected or not).
+    AdvancementFrame(u8),
+    AdvancementTab(bool),
+    // Eternal: the Statistics screen's sprites, `ui::stats_layout::sprite`.
+    Statistics(u8),
     ToastAdvancement,
     ToastRecipe,
     ToastTutorial,
@@ -2671,7 +2693,6 @@ pub enum SpriteId {
     ToastTree,
     ToastRecipeBook,
     ToastWoodenPlanks,
-    ToastSocialInteractions,
     ToastRightClick,
     JumpBarBackground,
     JumpBarProgress,
@@ -2918,13 +2939,7 @@ pub enum SpriteId {
     IconFriends,
     IconLanguage,
     IconAccessibility,
-    FriendsBackground,
-    FriendsTab,
-    FriendsTabDisabled,
-    FriendsTabHighlighted,
     FriendsIllustration,
-    FriendsSend,
-    FriendsRemove,
     FriendsAccept,
     FriendsReject,
     FriendsCancel,
@@ -3160,6 +3175,52 @@ fn load_pomme_logo(resources: &dyn ResourceManager) -> io::Result<Option<image::
         POMME_LOGO_SIZE,
         POMME_LOGO_SIZE,
     )))
+}
+
+/// Eternal: the Advancements screen's sprites.
+fn advancement_sprites() -> Vec<(SpriteId, ResourceId, f32)> {
+    let sprite = |path: &str| {
+        ResourceId::from_parts("minecraft", path).expect("valid advancement resource ID")
+    };
+    let mut out = Vec::new();
+    for (kind, name) in ["task", "goal", "challenge"].iter().enumerate() {
+        for (obtained, state) in ["unobtained", "obtained"].iter().enumerate() {
+            out.push((
+                SpriteId::AdvancementFrame((kind * 2 + obtained) as u8),
+                sprite(&format!(
+                    "textures/gui/sprites/advancements/{name}_frame_{state}.png"
+                )),
+                0.0,
+            ));
+        }
+    }
+    out.push((
+        SpriteId::AdvancementTab(false),
+        sprite("textures/gui/sprites/advancements/tab_above_middle.png"),
+        0.0,
+    ));
+    out.push((
+        SpriteId::AdvancementTab(true),
+        sprite("textures/gui/sprites/advancements/tab_above_middle_selected.png"),
+        0.0,
+    ));
+    out
+}
+
+/// Eternal: the Statistics screen's sprites, in `ui::stats_layout::sprite`'s
+/// order.
+fn statistics_sprites() -> Vec<(SpriteId, ResourceId, f32)> {
+    crate::ui::stats_layout::sprite::PATHS
+        .iter()
+        .enumerate()
+        .map(|(i, path)| {
+            (
+                SpriteId::Statistics(i as u8),
+                ResourceId::from_parts("minecraft", path).expect("valid statistics resource ID"),
+                0.0,
+            )
+        })
+        .collect()
 }
 
 fn build_sprite_atlas(
@@ -4113,11 +4174,9 @@ fn build_sprite_atlas(
             resource_id!("minecraft:textures/gui/sprites/widget/checkbox_selected_highlighted.png"),
             0.0,
         ),
-        (
-            SpriteId::FriendsBackground,
-            resource_id!("minecraft:textures/gui/sprites/friends/background.png"),
-            8.0,
-        ),
+        // Eternal: 26.4 dropped the friends overlay's tab, remove and
+        // tutorial-toast sprites; the reworked Friends screen draws with
+        // vanilla's widget sprites instead.
         // `CommonButtons` icons for the title screen's bottom row.
         (
             SpriteId::IconFriends,
@@ -4135,33 +4194,8 @@ fn build_sprite_atlas(
             0.0,
         ),
         (
-            SpriteId::FriendsTab,
-            resource_id!("minecraft:textures/gui/sprites/friends/button.png"),
-            3.0,
-        ),
-        (
-            SpriteId::FriendsTabDisabled,
-            resource_id!("minecraft:textures/gui/sprites/friends/button_disabled.png"),
-            1.0,
-        ),
-        (
-            SpriteId::FriendsTabHighlighted,
-            resource_id!("minecraft:textures/gui/sprites/friends/button_highlighted.png"),
-            3.0,
-        ),
-        (
             SpriteId::FriendsIllustration,
             resource_id!("minecraft:textures/gui/sprites/friends/illustrations_00.png"),
-            0.0,
-        ),
-        (
-            SpriteId::FriendsSend,
-            resource_id!("minecraft:textures/gui/sprites/friends/send_request.png"),
-            0.0,
-        ),
-        (
-            SpriteId::FriendsRemove,
-            resource_id!("minecraft:textures/gui/sprites/friends/remove.png"),
             0.0,
         ),
         (
@@ -4379,11 +4413,6 @@ fn build_sprite_atlas(
             0.0,
         ),
         (
-            SpriteId::ToastSocialInteractions,
-            resource_id!("minecraft:textures/gui/sprites/toast/social_interactions.png"),
-            0.0,
-        ),
-        (
             SpriteId::ToastRightClick,
             resource_id!("minecraft:textures/gui/sprites/toast/right_click.png"),
             0.0,
@@ -4457,6 +4486,8 @@ fn build_sprite_atlas(
         .into_iter()
         .chain(effect_icons)
         .chain(boss_bar_sprites)
+        .chain(advancement_sprites())
+        .chain(statistics_sprites())
         .chain(sign_sprites)
     {
         match load_resource_image(resources, &asset_key) {

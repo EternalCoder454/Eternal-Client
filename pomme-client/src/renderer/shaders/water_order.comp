@@ -1,0 +1,160 @@
+#version 450
+
+// Eternal: the translucent draws far to near. The blended pass doesn't
+// write depth, so what draws last lands on top: vanilla draws its
+// translucent sections back to front. `cull.comp` flags each section whose
+// water it would draw (`ChunkMeta.pad`); the CPU lists every section with
+// water farthest first, in runs of one arena (`Lists::water_order`), and one
+// workgroup per run packs its flagged sections' draws in that order, from
+// the run's first draw slot, counting them in the run's draw count.
+
+layout(local_size_x = 256) in;
+
+struct ChunkMeta {
+    vec3 aabb_min;
+    // The section's arena: its draw count and where its draws start.
+    uint arena;
+    vec3 aabb_max;
+    uint index_count;
+    uint first_index;
+    int vertex_offset;
+    // The fade-in factor, written here each cull and read per instance by
+    // the vertex stage.
+    uint visibility;
+    uint solid_index_count;
+    // ivec3 + uint pack into one 16-byte slot, matching the Rust layout.
+    ivec3 origin;
+    uint water_index_count;
+    // The column's slot in the visibility masks, the section's bit in it,
+    // and when the section was uploaded (0: no fade).
+    uint column;
+    uint section;
+    uint uploaded_ms;
+    uint pad;
+    // Eternal: quads per facing (Down, Up, North, South, West, East), solid
+    // then cutout, two 16-bit counts to a word; each layer's indices hold the
+    // unaligned quads, then these groups in order.
+    uint face_quads[6];
+    uint pad2[2];
+};
+
+struct DrawCmd {
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int vertex_offset;
+    uint first_instance;
+};
+
+layout(set = 0, binding = 0) buffer MetaBuf {
+    ChunkMeta chunks[];
+};
+
+layout(set = 0, binding = 1) uniform FrustumBuf {
+    vec4 planes[6];
+    // Meta slots to walk: every arena's segment, headroom included.
+    uint chunk_count;
+    // Camera block position plus the eye's small offset from it; the
+    // origins are rebased in integer math so nothing here forms a large
+    // float.
+    int cam_x;
+    int cam_y;
+    int cam_z;
+    float frac_x;
+    float frac_y;
+    float frac_z;
+    uint now_ms;
+    // Whether the occlusion masks apply (the camera view) or not (a shadow
+    // view, which draws occluded sections too).
+    uint use_visibility;
+    // How long a section fades in (`SectionRenderDispatcher` fade-in), 0 for
+    // none.
+    uint fade_ms;
+    uint pad1;
+    uint pad2;
+    // Per arena, where its segment of meta slots and draws starts and how
+    // many sections it holds; the rest of the segment is headroom.
+    uvec4 arena_base[64];
+    uvec4 arena_len[64];
+};
+
+layout(set = 0, binding = 2) writeonly buffer IndirectBuf {
+    DrawCmd draws[];
+};
+
+layout(set = 0, binding = 3) buffer CountBuf {
+    uint draw_counts[];
+};
+
+layout(set = 0, binding = 4) writeonly buffer IndirectCutoutBuf {
+    DrawCmd cutout_draws[];
+};
+
+layout(set = 0, binding = 5) buffer CutoutCountBuf {
+    uint cutout_draw_counts[];
+};
+
+layout(set = 0, binding = 6) writeonly buffer IndirectWaterBuf {
+    DrawCmd water_draws[];
+};
+
+layout(set = 0, binding = 7) buffer WaterCountBuf {
+    uint water_draw_counts[];
+};
+
+// Per column slot, the occlusion graph's mask of visible sections.
+layout(set = 0, binding = 8) readonly buffer VisibilityBuf {
+    uint column_visibility[];
+};
+
+// Per run its first slot and length, then the run count, then the meta
+// slots of every section with water, farthest first.
+layout(set = 0, binding = 9) readonly buffer OrderBuf {
+    uvec2 runs[256];
+    uint run_count;
+    uint order[];
+};
+
+shared uint scan[256];
+
+void main() {
+    uint run = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint base = runs[run].x;
+    uint len = runs[run].y;
+    uint written = 0u;
+    for (uint start = 0u; start < len; start += 256u) {
+        uint k = start + t;
+        uint slot = 0u;
+        bool seen = false;
+        if (k < len) {
+            slot = order[base + k];
+            seen = chunks[slot].pad != 0u;
+        }
+        scan[t] = seen ? 1u : 0u;
+        barrier();
+        // Inclusive prefix sum: where each flagged section's draw goes.
+        for (uint step = 1u; step < 256u; step <<= 1u) {
+            uint before = t >= step ? scan[t - step] : 0u;
+            barrier();
+            scan[t] += before;
+            barrier();
+        }
+        if (seen) {
+            ChunkMeta m = chunks[slot];
+            DrawCmd d;
+            d.index_count = m.water_index_count;
+            d.instance_count = 1u;
+            d.first_index = m.first_index + m.index_count;
+            d.vertex_offset = m.vertex_offset;
+            d.first_instance = slot;
+            water_draws[base + written + scan[t] - 1u] = d;
+        }
+        uint total = scan[255];
+        barrier();
+        written += total;
+    }
+    if (t == 0u) {
+        water_draw_counts[run] = written;
+    }
+}

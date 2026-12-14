@@ -1,0 +1,146 @@
+# Special-model items (shulker boxes, banners, the conduit, copper golem statues)
+# must draw in the inventory, the hotbar, in hand and on the ground.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 520.5 -60 520.5 0 0"
+
+[[step]]
+expect = { player = { position = [520.5, -60.0, 520.5] } }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = '/give @s minecraft:shulker_box'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:red_shulker_box'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:chest'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:white_banner'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:red_banner[banner_patterns=[{pattern:"minecraft:stripe_downright",color:"white"},{pattern:"minecraft:border",color:"black"}]]'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:red_bed'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:bell'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:conduit'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:weathered_copper_golem_statue'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:blue_shulker_box'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:lime_shulker_box'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:purple_banner'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { slot = 44, item = "weathered_copper_golem_statue" }
+
+[[step]]
+open_inventory = true
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "inventory"
+
+[[step]]
+close_menu = true
+
+[[step]]
+press = { action = "key.hotbar.1" }
+
+[[step]]
+wait_ticks = 15
+
+[[step]]
+screenshot = "hand_shulker"
+
+[[step]]
+press = { action = "key.hotbar.4" }
+
+[[step]]
+wait_ticks = 15
+
+[[step]]
+screenshot = "hand_banner"
+
+[[step]]
+press = { action = "key.hotbar.9" }
+
+[[step]]
+wait_ticks = 15
+
+[[step]]
+screenshot = "hand_statue"
+
+[[step]]
+chat = '/summon item 520.5 -60 522.5 {Item:{id:"minecraft:shulker_box",count:1},PickupDelay:32767s,Age:-32768s}'
+
+[[step]]
+expect = { item_entity = "shulker_box" }
+
+[[step]]
+look_at = [520.5, -60.2, 522.5]
+
+[[step]]
+wait_ticks = 30
+
+[[step]]
+screenshot = "ground"

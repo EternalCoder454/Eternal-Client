@@ -26,6 +26,7 @@ impl Translation {
             login_hello_optional_uuid: (protocol <= 763)
                 .then(|| required_id(native, Phase::Login, Direction::Serverbound, "hello")),
             login_session_pad: protocol <= 775,
+            login_finished_options: protocol >= 778,
             v775: (protocol <= 775).then(|| Ids775 {
                 game_login_id: id(Phase::Game, "login"),
                 set_player_team_id: id(Phase::Game, "set_player_team"),
@@ -40,6 +41,7 @@ impl Translation {
             recipe_layout: (protocol >= 768).then_some(RecipeLayout {
                 item_stack_count_first: protocol <= 774,
                 trim_pattern_display: protocol <= 769,
+                tag_holder_set: protocol >= 778,
             }),
             game_ids: GameIds::build(protocol, table, native),
             config_ids: ConfigIds::build(protocol, table, native),
@@ -69,6 +71,14 @@ impl Translation {
         ];
         for (id, slot) in rewrites.iter_mut().enumerate() {
             let id = id as u32;
+            // 26.4 is newer than native: its lowering replaces the generic
+            // rewrites (commands, chunks) the older wires use.
+            if ids
+                .and_then(|g| g.v778.as_ref())
+                .is_some_and(|v| v.handles(id))
+            {
+                slot.get_or_insert(Rewrite::Context(Self::rewrite_778));
+            }
             if v775.is_some_and(|v| id == v.game_login_id) {
                 slot.get_or_insert(Rewrite::Context(Self::rewrite_login_775));
             }
@@ -195,6 +205,7 @@ impl GameIds {
             advancements: AdvancementLayout {
                 icon_count_first: protocol <= 774,
                 append_show: protocol <= 769,
+                positioned: protocol >= 778,
             },
             wire_registries: RegistryTable::for_protocol(protocol).expect("wire registries"),
             v774: (protocol <= 774).then(|| Ids774 {
@@ -411,6 +422,13 @@ impl GameIds {
             .filter(|n| table.id(Phase::Game, Serverbound, n).is_none())
             .map(|n| required_id(native, Phase::Game, Serverbound, n))
             .collect(),
+            v778: (protocol >= 778).then(|| {
+                Ids778::new(
+                    table,
+                    native,
+                    RegistryTable::for_protocol(protocol).expect("wire registries"),
+                )
+            }),
         })
     }
 }

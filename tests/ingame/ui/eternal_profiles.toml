@@ -1,0 +1,128 @@
+# Eternal: settings profiles. Video Settings' Profiles tab loads the PvP
+# preset, which turns the leaves fast and the biome blend off, as the
+# Quality tab then shows; Building puts them back.
+
+pomme_only = true
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+# Options..., then Settings...
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Profiles"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Load Profile: PvP"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "profiles"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+[[step]]
+cursor_to_button = "Quality"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Leaves: Fast"
+
+[[step]]
+cursor_to_button = "Biome Blend: Off"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "pvp_quality"
+[[step]]
+cursor_to_button = "Profiles"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+[[step]]
+cursor_to_button = "Load Profile: Building"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+[[step]]
+cursor_to_button = "Quality"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Leaves: Fancy"

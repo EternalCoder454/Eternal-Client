@@ -1,0 +1,73 @@
+# Eternal: 26.x mannequins drawn as vanilla's `AvatarRenderer` draws them: a
+# player model in the default skin of the profile it was given (none: the nil
+# profile's), its custom name with its description ("NPC") under it, and
+# none when hidden; one with its own description, crouching; one with a
+# profile id, the hat and jacket hidden, holding a sword in its left hand;
+# and one without a name to show, which shows neither.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 700.5 -60 700.5 0 10"
+
+[[step]]
+expect = { player = { position = [700.5, -60.0, 700.5] } }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 694 -60 708 707 -55 708 minecraft:white_concrete"
+
+
+# The server may still be loading the area: wait, then build again.
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 694 -60 708 707 -55 708 minecraft:white_concrete"
+
+[[step]]
+expect = { block = "white_concrete", at = [700, -57, 708] }
+timeout_ms = 20000
+
+[[step]]
+chat = '/summon minecraft:mannequin 697.5 -60 705.5 {Rotation:[180f,0f],CustomNameVisible:1b,CustomName:"Default"}'
+
+[[step]]
+chat = '/summon minecraft:mannequin 699.5 -60 705.5 {Rotation:[180f,0f],CustomNameVisible:1b,CustomName:"Hidden",hide_description:1b}'
+
+[[step]]
+chat = '/summon minecraft:mannequin 701.5 -60 705.5 {Rotation:[180f,0f],CustomNameVisible:1b,CustomName:"Custom",description:{text:"Shopkeeper",color:"gold"},pose:"crouching"}'
+
+[[step]]
+chat = '/summon minecraft:mannequin 703.5 -60 705.5 {Rotation:[180f,0f],CustomNameVisible:1b,CustomName:"Profiled",profile:{id:[I;1,2,3,4]},hidden_layers:["hat","jacket"],main_hand:"left",equipment:{mainhand:{id:"minecraft:iron_sword",count:1}}}'
+
+[[step]]
+chat = '/summon minecraft:mannequin 705.5 -60 705.5 {Rotation:[180f,0f]}'
+
+[[step]]
+expect = { entity = "mannequin", name = "Profiled" }
+
+[[step]]
+look_at = [701.0, -58.5, 705.5]
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "mannequins"
+
+[[step]]
+chat = "/kill @e[type=minecraft:mannequin]"
+
+[[step]]
+chat = "/fill 694 -60 708 707 -55 708 minecraft:air"

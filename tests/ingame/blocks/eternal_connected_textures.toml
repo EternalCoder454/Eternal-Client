@@ -1,0 +1,83 @@
+# Eternal: a resource pack's OptiFine-format connected textures
+# (fixtures/resourcepacks/eternal_ctm, generated tiles). A 4x3 wall of
+# white concrete takes the pack's 47-tile `ctm` method: one dark frame
+# around the whole wall, none between blocks. A row of four bookshelves
+# takes its `horizontal` method: red, green, green, blue from left to
+# right; a lone bookshelf is yellow. "pack" has Connected Textures on,
+# "pack_off" off (vanilla concrete and bookshelves).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+option = { resource_pack = "eternal_ctm" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s 6001 -57 6003 0 0"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 5997 -60 6010 6000 -58 6010 minecraft:white_concrete"
+
+[[step]]
+chat = "/fill 6002 -60 6010 6005 -60 6010 minecraft:bookshelf"
+
+[[step]]
+chat = "/setblock 6003 -57 6010 minecraft:bookshelf"
+
+# The server may still be loading the area: wait, then build again.
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 5997 -60 6010 6000 -58 6010 minecraft:white_concrete"
+
+[[step]]
+chat = "/fill 6002 -60 6010 6005 -60 6010 minecraft:bookshelf"
+
+[[step]]
+chat = "/setblock 6003 -57 6010 minecraft:bookshelf"
+
+[[step]]
+expect = { block = "bookshelf", at = [6003, -57, 6010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "white_concrete", at = [5998, -58, 6010] }
+timeout_ms = 20000
+
+[[step]]
+option = { connected_textures = true }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "pack"
+
+[[step]]
+option = { connected_textures = false }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "pack_off"
+
+[[step]]
+option = { connected_textures = true }
+
+[[step]]
+option = { resource_pack = "-eternal_ctm" }
+
+[[step]]
+wait_ms = 2000

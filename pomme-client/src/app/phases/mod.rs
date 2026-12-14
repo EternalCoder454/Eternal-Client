@@ -15,11 +15,18 @@ use crate::singleplayer::World;
 use crate::ui::common;
 
 pub mod beacon_beam;
+// Eternal: More Culling helpers.
+pub mod campfire_items;
 pub mod connecting;
 pub mod display;
+pub mod dynamic_lights;
 pub mod end_crystal;
 pub mod end_portal;
+pub mod entity_culling;
 pub mod flame;
+pub mod more_culling;
+// Eternal: the fishing hook and its line.
+pub mod fishing_hook;
 pub mod guardian_beam;
 pub mod in_game;
 pub mod in_menu;
@@ -83,6 +90,8 @@ pub struct FpsCounter {
     window: VecDeque<f32>,
     window_time: f32,
     lows: (u32, u32),
+    /// Eternal: the last minute's `display_fps`, for the F3 screen.
+    history: VecDeque<u32>,
 }
 
 impl FpsCounter {
@@ -94,6 +103,7 @@ impl FpsCounter {
             window: VecDeque::new(),
             window_time: 0.0,
             lows: (0, 0),
+            history: VecDeque::new(),
         }
     }
 
@@ -110,6 +120,10 @@ impl FpsCounter {
             self.frame_count = 0;
             self.elapsed -= 1.0;
             self.lows = self.compute_lows();
+            self.history.push_back(self.display_fps);
+            if self.history.len() > 60 {
+                self.history.pop_front();
+            }
         }
     }
 
@@ -139,6 +153,11 @@ impl FpsCounter {
     #[must_use]
     pub const fn lows(&self) -> (u32, u32) {
         self.lows
+    }
+
+    /// Eternal: the last minute's frame rates, a second each, oldest first.
+    pub fn history(&self) -> &VecDeque<u32> {
+        &self.history
     }
 }
 

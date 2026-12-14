@@ -1,0 +1,283 @@
+# Eternal: the shader pack settings screen against Complementary Reimagined (a
+# pack the user supplies, git-ignored in fixtures/shaderpacks). From the
+# Shaders tab it opens Shader Settings..., pages into Performance Settings,
+# changes Real-Time Shadows (a cycling button) up and a Shadow Distance
+# slider, resets a value with a right click, turns shadows off, and leaves
+# with Done: that saves shaderpacks/<pack>.txt and rebuilds the pack, which
+# the client log shows ("Shader settings saved", "Shader pack reloading"; the
+# runner's wrapper greps it). Shots: the world, the Shaders tab, the main page and a
+# sub-page, before and after.
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 60 -60 56 61 -59 57 minecraft:stone_bricks"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip", gui_scale = 2 }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+screenshot = "world_before"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Shaders"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Shader Settings..." }
+
+[[step]]
+screenshot = "shaders_tab"
+
+[[step]]
+cursor_to_button = "Shader Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Performance Settings..." }
+timeout_ms = 20000
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "main_page"
+
+# Reset All first, so a settings file left by an earlier run doesn't matter.
+[[step]]
+cursor_to_button = "Reset All"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Performance Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Real-Time Shadows: Medium" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "performance_page"
+
+# A click moves to the next value in the pack's list: Medium, High, Very High,
+# Ultra, then OFF.
+[[step]]
+cursor_to_button = "Real-Time Shadows: Medium"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Real-Time Shadows: High" }
+
+# A right click puts the pack's own value back.
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { button = "Real-Time Shadows: Medium" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Real-Time Shadows: OFF" }
+
+# A slider (the pack lists Shadow Distance in `sliders`): clicking its middle
+# sets the value there.
+[[step]]
+cursor_to_button = "Shadow Distance: 12 Chunks"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "changed"
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Performance Settings..." }
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Shader Settings..." }
+
+# Done saved the file and queued the rebuild (the client log shows both
+# "Shader settings saved" and "Shader pack reloading"); let the pack compile.
+[[step]]
+wait_ms = 20000
+
+[[step]]
+screenshot = "after_done"
+
+# Put everything back, so the next run starts from a pack with no saved
+# settings: Reset All then Done removes the file and rebuilds again.
+[[step]]
+cursor_to_button = "Shader Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Reset All" }
+timeout_ms = 20000
+
+[[step]]
+cursor_to_button = "Reset All"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Shader Settings..." }
+
+[[step]]
+wait_ms = 1500

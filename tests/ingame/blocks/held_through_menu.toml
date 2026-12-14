@@ -36,9 +36,9 @@ press = { key = "key.keyboard.escape" }
 [[step]]
 expect = { menu = "pause" }
 
-# Back to Game
+# Return to Game
 [[step]]
-cursor = [214, 79]
+cursor_to_button = "Return to Game"
 
 [[step]]
 mouse_down = "left"

@@ -21,11 +21,14 @@ use crate::resources::{ResourceManager, resource_id};
 /// (`minecraft:kebab`), as `AtlasIds.PAINTINGS` does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CustomTexture {
-    Painting(String),
+    /// Eternal: shared, as each of a painting's quads names it.
+    Painting(std::sync::Arc<str>),
     /// `PaintingRenderer.BACK_SPRITE_LOCATION`.
     PaintingBack,
     /// `ExperienceOrbRenderer.EXPERIENCE_ORB_LOCATION`.
     ExperienceOrb,
+    /// Eternal: `FishingHookRenderer.TEXTURE_LOCATION`.
+    FishingHook,
     /// The paintings atlas's missing sprite, for a variant with no texture.
     Missing,
     /// The blocks atlas, animated in place.
@@ -222,13 +225,23 @@ impl CustomGeometryPipeline {
     ) {
         self.destroy_textures(device);
         // The orb's texture moved into `experience/` after 1.21.11.
-        let mut sources = vec![(
-            CustomTexture::ExperienceOrb,
-            vec![
-                resource_id!("minecraft:textures/entity/experience/experience_orb.png"),
-                resource_id!("minecraft:textures/entity/experience_orb.png"),
-            ],
-        )];
+        let mut sources = vec![
+            (
+                CustomTexture::ExperienceOrb,
+                vec![
+                    resource_id!("minecraft:textures/entity/experience/experience_orb.png"),
+                    resource_id!("minecraft:textures/entity/experience_orb.png"),
+                ],
+            ),
+            // Eternal: the fishing hook, which also moved after 1.21.11.
+            (
+                CustomTexture::FishingHook,
+                vec![
+                    resource_id!("minecraft:textures/entity/fishing/fishing_hook.png"),
+                    resource_id!("minecraft:textures/entity/fishing_hook.png"),
+                ],
+            ),
+        ];
         match resources.list_resources("textures/painting", &|id| id.path().ends_with(".png")) {
             Ok(entries) => sources.extend(entries.into_keys().filter_map(|id| {
                 let name = id
@@ -238,7 +251,7 @@ impl CustomGeometryPipeline {
                 let texture = if id.namespace() == "minecraft" && name == "back" {
                     CustomTexture::PaintingBack
                 } else {
-                    CustomTexture::Painting(format!("{}:{name}", id.namespace()))
+                    CustomTexture::Painting(format!("{}:{name}", id.namespace()).into())
                 };
                 Some((texture, vec![id]))
             })),
@@ -352,11 +365,12 @@ impl CustomGeometryPipeline {
                 .sum::<glam::Vec3>()
                 / 4.0
         };
-        let mut order: Vec<&CustomQuad> = quads
+        // Eternal: each quad's texture looked up once.
+        let mut order: Vec<(&CustomQuad, rhi::backend::BindGroup)> = quads
             .iter()
-            .filter(|quad| self.has_texture(&quad.texture))
+            .filter_map(|quad| Some((quad, self.texture_set(&quad.texture)?)))
             .collect();
-        order.sort_by(|a, b| {
+        order.sort_by(|(a, _), (b, _)| {
             a.render.cmp(&b.render).then_with(|| {
                 if a.render.sorts() {
                     let distance = |q| center(q).distance_squared(camera);
@@ -367,14 +381,11 @@ impl CustomGeometryPipeline {
             })
         });
         let mut vertices = Vec::with_capacity(order.len() * 6);
-        for quad in order {
+        for (quad, texture) in order {
             let start = vertices.len() as u32;
             for i in [0, 1, 2, 0, 2, 3] {
                 vertices.push(quad.corners[i]);
             }
-            let Some(texture) = self.texture_set(&quad.texture) else {
-                continue;
-            };
             match self.runs.last_mut() {
                 Some(run) if run.texture == texture && run.render == quad.render => {
                     run.vertices.end = vertices.len() as u32;

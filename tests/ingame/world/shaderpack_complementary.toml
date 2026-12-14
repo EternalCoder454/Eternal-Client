@@ -1,0 +1,190 @@
+# Complementary Reimagined (a pack the user supplies, git-ignored in
+# fixtures/shaderpacks) over a daytime scene: trees, blocks, clouds, a text
+# display and a named armor stand. Shots a fraction of a block apart check
+# the shadows keep still as the camera moves.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 64 -60 56 64 -57 56 minecraft:birch_log"
+
+[[step]]
+chat = "/fill 62 -56 54 66 -54 58 minecraft:birch_leaves"
+
+[[step]]
+chat = "/fill 60 -60 56 61 -59 57 minecraft:stone_bricks"
+
+[[step]]
+chat = "/summon minecraft:text_display 60.5 -57.5 54.5 {text:{text:\"HOLOGRAM\",color:\"gold\",bold:true},billboard:\"center\",background:0}"
+
+[[step]]
+chat = "/summon minecraft:armor_stand 62.5 -60 53.5 {CustomName:\"StandName\",CustomNameVisible:1b,NoGravity:1b,Tags:[\"pack\"]}"
+
+[[step]]
+expect = { entity = "armor_stand" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+screenshot = "cr_front"
+
+# Clouds: look up.
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -35"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "cr_clouds"
+
+# Shadows: down at the trees, then 0.25 and 0.5 block along.
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 30"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cr_shadow_a"
+
+[[step]]
+chat = "/tp @s 60.75 -60 50.5 0 30"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cr_shadow_b"
+
+[[step]]
+chat = "/tp @s 61.25 -60 50.5 0 30"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cr_shadow_c"
+
+# Standing still: four shots a few frames apart, then turning slowly.
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 30"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "still_0"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "still_1"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "still_2"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "still_3"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 30"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "turn_0"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 3 32"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "turn_1"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 6 34"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "turn_2"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 9 36"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "turn_3"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+chat = "/kill @e[tag=pack]"
+
+[[step]]
+chat = "/kill @e[type=text_display]"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+chat = "/gamemode survival"

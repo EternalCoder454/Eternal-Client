@@ -18,6 +18,7 @@ mod mapped;
 mod overlayed;
 mod path;
 mod vanilla;
+mod zip_repair; // Eternal
 
 #[cfg(test)]
 pub(crate) use embedded::EmbeddedPackResources;

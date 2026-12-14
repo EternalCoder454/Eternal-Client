@@ -38,6 +38,8 @@ pub struct NonLivingRenders {
     pub moving_blocks: Vec<MovingBlockRender>,
     pub shadows: Vec<ShadowCaster>,
     pub text_displays: Vec<crate::renderer::pipelines::text_display::TextDisplayRenderInfo>,
+    /// Eternal: framed maps.
+    pub maps: Vec<crate::renderer::pipelines::map::MapQuad>,
 }
 
 /// `ExperienceOrbRenderer`'s `shadowRadius` and `shadowStrength`.
@@ -73,6 +75,9 @@ pub struct Frame<'a> {
     /// The glowing outline's colour for an entity, by its glowing flag and
     /// UUID.
     pub outline: &'a dyn Fn(bool, uuid::Uuid) -> Option<u32>,
+    /// Eternal: where a player's fishing line ends (`getPlayerHandPos`), by
+    /// the player's id; none for anything not a player.
+    pub rod_tip: &'a dyn Fn(i32) -> Option<DVec3>,
 }
 
 pub fn build(
@@ -80,7 +85,11 @@ pub fn build(
     renderer: &mut Renderer,
     frame: &Frame<'_>,
 ) -> NonLivingRenders {
-    let mut out = NonLivingRenders::default();
+    let mut out = NonLivingRenders {
+        // Eternal: last frame's room (see `take_map_quads_scratch`).
+        maps: renderer.take_map_quads_scratch(),
+        ..Default::default()
+    };
     for (_, e) in store.entities() {
         let position = e.lerped_position(frame.partial);
         push_entity(&mut out, renderer, frame, e, position, frame.partial, true);
@@ -188,7 +197,18 @@ fn push_entity(
             }
             push_ground_item(out, renderer, e, pose, light(), outline);
         }
-        kind if is_item_frame(kind) => item_frame(out, renderer, e, relative, light(), outline),
+        kind if is_item_frame(kind) => {
+            // Eternal: More Culling: a frame the terrain hides shows no
+            // map or item.
+            let hidden = crate::renderer::cull_options::frames()
+                && frame.world_light.chunks.min_y() != i32::MIN
+                && renderer.box_occluded(
+                    *e.position - DVec3::splat(0.75),
+                    *e.position + DVec3::splat(0.75),
+                    frame.world_light.chunks.min_y() >> 4,
+                );
+            item_frame(out, renderer, e, relative, light(), outline, hidden)
+        }
         _ if e.display.is_some() => {
             super::display::push(out, renderer, frame, e, position, partial, light(), outline);
         }
@@ -259,6 +279,13 @@ fn push_entity(
                 ..Default::default()
             });
         }
+        // Eternal: Pomme drew no fishing hook. Like `FishingHookRenderer`,
+        // only a player's.
+        EntityKind::FishingBobber => {
+            if let Some(tip) = e.owner().and_then(frame.rod_tip) {
+                super::fishing_hook::push(&mut out.quads, frame, relative, tip, light());
+            }
+        }
         EntityKind::ExperienceOrb => {
             out.quads
                 .push(orb(e, relative, frame.orientation, partial, light()));
@@ -266,13 +293,25 @@ fn push_entity(
         }
         EntityKind::Painting => {
             if let Some(shape) = &e.painting {
-                let front = CustomTexture::Painting(shape.asset_id.clone());
+                let front = CustomTexture::Painting(shape.asset_id.as_str().into());
                 let front = if renderer.has_custom_texture(&front) {
                     front
                 } else {
                     CustomTexture::Missing
                 };
-                painting(&mut out.quads, frame.world_light, e, shape, front, relative);
+                // Eternal: where the camera is in the painting's frame, for
+                // More Culling's unseen faces.
+                let camera = crate::renderer::cull_options::frames()
+                    .then(|| (frame.camera - frame.anchor).as_vec3());
+                painting(
+                    &mut out.quads,
+                    frame.world_light,
+                    e,
+                    shape,
+                    front,
+                    relative,
+                    camera,
+                );
             }
         }
         _ => {}
@@ -319,7 +358,9 @@ fn should_render(frame: &Frame<'_>, e: &NonLivingEntity, position: DVec3) -> boo
         }
     }
     let size = (aabb.max - aabb.min).element_sum() / 3.0;
-    let reach = render_reach(e.kind, size);
+    // Eternal: at Video Settings' Entity Distance.
+    let reach =
+        render_reach(e.kind, size) * f64::from(crate::renderer::view_options::entity_distance());
     if position.distance_squared(frame.camera) >= reach * reach {
         return false;
     }
@@ -415,6 +456,7 @@ fn push_ground_item(
         model_matrix: pose * ground,
         light,
         overlay: NO_OVERLAY,
+        glint: crate::renderer::pipelines::item_glint::has_foil(stack),
     });
 }
 
@@ -643,9 +685,8 @@ fn tnt_overlay(fuse: f32) -> [f32; 4] {
 }
 
 /// `ItemFrameRenderer.submit`: the frame model against the wall, then the
-/// item (a map draws as its item too: pomme keeps no map data).
-// TODO: maps in frames (`MapRenderer`, the `map=true` frame model and the
-// 1x1 box) once the client keeps `MapItemSavedData`.
+/// item, or a map whose data has come (Eternal), its picture in the frame's
+/// `map=true` model.
 fn item_frame(
     out: &mut NonLivingRenders,
     renderer: &mut Renderer,
@@ -653,6 +694,7 @@ fn item_frame(
     relative: Vec3,
     light: LightLevels,
     outline_color: Option<u32>,
+    content_hidden: bool,
 ) {
     let glow = e.kind == EntityKind::GlowItemFrame;
     // The render offset `getRenderOffset` adds is cancelled before the frame.
@@ -660,8 +702,15 @@ fn item_frame(
     let pose = Mat4::from_translation(relative + e.direction.step().as_vec3() * 0.46875)
         * Mat4::from_rotation_x(e.x_rot.to_radians())
         * Mat4::from_rotation_y((180.0 - e.y_rot).to_radians());
+    // Eternal: `extractRenderState`'s `mapId`, set only for a map whose data
+    // the client holds.
+    let map = e
+        .item
+        .as_ref()
+        .and_then(crate::world::map::map_id)
+        .filter(|&id| renderer.has_map(id));
     if !e.is_invisible() {
-        let frame = renderer.item_frame_model(glow);
+        let frame = renderer.item_frame_model(glow, map.is_some());
         let corner = Mat4::from_translation(Vec3::splat(-0.5));
         out.items
             .push(frame.submit(pose * corner, light, NO_OVERLAY, outline_color));
@@ -669,7 +718,29 @@ fn item_frame(
     let Some(stack) = &e.item else {
         return;
     };
+    if content_hidden {
+        return;
+    }
     let depth = if e.is_invisible() { 0.5 } else { 0.4375 };
+    if let Some(id) = map {
+        let pose = pose
+            * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
+            * Mat4::from_rotation_z(
+                (e.frame_rotation.rem_euclid(4) as f32 * 2.0 * 45.0).to_radians(),
+            )
+            * Mat4::from_rotation_z(180f32.to_radians())
+            * Mat4::from_scale(Vec3::splat(0.0078125))
+            * Mat4::from_translation(Vec3::new(-64.0, -64.0, 0.0))
+            * Mat4::from_translation(Vec3::new(0.0, 0.0, -1.0));
+        // `getLightCoords(glow, 15728850, light)`: block 13, sky 15.
+        let light = if glow {
+            LightLevels::new(15, 13)
+        } else {
+            light
+        };
+        renderer.push_map(&mut out.maps, pose, id, light);
+        return;
+    }
     let Some((model, tints, fixed)) = renderer.item_context_draw(stack, DisplayContext::Fixed)
     else {
         return;
@@ -689,6 +760,7 @@ fn item_frame(
             light
         },
         overlay: NO_OVERLAY,
+        glint: crate::renderer::pipelines::item_glint::has_foil(stack),
     });
 }
 
@@ -733,6 +805,11 @@ fn orb(
     }
 }
 
+/// A painting's turn about Y.
+fn rotation_of(e: &NonLivingEntity) -> Mat3 {
+    Mat3::from_rotation_y((180.0 - e.y_rot).to_radians())
+}
+
 /// `PaintingRenderer`: per block of the painting, its front and back, and
 /// the edge strips on the outer blocks, each lit from the block it covers.
 fn painting(
@@ -742,9 +819,23 @@ fn painting(
     shape: &PaintingShape,
     front: CustomTexture,
     relative: Vec3,
+    camera: Option<Vec3>,
 ) {
+    // Eternal: the camera in the painting's own axes: the slab is convex, so
+    // a face whose outward side the camera isn't on can't be seen.
+    let local = camera.map(|camera| rotation_of(e).inverse() * (camera - relative));
+    let seen = |axis: usize, outward_positive: bool, plane: f32| {
+        local.is_none_or(|at| {
+            const SLACK: f32 = 0.01;
+            if outward_positive {
+                at[axis] > plane - SLACK
+            } else {
+                at[axis] < plane + SLACK
+            }
+        })
+    };
     let (width, height) = (shape.width.max(1), shape.height.max(1));
-    let rotation = Mat3::from_rotation_y((180.0 - e.y_rot).to_radians());
+    let rotation = rotation_of(e);
     let pose = Mat4::from_translation(relative) * Mat4::from_mat3(rotation);
     let along = e.direction.counter_clockwise().step();
     let light_at = |segment_x: i32, segment_y: i32| {
@@ -785,67 +876,79 @@ fn painting(
             let front_u1 = (du * (width - (segment_x + 1)) as f64) as f32;
             let front_v0 = (dv * (height - segment_y) as f64) as f32;
             let front_v1 = (dv * (height - (segment_y + 1)) as f64) as f32;
-            quads.push(quad(
-                &front,
-                [
-                    vertex(x0, y1, front_u1, front_v0, -EDGE, Vec3::NEG_Z),
-                    vertex(x1, y1, front_u0, front_v0, -EDGE, Vec3::NEG_Z),
-                    vertex(x1, y0, front_u0, front_v1, -EDGE, Vec3::NEG_Z),
-                    vertex(x0, y0, front_u1, front_v1, -EDGE, Vec3::NEG_Z),
-                ],
-            ));
-            quads.push(quad(
-                &back,
-                [
-                    vertex(x0, y0, 1.0, 0.0, EDGE, Vec3::Z),
-                    vertex(x1, y0, 0.0, 0.0, EDGE, Vec3::Z),
-                    vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::Z),
-                    vertex(x0, y1, 1.0, 1.0, EDGE, Vec3::Z),
-                ],
-            ));
-            if segment_y == height - 1 {
-                quads.push(quad(
+            quads.extend(seen(2, false, -EDGE).then(|| {
+                quad(
+                    &front,
+                    [
+                        vertex(x0, y1, front_u1, front_v0, -EDGE, Vec3::NEG_Z),
+                        vertex(x1, y1, front_u0, front_v0, -EDGE, Vec3::NEG_Z),
+                        vertex(x1, y0, front_u0, front_v1, -EDGE, Vec3::NEG_Z),
+                        vertex(x0, y0, front_u1, front_v1, -EDGE, Vec3::NEG_Z),
+                    ],
+                )
+            }));
+            quads.extend(seen(2, true, EDGE).then(|| {
+                quad(
                     &back,
                     [
-                        vertex(x0, y0, 0.0, 0.0, -EDGE, Vec3::Y),
-                        vertex(x1, y0, 1.0, 0.0, -EDGE, Vec3::Y),
-                        vertex(x1, y0, 1.0, STRIP, EDGE, Vec3::Y),
-                        vertex(x0, y0, 0.0, STRIP, EDGE, Vec3::Y),
+                        vertex(x0, y0, 1.0, 0.0, EDGE, Vec3::Z),
+                        vertex(x1, y0, 0.0, 0.0, EDGE, Vec3::Z),
+                        vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::Z),
+                        vertex(x0, y1, 1.0, 1.0, EDGE, Vec3::Z),
                     ],
-                ));
+                )
+            }));
+            if segment_y == height - 1 {
+                quads.extend(seen(1, true, y0).then(|| {
+                    quad(
+                        &back,
+                        [
+                            vertex(x0, y0, 0.0, 0.0, -EDGE, Vec3::Y),
+                            vertex(x1, y0, 1.0, 0.0, -EDGE, Vec3::Y),
+                            vertex(x1, y0, 1.0, STRIP, EDGE, Vec3::Y),
+                            vertex(x0, y0, 0.0, STRIP, EDGE, Vec3::Y),
+                        ],
+                    )
+                }));
             }
             if segment_y == 0 {
-                quads.push(quad(
-                    &back,
-                    [
-                        vertex(x0, y1, 0.0, 0.0, EDGE, Vec3::NEG_Y),
-                        vertex(x1, y1, 1.0, 0.0, EDGE, Vec3::NEG_Y),
-                        vertex(x1, y1, 1.0, STRIP, -EDGE, Vec3::NEG_Y),
-                        vertex(x0, y1, 0.0, STRIP, -EDGE, Vec3::NEG_Y),
-                    ],
-                ));
+                quads.extend(seen(1, false, y1).then(|| {
+                    quad(
+                        &back,
+                        [
+                            vertex(x0, y1, 0.0, 0.0, EDGE, Vec3::NEG_Y),
+                            vertex(x1, y1, 1.0, 0.0, EDGE, Vec3::NEG_Y),
+                            vertex(x1, y1, 1.0, STRIP, -EDGE, Vec3::NEG_Y),
+                            vertex(x0, y1, 0.0, STRIP, -EDGE, Vec3::NEG_Y),
+                        ],
+                    )
+                }));
             }
             if segment_x == width - 1 {
-                quads.push(quad(
-                    &back,
-                    [
-                        vertex(x0, y0, STRIP, 0.0, EDGE, Vec3::NEG_X),
-                        vertex(x0, y1, STRIP, 1.0, EDGE, Vec3::NEG_X),
-                        vertex(x0, y1, 0.0, 1.0, -EDGE, Vec3::NEG_X),
-                        vertex(x0, y0, 0.0, 0.0, -EDGE, Vec3::NEG_X),
-                    ],
-                ));
+                quads.extend(seen(0, true, x0).then(|| {
+                    quad(
+                        &back,
+                        [
+                            vertex(x0, y0, STRIP, 0.0, EDGE, Vec3::NEG_X),
+                            vertex(x0, y1, STRIP, 1.0, EDGE, Vec3::NEG_X),
+                            vertex(x0, y1, 0.0, 1.0, -EDGE, Vec3::NEG_X),
+                            vertex(x0, y0, 0.0, 0.0, -EDGE, Vec3::NEG_X),
+                        ],
+                    )
+                }));
             }
             if segment_x == 0 {
-                quads.push(quad(
-                    &back,
-                    [
-                        vertex(x1, y0, STRIP, 0.0, -EDGE, Vec3::X),
-                        vertex(x1, y1, STRIP, 1.0, -EDGE, Vec3::X),
-                        vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::X),
-                        vertex(x1, y0, 0.0, 0.0, EDGE, Vec3::X),
-                    ],
-                ));
+                quads.extend(seen(0, false, x1).then(|| {
+                    quad(
+                        &back,
+                        [
+                            vertex(x1, y0, STRIP, 0.0, -EDGE, Vec3::X),
+                            vertex(x1, y1, STRIP, 1.0, -EDGE, Vec3::X),
+                            vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::X),
+                            vertex(x1, y0, 0.0, 0.0, EDGE, Vec3::X),
+                        ],
+                    )
+                }));
             }
         }
     }

@@ -20,17 +20,17 @@ pub(super) enum ConfigFrame {
     Lifecycle(LifecyclePacket),
     Tags(Tags),
     ResourcePack(ResourcePackPacket),
+    /// Eternal: `store_cookie` and `transfer` (`cookie_request` is
+    /// [`ConfigPacket::CookieRequest`]).
+    Cookie(super::cookies::CookiePacket),
 }
 
-// TODO: vanilla shows `code_of_conduct` and answers it, stores and returns
-// cookies, and follows `transfer`.
+// TODO: vanilla shows `code_of_conduct` and answers it.
 const IGNORED_PACKETS: &[&str] = &[
     "code_of_conduct",
     "custom_payload",
     "custom_report_details",
     "reset_chat",
-    "store_cookie",
-    "transfer",
 ];
 
 /// Decodes a native configuration frame; `None` for a packet pomme ignores.
@@ -56,6 +56,7 @@ pub(super) fn read(frame: &[u8]) -> Option<DecodeResult<ConfigFrame>> {
         .or_else(|| {
             resource_pack::read(name, r).map(|packet| packet.map(ConfigFrame::ResourcePack))
         })
+        .or_else(|| super::cookies::read(name, r).map(|packet| packet.map(ConfigFrame::Cookie)))
         .unwrap_or_else(|| Err(r.error("unknown packet")));
     Some(packet.and_then(|packet| {
         r.ensure_eof()?;
@@ -69,6 +70,18 @@ pub(super) fn read_or_skip(frame: &[u8]) -> Option<ConfigFrame> {
     read(frame)?
         .map_err(|e| tracing::warn!("Skipping malformed packet: {e}"))
         .ok()
+}
+
+/// Eternal: a frame whose id the configuration table doesn't have at all.
+/// A run of them means the server is in another phase than the client
+/// (vanilla would fail to decode the first and disconnect).
+pub(super) fn is_unknown_id(frame: &[u8]) -> bool {
+    let mut r = Reader::new(frame);
+    r.varint().is_ok_and(|id| {
+        PacketTable::native()
+            .name_of(Phase::Configuration, Direction::Clientbound, id)
+            .is_none()
+    })
 }
 
 /// Vanilla `RegistryDataCollector` and `KnownPacksManager`: the registries a
@@ -202,8 +215,29 @@ mod tests {
     }
 
     #[test]
+    fn cookie_packets_are_read() {
+        let mut body = vec![3];
+        body.extend_from_slice(b"a:b");
+        body.extend_from_slice(&[2, 7, 8]);
+        assert!(matches!(
+            read(&frame("store_cookie", &body)),
+            Some(Ok(ConfigFrame::Cookie(
+                super::super::cookies::CookiePacket::Store { .. }
+            )))
+        ));
+        let mut body = vec![1, b'h'];
+        body.push(80);
+        assert!(matches!(
+            read(&frame("transfer", &body)),
+            Some(Ok(ConfigFrame::Cookie(
+                super::super::cookies::CookiePacket::Transfer { port: 80, .. }
+            )))
+        ));
+    }
+
+    #[test]
     fn ignored_packets_are_skipped_and_bad_ones_are_errors() {
-        assert!(read(&frame("store_cookie", &[1, 2, 3])).is_none());
+        assert!(read(&frame("reset_chat", &[])).is_none());
         // Bytes left over, a truncated body, and an id past the table.
         assert!(matches!(
             read(&frame("finish_configuration", &[0])),

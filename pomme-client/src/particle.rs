@@ -8,7 +8,6 @@ use std::sync::Arc;
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
 
-use crate::physics::aabb::Aabb;
 use crate::physics::block_shape::{self, CollisionContext, LocalBox};
 use crate::physics::collision::resolve_collision;
 use crate::position::{BlockPos, ChunkPos};
@@ -24,6 +23,13 @@ use crate::world::block::BlockStateTable;
 use crate::world::block::render_assets::{BlockRenderView, Tint};
 use crate::world::chunk::ChunkStore;
 
+// Eternal: particles ticked and built on worker threads.
+mod asynch;
+// Eternal: splash, bubble and lava particles.
+mod water;
+pub use asynch::{enabled as async_enabled, set_enabled as set_async};
+pub use water::water_entry_particles;
+
 /// Vanilla `ParticleGroup.RESERVOIR_START` — above this, new particles are
 /// probabilistically dropped.
 const RESERVOIR_START: usize = 12288;
@@ -32,6 +38,7 @@ const MAX_COLLISION_VELOCITY_SQ: f64 = 10000.0;
 /// Terrain particles use the default 0.2-wide, 0.2-tall bounding box.
 const HALF_WIDTH: f64 = 0.1;
 
+#[derive(Clone, Copy)]
 enum Kind {
     /// `TerrainParticle` / `BreakingItemParticle`: collision physics,
     /// world-lit, fixed sprite, opaque layer.
@@ -55,6 +62,16 @@ enum Kind {
     /// a quad that shrinks over its life and block light that rises with it,
     /// opaque layer.
     Flame,
+    /// `FlyTowardsPositionParticle` (the conduit's `nautilus`): no collision,
+    /// a fixed sprite, flying in from its offset to where it was spawned,
+    /// sagging as it goes, opaque layer.
+    Nautilus,
+    /// Eternal: `SplashParticle`, see `water.rs`.
+    Splash,
+    /// Eternal: `BubbleParticle`.
+    Bubble,
+    /// Eternal: `LavaParticle` (a lava pop).
+    Lava,
 }
 
 impl Kind {
@@ -64,6 +81,7 @@ impl Kind {
     }
 }
 
+#[derive(Clone)]
 pub struct Particle {
     kind: Kind,
     /// Bounding-box bottom-center, like vanilla `Particle.setPos`.
@@ -73,6 +91,9 @@ pub struct Particle {
     /// from the box.
     box_pos: Option<DVec3>,
     prev_pos: DVec3,
+    /// Eternal: where a [`Kind::Nautilus`] flies to (`xStart`); its `vel`
+    /// is the offset it flies in from, and stays.
+    start: DVec3,
     vel: DVec3,
     age: i32,
     lifetime: i32,
@@ -91,6 +112,9 @@ pub struct Particle {
     v1: f32,
     color: [f32; 3],
     alpha: f32,
+    /// Eternal: the light read when Async Particles ticked it, for building
+    /// its quad without the world.
+    light_cache: LightLevels,
 }
 
 impl Particle {
@@ -102,6 +126,7 @@ impl Particle {
             pos,
             box_pos: None,
             prev_pos: pos,
+            start: pos,
             vel,
             age: 0,
             lifetime: (4.0 / (fastrand::f32() * 0.9 + 0.1)) as i32,
@@ -117,6 +142,7 @@ impl Particle {
             v1: 0.0,
             color: [1.0; 3],
             alpha: 1.0,
+            light_cache: LightLevels::FULL_BRIGHT,
         }
     }
 
@@ -143,6 +169,19 @@ impl Particle {
         p.friction = f64::from(0.96_f32);
         p.lifetime = (8.0 / (f64::from(fastrand::f32()) * 0.8 + 0.2)) as i32 + 4;
         p.set_sprite(frame);
+        p
+    }
+
+    /// Vanilla `FlyTowardsPositionParticle` as `NautilusProvider` makes it:
+    /// it starts `offset` from `pos` and flies to it.
+    fn nautilus(pos: DVec3, offset: DVec3, sprite: &AtlasRegion) -> Self {
+        let mut p = Self::base(Kind::Nautilus, pos + offset, offset);
+        p.start = pos;
+        p.size = 0.1 * (fastrand::f32() * 0.5 + 0.2);
+        let shade = fastrand::f32() * 0.6 + 0.4;
+        p.color = [0.9 * shade, 0.9 * shade, shade];
+        p.lifetime = (fastrand::f32() * 10.0) as i32 + 30;
+        p.set_sprite(sprite);
         p
     }
 
@@ -246,7 +285,17 @@ impl Particle {
                 let progress = (self.age as f32 + partial_tick) / self.lifetime as f32;
                 self.size * (1.0 - progress * progress * 0.5)
             }
-            Kind::Terrain | Kind::EndRod | Kind::Explosion | Kind::Poof => self.size,
+            Kind::Lava => {
+                let progress = (self.age as f32 + partial_tick) / self.lifetime as f32;
+                self.size * (1.0 - progress * progress)
+            }
+            Kind::Terrain
+            | Kind::EndRod
+            | Kind::Explosion
+            | Kind::Poof
+            | Kind::Nautilus
+            | Kind::Splash
+            | Kind::Bubble => self.size,
         }
     }
 
@@ -254,7 +303,13 @@ impl Particle {
     fn light(&self, world: &WorldLight) -> LightLevels {
         match self.kind {
             // `Particle.getLightCoords`: sky light alone outside loaded chunks.
-            Kind::Terrain | Kind::Smoke | Kind::Poof | Kind::Flame => {
+            Kind::Terrain
+            | Kind::Smoke
+            | Kind::Poof
+            | Kind::Flame
+            | Kind::Nautilus
+            | Kind::Splash
+            | Kind::Bubble => {
                 let at = self.pos.floor().as_ivec3();
                 let loaded = world
                     .chunks
@@ -268,14 +323,18 @@ impl Particle {
             }
             // `SimpleAnimatedParticle`, and `HugeExplosionParticle`'s
             // 15728880.
-            Kind::EndRod | Kind::Explosion => LightLevels::FULL_BRIGHT,
+            Kind::EndRod | Kind::Explosion | Kind::Lava => LightLevels::FULL_BRIGHT,
         }
     }
 
     /// `getLightCoords` as the shaders read it: a flame adds block light as
     /// it ages (`LightCoordsUtil.addSmoothBlockEmission`).
     fn light_lane(&self, world: &WorldLight, partial_tick: f32) -> f32 {
-        let levels = self.light(world);
+        self.light_lane_of(self.light(world), partial_tick)
+    }
+
+    /// [`Self::light_lane`] from levels already read.
+    fn light_lane_of(&self, levels: LightLevels, partial_tick: f32) -> f32 {
         match self.kind {
             Kind::Flame => {
                 let progress = (self.age as f32 + partial_tick) / self.lifetime as f32;
@@ -283,7 +342,37 @@ impl Particle {
                 let block = (f32::from(levels.block()) * 16.0 + emitted).min(SMOOTH_LIGHT_MAX);
                 levels.lane() - f32::from(levels.block()) * 16.0 + block
             }
+            // `FlyTowardsPositionParticle.getLightCoords`: block light that
+            // rises with the fourth power of its age.
+            Kind::Nautilus => {
+                let age = self.age as f32 / self.lifetime as f32;
+                let emitted = (age * age * age * age * SMOOTH_LIGHT_MAX).trunc();
+                let block = (f32::from(levels.block()) * 16.0 + emitted).min(SMOOTH_LIGHT_MAX);
+                levels.lane() - f32::from(levels.block()) * 16.0 + block
+            }
             _ => levels.lane(),
+        }
+    }
+
+    /// The billboard to draw at `partial_tick`, lit by `light`.
+    fn quad(&self, partial_tick: f32, anchor: DVec3, light: f32) -> ParticleQuad {
+        let pos = (self.prev_pos.lerp(self.pos, partial_tick as f64) - anchor).as_vec3();
+        let channel = |c: f32| (c * 255.0).round() as u8;
+        ParticleQuad {
+            pos: pos.into(),
+            size: self.quad_size(partial_tick),
+            u0: self.u0,
+            u1: self.u1,
+            v0: self.v0,
+            v1: self.v1,
+            color: u32::from_le_bytes([
+                channel(self.color[0]),
+                channel(self.color[1]),
+                channel(self.color[2]),
+                (self.alpha * 255.0).round() as u8,
+            ]),
+            light,
+            translucent: self.kind.translucent(),
         }
     }
 
@@ -323,11 +412,25 @@ impl Particle {
         block_state_table: BlockStateTable,
         sprites: &ParticleSprites,
     ) -> bool {
+        // Eternal: the water particles and the lava pop tick on their own.
+        if matches!(self.kind, Kind::Splash | Kind::Bubble | Kind::Lava) {
+            return self.tick_water(chunks, block_state_table, sprites);
+        }
         self.prev_pos = self.pos;
         if self.age >= self.lifetime {
             return false;
         }
         self.age += 1;
+        if let Kind::Nautilus = self.kind {
+            // `FlyTowardsPositionParticle.tick`: along its line to where it
+            // was spawned, its height sagging by the fourth power of its age.
+            let left = 1.0 - self.age as f32 / self.lifetime as f32;
+            let spent = 1.0 - left;
+            let sag = spent * spent * spent * spent;
+            self.pos = self.start + self.vel * f64::from(left)
+                - DVec3::new(0.0, f64::from(sag * 1.2), 0.0);
+            return true;
+        }
         self.vel.y -= 0.04 * self.gravity;
         match self.kind {
             Kind::Terrain | Kind::Smoke | Kind::Poof => {
@@ -339,7 +442,8 @@ impl Particle {
                 self.pos = self.box_pos.take().unwrap_or(self.pos) + self.vel;
             }
             // `HugeExplosionParticle.tick` never moves.
-            Kind::Explosion => {}
+            Kind::Explosion | Kind::Nautilus => {}
+            Kind::Splash | Kind::Bubble | Kind::Lava => unreachable!(),
         }
         if self.speed_up_when_y_blocked && self.pos.y == self.prev_pos.y {
             self.vel.x *= 1.1;
@@ -351,7 +455,8 @@ impl Particle {
             self.vel.z *= 0.7;
         }
         match self.kind {
-            Kind::Terrain | Kind::Flame => {}
+            Kind::Terrain | Kind::Flame | Kind::Nautilus => {}
+            Kind::Splash | Kind::Bubble | Kind::Lava => unreachable!(),
             // `BaseAshSmokeParticle.tick`: `setSpriteFromAge`.
             Kind::Smoke | Kind::Poof => {
                 self.set_sprite(&sprites.generic[self.sprite_index(sprites.generic.len())])
@@ -376,13 +481,18 @@ impl Particle {
 
     /// Vanilla `Particle.move`.
     fn move_with_collision(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable) {
+        self.move_sized(chunks, block_state_table, HALF_WIDTH);
+    }
+
+    /// [`Self::move_with_collision`] for a box of half-width `half`.
+    fn move_sized(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable, half: f64) {
         if self.stopped_by_collision {
             return;
         }
         let orig = self.vel;
         let mut delta = orig;
         if delta != DVec3::ZERO && delta.length_squared() < MAX_COLLISION_VELOCITY_SQ {
-            let aabb = Aabb::from_center(self.pos, HALF_WIDTH, HALF_WIDTH);
+            let aabb = water::small_box(self.pos, half);
             (delta, _) = resolve_collision(
                 crate::physics::collision::CollisionWorld::new(chunks, block_state_table),
                 aabb,
@@ -461,6 +571,9 @@ pub const EXPLOSION_SPRITES: [&str; 16] = [
 /// `assets/minecraft/particles/flame.json`'s only texture.
 pub const FLAME_SPRITE: &str = "particle/flame";
 
+/// `assets/minecraft/particles/nautilus.json`'s only texture.
+pub const NAUTILUS_SPRITE: &str = "particle/nautilus";
+
 /// Every sprite a particle animation samples, for the atlas to pack: a set
 /// missing here draws as nothing.
 pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
@@ -469,6 +582,13 @@ pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
         &GENERIC_SPRITES,
         &EXPLOSION_SPRITES,
         &[FLAME_SPRITE],
+        &[NAUTILUS_SPRITE],
+        &water::SPLASH_SPRITES,
+        &[
+            water::BUBBLE_SPRITE,
+            water::LAVA_SPRITE,
+            water::SOUL_FIRE_FLAME_SPRITE,
+        ],
     ]
     .into_iter()
     .flatten()
@@ -483,6 +603,11 @@ struct ParticleSprites {
     generic: [AtlasRegion; 8],
     explosion: [AtlasRegion; 16],
     flame: AtlasRegion,
+    nautilus: AtlasRegion,
+    splash: [AtlasRegion; 4],
+    bubble: AtlasRegion,
+    lava: AtlasRegion,
+    soul_flame: AtlasRegion,
 }
 
 /// Vanilla `WeightedRandom.getTotalWeight`.
@@ -601,6 +726,17 @@ pub enum ServerParticleKind {
     Explosion,
     /// `ParticleTypes.EXPLOSION_EMITTER`.
     ExplosionEmitter,
+    /// `ParticleTypes.NAUTILUS`, which a conduit's client spawns; its
+    /// velocity argument is the offset the particle flies in from. No
+    /// packet carries it here.
+    Nautilus,
+    /// Eternal: `ParticleTypes.SPLASH`, `BUBBLE`, `LAVA` and
+    /// `SOUL_FIRE_FLAME`, which the client's own effects spawn; no packet
+    /// carries them here.
+    Splash,
+    Bubble,
+    Lava,
+    SoulFireFlame,
 }
 
 impl ServerParticleKind {
@@ -622,7 +758,15 @@ impl ServerParticleKind {
     /// Vanilla `ParticleType.getOverrideLimiter`.
     fn override_limiter(self) -> bool {
         match self {
-            Self::EndRod | Self::Smoke | Self::LargeSmoke | Self::Flame => false,
+            Self::EndRod
+            | Self::Smoke
+            | Self::LargeSmoke
+            | Self::Flame
+            | Self::Nautilus
+            | Self::Splash
+            | Self::Bubble
+            | Self::Lava
+            | Self::SoulFireFlame => false,
             // `ParticleTypes.register("poof", true)`.
             Self::Poof => true,
             // `ParticleTypes.register("explosion", true)`.
@@ -655,6 +799,9 @@ pub enum ItemBreak {
 
 pub struct ParticleStore {
     particles: Vec<Particle>,
+    /// Eternal: the particles instead of [`Self::particles`] while Async
+    /// Particles is on.
+    asynch: asynch::AsyncState,
     /// Spawned this tick; drained after live particles tick, so a particle's
     /// first physics tick is the tick after it spawns (vanilla
     /// `ParticleEngine.particlesToAdd`).
@@ -671,6 +818,25 @@ pub struct ParticleStore {
     dry_foliage_colormap: Arc<Colormap>,
 }
 
+/// The Particles option (vanilla `ParticleStatus`): 0 All, 1 Decreased,
+/// 2 Minimal.
+static STATUS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets the Particles option.
+pub fn set_status(status: u8) {
+    STATUS.store(status.min(2), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Vanilla `LevelRenderer.calculateParticleLevel`: Decreased drops a third
+/// of particles and Minimal all of them.
+fn shown_at_status() -> bool {
+    match STATUS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => true,
+        1 => fastrand::u32(0..3) != 0,
+        _ => false,
+    }
+}
+
 impl ParticleStore {
     pub fn new(
         uv_map: AtlasUVMap,
@@ -683,9 +849,15 @@ impl ParticleStore {
             generic: GENERIC_SPRITES.map(|k| uv_map.get_region(k)),
             explosion: EXPLOSION_SPRITES.map(|k| uv_map.get_region(k)),
             flame: uv_map.get_region(FLAME_SPRITE),
+            nautilus: uv_map.get_region(NAUTILUS_SPRITE),
+            splash: water::SPLASH_SPRITES.map(|k| uv_map.get_region(k)),
+            bubble: uv_map.get_region(water::BUBBLE_SPRITE),
+            lava: uv_map.get_region(water::LAVA_SPRITE),
+            soul_flame: uv_map.get_region(water::SOUL_FIRE_FLAME_SPRITE),
         };
         Self {
             particles: Vec::new(),
+            asynch: asynch::AsyncState::default(),
             pending: Vec::new(),
             uv_map,
             sprites,
@@ -748,6 +920,60 @@ impl ParticleStore {
                 }
             }
         }
+    }
+
+    /// Eternal: vanilla `ParticleEngine.crack`, the one terrain particle a
+    /// mining tick throws off the face being hit.
+    pub fn add_crack_effect(
+        &mut self,
+        pos: BlockPos,
+        face: crate::world::block::model::Direction,
+        state: BlockState,
+        registry: BlockRenderView<'_>,
+        chunks: &ChunkStore,
+        biome_climate: &HashMap<u32, BiomeClimate>,
+    ) {
+        use crate::world::block::model::Direction;
+        if !shown_at_status() {
+            return;
+        }
+        let Some((region, color)) =
+            self.terrain_appearance(pos, state, registry, chunks, biome_climate)
+        else {
+            return;
+        };
+        let data = registry.block_state_table().block_state_data(state);
+        let boxes: &[LocalBox] = block_shape::outline_shape(data);
+        if boxes.is_empty() {
+            return;
+        }
+        let mut lo = [f64::MAX; 3];
+        let mut hi = [f64::MIN; 3];
+        for b in boxes {
+            for i in 0..3 {
+                lo[i] = lo[i].min(b[i]);
+                hi[i] = hi[i].max(b[i + 3]);
+            }
+        }
+        let origin = data.outline_shape_position(pos.x, pos.y, pos.z);
+        let mut at = [0.0f64; 3];
+        for i in 0..3 {
+            at[i] = fastrand::f64() * (hi[i] - lo[i] - 0.2) + 0.1 + lo[i];
+        }
+        match face {
+            Direction::Down => at[1] = lo[1] - 0.1,
+            Direction::Up => at[1] = hi[1] + 0.1,
+            Direction::North => at[2] = lo[2] - 0.1,
+            Direction::South => at[2] = hi[2] + 0.1,
+            Direction::West => at[0] = lo[0] - 0.1,
+            Direction::East => at[0] = hi[0] + 0.1,
+        }
+        let spawn = origin + dvec3(at[0], at[1], at[2]);
+        let mut p = Particle::terrain(spawn, DVec3::ZERO, region, color);
+        // `setPower(0.2)` and `scale(0.6)`.
+        p.vel = dvec3(p.vel.x * 0.2, (p.vel.y - 0.1) * 0.2 + 0.1, p.vel.z * 0.2);
+        p.size *= 0.6;
+        self.push(p);
     }
 
     /// Vanilla `ClientLevel.addParticle` of a `minecraft:block` particle
@@ -1001,9 +1227,8 @@ impl ParticleStore {
         }
     }
 
-    /// Vanilla `ClientLevel.doAddParticle`. Pomme reports
-    /// `ParticleStatus::All` in client information, so the MINIMAL/DECREASED
-    /// branches are unreachable and only the 32-block camera cull applies.
+    /// Vanilla `ClientLevel.doAddParticle`: past the 32-block camera cull, the
+    /// Particles option thins out what the server didn't force.
     pub fn add_server_particle(
         &mut self,
         kind: ServerParticleKind,
@@ -1012,8 +1237,8 @@ impl ParticleStore {
         vel: DVec3,
         camera_pos: DVec3,
     ) {
-        if !(override_limiter || kind.override_limiter()) && beyond_particle_range(camera_pos, pos)
-        {
+        let forced = override_limiter || kind.override_limiter();
+        if !forced && (beyond_particle_range(camera_pos, pos) || !shown_at_status()) {
             return;
         }
         match kind {
@@ -1031,6 +1256,19 @@ impl ParticleStore {
                 LARGE_SMOKE_SCALE,
             )),
             ServerParticleKind::Flame => self.push(Particle::flame(pos, vel, &self.sprites.flame)),
+            ServerParticleKind::Nautilus => {
+                self.push(Particle::nautilus(pos, vel, &self.sprites.nautilus))
+            }
+            ServerParticleKind::Splash => {
+                self.push(Particle::splash(pos, vel, &self.sprites.splash))
+            }
+            ServerParticleKind::Bubble => {
+                self.push(Particle::bubble(pos, vel, &self.sprites.bubble))
+            }
+            ServerParticleKind::Lava => self.push(Particle::lava(pos, &self.sprites.lava)),
+            ServerParticleKind::SoulFireFlame => {
+                self.push(Particle::flame(pos, vel, &self.sprites.soul_flame))
+            }
             ServerParticleKind::Explosion => {
                 self.push(Particle::explosion(pos, vel.x, &self.sprites.explosion))
             }
@@ -1072,7 +1310,7 @@ impl ParticleStore {
     /// Vanilla `ParticleGroup` caps: hard limit plus probabilistic rejection
     /// once the reservoir fills.
     fn push(&mut self, particle: Particle) {
-        let count = self.particles.len() + self.pending.len();
+        let count = self.live_len() + self.pending.len();
         if count >= MAX_PARTICLES {
             return;
         }
@@ -1086,6 +1324,7 @@ impl ParticleStore {
     }
 
     pub fn clear(&mut self) {
+        self.asynch.reset();
         self.particles.clear();
         self.pending.clear();
         self.emitters.clear();
@@ -1094,6 +1333,11 @@ impl ParticleStore {
     }
 
     pub fn tick(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable) {
+        // Eternal: Async Particles.
+        if asynch::enabled() {
+            return self.tick_async(chunks, block_state_table);
+        }
+        self.leave_async();
         let sprites = &self.sprites;
         self.particles
             .retain_mut(|p| p.tick(chunks, block_state_table, sprites));
@@ -1152,33 +1396,17 @@ impl ParticleStore {
     /// Quad positions are anchor-relative, subtracted in f64 (see
     /// `Camera::anchor`).
     pub fn extract(
-        &self,
+        &mut self,
         partial_tick: f32,
         anchor: DVec3,
         world: &WorldLight,
     ) -> Vec<ParticleQuad> {
+        if self.asynch.active() {
+            return self.extract_async(partial_tick, anchor);
+        }
         self.particles
             .iter()
-            .map(|p| {
-                let pos = (p.prev_pos.lerp(p.pos, partial_tick as f64) - anchor).as_vec3();
-                let channel = |c: f32| (c * 255.0).round() as u8;
-                ParticleQuad {
-                    pos: pos.into(),
-                    size: p.quad_size(partial_tick),
-                    u0: p.u0,
-                    u1: p.u1,
-                    v0: p.v0,
-                    v1: p.v1,
-                    color: u32::from_le_bytes([
-                        channel(p.color[0]),
-                        channel(p.color[1]),
-                        channel(p.color[2]),
-                        (p.alpha * 255.0).round() as u8,
-                    ]),
-                    light: p.light_lane(world, partial_tick),
-                    translucent: p.kind.translucent(),
-                }
-            })
+            .map(|p| p.quad(partial_tick, anchor, p.light_lane(world, partial_tick)))
             .collect()
     }
 }
@@ -1289,6 +1517,11 @@ mod tests {
             generic: numbered_frames(),
             explosion: numbered_frames(),
             flame: AtlasRegion::UNIT,
+            nautilus: AtlasRegion::UNIT,
+            splash: [AtlasRegion::UNIT; 4],
+            bubble: AtlasRegion::UNIT,
+            lava: AtlasRegion::UNIT,
+            soul_flame: AtlasRegion::UNIT,
         }
     }
 
@@ -1309,6 +1542,33 @@ mod tests {
         let old = (flame.quad_size(0.0), flame.light_lane(&world, 0.0));
         assert_eq!(old.0, flame.size * 0.5);
         assert_eq!(old.1, LightLevels::new(15, 0).lane() + SMOOTH_LIGHT_MAX);
+    }
+
+    #[test]
+    fn a_nautilus_flies_in_to_where_it_was_spawned_sagging() {
+        let chunks = ChunkStore::new(8);
+        let sprites = sprites();
+        let spawn = DVec3::new(10.5, 70.0, 10.5);
+        let offset = DVec3::new(2.0, -1.0, 0.5);
+        let mut p = Particle::nautilus(spawn, offset, &sprites.nautilus);
+        assert!((30..=39).contains(&p.lifetime));
+        assert_eq!(p.pos, spawn + offset, "it starts an offset away");
+        let start = p.pos;
+        p.tick(&chunks, BlockStateTable::native(), &sprites);
+        // One step along the line toward the spawn.
+        assert!(p.pos.x < start.x && p.pos.z < start.z);
+        assert_eq!(p.vel, offset, "its offset never changes");
+        let mut last_y = p.pos.y;
+        let mut sagged = false;
+        while p.tick(&chunks, BlockStateTable::native(), &sprites) {
+            sagged |= p.pos.y < last_y - 0.01;
+            last_y = p.pos.y;
+        }
+        // It dies at its lifetime, `1.2` blocks under its spawn.
+        assert!(p.age >= p.lifetime);
+        assert!(sagged);
+        assert!((p.pos.x - spawn.x).abs() < 1e-3);
+        assert!((p.pos.y - (spawn.y - 1.2)).abs() < 1e-3, "{}", p.pos.y);
     }
 
     #[test]

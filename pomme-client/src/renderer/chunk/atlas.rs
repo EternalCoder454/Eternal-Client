@@ -73,6 +73,10 @@ pub struct AtlasUVMap {
     /// Level-0 rectangles by sprite index, as `(x, y, width, height)`.
     rects: Vec<[u32; 4]>,
     missing: AtlasRegion,
+    /// Eternal: connected textures' rules and tiles.
+    ctm: Arc<super::ctm::CtmTable>,
+    /// Eternal: Better Grass's textures and block classes.
+    better_grass: Arc<super::better_grass::BetterGrassTable>,
 }
 
 impl AtlasUVMap {
@@ -94,7 +98,21 @@ impl AtlasUVMap {
             sprite_pixels,
             rects,
             missing,
+            ctm: Arc::default(),
+            better_grass: Arc::default(),
         }
+    }
+
+    /// Eternal: Better Grass, which the mesher reads per block.
+    #[inline]
+    pub(crate) fn better_grass(&self) -> &super::better_grass::BetterGrassTable {
+        &self.better_grass
+    }
+
+    /// Eternal: connected textures' rules, which the mesher reads per block.
+    #[inline]
+    pub(crate) fn ctm(&self) -> &super::ctm::CtmTable {
+        &self.ctm
     }
 
     pub fn get_region(&self, name: &str) -> AtlasRegion {
@@ -172,6 +190,8 @@ pub struct TextureAtlas {
     /// Per frame in flight, room for every animated sprite's levels at once;
     /// empty when nothing animates.
     animation_staging: Vec<rhi::backend::Buffer>,
+    /// Eternal: resource packs' custom animations of block-atlas sprites.
+    custom_anim: Vec<crate::renderer::custom_anim::Target>,
 }
 
 const MISSING_TILE: u32 = 16;
@@ -179,6 +199,29 @@ const MISSING_TILE: u32 = 16;
 /// Maximum block-atlas mip level. Vanilla requests four levels and then lowers
 /// this globally when any stitched block-atlas sprite cannot support them.
 const MAX_MIP_LEVEL: u32 = 4;
+
+/// The Mipmap Levels option (vanilla `Options.mipmapLevels`): the most mip
+/// levels the next block atlas build makes, 0 for none.
+static MIPMAP_LEVELS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(MAX_MIP_LEVEL);
+
+/// Eternal: the Anisotropic Filtering option's samples (1 is off).
+static ANISOTROPY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// Eternal: sets Anisotropic Filtering; it takes effect on the next atlas
+/// build. True when it changed.
+pub fn set_anisotropy(samples: u32) -> bool {
+    ANISOTROPY.swap(samples.clamp(1, 16), std::sync::atomic::Ordering::Relaxed)
+        != samples.clamp(1, 16)
+}
+
+/// Sets the Mipmap Levels option; it takes effect on the next atlas build.
+pub fn set_mipmap_levels(levels: u32) {
+    MIPMAP_LEVELS.store(
+        levels.min(MAX_MIP_LEVEL),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
 
 struct Source {
     name: String,
@@ -591,6 +634,12 @@ fn sprite_alpha_mask_from_rgba(
 /// the atlas workers, including metadata from the same winning resource floor.
 pub(crate) struct AtlasInputs {
     sprites: HashMap<ResourceId, SpriteInput>,
+    /// Eternal: resource packs' connected-texture files.
+    ctm: super::ctm::build::CtmInputs,
+    /// Eternal: resource packs' custom animations.
+    custom_anim: crate::renderer::custom_anim::Inputs,
+    /// Eternal: a resource pack's `bettergrass.properties`.
+    better_grass: super::better_grass::BetterGrassInputs,
 }
 
 struct SpriteInput {
@@ -600,7 +649,7 @@ struct SpriteInput {
 
 impl AtlasInputs {
     pub(crate) fn prepare(resources: &dyn ResourceManager) -> std::io::Result<Self> {
-        let sprites = resources
+        let mut sprites: HashMap<ResourceId, SpriteInput> = resources
             .list_resources("textures", &|id| id.path().ends_with(".png"))?
             .into_iter()
             .map(|(id, resource)| {
@@ -611,7 +660,16 @@ impl AtlasInputs {
                 (id, selected)
             })
             .collect();
-        Ok(Self { sprites })
+        // Eternal: custom item textures, under their atlas ids.
+        for (id, content, metadata) in crate::world::block::cit::sprites(resources) {
+            sprites.insert(id, SpriteInput { content, metadata });
+        }
+        Ok(Self {
+            sprites,
+            ctm: super::ctm::build::CtmInputs::prepare(resources)?,
+            custom_anim: crate::renderer::custom_anim::Inputs::prepare(resources),
+            better_grass: super::better_grass::BetterGrassInputs::prepare(resources),
+        })
     }
 }
 
@@ -692,6 +750,11 @@ pub(crate) struct AtlasCpu {
     placements: HashMap<String, Option<(u32, u32)>>,
     /// The missing tile's level-0 origin.
     missing: (u32, u32),
+    /// Eternal: custom animations and what they were read from.
+    custom_anim: (
+        Arc<crate::renderer::custom_anim::Defs>,
+        Vec<crate::renderer::custom_anim::Target>,
+    ),
 }
 
 impl TextureAtlas {
@@ -705,6 +768,7 @@ impl TextureAtlas {
             mut sources,
             placements,
             missing,
+            custom_anim: (custom_anim_defs, mut custom_anim),
         } = cpu;
 
         let sprite_rects = rhi::backend::Buffer::try_with_data(
@@ -746,9 +810,19 @@ impl TextureAtlas {
             )?;
         }
 
+        // Eternal: with Video Settings' Anisotropic Filtering, which only
+        // mipped sheets use.
+        let anisotropy = if mip_levels > 1 {
+            ANISOTROPY.load(std::sync::atomic::Ordering::Relaxed) as f32
+        } else {
+            1.0
+        };
         let sampler = rhi::backend::try_create_sampler(
             device,
-            &rhi::SamplerDesc::NEAREST.with_mips(mip_levels),
+            &rhi::SamplerDesc {
+                max_anisotropy: anisotropy.max(1.0),
+                ..rhi::SamplerDesc::NEAREST.with_mips(mip_levels)
+            },
         )?;
 
         let animated: Vec<AnimatedSprite> = sources
@@ -781,6 +855,10 @@ impl TextureAtlas {
             .flat_map(|sprite| &sprite.animation.pixels[0])
             .map(Vec::len)
             .sum();
+        for target in &mut custom_anim {
+            target.init_gpu(device);
+        }
+        crate::renderer::custom_anim::install(custom_anim_defs);
         let animation_staging = if animated.is_empty() {
             Vec::new()
         } else {
@@ -808,6 +886,7 @@ impl TextureAtlas {
             animated,
             animation_ticked: false,
             animation_staging,
+            custom_anim,
         })
     }
 
@@ -837,6 +916,14 @@ impl TextureAtlas {
         encoder: &rhi::backend::CommandEncoder,
         frame: usize,
     ) {
+        // Eternal: custom animations.
+        crate::renderer::custom_anim::record_atlas(
+            &mut self.custom_anim,
+            encoder,
+            frame,
+            self.texture.handle(),
+            self.mip_levels,
+        );
         if !std::mem::take(&mut self.animation_ticked) {
             return;
         }
@@ -907,6 +994,8 @@ impl TextureAtlas {
 
         let mip_level = effective_mip_level(&sources);
         let mip_align = 1 << mip_level;
+        // Eternal: connected textures' tiles join the sheet.
+        let ctm_plan = ctm_sources(inputs, &mut sources, mip_align);
         let block_pad = sprite_padding(mip_level, true);
         // Vanilla `Stitcher.HOLDER_COMPARATOR`'s last key; the packer sorts by
         // size stably.
@@ -1005,14 +1094,44 @@ impl TextureAtlas {
             }
         }
 
-        let uv_map = AtlasUVMap::new(
+        let mut uv_map = AtlasUVMap::new(
             regions,
             sprite_alpha_masks,
             sprite_pixels,
             rects,
             missing_region,
         );
+        // Eternal: connected textures, now their tiles have a place.
+        uv_map.ctm = Arc::new(ctm_plan.resolve(&|name| {
+            uv_map
+                .regions
+                .get(name)
+                .copied()
+                .filter(|r| r.sprite != missing_region.sprite)
+        }));
 
+        // Eternal: Better Grass, now its textures have a place.
+        uv_map.better_grass = Arc::new(super::better_grass::BetterGrassTable::resolve(
+            &inputs.better_grass,
+            &|name| {
+                uv_map
+                    .regions
+                    .get(name)
+                    .copied()
+                    .filter(|r| r.sprite != missing_region.sprite)
+            },
+        ));
+
+        // Eternal: custom animations of sprites, now they have a place.
+        let custom_anim = crate::renderer::custom_anim::plan_atlas(
+            &inputs.custom_anim,
+            &|name| {
+                let (cx, cy) = (*placements.get(name)?)?;
+                let source = sources.iter().find(|s| s.name == name)?;
+                Some(([cx, cy], [source.w, source.h]))
+            },
+            mip_level + 1,
+        );
         AtlasCpu {
             uv_map,
             atlas_pixels,
@@ -1021,6 +1140,7 @@ impl TextureAtlas {
             sources,
             placements,
             missing,
+            custom_anim,
         }
     }
 
@@ -1031,19 +1151,88 @@ impl TextureAtlas {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.animation_staging);
+        for target in &mut self.custom_anim {
+            target.destroy(device);
+        }
         self.sampler.destroy(device);
         std::mem::take(&mut self.texture).destroy(device);
         std::mem::take(&mut self.sprite_rects).destroy(device);
     }
 }
 
+/// Eternal: plans connected textures from the packs' files and the loaded
+/// glass textures, and adds their tiles to `sources`; the plan is resolved
+/// once the atlas is packed.
+fn ctm_sources(
+    inputs: &AtlasInputs,
+    sources: &mut Vec<Source>,
+    mip_align: u32,
+) -> super::ctm::build::CtmPlan {
+    let packed = sources.iter().filter(|s| !s.data.is_empty()).count();
+    // Room under the vertex's sprite field, the missing tile and a margin.
+    let budget =
+        (1usize << crate::renderer::chunk::mesher::SPRITE_BITS).saturating_sub(packed + 64);
+    let base = |name: &str| {
+        let source = sources
+            .iter()
+            .find(|s| s.name == name && !s.data.is_empty())?;
+        let texels = util::rgba_len(source.w, source.h);
+        Some((source.data[..texels].to_vec(), source.w, source.h))
+    };
+    let read_texture = |id: &ResourceId| inputs.sprites.get(id).map(|s| s.content.clone());
+    let mut plan =
+        super::ctm::build::CtmPlan::build(&inputs.ctm, &read_texture, &base, budget, mip_align);
+    let likes: HashSet<&str> = plan
+        .images
+        .iter()
+        .filter_map(|i| i.like.as_deref())
+        .collect();
+    let mips: HashMap<String, (MipmapStrategy, f32)> = sources
+        .iter()
+        .filter(|s| likes.contains(s.name.as_str()))
+        .filter_map(|s| {
+            let mip = s.mip_source.as_ref()?;
+            Some((s.name.clone(), (mip.strategy, mip.alpha_cutoff_bias)))
+        })
+        .collect();
+    for image in std::mem::take(&mut plan.images) {
+        let (strategy, alpha_cutoff_bias) = image
+            .like
+            .as_deref()
+            .and_then(|name| mips.get(name).copied())
+            .unwrap_or_default();
+        let (opaque, translucent) = sprite_transparency(&image.rgba);
+        let (w, h) = (image.width, image.height);
+        sources.push(Source {
+            name: image.name,
+            data: image.rgba.clone(),
+            w,
+            h,
+            opaque,
+            translucent,
+            alpha_mask: None,
+            mip_source: Some(MipSource {
+                full_data: image.rgba,
+                full_width: w,
+                full_height: h,
+                animation: static_animation_layout(w, h),
+                strategy,
+                alpha_cutoff_bias,
+            }),
+            animation: None,
+        });
+    }
+    plan
+}
+
 fn effective_mip_level(sources: &[Source]) -> u32 {
     sources
         .iter()
         .filter(|source| !source.data.is_empty() && source.mip_source.is_some())
-        .fold(MAX_MIP_LEVEL, |level, source| {
-            level.min(source.w.trailing_zeros().min(source.h.trailing_zeros()))
-        })
+        .fold(
+            MIPMAP_LEVELS.load(std::sync::atomic::Ordering::Relaxed),
+            |level, source| level.min(source.w.trailing_zeros().min(source.h.trailing_zeros())),
+        )
 }
 
 fn build_mip_chain(

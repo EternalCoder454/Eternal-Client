@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use glam::camera::rh::{proj, view};
 use glam::{DVec3, FloatExt, Mat4, Vec2, Vec3};
 
@@ -12,7 +14,7 @@ pub const DEFAULT_FOV_DEGREES: f32 = 70.0;
 pub const MIN_FOV_DEGREES: f32 = 30.0;
 #[allow(dead_code)]
 pub const MAX_FOV_DEGREES: f32 = 110.0;
-const NEAR: f32 = 0.1;
+const NEAR: f32 = 0.05; // Eternal: vanilla GameRenderer.PROJECTION_Z_NEAR
 /// Near plane of distant terrain's projection. Its nearest column is past
 /// the loaded chunks, so a near plane this far out keeps depth precise
 /// across thousands of blocks.
@@ -47,6 +49,53 @@ fn death_fov_divisor(death_time: f32) -> f32 {
 fn mouse_sensitivity_multiplier(sensitivity: f32) -> f32 {
     let scaled = sensitivity * 0.6 + 0.2;
     scaled * scaled * scaled * 8.0 * 0.15
+}
+
+/// Vanilla `SmoothDouble`: the smooth camera's easing of one look axis.
+#[derive(Clone, Copy, Default)]
+struct SmoothDouble {
+    target: f64,
+    remaining: f64,
+    last_amount: f64,
+}
+
+impl SmoothDouble {
+    fn next(&mut self, delta: f64, acceleration: f64) -> f64 {
+        self.target += delta;
+        let mut d = self.target - self.remaining;
+        let eased = self.last_amount + (d - self.last_amount) * 0.5;
+        let sign = d.signum();
+        if sign * d > sign * self.last_amount {
+            d = eased;
+        }
+        self.last_amount = eased;
+        self.remaining += d * acceleration;
+        d * acceleration
+    }
+}
+
+/// Eternal: what plugins (the Zoom plugin) change about the view; see
+/// `eternal_plugin_api::ViewTweaks`.
+#[derive(Clone, Copy)]
+pub struct PluginView {
+    pub fov_scale: f32,
+    pub hand_fov_scale: f32,
+    pub look_scale: f32,
+    /// Above 0: the smooth camera, at this speed.
+    pub smooth_camera: f32,
+    pub bob_scale: f32,
+}
+
+impl Default for PluginView {
+    fn default() -> Self {
+        Self {
+            fov_scale: 1.0,
+            hand_fov_scale: 1.0,
+            look_scale: 1.0,
+            smooth_camera: 0.0,
+            bob_scale: 1.0,
+        }
+    }
 }
 
 /// `turnPlayer`'s `invertMouseX`/`Y` negation.
@@ -149,6 +198,24 @@ pub struct Camera {
     /// Projection far plane, scaled with render distance (vanilla
     /// `Camera.depthFar` = render distance in blocks * 4).
     depth_far: f32,
+    /// Eternal: plugins' view changes, and the smooth camera's state.
+    pub plugin_view: PluginView,
+    smooth_turn: [SmoothDouble; 2],
+    /// Eternal: what a frame asked for more than once, kept with the inputs
+    /// it was built from so a changed camera rebuilds it.
+    memo: ViewMemo,
+}
+
+/// Eternal: the inputs of a memoised value, as bit patterns.
+type MemoKey<const N: usize> = [u32; N];
+
+type Planes = [[f32; 4]; 6];
+
+#[derive(Default)]
+struct ViewMemo {
+    effect: Cell<Option<(MemoKey<12>, Mat4)>>,
+    frustum: Cell<Option<(MemoKey<8>, Planes)>>,
+    frustum_wide: Cell<Option<(MemoKey<8>, Planes)>>,
 }
 
 impl Camera {
@@ -176,6 +243,9 @@ impl Camera {
             hurt_dir: 0.0,
             damage_tilt_strength: 1.0,
             depth_far: MIN_FAR,
+            plugin_view: PluginView::default(),
+            smooth_turn: Default::default(),
+            memo: ViewMemo::default(),
         }
     }
 
@@ -199,7 +269,30 @@ impl Camera {
     /// The same composed transform is also applied to the first-person
     /// arm/item.
     pub fn view_effect_matrix(&self) -> Mat4 {
-        self.death_matrix() * self.hurt_matrix() * self.bob_matrix()
+        // Eternal: built once while its inputs hold still (a frame asks about
+        // eight times).
+        let key = [
+            self.death_time.to_bits(),
+            u32::from(self.top_down.is_some()),
+            u32::from(self.hurt_time),
+            self.hurt_dir.to_bits(),
+            self.damage_tilt_strength.to_bits(),
+            self.render_partial_tick.to_bits(),
+            u32::from(self.bob_enabled) | (self.mode as u32) << 1,
+            self.bob_amount.to_bits(),
+            self.bob_walk_dist.to_bits(),
+            self.plugin_view.bob_scale.to_bits(),
+            0,
+            0,
+        ];
+        if let Some((cached, matrix)) = self.memo.effect.get()
+            && cached == key
+        {
+            return matrix;
+        }
+        let matrix = self.death_matrix() * self.hurt_matrix() * self.bob_matrix();
+        self.memo.effect.set(Some((key, matrix)));
+        matrix
     }
 
     fn death_matrix(&self) -> Mat4 {
@@ -241,7 +334,7 @@ impl Camera {
         // Vanilla's `backwardsInterpolatedWalkDistance` is the negated walk
         // distance.
         let f = -self.bob_walk_dist;
-        let bob = self.bob_amount;
+        let bob = self.bob_amount * self.plugin_view.bob_scale;
         let tx = (f * PI).sin() * bob * 0.5;
         let ty = -((f * PI).cos() * bob).abs();
         let roll_deg = (f * PI).sin() * bob * 3.0;
@@ -265,11 +358,28 @@ impl Camera {
 
         if input.is_cursor_captured() {
             let (dx, dy) = input.consume_mouse_delta();
-            let mouse_sensitivity = mouse_sensitivity_multiplier(sensitivity);
-            self.turn(
-                dx as f32 * mouse_sensitivity * invert_sign(invert_x),
-                dy as f32 * mouse_sensitivity * invert_sign(invert_y),
-            );
+            let look = self.plugin_view.look_scale;
+            let smooth = self.plugin_view.smooth_camera;
+            if smooth > 0.0 {
+                // Vanilla `turnPlayer`'s smoothCamera branch; `Entity.turn`
+                // scales by 0.15.
+                let s = f64::from(sensitivity) * 0.6 + 0.2;
+                let f = s * s * s * 8.0;
+                let accel = f64::from(dt) * f * f64::from(smooth);
+                let x = self.smooth_turn[0].next(dx * f, accel);
+                let y = self.smooth_turn[1].next(dy * f, accel);
+                self.turn(
+                    x as f32 * 0.15 * look * invert_sign(invert_x),
+                    y as f32 * 0.15 * look * invert_sign(invert_y),
+                );
+            } else {
+                self.smooth_turn = Default::default();
+                let mouse_sensitivity = mouse_sensitivity_multiplier(sensitivity) * look;
+                self.turn(
+                    dx as f32 * mouse_sensitivity * invert_sign(invert_x),
+                    dy as f32 * mouse_sensitivity * invert_sign(invert_y),
+                );
+            }
         }
     }
 
@@ -371,7 +481,7 @@ impl Camera {
 
     pub fn fov_radians(&self, partial_tick: f32) -> f32 {
         let modifier = self.old_fov_modifier.lerp(self.fov_modifier, partial_tick);
-        let mut fov = self.base_fov_degrees * modifier;
+        let mut fov = self.base_fov_degrees * modifier * self.plugin_view.fov_scale;
         if self.death_time > 0.0 {
             fov /= death_fov_divisor(self.death_time);
         }
@@ -382,7 +492,7 @@ impl Camera {
     /// receives death/fluid FOV effects, but not the dynamic player FOV
     /// modifier.
     pub fn hud_fov_radians(&self) -> f32 {
-        let mut fov = DEFAULT_FOV_DEGREES;
+        let mut fov = DEFAULT_FOV_DEGREES * self.plugin_view.hand_fov_scale;
         if self.death_time > 0.0 {
             fov /= death_fov_divisor(self.death_time);
         }
@@ -390,7 +500,31 @@ impl Camera {
     }
 
     pub fn frustum_planes(&self) -> [[f32; 4]; 6] {
-        Self::planes_from_view_projection(self.culling_view_projection(self.culling_fov()))
+        self.memo_frustum(&self.memo.frustum, self.culling_fov())
+    }
+
+    /// Eternal: the planes for `fov`, rebuilt only when the view or `fov`
+    /// changed since the last ask in `slot`.
+    fn memo_frustum(&self, slot: &Cell<Option<(MemoKey<8>, Planes)>>, fov: f32) -> [[f32; 4]; 6] {
+        let look = self.render_look_dir();
+        let key = [
+            look.y_rot_deg().to_bits(),
+            look.x_rot_deg().to_bits(),
+            self.mode as u32,
+            self.top_down.map_or(0, |h| h.to_bits() | 1),
+            fov.to_bits(),
+            self.aspect_ratio.to_bits(),
+            self.depth_far.to_bits(),
+            u32::from(self.top_down.is_some()),
+        ];
+        if let Some((cached, planes)) = slot.get()
+            && cached == key
+        {
+            return planes;
+        }
+        let planes = Self::planes_from_view_projection(self.culling_view_projection(fov));
+        slot.set(Some((key, planes)));
+        planes
     }
 
     /// Frustum planes for a FOV widened by `extra_radians` (clamped below
@@ -398,7 +532,7 @@ impl Camera {
     /// scheduling.
     pub fn frustum_planes_dilated(&self, extra_radians: f32) -> [[f32; 4]; 6] {
         let fov = (self.culling_fov() + extra_radians).min(2.96);
-        Self::planes_from_view_projection(self.culling_view_projection(fov))
+        self.memo_frustum(&self.memo.frustum_wide, fov)
     }
 
     fn culling_fov(&self) -> f32 {
@@ -621,6 +755,11 @@ impl Camera {
         self.view_projection_with_planes(fov, NEAR, self.depth_far)
     }
 
+    /// Eternal: the field of view this frame draws with.
+    pub fn render_fov_radians(&self) -> f32 {
+        self.fov_radians(self.render_partial_tick)
+    }
+
     /// The view projection distant terrain draws with, out to `far` blocks.
     pub fn distant_view_projection(&self, far: f32) -> Mat4 {
         self.view_projection_with_planes(
@@ -665,6 +804,8 @@ pub struct CameraUniform {
     /// lanes above. Appended last so shaders that don't fog can keep their
     /// shorter prefix declarations.
     fog_env: [f32; 4],
+    /// Eternal: Dynamic Lights, last so shorter prefixes still match.
+    dynamic: super::dynamic_lights::DynamicLights,
 }
 
 // Vanilla FogType.WATER defaults (EnvironmentAttributes): color 0xFF050533,
@@ -728,8 +869,15 @@ impl CameraUniform {
             fog_color: [fog_rgb[0], fog_rgb[1], fog_rgb[2], fog_end],
             camera_block: anchor.as_ivec3().extend(0).to_array(),
             fog_env: [env_start, env_end, 0.0, 0.0],
+            dynamic: Default::default(),
         }
         .with_cardinal_light(sky.cardinal_light)
+    }
+
+    /// Eternal: the dynamic lights this frame's shaders see.
+    pub fn with_dynamic_lights(mut self, lights: &super::dynamic_lights::DynamicLights) -> Self {
+        self.dynamic = *lights;
+        self
     }
 
     /// Lights directional shading (`light.glsl`) as `cardinal_light` does.
@@ -754,6 +902,7 @@ impl CameraUniform {
             fog_color: [0.0, 0.0, 0.0, f32::MAX],
             camera_block: [0; 4],
             fog_env: [f32::MAX, f32::MAX, 0.0, 0.0],
+            dynamic: Default::default(),
         }
     }
 }
@@ -774,6 +923,28 @@ mod tests {
     }
 
     /// In front of the player the camera turns around and its pitch flips.
+    #[test]
+    fn memoised_views_follow_the_camera() {
+        let mut camera = Camera::new(1.5);
+        let first = camera.frustum_planes();
+        assert_eq!(first, camera.frustum_planes());
+        let wide = camera.frustum_planes_dilated(0.2);
+        assert_ne!(first, wide);
+        camera.look_dir = LookDirection::new(90.0, 10.0);
+        assert_ne!(first, camera.frustum_planes());
+        camera.base_fov_degrees = 100.0;
+        let fresh = {
+            let mut c = Camera::new(1.5);
+            c.look_dir = LookDirection::new(90.0, 10.0);
+            c.base_fov_degrees = 100.0;
+            c
+        };
+        assert_eq!(camera.frustum_planes(), fresh.frustum_planes());
+        assert_eq!(camera.view_effect_matrix(), fresh.view_effect_matrix());
+        camera.set_hurt(8, 30.0, 1.0);
+        assert_ne!(camera.view_effect_matrix(), fresh.view_effect_matrix());
+    }
+
     #[test]
     fn the_front_camera_faces_back() {
         let mut camera = Camera::new(16.0 / 9.0);
@@ -982,5 +1153,16 @@ mod tests {
                 camera.look_dir.x_rot_deg()
             );
         }
+    }
+
+    /// Eternal: sprint-flying at the slider's 110 degrees widens the view to
+    /// ~139 (110 * 1.1 flying * 1.15 sprint). The near plane's rectangle must
+    /// stay inside the 0.3 half-width hitbox at 16:9 and above the 0.18 gap
+    /// between the eye and a ceiling, or the view clips into the block.
+    #[test]
+    fn near_plane_stays_inside_hitbox_at_max_dynamic_fov() {
+        let half_h = NEAR * (110.0_f32 * 1.1 * 1.15 / 2.0).to_radians().tan();
+        assert!(half_h < 0.18, "vertical half-extent {half_h}");
+        assert!(half_h * 16.0 / 9.0 < 0.3, "horizontal half-extent");
     }
 }

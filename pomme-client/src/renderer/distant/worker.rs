@@ -14,6 +14,7 @@ use parking_lot::{Mutex, RwLock};
 use super::build::{BuiltSection, Factory};
 use super::colors::DistantColors;
 use super::models::{ModelFactory, ModelTile};
+use super::pregen::{Generated, Pregen, TerrainSource};
 use super::section::{SectionKey, WorldSection};
 use super::voxel::States;
 use super::world::{Changed, World, ingest_order};
@@ -130,6 +131,12 @@ enum Job {
         dir: Option<PathBuf>,
         generation: u32,
     },
+    /// Eternal: generate columns never seen from `source`, past the `near`
+    /// chunks the server sends; `None` stops.
+    Generator {
+        source: Option<Arc<dyn TerrainSource>>,
+        near: i32,
+    },
     /// Writes what's unsaved.
     Flush,
     /// Writes what's unsaved and ends the thread.
@@ -152,6 +159,10 @@ pub(crate) struct DistantUpdate {
     pub sections: Vec<BuiltSection>,
     pub tiles: Vec<ModelTile>,
     pub tints: Option<Vec<u32>>,
+    /// Eternal: model ids started over: every section drawn before refers
+    /// to models whose tiles are being overwritten, so the renderer drops
+    /// them before taking this update's.
+    pub models_reset: bool,
     reset: u32,
 }
 
@@ -175,6 +186,8 @@ pub(crate) struct DistantTerrain {
     generation: u32,
     /// Counts the times the option turned on ([`Job::RendererReset`]).
     resets: u32,
+    /// The generator last sent, by address, and its near distance.
+    generator: Option<(usize, i32)>,
 }
 
 impl DistantTerrain {
@@ -190,6 +203,8 @@ impl DistantTerrain {
         let thread = std::thread::Builder::new()
             .name("distant-terrain".into())
             .spawn(move || {
+                // Eternal: background work, below the render thread.
+                crate::renderer::chunk::mesher::lower_current_thread_priority();
                 for thread in earlier {
                     let _ = thread.join();
                 }
@@ -207,6 +222,7 @@ impl DistantTerrain {
             cache: None,
             generation: 0,
             resets: 0,
+            generator: None,
         }
     }
 
@@ -270,6 +286,21 @@ impl DistantTerrain {
             },
         );
         let _ = self.wake.try_send(());
+    }
+
+    /// Eternal: generates the columns never seen from `source` out to the
+    /// distant terrain's distance, past the `near` chunks the server sends;
+    /// `None` stops. Cheap to call every frame.
+    pub fn set_generator(&mut self, source: Option<Arc<dyn TerrainSource>>, near: u32) {
+        let near = near as i32;
+        let key = source
+            .as_ref()
+            .map(|source| (Arc::as_ptr(source).cast::<()>() as usize, near));
+        if key == self.generator {
+            return;
+        }
+        self.generator = key;
+        let _ = self.jobs.send(Job::Generator { source, near });
     }
 
     pub fn set_colors(&self, colors: Arc<DistantColors>) {
@@ -379,10 +410,10 @@ pub(crate) fn folder_name(name: &str) -> String {
         .collect()
 }
 
-/// Where `dimension`'s sections go under `cache`, versioned with the file
-/// format.
+/// `dimension`'s folder under `cache`. Eternal: the world picks its
+/// versioned folders inside it (`world.rs`), so it finds Pomme's too.
 fn dimension_dir(cache: Option<&Path>, dimension: &str) -> Option<PathBuf> {
-    Some(cache?.join(folder_name(dimension)).join("sections-v2"))
+    Some(cache?.join(folder_name(dimension)))
 }
 
 /// How long the thread may sleep: not at all with captures queued, else
@@ -535,7 +566,7 @@ impl Store {
 struct Worker {
     colors: Arc<DistantColors>,
     models: ModelFactory,
-    states: States,
+    states: Arc<States>,
     factory: Factory,
     updates: Sender<DistantUpdate>,
     captures: Arc<Mutex<CaptureQueue>>,
@@ -549,6 +580,8 @@ struct Worker {
     tints_sent: bool,
     /// The renderer's last [`Job::RendererReset`].
     reset: u32,
+    /// Eternal: columns generated ahead of the player.
+    pregen: Pregen,
 }
 
 impl Worker {
@@ -558,8 +591,10 @@ impl Worker {
         captures: Arc<Mutex<CaptureQueue>>,
         in_memory: bool,
     ) -> Self {
+        let states = Arc::new(States::new(colors.table()));
         Self {
-            states: States::new(colors.table()),
+            pregen: Pregen::new(Arc::clone(&states)),
+            states,
             colors,
             models: ModelFactory::new(),
             factory: Factory::new(),
@@ -576,17 +611,24 @@ impl Worker {
 
     fn run(mut self, jobs: &Receiver<Job>, wake: &Receiver<()>) {
         let captures = Arc::clone(&self.captures);
+        let generated = self.pregen.done.clone();
         loop {
             let wait = sleep_for(
-                !captures.lock().is_empty(),
+                !captures.lock().is_empty() || self.pregen.wants_more(),
                 self.dirty.values().min().copied(),
                 self.store.last_save,
             );
             // Sleeps until there's something to do: a job, a capture, a
-            // section ready to mesh or a save due.
+            // generated column, a section ready to mesh or a save due.
             let stop = crossbeam_channel::select! {
                 recv(jobs) -> job => self.handle(job.ok()),
                 recv(wake) -> _ => false,
+                recv(generated) -> column => {
+                    if let Ok(column) = column {
+                        self.take_generated(column);
+                    }
+                    false
+                }
                 default(wait) => false,
             };
             if stop || self.take_jobs(jobs) {
@@ -601,6 +643,16 @@ impl Worker {
             });
             if stop {
                 break;
+            }
+            let start = Instant::now();
+            while start.elapsed() < Pregen::slice() {
+                let Ok(column) = generated.try_recv() else {
+                    break;
+                };
+                self.take_generated(column);
+            }
+            if let Some(dimension) = self.pregen.dimension().cloned() {
+                self.pregen.top_up(self.store.world(&dimension));
             }
             self.mesh_nearest();
             if self.store.last_save.elapsed() >= SAVE_EVERY {
@@ -630,6 +682,26 @@ impl Worker {
         let Some(changed) = self.store.ingest(&self.states, dimension, capture) else {
             return;
         };
+        self.mark_changed(dimension, changed);
+    }
+
+    /// Eternal: writes a generated column in, if it's still wanted.
+    fn take_generated(&mut self, column: Generated) {
+        let dimension = Arc::clone(&column.dimension);
+        let world = self.store.world(&dimension);
+        let Some(column) = self.pregen.accept(column, world) else {
+            return;
+        };
+        let mut changed = Vec::new();
+        for section in &column.sections {
+            changed.extend(world.insert_update(section));
+        }
+        self.mark_changed(&dimension, changed);
+    }
+
+    /// Marks the meshed sections `changed`, and their neighbours across the
+    /// sides the change reached, for meshing again.
+    fn mark_changed(&mut self, dimension: &Arc<str>, changed: Vec<Changed>) {
         if self
             .view
             .as_ref()
@@ -657,14 +729,35 @@ impl Worker {
         match job {
             None | Some(Job::Stop) => return true,
             Some(Job::Colors(colors)) => {
-                if !colors.same_models(&self.colors) {
+                let models_reset = !colors.same_models(&self.colors);
+                if models_reset {
                     // Ids start over; the new tiles overwrite the old.
                     self.models = ModelFactory::new();
-                    self.states = States::new(colors.table());
+                    self.states = Arc::new(States::new(colors.table()));
+                    self.pregen.set_states(Arc::clone(&self.states));
                 }
                 self.colors = colors;
                 self.tints_sent = false;
-                self.remesh_all();
+                if models_reset {
+                    // Eternal: what was drawn names the old ids, which the
+                    // new tiles now hold other blocks' faces under (far hills
+                    // drew planks and stone bricks until remeshed): dropped
+                    // instead, and meshed again as the renderer asks.
+                    self.meshed.clear();
+                    self.dirty.clear();
+                    if let Some(view) = &self.view {
+                        let _ = self.updates.send(DistantUpdate {
+                            dimension: Arc::clone(&view.dimension),
+                            sections: Vec::new(),
+                            tiles: Vec::new(),
+                            tints: None,
+                            models_reset: true,
+                            reset: self.reset,
+                        });
+                    }
+                } else {
+                    self.remesh_all();
+                }
             }
             Some(Job::RendererReset(reset)) => {
                 self.reset = reset;
@@ -673,7 +766,10 @@ impl Worker {
                 self.meshed.clear();
                 self.dirty.clear();
             }
-            Some(Job::RendererGone) => self.view = None,
+            Some(Job::RendererGone) => {
+                self.view = None;
+                self.pregen.set_view(None);
+            }
             Some(Job::View(view)) => {
                 if self
                     .view
@@ -685,6 +781,13 @@ impl Worker {
                     self.dirty.clear();
                 }
                 self.store.keep_only(&view.dimension);
+                let chunk = ChunkPos {
+                    x: (view.x / 16.0).floor() as i32,
+                    z: (view.z / 16.0).floor() as i32,
+                };
+                let radius = (view.radius / 16.0) as i32;
+                self.pregen
+                    .set_view(Some((Arc::clone(&view.dimension), chunk, radius)));
                 self.view = Some(view);
             }
             Some(Job::Request(keys)) => {
@@ -700,7 +803,22 @@ impl Worker {
                     self.dirty.remove(&key);
                 }
             }
+            Some(Job::Generator { source, near }) => self.pregen.set_source(source, near),
             Some(Job::Cache { dir, generation }) => {
+                // What's on its way back is for the folder before.
+                self.pregen.forget();
+                let view = self.view.as_ref().map(|view| {
+                    let chunk = ChunkPos {
+                        x: (view.x / 16.0).floor() as i32,
+                        z: (view.z / 16.0).floor() as i32,
+                    };
+                    (
+                        Arc::clone(&view.dimension),
+                        chunk,
+                        (view.radius / 16.0) as i32,
+                    )
+                });
+                self.pregen.set_view(view);
                 if self.store.set_cache(dir, generation) {
                     // What the renderer holds, meshed again from the new
                     // folder.
@@ -759,6 +877,7 @@ impl Worker {
             sections,
             tiles: self.models.take_tiles(),
             tints: (!std::mem::replace(&mut self.tints_sent, true)).then(|| self.colors.tint_lut()),
+            models_reset: false,
             reset: self.reset,
         });
     }
@@ -796,12 +915,9 @@ mod tests {
         States::new(BlockStateTable::native())
     }
 
-    /// The level-0 section file of column `x`'s bottom section in `dir`.
-    fn file(dir: &Path, x: i32) -> PathBuf {
-        let SectionKey { level, x, y, z } = SectionKey::of_vanilla(0, x, 0, 0);
-        dimension_dir(Some(dir), "overworld")
-            .expect("a cache dir")
-            .join(format!("{level}.{x}.{y}.{z}.bin"))
+    /// Whether column `x`'s bottom level-0 section is saved in `dir`.
+    fn saved(dir: &Path, x: i32) -> bool {
+        World::new(dimension_dir(Some(dir), "overworld")).load(SectionKey::of_vanilla(0, x, 0, 0))
     }
 
     #[test]
@@ -852,13 +968,13 @@ mod tests {
         assert!(store.ingest(&states, &overworld, lit(0, 0)).is_some());
 
         assert!(store.set_cache(Some(new.clone()), 1), "another folder's");
-        assert!(file(&old, 0).exists(), "written to the old folder");
+        assert!(saved(&old, 0), "written to the old folder");
         assert!(store.worlds.is_empty());
         assert!(store.ingest(&states, &overworld, lit(4, 0)).is_none());
         assert!(store.ingest(&states, &overworld, lit(8, 1)).is_some());
         store.save();
-        assert!(!file(&new, 4).exists() && !file(&old, 4).exists());
-        assert!(file(&new, 8).exists());
+        assert!(!saved(&new, 4) && !saved(&old, 4));
+        assert!(saved(&new, 8));
         for dir in [old, new] {
             std::fs::remove_dir_all(dir).unwrap();
         }
@@ -877,9 +993,9 @@ mod tests {
         captures.lock().push("overworld".into(), lit(10, 1));
         store.take_all(&states, &captures);
         for x in [6, 0, 2] {
-            assert!(file(&dir, x).exists());
+            assert!(saved(&dir, x));
         }
-        assert!(!file(&dir, 10).exists());
+        assert!(!saved(&dir, 10));
         let left: Vec<i32> = std::iter::from_fn(|| next(&captures))
             .map(|(_, capture)| capture.pos.x)
             .collect();

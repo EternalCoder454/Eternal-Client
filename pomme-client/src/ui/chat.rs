@@ -8,8 +8,8 @@ use pomme_item::components::{AttributeModifiers, MaxDamage, Rarity};
 use pomme_registry::builtin::ItemKind;
 use simdnbt::owned::{NbtCompound, NbtTag};
 
-use super::common;
 use super::confirm_screen::{CONFIRM_BUTTON_WIDTH, ConfirmScreen};
+use super::{chat_extras, common};
 use crate::app::input::KeyBindings;
 use crate::chat_component::{
     Argument, ClickEvent, Component, HoverEvent, ResolvedStyle, list_elements, normalize_identifier,
@@ -117,6 +117,12 @@ pub struct ChatOptions {
     pub auto_suggestions: bool,
     pub only_secure: bool,
     pub save_drafts: bool,
+    /// Eternal: a line repeating the last stacks onto it as `(x2)`.
+    pub stack_repeats: bool,
+    /// Eternal: each line starts with the time it arrived.
+    pub timestamps: bool,
+    /// Eternal: a line from a listed player starts with their face.
+    pub heads: bool,
 }
 
 impl Default for ChatOptions {
@@ -137,6 +143,9 @@ impl Default for ChatOptions {
             auto_suggestions: true,
             only_secure: false,
             save_drafts: false,
+            stack_repeats: true,
+            timestamps: false,
+            heads: true,
         }
     }
 }
@@ -368,6 +377,8 @@ pub struct ChatBuildContext<'a> {
     pub gui_scale: f32,
     pub cursor: (f32, f32),
     pub clicked: bool,
+    /// Eternal: a right-click copies the line under it.
+    pub right_clicked: bool,
     pub shift: bool,
     /// A screen (a server dialog) covers the chat: it draws as the Hud's
     /// unfocused backlog and takes no input.
@@ -389,6 +400,11 @@ struct ChatLine {
     tag: Option<ChatMessageTag>,
     /// Lazily wrapped display lines (vanilla `trimmedMessages`).
     wrapped: OnceCell<Vec<Vec<TextSpan>>>,
+    /// Eternal: when it arrived (`HH:MM`), how many times more it came, and
+    /// its sender's face (`chat_extras`).
+    time: String,
+    repeats: u32,
+    head: chat_extras::Head,
 }
 
 struct PendingChatLine {
@@ -409,23 +425,37 @@ impl ChatLine {
     fn wrapped(
         &self,
         chat_width: f32,
-        chat_colors: bool,
+        options: &ChatOptions,
         width0: &dyn Fn(&[TextSpan]) -> f32,
     ) -> &[Vec<TextSpan>] {
         self.wrapped.get_or_init(|| {
-            let max_width = if matches!(self.tag, Some(ChatMessageTag::Modified { .. })) {
+            let mut max_width = if matches!(self.tag, Some(ChatMessageTag::Modified { .. })) {
                 // Vanilla reserves icon.width + margin-left + 2 = 9 + 4 + 2.
                 chat_width - 15.0
             } else {
                 chat_width
             };
-            let spans = legacy_format_spans(&self.spans, chat_colors);
+            // Eternal: the time before the line, the repeats after it, and
+            // room for the sender's face.
+            if self.head_shown(options) {
+                max_width -= chat_extras::HEAD_INDENT;
+            }
+            let mut spans: Vec<TextSpan> = chat_extras::prefix(&self.time, options.timestamps)
+                .into_iter()
+                .collect();
+            spans.extend(legacy_format_spans(&self.spans, options.colors));
+            spans.extend(chat_extras::suffix(self.repeats));
             wrap_spans(&spans, max_width.max(1.0), width0)
         })
     }
 
     fn invalidate_wrap(&mut self) {
         self.wrapped = OnceCell::new();
+    }
+
+    /// Eternal: whether the line is drawn with its sender's face.
+    fn head_shown(&self, options: &ChatOptions) -> bool {
+        options.heads && self.head.uuid().is_some()
     }
 }
 
@@ -591,6 +621,30 @@ pub struct ChatState {
     /// Settings replaced, re-opened when settings close (vanilla re-inits
     /// the parent screen).
     settings_parent: Option<(String, bool, bool)>,
+    /// Eternal: while Ctrl+F searches the backlog, the draft the search
+    /// replaced in the input.
+    search_draft: Option<String>,
+    /// Eternal: when and where a right-click last copied a line.
+    copied: Option<(Instant, (f32, f32))>,
+}
+
+/// Eternal: the backlog and what was sent outlive the connection.
+#[cfg(not(test))]
+impl Drop for ChatState {
+    fn drop(&mut self) {
+        let lines = self
+            .messages
+            .drain(..)
+            .map(|line| chat_extras::KeptLine {
+                spans: line.spans,
+                received: line.received,
+                time: line.time,
+                repeats: line.repeats,
+                head: line.head,
+            })
+            .collect();
+        chat_extras::keep(lines, std::mem::take(&mut self.sent_history));
+    }
 }
 
 impl ChatState {
@@ -641,6 +695,68 @@ impl ChatState {
             latest_draft: None,
             is_restored_draft: false,
             settings_parent: None,
+            search_draft: None,
+            copied: None,
+        }
+    }
+
+    /// Eternal: a chat holding what the last connection's did.
+    pub fn restored() -> Self {
+        let mut chat = Self::new();
+        let (lines, sent) = chat_extras::restore();
+        chat.messages = lines
+            .into_iter()
+            .map(|line| ChatLine {
+                spans: line.spans,
+                received: line.received,
+                signature: None,
+                source: ChatMessageSource::SystemClient,
+                tag: None,
+                wrapped: OnceCell::new(),
+                time: line.time,
+                repeats: line.repeats,
+                head: line.head,
+            })
+            .collect();
+        chat.history_pos = sent.len();
+        chat.sent_history = sent;
+        chat
+    }
+
+    /// Eternal: Ctrl+F. Searching swaps the draft out of the input for the
+    /// query; stopping swaps it back.
+    fn toggle_search(&mut self, inner_w: f32, width_fn: &dyn Fn(&str) -> f32) {
+        let restore = match self.search_draft.take() {
+            Some(draft) => draft,
+            None => {
+                self.search_draft = Some(self.input.value().to_owned());
+                String::new()
+            }
+        };
+        self.input.set_value(&restore, inner_w, width_fn);
+        self.clear_suggestions();
+        self.scroll_pos = 0;
+    }
+
+    /// Eternal: whether a search, if one is running, shows `line`.
+    fn search_shows(&self, line: &ChatLine) -> bool {
+        self.search_draft.is_none()
+            || chat_extras::matches_search(&chat_extras::plain(&line.spans), self.input.value())
+    }
+
+    /// Eternal: finds the senders of lines that arrived since the last call,
+    /// by name in `players` (name, UUID).
+    pub fn resolve_heads<'a>(&mut self, players: impl Fn(&str) -> Option<String> + 'a) {
+        for line in self.messages.iter_mut().rev() {
+            if line.head != chat_extras::Head::Unresolved {
+                break;
+            }
+            let text = chat_extras::plain(&line.spans);
+            line.head = match chat_extras::sender_name(&text).and_then(&players) {
+                Some(uuid) => chat_extras::Head::Some(uuid),
+                None => chat_extras::Head::None,
+            };
+            line.invalidate_wrap();
         }
     }
 
@@ -648,7 +764,10 @@ impl ChatState {
         let previous = self.options;
         let wrap_changed = (previous.width - options.width).abs() > f32::EPSILON
             || (previous.scale - options.scale).abs() > f32::EPSILON
-            || previous.colors != options.colors;
+            || previous.colors != options.colors
+            // Eternal: timestamps and faces change what each line holds.
+            || previous.timestamps != options.timestamps
+            || previous.heads != options.heads;
         self.options = options;
         if wrap_changed {
             for message in &mut self.messages {
@@ -739,6 +858,25 @@ impl ChatState {
         });
     }
 
+    /// A message a plugin hid: never shown, but acknowledged as a shown one
+    /// is, so the signed-chat chain stays in step with the server.
+    pub fn push_message_hidden(
+        &mut self,
+        signature: Option<[u8; 256]>,
+        source: ChatMessageSource,
+        tag: Option<ChatMessageTag>,
+    ) {
+        self.enqueue_or_accept(PendingChatLine {
+            spans: Vec::new(),
+            signature,
+            ack_signature: signature,
+            force_hidden_ack: false,
+            suppress_display: true,
+            source,
+            tag,
+        });
+    }
+
     pub fn push_validation_error(
         &mut self,
         spans: Vec<TextSpan>,
@@ -811,6 +949,22 @@ impl ChatState {
             tag,
             ..
         } = pending;
+        // Eternal: an unsigned line repeating the last one stacks onto it.
+        if self.options.stack_repeats
+            && signature.is_none()
+            && let Some(last) = self.messages.back_mut()
+            && last.signature.is_none()
+            && last.source == source
+            && last.tag == tag
+            && chat_extras::plain(&last.spans) == chat_extras::plain(&spans)
+        {
+            last.repeats += 1;
+            last.received = now;
+            last.time = chat_extras::clock();
+            last.invalidate_wrap();
+            self.mark_processed(ack_signature, !force_hidden_ack);
+            return true;
+        }
         self.messages.push_back(ChatLine {
             spans,
             received: now,
@@ -818,6 +972,9 @@ impl ChatState {
             source,
             tag,
             wrapped: OnceCell::new(),
+            time: chat_extras::clock(),
+            repeats: 0,
+            head: chat_extras::Head::Unresolved,
         });
         if self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -1016,6 +1173,11 @@ impl ChatState {
     /// Vanilla `ChatScreen.removed`: what happens to the draft depends on why
     /// the screen went away.
     pub fn close(&mut self, reason: ChatExitReason) {
+        // Eternal: closing ends a search, putting the draft back first.
+        if let Some(draft) = self.search_draft.take() {
+            self.input
+                .set_value(&draft, f32::MAX, &|s: &str| s.len() as f32);
+        }
         if self.open {
             let value = self.input.value();
             let discard = match reason {
@@ -1509,6 +1671,16 @@ impl ChatState {
 
         let mut clipboard = SystemClipboard;
         for ev in events {
+            // Eternal: Ctrl+F starts or stops searching the backlog.
+            if let TextInputEvent::Key {
+                code: winit::keyboard::KeyCode::KeyF,
+                mods,
+            } = ev
+                && mods.ctrl
+            {
+                self.toggle_search(inner_w, width_fn);
+                continue;
+            }
             if self.is_restored_draft
                 && matches!(
                     ev,
@@ -1523,8 +1695,11 @@ impl ChatState {
             }
             let before = self.input.value().to_owned();
             self.input.handle(ev, &mut clipboard, inner_w, width_fn);
-            if self.input.value() != before {
+            // Eternal: a search query asks the server for nothing.
+            if self.input.value() != before && self.search_draft.is_none() {
                 self.on_edited(tree);
+            } else if self.input.value() != before {
+                self.scroll_pos = 0;
             }
         }
 
@@ -1543,6 +1718,11 @@ impl ChatState {
         }
 
         if enter {
+            // Eternal: Enter ends a search rather than sending it.
+            if self.search_draft.is_some() {
+                self.toggle_search(inner_w, width_fn);
+                return None;
+            }
             if !self.has_allowed_input() {
                 return None;
             }
@@ -1683,6 +1863,7 @@ impl ChatState {
             gui_scale: gs,
             cursor,
             clicked,
+            right_clicked,
             shift,
             covered,
             command_tree,
@@ -1729,7 +1910,8 @@ impl ChatState {
             .messages
             .iter()
             .filter(|m| self.source_visible(m.source))
-            .map(|m| m.wrapped(chat_width, self.options.colors, &width0).len())
+            .filter(|m| self.search_shows(m))
+            .map(|m| m.wrapped(chat_width, &self.options, &width0).len())
             .sum();
         // Clamp the scroll to the wrapped backlog (vanilla scrollChat clamps
         // against `trimmedMessages`).
@@ -1761,7 +1943,11 @@ impl ChatState {
             if !focused && alpha <= 1e-5 {
                 continue;
             }
-            let wrapped = msg.wrapped(chat_width, self.options.colors, &width0);
+            // Eternal: a search shows only the lines holding it.
+            if !self.search_shows(msg) {
+                continue;
+            }
+            let wrapped = msg.wrapped(chat_width, &self.options, &width0);
             for (line_index, line) in wrapped.iter().enumerate().rev() {
                 if skipped < self.scroll_pos {
                     skipped += 1;
@@ -1784,9 +1970,36 @@ impl ChatState {
         // reaching outside their 8px line box (accents, obfuscated) aren't
         // darkened by a neighbouring row's background.
         let mut chat_text_elements = Vec::with_capacity(display.len());
+        // Eternal: each shown line's sender's face, and whether it's the
+        // message's first line, where the face goes.
+        let heads: Vec<(Option<String>, bool)> = display
+            .iter()
+            .enumerate()
+            .map(|(i, (_, _, _, _, message_id))| {
+                let line = self.messages.iter().rev().nth(*message_id);
+                let head = line
+                    .filter(|line| line.head_shown(&self.options))
+                    .and_then(|line| line.head.uuid().map(str::to_owned));
+                let first = display
+                    .get(i + 1)
+                    .is_none_or(|(_, _, _, end, next_id)| *end || next_id != message_id);
+                (head, first)
+            })
+            .collect();
+        let mut copy: Option<usize> = None;
         for (i, (line_spans, alpha, tag, end_of_entry, message_id)) in display.iter().enumerate() {
             let entry_bottom = chat_bottom - (i as f32) * lh;
             let entry_top = entry_bottom - lh;
+            // Eternal: a line with a face starts past it.
+            let (head, first_line) = &heads[i];
+            let origin = if head.is_some() {
+                origin + chat_extras::HEAD_INDENT * unit
+            } else {
+                origin
+            };
+            if focused && right_clicked && common::hit_test(cursor, [0.0, entry_top, bg_w, lh]) {
+                copy = Some(*message_id);
+            }
             let bg_a = alpha * self.options.text_background_opacity.clamp(0.0, 1.0);
             if bg_a > 1e-5 {
                 push_fill(elements, [0.0, entry_top, bg_w, lh], black(bg_a));
@@ -1852,6 +2065,15 @@ impl ChatState {
                 }
             }
 
+            if let (Some(uuid), true) = (head, first_line) {
+                chat_text_elements.push(MenuElement::SkinFace {
+                    x: origin - chat_extras::HEAD_INDENT * unit,
+                    y: text_top,
+                    size: 8.0 * unit,
+                    uuid: uuid.clone(),
+                    tint: [1.0, 1.0, 1.0, text_a],
+                });
+            }
             chat_text_elements.push(MenuElement::McText {
                 x: origin,
                 y: text_top,
@@ -1862,6 +2084,25 @@ impl ChatState {
             });
         }
         elements.extend(chat_text_elements);
+        // Eternal: a right-click copied a line.
+        if let Some(line) = copy.and_then(|id| self.messages.iter().rev().nth(id)) {
+            common::set_clipboard(&chat_extras::plain(&line.spans));
+            self.copied = Some((now, cursor));
+        }
+        if let Some((at, (x, y))) = self.copied {
+            if now.duration_since(at).as_secs_f32() < chat_extras::COPIED_SECS {
+                elements.push(MenuElement::Text {
+                    x: x + 8.0 * gs,
+                    y: y - 10.0 * gs,
+                    text: chat_extras::COPIED.into(),
+                    scale: common::FONT_SIZE * gs,
+                    color: [0.333, 1.0, 0.333, 1.0],
+                    centered: false,
+                });
+            } else {
+                self.copied = None;
+            }
+        }
 
         if hud_visible && focused && self.options.visibility != ChatVisibilitySetting::Full {
             let restricted_y = chat_bottom - (display.len() as f32 + 1.0) * lh;
@@ -2002,6 +2243,23 @@ impl ChatState {
                 [2.0 * gs, bar_y, screen_w - 4.0 * gs, input_h],
                 black(INPUT_BG_ALPHA),
             );
+            // Eternal: while searching, a note says so above the input.
+            if self.search_draft.is_some() {
+                let hint_w = text_width_fn(chat_extras::SEARCH_HINT, ui_fs);
+                push_fill(
+                    elements,
+                    [2.0 * gs, bar_y - input_h, hint_w + 4.0 * gs, input_h],
+                    black(INPUT_BG_ALPHA),
+                );
+                elements.push(MenuElement::Text {
+                    x: INPUT_X * gs,
+                    y: bar_y - input_h + (input_h - ui_fs) / 2.0,
+                    text: chat_extras::SEARCH_HINT.into(),
+                    scale: ui_fs,
+                    color: [1.0, 1.0, 0.333, 1.0],
+                    centered: false,
+                });
+            }
 
             // ChatScreen's EditBox is independent of ChatComponent scale:
             // x=4, y=height-12, width=screenWidth-4 in GUI coordinates.
@@ -2327,7 +2585,7 @@ pub(crate) fn wrapped_tooltip_lines(
     max_width: f32,
     width0: &dyn Fn(&[TextSpan]) -> f32,
 ) -> Vec<TooltipLine> {
-    wrapped_tooltip_lines_with_bindings(component, max_width, width0, &KeyBindings::default())
+    wrapped_tooltip_lines_with_bindings(component, max_width, width0, KeyBindings::defaults())
 }
 
 fn wrapped_tooltip_lines_with_bindings(
@@ -2347,7 +2605,7 @@ fn wrapped_tooltip_lines_with_bindings(
 }
 
 pub(crate) fn component_tooltip_lines(component: &Component) -> Vec<TooltipLine> {
-    component_tooltip_lines_with_bindings(component, &KeyBindings::default())
+    component_tooltip_lines_with_bindings(component, KeyBindings::defaults())
 }
 
 fn component_tooltip_lines_with_bindings(
@@ -2437,7 +2695,7 @@ pub(crate) fn item_tooltip_lines(
         raw_components,
         None,
         advanced,
-        &KeyBindings::default(),
+        KeyBindings::defaults(),
     )
 }
 
@@ -2453,7 +2711,7 @@ pub(crate) fn stack_tooltip_lines(
         None,
         Some(data.component_kinds().len()),
         advanced,
-        &KeyBindings::default(),
+        KeyBindings::defaults(),
     )
 }
 
@@ -3799,6 +4057,7 @@ mod tests {
                 gui_scale: 1.0,
                 cursor: (0.0, 0.0),
                 clicked: false,
+                right_clicked: false,
                 shift: false,
                 covered: false,
                 command_tree: None,

@@ -1,0 +1,563 @@
+# Eternal: a timing run, not a check. A wall of a heavy server's
+# decorations: 1,024 item frames (framed maps, flat and block items, glow
+# frames, an enchanted item, empty and invisible frames, turned every way),
+# 36 paintings of every size, 256 hologram armor stands, 64 named armor
+# stands, and 128 block and 128 item displays as furniture, all in view, and
+# a second wall of 512 frames behind the camera that culling must skip. VSync
+# and the frame limit are off. One `frame_times` line.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doMobSpawning false"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 180 60"
+
+[[step]]
+expect = { block = "grass_block", at = [0, -61, 0] }
+
+# Map 0 for the framed maps: some colour, then made in survival.
+
+[[step]]
+chat = "/fill -8 -61 -8 -1 -61 -1 minecraft:red_wool"
+
+[[step]]
+chat = "/fill 1 -61 1 8 -61 8 minecraft:blue_wool"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/give @s minecraft:map"
+
+[[step]]
+press = { key = "key.keyboard.1" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { slot = 36, item = "filled_map", count = 1 }
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/clear @s"
+
+# The walls: one ahead, one behind.
+
+[[step]]
+chat = "/fill -32 -60 30 31 -29 30 minecraft:stone_bricks"
+
+[[step]]
+chat = "/fill -32 -60 -31 31 -53 -31 minecraft:stone_bricks"
+
+[[step]]
+expect = { block = "stone_bricks", at = [31, -29, 30] }
+
+# Eight seed frames, each doubled right to 64 wide, then up to 16 rows.
+
+[[step]]
+chat = '/summon minecraft:item_frame -32 -60 29 {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -31 -60 29 {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -30 -60 29 {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:glow_item_frame -29 -60 29 {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -28 -60 29 {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -27 -60 29 {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/summon minecraft:glow_item_frame -26 -60 29 {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/summon minecraft:item_frame -25 -60 29 {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~8 ~ ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~8 ~ ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~16 ~ ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~16 ~ ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~32 ~ ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~32 ~ ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~ ~1 ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~ ~1 ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~ ~2 ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~ ~2 ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~ ~4 ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~ ~4 ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s0] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s0"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s1] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s1"],ItemRotation:1b,Item:{id:"minecraft:diamond_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s2] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s2"],Item:{id:"minecraft:grass_block",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s3] at @s run summon minecraft:glow_item_frame ~ ~8 ~ {Facing:2b,Tags:["s3"],ItemRotation:1b,Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":0}}}'
+
+[[step]]
+chat = '/execute as @e[tag=s4] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s4"],ItemRotation:3b,Item:{id:"minecraft:apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s5] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s5"]}'
+
+[[step]]
+chat = '/execute as @e[tag=s6] at @s run summon minecraft:glow_item_frame ~ ~8 ~ {Facing:2b,Tags:["s6"],Item:{id:"minecraft:enchanted_golden_apple",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=s7] at @s run summon minecraft:item_frame ~ ~8 ~ {Facing:2b,Tags:["s7"],Invisible:1b,ItemRotation:2b,Item:{id:"minecraft:compass",count:1}}'
+
+# 512 frames behind the camera, facing south.
+
+[[step]]
+chat = '/summon minecraft:item_frame -32 -60 -30 {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~1 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~2 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~4 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~8 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~16 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~32 ~ ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~ ~1 ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~ ~2 ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+[[step]]
+chat = '/execute as @e[tag=b] at @s run summon minecraft:item_frame ~ ~4 ~ {Facing:3b,Tags:["b"],Item:{id:"minecraft:iron_sword",count:1}}'
+
+# Paintings of every size, each in its own 5x5 cell above the frames.
+
+[[step]]
+chat = '/summon minecraft:painting -30 -42 29 {facing:2b,variant:"minecraft:kebab"}'
+
+[[step]]
+chat = '/summon minecraft:painting -25 -42 29 {facing:2b,variant:"minecraft:aztec"}'
+
+[[step]]
+chat = '/summon minecraft:painting -20 -42 29 {facing:2b,variant:"minecraft:bomb"}'
+
+[[step]]
+chat = '/summon minecraft:painting -15 -42 29 {facing:2b,variant:"minecraft:plant"}'
+
+[[step]]
+chat = '/summon minecraft:painting -10 -42 29 {facing:2b,variant:"minecraft:wanderer"}'
+
+[[step]]
+chat = '/summon minecraft:painting -5 -42 29 {facing:2b,variant:"minecraft:graham"}'
+
+[[step]]
+chat = '/summon minecraft:painting 0 -42 29 {facing:2b,variant:"minecraft:prairie_ride"}'
+
+[[step]]
+chat = '/summon minecraft:painting 5 -42 29 {facing:2b,variant:"minecraft:pool"}'
+
+[[step]]
+chat = '/summon minecraft:painting 10 -42 29 {facing:2b,variant:"minecraft:sea"}'
+
+[[step]]
+chat = '/summon minecraft:painting 15 -42 29 {facing:2b,variant:"minecraft:sunset"}'
+
+[[step]]
+chat = '/summon minecraft:painting 20 -42 29 {facing:2b,variant:"minecraft:courbet"}'
+
+[[step]]
+chat = '/summon minecraft:painting 25 -42 29 {facing:2b,variant:"minecraft:bust"}'
+
+[[step]]
+chat = '/summon minecraft:painting -30 -37 29 {facing:2b,variant:"minecraft:match"}'
+
+[[step]]
+chat = '/summon minecraft:painting -25 -37 29 {facing:2b,variant:"minecraft:stage"}'
+
+[[step]]
+chat = '/summon minecraft:painting -20 -37 29 {facing:2b,variant:"minecraft:wither"}'
+
+[[step]]
+chat = '/summon minecraft:painting -15 -37 29 {facing:2b,variant:"minecraft:void"}'
+
+[[step]]
+chat = '/summon minecraft:painting -10 -37 29 {facing:2b,variant:"minecraft:bouquet"}'
+
+[[step]]
+chat = '/summon minecraft:painting -5 -37 29 {facing:2b,variant:"minecraft:cavebird"}'
+
+[[step]]
+chat = '/summon minecraft:painting 0 -37 29 {facing:2b,variant:"minecraft:tides"}'
+
+[[step]]
+chat = '/summon minecraft:painting 5 -37 29 {facing:2b,variant:"minecraft:fern"}'
+
+[[step]]
+chat = '/summon minecraft:painting 10 -37 29 {facing:2b,variant:"minecraft:backyard"}'
+
+[[step]]
+chat = '/summon minecraft:painting 15 -37 29 {facing:2b,variant:"minecraft:pond"}'
+
+[[step]]
+chat = '/summon minecraft:painting 20 -37 29 {facing:2b,variant:"minecraft:fighters"}'
+
+[[step]]
+chat = '/summon minecraft:painting 25 -37 29 {facing:2b,variant:"minecraft:changing"}'
+
+[[step]]
+chat = '/summon minecraft:painting -30 -32 29 {facing:2b,variant:"minecraft:finding"}'
+
+[[step]]
+chat = '/summon minecraft:painting -25 -32 29 {facing:2b,variant:"minecraft:lowmist"}'
+
+[[step]]
+chat = '/summon minecraft:painting -20 -32 29 {facing:2b,variant:"minecraft:passage"}'
+
+[[step]]
+chat = '/summon minecraft:painting -15 -32 29 {facing:2b,variant:"minecraft:skeleton"}'
+
+[[step]]
+chat = '/summon minecraft:painting -10 -32 29 {facing:2b,variant:"minecraft:donkey_kong"}'
+
+[[step]]
+chat = '/summon minecraft:painting -5 -32 29 {facing:2b,variant:"minecraft:pointer"}'
+
+[[step]]
+chat = '/summon minecraft:painting 0 -32 29 {facing:2b,variant:"minecraft:pigscene"}'
+
+[[step]]
+chat = '/summon minecraft:painting 5 -32 29 {facing:2b,variant:"minecraft:burning_skull"}'
+
+[[step]]
+chat = '/summon minecraft:painting 10 -32 29 {facing:2b,variant:"minecraft:orb"}'
+
+[[step]]
+chat = '/summon minecraft:painting 15 -32 29 {facing:2b,variant:"minecraft:unpacked"}'
+
+# 256 holograms, 64 named stands, 128 block and 128 item displays.
+
+[[step]]
+chat = '/summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = '/execute as @e[tag=h] at @s run summon minecraft:armor_stand 0 -60 16 {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b,CustomName:{text:"Click to play!",color:"yellow",bold:true},Tags:["h"]}'
+
+[[step]]
+chat = "/spreadplayers 0 16 0 10 false @e[tag=h]"
+
+[[step]]
+chat = '/summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = '/execute as @e[tag=n] at @s run summon minecraft:armor_stand 0 -60 16 {ShowArms:1b,CustomNameVisible:1b,CustomName:{text:"[NPC] Guide",color:"aqua"},Tags:["n"],equipment:{mainhand:{id:"minecraft:golden_sword",count:1}}}'
+
+[[step]]
+chat = "/spreadplayers 0 16 0 10 false @e[tag=n]"
+
+[[step]]
+chat = '/summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = '/execute as @e[tag=d] at @s run summon minecraft:block_display 0 -60 16 {block_state:{Name:"minecraft:oak_stairs",Properties:{facing:"north"}},Tags:["d"]}'
+
+[[step]]
+chat = "/spreadplayers 0 16 0 10 false @e[tag=d]"
+
+[[step]]
+chat = '/summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = '/execute as @e[tag=x] at @s run summon minecraft:item_display 0 -60 16 {item:{id:"minecraft:red_wool",count:1},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.1f,0f],scale:[0.8f,0.2f,0.8f]},Tags:["x"]}'
+
+[[step]]
+chat = "/spreadplayers 0 16 0 10 false @e[tag=x]"
+
+[[step]]
+expect = { entity = "painting", variant = "unpacked" }
+
+[[step]]
+expect = { entity = "glow_item_frame", item = "enchanted_golden_apple" }
+
+[[step]]
+chat = "/tp @s 0.5 -58 1.5 0 -16"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+look_at = [0.5, -48.0, 30.0]
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "wall"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = "/fill -32 -60 30 31 -29 30 minecraft:air"
+
+[[step]]
+chat = "/fill -32 -60 -31 31 -53 -31 minecraft:air"
+

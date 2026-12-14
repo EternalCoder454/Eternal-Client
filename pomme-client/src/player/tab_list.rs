@@ -168,17 +168,16 @@ impl TabList {
     /// Vanilla PlayerTabOverlay PLAYER_COMPARATOR (PlayerTabOverlay.java:63).
     pub fn sorted_listed(&self, scoreboard: &Scoreboard) -> Vec<&TabListPlayer> {
         let mut out: Vec<&TabListPlayer> = self.players.values().filter(|p| p.listed).collect();
-        out.sort_by(|a, b| {
-            // `comparingInt(p -> -p.getTabListOrder())`: higher order first.
-            b.list_order
-                .cmp(&a.list_order)
-                .then_with(|| (a.game_mode == 3).cmp(&(b.game_mode == 3)))
-                .then_with(|| {
-                    scoreboard
-                        .team_name(&a.name)
-                        .cmp(scoreboard.team_name(&b.name))
-                })
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        // Eternal: each player's key built once, not per comparison.
+        out.sort_by_cached_key(|p| {
+            (
+                // `comparingInt(p -> -p.getTabListOrder())`: higher order
+                // first.
+                std::cmp::Reverse(p.list_order),
+                p.game_mode == 3,
+                scoreboard.team_name(&p.name),
+                p.name.to_lowercase(),
+            )
         });
         out.truncate(80);
         out

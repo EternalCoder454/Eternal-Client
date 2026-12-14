@@ -7,6 +7,8 @@ use super::*;
 
 const ACCOUNT_BTN_W: f32 = 150.0;
 const CODE_SCALE: f32 = 3.0;
+/// Eternal: the most other accounts the screen lists to switch to.
+const MAX_SWITCHES: usize = 5;
 
 /// Where a sign-in started from this screen has got to.
 #[derive(Default)]
@@ -49,7 +51,27 @@ impl SignInProgress {
 impl MainMenu {
     pub(super) fn open_account(&mut self, key_bindings: &KeyBindings) {
         self.cancel_sign_in();
+        // Eternal: the accounts to switch to, read once off the main thread
+        // (the credential store can block); the screen shows none until then.
+        let store = Arc::clone(&self.account_store);
+        self.stored_accounts.clear();
+        self.stored_accounts_load = Some(super::bg_load::BgLoad::spawn(move || {
+            let mut accounts: Vec<(String, String)> = pomme_auth::get_all_accounts(&*store)
+                .into_iter()
+                .map(|a| (a.uuid, a.username))
+                .collect();
+            accounts.sort_by_key(|(_, name)| name.to_lowercase());
+            accounts
+        }));
         self.set_screen(Screen::Account, key_bindings);
+    }
+
+    /// Eternal: signs in as the stored account `uuid`.
+    fn switch_account(&mut self, uuid: String) {
+        let store = Arc::clone(&self.account_store);
+        self.run_sign_in(true, |_| async move {
+            Ok(crate::account::restore(&*store, Some(&uuid)).await)
+        });
     }
 
     fn start_sign_in(&mut self) {
@@ -82,8 +104,9 @@ impl MainMenu {
     /// screen offers Sign In.
     pub(crate) fn restore_account(&mut self) {
         let store = Arc::clone(&self.account_store);
+        let preferred = self.preferred_account.clone();
         self.run_sign_in(false, |_| async move {
-            Ok(crate::account::restore(&*store).await)
+            Ok(crate::account::restore(&*store, preferred.as_deref()).await)
         });
     }
 
@@ -121,7 +144,10 @@ impl MainMenu {
     }
 
     pub(crate) fn forget_account(&self, uuid: &uuid::Uuid) {
-        crate::account::forget(&*self.account_store, uuid);
+        // Eternal: off the main thread, as the credential store can block.
+        let store = Arc::clone(&self.account_store);
+        let uuid = *uuid;
+        std::thread::spawn(move || crate::account::forget(&*store, &uuid));
     }
 
     fn close_account(&mut self, key_bindings: &KeyBindings) {
@@ -140,6 +166,10 @@ impl MainMenu {
         input: &MenuInput,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
+        if let Some(accounts) = self.stored_accounts_load.as_ref().and_then(|l| l.poll()) {
+            self.stored_accounts = accounts;
+            self.stored_accounts_load = None;
+        }
         let gated = self.account_gated();
         let leave = if gated { "Quit" } else { "Back" };
         if input.escape && !gated {
@@ -161,16 +191,29 @@ impl MainMenu {
             return result;
         }
 
+        // Eternal: the other stored accounts, each a button that switches
+        // to it, while signed in and nothing's under way.
+        let idle = matches!(*self.sign_in.read(), SignIn::Idle);
+        let switches: Vec<(String, String)> = if self.access_token.is_some() && idle {
+            self.stored_accounts
+                .iter()
+                .filter(|(_, name)| *name != self.username)
+                .take(MAX_SWITCHES)
+                .map(|(uuid, name)| (format!("Switch to {name}"), uuid.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (lines, code, buttons): (Vec<String>, Option<String>, Vec<&str>) =
             match (&self.access_token, &*self.sign_in.read()) {
-                (Some(_), _) => (
+                (Some(_), SignIn::Idle) => (
                     vec![format!("Signed in as {}", self.username)],
                     None,
-                    vec!["Sign Out", "Back"],
+                    vec!["Add Account", "Sign Out", "Back"],
                 ),
                 (None, SignIn::Idle) if gated => (
                     vec![
-                        "Pomme needs a Minecraft account.".into(),
+                        "Eternal Client needs a Minecraft account.".into(),
                         "Sign in with the Microsoft account that owns Minecraft.".into(),
                     ],
                     None,
@@ -181,18 +224,18 @@ impl MainMenu {
                     None,
                     vec!["Sign In", leave],
                 ),
-                (None, SignIn::Requesting) => {
+                (_, SignIn::Requesting) => {
                     (vec!["Contacting Microsoft...".into()], None, vec!["Cancel"])
                 }
-                (None, SignIn::Browser(_)) => (
+                (_, SignIn::Browser(_)) => (
                     vec![
                         "Finish signing in in your browser.".into(),
-                        "Pomme will continue once you're done.".into(),
+                        "Eternal Client will continue once you're done.".into(),
                     ],
                     None,
                     vec!["Open Again", "Cancel"],
                 ),
-                (None, SignIn::Code(code)) => (
+                (_, SignIn::Code(code)) => (
                     vec![format!(
                         "Go to {} and enter this code:",
                         code.verification_uri
@@ -206,12 +249,12 @@ impl MainMenu {
                         vec!["Open Link", "Copy Code", "Cancel"]
                     },
                 ),
-                (None, SignIn::Failed(reason)) => (
+                (_, SignIn::Failed(reason)) => (
                     vec!["Sign-in failed:".into(), reason.clone()],
                     None,
                     vec!["Try Again", leave],
                 ),
-                (None, SignIn::Done { .. }) => unreachable!("handled above"),
+                (_, SignIn::Done { .. }) => unreachable!("handled above"),
             };
 
         let gs = self.gui_scale(screen_w, screen_h);
@@ -225,7 +268,9 @@ impl MainMenu {
         let spacing = 8.0 * gs;
         let cx = common::gui_half_width(screen_w, gs);
         let code_h = code.as_ref().map_or(0.0, |_| code_fs + spacing);
-        let column_h = (fs + spacing) * lines.len() as f32 + code_h + 2.0 * spacing + btn_h;
+        let switches_h = switches.len() as f32 * (btn_h + gap);
+        let column_h =
+            (fs + spacing) * lines.len() as f32 + code_h + 2.0 * spacing + switches_h + btn_h;
         let mut y = common::gui_centered(screen_h, column_h / gs, gs);
 
         let mut elements = vec![MenuElement::BlurBackground];
@@ -257,6 +302,27 @@ impl MainMenu {
         self.focus_advance(input);
         let mut ctx = self.make_focus_ctx(input);
         let mut pressed = None;
+        let mut switch_to = None;
+        let switch_w = 200.0 * gs;
+        for (label, uuid) in &switches {
+            if push_button_f(
+                &mut elements,
+                &mut ctx,
+                &mut any_hovered,
+                input.cursor,
+                input.clicked,
+                common::gui_centered(screen_w, switch_w / gs, gs),
+                y,
+                switch_w,
+                btn_h,
+                gs,
+                label,
+                true,
+            ) {
+                switch_to = Some(uuid.clone());
+            }
+            y += btn_h + gap;
+        }
         let row_x = common::gui_centered(screen_w, (n * btn_w + (n - 1.0) * gap) / gs, gs);
         for (i, label) in buttons.into_iter().enumerate() {
             let x = row_x + (i as f32) * (btn_w + gap);
@@ -280,8 +346,11 @@ impl MainMenu {
         self.finish_focus(&ctx);
 
         let mut action = MenuAction::None;
+        if let Some(uuid) = switch_to {
+            self.switch_account(uuid);
+        }
         match pressed {
-            Some("Sign In" | "Try Again") => self.start_sign_in(),
+            Some("Sign In" | "Try Again" | "Add Account") => self.start_sign_in(),
             Some("Open Again") => {
                 if let SignIn::Browser(url) = &*self.sign_in.read() {
                     crate::util::open_url(url);
@@ -406,7 +475,7 @@ mod tests {
         };
         menu.build(W, H, &escape, &mut key_bindings, text_width);
         let gate = menu.build(W, H, &MenuInput::default(), &mut key_bindings, text_width);
-        assert!(texts(&gate).contains(&"Pomme needs a Minecraft account."));
+        assert!(texts(&gate).contains(&"Eternal Client needs a Minecraft account."));
         assert!(texts(&gate).contains(&"Quit"));
         assert!(!texts(&gate).contains(&"Back"));
 

@@ -1,0 +1,804 @@
+# Eternal Client
+
+Eternal Client is a personal fork of [Pomme](https://github.com/PommeMC/Client)
+(GPL-3.0-or-later). It adds joining Minecraft 26.4 servers and has its own
+launcher. Pomme's own README describes the client underneath.
+
+## Install (Linux)
+
+You need the build dependencies in [BUILDING.md](./BUILDING.md). Then run:
+
+```bash
+scripts/install.sh
+```
+
+The script does three things:
+
+- builds the game and the launcher in release mode
+- installs the launcher as `~/.local/bin/eternal-client`, with an **Eternal
+  Client** entry in your app menu
+- stages the game build for the launcher in
+  `~/.local/share/eternal-client/launcher/dist`
+
+Open Eternal Client from the menu. Its one button changes with what the game
+needs:
+
+- **Install** copies the game in and downloads the Minecraft assets it draws
+  with.
+- **Update** appears after a later `scripts/install.sh` has staged a newer
+  build.
+- **Play** starts the game.
+
+From the launcher you can:
+
+- sign in with a Microsoft account (top right)
+- choose where Play goes: the title screen, one of your servers or one of your
+  worlds
+- use the gear menu to repair the game files, open the game folder, plugins
+  folder or log file, or change what happens when the game starts (below)
+- watch the game's log as it runs, with "Show the game log while playing" in
+  the gear menu
+
+When the game starts, the launcher gets out of the way: its window goes
+away and comes back when the game exits, the way Prism Launcher's does. If
+the game crashed, the launcher comes back showing its log. Two settings in
+the gear menu change this (turning one on turns the other off):
+
+- **Show the game log while playing** keeps the window open on the game's
+  log instead. Lines stream in as the game writes them, coloured by level
+  (errors red, warnings amber, debug and trace dim), in JetBrains Mono. The
+  view follows the end while you're at the bottom; scroll up and it stays
+  put, and **Jump to end** follows again. You can filter the lines by text
+  and by level, turn line wrapping off (then it scrolls sideways), copy the
+  lines shown, clear the view, and open the log file or its folder. When
+  the game exits the view says how (in red if it crashed) and stays until
+  you close it or play again. It keeps the newest 50,000 lines; the file
+  keeps them all.
+- **Close the launcher when the game starts** quits the launcher outright.
+
+The launcher reads the game's output through pipes and writes it to
+`~/.local/share/eternal-client/launcher/latest.log`, colour codes stripped,
+whether the log view is open or not. The game prints info and above there
+unless `RUST_LOG` asks for more; its own log in `profiles/default/logs` has
+debug lines too. Closing the launcher's window while the
+game runs keeps the launcher going, out of sight, until the game exits, so
+the game's output always has somewhere to go.
+
+To remove the launcher and the installed game, run:
+
+```bash
+scripts/uninstall.sh
+```
+
+Your worlds, settings, accounts and assets stay in
+`~/.local/share/eternal-client`.
+
+## Plugins
+
+Plugins are client mods written in Rust. Each one is a shared library
+(`.so` on Linux) that the game loads at start from the `plugins` folder in
+the game folder: `~/.local/share/eternal-client/profiles/default/plugins`.
+The launcher's gear menu opens it.
+
+They run as native code. Each call goes straight through a function pointer,
+with nothing serialized or interpreted, so a plugin runs as fast as the
+game's own code. With no plugins installed the hooks cost nothing. A plugin
+gets these events:
+
+| Event | When | Can cancel |
+| --- | --- | --- |
+| `load` | the game starts | |
+| `join`, `leave` | entering or leaving a world or server | |
+| `tick` | 20 times a second in a world | |
+| `hud` | each frame with the HUD shown; draw rectangles and text here | |
+| `chat_received` | a chat or system message arrives | yes: hides it |
+| `chat_send` | the player sends a line or `/command` | yes: makes client commands |
+| `key_pressed` | a key or mouse button goes down in a world with no screen open | yes: the game ignores it |
+| `frame` | each frame in a world, before the camera is placed, with the partial tick | |
+| `scroll` | the mouse wheel turns in a world with no screen open | yes: the hotbar stays put |
+
+During an event a plugin can read the player (position, facing, health,
+food, level, game mode), the screen size and FPS, which keys are held, and
+whether a key bind is held by its id (`key.eternal.zoom`), so it follows the
+player's Key Binds. It can show or send chat, write to the game log, and get
+a `config` folder for its settings. It can also change the view: field of
+view, the held items' field of view, mouse look speed, the smooth camera,
+view bobbing and the crosshair.
+
+**Settings > Plugins** (Options > Settings..., the Plugins tab) lists every plugin with an ON/OFF switch. A switch
+takes effect at once and is remembered in `config/plugins.json`; a library
+plugin that is off isn't even opened at the next start. **Open Plugins
+Folder** opens the folder. Type `.plugins` in chat for the same list. Start
+the game with `--no-plugins` to skip them all.
+
+### Zoom
+
+Zoom is a plugin built into the game, after the Ok Zoomer mod's options,
+with the Zume mod's defaults (since 2026-12-13, at the user's request):
+
+- Hold **C** to zoom in 4x. The view eases out over 150 ms (3 ticks, a
+  quartic ease-out), the cinematic camera smooths mouse look, and look
+  slows with the zoom but never below 40% (Zume's `mouseSensitivityFloor`,
+  on its curve: `floor + (1 - floor) * sqrt(fov multiplier)`). The
+  crosshair and view bobbing stay as they are.
+- While zoomed, scroll to zoom further or back (each step is 2^(1/2), about
+  a Zume notch at 4x, up to 64x) and middle-click to return to 4x. Each
+  zoom starts at 4x again.
+- A `config/zoom.json` from before these defaults (no `defaults_version`)
+  is replaced with them on load, changed by hand or not; changes made
+  since are kept.
+- Zoom, Zoom In, Zoom Out and Reset Zoom are in Key Binds under
+  Zoom. The last three start unbound.
+- **Zoom's settings** (Settings > Plugins, below the plugin list) have Ok Zoomer's
+  options: hold, toggle or persistent zoom; the zoom-in, zoom-out and scroll
+  curves (instant, linear, smooth, sine, balanced, spring, ease out) and
+  times; reduced sensitivity, its scale and its floor; the cinematic camera and its speed;
+  hiding the crosshair, shrinking view bobbing, zooming the hands, a
+  vignette overlay; and scrolling: on or off, middle-click reset, forgetting
+  the zoom level, the default and maximum zoom and steps per doubling. Each
+  change is saved to `config/zoom.json` at once and applies on the next
+  zoom, in game too.
+
+Its source is [`plugins/zoom`](plugins/zoom/src/lib.rs). It runs through the
+same plugin table an installed library does, and can be turned off in Options
+> Plugins.
+
+### Writing one
+
+Make a library crate that depends on `eternal-plugin-api` and builds as a
+`cdylib`:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+eternal-plugin-api = { path = "../eternal-plugin-api" }
+```
+
+Implement `Plugin` and export it:
+
+```rust
+use eternal_plugin_api::{Ctx, Flow, Plugin, export_plugin};
+
+struct Hello;
+
+impl Plugin for Hello {
+    const NAME: &'static str = "Hello";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn load(_ctx: &mut Ctx) -> Self {
+        Hello
+    }
+
+    fn chat_send(&mut self, ctx: &mut Ctx, message: &str) -> Flow {
+        if message == ".hello" {
+            ctx.show_chat("Hello from a plugin!");
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+}
+
+export_plugin!(Hello);
+```
+
+[`plugins/example-hud`](plugins/example-hud/src/lib.rs) is a complete
+example. It draws a panel with your coordinates, facing, FPS and time in the
+world. H or `.hud` toggles it. To build and install it:
+
+```bash
+cargo build --release -p example-hud
+```
+
+```bash
+mkdir -p ~/.local/share/eternal-client/profiles/default/plugins && cp target/release/libexample_hud.so ~/.local/share/eternal-client/profiles/default/plugins/
+```
+
+Things to know:
+
+- The boundary between game and plugin is a versioned C ABI, not Rust's
+  unstable one. A plugin built with any Rust version works with any game
+  build that has the same `ABI_VERSION`. The game refuses plugins built for
+  another version.
+- A panic inside a plugin is caught at the boundary. The game logs it, stops
+  calling that plugin and carries on. Don't build plugins with
+  `panic = "abort"`, or a panic closes the game.
+- Plugins are code running with your permissions, like Fabric mods. Install
+  only ones you trust.
+
+## UI: GPUI inside the game
+
+Menus can be written with GPUI, Zed's UI framework: a declarative tree of
+`div()`s with flexbox layout, styles, hover and focus states, and animation.
+GPUI runs inside the game, with no second window. The game owns the window,
+the renderer and the run loop:
+
+- `eternal-ui` gives GPUI an embedded platform (`Application::run_embedded`).
+  Each frame the game passes in its input and gets back GPUI's scene as draw
+  commands, which become ordinary menu elements for the game's renderer.
+- Text is laid out by GPUI but drawn in the Minecraft font, with the game's
+  own glyph advances. Font family `Minecraft` draws with vanilla's drop
+  shadow; `Minecraft Flat` draws without it.
+- Images can stand for game textures: `eternal_ui::sprites::sprite(tag)`
+  returns a stand-in image, and the game draws its own texture for that tag
+  in its place. Give these images `object_fit(ObjectFit::Fill)`.
+
+The page engine in `pomme-client/src/ui/menu/eternal/page.rs` draws menus
+this way: a screen describes itself each frame as a `Page` (sections,
+settings rows, buttons, sliders, tabs and a footer), and one GPUI view lays
+it out and reports clicks by id. No screen uses it since 2026-12-13, when
+Plugins and Zoom's settings moved into Settings as Java-style tabs; it is
+kept for menus still to come.
+
+The menus otherwise use the **Java** theme, vanilla's look. The Eternal theme
+(a GPUI title screen and menus) has been removed; a saved setting that picked
+it now opens the Java theme. The paintbrush button on the title screen still
+switches to Pomme's own Pomme and Bedrock themes. There is no narrator.
+
+Gameplay additions, each saved with the other options:
+
+- **Mipmap Levels** (Video Settings, 0 to 4) rebuilds the block atlas when
+  Video Settings closes. **Particles** (All, Decreased, Minimal) thins out
+  server particles as vanilla's option does.
+- **Always Sprint** (Settings > Controls) sprints whenever you move
+  forward. **Auto Walk** is a key in Key Binds under "Eternal Client",
+  unbound by default: it walks forward until you press it again, forward
+  or back.
+- **Inventory Movement**, after the InvMove mod (`app/input/inv_move.rs`;
+  Settings > Controls, the last group): with the inventory, the creative
+  inventory or any container open, forward, back, left, right, jump and
+  sprint keep moving the player, and sneak too with **Sneak in
+  Inventories** (off by default, so shift-clicks don't sneak). Mouse look
+  stays off. A text field with focus (chat, signs, the anvil's name,
+  creative and recipe book search), the pause menu, options, death and
+  credits, and setting a key bind stop it, and keys a screen uses (hotbar
+  digits, Q, F, E) never move. Keys held as a screen opens or closes carry
+  over; toggled sprint and sneak keep the state they had when it opened.
+  **Move on Hypixel** is off by default: on hypixel.net and its subdomains
+  it works only when that is on, because anticheats commonly flag moving
+  while clicking in an inventory. Test: `player/eternal_inv_move`.
+- **Resource pack folders**: a folder in `resourcepacks/` with no
+  `pack.mcmeta` holds packs (up to three levels deep). Resource Packs lists
+  each folder as a header you click to open; a search opens them all.
+- **Key Binds search**: Key Binds opens with its search box focused. Typing
+  keeps the binds whose name, category or key holds every word typed
+  ("zoom", "inventory", "left shift").
+- **Zoom** and **Settings > Plugins**: see [Plugins](#plugins).
+- **Settings, Sodium-style** (`ui/menu/options/video_settings.rs`; Video
+  Settings until 2026-12-13): tabs across the top (General, Quality,
+  Performance, Shaders, Controls, Chat, Accessibility, Plugins, Profiles,
+  Updates), wrapping to a second row in a narrow window,
+  each option a dark row with its name on the left and its value on the
+  right, in groups, and the hovered option's description and performance
+  impact in a panel beside it. Sliders show their track when hovered.
+  Pomme Settings is gone: its Performance, Shaders and Updates pages are
+  the last three tabs. Every row runs the handlers the old grid did, so
+  saving and effects are unchanged. Tests: `ui/pomme_settings` (every tab),
+  `ui/chunk_detail`, `ui/chunk_fade`, `ui/inactivity_fps_limit`.
+  - Controls (with Mouse Settings), Chat Settings, Accessibility Settings
+    and Plugins (with Zoom's settings) were screens of their own and are
+    now tabs, their rows in headed groups
+    (`video_settings/settings_tabs.rs`). Options inert in vanilla's
+    screens here (High Contrast, Glint Speed, Raw Input and the like) are
+    left out, and Accessibility's copies of chat options live only on the
+    Chat tab. Anything that opened one of those screens (chat's settings
+    link, the title screen's Accessibility icon) opens Settings on its
+    tab, and Done returns where Settings was opened from.
+  - Options is shorter: Settings... beside Key Binds..., Resource Packs...
+    beside Language..., then Credits & Attribution. Key Binds returns to
+    whichever screen opened it. Tests: `ui/controls_options`,
+    `ui/options_scrollbar`, `player/zoom`, `player/auto_jump`.
+  - A slider's track shrinks beside a long name and value ("Max
+    Framerate", "Menu Background Blur"), so they never overlap.
+- **Trimmed menus**: the title screen has no Minecraft Realms button (the
+  buttons below move up), and its Friends, Language and Accessibility icons
+  sit in a row under Options... and Quit Game; Options has no Telemetry
+  Data or Pomme Settings (Font Settings is at the top of Language's list); the pause menu has no Give Feedback or Report Bugs, and
+  Options takes its whole row.
+- **Centered pause menu** (`ui/pause.rs` `centered_grid_y`): the Esc
+  menu's buttons, and those of its Benchmark screens, sit in the middle of
+  the screen with the title above them, where vanilla puts them a quarter
+  of the way down.
+- **Developer tools**: the pause menu's Benchmark (FPS / frametime, chunk
+  loader) only shows with `"dev_tools": true` in the profile's
+  `options.json` (`~/.local/share/eternal-client/profiles/default/` on
+  Linux). It is off by default and has no button.
+- **F3 shows cards** (`ui/eternal_debug.rs`), in place of vanilla's text
+  columns:
+  - top left, where you are: position, block, chunk, facing, the block
+    you're looking at and its state, chunks loaded and drawn, the CPU and the
+    window size;
+  - down the right, one card each, its accent on its right edge, for the GPU (name, vendor, Vulkan version,
+    VRAM used of the driver's budget), memory (the game's own and the
+    system's, with a bar), frame rate (now, the last minute's average,
+    lowest and highest, the 1% low and a graph of the minute), and the
+    network (singleplayer, or the server and your ping);
+  - bottom right, under those, the entities loaded: the total, a bar split by hostile,
+    passive, items, players and other, and a legend in rows beneath it.
+  Memory and the CPU's name are read from `/proc` on Linux (other systems
+  show "unknown"). Debug entries switched on in Debug Options still show
+  while F3 is closed. Boss bars and the scoreboard sidebar hide while F3 is
+  open (`hud.rs`, `debug_screen`), where vanilla draws them under its text.
+  Test: `ui/debug_cards`.
+
+- **Language** (Options > Language...): every language the game's assets
+  carry, by name and region (`lang_names.rs`). Choosing one reloads the
+  text and tells the server, as vanilla does (`ui/menu/options/language.rs`).
+- **More video options** (Video Settings > Quality): Smooth Lighting, Leaves
+  (Fancy or Fast), Biome Blend, Entity Distance, Weather Radius, Cloud Range
+  and Anisotropic Filtering (off, 2x to 16x, used once mipmaps are on).
+  Meshing options remesh the world when they change.
+- **Settings profiles** (Video Settings > Profiles, `ui/menu/profiles.rs`):
+  PvP, Building and Custom. Save Profile keeps the current view, camera,
+  framerate and quality options as that profile; Load Profile puts them
+  back. PvP and Building start with presets of their own. They are kept in
+  `settings_profiles/` in the game folder.
+- **Vanilla options import** (`ui/menu/import_vanilla.rs`): the first
+  launch, with no `options.json` yet, takes vanilla's `options.txt` (one in
+  the game folder, else the vanilla launcher's `.minecraft`): field of view,
+  distances, GUI scale, brightness, sensitivity, framerate, quality options,
+  sound volumes, language and key binds.
+- **Advancements**, in the style of the Better Advancements mod
+  (`ui/progress.rs`): a full-screen window with a tab per tree, each tab
+  showing how much of it is done. Drag or scroll to look around. Lines
+  between advancements turn white once the one they lead to is done.
+  Hovering one shows its description, its progress, and which of its
+  criteria are met (green) or still to do (red). Test: `ui/eternal_progress`.
+- **Friends screen** (`ui/menu/friends_screen.rs`, layout in
+  `ui/menu/friends_layout.rs`): a vanilla header/footer screen instead of
+  Pomme's overlay, whose tab and remove sprites 26.4 no longer ships. The
+  title sits over Friends / Requests / Add Friend tabs, with the list in the
+  dark panel and Refresh and Done in the footer. Friends get a search
+  field, heads, a coloured status dot with what they're playing (server,
+  Realms, hosted world, offline), and Remove on hover, which asks first.
+  Requests show Accept / Decline or Cancel on hover. Add Friend says
+  whether the request went through. Every tab has an empty state, plus
+  sign-in, loading and error states with a button. In test builds,
+  `option = { fake_friends = "populated" }` (or `requests`, `empty`,
+  `loading`, `failed`) signs the menu in to made-up lists that never touch
+  the network. Test: `ui/eternal_friends`.
+- **Statistics** (`ui/stats_layout.rs`), vanilla's look with more order:
+  vanilla's tab bar (General, Blocks, Items, Mobs) over the dark menu
+  backdrop. General opens on a summary: play time (as "12h 34m"), time
+  since last death, deaths, total distance travelled, mob and player kills,
+  damage dealt and taken, blocks mined and placed, items crafted and jumps,
+  each with an item icon. Below it, every general statistic sits in
+  sections (Time, Movement, Combat, Containers, Workstations, Interactions,
+  Other), two columns on a wide screen. Blocks, Items and Mobs are tables
+  with icons and vanilla's column headers; click a header to sort by it
+  (most first, least first, then by name again). Counts shorten ("1.2M")
+  when the screen is narrow, and long names are cut with their full text
+  on hover. Every list scrolls with the wheel or its scrollbar; the wheel
+  now reaches Advancements too. Test: `ui/eternal_progress`; layout checks
+  `nothing_overlaps_or_runs_off_at_any_size`.
+- **Chat extras** (`ui/chat_extras.rs`): a repeated line stacks into one
+  with `(x3)` after it; lines can show the time they came; a player's line
+  gets their face; right-clicking a line with chat open copies it;
+  Ctrl+F searches the chat; the chat and what you sent outlive a
+  reconnect. When you die, a line in chat gives where ("You died at X, Y,
+  Z in the Overworld"). Test: `ui/eternal_chat`.
+- **Inventory extras** (`ui/item_extras.rs`): tooltips show durability left
+  and food values without advanced tooltips; container screens get a
+  search box that dims what doesn't match; middle-clicking a slot outside
+  creative sorts its section, as the Client Sort mod does: one click at a
+  time, each after a random wait between Controls' Sort Delay Min and Max
+  (25 to 500 ms; 50 and 125 by default), stopping if the inventory changes
+  under it or you click yourself;
+  middle-clicking a hotbar slot locks it, so
+  nothing moves, throws or drops it until it's unlocked. Test:
+  `items/eternal_items`.
+- **Reconnect** (`ui/menu/reconnect.rs`): losing a multiplayer connection
+  counts down five seconds and joins the same server again, at most three
+  times in a row; Cancel stops the count. A join that failed only offers
+  Reconnect. Test: `ui/eternal_reconnect`.
+- **Account switcher**: the account screen lists the other signed-in
+  accounts as "Switch to ..." buttons, and Add Account signs in another.
+- **Server list details**: each server shows its ping in milliseconds by
+  the player count, and a server on another version shows which one it
+  needs.
+- **Crash reports** (`crash_report.rs`): a crash writes
+  `crash-reports/crash-<time>-client.txt` in the game folder (version,
+  system, the panic and where it happened, and the last lines of the log).
+  The next launch opens on a screen saying so, with Copy Report, Open
+  Folder and Continue (`ui/menu/crashed.rs`).
+- **Resource Packs, easier to read**: solid dark panels with full-size
+  descriptions, over a darker background.
+
+Performance and fixes:
+- **No GPU idle-waits for skins and heads** (`renderer/util.rs`
+  `Retired`): when a player leaves, a skin is replaced, or a menu's player
+  heads change, the old textures used to be freed by waiting for the GPU to
+  finish everything queued (`wait_idle`), stalling the CPU and then leaving
+  the GPU with nothing to draw. They now wait out the frames in flight and
+  are freed then, with no wait. A leaving player's skin was also freed while
+  frames in flight could still draw it; that can't happen now.
+
+- **Faster crowds, holograms and name tags.** These cut the CPU time of
+  server lobbies, with their many NPCs and floating text; none of them
+  changes a pixel. In a test lobby (128 armored NPCs, 128 holograms,
+  64 items), frame time fell by a third: 809 to 1,171 fps, and 1% lows
+  310 to 586 fps.
+  - Armor (`entity_renderer.rs` `WornPoses`): each worn piece used to
+    pose its wearer's skeleton again, with fresh allocations. Now a piece
+    on the wearer's own skeleton takes the wearer's pose, and pieces
+    sharing another skeleton share one pose.
+  - Holograms (`draws_nothing`): an invisible, unglowing entity with no
+    layers and nothing worn is no longer animated and posed only to draw
+    nothing. Servers' hologram armor stands are such entities.
+  - Held items (`BakedEntityModel::compute_part_transform`): a mob's
+    hand is posed alone, through its parents, not by posing the whole
+    model.
+  - Name tags (`nameplate.rs`): each glyph is looked up and placed once,
+    then written for both of the tag's passes. Before, every glyph was
+    looked up three times and placed twice. Both passes' vertices now go
+    straight into the GPU buffer instead of being copied into one list
+    first.
+  - World text (`world_text.rs`): each letter is 4 vertices drawn through
+    a fixed index list, where it was 6 vertices; the same triangles in the
+    same order, a third less to write and upload. The lists are kept
+    between frames, where they were built from empty and grew, copying
+    themselves, to megabytes each frame.
+  - Signs (`sign_text.rs` `SignLayouts`): each sign face's lines are wrapped
+    and measured once and kept, and laid out again only when its text or
+    block changes, where every line of every sign was each frame.
+  In a heavier test hub (`perf/eternal_lobby_heavy`: 128 holograms, 128
+  armored player-model NPCs, 64 minion stands with heads, 64 items, 50 item
+  frames, 25 signs and 25 banners), these last three took it from 693 to
+  1,053 fps (1% lows 435 to 556).
+
+- **Slime's inner cube isn't shadowed by slime** (`block_lighter.rs`
+  `ambient_occlusion`). Vanilla, and Sodium, shade slime as a solid block
+  (0.2, from its full collision box), so the cube inside each slime block
+  was darkened by its own shell and its neighbours': on a slime floor its
+  sides went nearly black. For a face inside a block that joins its own
+  kind (vanilla `skipRendering`), blocks of that kind now shade like
+  glass. Everything else shades as vanilla: the stone under a slime floor
+  still darkens the inner cubes' feet, and slime still darkens blocks
+  beside it. Tests: `slime_doesnt_shadow_the_cubes_inside_slime`,
+  `blocks/eternal_slime_shading`.
+
+- **Entity Culling** (Video Settings > Performance, on by default) hides
+  mobs the terrain hides: first sections the occlusion walk can't see, then
+  rays from the eye to each entity's box through solid blocks, cached per
+  entity and rechecked a few dozen a frame
+  (`pomme-client/src/app/phases/entity_culling.rs`). Glowing entities and
+  shadow passes still draw them.
+- **Block-face culling**: each section's solid and cutout quads are sorted by
+  facing (`renderer/chunk/face_groups.rs`), and `cull.comp` skips the groups
+  that face away from the camera across the whole section, as Sodium does.
+  About a third fewer triangles reach the GPU.
+- **Shared quad index buffer**: sections store no indices. The mesher lays
+  each section's vertices out four to a quad in draw order, and every draw
+  reads one shared `0 1 2 2 3 0` pattern buffer
+  (`renderer/chunk/quad_indices.rs`), as Sodium does. An arena drops from
+  176 MB to 128 MB, and uploads carry no index bytes.
+- **Efficiency pass** (2026-12-13):
+  - Release builds use thin LTO with one codegen unit (root `Cargo.toml`),
+    as SteelMC's own profile does.
+  - On Linux, chunk-mesher and distant-terrain threads run at nice 5, the
+    way Windows already ran the meshers below normal, so a load burst
+    yields to the render thread (`mesher::lower_current_thread_priority`).
+  - The face sort is a counting sort through per-thread scratch with no
+    square root, and each mesh sink reuses its draw-order buffer.
+  - The 26.4 translation samples a section's 64 noise-cell biomes straight
+    from the packed container instead of unpacking all 4096.
+  - Per frame: one shared default `KeyBindings` for text formatting (signs
+    and tooltips built a 55-entry map per line), a member→team index on the
+    scoreboard instead of scanning every team per name tag, cached sort
+    keys for the sidebar and tab list, name tags filtered by distance
+    before their names are formatted, push checks that test boxes before
+    teams, worn heads re-requested four times a second, the mesh rescan
+    skipped on frames with nothing to schedule (`MeshColumns::idle`), and
+    the F3 screen's VRAM and refresh rate asked twice a second.
+  - `perf/uncapped` (VSync and the frame limit off through the harness's
+    new `vsync` and `max_framerate` options) times settled terrain, a jump
+    into unloaded land, and that land settled. Run it on an optimized build
+    with `INGAME_TEST_NOBUILD`; harness builds play offline even optimized.
+  - Second round, per-frame work in what's drawn: banner patterns and pot
+    sherds decode once per block entity (`StoredBlockEntity::banner_layers`,
+    `pot_patterns`); dropped items keep their geometry and a shared name
+    per model and skip the model lookups when out of view (unless a shader
+    pack's shadow pass may need them); hotbar and inventory icons resolve
+    their item model and tints once per stack, holder and team
+    (`renderer::gui_icon_cache`, so stacks and holders now derive `Hash`);
+    the mob renderer keeps its instance list and part-transform buffers
+    between frames; and moving pistons and falling blocks mesh once a game
+    tick and are shifted into place each frame (`MovingMeshCache`).
+- **Singleplayer render distance** follows the slider in game: the embedded
+  SteelMC server starts with its cap at 32 and its worlds' view distance
+  (now atomic, a small patch in `third_party/SteelMC`) tracks the client's,
+  as vanilla's integrated server does. Eternal ships its own updates, so
+  the vendored SteelMC carries this patch; keep it when updating SteelMC.
+- **Generate Distant Terrain** (Video Settings > Performance, on by default;
+  singleplayer, worlds with a sky): land past what you've seen is generated
+  from the world's seed out to the Distant Terrain distance, nearest first,
+  so you see that far without exploring. It's generated 16 × 16 chunks at a
+  time, as the world's own stages make it, less what can't be seen from
+  afar: terrain, caves and ravines, surface structures (villages, outposts,
+  temples) with the terrain fitted around them, then trees, plants, snow,
+  icebergs and ice spikes. Ores, underground structures and springs are
+  skipped. Each square shapes the terrain two chunks past its edge and
+  decorates one past it, so trees and houses on its edge come out whole and
+  match the real world. Each column's sky light is worked out inside that
+  column (`renderer/distant/pregen.rs`). A column takes about 6.5 ms on one
+  thread (bare terrain alone took 3.8). SteelMC's full generation finishes
+  about 45 chunks a second a thread; this does about 155, on half the cores,
+  while the game runs. Generated columns are saved with the rest of the
+  world's distant terrain, and the server's real chunks replace them as
+  they load. A column anything was ever seen in is never generated over.
+  The generator comes from a SteelMC patch: `generator/preview.rs`,
+  `decorate_preview` in `feature/runner.rs`, `apply_preview_decorations` in
+  `generator/vanilla.rs`, and `from_chunk` made `pub(super)`. Keep it when
+  updating SteelMC. `cargo test -p pomme-singleplayer --release -- --ignored
+  --nocapture` prints the rates and looks for a village.
+- **Distant terrain looks and keeps better**, after a study of Voxy and
+  Distant Horizons:
+  - Ambient occlusion: where distant terrain is drawn into the frame
+    (`distant_blit.frag`), each pixel is darkened by the terrain rising
+    around it, 16 samples in a spiral turned a pixel at a time, worked out
+    from depth alone, as both mods do. Gaps between trees, valleys and the
+    foot of each step read as shaded, not flat. `DISTANT_AO_STRENGTH` in
+    `pipelines/distant.rs` sets how dark, 0 for none.
+  - Distance haze: from 40% of the way out to where distant terrain fades,
+    land shades toward the fog's colour (Distant Horizons' far fog), so the
+    edge melts into the sky.
+  - Storage: sections are kept in region files, 16 × 16 sections of one
+    level a file, each compressed with zstd, a byte an index for palettes
+    of 256 or fewer (`renderer/distant/regions.rs`). On a generated world,
+    113,000 sections went from 113,000 files and 659 MB on disk to 155
+    files and 145 MB. Pomme's file per section (`sections-v2`) is read once
+    and moved into `regions-v3` as each section is used, its old file
+    removed only once the region holding it is written.
+    `DISTANT_DIR=<dimension folder> cargo test --release migrate_a_real_world
+    -- --ignored --nocapture` moves one and reports.
+  - Cave culling: a solid block's face against air the sky never reaches,
+    wholly below y 40, isn't meshed (`CAVE_Y` in `renderer/distant/build.rs`,
+    Distant Horizons' default). On a generated world's level-0 sections that
+    was 74% of the solid faces (`cave_culling_on_a_real_world`, ignored, like
+    the migration).
+  - Crossfade: from Render Distance 8, the chunks thin out in a dither over
+    the last 15% before their edge (16 to 48 blocks) and distant terrain
+    shows through, so the edge where chunks end doesn't show
+    (`crossfade` in `pipelines/distant.rs`; `distant_setup.frag` leaves the
+    pixels, `distant_blit.frag` draws over them, brought nearer so the
+    chunks' water stays off them). Test: `world/distant_crossfade`.
+  - Distant terrain only where the chunks show sky, the third idea taken
+    from Voxy, was already Pomme's (`distant_setup.frag`).
+- **Third-person camera** (F5): it stops where vanilla's does, 8 rays from
+  the eye against block shapes with no minimum distance, so backing into a
+  wall no longer puts it inside the wall (`update_third_person_distance` in
+  `renderer/mod.rs`). Glass, panes, bars and powder snow don't stop it, as
+  in vanilla. Pulled in so close that it would sit inside your head, your
+  model isn't drawn. In first person, the body's held items aren't drawn
+  either; the hand draws them.
+- **Faster joins**: a server's address is looked up once, its SRV and A
+  records at the same time, and reused for 60 s, so a join from the server
+  list (which just pinged it) needs no DNS. The version probe and the login
+  connection open together. Each server's protocol is remembered for the
+  rest of the run, and quick play reads it from the saved list, so a
+  rejoin needs no probe. IPv4 and IPv6 addresses race 250 ms apart instead
+  of each waiting out a 5 s timeout. The connection to Mojang's session
+  server opens as the join starts, so authentication doesn't pay for its
+  handshakes (`net/resolve.rs`, `net/connection.rs`, `net/session.rs`).
+  Chunk packets get four times the per-frame budget behind the loading
+  screen. The log says "Joined in N ms" when the world appears.
+- **Chest items**: trapped, ender and copper chest items (every weathering
+  stage, waxed or not) drew nothing in hand, in the hotbar and inventory,
+  dropped, or as a falling block or block display. Pomme baked one chest
+  item mesh, in the normal texture. Now every chest item gets the mesh in
+  the texture its item definition names, Christmas included
+  (`world/block/chest_items.rs`, hooked in `world/block/model.rs`; the block
+  model in `Renderer::block_model`). Placed chests already drew right.
+  Tests: `chest_items` unit tests, `blocks/chest_variants`.
+- **Placing a block dips the hand**: vanilla's `FirstPersonHandsAndItems`
+  (`player/hand_height.rs`). A use that places a block (or any use in
+  creative, and every item use) drops the held item and raises it again
+  over three ticks, with the swing. A newly selected item now lowers the
+  old one and raises itself, where Pomme swapped it on the spot. The tick
+  runs in `app/core.rs`; the renderer draws the visible stacks lowered by
+  `inverseArmHeight` (`held_item.rs`, `hand.rs`). Tests: `hand_height`
+  unit tests, `player/place_block_swing` (shots `rest`, `swing`, `rising`,
+  `settled`).
+
+- **Enchantment glint**: Pomme drew none. Items with foil (enchanted, or
+  with `enchantment_glint_override`) get vanilla's second pass of
+  `misc/enchanted_glint_item`: added in colour, scrolling and turned 10°,
+  only where the item itself drew (depth test equal). It covers held items,
+  dropped items, item frames and displays, worn heads and GUI icons, which
+  re-bake each frame while they glint (`renderer/pipelines/item_glint.rs`,
+  `item_glint.frag`). Test: `items/glint`.
+- **Heads**: a mob or armor stand wearing a head or any item on its head
+  now draws it (vanilla's `CustomHeadLayer`, `head_item_pose` in
+  `entity_renderer.rs`). Player heads with a skin (minions, pets, heads from
+  a server's textures) are drawn with that skin when held, worn, dropped or
+  placed in an item frame, not only in the GUI. Test: `items/head_textures`.
+- **Entity Texture and Model Features** (`renderer/optifine_entity/`, `renderer/pipelines/entity_renderer/features.rs`): resource packs' OptiFine-format entity features, as the ETF and EMF mods read them, in our own code. Random textures (`optifine/random/entity/**`, `optifine/mob/**`): numbered alternatives and `.properties` rules on name, biome, height, profession, colour, baby, health, moon phase, day time, weather, size and block; each mob's pick is seeded by its UUID and made when it spawns or changes, never per frame. Emissive `<texture>_e.png` layers drawn full-bright (suffix from `optifine/emissive.properties`). Custom models (`optifine/cem/<entity>.jem`, `.jpm` part files) replace or attach to vanilla parts by name, with their own texture. A direct submodel's inverted `translate` is measured from the feet and a deeper one's from its parent's pivot (boxes sit on the part's own pivot); a part keeps its place when its parent moves, `headwear` splits the hat off humanoid heads, vanilla poses apply as the change from vanilla rest, and layers such as sheep wool keep vanilla transforms. Animations in `.jpm` part files run before the model file's own; animation `tx ty tz` follow Fresh Animations' frame per depth; alias names cover the horse (`neck`, `mouth`, legs, chest) and cat tail; `emf/cem` is read too; variables `pos_*`, `rot_*`, `frame_time`, `frame_counter`, `rule_index`, `wraprad`/`wrapdeg` (and `is_in_lava`, `is_on_shoulder`, `is_tamed`, `player_pos_*` read as 0). Checked against Fresh Animations (cow, pig, sheep, chicken, zombie, skeleton, creeper, villager, wolf, cat, horse) with animations running; FA+Player: player expressions get `is_jumping`, `move_forward`/`move_strafing`, `is_swinging_*_arm`, `is_using_item`, `is_blocking`, `is_holding_item_*`, `is_right_handed`, `is_crawling`, `is_gliding`, `is_swimming`, `fluid_depth_up`, `is_in_gui`, `is_first_person_hand` and `nbt()` (held item, flying, sleeping), filled for the local and remote players by a hook in `in_game.rs`; before, every line using one was dropped, so only idle played. `is_climbing` reads false and remote players' movement is approximated. A model with no geometry no longer crashes the client (`rhi/vulkan` buffers are at least 4 bytes). `.jem` `animations` (OptiFine's expression language: entity variables, `var.*`/`varb.*` per entity, `rx`..`sz`/`visible`, functions and boolean operators) are compiled once at load and run after vanilla's pose, only for models that have them (`optifine_entity/anim.rs`). Settings > Quality: "Custom Entity Models" and "Random/Emissive Entity Textures", both on; without such a pack nothing extra runs. Not covered yet: `visible_boxes`, animations in `.jpm` files, `day_time`/`pos_*` and similar variables, `sprites`/`baseId`, random models, emissive overlay layers, block entities and players. Tests: `entities/etf_random_textures`, `entities/etf_emissive`, `entities/cem_model` (fixture pack `eternal_entity_features`), `perf/entity_features_mobs`.
+- **Lighting, water and menus, faster** (2026-12-13): a sea's water that shows no face skips its tint, heights and light (an ocean column meshes in 0.85 ms, was 3.6). A section whose translucent quads all lie flat in one plane (a calm sea's surface) is never re-sorted (`order_free` in `translucent_sort.rs`); it used to re-mesh for each block the camera moved. The light engine's maps use their own quick hash (`world/light/fast_hash.rs`), and a one-block section finds its sky sources from its edges: chunk-load light takes 10–28 µs a column, was 30–57 (`--cpu-bench light`). Smooth lighting reads each neighbour's state once. Options, server list and profile saves go through a writer thread (`ui/menu/disk_writer.rs`, flushed at exit); the Profiles tab no longer reads its files every frame, and the server list no longer copies every favicon every frame. Nothing looks different: the mesh hash is unchanged, and tests compare old and new light, sources and ambient occlusion on random worlds. Still on the main thread: the world list's region scan, the resource pack folder rescan, the keyring read on the account screen.
+- **Batched block entities** (Enhanced Block Entities style, our own code): chests, shulker boxes, banners, decorated pots and old-asset signs are kept per chunk column (`world/block_entity_render.rs`). A column's list is rebuilt only when one of its block entities, or the block one stands in, changes (`BlockEntities::stamp`), when its light changes (a new light `Arc`), or when resources reload. Each frame checks each section's visibility (occlusion, the frustum, 64 blocks) and fills in only lids, banner sway and pot wobble. Without a shader pack each part is an instance of the entity pipeline, grouped by texture: a few dozen draws for any number. In a field of 2,900 (`perf/eternal_block_entities`): 504 to 1,312 fps, 1% lows 350 to 635, GPU block-entity time 1.21 to 0.08 ms. Far patterned banners can differ by a few pixels from the old path (coplanar layers). `ETERNAL_BE_UNBATCHED=1` or the harness's `block_entity_batching = false` draws the old way (`blocks/eternal_block_entity_batching`). Also drawn this way (`world/block_entity_render_more.rs`, `world/block_entity_client.rs`, `renderer/block_entity_model_more.rs`), where the client drew nothing before: placed skulls and heads (all 7 kinds, floor and wall, player-head skins from the profile, dragon jaw and piglin ears moving while powered), the bell body (swings on its block event), the lectern's book, the enchanting table's floating book (turns to the nearest player within 3 blocks), and the conduit (shell, or cage, scrolling wind and eye when active). Campfire items draw through the item renderer (`app/phases/campfire_items.rs`). The mesher no longer draws skull and conduit block models as cubes. Conduit particles (nautilus, our port of vanilla's fly-towards particle) fly from the frame blocks and from its target to it; the open eye shows at 42 frame blocks and, as in vanilla, always faces the camera. Placed, held, worn, dropped and framed heads with a profile skin draw translucent, as vanilla does, so the hat layer's part-clear pixels show (batched path; the unbatched path and shader packs stay cut-out). The bell's swing is checked by a right click. Test: `blocks/eternal_block_entities_more`.
+- **Walls of item frames and display furniture** (`renderer/pipelines/item_entity/draw_memo.rs`, `item_entity.rs` `order_by_mesh`): each frame's and display's item model, tints and mesh, and each block display's model, are resolved once and kept until the packs or head skins change, instead of every frame. Cut-out item copies upload grouped by mesh, so a wall of frames is a few instanced draws instead of two per frame. In `perf/eternal_frames_paintings` (1,024 frames with maps and items, 34 paintings, 256 holograms, 256 displays): 72 to 80–90 fps, 1% lows 65 to 72–80; the GPU's entity pass went from 0.42 to 0.14 ms. Building the frames' draws still costs about 5 ms a frame there: the next thing to find.
+- **Mannequins** (`entity/mannequin.rs`): 26.x mannequins were not drawn at all. They now draw as players, with their profile's skin (textures, id or name) or the nil profile's default skin, their shown model parts, and their description ("NPC") under their custom name within 10 blocks. Test: `entities/eternal_mannequins` (its setup step still needs a fix).
+- **Connected Textures** (Settings > Quality, on by default; `renderer/chunk/ctm/`): resource packs' OptiFine-format connected textures (`assets/<ns>/optifine/ctm/**/*.properties`): ctm, ctm_compact, horizontal, vertical, horizontal+vertical, vertical+horizontal, top, random, repeat and fixed, with matchTiles, matchBlocks, connect, faces, heights and weight. Overlays (`overlay`, `overlay_ctm`, `overlay_random`, `overlay_repeat`, `overlay_fixed`) draw an extra quad where a neighbour in the face plane matches `connectTiles`/`connectBlocks`, with `layer`, `tintIndex`/`tintBlock`, faces, heights and biomes (`ctm/overlay.rs`, `renderer/chunk/mesher/ctm_extras.rs`); `biomes=` is checked against the registry's biome names; the 17-tile `overlay` layout follows OptiFine's published overlay template (single edges, edge pairs and triples, all four, lone corners; opposite pairs take two tiles; a corner tile only when neither adjacent edge is set, which is our reading); `innerSeams` is read, but its exact meaning isn't documented, so ours may be inverted. Emissive Textures (Video Settings > Quality, on): `optifine/emissive.properties` `suffix.emissive` gives a block sprite `x` with an `x_e` sprite an extra full-bright quad (`ctm/emissive.rs`); items and entities not yet. Test: `blocks/eternal_ctm_overlay`. Tiles go into the block atlas, and the mesher's per-face lookup uses tables built per block state. **Connected Glass** (on by default): glass, stained glass and tinted glass join up, using 47 tiles made at load from the loaded glass texture (no Mojang art shipped), so the frame only runs around the outside; a pack's own rule wins. Panes join too: a wall's outer ends show the frame, and stacked panes drop the edge strips between them, so no line shows across a tall wall. Panes and iron bars now hide the faces where they meet, as vanilla does. Meshing glass costs about the same with it on as off (neighbours are read once per block). Tests: `blocks/eternal_connected_glass`, `blocks/eternal_connected_textures` (pack `eternal_ctm`); bench `mesh/glass` vs `mesh/glass_unconnected`.
+- **Menus never block the frame** (`ui/menu/bg_load.rs`): the Singleplayer world scan, the account keyring read and a pre-read of the resource pack folder run on a worker thread, polled each frame; the world list shows "Loading..." meanwhile, and an empty result still goes to Create New World. The resource pack catalog's disk work runs on the worker too (`FolderScan::run` in `resources/packs/sources/folder.rs` reads every `pack.mcmeta` into plain data), and the main thread only builds the packs from it: 300 packs cost about 0.09 ms on the main thread instead of about 2 ms warm, far more cold. The favicon/face atlas swap retires the old texture instead of waiting for the GPU to go idle. The camera keeps its frustum planes and view-effect matrix while their inputs don't change, and third-person camera rays read each cell once and stop at the nearest hit so far.
+- **Framed maps, faster** (`renderer/pipelines/map.rs`, `non_living.rs`, `renderer/mod.rs`): the 5 ms a frame that walls of item frames cost was framed-map quad building. Each map's framed quads (picture and on-frame decorations) are kept in map space and only moved under each frame's pose; the quad and vertex lists keep their capacity between frames. `perf/eternal_frames_paintings`: 77 to 186 fps, 1% lows 62 to 140. Pixels match.
+- **Coloured chat in the launcher's game log** (`ui/chat_log.rs`, `eternal-launcher/src/mc_codes.rs`): chat lines are logged with their colours and styles as legacy `§` codes (`§x§R§R§G§G§B§B` for hex colours), and the launcher's log view draws `§`/`&` codes, `§x` hex and `§#`/`&#RRGGBB` as colours, bold, italic, underline and strikethrough, with the codes hidden. Search and copy see the plain text.
+- **Async Particles** (Settings > Performance, on by default; harness option `async_particles`; `particle/asynch.rs`, `world/chunk/mirror.rs`): the 20 Hz particle tick (motion, collision, lifetime, light) runs on a rayon worker that builds the next particle list beside the last finished one, in the same order. Frames draw the last finished tick, interpolated as before, and hold at tick end if the worker runs late. Collision and light read a `ChunkMirror` (shared handles to the columns near particles), so chunk updates never race with it. Spawns still queue on the main thread. Quads and vertices are built in parallel into reused buffers. With 14k particles the main-thread cost drops from about 3.7 to 0.5 ms a frame (`perf/eternal_particles` vs `eternal_particles_off`: fps 1379 to 2757, 1% low 237 to 578). Particle light lags real light changes by up to one tick. `particle_probe.rs` logs main-thread particle ms at debug level.
+- **Smooth fishing hook** (`entity/non_living.rs` `tick_fishing_hook`, `app/phases/fishing_hook.rs`): the bobber eases over 3 ticks to server moves, as vanilla does, and runs vanilla's client-side hook physics (flight, splash, bobbing, drag) between packets; bites and hooked entities stay with the server. The first-person line's rod end uses the FOV option (not the sprint-changed FOV) and the swing, as vanilla does. Test: `player/eternal_fishing_smooth`.
+- **Server transfers and cookies** (`net/cookies.rs`, `app/mod.rs` `transfer`): the client follows the server's `transfer` packet (game and configuration phases) as vanilla 1.20.5+ does: it leaves, reconnects to the new host:port with the Transfer handshake intent through SRV/DNS and the normal session join, and carries its cookies over. `store_cookie` is kept (max 5 KiB) and `cookie_request` is answered from them in login, configuration and game; before, `transfer` and `store_cookie` were ignored, so hubs that move players this way (Minekeep's "Sending you to ...") left them stuck. Test: `net/eternal_transfer`.
+- **The net thread never waits on the game thread; chunks parse off-thread** (`net/level_shape.rs`, `net/chunk_wire.rs`): the connection's event queue is one unbounded FIFO (was bounded at 256), so a main-thread freeze can't stall the net thread and its keep-alive replies. Chunk flow is paced by counting queued columns: past 256 waiting, `ChunkBatchReceived` asks for 1 chunk per tick. Chunk columns are parsed on the net thread and ride inside the same ordered `ChunkLoaded` event; the dimension's height is published with its `DimensionInfo` event, so a respawn followed by chunks parses with the new dimension. The worst main-thread drain in a 921-chunk join went from 1–2.5 ms to 0.5–0.8 ms. Movement, tick end, pong, acks, clicks, chat and teleport accepts are unchanged. The log file defaults to `info,pomme_client=debug` (`RUST_LOG` overrides), and the per-edit remesh line is `trace`.
+- **Resource reloads off the main thread** (`renderer/async_reload.rs`): toggling a pack or a server pack arriving builds the block models and atlas on a worker while the game keeps drawing; the longest one-frame stall in the test pack went from about 580 to 335 ms (language, audio and the GPU swap are still on the main thread). A server pack's `SuccessfullyLoaded` goes out only after the swap, and packets wait until then (keepalives keep flowing). Skin, font and shader-pack changes retire old GPU resources through `util::Retired` instead of waiting for the GPU to idle. Shader-pack programs compile on a worker; the world draws without the pack (sky only) until they're ready.
+- **Window icon** (`app/window_icon.rs`): a user icon at `~/.local/share/eternal-client/icon.svg` (kept out of the repository) is installed as the menu entry's icon by `scripts/install.sh`, which also renders `icon.png` for the game window. The game window carries the app id `eternal-client` on Linux so docks match it to the menu entry.
+- **Place sounds for every block, mining chips** (`player/place_watch.rs`, `particle.rs` `add_crack_effect`): placements the client can't predict (stairs, slabs, logs, doors, beds, signs, replaced grass or snow, items named apart from their block) play their place sound when the server's block update lands in the clicked or placed cell (or the other half), once, until 10 ticks after the ack; fluids and fire are skipped, and a predicted placement never doubles. Mining throws vanilla's hit particles each tick. Tests: `blocks/place_sounds`, `blocks/break_effects`.
+- **Per-server protocol from the server's own complaint** (`net/protocol_hint.rs`, `app/rejoin.rs`): when a proxy says "Incompatible client! Please use 26.4" (also "Outdated client/server", or a bare "Please use 1.21.4"), as system chat or as a kick in any phase, the client records the named protocol (a range's upper end, a list's highest) for that server's address (and a transfer's target) in `server_protocols.json`, and rejoins once with it ("Rejoining as 26.4 for this server…"). Later joins use it without probing; a later message overwrites it; a 60 s guard stops loops. The status ping still asks as 26.3. Tests: `net/eternal_version_hint_chat`, `net/eternal_version_hint_kick`.
+- **Near plane, FPS card, creative catalog**: the camera's near plane is vanilla's 0.05 (was 0.1): sprint-flying at FOV 110 widens the view to about 139 degrees, and at 0.1 the near plane's corners cut through a wall or ceiling you're pressed against and showed what was behind (x-ray at the screen edges). Ultrawide screens still clip slightly, as in vanilla. Tests: `world/fov_sprint_fly_xray`, `world/near_plane_xray` (harness option `fov`). The FPS card counts its title row in its height, so the graph stays inside. The creative tabs add vanilla's component items (rockets of flight 1–3, ominous bottles, potions, splash and lingering potions, tipped arrows) and 145 missing plain items in vanilla order (`ui/creative_firework`). Still missing: enchanted books, goat horns, suspicious stews, and 26.4 items the 26.3-generated registry lacks (ice ball, frostbite egg, brittle ice, icicle, ice crystal, dry grass, packed-ice and snow brick sets, calcite stairs/slabs/walls/bricks).
+- **Singleplayer: unlimited /fill and golems.** The integrated SteelMC server raises the `max_block_modifications` gamerule from vanilla's 32768 to the maximum for any world still holding the default (`raise_fill_limit` in `pomme-singleplayer/src/lib.rs`, run when a world opens); another value the player set is kept. A 3.5-million-block `/fill` takes about 4 s on the server tick. SteelMC had no golems, so it carries a patch: `entity/entities/mobs/golem` (iron, snow and copper golems: standing, wandering, damage, NBT; the iron golem fights back) and golem spawning in `CarvedPumpkinBlock.on_place` (`behavior/blocks/vegetation/golem_pattern.rs`, vanilla's pattern search in every orientation). Not done: the summoned_entity criterion, dispenser pumpkins, village, snowball, melting and copper-sorting AI. Keep the patch when updating SteelMC. Tests: `cargo test -p steel-core --lib -- golem pumpkins_complete`, in-game `world/golems_singleplayer`.
+- **Block ambient effects, water splashes, model shading** (`world/block/animate.rs`, `particle/water.rs`): the client's random block-animation pass now acts: fire and soul fire crackle and smoke, torches smoke and flicker (soul torches with the soul flame), lava pops and rumbles, flowing water burbles, lit campfires crackle and throw embers; level event 1009 plays the fire extinguish sound. Entering water throws splash and bubble particles at the surface as vanilla's `doWaterSplashEffect` does. 26.4 models' `shade_direction_override` is honoured (fire's flames shade as up, so they're full-bright instead of dull). Not done: drips, underwater particles, campfire smoke, other entities' splashes. Tests: `blocks/eternal_fire`, `world/eternal_fire_singleplayer`, `blocks/eternal_fire_states`, `blocks/eternal_water_splash`.
+- **Net stack** (multiplayer-safe, wire bytes identical): server-list pings have a 10 s deadline over resolve, connect, status and pong, then show "Can't connect to server". flate2 is pinned to zlib-rs. In play, outgoing packets are coalesced: the queue is drained and flushed once, never held for a timer; login, config and status still flush per packet (`RawWriter::queue`/`flush`, test `batching_leaves_the_byte_stream_unchanged`). AES-CFB8 decryption is batched through AES-NI (about 103 to 800 MB/s; `net/crypt.rs`); encryption stays serial. `--cpu-bench net_` covers frame split, chunk inflate, small deflate and CFB8. Inflate backends were compared on real chunk packets: zune-inflate and fdeflate are no faster than zlib-rs; libdeflate (C) is about 1.6x faster but saves only ~20 µs a chunk, so zlib-rs stays.
+- **Framed maps, 4 vertices a quad** (`renderer/pipelines/map.rs`): map quads are uploaded as 4 vertices and drawn through a repeating index pattern, one index buffer per frame in flight, instead of 6 vertices copied twice. `perf/eternal_frames_paintings` (65,792 map quads a frame) went from about 200–250 to 335–345 fps. A per-section timing of the heavy lobby found about 1.6 ms of CPU a frame spread over entity draw, nameplate text, entity collection and held items, none over 0.3 ms.
+- **Protected pack zips** (`resources/pack_resources/zip_repair.rs`): some servers ship packs whose zip end record claims a multi-disk archive with no entries, with zeroed local headers and bogus CRCs and sizes. Vanilla's Java reader trusts only the central directory, so it loads them; when the `zip` crate refuses one, a clean copy is rebuilt beside it from the directory (`<pack>.eternal-repaired.zip`) and opened instead.
+- **Configuration phase desync** (`net/connection.rs` `config_sequence`): 16 frames in a row with ids the configuration table lacks (the server is in play while the client waits in configuration) disconnect with a protocol error, as vanilla does on the first, instead of hanging forever; `start_configuration` is logged on the net thread.
+- **Held items and world text** (`renderer/held_memo.rs`, `renderer/pipelines/world_text.rs`): mob held and worn items are resolved once per stack and context (capped at 2048, cleared on resource reload) instead of by string every frame; a player head still looks up its skin each frame. World-text vertices are 32 bytes instead of 48 (colour as 16-bit unorm, layer, texture select and light packed in one `u32`). In `perf/eternal_lobby_heavy` the text upload went from 0.20 to 0.13 ms and held-item layers from 0.16 to 0.10 ms of CPU a frame.
+- **Client-wide performance audit** (2026-12-13): the GPU frame is 0.04–0.18 ms (terrain largest); a busy HUD (`perf/eternal_busy_hud`) is a 0.12 ms frame; meshing is about 30 µs a section and a 921-chunk join takes 0.9 s; the tab list for 200 players builds in 31 µs (`--cpu-bench tab_list`); the client tick is about 0.3 ms. What's left in busy lobbies is spread over entity draw, nameplates and entity collection, none above 0.3 ms.
+- **Equipment breaking** (`app/equipment_break.rs`): broken tools and armour play their break sound and throw five item crumbs, for you, other players and mobs (entity events 47–52, 65 and 68), as vanilla's `breakItem` does. The sound is the stack's `break_sound` (default `entity.item.break`; shields and wolf armour have their own), in the entity's sound category, and a silent entity stays quiet. Test: `items/eternal_item_break`.
+- **Modrinth browser** (`modrinth/`, `ui/menu/modrinth/`; Resourcify's idea, our own code, Modrinth only): "Browse Modrinth" on the resource pack screen and "Browse Modrinth Shaders..." on the Shaders tab open an in-game browser with search, sort, category and version filters, a project page (markdown description, gallery, versions), one-click install, and Installed/Update badges from one `version_files/update` call over the local packs' sha1s; an update keeps the pack enabled. Downloads come only from cdn.modrinth.com over https, are capped at 500 MB, checked against the API's hash in a `.part` file and then renamed into the pack folder; all network and disk work runs on workers, and requests carry only `EternalClient/<version>`. `ETERNAL_MODRINTH_API` or the harness option `modrinth_api` points it elsewhere (`fixture` starts a local stand-in). Not done: dependencies, a full-size gallery viewer, "update all". Test: `ui/eternal_modrinth_browser`.
+- **Launcher look**: the launcher uses Prism Launcher's dark palette as the user's screenshot shows it (all colours in `eternal-launcher/src/theme.rs`, 4 px flat corners), and shows the user's Minecraft icon from `$XDG_DATA_HOME/eternal-client/icon.png` beside the logo (none if the file is missing; `install.sh` renders it as 8-bit RGBA from `icon.svg`). The icon stays out of the repository. gpui offers no Wayland window icon, so the taskbar takes it from the desktop file through `app_id`.
+- **Launcher game log** (`eternal-launcher/src/log_view.rs`, `log_rows.rs`, `log_search.rs`, `log_style.rs`; Prism's log page as the model, our own code): a virtualised monospace view with one slim toolbar (search with match count and next/previous, level chips with counts, Autoscroll/Wrap/Time toggles, Copy, Clear, Open file). Repeated lines fold into ×N, stack traces group under their line and long ones collapse, warn and error rows get a faint tint and a coloured left bar, chat keeps its § colours, and a "↓ N new lines" pill shows only when scrolled up. Holds 200k lines; Ctrl+F, Esc and Ctrl+C work.
+- **Singleplayer saves and /fill speed** (SteelMC patch): `chunk/chunk_map/persistence.rs` `save_all_chunks` keeps up to 64 chunk saves in flight instead of one at a time (writes stay ordered per region). `builtins/fill.rs` runs `/fill` under one gameplay chunk-lookup cache scope and reserves its update list, cutting a 3.5M-block fill from about 4.3 s to about 3 s; results are unchanged (`every_mode_across_chunk_and_section_borders`). Keep both when updating SteelMC. Audit: world create 0.26 s, reopen 20 ms, ~1,700 chunks/s generated, ~80 KB server RSS per loaded chunk; Steel's zstd `.srg` regions aren't vanilla-readable.
+- **Server list Refresh freeze**: the Refresh button took the ping results' write lock while the list still held their read lock, so the game waited on itself; the refresh now runs after the guard drops (`ui/menu/servers.rs`). Test: `ui/eternal_server_list_refresh`.
+- **Singleplayer /particle, /spreadplayers, /place** (SteelMC patch: `builtins/particle.rs`, `place.rs`, `spreadplayers.rs`, `execution/particle.rs`, `place_args.rs`, `worldgen/template/live.rs`, `ParticleType::options_type_key()`): `/particle` in every vanilla form (no item components), `/spreadplayers` as vanilla's algorithm (a position in a chunk not fully loaded is re-rolled), `/place template` with rotation, mirror, integrity, seed and strict (bundled vanilla templates only). `/place feature`, `structure` and `jigsaw` are registered but fail with vanilla's message, since Steel's worldgen can only write to chunks while they generate.
+- **Singleplayer /clone, /fillbiome, /forceload** (SteelMC patch: new builtins, `server/tests/region_commands.rs`, a `CChunksBiomes` packet, `chunk_map/forced.rs` and forced-ticket helpers in the chunk scheduler and ticket storage, `parse_column_pos`): `/clone` in every mode (replace, masked, filtered; normal, force, move; `from`/`to` dimensions) with block entities and vanilla's overlap rule and placement order; `/fillbiome` with `replace` (Steel stores biomes per 4×4×4 cell, so corners round to the cell grid and the count is in cells); `/forceload` add, remove, remove all and query, kept in the world's persistent FORCED tickets. Test: `world/region_commands_singleplayer`.
+- **Singleplayer /data and /scoreboard** (SteelMC patch: `builtins/data.rs`, `scoreboard/{display,sync}.rs`, `execution/scoreboard_args.rs`, `steel-protocol` `c_scoreboard.rs`, `NbtPath::try_get`/`remove`/`update` in `steel-utils`, hooks in `run_loop.rs` and `player_admission.rs`): `/data get|merge|modify|remove` on blocks, entities and storage with full NBT paths (players refused, as vanilla); `/scoreboard` objectives, every display slot, scores, `enable` and all operations, synced with vanilla's objective, score and display packets and saved with the world. Stat, health and food criteria are stored but don't update on their own yet. Test: `world/data_scoreboard_singleplayer`.
+- **Test lanes** (`tools/ingame-test/src/main.rs`): `INGAME_LANE=<name>` gives a harness run its own worker folders (`target/ingame/workers-<name>/`), so a perf run and a quick run can go at the same time.
+- **Memory: oversized maps given back** (`shrink.rs`, one-line `// Eternal:` calls where a column unloads): maps, sets and queues over 6× larger than their contents shrink to 2× headroom (only from 256 capacity up): the light engine, light thread and storage, block-entity maps, translucent sort, occlusion walker and `Game::unload_chunk`'s per-column maps. A render distance 12 → 32 → 12 cycle ends about 12–14 MB lower. Uniform light layers and sections already share one allocation; chat history was already capped at 100.
+- **Chunk arena size** (`renderer/chunk/buffer.rs`): vertex arenas are 64 MB (were 128) and compact at 90% fill (was 80%), so render distance 12 holds 192 MB of arenas instead of 256 MB, and VRAM there fell from 658 to 565 MB (peak at 32: 1.44 → 1.38 GB). The arena log lines show vertices in use. Test: `perf/memory_wide` (12 → 32 → 12 with teleports, for memory sampling).
+- **Special-model items drawn** (`world/block/special_items.rs`, hooks in `world/block/model.rs` and `item_model.rs`): shulker boxes (all 17 colours, the definition's texture and openness), banners (base colour; pattern layers not yet), the conduit and copper golem statues now draw in the inventory, the hand and on the ground. Upstream never baked a mesh for them, so they were invisible. An unknown special type draws nothing instead of failing its whole definition. Test: `items/eternal_shulker_icons`.
+- **Click hashes checked against vanilla** (`net/translate/item_hash_vanilla.rs`, `pomme-item/src/components/forms.rs`, `player/click_sync.rs`): the `HashedStack`s in `container_click` match vanilla 26.4's for ~125 GUI-style stacks (styled names and lore, custom model data, tooltip display, profiles, custom data, attribute modifiers, potions, banners, trims), computed by a Java harness on the real jar. `can_break`, `can_place_on` and `lock` had no hash form and now do. A server's slot, cursor or content update within 1.5 s of a predicted click is counted and logged ("server answered a predicted click"); scripts can `expect = { container_corrections = 0 }`. Test: `items/eternal_click_hashes`.
+- **Custom animations** (Animatica-style, our own code; `renderer/custom_anim/`): OptiFine's `optifine/anim/**/*.properties` (`from`, `to`, `x`, `y`, `w`, `h`, `tile.N`, `duration.N`, `interpolate`, `skip`, `speed`). Block-atlas targets copy the frame into the sprite's atlas rectangle each tick, with mips; entity and other standalone textures loaded through `load_entity_texture`/`load_asset_texture` update in place. They stop on resource reload. Video Settings > Custom Animations (on by default). Test: `blocks/eternal_custom_anim` (pack `eternal_anim`).
+- **Long option values** (`ui/menu/options/video_settings.rs`): a value too long for its row (a shader pack's file name) drops `.zip` and is cut with an ellipsis instead of drawing over the option's name.
+- **Dynamic Lights** (LambDynamicLights-style, our own code; `renderer/dynamic_lights.rs`, `app/phases/dynamic_lights.rs`, `shaders/dyn_light.glsl`, one-line hooks in `camera.rs`, `map.rs`, `renderer/mod.rs`, `in_game.rs`, `entity/mod.rs`): the nearest 64 light sources within 160 blocks (held and dropped light items by their block's emission, lava buckets, blaze rods, burning and glowing entities, blazes, magma cubes, glow squids, swelling creepers, primed TNT, lit furnace minecarts, players) ride on the camera uniform, and the terrain and entity vertex shaders raise block light to `level - distance`. No re-lighting or re-meshing; light passes through walls, as in the mod. Settings: Dynamic Lights Off/Fast/Fancy (default Fancy; Fast refreshes other sources twice a second) and Entity Dynamic Lights. Test: `world/eternal_dynamic_lights`.
+- **More Culling, the rest** (our own code; `renderer/chunk/leaf_culling.rs`, `renderer/cull_options.rs`, `app/phases/more_culling.rs`, `app/phases/beacon_beam.rs`, hooks in `mesher.rs`, `non_living.rs`, `sign_text.rs`, `renderer/mod.rs` `box_occluded`, `in_game.rs`, `core.rs`): Leaf Culling has modes Off, Depth (default), Check (a face goes only when the leaf in front and the block behind are both leaves) and Fast (every leaf-against-leaf face); old `true`/`false` settings load as Depth/Off. Beam Culling builds the end-gateway beam in 16-block runs and skips those outside the view or behind terrain; Sign Text Culling skips text whose face points away; Frame Culling skips paintings' back and edge faces from inside and occluded item frames' contents; Weather Culling skips rain and snow columns the occlusion graph hides. Culled and unculled shots of the same scenes are pixel-identical. Not done: scaffolding (its holes show the shared faces); the client draws no beacon beams yet. Tests: `blocks/eternal_leaf_modes`, `eternal_more_culling`, `eternal_more_culling_beam`, `eternal_more_culling_weather`; `perf/*_nocull` comparison scenes.
+- **Shader packs: clouds and holograms** (`shaderpack/custom_textures.rs`, one-line hooks in `renderer/mod.rs`, `COPY_DST` on the swapchain depth in `rhi/mod.rs`): the `cloudHeight`, `eyePosition`, `relativeEyePosition` and `previousCameraPositionInt` uniforms are set; a pack's `texture.noise` and `texture.<stage>.<sampler>` images load, and `noisetex` repeats, so Complementary's volumetric clouds show. World text (text displays, name tags, sign text) draws after the pack's final pass, depth-tested against the pack's depth copied into the swapchain depth. The shadow camera's snap remainder is computed in f64, so it holds its precision far from the origin (`shadow_matrices`, test `shadow_snap_keeps_its_precision_far_out`). Vanilla-style clouds through `gbuffers_clouds` aren't drawn yet. Test: `world/shaderpack_complementary` (needs a local Complementary zip, gitignored).
+- **TTF fonts in pure Rust, more item-model cases** (`ui/font.rs`, `world/block/item_model.rs`): resource packs' TTF font providers rasterize with `ab_glyph` (no FreeType, no feature flag; the `ttf-fonts` feature and `freetype-rs` are gone), following vanilla's `TrueTypeGlyphProvider` size, oversample, shift and skip, unhinted. The item-model combination cap is 8192 (was 256), so a definition with hundreds of `custom_model_data` cases (servers' GUI icons) draws each case's own model. Tests: `ui/eternal_ttf_font` (pack `eternal_ttf_font`, Montserrat, OFL), `items/custom_item_models`.
+- **Better Grass** (LambdaBetterGrass-style, our own code; `renderer/chunk/better_grass.rs`, one-line hooks in `mesher.rs`, `atlas.rs`, `chunk/mod.rs`): grass, mycelium, podzol, dirt path and nylium show their top texture on a side face where the same block lies diagonally below (Fancy) or on every side (Fast); snowy grass sides turn to snow beside snow; plants beside a snow layer or block get a flat snow layer in their cell. Honours `optifine/bettergrass.properties` (switches and `texture.*` overrides already in the atlas). A per-face texture substitution with a per-state flag table, so other blocks pay one lookup. Video Settings > Better Grass Off/Fast/Fancy (default Fancy; harness option `better_grass`). Test: `blocks/eternal_better_grass`.
+- **Memory: idle staging, sound cache, heightmaps, uniform sections, GPUI off** (`renderer/chunk/buffer.rs`, `audio/pcm_cache.rs`, `world/chunk.rs` `HeightmapKind::is_read`, `pomme-protocol/src/section.rs`, `pomme-client/Cargo.toml`): chunk staging slots (4 × 12 MB) drop to 1 MB after 8 s without uploads and regrow before a batch needs them; decoded sounds live in a 48 MB LRU that never evicts a buffer a source still plays; only the two heightmaps the client reads (`MotionBlocking`, `MotionBlockingNoLeaves`) are kept; a list-palette container checks every 16 changing edits whether it became uniform and drops to a single value (2 KB a section); GPUI (`eternal-ui`), which no screen uses, is an optional cargo feature, off by default.
+- **Custom Item Textures** (CIT Resewn-style, our own code; `world/block/cit.rs`, hooks in `resources/resource.rs`, `world/block/{mod,model,render_assets}.rs`, `renderer/chunk/atlas.rs`, `entity_renderer.rs`, `net/connection.rs`, `app/core.rs`, the menu): OptiFine `optifine/cit` and `mcpatcher/cit` rules for items (`texture`, `model`, `texture.<layer>`), armor and elytra, matching `items`, `damage` (ranges, percent, `damageMask`), `stackSize`, `enchantmentIDs`/`Levels`, `nbt.display.Name`/`Lore` and other `nbt.*` against `custom_data` (also Hypixel's `ExtraAttributes` form), with `pattern:`/`ipattern:`/`regex:`/`iregex:`, `hand` and `weight`. A matching stack draws a generated item definition or equipment asset baked at reload, so tints and display transforms carry over. Not yet: `type=enchantment`, cube block items. Video Settings > Custom Item Textures (on). Test: `items/eternal_cit` (pack `eternal_cit`).
+- **Render Scale, VSync modes** (`renderer/world_scale.rs`, `shaders/world_upscale.frag`, `renderer/vsync_mode.rs`, `rhi/vulkan/swapchain.rs`, small hooks in `renderer/mod.rs`, `in_game.rs`, the menu): Video Settings > Quality > Render Scale (50–150%) draws the 3D world, shader packs included, into its own image that is bilinearly upscaled (4-tap average above 100%) before the HUD, text, menus and post effects draw at native size; Upscale Sharpening adds our own GLSL implementation of AMD CAS (MIT). At 100% there is no extra image or pass. VSync is Off (Immediate), Mailbox or On (FIFO), each falling back to what the device offers; old `true`/`false` load as On/Off. The GPU cull pass (0.01 ms at render distance 12 on a 7900 XTX) beats a CPU frustum test (~34 µs before upload), so GPU culling stays. Tests: `world/render_scale`, `perf/eternal_lobby_heavy_scale{50,75}`, `perf/eternal_shadow_pack_scale{50,75,100}`.
+- **Chunk grid leak fixed** (`world/chunk.rs` `ChunkGrid::remove`; an upstream bug worth sending back): `remove` only freed a column still in range of the view center, but on a teleport the server moves the center first and then forgets the old columns, so those columns' chunk data stayed alive until another column happened to map to the same slot of the 257×257 grid. Now a slot is emptied whenever it holds exactly that column. Live 2048-byte section storages in `perf/memory_wide` went from growing 5k → 69k to following what is loaded (5.7k at the end); RssAnon peaks at ~450 MB at render distance 32 and ends ~340 MB after the 12 → 32 → 12 cycle.
+- **Shader pack settings** (`shaderpack/settings.rs`, `ui/menu/shader_settings.rs`, small edits in `shaderpack/{options,properties,preprocess}.rs`, hooks in `ui/menu/{mod,options}.rs`, `options/video_settings.rs`, `app/core.rs`, `renderer/mod.rs`, `in_game.rs`): "Shader Settings..." on the Shaders tab opens the pack's own options screen. Options come from the pack's GLSL (`#define` toggles, `// [a b c]` value lists, `const` options), layout from `shaders.properties` (`screen`, `screen.<name>`, columns, `sliders`, profiles) and labels and tooltips from `lang/en_US.lang`. Changed values show gold; right click resets one, Reset All clears them. Values save to `shaderpacks/<pack>.txt` in OptiFine's format (non-default only, unknown lines kept), and Apply or Done rebuilds the pack once. Test: `ui/eternal_shader_settings`.
+- **Shadow-pass face culling** (`renderer/chunk/shadow_light.rs`, `cull.comp`, `FrustumData` gains a trailing `light`, one-line hook in `renderer/mod.rs`): a shader pack's shadow cull skips, for the opaque layer, the axis face groups turned away from the light (recovered from the shadow view-projection); the unaligned group and the cutout layer, which casts through its holes, always draw. In `perf/eternal_shadow_pack` (Complementary) GPU time fell 1.69 → 1.51 ms and fps rose 12–22%, 1% lows ~45%; `world/shaderpack` shots are identical. Measured and left alone: re-sorting translucent sections by remesh shows no consistent frame spikes (`perf/eternal_translucent_walk`), and 64 dynamic lights cost terrain ~0.03 ms (`perf/eternal_dynlights_many`). `frame_times` report lines now include the max frame time.
+- **Maps** (`world/map.rs`, `net/map_wire.rs`, `renderer/pipelines/map.rs`,
+  `held_map.rs`): Pomme ignored the server's map data, so a held map was
+  just the item. Maps now draw as vanilla's do: held in both hands when the
+  other hand is empty (tilting with your pitch, arms in their sleeves), in
+  one hand beside the other's item, and in item frames and glow item
+  frames, which switch to their map model (glow frames at full light).
+  Decorations (players, banners, structure markers) draw on top, only the
+  frame-visible ones in frames. Each map's 128x128 picture is uploaded
+  once per change, and many changes in a frame (a wall of framed maps on
+  Hypixel) go up in one batch. Test: `items/eternal_maps` (shots
+  `held_ahead`, `held_down`, `one_handed`, `framed`).
+- **Resource-pack items**: an item model made of several generated models
+  (Hypixel SkyBlock's drills are a head and a handle, each parented to
+  `item/bow`) drew nothing; the parts' layers are now stacked into one flat
+  item. Elements rotated with 1.21.11's `{"x", "y", "z"}` angles load.
+  Test: `items/custom_item_models`, with the `eternal_custom_items` fixture
+  pack.
+- **Placing swings for every block**: the client only knew an item placed
+  a block when that block has a single state (stone, sand, planks), so
+  logs, slabs, stairs, leaves, fences, doors, beds and the like placed
+  (the server put them there) with no arm swing and no hand dip. Any item
+  named as a block now swings and dips like vanilla's `BlockItem.useOn`,
+  and one that would land inside you fails as vanilla's does
+  (`HandItem::block_item`). The block still appears when the server says
+  so; predicting each block's placed state is the TODO in
+  `predict_place`. Test: `player/place_log_swing`.
+- **Item names**: a held item's name over the hotbar was italic for every
+  custom name, even one that turns italic off (as most servers' do). The
+  italic default now gives way to the name's own style.
+- **Distant terrain**: the blocks of distant terrain repeated their texture
+  once per block again, not once per level-of-detail cell, so far blocks no
+  longer look huge. After a resource pack reload the old meshes no longer
+  draw other blocks' textures (planks and stone bricks) until rebuilt. Test:
+  `world/distant_models_reset`.
+- **Fishing**: Pomme dropped fishing hooks. The hook is drawn now, facing
+  the camera, with its line sagging to the rod in your hand (in first
+  person, to the rod on screen), and the rod switches to its cast model
+  (vanilla's `fishing_rod/cast`) in hand, on other players and in the
+  hotbar while its hook is out (`app/phases/fishing_hook.rs`). Test:
+  `items/fishing`.
+- **Ice and water**: ice over water showed holes, stripes along chunk
+  borders and seams by icebergs, because Pomme drew translucent terrain in
+  no particular order with depth writes off. Each section's translucent
+  quads are now sorted far to near when meshed and re-sorted as the camera
+  moves (`renderer/chunk/translucent_sort.rs`), as vanilla's
+  `TranslucencyPointOfView` does. Sections are drawn far to near too: a GPU
+  pass (`water_order.comp`) writes the visible sections' water draws in an
+  order the CPU works out when the eye changes block, keeping each section
+  after the touching ones farther away while grouping draws by vertex arena
+  (`Lists::water_order`). Test: `blocks/ice_over_water`.
+- **Integrated server crash**: Steel's `chat!`, `command!` and `console!`
+  macros panic without a console logger, which only its standalone server
+  sets up, so the first chat message or logged command in singleplayer
+  took the server down. Their lines now go
+  to the client's log (`ClientLogLogger` in `pomme-singleplayer`). Test:
+  `world/singleplayer_chat`.
+- **Memory** (2026-12-13): a light section of one level keeps the level
+  alone, not 2 KiB of it; the title panorama's textures are freed in game
+  and rebuilt on return; GPU memory blocks start at 32 MB (16 MB for host
+  memory) and grow to 256/64 MB instead of starting large. At render
+  distance 8, RAM fell from 402 to 353 MB, VRAM from 554 to 527 MB and
+  host-visible GPU memory from 67 to 18 MB. `ETERNAL_GPU_REPORT=<file>`
+  writes the allocator's report; test `perf/memory`.
+
+- **Frame pacing** (`app/frame_pacing.rs`): menus outside a world run at
+  the monitor's refresh rate instead of vanilla's 60. With VSync on, a Max
+  Framerate at, above or within 20% under the refresh rate (the default 120
+  on a 144 Hz monitor) is left to VSync, which paces frames evenly; a cap
+  just under the refresh rate shows frames for one refresh or two by turns.
+  A lower cap, chosen to save power, still applies.
+- **Pipeline cache**: GPU pipelines are made through a Vulkan pipeline cache
+  saved to `cache/<version>/vulkan_pipelines.bin` and read back on the next
+  start when it is the same GPU and driver
+  (`renderer/rhi/vulkan/pipeline_cache.rs`), so drivers without a shader
+  cache of their own don't compile every shader at each launch.
+- **Packet inflation** reuses one zlib inflater per thread instead of a new
+  one (and its 32 KiB window) per packet: 6% faster on a chunk-sized packet
+  (`net/frame.rs`, timing test `inflate_speed`). The build already uses
+  flate2's zlib-rs backend.
+- **UI animations** (`ui/anim.rs`): button highlights fade in (80 ms) and
+  out (160 ms); the mouse wheel glides the server, world, friends and
+  options lists over about 120 ms instead of jumping; and a menu screen
+  fades in over 130 ms as it opens, its backdrop excepted so going between
+  menus doesn't flicker. Inventories and other containers still open at
+  once.
+
+Screenshots and inventory:
+
+- **4K screenshots**: F2 draws the next frame once at 3840 × 2160 off
+  screen (the HUD scaled to match), whatever the window's size, then the
+  window carries on at its own size (`Swapchain::begin_offscreen`,
+  `Renderer::request_screenshot`). A window already 4K or larger is shot as
+  it is. The PNG is written with the best lossless compression and adaptive
+  filtering, and F2 copies the image to the clipboard too
+  (`renderer/screenshot.rs`, through `arboard`). Test: `ui/screenshot_4k`.
+- **Shift-drag**: in any container screen, shift-click a slot and keep the
+  button down: every other filled slot the cursor passes over is
+  quick-moved too, once each (`ui/shift_sweep.rs`). Letting go of shift
+  pauses it; letting go of the button ends it. Test:
+  `player/shift_drag_inventory`.
+- **Leaf Culling** (Video Settings > Performance, on by default):
+  a leaf face looking into the canopy is skipped once three leaves lie in
+  front of it, the depth mode of the More Culling mod. The outer layers
+  draw exactly as vanilla's do, gaps and all, so trees look the same from
+  outside; only faces buried behind them go. In a dense oak canopy that is
+  48% fewer leaf quads and 42% fewer quads in all. Test:
+  `blocks/leaf_culling` (shots `off` and `on`).
+
+Not supported yet: gradients (drawn as their first colour), SVG and decoded
+images, and path drawing. Blurred shadows are drawn as three layers.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `eternal-launcher/` | The GPUI launcher. It is a Cargo workspace of its own, because GPUI's freetype clashes with the client's. |
+| `pomme-client/src/net/translate/v778.rs` | The translation between 26.4 and 26.3. |
+| `pomme-client/src/net/session_keys.rs` | 26.4's login key exchange. |
+| `eternal-plugin-api/` | The crate plugins build against: the C ABI and the safe `Plugin` trait. |
+| `pomme-client/src/plugins.rs` | The plugin loader, and the game's side of the ABI. |
+| `plugins/example-hud/` | The example plugin. |
+| `eternal-ui/` | GPUI embedded in the game: the platform, the Minecraft-font text system, and the scene-to-draw-commands converter. |
+| `pomme-client/src/ui/menu/eternal/` | The GPUI page engine (unused since Plugins joined Settings). |
+| `pomme-client/src/ui/eternal_debug.rs` | The F3 screen's cards. |
+| `packaging/eternal/` | The desktop entry and icon. |
+
+The launcher's background painting is in
+`eternal-launcher/assets/background.jpg`. Body text uses Open Sans Medium, the
+logo, main button and headings use Montserrat SemiBold, and the game log uses
+JetBrains Mono Regular and Bold. All three are under the SIL Open Font License
+(`eternal-launcher/assets/fonts/OpenSans-OFL.txt`,
+`eternal-launcher/assets/fonts/Montserrat-OFL.txt`,
+`eternal-launcher/assets/fonts/JetBrainsMono-OFL.txt`). The settings button's
+gear is Lucide's `settings` icon (ISC License), as
+`eternal-launcher/assets/icons/gear.svg`. All four are listed in
+`THIRD_PARTY_LICENSES.md`.

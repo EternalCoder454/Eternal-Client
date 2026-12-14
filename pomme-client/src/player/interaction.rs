@@ -124,6 +124,11 @@ pub const HANDS: [InteractionHand; 2] = [InteractionHand::MainHand, InteractionH
 pub struct HandItem<'a> {
     pub stack: Option<&'a ItemStackData>,
     pub place_block: Option<BlockState>,
+    /// Eternal: the first state of the block named as the item is, when
+    /// `place_block` can't say which state it places (logs, slabs, stairs,
+    /// leaves, doors, ...). Such a click still places, server side, so it
+    /// swings like vanilla's `BlockItem.useOn`.
+    pub block_item: Option<BlockState>,
     pub worn: Worn<'a>,
     /// Vanilla `Player.getProjectile`: whether the hand's weapon finds ammo.
     pub projectile: bool,
@@ -277,6 +282,16 @@ pub struct InteractionState {
     /// Vanilla `Player.lastItemInMainHand`; `None` is the empty hand.
     last_item_in_main_hand: Option<ItemStackData>,
     pub item_cooldowns: ItemCooldowns,
+    /// Eternal: vanilla `FirstPersonHandsAndItems`.
+    pub hand_heights: super::hand_height::HandHeights,
+    /// Eternal: the click predicted a placement, which vanilla's
+    /// `startUseItem` sees as the stack's count changing.
+    placed_on_use: bool,
+    /// Eternal: placements awaiting the server's block change for their
+    /// place sound; see `place_watch`.
+    place_watches: super::place_watch::PlaceWatches,
+    /// Eternal: `predict_place` played this click's place sound.
+    predicted_place_sound: bool,
 }
 
 impl InteractionState {
@@ -314,6 +329,38 @@ impl InteractionState {
             attack_strength_ticker: 0,
             last_item_in_main_hand: None,
             item_cooldowns: ItemCooldowns::default(),
+            hand_heights: Default::default(),
+            placed_on_use: false,
+            place_watches: Default::default(),
+            predicted_place_sound: false,
+        }
+    }
+
+    /// Eternal: a server block change at `pos`, seen before it is applied.
+    /// Plays the new state's place sound when it is the first change of a
+    /// placement still waiting for one (vanilla `BlockItem.place` plays it
+    /// client side for the placer; the server only tells the others).
+    pub fn server_block_changed(
+        &mut self,
+        table: BlockStateTable,
+        audio: &AudioEngine,
+        chunks: &ChunkStore,
+        pos: BlockPos,
+        new: BlockState,
+    ) {
+        let old = table.block_state_data(chunks.get_block_state(pos.x, pos.y, pos.z));
+        let now = table.block_state_data(new);
+        let places = !now.is_air()
+            && !matches!(
+                now.id(),
+                "water" | "lava" | "bubble_column" | "fire" | "soul_fire" | "moving_piston"
+            );
+        if self
+            .place_watches
+            .take_match(pos, old.is_air() || old.is_replaceable(), places)
+        {
+            let sounds = block_sounds_for_id(table, now.id());
+            play_placed_or_broken(audio, &sounds.place_event, sounds, pos);
         }
     }
 
@@ -396,6 +443,7 @@ impl InteractionState {
         // Keep the lowest block pos among overlapping reverts so the chosen
         // snap is deterministic (HashMap iteration order is not).
         let mut snap_to: Option<((i32, i32, i32), DVec3)> = None;
+        self.place_watches.ack(seq);
         self.pending_predictions.retain(|pos, verified| {
             if verified.seq > seq {
                 return true;
@@ -578,6 +626,7 @@ impl InteractionState {
     ) -> Vec<BlockPos> {
         let mut dirty_chunks = Vec::new();
         let held_stack = hands[0].stack;
+        self.place_watches.tick();
 
         // Vanilla `Minecraft.tick`: `rightClickDelay` first, then
         // `gameMode.tick` syncs the carried slot.
@@ -902,6 +951,17 @@ impl InteractionState {
             effects,
             dirty_chunks,
         );
+        // Eternal: vanilla `continueAttack` cracks the hit face each tick; a
+        // block just broken is air by now and throws nothing.
+        let now = chunks.get_block_state(hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+        effects.particles.add_crack_effect(
+            hit.block_pos,
+            hit.face,
+            now,
+            effects.registry,
+            chunks,
+            effects.biome_climate,
+        );
         self.swing(sender);
     }
 
@@ -1010,6 +1070,7 @@ impl InteractionState {
                     hit,
                     hand,
                     held.place_block,
+                    held.block_item,
                     held.stack,
                     entity_use.item_tags,
                     suppress_block_use,
@@ -1021,19 +1082,37 @@ impl InteractionState {
                 ),
                 None => UseResult::Pass,
             };
+            // Eternal: vanilla `startUseItem`'s `itemUsed` for a block use
+            // that changed the stack's count (or any, given infinite
+            // materials), and for every successful item use.
+            let block_use = matches!(self.target, Some(HitResult::Block(_)));
+            let placed = std::mem::take(&mut self.placed_on_use);
+            let mut item_used = block_use
+                && held.stack.is_some()
+                && (placed || creative)
+                && matches!(result, UseResult::Success { swing: true });
             // A passing block use falls through to `useItem`, which is how
             // eating at the ground works.
             let result = match (result, held.stack) {
                 (UseResult::Fail, _) => return false,
-                (UseResult::Pass, Some(stack)) if !entity_use.spectator => self.use_item(
-                    sender, audio, &world, player_pos, eye_pos, look, hand, stack, held, food,
-                    creative, effects,
-                ),
+                (UseResult::Pass, Some(stack)) if !entity_use.spectator => {
+                    let result = self.use_item(
+                        sender, audio, &world, player_pos, eye_pos, look, hand, stack, held, food,
+                        creative, effects,
+                    );
+                    // Eternal: see above.
+                    item_used = matches!(result, UseResult::Success { .. });
+                    result
+                }
                 (result, _) => result,
             };
             if let UseResult::Success { swing } = result {
                 if swing {
                     self.swing_use(sender, hand);
+                }
+                // Eternal: see above.
+                if item_used {
+                    self.hand_heights.item_used(hand);
                 }
                 return true;
             }
@@ -1053,6 +1132,7 @@ impl InteractionState {
         hit: BlockHitResult,
         hand: InteractionHand,
         place_block: Option<BlockState>,
+        block_item: Option<BlockState>,
         held: Option<&ItemStackData>,
         item_tags: &ItemTags,
         suppress_block_use: bool,
@@ -1159,9 +1239,36 @@ impl InteractionState {
         {
             return result;
         }
-        if place_block.is_none() {
-            return UseResult::Pass;
+        // Eternal: the place sound of a placement `predict_place` can't make
+        // comes from the server's block change; see `place_watch`.
+        if held.is_some() {
+            self.place_watches.push(super::place_watch::PlaceWatch::new(
+                self.seq,
+                hit.block_pos,
+                hit.block_pos.relative(hit.face),
+            ));
         }
+        if place_block.is_none() {
+            // Eternal: a block item whose state isn't predicted yet still
+            // places (the server sends the block), so it swings and dips the
+            // hand like any other; one that would land in the player fails,
+            // as vanilla's `BlockPlaceContext.canPlace` does.
+            let Some(first) = block_item else {
+                return UseResult::Pass;
+            };
+            let pos = hit.block_pos.relative(hit.face);
+            if table.block_state_data(first).has_collision()
+                && table
+                    .block_state_data(chunks.get_block_state(pos.x, pos.y, pos.z))
+                    .is_air()
+                && Aabb::block(pos.x, pos.y, pos.z).intersects(&player_aabb)
+            {
+                return UseResult::Fail;
+            }
+            self.placed_on_use = true;
+            return UseResult::Success { swing: true };
+        }
+        self.predicted_place_sound = false;
         self.predict_place(
             block_registry.block_state_table(),
             audio,
@@ -1173,6 +1280,11 @@ impl InteractionState {
             look,
             dirty_chunks,
         );
+        if std::mem::take(&mut self.predicted_place_sound) {
+            self.place_watches.pop();
+        }
+        // Eternal: `BlockItem.place` shrinks the stack; see `start_use_item`.
+        self.placed_on_use = true;
         UseResult::Success { swing: true }
     }
 
@@ -1395,6 +1507,8 @@ impl InteractionState {
         self.o_attack_anim = 0.0;
         self.attack_strength_ticker = 0;
         self.last_item_in_main_hand = None;
+        // Eternal: and a fresh `itemSwapTicker`.
+        self.hand_heights.reset_for_respawn();
         // The new `LocalPlayer` starts with no cooldowns.
         self.item_cooldowns = ItemCooldowns::default();
     }
@@ -1697,6 +1811,7 @@ impl InteractionState {
             block_state_table.block_state_data(state).id(),
         );
         play_placed_or_broken(audio, &sounds.place_event, sounds, pos);
+        self.predicted_place_sound = true;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3338,6 +3453,7 @@ mod tests {
             &world,
             hit,
             InteractionHand::MainHand,
+            None,
             None,
             held.map(|kind| ItemStackData::new(kind, 1)).as_ref(),
             &ItemTags::default(),

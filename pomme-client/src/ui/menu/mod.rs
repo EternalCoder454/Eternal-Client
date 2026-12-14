@@ -1,11 +1,33 @@
 mod account;
 mod bedrock_screen;
+// Eternal: results computed on a worker thread, polled each frame.
+mod bg_load;
 mod credits;
 mod debug_options;
+// Eternal: options and server list saves, off the main thread.
+pub(crate) mod disk_writer;
+// Eternal: GPUI pages inside the game. No screen uses them since Plugins
+// joined Settings as a Java-style tab; kept for menus still to come.
+#[allow(dead_code)]
+#[cfg(feature = "eternal-ui")]
+mod eternal;
+mod friends_layout;
 mod friends_screen;
 pub(crate) mod helpers;
 mod main_screen;
+// Eternal: the Modrinth pack browser's screens.
+pub(crate) mod modrinth;
+// Eternal: a shader pack's settings screen.
 mod options;
+mod shader_settings;
+// Eternal: reconnecting from the Disconnected screen.
+mod reconnect;
+// Eternal: settings profiles.
+mod profiles;
+// Eternal: the screen after a crash.
+mod crashed;
+// Eternal: vanilla's options.txt, imported on the first launch.
+mod import_vanilla;
 pub(crate) use options::{apply_resource_pack_options, sync_resource_packs};
 mod servers;
 mod splash;
@@ -26,9 +48,9 @@ use crate::app::input::{Action, ControlOptions, KeyBindings};
 use crate::audio::SoundCategory;
 use crate::renderer::CloudMode;
 use crate::renderer::pipelines::menu_overlay::{
-    ICON_CHECK, ICON_CODE, ICON_COMMENT, ICON_DOWNLOAD, ICON_GEAR, ICON_GLOBE, ICON_LANGUAGE,
-    ICON_LINK, ICON_PAINTBRUSH, ICON_RETRY, ICON_UNIVERSAL_ACCESS, ICON_USER, ICON_USERS,
-    MenuElement, SpriteId, TooltipLine,
+    ICON_CHECK, ICON_CODE, ICON_COMMENT, ICON_DOWNLOAD, ICON_GEAR, ICON_GLOBE, ICON_LINK,
+    ICON_PAINTBRUSH, ICON_RETRY, ICON_UNIVERSAL_ACCESS, ICON_USER, ICON_USERS, MenuElement,
+    SpriteId, TooltipLine,
 };
 use crate::resources::ResourceManager;
 use crate::resources::packs::{PackCompat, PackId};
@@ -44,6 +66,9 @@ struct ResourcePackRow {
     pub compat: PackCompat,
     pub is_server: bool,
     pub enabled: bool,
+    /// The folder of packs it sits in under `resourcepacks/`, as `PvP` or
+    /// `PvP/Old`; `None` at the top.
+    pub folder: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,6 +83,9 @@ struct Settings {
     chunk_detail: u32,
     #[serde(default)]
     distant_terrain: u32,
+    /// Eternal: generate distant terrain never seen, in singleplayer.
+    #[serde(default = "default_true")]
+    generate_distant_terrain: bool,
     simulation_distance: u32,
     #[serde(default = "default_fov")]
     fov: u32,
@@ -79,6 +107,10 @@ struct Settings {
     menu_background_blurriness: u8,
     #[serde(default = "default_chunk_fade")]
     chunk_fade: u8,
+    #[serde(default = "default_mipmap_levels")]
+    mipmap_levels: u8,
+    #[serde(default)]
+    particles: u8,
     #[serde(default)]
     show_subtitles: bool,
     #[serde(default)]
@@ -87,12 +119,83 @@ struct Settings {
     vignette: bool,
     #[serde(default = "default_true")]
     entity_shadows: bool,
+    #[serde(default = "default_true")]
+    entity_culling: bool,
+    /// Eternal: Dynamic Lights, 0 Off, 1 Fast, 2 Fancy (`DynamicLightMode`).
+    #[serde(default = "default_dynamic_lights")]
+    dynamic_lights: u8,
+    /// Eternal: Dynamic Lights from entities, not just the local player.
+    #[serde(default = "default_true")]
+    dynamic_light_entities: bool,
+    #[serde(default)]
+    leaf_culling: crate::renderer::chunk::leaf_culling::LeafCulling,
+    // Eternal: More Culling toggles.
+    #[serde(default = "default_true")]
+    beam_culling: bool,
+    #[serde(default = "default_true")]
+    sign_text_culling: bool,
+    #[serde(default = "default_true")]
+    frame_culling: bool,
+    #[serde(default = "default_true")]
+    weather_culling: bool,
+    /// Eternal: particles ticked and built off the main thread.
+    #[serde(default = "default_true")]
+    async_particles: bool,
+    /// Eternal: resource packs' connected textures, and connected glass.
+    #[serde(default = "default_true")]
+    connected_textures: bool,
+    #[serde(default = "default_true")]
+    connected_glass: bool,
+    /// Eternal: resource packs' custom animations (OptiFine's format).
+    #[serde(default = "default_true")]
+    custom_animations: bool,
+    /// Eternal: Better Grass, 0 Off, 1 Fast, 2 Fancy.
+    #[serde(default = "default_better_grass")]
+    better_grass: u8,
+    /// Eternal: emissive textures (`renderer/chunk/ctm/emissive.rs`).
+    #[serde(default = "default_true")]
+    emissive_textures: bool,
+    /// Eternal: resource packs' custom entity models, and random and
+    /// emissive entity textures.
+    #[serde(default = "default_true")]
+    custom_entity_models: bool,
+    #[serde(default = "default_true")]
+    random_entity_textures: bool,
+    /// Eternal: Custom Item Textures (`world/block/cit.rs`).
+    #[serde(default = "default_true")]
+    custom_item_textures: bool,
+    /// Eternal: developer tools, set by hand in options.json.
+    #[serde(default)]
+    dev_tools: bool,
+    /// Eternal: the language's code.
+    #[serde(default = "default_language")]
+    language: String,
+    /// Eternal: Video Settings' options that vanilla has and Pomme stubbed.
+    #[serde(default = "default_true")]
+    smooth_lighting: bool,
+    #[serde(default)]
+    fast_leaves: bool,
+    #[serde(default = "default_biome_blend")]
+    biome_blend: u8,
+    #[serde(default = "default_entity_distance")]
+    entity_distance: f32,
+    #[serde(default = "default_weather_radius")]
+    weather_radius: u8,
+    #[serde(default = "default_cloud_range")]
+    cloud_range: u16,
+    #[serde(default = "default_anisotropy")]
+    anisotropy: u8,
     #[serde(default)]
     nightly_builds: bool,
     #[serde(default = "default_true")]
     show_autosave_indicator: bool,
-    #[serde(default = "default_true")]
-    vsync: bool,
+    #[serde(default)]
+    vsync: crate::renderer::vsync_mode::VsyncMode,
+    // Eternal: Render Scale (percent) and Upscale Sharpening.
+    #[serde(default = "default_render_scale")]
+    render_scale: u32,
+    #[serde(default)]
+    upscale_sharpening: bool,
     #[serde(default = "default_max_framerate")]
     max_framerate: u32,
     #[serde(default)]
@@ -267,6 +370,13 @@ const MAX_CHUNK_FADE: u8 = 40;
 const DEFAULT_CHUNK_FADE: u8 = 15;
 pub const DEFAULT_CHUNK_FADE_MS: u32 = chunk_fade_ms(DEFAULT_CHUNK_FADE);
 
+fn default_mipmap_levels() -> u8 {
+    MAX_MIPMAP_LEVELS
+}
+
+/// Vanilla's Mipmap Levels slider runs 0 to 4.
+pub const MAX_MIPMAP_LEVELS: u8 = 4;
+
 fn default_chunk_fade() -> u8 {
     DEFAULT_CHUNK_FADE
 }
@@ -293,8 +403,52 @@ fn default_attack_indicator() -> u8 {
     1
 }
 
+fn default_language() -> String {
+    "en_us".to_owned()
+}
+
+// Eternal: Video Settings' defaults, vanilla's.
+fn default_biome_blend() -> u8 {
+    2
+}
+
+fn default_entity_distance() -> f32 {
+    1.0
+}
+
+fn default_weather_radius() -> u8 {
+    10
+}
+
+fn default_cloud_range() -> u16 {
+    128
+}
+
+/// Eternal: Render Scale in whole steps of 10 within 50 to 150.
+pub fn snap_render_scale(percent: u32) -> u32 {
+    ((percent + 5) / 10 * 10).clamp(50, 150)
+}
+
+/// Eternal: Render Scale's default, percent.
+fn default_render_scale() -> u32 {
+    100
+}
+
+fn default_anisotropy() -> u8 {
+    1
+}
+
+/// Eternal: Dynamic Lights default to Fancy.
+fn default_dynamic_lights() -> u8 {
+    2
+}
+
 fn default_true() -> bool {
     true
+}
+
+fn default_better_grass() -> u8 {
+    2
 }
 
 // TODO: vanilla reads `Locale.getDefault()`, which follows the OS locale;
@@ -326,6 +480,7 @@ impl Default for Settings {
             render_distance: 12,
             chunk_detail: CHUNK_DETAIL_OFF,
             distant_terrain: 0,
+            generate_distant_terrain: true,
             simulation_distance: 12,
             fov: 70,
             fov_effect_scale: 1.0,
@@ -337,13 +492,43 @@ impl Default for Settings {
             view_bobbing: true,
             menu_background_blurriness: default_menu_background_blurriness(),
             chunk_fade: default_chunk_fade(),
+            mipmap_levels: default_mipmap_levels(),
+            particles: 0,
             show_subtitles: false,
             advanced_item_tooltips: false,
             show_autosave_indicator: true,
             vignette: true,
             entity_shadows: true,
+            entity_culling: true,
+            dynamic_lights: default_dynamic_lights(),
+            dynamic_light_entities: true,
+            leaf_culling: Default::default(),
+            beam_culling: true,
+            sign_text_culling: true,
+            frame_culling: true,
+            weather_culling: true,
+            async_particles: true,
+            connected_textures: true,
+            connected_glass: true,
+            custom_animations: true,
+            better_grass: 2,
+            emissive_textures: true,
+            custom_entity_models: true,
+            random_entity_textures: true,
+            custom_item_textures: true,
+            dev_tools: false,
+            language: default_language(),
+            smooth_lighting: true,
+            fast_leaves: false,
+            biome_blend: default_biome_blend(),
+            entity_distance: default_entity_distance(),
+            weather_radius: default_weather_radius(),
+            cloud_range: default_cloud_range(),
+            anisotropy: default_anisotropy(),
             nightly_builds: false,
-            vsync: true,
+            vsync: crate::renderer::vsync_mode::VsyncMode::On,
+            render_scale: default_render_scale(),
+            upscale_sharpening: false,
             max_framerate: 120,
             inactivity_fps_limit: InactivityFpsLimit::default(),
             show_online_status: true,
@@ -371,6 +556,7 @@ impl Default for Settings {
             shader_pack: None,
             attack_indicator: 1,
             display_mode: 0,
+            // Eternal: the vanilla look is the default.
             theme: PanoramaTheme::Java.to_u8(),
             chat: ChatOptions::default(),
             controls: ControlOptions::default(),
@@ -388,6 +574,13 @@ pub(crate) fn saved_chunk_detail(game_dir: &Path) -> u32 {
 }
 
 fn load_settings(game_dir: &Path) -> Settings {
+    // Eternal: a save still queued lands before it's read back.
+    disk_writer::flush();
+    // Eternal: the first launch takes vanilla's options.txt, kept at once.
+    if let Some(settings) = import_vanilla::import(game_dir) {
+        let _ = save_settings(game_dir, &settings);
+        return settings;
+    }
     let path = game_dir.join("options.json");
     std::fs::read_to_string(&path)
         .ok()
@@ -395,15 +588,16 @@ fn load_settings(game_dir: &Path) -> Settings {
         .unwrap_or_default()
 }
 
+/// Eternal: written by [`disk_writer`], so a click saving its option
+/// doesn't wait on the disk.
 fn save_settings(game_dir: &Path, settings: &Settings) -> std::io::Result<()> {
     let path = game_dir.join("options.json");
-    let result = serde_json::to_string_pretty(settings)
-        .map_err(std::io::Error::other)
-        .and_then(|json| crate::util::write_atomic(&path, json.as_bytes()));
-    if let Err(error) = &result {
-        tracing::warn!("Failed to save options to {}: {error}", path.display());
+    let json = serde_json::to_string_pretty(settings).map_err(std::io::Error::other);
+    match json {
+        Ok(json) => disk_writer::write(path, json.into_bytes(), "options"),
+        Err(error) => tracing::warn!("Failed to save options to {}: {error}", path.display()),
     }
-    result
+    Ok(())
 }
 
 use helpers::*;
@@ -437,6 +631,7 @@ impl PanoramaTheme {
         match value {
             0 => Self::Pomme,
             2 => Self::Bedrock,
+            // Eternal: 3 was the removed Eternal theme, now Java.
             _ => Self::Java,
         }
     }
@@ -446,6 +641,8 @@ impl PanoramaTheme {
 pub enum FriendTab {
     Friends,
     Requests,
+    // Eternal: adding a friend by name has a tab of its own.
+    Add,
 }
 
 struct ThemeTransition {
@@ -498,6 +695,8 @@ pub struct MenuInput {
     pub binding_presses: Vec<crate::app::input::InputKey>,
     pub cursor: (f32, f32),
     pub clicked: bool,
+    /// Eternal: a right click this frame (a shader option's reset).
+    pub right_clicked: bool,
     pub mouse_held: bool,
     /// Ordered key/char events for the focused text field, mirroring vanilla's
     /// `keyPressed` + `charTyped` pair (drained once per frame in
@@ -536,12 +735,16 @@ pub const CREDITS_KEY_CTRL_R: u8 = 1 << 3;
 impl MenuInput {
     /// Neutral input: builds a screen for its visuals only, with no hover,
     /// click or key state.
+    // Eternal: only tests use it since the Friends screen stopped drawing
+    // the title screen behind itself.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn backdrop() -> Self {
         Self {
             binding_capture: false,
             binding_presses: Vec::new(),
             cursor: (-1.0, -1.0),
             clicked: false,
+            right_clicked: false,
             mouse_held: false,
             events: Vec::new(),
             shift: false,
@@ -651,6 +854,9 @@ impl DisconnectBack {
     }
 }
 
+/// `disconnect.lost`'s title.
+const LOST_TITLE: &str = "Connection Lost";
+
 /// `gui.toMenu`, `DisconnectedScreen`'s default button.
 const TO_SERVER_LIST: &str = "Back to Server List";
 
@@ -667,7 +873,7 @@ impl Disconnection {
     /// `disconnect.lost`, back to the server list when there was a server
     /// entry, else the title screen.
     pub fn lost(reason: String, singleplayer: bool) -> Self {
-        Self::server("Connection Lost", reason, singleplayer)
+        Self::server(LOST_TITLE, reason, singleplayer)
     }
 
     fn server(title: &'static str, reason: String, singleplayer: bool) -> Self {
@@ -720,22 +926,29 @@ enum Screen {
     OptionsOnline,
     OptionsVideo,
     /// Pomme's own settings and their category screens (Pomme-only).
-    OptionsPomme,
-    OptionsPommePerformance,
-    OptionsPommeShaders,
-    OptionsPommeUpdates,
     OptionsSkinCustomization,
     OptionsMusicSounds,
     OptionsControls,
     OptionsMouse,
     OptionsKeybinds,
-    OptionsLanguage,
     OptionsFontSettings,
+    // Eternal: the Language screen, back now that it chooses.
+    OptionsLanguage,
+    // Eternal: after a crash, its report and panic line.
+    Crashed(PathBuf, String),
     OptionsChatSettings,
     OptionsResourcePacks,
+    /// Eternal: the Modrinth browser and one of its projects.
+    ModrinthBrowse,
+    ModrinthProject,
+    /// Eternal: the selected shader pack's settings.
+    ShaderSettings,
     OptionsAccessibility,
-    OptionsTelemetry,
     OptionsCredits,
+    /// Eternal: turning plugins on and off.
+    OptionsPlugins,
+    /// Eternal: the built-in Zoom plugin's settings.
+    OptionsZoom,
     CreditsRoll,
     DebugOptions,
 }
@@ -749,22 +962,23 @@ impl Screen {
             Self::Options => Self::Options,
             Self::OptionsOnline => Self::OptionsOnline,
             Self::OptionsVideo => Self::OptionsVideo,
-            Self::OptionsPomme => Self::OptionsPomme,
-            Self::OptionsPommePerformance => Self::OptionsPommePerformance,
-            Self::OptionsPommeShaders => Self::OptionsPommeShaders,
-            Self::OptionsPommeUpdates => Self::OptionsPommeUpdates,
             Self::OptionsSkinCustomization => Self::OptionsSkinCustomization,
             Self::OptionsMusicSounds => Self::OptionsMusicSounds,
             Self::OptionsControls => Self::OptionsControls,
             Self::OptionsMouse => Self::OptionsMouse,
             Self::OptionsKeybinds => Self::OptionsKeybinds,
-            Self::OptionsLanguage => Self::OptionsLanguage,
             Self::OptionsFontSettings => Self::OptionsFontSettings,
+            Self::OptionsLanguage => Self::OptionsLanguage,
+            Self::Crashed(path, summary) => Self::Crashed(path.clone(), summary.clone()),
             Self::OptionsChatSettings => Self::OptionsChatSettings,
             Self::OptionsResourcePacks => Self::OptionsResourcePacks,
+            Self::ModrinthBrowse => Self::ModrinthBrowse,
+            Self::ModrinthProject => Self::ModrinthProject,
+            Self::ShaderSettings => Self::ShaderSettings,
             Self::OptionsAccessibility => Self::OptionsAccessibility,
-            Self::OptionsTelemetry => Self::OptionsTelemetry,
             Self::OptionsCredits => Self::OptionsCredits,
+            Self::OptionsPlugins => Self::OptionsPlugins,
+            Self::OptionsZoom => Self::OptionsZoom,
             Self::CreditsRoll => Self::CreditsRoll,
             Self::DebugOptions => Self::DebugOptions,
             Self::ServerList => Self::ServerList,
@@ -883,6 +1097,10 @@ pub struct MainMenu {
     server_list: ServerList,
     selected_server: Option<usize>,
     world_list: crate::ui::world_list::WorldList,
+    // Eternal: the world scan under way off the main thread; `true` when it
+    // is the one the Singleplayer button opened (an empty result then goes
+    // to Create New World).
+    world_scan: Option<(bg_load::BgLoad<crate::ui::world_list::WorldList>, bool)>,
     /// Keyed by folder name, not row index: filtering rebuilds the rows every
     /// frame, so an index would follow the filter rather than the world.
     selected_world: Option<String>,
@@ -891,6 +1109,14 @@ pub struct MainMenu {
     world_seed: TextFieldState,
     create: worlds::CreateWorldState,
     saves_dir: PathBuf,
+    /// Eternal: the plugins folder, and the Plugins page's list (copied in
+    /// by the app while it shows) and the switches made on it, for the app
+    /// to apply.
+    plugins_dir: PathBuf,
+    pub plugin_entries: Vec<crate::plugins::PluginEntry>,
+    pub plugin_toggles: Vec<(String, bool)>,
+    /// The Zoom settings screen's copy of `config/zoom.json`.
+    zoom_settings: Option<eternal_zoom::Settings>,
     edit_name: TextFieldState,
     edit_address: TextFieldState,
     /// The add or edit server screen's `CycleButton`.
@@ -905,9 +1131,17 @@ pub struct MainMenu {
     face_dirty_since: Option<Instant>,
     friend_tab: FriendTab,
     add_friend_name: TextFieldState,
+    // Eternal: the Friends screen's search and sent-request note.
+    friends_ui: friends_screen::FriendsUi,
     action_error: ActionError,
     pending_remove: Option<(String, String)>,
     account_store: Arc<dyn pomme_auth::SecretStore>,
+    /// The stored account `--account` asked to restore.
+    pub(crate) preferred_account: Option<String>,
+    /// GPUI pages' state, made the first time one shows.
+    #[allow(dead_code)]
+    #[cfg(feature = "eternal-ui")]
+    eternal: Option<eternal::EternalUi>,
     sign_in: Arc<parking_lot::RwLock<account::SignIn>>,
     sign_in_task: Option<tokio::task::JoinHandle<()>>,
     /// The newest sign-in attempt; see `SignInProgress`.
@@ -924,6 +1158,9 @@ pub struct MainMenu {
     /// title-screen icon row and the Options grid, and for Chat Settings,
     /// which also open from chat.
     settings_back: Screen,
+    /// Eternal: where Key Binds returns to: Options, or Settings' Controls
+    /// or Plugins tab.
+    keybinds_back: Screen,
     theme: PanoramaTheme,
     transition: Option<ThemeTransition>,
     /// Where `pomme_install::bedrock` installs the Bedrock theme's files.
@@ -937,6 +1174,10 @@ pub struct MainMenu {
     /// button shows.
     player_face: Option<String>,
     scroll_offset: f32,
+    /// Eternal: the wheel's glide over `scroll_offset` ([`Self::glide_list`]).
+    glide: crate::ui::anim::Glide,
+    /// Eternal: when the screen of this `screen_gen` opened, for its fade.
+    opened: (u32, std::time::Instant),
     /// The cursor's last y while a list's scrollbar is held.
     scrollbar_drag: Option<f32>,
     /// The furthest the open draggable list scrolls.
@@ -971,6 +1212,9 @@ pub struct MainMenu {
     /// How far distant terrain draws, in chunks, 0 for off. Pomme-custom:
     /// the chunks the server forgets, drawn coarsely past the loaded ones.
     pub distant_terrain: u32,
+    /// Eternal: in singleplayer, the land past what was seen generated from
+    /// the world's seed, out to `distant_terrain`.
+    pub generate_distant_terrain: bool,
     pub simulation_distance: u32,
     /// Server-announced view distance cap; 0 when unknown (slider runs 2..32).
     pub server_render_distance: u32,
@@ -988,15 +1232,82 @@ pub struct MainMenu {
     pub menu_background_blurriness: u8,
     /// How long a section fades in, in twentieths of a second.
     chunk_fade: u8,
+    /// Vanilla `Options.mipmapLevels`, 0 to 4.
+    pub mipmap_levels: u8,
+    /// The Mipmap Levels the block atlas was last built with, while a
+    /// change waits for Video Settings to close.
+    mipmap_built: Option<u8>,
+    /// Vanilla `ParticleStatus`: 0 All, 1 Decreased, 2 Minimal.
+    pub particles: u8,
+
     pub show_subtitles: bool,
     /// Vanilla `Options.advancedItemTooltips`.
     pub advanced_item_tooltips: bool,
     pub show_autosave_indicator: bool,
     pub vignette: bool,
     pub entity_shadows: bool,
+    /// Eternal: hide entities the terrain hides from the camera.
+    pub entity_culling: bool,
+    /// Eternal: Dynamic Lights, 0 Off, 1 Fast, 2 Fancy (`DynamicLightMode`).
+    pub dynamic_lights: u8,
+    /// Eternal: entities give off dynamic light, not just the local player.
+    pub dynamic_light_entities: bool,
+    /// Eternal: skip leaf faces buried deep in a canopy
+    /// (`renderer::chunk::mesher::LEAF_CULL_DEPTH`).
+    pub leaf_culling: crate::renderer::chunk::leaf_culling::LeafCulling,
+    /// Eternal: More Culling's beam, sign text, frame and weather toggles
+    /// (`renderer::cull_options`).
+    pub beam_culling: bool,
+    pub sign_text_culling: bool,
+    pub frame_culling: bool,
+    pub weather_culling: bool,
+    /// Eternal: Async Particles (`crate::particle::set_async`).
+    pub async_particles: bool,
+    /// Eternal: resource packs' connected textures and built-in connected
+    /// glass (`renderer::chunk::ctm`).
+    pub connected_textures: bool,
+    pub connected_glass: bool,
+    /// Eternal: resource packs' custom animations.
+    pub custom_animations: bool,
+    /// Eternal: Better Grass, 0 Off, 1 Fast, 2 Fancy.
+    pub better_grass: u8,
+    /// Eternal: emissive textures (`renderer::chunk::ctm`).
+    pub emissive_textures: bool,
+    /// Eternal: resource packs' custom entity models and random and emissive
+    /// entity textures (`renderer::optifine_entity`).
+    pub custom_entity_models: bool,
+    pub random_entity_textures: bool,
+    pub custom_item_textures: bool,
+    /// Eternal: Video Settings' Smooth Lighting, Fast leaves, Biome Blend
+    /// radius, Entity Distance scale, Weather Radius, Cloud Range (chunks)
+    /// and Anisotropic Filtering (samples, 1 off).
+    pub smooth_lighting: bool,
+    pub fast_leaves: bool,
+    pub biome_blend: u8,
+    /// Eternal: the language's code (`lang::set_language`).
+    pub language: String,
+    pub entity_distance: f32,
+    pub weather_radius: u8,
+    pub cloud_range: u16,
+    pub anisotropy: u8,
+    /// Eternal: developer tools such as the pause menu's Benchmark. Only
+    /// `"dev_tools": true` in options.json turns them on.
+    pub dev_tools: bool,
+    /// Eternal: the Disconnected screen's reconnect count.
+    reconnect: reconnect::Reconnect,
+    /// Eternal: the stored accounts (uuid, name) the Account screen offers
+    /// to switch to, read as it opens.
+    stored_accounts: Vec<(String, String)>,
+    // Eternal: the credential store read under way off the main thread.
+    stored_accounts_load: Option<bg_load::BgLoad<Vec<(String, String)>>>,
     /// Whether updates follow master's nightly builds (Pomme-only).
     nightly_builds: bool,
-    pub vsync: bool,
+    pub vsync: crate::renderer::vsync_mode::VsyncMode,
+    /// Eternal: the 3D world's size as a percent of the window, 50 to 150
+    /// in steps of 10.
+    pub render_scale: u32,
+    /// Eternal: sharpens the world when it is scaled.
+    pub upscale_sharpening: bool,
     pub max_framerate: u32,
     pub inactivity_fps_limit: InactivityFpsLimit,
     pub debug_entries: crate::ui::debug_entries::DebugEntries,
@@ -1035,6 +1346,8 @@ pub struct MainMenu {
     pub force_unicode_font: bool,
     pub japanese_glyph_variants: bool,
     active_slider: Option<&'static str>,
+    /// Eternal: Video Settings' open tab.
+    video_tab: options::video_settings::VideoTab,
     settings_dir: PathBuf,
     /// Set by slider drags, written by `flush_settings`.
     settings_dirty: bool,
@@ -1055,11 +1368,23 @@ pub struct MainMenu {
     pub packs_dir: PathBuf,
     pack_toggle: Option<(PackId, bool)>,
     rescan_packs: bool,
+    // Eternal: the pack folder scan under way off the main thread; the
+    // catalog rebuild waits for it.
+    pack_scan: Option<bg_load::BgLoad<Vec<crate::resources::packs::ScannedPack>>>,
+    /// Folders of packs opened in the Available list.
+    open_pack_folders: std::collections::HashSet<String>,
     reload_assets: bool,
     /// Set by a Font Settings toggle, applied by `AppCore::apply_font_options`.
     pub reload_fonts: bool,
     pack_search: TextFieldState,
+    // Eternal: the Modrinth browser's search box and state.
+    modrinth_search: TextFieldState,
+    modrinth: modrinth::ModrinthUi,
+    // Eternal: the shader settings screen's state.
+    shader_settings: shader_settings::ShaderSettingsUi,
     debug_search: TextFieldState,
+    /// Eternal: Key Binds' search.
+    keybind_search: TextFieldState,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1092,10 +1417,17 @@ impl MainMenu {
             action_binding: None,
             username,
             version,
-            screen: Screen::Main,
+            // Eternal: the crash screen first, after a crash.
+            screen: crashed::startup_screen(game_dir),
             server_list,
             selected_server: None,
-            world_list: crate::ui::world_list::WorldList::scan(&saves_dir),
+            plugins_dir: crate::plugins::plugins_dir(game_dir),
+            plugin_entries: Vec::new(),
+            plugin_toggles: Vec::new(),
+            zoom_settings: None,
+            // Eternal: scanned when the list opens, off the main thread.
+            world_list: crate::ui::world_list::WorldList::empty(&saves_dir),
+            world_scan: None,
             selected_world: None,
             world_search: TextFieldState::new(MAX_SEARCH),
             world_name: TextFieldState::new(MAX_NAME),
@@ -1115,9 +1447,13 @@ impl MainMenu {
             face_dirty_since: None,
             friend_tab: FriendTab::Friends,
             add_friend_name: TextFieldState::new(MAX_FRIEND),
+            friends_ui: friends_screen::FriendsUi::new(MAX_SEARCH),
             action_error: Default::default(),
             pending_remove: None,
             account_store: Arc::from(crate::account::store(game_dir)),
+            preferred_account: None,
+            #[cfg(feature = "eternal-ui")]
+            eternal: None,
             sign_in: Default::default(),
             sign_in_task: None,
             sign_in_attempt: Default::default(),
@@ -1127,6 +1463,7 @@ impl MainMenu {
             theme_open: false,
             dropdown_rect: None,
             settings_back: Screen::Options,
+            keybinds_back: Screen::OptionsControls,
             theme: PanoramaTheme::from_u8(settings.theme),
             transition: None,
             bedrock_dir,
@@ -1135,6 +1472,8 @@ impl MainMenu {
             bedrock_skin: None,
             player_face: None,
             scroll_offset: 0.0,
+            glide: crate::ui::anim::Glide::default(),
+            opened: (0, std::time::Instant::now()),
             scrollbar_drag: None,
             #[cfg(feature = "test-harness")]
             scroll_max: 0.0,
@@ -1153,6 +1492,7 @@ impl MainMenu {
             render_distance: settings.render_distance,
             chunk_detail: settings.chunk_detail,
             distant_terrain: distant_terrain_chunks(distant_terrain_step(settings.distant_terrain)),
+            generate_distant_terrain: settings.generate_distant_terrain,
             simulation_distance: settings.simulation_distance,
             server_render_distance: 0,
             fov: settings.fov,
@@ -1169,13 +1509,66 @@ impl MainMenu {
                 .menu_background_blurriness
                 .min(MAX_MENU_BACKGROUND_BLURRINESS),
             chunk_fade: settings.chunk_fade.min(MAX_CHUNK_FADE),
+            mipmap_levels: {
+                let levels = settings.mipmap_levels.min(MAX_MIPMAP_LEVELS);
+                crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(levels));
+                levels
+            },
+            mipmap_built: None,
+            particles: {
+                let status = settings.particles.min(2);
+                crate::particle::set_status(status);
+                status
+            },
             show_subtitles: settings.show_subtitles,
             advanced_item_tooltips: settings.advanced_item_tooltips,
             show_autosave_indicator: settings.show_autosave_indicator,
             vignette: settings.vignette,
             entity_shadows: settings.entity_shadows,
+            entity_culling: settings.entity_culling,
+            dynamic_lights: settings.dynamic_lights,
+            dynamic_light_entities: settings.dynamic_light_entities,
+            leaf_culling: settings.leaf_culling,
+            beam_culling: settings.beam_culling,
+            sign_text_culling: settings.sign_text_culling,
+            frame_culling: settings.frame_culling,
+            weather_culling: settings.weather_culling,
+            async_particles: settings.async_particles,
+            connected_textures: settings.connected_textures,
+            connected_glass: settings.connected_glass,
+            custom_animations: {
+                crate::renderer::custom_anim::set_enabled(settings.custom_animations);
+                settings.custom_animations
+            },
+            better_grass: settings.better_grass.min(2),
+            emissive_textures: settings.emissive_textures,
+            custom_entity_models: settings.custom_entity_models,
+            random_entity_textures: settings.random_entity_textures,
+            custom_item_textures: settings.custom_item_textures,
+            dev_tools: settings.dev_tools,
+            reconnect: Default::default(),
+            stored_accounts: Vec::new(),
+            stored_accounts_load: None,
+            language: {
+                crate::lang::set_language(&settings.language);
+                crate::lang::take_unsent();
+                settings.language.clone()
+            },
+            smooth_lighting: settings.smooth_lighting,
+            fast_leaves: settings.fast_leaves,
+            biome_blend: settings.biome_blend.min(7),
+            entity_distance: settings.entity_distance.clamp(0.5, 5.0),
+            weather_radius: settings.weather_radius.clamp(3, 10),
+            cloud_range: settings.cloud_range.max(2),
+            anisotropy: {
+                let samples = settings.anisotropy.clamp(1, 16);
+                crate::renderer::chunk::atlas::set_anisotropy(u32::from(samples));
+                samples
+            },
             nightly_builds: settings.nightly_builds,
             vsync: settings.vsync,
+            render_scale: snap_render_scale(settings.render_scale),
+            upscale_sharpening: settings.upscale_sharpening,
             max_framerate: settings.max_framerate,
             inactivity_fps_limit: settings.inactivity_fps_limit,
             debug_entries: crate::ui::debug_entries::DebugEntries::load(game_dir),
@@ -1213,6 +1606,7 @@ impl MainMenu {
             force_unicode_font: settings.force_unicode_font,
             japanese_glyph_variants: settings.japanese_glyph_variants,
             active_slider: None,
+            video_tab: Default::default(),
             settings_dir: game_dir.to_path_buf(),
             settings_dirty: false,
             options_saved: false,
@@ -1229,10 +1623,16 @@ impl MainMenu {
             packs_dir: game_dir.join("resourcepacks"),
             pack_toggle: None,
             rescan_packs: false,
+            pack_scan: None,
+            open_pack_folders: Default::default(),
             reload_assets: false,
             reload_fonts: false,
             pack_search: TextFieldState::new(MAX_SEARCH),
+            modrinth_search: TextFieldState::new(MAX_SEARCH),
+            modrinth: modrinth::ModrinthUi::default(),
+            shader_settings: shader_settings::ShaderSettingsUi::default(),
             debug_search: TextFieldState::new(MAX_SEARCH),
+            keybind_search: TextFieldState::new(MAX_SEARCH),
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.
@@ -1259,6 +1659,19 @@ impl MainMenu {
     }
 
     fn set_screen(&mut self, screen: Screen, key_bindings: &KeyBindings) {
+        // Eternal: Controls, Mouse Settings, Chat Settings, Accessibility
+        // Settings and Plugins are tabs of Settings now; whatever opens one
+        // opens Settings on its tab.
+        let screen = match options::video_settings::VideoTab::merged(&screen) {
+            Some(tab) => {
+                if !matches!(self.screen, Screen::OptionsVideo) || self.video_tab != tab {
+                    self.scroll_offset = 0.0;
+                }
+                self.video_tab = tab;
+                Screen::OptionsVideo
+            }
+            None => screen,
+        };
         self.screen_removed(self.is_options_screen(), key_bindings);
         // Vanilla opens Key Binds with a fresh list and returns to Controls's
         // own; neither should inherit the other's offset.
@@ -1267,10 +1680,24 @@ impl MainMenu {
         {
             self.scroll_offset = 0.0;
         }
+        // Eternal: each visit to Key Binds starts with an empty search.
+        let to_keybinds = matches!(screen, Screen::OptionsKeybinds)
+            && !matches!(self.screen, Screen::OptionsKeybinds);
+        if to_keybinds {
+            self.keybind_search.clear();
+            // Eternal: Settings, Options or wherever opened it.
+            self.keybinds_back = self.screen.clone_screen();
+        }
         self.scrollbar_drag = None;
+        self.glide.clear();
         self.screen = screen;
         self.end_binding_capture();
         self.focused_field = None;
+        // Eternal: typing searches Key Binds at once, as vanilla's search
+        // screens do.
+        if to_keybinds {
+            self.focused_field = Some(0);
+        }
         self.focus = None;
         self.screen_gen += 1;
         self.slider_can_change_value = true;
@@ -1392,6 +1819,21 @@ impl MainMenu {
     /// The closing screen's `removed()`: an options screen saves
     /// ([`Self::save_options`]), any other writes what's pending.
     pub fn screen_removed(&mut self, options_screen: bool, key_bindings: &KeyBindings) {
+        // A new Mipmap Levels rebuilds the block atlas once Video Settings
+        // closes, as vanilla's does.
+        if matches!(self.screen, Screen::OptionsVideo)
+            && let Some(built) = self.mipmap_built.take()
+            && built != self.mipmap_levels
+        {
+            crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(self.mipmap_levels));
+            self.reload_assets = true;
+        }
+        // Eternal: so does a new Anisotropic Filtering.
+        if matches!(self.screen, Screen::OptionsVideo)
+            && crate::renderer::chunk::atlas::set_anisotropy(u32::from(self.anisotropy))
+        {
+            self.reload_assets = true;
+        }
         if options_screen {
             self.save_options(key_bindings);
         } else {
@@ -1422,6 +1864,7 @@ impl MainMenu {
                     .unwrap_or(self.render_distance),
                 chunk_detail: self.chunk_detail,
                 distant_terrain: self.distant_terrain,
+                generate_distant_terrain: self.generate_distant_terrain,
                 simulation_distance: self.simulation_distance,
                 fov: self.fov,
                 fov_effect_scale: self.fov_effect_scale,
@@ -1433,13 +1876,43 @@ impl MainMenu {
                 view_bobbing: self.view_bobbing,
                 menu_background_blurriness: self.menu_background_blurriness,
                 chunk_fade: self.chunk_fade,
+                mipmap_levels: self.mipmap_levels,
+                particles: self.particles,
                 show_subtitles: self.show_subtitles,
                 advanced_item_tooltips: self.advanced_item_tooltips,
                 show_autosave_indicator: self.show_autosave_indicator,
                 vignette: self.vignette,
                 entity_shadows: self.entity_shadows,
+                entity_culling: self.entity_culling,
+                dynamic_lights: self.dynamic_lights,
+                dynamic_light_entities: self.dynamic_light_entities,
+                leaf_culling: self.leaf_culling,
+                beam_culling: self.beam_culling,
+                sign_text_culling: self.sign_text_culling,
+                frame_culling: self.frame_culling,
+                weather_culling: self.weather_culling,
+                async_particles: self.async_particles,
+                connected_textures: self.connected_textures,
+                connected_glass: self.connected_glass,
+                custom_animations: self.custom_animations,
+                better_grass: self.better_grass,
+                emissive_textures: self.emissive_textures,
+                custom_entity_models: self.custom_entity_models,
+                random_entity_textures: self.random_entity_textures,
+                custom_item_textures: self.custom_item_textures,
+                dev_tools: self.dev_tools,
+                language: self.language.clone(),
+                smooth_lighting: self.smooth_lighting,
+                fast_leaves: self.fast_leaves,
+                biome_blend: self.biome_blend,
+                entity_distance: self.entity_distance,
+                weather_radius: self.weather_radius,
+                cloud_range: self.cloud_range,
+                anisotropy: self.anisotropy,
                 nightly_builds: self.nightly_builds,
                 vsync: self.vsync,
+                render_scale: self.render_scale,
+                upscale_sharpening: self.upscale_sharpening,
                 max_framerate: self.max_framerate,
                 inactivity_fps_limit: self.inactivity_fps_limit,
                 show_online_status: self.show_online_status,
@@ -1587,6 +2060,7 @@ impl MainMenu {
         self.scroll_offset = 0.0;
         self.friend_tab = FriendTab::Friends;
         self.add_friend_name.clear();
+        self.friends_ui.reset(); // Eternal
         self.pending_remove = None;
         *self.action_error.write() = None;
         self.refresh_friends_now();
@@ -1598,25 +2072,32 @@ impl MainMenu {
             Screen::Options
                 | Screen::OptionsOnline
                 | Screen::OptionsVideo
-                | Screen::OptionsPomme
-                | Screen::OptionsPommePerformance
-                | Screen::OptionsPommeShaders
-                | Screen::OptionsPommeUpdates
                 | Screen::OptionsSkinCustomization
                 | Screen::OptionsMusicSounds
                 | Screen::OptionsControls
                 | Screen::OptionsMouse
                 | Screen::OptionsKeybinds
-                | Screen::OptionsLanguage
                 | Screen::OptionsFontSettings
+                | Screen::OptionsLanguage
                 | Screen::OptionsChatSettings
                 | Screen::OptionsResourcePacks
+                | Screen::ModrinthBrowse
+                | Screen::ModrinthProject
+                | Screen::ShaderSettings
                 | Screen::OptionsAccessibility
-                | Screen::OptionsTelemetry
                 | Screen::OptionsCredits
+                | Screen::OptionsPlugins
+                | Screen::OptionsZoom
                 | Screen::CreditsRoll
                 | Screen::DebugOptions
         )
+    }
+
+    /// Eternal: whether the Plugins page shows, so the app keeps its list
+    /// current.
+    pub fn showing_plugins(&self) -> bool {
+        matches!(self.screen, Screen::OptionsVideo)
+            && self.video_tab == options::video_settings::VideoTab::Plugins
     }
 
     pub fn start_transition_open(&mut self) {
@@ -1686,6 +2167,13 @@ impl MainMenu {
     /// (`set_screen` marks both changed).
     pub fn menu_atlas_images(&mut self) -> Option<Vec<(String, Vec<u8>, u32)>> {
         let bedrock_main = self.is_main_screen() && self.theme == PanoramaTheme::Bedrock;
+        // Eternal: the Modrinth screens' own pictures.
+        if matches!(
+            self.screen,
+            Screen::ModrinthBrowse | Screen::ModrinthProject
+        ) {
+            return self.modrinth_atlas_images();
+        }
         let favicons = bedrock_main || self.is_server_list_screen();
         let faces = bedrock_main || self.is_friends_screen();
         let favicons_changed = favicons && self.favicons_changed();
@@ -1769,7 +2257,27 @@ impl MainMenu {
     }
 
     pub fn show_disconnect(&mut self, disconnection: Disconnection, key_bindings: &KeyBindings) {
+        // Eternal: losing a multiplayer connection counts down to
+        // reconnecting; one that never got in (a wrong address, a server
+        // that's down) only offers Reconnect.
+        if disconnection.back == DisconnectBack::ServerList {
+            if disconnection.title == LOST_TITLE {
+                self.reconnect.disconnected(std::time::Instant::now());
+            } else {
+                self.reconnect.cancel();
+            }
+        }
         self.set_screen(Screen::Disconnected(disconnection), key_bindings);
+    }
+
+    /// Eternal: a join starts, which Reconnect makes again.
+    pub fn remember_join(
+        &mut self,
+        server: &crate::ui::server_list::JoinedServer,
+        username: &str,
+        protocol: Option<i32>,
+    ) {
+        self.reconnect.remember(server, username, protocol);
     }
 
     /// Resolves a world for launch, since the world list and the saves
@@ -1827,7 +2335,28 @@ impl MainMenu {
         }
     }
 
+    /// Eternal: [`Self::build_screen`], faded in for a moment after the
+    /// screen opens (`ui::anim`).
     pub fn build(
+        &mut self,
+        screen_w: f32,
+        screen_h: f32,
+        input: &MenuInput,
+        key_bindings: &mut KeyBindings,
+        text_width_fn: impl Fn(&str, f32) -> f32,
+    ) -> MainMenuResult {
+        if self.opened.0 != self.screen_gen {
+            self.opened = (self.screen_gen, std::time::Instant::now());
+        }
+        let mut result = self.build_screen(screen_w, screen_h, input, key_bindings, text_width_fn);
+        let alpha = crate::ui::anim::open_alpha(self.opened.1);
+        if alpha < 1.0 {
+            crate::ui::anim::fade(&mut result.elements, alpha, (screen_w, screen_h));
+        }
+        result
+    }
+
+    fn build_screen(
         &mut self,
         screen_w: f32,
         screen_h: f32,
@@ -1888,33 +2417,10 @@ impl MainMenu {
             Screen::OptionsOnline => {
                 self.build_options_online(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
+            // Eternal: Sodium-style, with Pomme Settings' pages as tabs.
             Screen::OptionsVideo => {
-                self.build_options_video(screen_w, screen_h, input, &text_width_fn, key_bindings)
+                self.build_video_settings(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
-            Screen::OptionsPomme => {
-                self.build_options_pomme(screen_w, screen_h, input, &text_width_fn, key_bindings)
-            }
-            Screen::OptionsPommePerformance => self.build_options_pomme_performance(
-                screen_w,
-                screen_h,
-                input,
-                &text_width_fn,
-                key_bindings,
-            ),
-            Screen::OptionsPommeShaders => self.build_options_pomme_shaders(
-                screen_w,
-                screen_h,
-                input,
-                &text_width_fn,
-                key_bindings,
-            ),
-            Screen::OptionsPommeUpdates => self.build_options_pomme_updates(
-                screen_w,
-                screen_h,
-                input,
-                &text_width_fn,
-                key_bindings,
-            ),
             Screen::OptionsSkinCustomization => {
                 self.build_options_skin(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
@@ -1930,20 +2436,14 @@ impl MainMenu {
             Screen::OptionsKeybinds => {
                 self.build_options_keybinds(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
-            Screen::OptionsLanguage => {
-                let back = self.settings_back.clone_screen();
-                self.build_options_stub(
-                    screen_w,
-                    screen_h,
-                    input,
-                    "Language",
-                    back,
-                    Some(("Font Settings...", Screen::OptionsFontSettings)),
-                    key_bindings,
-                )
-            }
             Screen::OptionsFontSettings => {
                 self.build_options_font(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::OptionsLanguage => {
+                self.build_language(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::Crashed(..) => {
+                self.build_crashed(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::OptionsChatSettings => {
                 self.build_options_chat(screen_w, screen_h, input, &text_width_fn, key_bindings)
@@ -1955,6 +2455,17 @@ impl MainMenu {
                 &text_width_fn,
                 key_bindings,
             ),
+            // Eternal: the Modrinth browser.
+            Screen::ModrinthBrowse => {
+                self.build_modrinth_browse(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::ModrinthProject => {
+                self.build_modrinth_project(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            // Eternal: the shader pack's settings.
+            Screen::ShaderSettings => {
+                self.build_shader_settings(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
             Screen::OptionsAccessibility => self.build_options_accessibility(
                 screen_w,
                 screen_h,
@@ -1962,17 +2473,12 @@ impl MainMenu {
                 &text_width_fn,
                 key_bindings,
             ),
-            Screen::OptionsTelemetry => self.build_options_stub(
-                screen_w,
-                screen_h,
-                input,
-                "Telemetry Data",
-                Screen::Options,
-                None,
-                key_bindings,
-            ),
             Screen::OptionsCredits => {
                 self.build_options_credits(screen_w, screen_h, input, key_bindings)
+            }
+            // Eternal: tabs of Settings, which `set_screen` opens instead.
+            Screen::OptionsPlugins | Screen::OptionsZoom => {
+                self.build_video_settings(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::CreditsRoll => {
                 self.build_credits_roll(screen_w, screen_h, input, &text_width_fn, key_bindings)

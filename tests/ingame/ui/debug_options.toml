@@ -241,7 +241,7 @@ expect = { player = { health = 0.0 } }
 wait_ms = 1500
 
 [[step]]
-cursor = [213, 142]
+cursor_to_button = "Respawn"
 
 [[step]]
 mouse_down = "left"
@@ -312,7 +312,7 @@ expect = { player = { health = 0.0 } }
 wait_ms = 1500
 
 [[step]]
-cursor = [213, 142]
+cursor_to_button = "Respawn"
 
 [[step]]
 mouse_down = "left"

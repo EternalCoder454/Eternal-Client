@@ -49,8 +49,15 @@ impl super::Block for DefaultBlock {
 /// currently every name uses the default no-op animation behavior.
 pub(crate) struct BlockFactory;
 
+// Eternal: fire, torches, lava and flowing water animate their effects.
+#[path = "animate.rs"]
+mod animate;
+
 impl BlockFactory {
-    pub(crate) fn create(&self, _name: &str, block_data: BlockData) -> Box<dyn Block> {
+    pub(crate) fn create(&self, name: &str, block_data: BlockData) -> Box<dyn Block> {
+        if let Some(block) = animate::create(name, block_data) {
+            return block;
+        }
         Box::new(DefaultBlock { block_data })
     }
 }

@@ -31,9 +31,22 @@ pub fn forget(store: &dyn SecretStore, uuid: &uuid::Uuid) {
     }
 }
 
-/// The most recently signed-in account, refreshed if its token expired.
+/// The stored account `preferred` names, else the most recently signed-in
+/// one, refreshed if its token expired.
 // TODO: refresh again when a long session outlives the day-long token.
-pub async fn restore(store: &dyn SecretStore) -> Option<AuthAccount> {
-    let last = pomme_auth::get_all_accounts(store).pop()?;
-    pomme_auth::try_restore_or_refresh(crate::net::http::client(), store, &last.uuid).await
+pub async fn restore(store: &dyn SecretStore, preferred: Option<&str>) -> Option<AuthAccount> {
+    let mut accounts = pomme_auth::get_all_accounts(store);
+    let chosen = preferred
+        .and_then(|uuid| accounts.iter().position(|a| same_uuid(&a.uuid, uuid)))
+        .map(|i| accounts.swap_remove(i))
+        .or_else(|| accounts.pop())?;
+    pomme_auth::try_restore_or_refresh(crate::net::http::client(), store, &chosen.uuid).await
+}
+
+/// Whether two uuids are the same, hyphenated or not.
+fn same_uuid(a: &str, b: &str) -> bool {
+    match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a.eq_ignore_ascii_case(b),
+    }
 }

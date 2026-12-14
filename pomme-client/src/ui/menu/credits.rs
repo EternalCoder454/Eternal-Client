@@ -7,8 +7,9 @@ use super::*;
 use crate::ui::credits_roll::{self, CreditsRoll, RollLine};
 
 /// Mojang's attribution page; pomme ships vanilla assets, so this stays theirs.
-const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
-const LICENSES_URL: &str = "https://github.com/PommeMC/Client/blob/master/THIRD_PARTY_LICENSES.md";
+pub(super) const ATTRIBUTION_URL: &str = "https://aka.ms/MinecraftJavaAttribution";
+pub(super) const LICENSES_URL: &str =
+    "https://github.com/PommeMC/Client/blob/master/THIRD_PARTY_LICENSES.md";
 
 const CREDITS_JSON: &str = include_str!("credits.json");
 
@@ -122,7 +123,7 @@ impl MainMenu {
 
     /// The roll's only entry, so it can clear the key latch the way a fresh
     /// `WinScreen` starts with nothing held.
-    fn open_credits_roll(&mut self, key_bindings: &KeyBindings) {
+    pub(super) fn open_credits_roll(&mut self, key_bindings: &KeyBindings) {
         self.set_screen(Screen::CreditsRoll, key_bindings);
         self.credits_roll = CreditsRoll::new(false, LOGO_LEAD_IN);
     }

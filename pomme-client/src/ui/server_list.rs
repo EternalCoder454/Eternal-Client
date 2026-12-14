@@ -152,6 +152,8 @@ pub type PingGeneration = Arc<AtomicU64>;
 
 impl ServerList {
     pub fn load(game_dir: &Path) -> Self {
+        // Eternal: a save still queued lands before it's read back.
+        crate::ui::menu::disk_writer::flush();
         let path = game_dir.join("servers.json");
         let servers = std::fs::read_to_string(&path)
             .ok()
@@ -160,13 +162,17 @@ impl ServerList {
         Self { servers, path }
     }
 
+    /// Eternal: written whole through a temp file, as vanilla's
+    /// `Util.safeReplaceFile` does, by the menus' writer thread, so the
+    /// frame doesn't wait on the disk.
     pub fn save(&self) {
-        // TODO: use crate::util::write_atomic (vanilla ServerList.save goes
-        // through a temp file + Util.safeReplaceFile).
-        if let Ok(json) = serde_json::to_string_pretty(&self.servers)
-            && let Err(e) = std::fs::write(&self.path, json)
-        {
-            tracing::warn!("Failed to save server list: {e}");
+        match serde_json::to_string_pretty(&self.servers) {
+            Ok(json) => crate::ui::menu::disk_writer::write(
+                self.path.clone(),
+                json.into_bytes(),
+                "the server list",
+            ),
+            Err(e) => tracing::warn!("Failed to save server list: {e}"),
         }
     }
 
@@ -229,13 +235,32 @@ pub fn ping_all_servers(
     }
 }
 
+/// Eternal: how long one server's ping may take in all.
+const PING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Vanilla's text for a ping that got no answer; short enough that the list
+/// shows it as is.
+const TIMED_OUT: &str = "Can't connect to server";
+
 async fn ping_server(
     address: String,
     results: PingResults,
     generation: PingGeneration,
     spawned_gen: u64,
 ) {
-    let result = async {
+    ping_server_within(PING_TIMEOUT, address, results, generation, spawned_gen).await;
+}
+
+async fn ping_server_within(
+    timeout: std::time::Duration,
+    address: String,
+    results: PingResults,
+    generation: PingGeneration,
+    spawned_gen: u64,
+) {
+    // Eternal: the whole ping (resolve, connect, status, pong) has a deadline,
+    // so a server that accepts and goes quiet can't leave the entry on
+    // "Pinging" until the next refresh. Vanilla's pinger gives up the same way.
+    let result = tokio::time::timeout(timeout, async {
         let server_addr = crate::net::address::ServerAddr::parse(&address)
             .ok_or_else(|| format!("Invalid address: {address}"))?;
         let (status, mut conn) = crate::net::resolve::request_status(&server_addr)
@@ -293,8 +318,9 @@ async fn ping_server(
             favicon_rgba,
             player_names,
         })
-    }
-    .await;
+    })
+    .await
+    .unwrap_or_else(|_| Err(TIMED_OUT.to_owned()));
 
     let state = match result {
         Ok(s) => s,
@@ -405,6 +431,7 @@ mod tests {
         let mut joined = JoinedServer::from_entry(&list.servers[1]);
         joined.pack_status = ServerPackStatus::Enabled;
         list.save_pack_status(&joined);
+        crate::ui::menu::disk_writer::flush();
         let saved = ServerList::load(&dir);
         assert_eq!(saved.servers[0].accept_textures, None);
         assert_eq!(saved.servers[1].accept_textures, Some(true));
@@ -455,5 +482,32 @@ mod tests {
         let entry: ServerEntry = serde_json::from_str(json).unwrap();
         assert_eq!(entry.protocol, None);
         assert_eq!(serde_json::to_string(&entry).unwrap(), json);
+    }
+}
+
+#[cfg(test)]
+mod ping_timeout_tests {
+    use super::*;
+
+    /// A server that accepts and never answers ends as "Can't connect".
+    #[tokio::test]
+    async fn a_silent_server_times_out() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let _accepting = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let results: PingResults = Default::default();
+        let generation: PingGeneration = Default::default();
+        results.write().insert(address.clone(), PingState::Pinging);
+        let timeout = std::time::Duration::from_millis(300);
+        ping_server_within(timeout, address.clone(), results.clone(), generation, 0).await;
+        assert!(matches!(
+            results.read().get(&address),
+            Some(PingState::Failed(e)) if e == TIMED_OUT
+        ));
     }
 }

@@ -1,0 +1,212 @@
+# Eternal: placements the client can't predict still play their place sound,
+# from the server's block change at the placed cell (vanilla's `BlockItem.place`
+# plays it client side for the placer): stairs, a log, a slab, a door, and a
+# block placed over grass. Each uses a different material so a sound heard is
+# its own.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/fill 2395 -60 2399 2405 -57 2404 minecraft:air"
+
+[[step]]
+chat = "/tp @s 2400.5 -60 2400.5 0 0"
+
+[[step]]
+expect = { player = { position = [2400.5, -60.0, 2400.5] } }
+
+[[step]]
+expect = { block = "grass_block", at = [2400, -61, 2402] }
+
+[[step]]
+chat = "/setblock 2402 -60 2402 minecraft:short_grass"
+
+[[step]]
+expect = { block = "short_grass", at = [2402, -60, 2402] }
+
+[[step]]
+press = { key = "key.keyboard.1" }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:stone_stairs"
+
+[[step]]
+expect = { slot = 36, item = "stone_stairs" }
+
+[[step]]
+look_at = [2397.5, -60.0, 2402.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "stone_stairs", at = [2397, -60, 2402] }
+
+[[step]]
+expect = { sound = "block.stone.place" }
+timeout_ms = 2000
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:oak_log"
+
+[[step]]
+expect = { slot = 36, item = "oak_log" }
+
+[[step]]
+look_at = [2398.5, -60.0, 2402.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "oak_log", at = [2398, -60, 2402] }
+
+[[step]]
+expect = { sound = "block.wood.place" }
+timeout_ms = 2000
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:cut_copper_slab"
+
+[[step]]
+expect = { slot = 36, item = "cut_copper_slab" }
+
+[[step]]
+look_at = [2399.5, -60.0, 2402.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "cut_copper_slab", at = [2399, -60, 2402] }
+
+[[step]]
+expect = { sound = "block.copper.place" }
+timeout_ms = 2000
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:iron_door"
+
+[[step]]
+expect = { slot = 36, item = "iron_door" }
+
+[[step]]
+look_at = [2401.5, -60.0, 2402.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { block = "iron_door", at = [2401, -60, 2402] }
+
+[[step]]
+expect = { sound = "block.iron.place" }
+timeout_ms = 2000
+
+[[step]]
+chat = "/tp @s 2402.5 -60 2400.5 0 0"
+
+[[step]]
+expect = { player = { position = [2402.5, -60.0, 2400.5] } }
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:dirt"
+
+[[step]]
+expect = { slot = 36, item = "dirt" }
+
+[[step]]
+look_at = [2402.5, -59.6, 2402.5]
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ticks = 20
+
+[[step]]
+screenshot = "grass"
+
+[[step]]
+expect = { block = "dirt", at = [2402, -60, 2402] }
+
+[[step]]
+expect = { sound = "block.gravel.place" }
+timeout_ms = 2000
+
+[[step]]
+screenshot = "placed"
+
+[[step]]
+chat = "/fill 2395 -60 2399 2405 -57 2404 minecraft:air"
+
+[[step]]
+chat = "/clear @s"
+

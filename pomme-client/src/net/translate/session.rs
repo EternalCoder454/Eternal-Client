@@ -19,6 +19,14 @@ pub(super) struct SessionState {
     /// Minecarts whose wire syncs the custom display block as a state id at
     /// 11 and a flag at 13 (before 1.21.5), by id.
     pub(super) legacy_minecarts: std::collections::HashMap<u32, LegacyMinecartDisplay>,
+    /// The biome registry's size, which sizes 26.3's global biome palette
+    /// when lowering 26.4 chunks.
+    pub(super) biome_count: usize,
+    /// The local player's entity id, from game `login`.
+    pub(super) player_id: Option<i32>,
+    /// A 26.4 `add_entity_motion` impulse for the local player, waiting for
+    /// the `explode` it belongs to.
+    pub(super) knockback: Option<DVec3>,
 }
 
 /// The two values a pre-1.21.5 minecart shows its custom block with.

@@ -1,10 +1,16 @@
 pub mod click;
+// Eternal: server answers to predicted clicks.
+pub mod click_sync;
 pub mod default_skin;
 pub mod entity_interact;
+// Eternal: first-person hand heights (placement dip, item swap).
+pub mod hand_height;
 pub mod interaction;
 pub mod inventory;
 pub mod item_cooldowns;
 pub mod menu_click;
+// Eternal: place sounds for placements the client can't predict.
+pub mod place_watch;
 pub mod skin;
 pub mod tab_list;
 

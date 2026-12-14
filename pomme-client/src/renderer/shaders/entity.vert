@@ -6,6 +6,8 @@
 
 #include "lightmap.glsl"
 
+#include "dyn_light.glsl"
+
 #include "light.glsl"
 
 layout(location = 0) in vec3 position;
@@ -41,7 +43,7 @@ void main() {
     v_tint = i_tint;
     v_overlay = i_overlay;
     v_alpha_cutoff = i_uv.z;
-    v_light = light_lane_color(i_uv.w);
+    v_light = light_lane_color_dyn(i_uv.w, rel);
     v_diffuse = entity_diffuse(i_uv.w, model, normal.xyz, rel, camera_block.w);
     v_fog = total_fog_value(rel, fog_env, camera_pos.w, fog_color.w);
     v_fog_color = fog_color.rgb;

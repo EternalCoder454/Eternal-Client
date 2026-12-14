@@ -1,0 +1,84 @@
+# Eternal: chat and commands in singleplayer. The integrated server logs
+# them through Steel's console logger, which it never set up, so the first
+# chat message panicked its tick and took the world down. After a message
+# and a command it still answers: the teleport lands.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "hello from the integrated server"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+timeout_ms = 10000
+
+[[step]]
+screenshot = "after_chat"
+keep_chat = true

@@ -409,8 +409,9 @@ pub(super) fn push_server_status(
                 tint: WHITE,
             });
 
+            // Eternal: what an incompatible server needs, spelled out.
             let status_text = if incompatible {
-                version.clone()
+                format!("Needs {version}")
             } else {
                 // Vanilla `multiplayer.status.unknown` when the count is
                 // absent.
@@ -430,16 +431,30 @@ pub(super) fn push_server_status(
                 color: status_color,
                 centered: false,
             });
+            // Eternal: the ping in ms beside the count, coloured as the bars.
+            if !incompatible {
+                let ms = format!("{latency_ms} ms");
+                let ms_x = status_x - text_width_fn(&ms, fs) - 8.0 * gs;
+                elements.push(MenuElement::Text {
+                    x: ms_x,
+                    y: icon_y + 1.0 * gs,
+                    text: ms,
+                    scale: fs,
+                    color: ping_color(*latency_ms),
+                    centered: false,
+                });
+            }
 
             if common::hit_test(cursor, [icon_x, icon_y, icon_w, icon_h]) {
                 if incompatible {
+                    // Eternal: with the version the server runs.
                     common::push_tooltip(
                         elements,
                         cursor,
                         screen_w,
                         screen_h,
                         gs,
-                        "Incompatible version!",
+                        &format!("Incompatible version!\nServer version: {version}"),
                     );
                 } else {
                     let mut lines = Vec::new();
@@ -531,7 +546,7 @@ fn wrap_motd_spans(
     lines
 }
 
-fn ping_sprite(ms: u64) -> SpriteId {
+pub(super) fn ping_sprite(ms: u64) -> SpriteId {
     if ms < 150 {
         SpriteId::Ping5
     } else if ms < 300 {
@@ -841,7 +856,8 @@ pub(super) fn emit_transition_strips(
 pub(super) const MENU_BG_TILE: f32 = 32.0;
 
 /// The dimmed tiled backdrop drawn behind menu content regions.
-pub(super) fn push_menu_backdrop(
+// Eternal: crate-wide, for the Statistics screen (`ui::stats_layout`).
+pub(crate) fn push_menu_backdrop(
     elements: &mut Vec<MenuElement>,
     x: f32,
     y: f32,
@@ -1123,12 +1139,31 @@ impl MainMenu {
         row_h: f32,
     ) -> ((f32, f32), bool) {
         let in_list = common::hit_test(input.cursor, [0.0, list_y, sw, list_h]);
-        if in_list {
-            self.scroll_offset -= input.scroll_delta * row_h / 2.0;
-        }
-        self.scroll_offset = self.scroll_offset.clamp(0.0, (total_h - list_h).max(0.0));
+        self.glide_list(
+            in_list,
+            -input.scroll_delta * row_h / 2.0,
+            (total_h - list_h).max(0.0),
+        );
         let row_cursor = if in_list { input.cursor } else { (-1.0, -1.0) };
         (row_cursor, in_list && input.clicked)
+    }
+
+    /// Eternal: a list's wheel scroll of `distance` when the cursor is `over`
+    /// it, glided over a few frames (`ui::anim::Glide`), then the offset kept
+    /// within `0..=max`. A glide that runs into an end stops there.
+    pub(super) fn glide_list(&mut self, over: bool, distance: f32, max: f32) {
+        if over && distance != 0.0 {
+            self.glide.push(distance);
+        }
+        if self.scrollbar_drag.is_some() {
+            self.glide.clear();
+        }
+        self.scroll_offset = (self.scroll_offset + self.glide.step()).clamp(0.0, max);
+        if (self.scroll_offset <= 0.0 && self.glide.heading(-1.0))
+            || (self.scroll_offset >= max && self.glide.heading(1.0))
+        {
+            self.glide.clear();
+        }
     }
 
     /// `AbstractScrollArea.updateScrolling` and `mouseDragged`: a click on

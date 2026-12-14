@@ -18,6 +18,8 @@ use crate::ui::toast::{AdvancementData, AdvancementDisplay, AdvancementFrame, Ad
 /// `DisplayInfo` flag bits.
 const HAS_BACKGROUND: i32 = 1;
 const SHOW_TOAST: i32 = 2;
+/// Eternal: `DisplayInfo`'s hidden bit.
+const HIDDEN: i32 = 4;
 
 /// Decodes an `update_advancements`; `None` for any other packet.
 pub(super) fn handle_raw_advancements(
@@ -36,14 +38,17 @@ pub(super) fn handle_raw_advancements(
 /// `ClientboundUpdateAdvancementsPacket.STREAM_CODEC` (:28). Each added
 /// advancement is followed by where it sits on its tab
 /// (`PositionedAdvancement`, :40).
-// TODO: the position is read past; the advancements screen will need it.
+// Eternal: the position is kept for the Advancements screen.
 pub(super) fn read_update(payload: &[u8]) -> DecodeResult<AdvancementsUpdate> {
     let mut r = Reader::new(payload);
     let reset = r.bool()?;
     let added = r.list(usize::MAX, |r| {
-        let advancement = (string(r)?, read_advancement(r)?);
-        r.f32()?;
-        r.f32()?;
+        let mut advancement = (string(r)?, read_advancement(r)?);
+        let (x, y) = (r.f32()?, r.f32()?);
+        if let Some(display) = advancement.1.display.as_mut() {
+            display.x = x;
+            display.y = y;
+        }
         Ok(advancement)
     })?;
     let removed = r.list(usize::MAX, string)?;
@@ -62,9 +67,7 @@ pub(super) fn read_update(payload: &[u8]) -> DecodeResult<AdvancementsUpdate> {
 /// `Advancement.STREAM_CODEC` (`Advancement.java:53`): parent, display,
 /// requirements, then the telemetry flag.
 fn read_advancement(r: &mut Reader) -> DecodeResult<AdvancementData> {
-    if r.bool()? {
-        string(r)?;
-    }
+    let parent = if r.bool()? { Some(string(r)?) } else { None };
     let display = if r.bool()? {
         Some(read_display(r)?)
     } else {
@@ -76,13 +79,14 @@ fn read_advancement(r: &mut Reader) -> DecodeResult<AdvancementData> {
     Ok(AdvancementData {
         display,
         requirements,
+        parent,
     })
 }
 
 /// `DisplayInfo.fromNetwork` (`DisplayInfo.java:48`).
 fn read_display(r: &mut Reader) -> DecodeResult<AdvancementDisplay> {
     let title = read_text(r)?;
-    read_text(r)?;
+    let description = read_text(r)?;
     let icon = ItemCodec::native().read_template(r)?;
     let frame = match r.varint()? {
         0 => AdvancementFrame::Task,
@@ -103,6 +107,10 @@ fn read_display(r: &mut Reader) -> DecodeResult<AdvancementDisplay> {
         frame,
         show_toast: flags & SHOW_TOAST != 0,
         icon_item,
+        description: format_component_spans(&description, [1.0; 4]),
+        hidden: flags & HIDDEN != 0,
+        x: 0.0,
+        y: 0.0,
     })
 }
 

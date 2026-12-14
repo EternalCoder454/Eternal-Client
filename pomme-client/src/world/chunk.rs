@@ -7,6 +7,10 @@ use pomme_protocol::section::{BitStorage, PalettedContainer, Section, Strategy, 
 use thiserror::Error;
 
 use super::block_entity::BlockEntities;
+// Eternal: a worker's view of some columns (Async Particles).
+mod mirror;
+pub(crate) use mirror::ChunkMirror;
+
 use crate::position::ChunkPos;
 use crate::world::block::BlockStateTable;
 use crate::world::light::DataLayer;
@@ -133,6 +137,13 @@ impl HeightmapKind {
             5 => Self::MotionBlockingNoLeaves,
             _ => return None,
         })
+    }
+
+    /// Eternal: whether anything reads this kind. Weather reads
+    /// `MotionBlocking`, the dragon fight `MotionBlockingNoLeaves`; the other
+    /// four the server sends are dropped on decode.
+    pub fn is_read(self) -> bool {
+        matches!(self, Self::MotionBlocking | Self::MotionBlockingNoLeaves)
     }
 }
 
@@ -276,8 +287,7 @@ fn state_in(sections: &[Section], x: u32, y: i32, z: u32, min_y: i32) -> BlockSt
 #[derive(Debug)]
 pub struct Chunk {
     pub sections: Box<[Section]>,
-    // TODO: only `MotionBlocking` is read (weather); the other kinds the
-    // server sends cost ~0.7 KB per column.
+    // Eternal: only the kinds `HeightmapKind::is_read` names are kept.
     heightmaps: Vec<Heightmap>,
 }
 
@@ -293,7 +303,7 @@ impl Chunk {
 
     /// Vanilla `LevelChunk.replaceWithPacketData`: the section buffer, then
     /// the packet's heightmaps.
-    fn read(
+    pub(crate) fn read(
         data: &[u8],
         height: u32,
         min_y: i32,
@@ -309,6 +319,7 @@ impl Chunk {
             sections: sections.into(),
             heightmaps: heightmaps
                 .iter()
+                .filter(|(kind, _)| kind.is_read())
                 .map(|(kind, raw)| Heightmap::new(*kind, height, min_y, raw))
                 .collect(),
         })
@@ -442,10 +453,15 @@ impl ChunkGrid {
         self.chunks[index] = Some((pos, Arc::new(RwLock::new(chunk))));
     }
 
-    /// Empties `pos`'s slot when it's in range.
+    /// Empties `pos`'s slot when it holds that column.
+    // Eternal: vanilla only drops columns still in range of the view center,
+    // but the server moves the center first on a teleport and then forgets
+    // the old columns, which were then never freed (the slot is only reused
+    // once a column maps to it again). The slot holds its own position, so
+    // matching that is enough and never frees another column.
     fn remove(&mut self, pos: ChunkPos) {
-        if self.in_range(pos) {
-            let index = self.index(pos);
+        let index = self.index(pos);
+        if matches!(&self.chunks[index], Some((at, _)) if *at == pos) {
             self.chunks[index] = None;
         }
     }
@@ -513,11 +529,60 @@ impl ChunkStore {
         }
     }
 
+    /// Eternal: what the loaded columns hold, in bytes (test builds, for
+    /// memory measurements).
+    #[cfg(feature = "test-harness")]
+    pub fn memory_summary(&self) -> String {
+        let mut columns = 0;
+        let (mut states, mut biomes, mut heightmaps) = (0, 0, 0);
+        let mut layers = std::collections::HashSet::new();
+        let (mut homogeneous, mut absent) = (0, 0);
+        for pos in self.loaded_positions() {
+            if let Some(chunk) = self.get_chunk(&pos) {
+                columns += 1;
+                let chunk = chunk.read();
+                for section in &chunk.sections {
+                    states += section.states.heap_bytes();
+                    biomes += section.biomes.heap_bytes();
+                }
+                heightmaps += chunk
+                    .heightmaps
+                    .iter()
+                    .map(|h| h.data.raw().len() * 8)
+                    .sum::<usize>();
+            }
+            if let Some(light) = self.light_data.get(&(pos.x, pos.z)) {
+                for layer in light.sky_sections.iter().chain(&light.block_sections) {
+                    match layer.as_ref().map(|l| l.as_bytes()) {
+                        Some(Some(bytes)) => {
+                            layers.insert(std::ptr::from_ref(bytes) as usize);
+                        }
+                        Some(None) => homogeneous += 1,
+                        None => absent += 1,
+                    }
+                }
+            }
+        }
+        let mib = |b: usize| b as f64 / (1024.0 * 1024.0);
+        format!(
+            "columns {columns}\nblock states {:.1} MiB\nbiomes {:.1} MiB\nheightmaps {:.1} MiB\n\
+             light layers with bytes {} ({:.1} MiB), homogeneous {homogeneous}, absent {absent}\n",
+            mib(states),
+            mib(biomes),
+            mib(heightmaps),
+            layers.len(),
+            mib(layers.len() * 2048),
+        )
+    }
+
     pub fn loaded_positions(&self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.light_data.keys().map(|&(x, z)| ChunkPos::new(x, z))
     }
 
     /// Loads a chunk packet's column; `biomes` is the biome registry's size.
+    /// Eternal: the client parses on the network thread now; the bench still
+    /// times the parse through here.
+    #[cfg(feature = "cpu-bench")]
     pub fn load_chunk(
         &mut self,
         pos: ChunkPos,
@@ -557,6 +622,11 @@ impl ChunkStore {
             .map_err(|e| ChunkError::Parse(e.to_string()))
     }
 
+    /// Eternal: stores a column the network thread parsed.
+    pub(crate) fn insert_parsed(&mut self, pos: ChunkPos, chunk: Chunk) {
+        self.grid.replace(pos, chunk);
+    }
+
     /// Stores an already-built column, as a chunk packet would.
     #[cfg(any(test, feature = "cpu-bench"))]
     pub(crate) fn insert_chunk(&mut self, pos: ChunkPos, chunk: Chunk) {
@@ -592,6 +662,8 @@ impl ChunkStore {
 
     pub fn unload_chunk(&mut self, pos: &ChunkPos) {
         self.light_data.remove(&(pos.x, pos.z));
+        // Eternal: a teleport leaves the map at its peak size.
+        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.light_data);
         self.grid.remove(*pos);
         self.block_entities.remove_column(*pos);
     }
@@ -695,7 +767,7 @@ impl ChunkStore {
     /// `kind` surface, or `min_y` when the chunk or its heightmap is missing.
     pub fn heightmap_y(&self, kind: HeightmapKind, x: i32, z: i32) -> i32 {
         let chunk_pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
-        let Some(chunk_lock) = self.get_chunk(&chunk_pos) else {
+        let Some(chunk_lock) = self.borrow_chunk(&chunk_pos) else {
             return self.min_y();
         };
         let chunk = chunk_lock.read();
@@ -708,7 +780,7 @@ impl ChunkStore {
     pub fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<u32> {
         let (x, z) = (qx * 4, qz * 4);
         let y = (qy * 4).clamp(self.min_y, self.min_y + self.height() as i32 - 1);
-        let chunk = self.get_chunk(&ChunkPos::new(x.div_euclid(16), z.div_euclid(16)))?;
+        let chunk = self.borrow_chunk(&ChunkPos::new(x.div_euclid(16), z.div_euclid(16)))?;
         chunk.read().biome(x, y, z, self.min_y)
     }
 
@@ -716,7 +788,7 @@ impl ChunkStore {
     /// lookup). Returns 0 when the chunk is missing.
     pub fn biome_id(&self, x: i32, y: i32, z: i32) -> u32 {
         let chunk_pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
-        let Some(chunk_lock) = self.get_chunk(&chunk_pos) else {
+        let Some(chunk_lock) = self.borrow_chunk(&chunk_pos) else {
             return 0;
         };
         let chunk = chunk_lock.read();

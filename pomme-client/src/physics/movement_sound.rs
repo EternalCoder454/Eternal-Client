@@ -57,6 +57,9 @@ pub struct MovementSounds {
     pub(crate) first_tick: bool,
     /// This tick's sounds, for the caller to play.
     pub pending: Vec<PlayerSound>,
+    /// Eternal: the velocities of this tick's water entries, for the caller
+    /// to throw splash and bubble particles for.
+    pub splashes: Vec<DVec3>,
 }
 
 impl Default for MovementSounds {
@@ -68,6 +71,7 @@ impl Default for MovementSounds {
             ticks_since_chime: 0,
             first_tick: true,
             pending: Vec::new(),
+            splashes: Vec::new(),
         }
     }
 }
@@ -230,6 +234,7 @@ pub(crate) fn splash(sounds: &mut MovementSounds, velocity: DVec3) {
         "entity.player.splash.high_speed"
     };
     play(sounds, event, speed, jittered_pitch());
+    sounds.splashes.push(velocity);
 }
 
 /// The speed swimming and splashing scale by, horizontal motion damped.

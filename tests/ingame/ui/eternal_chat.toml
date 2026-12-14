@@ -1,0 +1,43 @@
+# Eternal: chat extras. A message repeated three times stacks into one line
+# marked (x3); Ctrl+F searches the chat, showing only matching lines.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = '/tellraw @s "Repeated line"'
+
+[[step]]
+chat = '/tellraw @s "Repeated line"'
+
+[[step]]
+chat = '/tellraw @s "Repeated line"'
+
+[[step]]
+chat = '/tellraw @s "Something else"'
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.chat" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "stacked"
+keep_chat = true
+
+[[step]]
+press = { key = "key.keyboard.f", ctrl = true }
+
+[[step]]
+text = "else"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "search"
+keep_chat = true

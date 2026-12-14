@@ -38,6 +38,16 @@ pub fn parse_ordered(text: &str) -> Vec<(String, String)> {
 /// option macros first: `#if`/`#ifdef`/`#else` pick lines, `#define`s add
 /// macros, and macros expand in the lines kept. Other `#` lines are comments.
 pub fn preprocess(text: &str, macros: &BTreeMap<String, String>) -> String {
+    preprocess_with(text, macros, true)
+}
+
+/// [`preprocess`] that leaves the lines it keeps as written (a settings
+/// screen reads option names there, which a value would replace).
+pub fn preprocess_raw(text: &str, macros: &BTreeMap<String, String>) -> String {
+    preprocess_with(text, macros, false)
+}
+
+fn preprocess_with(text: &str, macros: &BTreeMap<String, String>, expand_lines: bool) -> String {
     struct Branch {
         /// Lines in it are kept.
         active: bool,
@@ -113,7 +123,11 @@ pub fn preprocess(text: &str, macros: &BTreeMap<String, String>) -> String {
             }
         }
         if active {
-            out.push_str(&expand(line, &macros));
+            if expand_lines {
+                out.push_str(&expand(line, &macros));
+            } else {
+                out.push_str(line);
+            }
             out.push('\n');
         }
     }

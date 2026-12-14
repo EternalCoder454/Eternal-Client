@@ -209,8 +209,14 @@ fn run_version(
     let jar = server_jar(version)?;
     let java = java(jar.java_major)?;
     let worker_dir = |n: usize| {
+        // Eternal: `INGAME_LANE` gives a run its own worker folders, so two
+        // runs (a perf lane and a quick lane) can go at once.
+        let workers = match std::env::var("INGAME_LANE") {
+            Ok(lane) if !lane.is_empty() => format!("workers-{lane}"),
+            _ => "workers".to_owned(),
+        };
         Path::new(OUT_DIR)
-            .join("workers")
+            .join(workers)
             .join(version.name)
             .join(n.to_string())
     };
@@ -241,9 +247,19 @@ fn run_version(
 
     // The first client installs the version's assets into the shared
     // folders, so it runs alone rather than racing the others' installs.
+    // Eternal: `INGAME_NO_WARMUP` skips that once they're installed, so a
+    // batch starts every worker at once.
+    let warm_up = std::env::var_os("INGAME_NO_WARMUP").is_none();
+    let rest: Vec<&&PathBuf> = if warm_up {
+        rest.iter().collect()
+    } else {
+        scripts.iter().collect()
+    };
     let dir = worker_dir(0);
     let mut server = Server::start(&java, &jar.jar, &dir, "")?;
-    run(first, &mut server, &client_dir(&dir)?)?;
+    if warm_up {
+        run(first, &mut server, &client_dir(&dir)?)?;
+    }
 
     let queue = Mutex::new(rest.iter());
     let mut first_server = Some(server);
@@ -260,7 +276,7 @@ fn run_version(
                         None => (Server::start(java, jar, &dir, "")?, client_dir(&dir)?),
                     };
                     loop {
-                        let next = queue.lock().unwrap().next();
+                        let next = queue.lock().unwrap().next().copied();
                         let Some(script) = next else {
                             return Ok(());
                         };
@@ -591,6 +607,9 @@ fn run_script(
     )?;
     // Options a script saved would otherwise start the next one.
     let _ = std::fs::remove_file(game_dir.join("options.json"));
+    // Eternal: so are plugins turned off, and the zoom's settings.
+    let _ = std::fs::remove_file(game_dir.join("config").join("plugins.json"));
+    let _ = std::fs::remove_file(game_dir.join("config").join("zoom.json"));
     let log_path = out.join("client.log");
     let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let client =

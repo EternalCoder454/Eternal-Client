@@ -1,0 +1,129 @@
+# Eternal: a timing run for the particle system. Five bursts of a full
+# 16384-particle store (smoke and large smoke and poofs collide with the
+# ground, flame and end rods don't, end rods are translucent) in view, each
+# followed by a 2 s `frame_times` window, with VSync and the frame limit off.
+# `async_particles` is switched by the first step; run it with `true` and
+# `false` for the ON and OFF numbers. Check the `particle probe` lines in
+# client.log for the main-thread particle milliseconds.
+
+deterministic = false
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 260, async_particles = true }
+
+[[step]]
+chat = '/gamemode creative'
+
+[[step]]
+chat = '/time set noon'
+
+[[step]]
+chat = '/gamerule doMobSpawning false'
+
+[[step]]
+chat = '/gamerule doDaylightCycle false'
+
+[[step]]
+chat = '/tp @s 0 -60 0 0 8'
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = '/particle minecraft:smoke 0 -60 7 5 0.5 5 0.02 3500 force'
+
+[[step]]
+chat = '/particle minecraft:large_smoke 0 -60 7 5 0.5 5 0.02 2500 force'
+
+[[step]]
+chat = '/particle minecraft:poof 0 -60 7 5 0.5 5 0.05 1500 force'
+
+[[step]]
+chat = '/particle minecraft:flame 0 -59 7 5 1 5 0.05 5000 force'
+
+[[step]]
+chat = '/particle minecraft:end_rod 0 -58 7 5 2 5 0.05 4000 force'
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "burst"
+
+[[step]]
+frame_times = { ms = 2000 }
+
+[[step]]
+chat = '/particle minecraft:smoke 0 -60 7 5 0.5 5 0.02 3500 force'
+
+[[step]]
+chat = '/particle minecraft:large_smoke 0 -60 7 5 0.5 5 0.02 2500 force'
+
+[[step]]
+chat = '/particle minecraft:poof 0 -60 7 5 0.5 5 0.05 1500 force'
+
+[[step]]
+chat = '/particle minecraft:flame 0 -59 7 5 1 5 0.05 5000 force'
+
+[[step]]
+chat = '/particle minecraft:end_rod 0 -58 7 5 2 5 0.05 4000 force'
+
+[[step]]
+frame_times = { ms = 2000 }
+
+[[step]]
+chat = '/particle minecraft:smoke 0 -60 7 5 0.5 5 0.02 3500 force'
+
+[[step]]
+chat = '/particle minecraft:large_smoke 0 -60 7 5 0.5 5 0.02 2500 force'
+
+[[step]]
+chat = '/particle minecraft:poof 0 -60 7 5 0.5 5 0.05 1500 force'
+
+[[step]]
+chat = '/particle minecraft:flame 0 -59 7 5 1 5 0.05 5000 force'
+
+[[step]]
+chat = '/particle minecraft:end_rod 0 -58 7 5 2 5 0.05 4000 force'
+
+[[step]]
+frame_times = { ms = 2000 }
+
+[[step]]
+chat = '/particle minecraft:smoke 0 -60 7 5 0.5 5 0.02 3500 force'
+
+[[step]]
+chat = '/particle minecraft:large_smoke 0 -60 7 5 0.5 5 0.02 2500 force'
+
+[[step]]
+chat = '/particle minecraft:poof 0 -60 7 5 0.5 5 0.05 1500 force'
+
+[[step]]
+chat = '/particle minecraft:flame 0 -59 7 5 1 5 0.05 5000 force'
+
+[[step]]
+chat = '/particle minecraft:end_rod 0 -58 7 5 2 5 0.05 4000 force'
+
+[[step]]
+frame_times = { ms = 2000 }
+
+[[step]]
+chat = '/particle minecraft:smoke 0 -60 7 5 0.5 5 0.02 3500 force'
+
+[[step]]
+chat = '/particle minecraft:large_smoke 0 -60 7 5 0.5 5 0.02 2500 force'
+
+[[step]]
+chat = '/particle minecraft:poof 0 -60 7 5 0.5 5 0.05 1500 force'
+
+[[step]]
+chat = '/particle minecraft:flame 0 -59 7 5 1 5 0.05 5000 force'
+
+[[step]]
+chat = '/particle minecraft:end_rod 0 -58 7 5 2 5 0.05 4000 force'
+
+[[step]]
+frame_times = { ms = 2000 }

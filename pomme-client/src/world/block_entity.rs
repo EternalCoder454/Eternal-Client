@@ -32,6 +32,15 @@ pub struct StoredBlockEntity {
     pub pot_wobble: Option<PotWobble>,
     /// A vault's display item and its spin.
     pub vault: Option<VaultDisplay>,
+    /// Eternal: a banner's layers and a pot's side patterns, decoded from
+    /// `nbt` with the connection's registries at their first draw rather
+    /// than every frame (see [`Self::banner_layers`]).
+    banner: std::sync::OnceLock<Vec<BannerLayer>>,
+    pot: std::sync::OnceLock<[Option<String>; 4]>,
+    /// Eternal: a skull's profile and animation, a bell's shake, a book's
+    /// flip, a conduit's shape, a campfire's items
+    /// (`world::block_entity_client`).
+    pub client: crate::world::block_entity_client::ClientState,
 }
 
 impl StoredBlockEntity {
@@ -50,6 +59,8 @@ impl StoredBlockEntity {
         let spawner = (kind == BlockEntityKind::MobSpawner).then(|| Spawner::from_nbt(&nbt));
         let vault =
             (kind == BlockEntityKind::Vault).then(|| VaultDisplay::from_nbt(&nbt, registries));
+        // Eternal: see `block_entity_client`.
+        let client = crate::world::block_entity_client::ClientState::new(kind, &nbt, registries);
         Self {
             kind,
             nbt,
@@ -58,7 +69,28 @@ impl StoredBlockEntity {
             spawner,
             pot_wobble: None,
             vault,
+            banner: std::sync::OnceLock::new(),
+            pot: std::sync::OnceLock::new(),
+            client,
         }
+    }
+
+    /// Eternal: [`banner_layers`] of `nbt`, decoded once.
+    pub fn banner_layers(
+        &self,
+        registries: &crate::net::registry_holder::RegistryHolder,
+    ) -> &[BannerLayer] {
+        self.banner
+            .get_or_init(|| banner_layers(&self.nbt, registries))
+    }
+
+    /// Eternal: [`decorated_pot_patterns`] of `nbt`, decoded once.
+    pub fn pot_patterns(
+        &self,
+        registries: &crate::net::registry_holder::RegistryHolder,
+    ) -> &[Option<String>; 4] {
+        self.pot
+            .get_or_init(|| decorated_pot_patterns(&self.nbt, registries))
     }
 
     /// `BlockEntity.loadWithComponents` on the entity already at its
@@ -74,6 +106,9 @@ impl StoredBlockEntity {
             spawner.keep_spin(old);
         }
         self.pot_wobble = old.and_then(|old| old.pot_wobble);
+        if let Some(old) = old {
+            self.client.keep_from(&old.client);
+        }
         if let (Some(vault), Some(old)) = (&mut self.vault, old.and_then(|old| old.vault.as_ref()))
         {
             vault.spin = old.spin;
@@ -245,13 +280,16 @@ pub fn drawn_by_pipeline(kind: BlockEntityKind, has_block_model: bool) -> bool {
 /// any data from the server: [`rendered_kind`]'s, and signs, whose editor
 /// opens on the empty sign the placement made.
 fn synthesized_kind(name: &str) -> Option<BlockEntityKind> {
-    rendered_kind(name).or_else(|| {
-        if name.ends_with("_hanging_sign") {
-            Some(BlockEntityKind::HangingSign)
-        } else {
-            name.ends_with("_sign").then_some(BlockEntityKind::Sign)
-        }
-    })
+    rendered_kind(name)
+        .or_else(|| {
+            if name.ends_with("_hanging_sign") {
+                Some(BlockEntityKind::HangingSign)
+            } else {
+                name.ends_with("_sign").then_some(BlockEntityKind::Sign)
+            }
+        })
+        // Eternal: the ones drawn since `block_entity_client`.
+        .or_else(|| crate::world::block_entity_client::client_drawn_kind(name))
 }
 
 /// Kinds [`synthesized_kind`] makes entries for; used to detect entries
@@ -267,6 +305,13 @@ fn is_synthesized(kind: BlockEntityKind) -> bool {
             | BlockEntityKind::DecoratedPot
             | BlockEntityKind::Sign
             | BlockEntityKind::HangingSign
+            // Eternal: see `block_entity_client`.
+            | BlockEntityKind::Skull
+            | BlockEntityKind::Bell
+            | BlockEntityKind::Lectern
+            | BlockEntityKind::EnchantingTable
+            | BlockEntityKind::Conduit
+            | BlockEntityKind::Campfire
     )
 }
 
@@ -281,6 +326,10 @@ pub fn sync_block_entity(
     block_state_data: &BlockStateData,
 ) {
     let id = block_state_data.id();
+    // Eternal: the block under an entry changing changes how it draws.
+    if map.get(&pos).is_some() {
+        map.touch(ChunkPos::containing(pos));
+    }
     if let Some(kind) = synthesized_kind(id) {
         if map.get(&pos).is_none_or(|e| e.kind != kind) {
             map.insert(pos, StoredBlockEntity::new(kind, NbtCompound::default()));
@@ -298,6 +347,16 @@ pub fn sync_block_entity(
 #[derive(Default)]
 pub struct BlockEntities {
     columns: HashMap<ChunkPos, HashMap<BlockPos, StoredBlockEntity>>,
+    /// Eternal: each column's last change, for the kept render lists
+    /// (`world::block_entity_render`).
+    stamps: HashMap<ChunkPos, u64>,
+}
+
+/// Eternal: change stamps, unique across stores so a list kept from another
+/// level never matches.
+fn next_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl BlockEntities {
@@ -305,27 +364,76 @@ impl BlockEntities {
         self.columns.get(&ChunkPos::containing(*pos))?.get(pos)
     }
 
+    /// Counts as a change to the entry's column.
     pub fn get_mut(&mut self, pos: &BlockPos) -> Option<&mut StoredBlockEntity> {
-        self.columns
-            .get_mut(&ChunkPos::containing(*pos))?
-            .get_mut(pos)
+        let column = ChunkPos::containing(*pos);
+        let entity = self.columns.get_mut(&column)?.get_mut(pos)?;
+        self.stamps.insert(column, next_stamp());
+        Some(entity)
     }
 
     pub fn insert(&mut self, pos: BlockPos, entity: StoredBlockEntity) {
-        self.columns
-            .entry(ChunkPos::containing(pos))
-            .or_default()
-            .insert(pos, entity);
+        let column = ChunkPos::containing(pos);
+        self.columns.entry(column).or_default().insert(pos, entity);
+        self.touch(column);
     }
 
     pub fn remove(&mut self, pos: &BlockPos) {
-        if let Some(column) = self.columns.get_mut(&ChunkPos::containing(*pos)) {
-            column.remove(pos);
+        let column = ChunkPos::containing(*pos);
+        if let Some(entities) = self.columns.get_mut(&column)
+            && entities.remove(pos).is_some()
+        {
+            self.touch(column);
         }
     }
 
     pub fn remove_column(&mut self, column: ChunkPos) {
         self.columns.remove(&column);
+        self.stamps.remove(&column);
+        // Eternal: a teleport leaves the maps at their peak size.
+        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.columns);
+        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.stamps);
+    }
+
+    /// Eternal: marks `column`'s block entities changed.
+    pub fn touch(&mut self, column: ChunkPos) {
+        self.stamps.insert(column, next_stamp());
+    }
+
+    /// Eternal: `column`'s last change; another stamp means its block
+    /// entities, or the blocks they stand in, changed since.
+    pub fn stamp(&self, column: ChunkPos) -> u64 {
+        self.stamps.get(&column).copied().unwrap_or(0)
+    }
+
+    /// Eternal: [`Self::near`] by column.
+    pub fn columns_near(
+        &self,
+        center: glam::DVec3,
+        blocks: f64,
+    ) -> impl Iterator<Item = (ChunkPos, &HashMap<BlockPos, StoredBlockEntity>)> {
+        let chunks = move |at: f64| {
+            ((at - blocks).floor() as i32 >> 4)..=((at + blocks).floor() as i32 >> 4)
+        };
+        chunks(center.x)
+            .flat_map(move |x| chunks(center.z).map(move |z| ChunkPos::new(x, z)))
+            .filter_map(|column| Some((column, self.columns.get(&column)?)))
+    }
+
+    /// Eternal: every entry's client state (`block_entity_client::tick`),
+    /// ticked without counting as a change to its column: what a tick moves
+    /// is read each frame.
+    pub fn client_states_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (&BlockPos, &mut StoredBlockEntity)> {
+        self.columns.values_mut().flat_map(HashMap::iter_mut)
+    }
+
+    /// Eternal: [`Self::client_states_mut`] for the entry at `pos`.
+    pub fn client_state_mut(&mut self, pos: &BlockPos) -> Option<&mut StoredBlockEntity> {
+        self.columns
+            .get_mut(&ChunkPos::containing(*pos))?
+            .get_mut(pos)
     }
 
     /// `Level.tickBlockEntities` for the end gateways and vaults, the only
@@ -418,7 +526,7 @@ pub fn is_block_entity_block(name: &str) -> bool {
         // Misc block entities
         | "conduit" | "decorated_pot" | "end_portal" | "end_gateway"
         | "beacon" | "spawner" | "trial_spawner" | "vault"
-        | "brewing_stand" | "lectern" | "campfire" | "soul_campfire"
+        | "brewing_stand" | "lectern" | "campfire" | "soul_campfire" | "enchanting_table"
         | "beehive" | "bee_nest" | "bell" | "suspicious_sand" | "suspicious_gravel"
         | "crafter"
     )
@@ -680,9 +788,19 @@ pub fn decorated_pot_transformation(props: &PropMap, wobble: Option<f32>) -> Opt
         center,
     );
     Some(match wobble {
-        Some(angle) => facing * about(Mat4::from_rotation_y(angle), Vec3::new(0.5, 0.0, 0.5)),
+        Some(angle) => wobbled_pot_transformation(facing, angle),
         None => facing,
     })
+}
+
+/// [`decorated_pot_transformation`] of a pot facing as `facing` says, mid
+/// wobble.
+pub fn wobbled_pot_transformation(facing: Mat4, angle: f32) -> Mat4 {
+    let pivot = Vec3::new(0.5, 0.0, 0.5);
+    facing
+        * (Mat4::from_translation(pivot)
+            * Mat4::from_rotation_y(angle)
+            * Mat4::from_translation(-pivot))
 }
 
 /// `DecoratedPotBlockEntity.loadAdditional`'s `sherds` (`PotDecorations.CODEC`,
@@ -1244,6 +1362,66 @@ mod tests {
         assert!(map.get(&here).is_none() && map.get(&far).is_some());
         map.remove(&next_column);
         assert!(near(&map).is_empty());
+    }
+
+    /// Eternal: what the kept render lists rebuild on: an entry coming,
+    /// going or changing, the block under one changing, and a column
+    /// unloading; nothing else moves a column's stamp.
+    #[test]
+    fn block_entity_changes_move_their_columns_stamp() {
+        let table = crate::world::block::BlockStateTable::native();
+        let entity = || StoredBlockEntity::new(BlockEntityKind::Chest, NbtCompound::default());
+        let pos = BlockPos::new(3, 70, 3);
+        let column = ChunkPos::containing(pos);
+        let other = ChunkPos::new(5, 5);
+        let mut map = BlockEntities::default();
+        let moved = |map: &BlockEntities, last: &mut u64| {
+            let now = map.stamp(column);
+            std::mem::replace(last, now) != now
+        };
+        let mut last = map.stamp(column);
+
+        map.insert(pos, entity());
+        assert!(moved(&map, &mut last), "an entry came");
+        assert!(!moved(&map, &mut last));
+        map.get(&pos);
+        map.touch(other);
+        assert!(!moved(&map, &mut last), "a read, and another column");
+        map.get_mut(&pos);
+        assert!(moved(&map, &mut last), "an entry may have changed");
+        let chest = |facing| table.find_state("chest", &[("facing", facing), ("type", "single")]);
+        sync_block_entity(&mut map, pos, table.block_state_data(chest("north")));
+        assert!(moved(&map, &mut last), "the block under an entry changed");
+        sync_block_entity(
+            &mut map,
+            BlockPos::new(4, 70, 3),
+            table.block_state_data(table.find_state("stone", &[])),
+        );
+        assert!(!moved(&map, &mut last), "a block with no entry");
+        map.remove(&BlockPos::new(4, 70, 3));
+        assert!(!moved(&map, &mut last), "nothing to remove");
+        map.remove(&pos);
+        assert!(moved(&map, &mut last), "an entry went");
+        map.insert(pos, entity());
+        moved(&map, &mut last);
+        map.remove_column(column);
+        assert!(moved(&map, &mut last), "the column unloaded");
+        map.insert(pos, entity());
+        assert!(moved(&map, &mut last), "and loaded again");
+    }
+
+    /// Eternal: the wobble the kept lists add to a built pot's placement is
+    /// the placement made with it.
+    #[test]
+    fn a_wobble_over_a_kept_placement_matches_one_made_with_it() {
+        let props = PropMap::from_pairs(vec![("facing", "west")]);
+        let facing = decorated_pot_transformation(&props, None).unwrap();
+        for angle in [-0.1f32, 0.0, 0.05] {
+            assert_eq!(
+                wobbled_pot_transformation(facing, angle),
+                decorated_pot_transformation(&props, Some(angle)).unwrap()
+            );
+        }
     }
 
     fn vault_nbt(item: NbtCompound) -> NbtCompound {

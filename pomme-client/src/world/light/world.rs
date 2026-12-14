@@ -4,12 +4,12 @@
 //! loaded-area borders exactly like vanilla.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
 use pomme_block::BlockState;
 
+use super::fast_hash::Map as HashMap;
 use super::storage::LightPos;
 use crate::world::block::BlockStateTable;
 use crate::world::chunk::Chunk;
@@ -42,7 +42,7 @@ impl LightWorld {
     pub fn new(block_state_table: BlockStateTable, min_y: i32) -> Self {
         Self {
             block_state_table,
-            chunks: HashMap::new(),
+            chunks: HashMap::default(),
             bedrock: block_state_table
                 .first_state_of("bedrock")
                 .unwrap_or(BlockState::AIR),
@@ -63,6 +63,8 @@ impl LightWorld {
     pub fn remove(&mut self, pos: (i32, i32)) {
         self.chunks.remove(&pos);
         self.clear_cache();
+        // Eternal: a teleport leaves the map at its peak size.
+        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.chunks);
     }
 
     pub fn chunk(&self, pos: (i32, i32)) -> Option<Arc<RwLock<Chunk>>> {

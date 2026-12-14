@@ -1,0 +1,110 @@
+# Eternal: inventory extras. A worn sword's tooltip shows its durability and
+# bread's its food, without advanced tooltips; the search box above the
+# inventory dims what doesn't match; a middle-click sorts, one paced click at
+# a time.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear"
+
+[[step]]
+chat = '/item replace entity @s hotbar.0 with minecraft:diamond_sword[minecraft:damage=1200]'
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:bread 5"
+
+[[step]]
+chat = "/item replace entity @s inventory.0 with minecraft:cobblestone 32"
+
+[[step]]
+chat = "/item replace entity @s inventory.2 with minecraft:dirt 10"
+
+[[step]]
+chat = "/item replace entity @s inventory.5 with minecraft:cobblestone 20"
+
+[[step]]
+expect = { slot = 14, item = "cobblestone", count = 20 }
+
+[[step]]
+expect = { slot = 36, item = "diamond_sword" }
+
+[[step]]
+open_inventory = true
+
+# Hotbar slot 0's centre, in GUI pixels at the cage window's scale 2.
+[[step]]
+cursor = [248, 238]
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "sword_tooltip"
+
+[[step]]
+cursor = [266, 238]
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "bread_tooltip"
+
+# The search box above the inventory: only cobblestone stays bright.
+[[step]]
+cursor = [362, 80]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "cobble"
+
+[[step]]
+cursor = [600, 300]
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "search"
+
+# Middle-clicking the main rows sorts them, one click at a time, each after a
+# random wait between Sort Delay Min and Max (50 to 125 ms by default):
+# nothing has moved straight after, and the cobblestone is one stack once
+# the clicks are done.
+[[step]]
+cursor = [248, 180]
+
+[[step]]
+mouse_down = "middle"
+
+[[step]]
+mouse_up = "middle"
+
+[[step]]
+expect = { slot = 14, item = "cobblestone", count = 20 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "sorted"
+
+# Sorted by item: dirt, then the merged cobblestone.
+[[step]]
+expect = { slot = 9, item = "dirt", count = 10 }
+
+[[step]]
+expect = { slot = 10, item = "cobblestone", count = 52 }
+
+[[step]]
+expect = { slot = 14, item = "air" }

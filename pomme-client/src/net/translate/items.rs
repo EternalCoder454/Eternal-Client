@@ -1,19 +1,5 @@
 use super::*;
 
-/// An `item_stack` display's stack, written as an `ItemStackTemplate`
-/// (item id, count, patch). Through 1.21.11 the display wrapped a non-empty
-/// `ItemStack`, which leads with the count instead.
-pub(super) fn translate_item_stack_template(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-    ctx: RecipeCtx<'_>,
-) -> Option<()> {
-    let (item, count) = read_item_and_count(cur, ctx.layout.item_stack_count_first)?;
-    wire::write_varint(out, ctx.remaps.remap(ClientRegistry::Item, item)?);
-    wire::write_varint(out, count as u32);
-    ctx.items.patch(cur, out)
-}
-
 impl Translation {
     /// The wire version's item grammar in this translation's ids, when it
     /// has one.

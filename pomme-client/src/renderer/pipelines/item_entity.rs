@@ -1,3 +1,6 @@
+// Eternal: resolved draws kept between frames.
+pub mod draw_memo;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -44,6 +47,8 @@ pub struct ItemRenderInfo {
     pub light: LightLevels,
     /// `OverlayTexture`'s colour, for a block an entity draws flashing.
     pub overlay: [f32; 4],
+    /// Eternal: `ItemStack.hasFoil`, drawn again with the glint.
+    pub glint: bool,
 }
 
 /// A block state's model as an entity draws it (`BlockModelRenderState`):
@@ -76,6 +81,7 @@ impl BlockModel {
             model_matrix: pose * self.transform * Mat4::from_translation(glam::Vec3::splat(0.5)),
             light: light.max(self.emitted),
             overlay,
+            glint: false,
         }
     }
 }
@@ -194,38 +200,125 @@ struct Run {
     vertex_count: u32,
     first: u32,
     count: u32,
+    /// Eternal: the skin a player head samples in place of the atlas.
+    skin: Option<rhi::backend::BindGroup>,
+}
+
+/// Eternal: an item named this, then a head key, is the player head mesh
+/// drawn with the skin [`ItemEntityPipeline::sync_head_skins`] holds for the
+/// key: a head worn, held or dropped in the world shows its owner's skin.
+pub const HEAD_SKIN_ITEM_PREFIX: &str = "player_head#skin:";
+
+/// The mesh an item draws, and the head skin it samples, if it draws.
+fn item_mesh<'a>(
+    item: &ItemRenderInfo,
+    meshes: &'a HashMap<String, MeshEntry>,
+    skins: &HashMap<String, HeadSkin>,
+) -> Option<(&'a MeshEntry, Option<rhi::backend::BindGroup>)> {
+    match item.item_name.strip_prefix(HEAD_SKIN_ITEM_PREFIX) {
+        Some(key) => {
+            let skin = skins.get(key)?;
+            Some((
+                meshes.get(super::gui_item::PLAYER_HEAD_SKIN_MESH)?,
+                Some(skin.group),
+            ))
+        }
+        None => Some((meshes.get(&*item.item_name)?, None)),
+    }
+}
+
+/// Eternal: the order `draw` uploads `items`' copies in
+/// ([`order_by_mesh`]).
+fn draw_order(
+    items: &[ItemRenderInfo],
+    meshes: &HashMap<String, MeshEntry>,
+    skins: &HashMap<String, HeadSkin>,
+    order: &mut Vec<u32>,
+) {
+    let meshes = items.iter().map(|item| {
+        item_mesh(item, meshes, skins).map(|(mesh, skin)| MeshKey {
+            mesh: std::ptr::from_ref(mesh) as usize,
+            translucent: mesh.translucent,
+            skinned: skin.is_some(),
+        })
+    });
+    order_by_mesh(meshes, order);
+}
+
+/// What [`order_by_mesh`] groups an item's copy by.
+#[derive(Clone, Copy)]
+struct MeshKey {
+    /// The mesh's identity.
+    mesh: usize,
+    translucent: bool,
+    /// Drawn with a head's own skin.
+    skinned: bool,
+}
+
+/// The cut-out copies first, grouped by mesh so each mesh is one instanced
+/// draw however its copies were interleaved (a wall of frames alternates
+/// frame and item), in their given order within a mesh: depth testing makes
+/// their order otherwise invisible. A skinned head stays apart, its skin
+/// bound for it alone. The translucent copies after, in the order given, as
+/// they blend; those that draw nothing last.
+fn order_by_mesh(meshes: impl Iterator<Item = Option<MeshKey>>, order: &mut Vec<u32>) {
+    let mut keyed: Vec<(u8, usize, u32, u32)> = (0..)
+        .zip(meshes)
+        .map(|(index, key)| match key {
+            Some(key) if !key.translucent => {
+                (0, key.mesh, if key.skinned { index + 1 } else { 0 }, index)
+            }
+            Some(_) => (1, 0, 0, index),
+            None => (2, 0, 0, index),
+        })
+        .collect();
+    keyed.sort_unstable();
+    order.clear();
+    order.extend(keyed.into_iter().map(|(.., index)| index));
 }
 
 /// Groups the `items` that `keep` picks into runs of adjacent copies sharing
-/// a mesh; instance `i` is item `i`, and nothing is reordered.
+/// a mesh; instance `i` is item `order[i]`.
 fn runs<'a>(
     items: &[ItemRenderInfo],
+    order: &[u32],
     meshes: &'a HashMap<String, MeshEntry>,
+    skins: &HashMap<String, HeadSkin>,
     keep: impl Fn(&ItemRenderInfo, &MeshEntry) -> bool,
 ) -> Vec<Run> {
-    let mut runs: Vec<(&'a MeshEntry, u32, u32)> = Vec::new();
-    for (index, item) in (0..).zip(items) {
-        let Some(mesh) = meshes.get(&*item.item_name) else {
+    let mut runs: Vec<(&'a MeshEntry, Option<rhi::backend::BindGroup>, u32, u32)> = Vec::new();
+    for (index, &item) in (0..).zip(order) {
+        let item = &items[item as usize];
+        let Some((mesh, skin)) = item_mesh(item, meshes, skins) else {
             continue;
         };
         if !keep(item, mesh) {
             continue;
         }
         match runs.last_mut() {
-            Some((last, first, count)) if std::ptr::eq(*last, mesh) && *first + *count == index => {
+            Some((last, last_skin, first, count))
+                if std::ptr::eq(*last, mesh) && *last_skin == skin && *first + *count == index =>
+            {
                 *count += 1;
             }
-            _ => runs.push((mesh, index, 1)),
+            _ => runs.push((mesh, skin, index, 1)),
         }
     }
     runs.into_iter()
-        .map(|(mesh, first, count)| Run {
+        .map(|(mesh, skin, first, count)| Run {
             buffer: mesh.buffer.handle(),
             vertex_count: mesh.vertex_count,
             first,
             count,
+            skin,
         })
         .collect()
+}
+
+/// Eternal: a skin uploaded for the player heads drawn in the world.
+struct HeadSkin {
+    texture: rhi::backend::Texture,
+    group: rhi::backend::BindGroup,
 }
 
 /// A host buffer per frame in flight, filled from the start each frame. It
@@ -517,6 +610,15 @@ pub struct ItemEntityPipeline {
     meshes: HashMap<String, MeshEntry>,
     /// The last `draw`'s glowing copies.
     outline_runs: Vec<Run>,
+    /// Eternal: by head key, for [`HEAD_SKIN_ITEM_PREFIX`] items.
+    head_skins: HashMap<String, HeadSkin>,
+    /// Eternal: foil items' second draw.
+    glint: super::item_glint::GlintPass,
+    /// Eternal: what stacks and block states resolved to, while these meshes
+    /// and head skins last.
+    draw_memo: draw_memo::ItemDrawMemo,
+    /// Eternal: the last `draw`'s upload order, kept for its allocation.
+    order: Vec<u32>,
 }
 
 impl ItemEntityPipeline {
@@ -528,6 +630,14 @@ impl ItemEntityPipeline {
     ) -> Self {
         let shared = ItemPipelineShared::new(device, atlas, lightmap, "item_entity");
         let (cutout, translucent) = create_world_pipelines(device, targets, shared.pipeline_layout);
+        let glint = super::item_glint::GlintPass::new(
+            device,
+            targets,
+            &shared,
+            rhi::FrontFace::Ccw,
+            true,
+            atlas.size,
+        );
 
         Self {
             cutout,
@@ -536,7 +646,16 @@ impl ItemEntityPipeline {
             shared,
             meshes: HashMap::new(),
             outline_runs: Vec::new(),
+            head_skins: HashMap::new(),
+            glint,
+            draw_memo: draw_memo::ItemDrawMemo::default(),
+            order: Vec::new(),
         }
+    }
+
+    /// Eternal: the resolved draws kept for these meshes.
+    pub fn draw_memo(&mut self) -> &mut draw_memo::ItemDrawMemo {
+        &mut self.draw_memo
     }
 
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
@@ -579,6 +698,29 @@ impl ItemEntityPipeline {
             bounds_min: m.bounds_min,
             bounds_max: m.bounds_max,
         })
+    }
+
+    /// Eternal: [`Self::mesh_handle`], and for a [`HEAD_SKIN_ITEM_PREFIX`]
+    /// name the head mesh and the skin to bind in place of the atlas.
+    pub fn skinned_mesh_handle(
+        &self,
+        name: &str,
+    ) -> Option<(
+        rhi::backend::BufferHandle,
+        u32,
+        Option<rhi::backend::BindGroup>,
+    )> {
+        match name.strip_prefix(HEAD_SKIN_ITEM_PREFIX) {
+            Some(key) => {
+                let skin = self.head_skins.get(key)?.group;
+                let (buffer, count) = self.mesh_handle(super::gui_item::PLAYER_HEAD_SKIN_MESH)?;
+                Some((buffer, count, Some(skin)))
+            }
+            None => {
+                let (buffer, count) = self.mesh_handle(name)?;
+                Some((buffer, count, None))
+            }
+        }
     }
 
     pub fn mesh_handle(&self, name: &str) -> Option<(rhi::backend::BufferHandle, u32)> {
@@ -628,7 +770,9 @@ impl ItemEntityPipeline {
         }
         let vertices = build_item_mesh(model.quads.iter(), |_| AtlasRegion::UNIT);
         if !vertices.is_empty() {
-            self.insert_mesh(device, name, &vertices, true, false);
+            // Eternal: blended, as vanilla draws a profiled head
+            // (`entityTranslucent`), so the hat's translucent pixels show.
+            self.insert_mesh(device, name, &vertices, true, true);
         }
     }
 
@@ -686,8 +830,18 @@ impl ItemEntityPipeline {
         }
 
         let colors = items.iter().map(|item| item.tints.len()).sum();
-        self.shared.begin_frame(device, frame, items.len(), colors);
-        for item in items {
+        // Eternal: and a glint copy of each foil item, after them all.
+        let glints = if self.glint.ready() {
+            items.iter().filter(|item| item.glint).count()
+        } else {
+            0
+        };
+        self.shared
+            .begin_frame(device, frame, items.len() + glints, colors);
+        // Eternal: uploaded grouped by mesh (`draw_order`).
+        let mut order = std::mem::take(&mut self.order);
+        draw_order(items, &self.meshes, &self.head_skins, &mut order);
+        for item in order.iter().map(|&index| &items[index as usize]) {
             self.shared.push_item(
                 frame,
                 &item.model_matrix,
@@ -701,13 +855,40 @@ impl ItemEntityPipeline {
             );
         }
 
+        let mut glint_draws = Vec::with_capacity(glints);
+        for item in items.iter().filter(|item| glints > 0 && item.glint) {
+            let Some((buffer, vertex_count, _)) = self.skinned_mesh_handle(&item.item_name) else {
+                continue;
+            };
+            let instance = self.shared.push_item(
+                frame,
+                &item.model_matrix,
+                Mat3::IDENTITY,
+                item.light.lane(),
+                &[],
+                self.glint.marks_for(&item.item_name),
+            );
+            glint_draws.push((buffer, vertex_count, instance));
+        }
+
         for (pipeline, translucent) in [(self.cutout, false), (self.translucent, true)] {
-            let runs = runs(items, &self.meshes, |_, mesh| {
+            let runs = runs(items, &order, &self.meshes, &self.head_skins, |_, mesh| {
                 mesh.translucent == translucent
             });
             self.draw_runs(pass, frame, pipeline, &runs);
         }
-        self.outline_runs = runs(items, &self.meshes, |item, _| item.outline_color.is_some());
+        if !glint_draws.is_empty() {
+            self.glint.bind(pass, &self.shared, frame);
+            for (buffer, vertex_count, instance) in glint_draws {
+                pass.set_vertex_buffer(0, buffer);
+                pass.draw(vertex_count, 1, 0, instance);
+            }
+            self.shared.bind_texture(pass, None);
+        }
+        self.outline_runs = runs(items, &order, &self.meshes, &self.head_skins, |item, _| {
+            item.outline_color.is_some()
+        });
+        self.order = order;
     }
 
     /// Whether the last `draw` left any glowing copy to outline.
@@ -731,9 +912,56 @@ impl ItemEntityPipeline {
             return;
         }
         self.shared.bind(pass, frame, pipeline);
+        let mut bound = None;
         for run in runs {
+            if run.skin != bound {
+                self.shared.bind_texture(pass, run.skin);
+                bound = run.skin;
+            }
             pass.set_vertex_buffer(0, run.buffer);
             pass.draw(run.vertex_count, run.count, 0, run.first);
+        }
+        if bound.is_some() {
+            self.shared.bind_texture(pass, None);
+        }
+    }
+
+    pub fn has_head_skin(&self, key: &str) -> bool {
+        self.head_skins.contains_key(key)
+    }
+
+    /// Eternal: [`super::gui_item::GuiItemPipeline::sync_head_skins`] for the
+    /// heads drawn in the world.
+    pub fn sync_head_skins<'a>(
+        &mut self,
+        device: &rhi::backend::Device,
+        heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        retired: &mut util::Retired,
+    ) {
+        let mut wanted = std::collections::HashSet::new();
+        for (key, pixels) in heads {
+            wanted.insert(key);
+            if !self.head_skins.contains_key(key) {
+                // Eternal: a head with this skin now draws it.
+                self.draw_memo.clear_items();
+                let texture = util::create_sampled_texture(device, "head_skin", pixels, 64, 64);
+                let group = self.shared.texture_group(device, texture.handle());
+                self.head_skins
+                    .insert(key.to_owned(), HeadSkin { texture, group });
+            }
+        }
+        let dropped: Vec<HeadSkin> = self
+            .head_skins
+            .extract_if(|key, _| !wanted.contains(key.as_str()))
+            .map(|(_, skin)| skin)
+            .collect();
+        if !dropped.is_empty() {
+            self.draw_memo.clear_items();
+        }
+        // Eternal: freed once no frame in flight can still draw with them,
+        // with no wait for the GPU to go idle.
+        for skin in dropped {
+            retired.retire(skin.texture, skin.group);
         }
     }
 
@@ -745,6 +973,16 @@ impl ItemEntityPipeline {
         self.destroy_pipelines(device);
         (self.cutout, self.translucent) =
             create_world_pipelines(device, targets, self.shared.pipeline_layout);
+        self.glint.recreate_pipeline(device, targets, &self.shared);
+    }
+
+    /// Eternal: the glint texture, or none to draw no glint.
+    pub fn set_glint_texture(
+        &mut self,
+        device: &rhi::backend::Device,
+        texture: Option<rhi::backend::TextureHandle>,
+    ) {
+        self.glint.set_texture(device, &self.shared, texture);
     }
 
     fn destroy_pipelines(&self, device: &rhi::backend::Device) {
@@ -754,15 +992,23 @@ impl ItemEntityPipeline {
 
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
         self.shared.rebind_atlas(device, atlas);
+        self.glint.atlas_px = atlas.size;
     }
 
     pub fn clear_meshes(&mut self, device: &rhi::backend::Device) {
+        self.draw_memo.clear();
         for (_, entry) in self.meshes.drain() {
             entry.buffer.destroy(device);
         }
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
+        // Eternal: the renderer's drop has waited for the GPU.
+        for (_, skin) in self.head_skins.drain() {
+            skin.texture.destroy(device);
+            skin.group.destroy(device);
+        }
+        self.glint.destroy(device);
         self.clear_meshes(device);
         self.destroy_pipelines(device);
         self.outline.destroy(device);
@@ -1074,6 +1320,10 @@ fn build_flat_quad(region: AtlasRegion, tint_index: Option<u32>) -> Vec<ItemVert
         .collect()
 }
 
+/// Eternal: the item meshes' vertex and instance layouts, for the glint.
+pub(super) const ITEM_VERTEX_BUFFERS: &[rhi::VertexBufferLayout<'static>] =
+    &[ItemVertex::BUFFER, ItemInstance::BUFFER];
+
 /// The held-item pipeline: lit by `Lighting.Entry.LEVEL`, like dropped items.
 pub(super) fn create_pipeline(
     device: &rhi::backend::Device,
@@ -1166,6 +1416,46 @@ fn create_pipeline_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Eternal: a wall of frames, frame and item interleaved, uploads each
+    /// mesh's cut-out copies together, in order; translucent ones keep their
+    /// place after them, and skinned heads stay apart.
+    #[test]
+    fn cut_out_copies_group_by_mesh_and_translucent_ones_keep_their_order() {
+        let cut = |mesh| {
+            Some(MeshKey {
+                mesh,
+                translucent: false,
+                skinned: false,
+            })
+        };
+        let clear = |mesh| {
+            Some(MeshKey {
+                mesh,
+                translucent: true,
+                skinned: false,
+            })
+        };
+        let head = Some(MeshKey {
+            mesh: 1,
+            translucent: false,
+            skinned: true,
+        });
+        let keys = [
+            cut(1),
+            cut(2),
+            clear(9),
+            cut(1),
+            None,
+            cut(2),
+            clear(8),
+            head,
+            cut(1),
+        ];
+        let mut order = vec![42];
+        order_by_mesh(keys.into_iter(), &mut order);
+        assert_eq!(order, [0, 3, 8, 7, 1, 5, 2, 6, 4]);
+    }
 
     #[test]
     fn item_instance_attributes_cover_the_struct() {

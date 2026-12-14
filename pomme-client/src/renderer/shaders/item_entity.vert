@@ -10,6 +10,7 @@
 // Sets 0-2 are the camera, atlas and tint palette.
 #define LIGHTMAP_SET 3
 #include "lightmap.glsl"
+#include "dyn_light.glsl"
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 tex_coords;
@@ -33,6 +34,6 @@ void main() {
     v_tint = resolve_item_tint(tint_index, item_tint_slice.x, item_tint_slice.y);
     v_fog = total_fog_value(rel, fog_env, camera_pos.w, fog_color.w);
     v_fog_color = fog_color.rgb;
-    v_world_light = light_lane_color(instance_light);
+    v_world_light = light_lane_color_dyn(instance_light, model[3].xyz - camera_pos.xyz);
     v_overlay = instance_overlay;
 }

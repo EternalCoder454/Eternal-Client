@@ -1,10 +1,8 @@
 use glam::DVec3;
 
 use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::pipelines::world_text::{
-    MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_quad, push_spans, spans_width,
-};
-use crate::ui::font::GlyphMap;
+use crate::renderer::pipelines::world_text::{MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_quad};
+use crate::ui::font::{GlyphInfo, GlyphMap};
 use crate::ui::text::{TextSpan, font_spans};
 
 pub const NAME_TAG_SCALE: f32 = 0.025;
@@ -35,6 +33,12 @@ pub fn push_nameplates(
     let forward = camera.forward();
     let away = forward * 0.002;
 
+    // Eternal: each glyph is looked up once and its quad placed once, then
+    // written for both of a tag's passes, where `spans_width` and two
+    // `push_spans` looked every glyph up three times and placed it twice.
+    // The arithmetic is theirs, so the vertices are the same.
+    let mut glyphs: Vec<(usize, GlyphInfo)> = Vec::new();
+    let mut quads: Vec<GlyphQuad> = Vec::new();
     for plate in nameplates {
         if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
             break;
@@ -45,7 +49,21 @@ pub fn push_nameplates(
         }
 
         let spans = font_spans(&plate.spans);
-        let text_w = spans_width(&spans, glyph_map);
+        // `spans_width`: the unrounded advance, rounded up.
+        glyphs.clear();
+        let mut advance = 0.0f32;
+        for (si, span) in spans.iter().enumerate() {
+            let font_set = glyph_map.font_set(span.font.as_deref());
+            for ch in span.text.chars() {
+                let gi = glyph_map.glyph_in(font_set, ch);
+                advance += gi.advance;
+                if span.bold {
+                    advance += gi.bold_offset;
+                }
+                glyphs.push((si, gi));
+            }
+        }
+        let text_w = advance.ceil();
         if text_w <= 0.0 {
             continue;
         }
@@ -76,13 +94,53 @@ pub fn push_nameplates(
                 light,
             );
         };
+
+        // `push_spans`' layout, without a shadow.
+        quads.clear();
+        let mut cur_x = start_x;
+        for &(si, gi) in &glyphs {
+            let bold = spans[si].bold;
+            if gi.pixel_w > 0 && gi.pixel_h > 0 {
+                let offsets: &[f32] = if bold { &[0.0, gi.bold_offset] } else { &[0.0] };
+                let uv = gi.uv_bounds();
+                let tex = if gi.colored { 1.0 } else { 0.0 };
+                let shift = 0.0;
+                for &offset in offsets {
+                    let x = cur_x + gi.left + offset + shift;
+                    let y = gi.top + shift;
+                    quads.push(GlyphQuad {
+                        span: si,
+                        corners: [
+                            at(x, y),
+                            at(x + gi.draw_w, y),
+                            at(x + gi.draw_w, y + gi.draw_h),
+                            at(x, y + gi.draw_h),
+                        ],
+                        uv,
+                        layer: gi.atlas_layer as f32,
+                        tex,
+                    });
+                }
+            }
+            cur_x += gi.advance;
+            if bold {
+                cur_x += gi.bold_offset;
+            }
+        }
         let push_text = |verts: &mut Vec<_>, alpha: f32, light: f32| {
-            let faded = |span: &TextSpan| {
-                let mut color = span.color;
+            for quad in &quads {
+                let mut color = spans[quad.span].color;
                 color[3] *= alpha;
-                color
-            };
-            push_spans(verts, glyph_map, &spans, start_x, &at, &faded, light, false);
+                push_quad(
+                    verts,
+                    quad.corners,
+                    quad.uv,
+                    quad.layer,
+                    quad.tex,
+                    color,
+                    light,
+                );
+            }
         };
 
         // `SubmitNodeCollection.submitNameTag` at the default text
@@ -97,4 +155,13 @@ pub fn push_nameplates(
             push_text(&mut verts.depth_tested, 1.0, emissive);
         }
     }
+}
+
+/// One glyph's quad, placed once for both of a tag's passes.
+struct GlyphQuad {
+    span: usize,
+    corners: [glam::Vec3; 4],
+    uv: [f32; 4],
+    layer: f32,
+    tex: f32,
 }

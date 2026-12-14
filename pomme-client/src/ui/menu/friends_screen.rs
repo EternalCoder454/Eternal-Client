@@ -1,17 +1,155 @@
-use super::*;
-use crate::ui::friends::{FriendAction, FriendLists, FriendStatus, FriendsState, UpdateType};
+//! The Friends screen, opened from the title screen's Friends button.
+//!
+//! Eternal: reworked from Pomme's port of vanilla's friends overlay, whose
+//! tab and remove sprites 26.4 no longer ships, into a vanilla
+//! header/footer screen: the title over Friends / Requests / Add Friend tabs,
+//! the list in the dimmed panel between the separators, and Refresh and
+//! Done in the footer. Rows show their actions as small widget buttons on
+//! hover; removing a friend asks first, on vanilla's confirm screen. The
+//! layout is in `friends_layout`.
 
-// Vanilla friends-list status colors: green for any online/playing state, gray
-// for offline (gui.friends.presence.status.* uses -16711936 / -6250336).
-const STATUS_ONLINE: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
-const STATUS_OFFLINE: [f32; 4] = [0.627, 0.627, 0.627, 1.0]; // -6250336 (0xFFA0A0A0)
-const MSG_DIM: [f32; 4] = [0.667, 0.667, 0.667, 1.0]; // ChatFormatting.GRAY (0xAAAAAA)
-const TAB_DIM: [f32; 4] = [0.627, 0.627, 0.627, 1.0]; // -6250336 (0xFFA0A0A0)
-const ERR_COL: [f32; 4] = [0.88, 0.45, 0.45, 1.0];
-const BTN: f32 = 20.0; // vanilla per-row button size
+use super::friends_layout::{self as layout, ACTION, FACE, FIELD_GAP, FIELD_H, ROW_H};
+use super::*;
+use crate::ui::friends::{
+    FriendAction, FriendLists, FriendStatus, FriendView, FriendsState, UpdateType,
+};
+
+/// `ChatFormatting.GREEN`, for anyone online and for a request that went
+/// through.
+const COL_ONLINE: [f32; 4] = common::rgb(0x55FF55);
+/// Vanilla's offline presence grey (-6250336).
+const COL_OFFLINE: [f32; 4] = common::LIGHT_GRAY;
+/// Secondary lines: `ChatFormatting.GRAY`.
+const COL_NOTE: [f32; 4] = common::rgb(0xAAAAAA);
+/// `ChatFormatting.RED`, for the friends service's errors.
+const COL_ERROR: [f32; 4] = common::rgb(0xFF5555);
+/// A hovered row's wash, as the server and world lists draw it.
+const COL_ROW_HOVER: [f32; 4] = [1.0, 1.0, 1.0, 0.04];
+/// The status dot's size, in GUI px.
+const DOT: f32 = 4.0;
+/// The list's padding above the first row and below the last.
+const LIST_PAD: f32 = 4.0;
+/// A Requests section's header line.
+const SECTION_H: f32 = 16.0;
+const MESSAGE_BTN_W: f32 = 120.0;
+const MANAGE_ACCOUNT: &str = "Manage your account at minecraft.net";
+
+/// Eternal: the Friends screen's own state, beside the menu's.
+pub(super) struct FriendsUi {
+    /// The Friends tab's search field.
+    pub(super) search: TextFieldState,
+    /// Who the Add Friend tab last sent a request to, to say how it went.
+    sent_to: Option<String>,
+}
+
+impl FriendsUi {
+    pub(super) fn new(max_search: usize) -> Self {
+        Self {
+            search: TextFieldState::new(max_search),
+            sent_to: None,
+        }
+    }
+
+    /// A fresh visit: no search, nothing sent.
+    pub(super) fn reset(&mut self) {
+        self.search.clear();
+        self.sent_to = None;
+    }
+}
+
+/// The frame's sizes, in framebuffer px unless named `gui_*`.
+struct Frame {
+    gs: f32,
+    fs: f32,
+    screen_w: f32,
+    screen_h: f32,
+    gui_w: f32,
+    content_top: f32,
+    content_bottom: f32,
+}
+
+impl Frame {
+    fn px(&self, gui: f32) -> f32 {
+        gui * self.gs
+    }
+
+    /// The top of a block `h` px tall in the panel, a little above centre.
+    fn stack_top(&self, h: f32) -> f32 {
+        self.px(layout::stack_top(
+            layout::CONTENT_TOP,
+            (self.content_bottom - self.content_top) / self.gs,
+            h / self.gs,
+        ))
+    }
+}
+
+/// What a list row is: a friend, or a request either way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowKind {
+    Friend,
+    Incoming,
+    Outgoing,
+}
+
+/// A line of a scrolling list.
+enum Item<'a> {
+    Header(String),
+    Row(&'a FriendView, RowKind),
+}
+
+impl Item<'_> {
+    fn height(&self) -> f32 {
+        match self {
+            Self::Header(_) => SECTION_H,
+            Self::Row(..) => ROW_H,
+        }
+    }
+}
+
+/// A row's small widget buttons, left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowAction {
+    Remove,
+    Accept,
+    Decline,
+    Cancel,
+}
+
+impl RowAction {
+    fn of(kind: RowKind) -> &'static [RowAction] {
+        match kind {
+            RowKind::Friend => &[RowAction::Remove],
+            RowKind::Incoming => &[RowAction::Accept, RowAction::Decline],
+            RowKind::Outgoing => &[RowAction::Cancel],
+        }
+    }
+
+    /// The sprite at its size in GUI px. 26.4 has no `friends/remove`, so
+    /// Remove shares Decline's cross.
+    fn icon(self) -> IconFace {
+        let (id, size) = match self {
+            Self::Accept => (SpriteId::FriendsAccept, 18.0),
+            Self::Remove | Self::Decline => (SpriteId::FriendsReject, 18.0),
+            Self::Cancel => (SpriteId::FriendsCancel, 16.0),
+        };
+        IconFace::Sprite {
+            id,
+            w: size,
+            h: size,
+        }
+    }
+
+    fn tooltip(self) -> &'static str {
+        match self {
+            Self::Remove => "Remove Friend",
+            Self::Accept => "Accept Request",
+            Self::Decline => "Decline Request",
+            Self::Cancel => "Cancel Request",
+        }
+    }
+}
 
 impl MainMenu {
-    #[allow(clippy::too_many_lines)]
     pub(super) fn build_friends(
         &mut self,
         screen_w: f32,
@@ -20,687 +158,873 @@ impl MainMenu {
         text_width_fn: &dyn Fn(&str, f32) -> f32,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
-        let gs = self.gui_scale(screen_w, screen_h);
-        let fs = common::FONT_SIZE * gs;
-        let cursor = input.cursor;
-        let clicked = input.clicked;
-
-        // Vanilla FriendsOverlayScreen geometry: a 220px-wide content block,
-        // height screen/gs - 80, CENTERED in the screen. An 8px background
-        // border is drawn around it; the 220x20 tab bar sits 7px above the
-        // content's top. Rows are 28px with a 24px face.
-        let content_w = 220.0 * gs; // OVERLAY_WIDTH
-        let border = 8.0 * gs; // BG_BORDER_WIDTH
-        let tab_h = 20.0 * gs; // TAB_BUTTON_HEIGHT
-        let tab_w = content_w / 2.0; // TAB_BUTTON_WIDTH = 110
-        let row_h = 28.0 * gs;
-        let face = 24.0 * gs;
-        let btn = BTN * gs;
-
-        // Cap height so the panel stays a dialog (not a tall strip) on big
-        // windows with a fixed GUI scale. 220 = content width; 280 keeps it
-        // ~1.27:1.
-        let content_h = (screen_h - 80.0 * gs).clamp(60.0 * gs, 280.0 * gs);
-        let content_x = common::gui_centered(screen_w, content_w / gs, gs);
-        let content_y = common::gui_centered(screen_h, content_h / gs, gs);
-
-        // Background frame = content plus the 8px border on every side.
-        let panel_x = content_x - border;
-        let panel_y = content_y - border;
-        let panel_w = content_w + border * 2.0;
-        let panel_h = content_h + border * 2.0 + gs; // vanilla draws bg height +1
-
-        // Tab bar: 7px above the content top.
-        let tab_y = content_y - tab_h - 7.0 * gs;
-
-        let on_friends = self.friend_tab == FriendTab::Friends;
-        if on_friends {
-            self.cycle_fields(input, 1);
-        }
-        let popup_open = self.pending_remove.is_some();
-
-        // Esc: close the popup, else blur a field, else leave the screen.
-        if input.escape {
-            if self.pending_remove.take().is_some() {
-                return empty_result();
+        // Removing a friend asks first, on vanilla's confirm screen.
+        if let Some((uuid, name)) = self.pending_remove.clone() {
+            let (result, choice) = self.build_confirm(
+                screen_w,
+                screen_h,
+                input,
+                text_width_fn,
+                &format!("Remove {name} from your friends?"),
+                "They'll need a new request to be friends again.",
+                "Remove",
+            );
+            if let Some(remove) = choice {
+                self.pending_remove = None;
+                // The confirm screen's focus ring isn't the list's.
+                self.focus = None;
+                if remove {
+                    self.friend_mutate(FriendAction::ById(uuid, UpdateType::Remove));
+                }
             }
-            if self.focused_field.take().is_none() {
+            return result;
+        }
+
+        let gs = self.gui_scale(screen_w, screen_h);
+        let gui_h = common::gui_size(screen_h, gs);
+        let f = Frame {
+            gs,
+            fs: common::FONT_SIZE * gs,
+            screen_w,
+            screen_h,
+            gui_w: common::gui_size(screen_w, gs),
+            content_top: layout::CONTENT_TOP * gs,
+            content_bottom: (gui_h - layout::FOOTER_H) * gs,
+        };
+
+        // Esc lets go of a focused field first, then leaves.
+        if input.escape {
+            if self.focused_field.is_some() {
+                self.unfocus_current_field();
+                self.focused_field = None;
+            } else {
                 self.set_screen(Screen::Main, key_bindings);
                 return empty_result();
             }
-        }
-        // Click outside the panel closes (unless a popup is capturing input).
-        if !popup_open
-            && clicked
-            && !common::hit_test(
-                cursor,
-                [panel_x, tab_y, panel_w, (panel_y + panel_h) - tab_y],
-            )
-        {
-            self.set_screen(Screen::Main, key_bindings);
-            return empty_result();
         }
         if input.f5 {
             self.refresh_friends_now();
         }
 
         let state = self.friends_data.read().clone();
+        let signed_in = self.access_token.is_some();
         let lists = match &state {
-            FriendsState::Loaded(l) => Some(l.clone()),
+            FriendsState::Loaded(lists) => Some(lists),
             _ => None,
         };
-        let incoming_count = lists.as_ref().map(|l| l.incoming.len()).unwrap_or(0);
 
-        // Vanilla renders Friends as a dialog over the previous screen. Re-draw
-        // the title screen as a static backdrop; the renderer blurs it behind
-        // the panel.
-        let backdrop_input = MenuInput::backdrop();
-        let mut elements = self
-            .build_main(
-                screen_w,
-                screen_h,
-                &backdrop_input,
-                text_width_fn,
-                key_bindings,
-            )
-            .elements;
-        // Everything above is the title-screen backdrop; the marker tells the
-        // renderer to draw it into the scene and blur it. A full-screen frosted
-        // quad then paints that blurred title screen, with the dialog on top.
-        elements.push(MenuElement::BlurBackdrop);
-        elements.push(MenuElement::FrostedRect {
-            x: 0.0,
-            y: 0.0,
-            w: screen_w,
-            h: screen_h,
-            corner_radius: 0.0,
-            tint: [0.6, 0.6, 0.65, 1.0],
+        let mut elements = vec![MenuElement::BlurBackground];
+        let mut any_hovered = false;
+        elements.push(MenuElement::Text {
+            x: common::gui_half_width(screen_w, gs),
+            y: f.px(layout::TITLE_Y),
+            text: "Friends".into(),
+            scale: f.fs,
+            color: WHITE,
+            centered: true,
         });
-
-        // --- Tab bar (both clickable) ---
-        let tabs = [
-            (content_x, FriendTab::Friends, "Friends".to_string()),
-            (
-                content_x + tab_w,
-                FriendTab::Requests,
-                format!("Requests ({incoming_count})"),
-            ),
-        ];
-        for (tx, tab, label) in &tabs {
-            let active = self.friend_tab == *tab;
-            let hovered = !popup_open && common::hit_test(cursor, [*tx, tab_y, tab_w, tab_h]);
-            // Vanilla FriendsOverlayTabButton sprite + its .mcmeta nine-slice
-            // border.
-            let (sprite, tab_border) = if active {
-                (SpriteId::FriendsTab, 3.0)
-            } else if hovered {
-                (SpriteId::FriendsTabHighlighted, 3.0)
-            } else {
-                (SpriteId::FriendsTabDisabled, 1.0)
-            };
-            nine_slice(
-                &mut elements,
-                *tx,
-                tab_y,
-                tab_w,
-                tab_h,
-                sprite,
-                tab_border * gs,
-            );
-            elements.push(MenuElement::Text {
-                x: tx + tab_w / 2.0,
-                y: tab_y + (tab_h - fs) / 2.0,
-                text: label.clone(),
-                scale: fs,
-                color: if active { WHITE } else { TAB_DIM },
-                centered: true,
-            });
-            if active {
-                // Vanilla renderFocusUnderline: 1px tall, label width (capped
-                // at tab_w-4), centered, 2px above the tab bottom.
-                let uw = text_width_fn(label, fs).min(tab_w - 4.0 * gs);
-                elements.push(MenuElement::Rect {
-                    x: tx + (tab_w - uw) / 2.0,
-                    y: tab_y + tab_h - 2.0 * gs,
-                    w: uw,
-                    h: gs,
-                    corner_radius: 0.0,
-                    color: WHITE,
-                });
-            }
-            if !active && clicked && hovered {
-                self.friend_tab = *tab;
-                self.scroll_offset = 0.0;
-                self.focused_field = None;
-            }
-        }
-
-        nine_slice(
+        push_menu_backdrop(
             &mut elements,
-            panel_x,
-            panel_y,
-            panel_w,
-            panel_h,
-            SpriteId::FriendsBackground,
-            border,
+            0.0,
+            f.content_top,
+            screen_w,
+            f.content_bottom - f.content_top,
+            gs,
+        );
+        elements.push(MenuElement::Image {
+            x: 0.0,
+            y: f.content_bottom,
+            w: screen_w,
+            h: f.px(SEP_H),
+            sprite: SpriteId::FooterSeparator,
+            tint: WHITE,
+        });
+        self.friends_tabs(
+            &mut elements,
+            &mut any_hovered,
+            input,
+            &f,
+            lists,
+            text_width_fn,
         );
 
-        // --- Body ---
-        match (lists, self.friend_tab) {
-            (Some(lists), FriendTab::Friends) => self.friends_body(
-                &mut elements,
-                input,
-                text_width_fn,
-                &lists,
-                popup_open,
-                screen_w,
-                screen_h,
-                (content_x, content_y, content_w, content_h),
-                (gs, fs, row_h, face, btn),
-            ),
-            (Some(lists), FriendTab::Requests) => self.requests_body(
-                &mut elements,
-                input,
-                text_width_fn,
-                &lists,
-                popup_open,
-                screen_w,
-                screen_h,
-                (content_x, content_y, content_w, content_h),
-                (gs, fs, row_h, face, btn),
-            ),
-            (None, _) => {
-                let msg = match &state {
-                    FriendsState::Failed(e) => (e.as_str(), ERR_COL),
-                    _ => ("Loading friends…", MSG_DIM),
-                };
-                push_centered(
+        self.focus_advance(input);
+        let mut ctx = self.make_focus_ctx(input);
+        // Space and Enter type into a focused field rather than pressing a
+        // button that kept keyboard focus.
+        ctx.activate &= self.focused_field.is_none();
+
+        match (signed_in, &state, self.friend_tab) {
+            (false, ..) => {
+                if self.friends_message(
                     &mut elements,
-                    panel_x + panel_w / 2.0,
-                    content_y + (content_h - fs) / 2.0,
-                    fs,
-                    msg.0,
-                    msg.1,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    false,
+                    &[
+                        ("Sign in to use friends", WHITE),
+                        ("Friends need a Microsoft account.", COL_NOTE),
+                    ],
+                    Some("Sign In"),
+                ) {
+                    self.open_account(key_bindings);
+                }
+            }
+            (true, _, FriendTab::Add) => {
+                self.add_friend_tab(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    lists,
+                    text_width_fn,
+                );
+            }
+            (true, FriendsState::Loaded(lists), FriendTab::Friends) => {
+                self.friends_tab(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    lists,
+                    text_width_fn,
+                );
+            }
+            (true, FriendsState::Loaded(lists), FriendTab::Requests) => {
+                self.requests_tab(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    lists,
+                    text_width_fn,
+                );
+            }
+            (true, FriendsState::Failed(error), _) => {
+                if self.friends_message(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    false,
+                    &[
+                        ("Couldn't load your friends", WHITE),
+                        (error.as_str(), COL_ERROR),
+                    ],
+                    Some("Try Again"),
+                ) {
+                    self.refresh_friends_now();
+                }
+            }
+            (true, FriendsState::Idle | FriendsState::Loading, _) => {
+                self.friends_message(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    false,
+                    &[("Loading friends", WHITE), (loading_dots(), COL_NOTE)],
+                    None,
                 );
             }
         }
 
-        // --- Remove-confirm popup (drawn over everything) ---
-        if let Some((uuid, name)) = self.pending_remove.clone() {
-            let pw = 240.0 * gs;
-            let ph = 90.0 * gs;
-            let px = common::gui_centered(screen_w, pw / gs, gs);
-            let py = common::gui_centered(screen_h, ph / gs, gs);
-            elements.push(MenuElement::FrostedRect {
-                x: px,
-                y: py,
-                w: pw,
-                h: ph,
-                corner_radius: 6.0 * gs,
-                tint: [0.05, 0.05, 0.1, 0.95],
-            });
-            push_centered(
-                &mut elements,
-                common::gui_half_width(screen_w, gs),
-                py + 12.0 * gs,
-                fs,
-                &format!("Remove {name}?"),
-                WHITE,
-            );
-            // Vanilla FriendsListConfirmScreen has a message body under the
-            // title.
-            push_centered(
-                &mut elements,
-                common::gui_half_width(screen_w, gs),
-                py + 12.0 * gs + fs + 6.0 * gs,
-                fs,
-                "Are you sure you want to remove them?",
-                MSG_DIM,
-            );
-            let bw = 84.0 * gs;
-            let bh = common::BTN_H * gs;
-            let by = py + ph - bh - 10.0 * gs;
-            if common::push_button(
-                &mut elements,
-                cursor,
-                px + 12.0 * gs,
-                by,
-                bw,
-                bh,
-                gs,
-                fs,
-                "Remove",
-                true,
-            ) && clicked
-            {
-                self.pending_remove = None;
-                self.friend_mutate(FriendAction::ById(uuid, UpdateType::Remove));
-            }
-            if common::push_button(
-                &mut elements,
-                cursor,
-                px + pw - bw - 12.0 * gs,
-                by,
-                bw,
-                bh,
-                gs,
-                fs,
-                "Cancel",
-                true,
-            ) && clicked
-            {
-                self.pending_remove = None;
-            }
+        // Footer: Refresh and Done.
+        let (pair_x, pair_w) = layout::footer_pair(f.gui_w);
+        let btn_h = common::BTN_H * gs;
+        let btn_y = f.content_bottom + (f.px(layout::FOOTER_H) - btn_h) / 2.0;
+        if push_button_f(
+            &mut elements,
+            &mut ctx,
+            &mut any_hovered,
+            input.cursor,
+            input.clicked,
+            f.px(pair_x),
+            btn_y,
+            f.px(pair_w),
+            btn_h,
+            gs,
+            "Refresh",
+            signed_in,
+        ) {
+            self.refresh_friends_now();
         }
+        if push_button_f(
+            &mut elements,
+            &mut ctx,
+            &mut any_hovered,
+            input.cursor,
+            input.clicked,
+            f.px(pair_x + pair_w + layout::FOOTER_STEP),
+            btn_y,
+            f.px(pair_w),
+            btn_h,
+            gs,
+            "Done",
+            true,
+        ) {
+            self.set_screen(Screen::Main, key_bindings);
+        }
+        self.finish_focus(&ctx);
 
         MainMenuResult {
             elements,
             action: MenuAction::None,
-            cursor_pointer: false,
-            clicked_button: false,
+            cursor_pointer: any_hovered,
+            clicked_button: (input.clicked && any_hovered) || ctx.fired,
         }
     }
 
-    /// Friends tab: add-friend box + send, optional error line, then the list
-    /// with per-row remove buttons.
-    #[allow(clippy::too_many_arguments)]
-    fn friends_body(
+    /// Vanilla's `TabNavigationBar` under the title, with the header
+    /// separator either side of it.
+    fn friends_tabs(
         &mut self,
         elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
         input: &MenuInput,
+        f: &Frame,
+        lists: Option<&FriendLists>,
         text_width_fn: &dyn Fn(&str, f32) -> f32,
-        lists: &FriendLists,
-        popup_open: bool,
-        screen_w: f32,
-        screen_h: f32,
-        (content_x, content_y, content_w, content_h): (f32, f32, f32, f32),
-        (gs, fs, row_h, face, btn): (f32, f32, f32, f32, f32),
     ) {
+        let count = |label: &str, n: usize| {
+            if n == 0 {
+                label.to_owned()
+            } else {
+                format!("{label} ({n})")
+            }
+        };
+        let tabs = [
+            (
+                FriendTab::Friends,
+                count("Friends", lists.map_or(0, |l| l.friends.len())),
+            ),
+            (
+                FriendTab::Requests,
+                count("Requests", lists.map_or(0, |l| l.incoming.len())),
+            ),
+            (FriendTab::Add, "Add Friend".to_owned()),
+        ];
+        let (bar_x, tab_w) = layout::tab_bar(f.gui_w, tabs.len());
+        let (y, h, w) = (f.px(layout::TABS_Y), f.px(layout::TAB_H), f.px(tab_w));
+        for (i, (tab, label)) in tabs.iter().enumerate() {
+            let x = f.px(bar_x + tab_w * i as f32);
+            let active = self.friend_tab == *tab;
+            let hovered = common::hit_test(input.cursor, [x, y, w, h]);
+            *any_hovered |= hovered && !active;
+            #[cfg(feature = "test-harness")]
+            crate::harness::buttons::note(label, [x, y, w, h]);
+            let sprite = match (active, hovered) {
+                (true, true) => SpriteId::TabSelectedHighlighted,
+                (true, false) => SpriteId::TabSelected,
+                (false, true) => SpriteId::TabHighlighted,
+                (false, false) => SpriteId::Tab,
+            };
+            nine_slice(elements, x, y, w, h, sprite, f.px(2.0));
+            // The selected tab opens onto the panel; the others sit 3 lower.
+            let label_top = if active {
+                push_menu_backdrop(
+                    elements,
+                    x + f.px(2.0),
+                    y + f.px(2.0),
+                    w - f.px(4.0),
+                    h - f.px(2.0),
+                    f.gs,
+                );
+                0.0
+            } else {
+                f.px(3.0)
+            };
+            elements.push(MenuElement::Text {
+                x: x + w / 2.0,
+                y: y + label_top + (h - label_top - f.fs) / 2.0,
+                text: label.clone(),
+                scale: f.fs,
+                color: WHITE,
+                centered: true,
+            });
+            if active {
+                let uw = text_width_fn(label, f.fs).min(w - f.px(4.0));
+                elements.push(MenuElement::Rect {
+                    x: x + (w - uw) / 2.0,
+                    y: y + h - f.px(2.0),
+                    w: uw,
+                    h: f.gs,
+                    corner_radius: 0.0,
+                    color: WHITE,
+                });
+            }
+            if input.clicked && hovered && !active {
+                self.select_friend_tab(*tab);
+            }
+        }
+        let start = f.px(bar_x);
+        let end = f.px(bar_x + tab_w * tabs.len() as f32);
+        for (x, w) in [(0.0, start), (end, f.screen_w - end)] {
+            elements.push(MenuElement::Image {
+                x,
+                y: f.content_top - f.px(SEP_H),
+                w,
+                h: f.px(SEP_H),
+                sprite: SpriteId::HeaderSeparator,
+                tint: WHITE,
+            });
+        }
+    }
+
+    fn select_friend_tab(&mut self, tab: FriendTab) {
+        self.friend_tab = tab;
+        self.scroll_offset = 0.0;
+        self.glide.clear();
+        // Each tab has its own buttons, and the last error was another tab's.
+        self.focus = None;
+        *self.action_error.write() = None;
+        self.unfocus_current_field();
+        self.focused_field = None;
+        // The name field takes the keyboard as the tab opens.
+        if tab == FriendTab::Add {
+            self.focused_field = Some(0);
+            self.add_friend_name.set_focused(true);
+        }
+    }
+
+    /// Friends tab: a search field over the friends list.
+    #[allow(clippy::too_many_arguments)]
+    fn friends_tab(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
+        ctx: &mut FocusCtx,
+        input: &MenuInput,
+        f: &Frame,
+        lists: &FriendLists,
+        text_width_fn: &dyn Fn(&str, f32) -> f32,
+    ) {
+        if lists.friends.is_empty() {
+            let illustration = f.content_bottom - f.content_top > f.px(150.0);
+            if self.friends_message(
+                elements,
+                any_hovered,
+                ctx,
+                input,
+                f,
+                illustration,
+                &[
+                    ("No friends yet", WHITE),
+                    ("Add one by name in the Add Friend tab.", COL_NOTE),
+                ],
+                Some("Add Friend"),
+            ) {
+                self.select_friend_tab(FriendTab::Add);
+            }
+            return;
+        }
+
+        let (list_x, list_w) = layout::list_column(f.gui_w);
+        let field = [
+            f.px(list_x),
+            f.content_top + f.px(FIELD_GAP),
+            f.px(list_w),
+            f.px(FIELD_H),
+        ];
+        self.text_field(
+            elements,
+            TextTarget::FriendSearch,
+            1,
+            input,
+            field[0],
+            field[1],
+            field[2],
+            field[3],
+            f.fs,
+            f.gs,
+            text_width_fn,
+        );
+        push_field_hint(
+            elements,
+            &self.friends_ui.search,
+            self.focused_field == Some(1),
+            field[0],
+            field[1],
+            field[3],
+            f.fs,
+            f.gs,
+            "Search friends...",
+        );
+        #[cfg(feature = "test-harness")]
+        crate::harness::buttons::note("Search friends...", field);
+
+        let top = self.push_action_error(elements, f, field[1] + field[3] + f.px(FIELD_GAP));
+        let shown = layout::filter(&lists.friends, self.friends_ui.search.value());
+        if shown.is_empty() {
+            elements.push(MenuElement::Text {
+                x: common::gui_half_width(f.screen_w, f.gs),
+                y: top + f.px(12.0),
+                text: "No friends match your search".into(),
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: true,
+            });
+            return;
+        }
+        let items: Vec<Item> = shown
+            .into_iter()
+            .map(|friend| Item::Row(friend, RowKind::Friend))
+            .collect();
+        self.friend_rows(
+            elements,
+            any_hovered,
+            input,
+            f,
+            top,
+            &items,
+            Some(MANAGE_ACCOUNT),
+            text_width_fn,
+        );
+    }
+
+    /// Requests tab: received requests, then sent ones.
+    #[allow(clippy::too_many_arguments)]
+    fn requests_tab(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
+        ctx: &mut FocusCtx,
+        input: &MenuInput,
+        f: &Frame,
+        lists: &FriendLists,
+        text_width_fn: &dyn Fn(&str, f32) -> f32,
+    ) {
+        let top = self.push_action_error(elements, f, f.content_top + f.px(FIELD_GAP));
+        if lists.incoming.is_empty() && lists.outgoing.is_empty() {
+            self.friends_message(
+                elements,
+                any_hovered,
+                ctx,
+                input,
+                f,
+                false,
+                &[
+                    ("No pending requests", WHITE),
+                    ("Requests you send or receive show up here.", COL_NOTE),
+                ],
+                None,
+            );
+            return;
+        }
+        let mut items = Vec::new();
+        for (list, kind, title) in [
+            (&lists.incoming, RowKind::Incoming, "Received"),
+            (&lists.outgoing, RowKind::Outgoing, "Sent"),
+        ] {
+            if !list.is_empty() {
+                items.push(Item::Header(format!("{title} ({})", list.len())));
+                items.extend(list.iter().map(|request| Item::Row(request, kind)));
+            }
+        }
+        self.friend_rows(
+            elements,
+            any_hovered,
+            input,
+            f,
+            top,
+            &items,
+            None,
+            text_width_fn,
+        );
+    }
+
+    /// The scrolling list from `top` to the footer: rows with a face, name
+    /// and status, and their actions while hovered. `footer` is a line
+    /// after the last row.
+    #[allow(clippy::too_many_arguments)]
+    fn friend_rows(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
+        input: &MenuInput,
+        f: &Frame,
+        top: f32,
+        items: &[Item],
+        footer: Option<&str>,
+        text_width_fn: &dyn Fn(&str, f32) -> f32,
+    ) {
+        let gs = f.gs;
         let cursor = input.cursor;
-        let clicked = input.clicked && !popup_open;
-        let field_h = FIELD_H * gs;
+        let bottom = f.content_bottom;
+        let h = bottom - top;
+        let (list_x, list_w) = layout::list_column(f.gui_w);
+        let (row_x, row_w) = (f.px(list_x), f.px(list_w));
+        let footer_h = footer.map_or(0.0, |_| f.px(6.0) + f.fs);
+        let total =
+            f.px(LIST_PAD * 2.0) + items.iter().map(|i| f.px(i.height())).sum::<f32>() + footer_h;
 
-        let (lx, lw) = content_inset(content_x, content_w, gs);
+        let bar_x = f.px(layout::scrollbar_x(f.gui_w, list_x, list_w));
+        *any_hovered |= self.drag_scrollbar(input, bar_x, top, h, total, gs, f.px(16.0));
+        let in_list = common::hit_test(cursor, [0.0, top, f.screen_w, h]);
+        self.glide_list(
+            in_list,
+            -input.scroll_delta * f.px(ROW_H) / 2.0,
+            (total - h).max(0.0),
+        );
+        let clicked = input.clicked && in_list;
 
-        // Add-friend row — vanilla AddFriendWidget: 3px top pad, editbox
-        // `lw - 20(button) - 3(gap)`, 20px send button flush right.
-        let field_y = content_y + 3.0 * gs;
-        let field_w = lw - 23.0 * gs;
+        elements.push(MenuElement::ScissorPush {
+            x: 0.0,
+            y: top,
+            w: f.screen_w,
+            h,
+        });
+        let wf = |s: &str| text_width_fn(s, f.fs);
+        let mut tooltip = None;
+        let mut act = None;
+        let mut y = top + f.px(LIST_PAD) - self.scroll_offset;
+        for item in items {
+            let item_h = f.px(item.height());
+            if y + item_h <= top || y >= bottom {
+                y += item_h;
+                continue;
+            }
+            match item {
+                Item::Header(title) => push_section_header(elements, &wf, title, y, f),
+                Item::Row(person, kind) => {
+                    let rect = [row_x, y, row_w, item_h];
+                    let hovered = in_list && common::hit_test(cursor, rect);
+                    if hovered {
+                        elements.push(MenuElement::Rect {
+                            x: rect[0],
+                            y: rect[1],
+                            w: rect[2],
+                            h: rect[3],
+                            corner_radius: 0.0,
+                            color: COL_ROW_HOVER,
+                        });
+                    }
+                    #[cfg(feature = "test-harness")]
+                    crate::harness::buttons::note(&person.name, rect);
+                    let actions = RowAction::of(*kind);
+                    push_person(elements, f, rect, person, *kind, actions.len(), &wf);
+                    if !hovered {
+                        y += item_h;
+                        continue;
+                    }
+                    let size = f.px(ACTION);
+                    let by = y + (item_h - size) / 2.0;
+                    for (action, ax) in
+                        actions
+                            .iter()
+                            .zip(layout::actions(list_x, list_w, actions.len()))
+                    {
+                        let bx = f.px(ax);
+                        let on = common::hit_test(cursor, [bx, by, size, size]);
+                        *any_hovered |= on;
+                        push_icon_widget(elements, bx, by, size, gs, action.icon(), true, on);
+                        #[cfg(feature = "test-harness")]
+                        crate::harness::buttons::note(
+                            &format!("{} {}", action.tooltip(), person.name),
+                            [bx, by, size, size],
+                        );
+                        if on {
+                            tooltip = Some(action.tooltip());
+                            if clicked {
+                                act = Some((*action, *person));
+                            }
+                        }
+                    }
+                }
+            }
+            y += item_h;
+        }
+        if let Some(line) = footer {
+            elements.push(MenuElement::Text {
+                x: common::gui_half_width(f.screen_w, gs),
+                y: y + f.px(6.0),
+                text: line.into(),
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: true,
+            });
+        }
+        elements.push(MenuElement::ScissorPop);
+        push_scrollbar(
+            elements,
+            bar_x,
+            top,
+            h,
+            total,
+            self.scroll_offset,
+            gs,
+            f.px(16.0),
+        );
+        if let Some(text) = tooltip {
+            common::push_tooltip(elements, cursor, f.screen_w, f.screen_h, gs, text);
+        }
+
+        if let Some((action, person)) = act {
+            let uuid = person.uuid.clone();
+            match action {
+                RowAction::Remove => self.pending_remove = Some((uuid, person.name.clone())),
+                RowAction::Accept => self.friend_mutate(FriendAction::ById(uuid, UpdateType::Add)),
+                RowAction::Decline | RowAction::Cancel => {
+                    self.friend_mutate(FriendAction::ById(uuid, UpdateType::Remove));
+                }
+            }
+        }
+    }
+
+    /// Add Friend tab: a name field and Send, how the last request went,
+    /// and your own profile name to share.
+    #[allow(clippy::too_many_arguments)]
+    fn add_friend_tab(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
+        ctx: &mut FocusCtx,
+        input: &MenuInput,
+        f: &Frame,
+        lists: Option<&FriendLists>,
+        text_width_fn: &dyn Fn(&str, f32) -> f32,
+    ) {
+        let gs = f.gs;
+        let cx = common::gui_half_width(f.screen_w, gs);
+        let col_w = layout::FORM_W.min(f.gui_w - 32.0);
+        let col_x = common::gui_centered(f.screen_w, col_w, gs);
+        let line = f.fs + f.px(4.0);
+        let btn_h = common::BTN_H * gs;
+        let field_h = f.px(FIELD_H);
+        let stack_h =
+            line + field_h + f.px(6.0) + btn_h + f.px(8.0) + line + f.px(14.0) + line * 3.0;
+        let mut y = f.stack_top(stack_h);
+
+        elements.push(MenuElement::Text {
+            x: col_x,
+            y,
+            text: "Add a friend by their profile name".into(),
+            scale: f.fs,
+            color: WHITE,
+            centered: false,
+        });
+        y += line;
         self.text_field(
             elements,
             TextTarget::AddFriend,
             0,
             input,
-            lx,
-            field_y,
-            field_w,
+            col_x,
+            y,
+            f.px(col_w),
             field_h,
-            fs,
+            f.fs,
             gs,
             text_width_fn,
         );
-        // Vanilla EditBox hint: shown only while empty and unfocused.
-        if self.add_friend_name.value().is_empty() && self.focused_field != Some(0) {
+        push_field_hint(
+            elements,
+            &self.add_friend_name,
+            self.focused_field == Some(0),
+            col_x,
+            y,
+            field_h,
+            f.fs,
+            gs,
+            "Enter Profile Name",
+        );
+        y += field_h + f.px(6.0);
+
+        let name = self.add_friend_name.value().trim().to_owned();
+        let send = push_button_f(
+            elements,
+            ctx,
+            any_hovered,
+            input.cursor,
+            input.clicked,
+            col_x,
+            y,
+            f.px(col_w),
+            btn_h,
+            gs,
+            "Send Friend Request",
+            !name.is_empty(),
+        );
+        if (send || (self.focused_field == Some(0) && input.enter)) && !name.is_empty() {
+            self.add_friend_name.clear();
+            self.friends_ui.sent_to = Some(name.clone());
+            self.friend_mutate(FriendAction::AddByName(name));
+        }
+        y += btn_h + f.px(8.0);
+
+        let error = self.action_error.read().clone();
+        let note = match (error, &self.friends_ui.sent_to) {
+            (Some(error), _) => Some((error, COL_ERROR)),
+            (None, Some(sent)) => Some(sent_note(sent, lists)),
+            (None, None) => None,
+        };
+        if let Some((text, color)) = note {
+            let text = layout::ellipsize(&text, f.px(f.gui_w - 16.0), &|s| text_width_fn(s, f.fs));
             elements.push(MenuElement::Text {
-                x: lx + 4.0 * gs,
-                y: field_y + (field_h - fs) / 2.0,
-                text: "Enter Profile Name".into(),
-                scale: fs,
-                color: MSG_DIM,
-                centered: false,
+                x: cx,
+                y,
+                text,
+                scale: f.fs,
+                color,
+                centered: true,
             });
         }
-        let send_hit = icon_button(
-            elements,
-            cursor,
-            lx + lw - btn,
-            field_y,
-            btn,
-            gs,
-            SpriteId::FriendsSend,
-            15.0,
-            15.0,
-            screen_w,
-            screen_h,
-            "Send request",
-        );
-        let submit = (clicked && send_hit) || (self.focused_field == Some(0) && input.enter);
-        if submit {
-            let name = self.add_friend_name.value().trim().to_string();
-            if !name.is_empty() {
-                self.add_friend_name.clear();
-                self.friend_mutate(FriendAction::AddByName(name));
-            }
-        }
+        y += line + f.px(14.0);
 
-        // Profile row (input 3+20 + 6px margin) then separator (+ profile 9 +
-        // 4).
-        let label = "My profile name: ";
-        let profile_y = content_y + 29.0 * gs;
+        // Your own name, which a click copies (vanilla's profile name
+        // button).
+        let label = "Your profile name: ";
+        let label_w = text_width_fn(label, f.fs);
+        let name_w = text_width_fn(&self.username, f.fs);
+        let start = cx - ((label_w + name_w) / 2.0 / gs).floor() * gs;
         elements.push(MenuElement::Text {
-            x: lx,
-            y: profile_y,
+            x: start,
+            y,
             text: label.into(),
-            scale: fs,
-            color: TAB_DIM, // vanilla PROFILE_NAME_LABEL = -6250336
+            scale: f.fs,
+            color: COL_NOTE,
             centered: false,
         });
-        let name_x = lx + text_width_fn(label, fs);
         elements.push(MenuElement::Text {
-            x: name_x,
-            y: profile_y,
+            x: start + label_w,
+            y,
             text: self.username.clone(),
-            scale: fs,
+            scale: f.fs,
             color: WHITE,
             centered: false,
         });
-        // Vanilla: the profile name is a button that copies to clipboard (with
-        // tooltip).
-        let name_w = text_width_fn(&self.username, fs);
-        if common::hit_test(cursor, [name_x, profile_y, name_w, fs]) {
+        let name_rect = [start + label_w, y, name_w, f.fs];
+        if common::hit_test(input.cursor, name_rect) {
+            *any_hovered = true;
+            elements.push(MenuElement::Rect {
+                x: name_rect[0],
+                y: y + f.fs,
+                w: name_w,
+                h: gs,
+                corner_radius: 0.0,
+                color: WHITE,
+            });
             common::push_tooltip(
                 elements,
-                cursor,
-                screen_w,
-                screen_h,
+                input.cursor,
+                f.screen_w,
+                f.screen_h,
                 gs,
                 "Copy to clipboard",
             );
-            if clicked {
+            if input.clicked {
                 super::servers::write_clipboard(&self.username);
             }
         }
-        push_separator(
-            elements,
-            content_x,
-            content_y + 42.0 * gs,
-            content_w,
-            2.0 * gs,
-        );
-
-        // List starts just below the separator; an error line (if any) slots in
-        // first so the normal layout stays pixel-exact.
-        let mut list_top = content_y + 44.0 * gs;
-        if let Some(err) = self.action_error.read().clone() {
+        y += line;
+        for text in ["Share it so friends can add you.", MANAGE_ACCOUNT] {
+            if y + f.fs > f.content_bottom - f.px(2.0) {
+                break;
+            }
             elements.push(MenuElement::Text {
-                x: lx,
-                y: list_top,
-                text: err,
-                scale: fs,
-                color: ERR_COL,
-                centered: false,
+                x: cx,
+                y,
+                text: text.into(),
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: true,
             });
-            list_top += fs + 2.0 * gs;
+            y += line;
         }
-        let list_h = content_y + content_h - list_top;
+    }
 
-        if lists.friends.is_empty() {
-            // Vanilla showEmpty: 128x48 illustration above the text, 8px gap,
-            // centered.
-            let illo_w = 128.0 * gs;
-            let illo_h = 48.0 * gs;
-            let gap = 8.0 * gs;
-            let group_top = list_top + (list_h - (illo_h + gap + fs)) / 2.0;
+    /// The last friend action's error, in red over the list; returns where
+    /// the list starts under it.
+    fn push_action_error(&self, elements: &mut Vec<MenuElement>, f: &Frame, top: f32) -> f32 {
+        let Some(error) = self.action_error.read().clone() else {
+            return top;
+        };
+        elements.push(MenuElement::Text {
+            x: common::gui_half_width(f.screen_w, f.gs),
+            y: top,
+            text: error,
+            scale: f.fs,
+            color: COL_ERROR,
+            centered: true,
+        });
+        top + f.fs + f.px(4.0)
+    }
+
+    /// A centred message in the panel, under vanilla's friends illustration
+    /// when `illustration` is set and over a button when `button` names one;
+    /// returns whether the button was pressed.
+    #[allow(clippy::too_many_arguments)]
+    fn friends_message(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        any_hovered: &mut bool,
+        ctx: &mut FocusCtx,
+        input: &MenuInput,
+        f: &Frame,
+        illustration: bool,
+        lines: &[(&str, [f32; 4])],
+        button: Option<&str>,
+    ) -> bool {
+        const ILLUSTRATION: (f32, f32) = (128.0, 48.0);
+        let gs = f.gs;
+        let line = f.fs + f.px(4.0);
+        let btn_h = common::BTN_H * gs;
+        let mut stack_h = line * lines.len() as f32;
+        if illustration {
+            stack_h += f.px(ILLUSTRATION.1 + 10.0);
+        }
+        if button.is_some() {
+            stack_h += f.px(8.0) + btn_h;
+        }
+        let mut y = f.stack_top(stack_h);
+        let cx = common::gui_half_width(f.screen_w, gs);
+        if illustration {
             elements.push(MenuElement::Image {
-                x: content_x + (content_w - illo_w) / 2.0,
-                y: group_top,
-                w: illo_w,
-                h: illo_h,
+                x: common::gui_centered(f.screen_w, ILLUSTRATION.0, gs),
+                y,
+                w: f.px(ILLUSTRATION.0),
+                h: f.px(ILLUSTRATION.1),
                 sprite: SpriteId::FriendsIllustration,
                 tint: WHITE,
             });
-            push_centered(
-                elements,
-                content_x + content_w / 2.0,
-                group_top + illo_h + gap,
-                fs,
-                "No friends yet — add one above",
-                MSG_DIM,
-            );
-            return;
+            y += f.px(ILLUSTRATION.1 + 10.0);
         }
-
-        let n = lists.friends.len() as f32;
-        // Vanilla appends a centered "manage account" footer below the list.
-        let footer_pad = 8.0 * gs;
-        let total = n * row_h + footer_pad + fs;
-        self.scroll_region(input, [content_x, list_top, content_w, list_h], total, gs);
-
-        elements.push(MenuElement::ScissorPush {
-            x: content_x,
-            y: list_top,
-            w: content_w,
-            h: list_h,
-        });
-        for (i, friend) in lists.friends.iter().enumerate() {
-            let ey = list_top + i as f32 * row_h - self.scroll_offset;
-            if ey + row_h < list_top || ey > list_top + list_h {
-                continue;
-            }
-            push_face_name(
-                elements,
-                gs,
-                fs,
-                lx,
-                ey,
-                row_h,
-                face,
-                &friend.uuid,
-                &friend.name,
-                Some(&friend.status),
-            );
-            let bx = lx + lw - btn;
-            if icon_button(
-                elements,
-                cursor,
-                bx,
-                ey + (row_h - btn) / 2.0,
-                btn,
-                gs,
-                SpriteId::FriendsRemove,
-                13.0,
-                11.0,
-                screen_w,
-                screen_h,
-                "Unfriend",
-            ) && clicked
-            {
-                self.pending_remove = Some((friend.uuid.clone(), friend.name.clone()));
-            }
+        for (text, color) in lines {
+            elements.push(MenuElement::Text {
+                x: cx,
+                y,
+                text: (*text).into(),
+                scale: f.fs,
+                color: *color,
+                centered: true,
+            });
+            y += line;
         }
-        let footer_y = list_top + n * row_h - self.scroll_offset + footer_pad;
-        if footer_y + fs >= list_top && footer_y <= list_top + list_h {
-            push_centered(
-                elements,
-                content_x + content_w / 2.0,
-                footer_y,
-                fs,
-                "Manage your account at minecraft.net",
-                MSG_DIM,
-            );
-        }
-        elements.push(MenuElement::ScissorPop);
-        push_list_scrollbar(
-            elements,
-            content_x + content_w,
-            list_top,
-            list_h,
-            total,
-            self.scroll_offset,
-            gs,
-        );
-    }
-
-    /// Requests tab: "Received" (accept/decline) then "Sent" (cancel).
-    #[allow(clippy::too_many_arguments)]
-    fn requests_body(
-        &mut self,
-        elements: &mut Vec<MenuElement>,
-        input: &MenuInput,
-        text_width_fn: &dyn Fn(&str, f32) -> f32,
-        lists: &FriendLists,
-        popup_open: bool,
-        screen_w: f32,
-        screen_h: f32,
-        (content_x, content_y, content_w, content_h): (f32, f32, f32, f32),
-        (gs, fs, row_h, face, btn): (f32, f32, f32, f32, f32),
-    ) {
-        let cursor = input.cursor;
-        let clicked = input.clicked && !popup_open;
-        let (lx, lw) = content_inset(content_x, content_w, gs);
-
-        if lists.incoming.is_empty() && lists.outgoing.is_empty() {
-            push_centered(
-                elements,
-                content_x + content_w / 2.0,
-                content_y + (content_h - fs) / 2.0,
-                fs,
-                "No pending requests",
-                MSG_DIM,
-            );
-            return;
-        }
-
-        let header_h = fs + 6.0 * gs;
-        let section_h = |list: &[_]| {
-            if list.is_empty() {
-                0.0
-            } else {
-                header_h + list.len() as f32 * row_h
-            }
+        let Some(label) = button else {
+            return false;
         };
-        let total = section_h(&lists.incoming) + section_h(&lists.outgoing);
-        self.scroll_region(
-            input,
-            [content_x, content_y, content_w, content_h],
-            total,
-            gs,
-        );
-
-        elements.push(MenuElement::ScissorPush {
-            x: content_x,
-            y: content_y,
-            w: content_w,
-            h: content_h,
-        });
-        let mut y = content_y - self.scroll_offset;
-        let visible = |ey: f32| ey + row_h >= content_y && ey <= content_y + content_h;
-
-        // Incoming: accept (left) + reject (right).
-        if !lists.incoming.is_empty() {
-            push_section_header(
-                elements,
-                text_width_fn,
-                content_x,
-                content_w,
-                y,
-                fs,
-                gs,
-                "Received",
-            );
-            y += header_h;
-            for req in &lists.incoming {
-                if visible(y) {
-                    push_face_name(
-                        elements, gs, fs, lx, y, row_h, face, &req.uuid, &req.name, None,
-                    );
-                    let reject_x = lx + lw - btn;
-                    let accept_x = reject_x - btn - 4.0 * gs;
-                    let by = y + (row_h - btn) / 2.0;
-                    if icon_button(
-                        elements,
-                        cursor,
-                        accept_x,
-                        by,
-                        btn,
-                        gs,
-                        SpriteId::FriendsAccept,
-                        18.0,
-                        18.0,
-                        screen_w,
-                        screen_h,
-                        "Accept",
-                    ) && clicked
-                    {
-                        self.friend_mutate(FriendAction::ById(req.uuid.clone(), UpdateType::Add));
-                    }
-                    if icon_button(
-                        elements,
-                        cursor,
-                        reject_x,
-                        by,
-                        btn,
-                        gs,
-                        SpriteId::FriendsReject,
-                        18.0,
-                        18.0,
-                        screen_w,
-                        screen_h,
-                        "Decline",
-                    ) && clicked
-                    {
-                        self.friend_mutate(FriendAction::ById(
-                            req.uuid.clone(),
-                            UpdateType::Remove,
-                        ));
-                    }
-                }
-                y += row_h;
-            }
-        }
-        // Outgoing: cancel (right).
-        if !lists.outgoing.is_empty() {
-            push_section_header(
-                elements,
-                text_width_fn,
-                content_x,
-                content_w,
-                y,
-                fs,
-                gs,
-                "Sent",
-            );
-            y += header_h;
-            for req in &lists.outgoing {
-                if visible(y) {
-                    push_face_name(
-                        elements, gs, fs, lx, y, row_h, face, &req.uuid, &req.name, None,
-                    );
-                    let by = y + (row_h - btn) / 2.0;
-                    if icon_button(
-                        elements,
-                        cursor,
-                        lx + lw - btn,
-                        by,
-                        btn,
-                        gs,
-                        SpriteId::FriendsCancel,
-                        12.0,
-                        12.0,
-                        screen_w,
-                        screen_h,
-                        "Cancel request",
-                    ) && clicked
-                    {
-                        self.friend_mutate(FriendAction::ById(
-                            req.uuid.clone(),
-                            UpdateType::Remove,
-                        ));
-                    }
-                }
-                y += row_h;
-            }
-        }
-        elements.push(MenuElement::ScissorPop);
-        push_list_scrollbar(
+        let w = f.px(MESSAGE_BTN_W);
+        push_button_f(
             elements,
-            content_x + content_w,
-            content_y,
-            content_h,
-            total,
-            self.scroll_offset,
+            ctx,
+            any_hovered,
+            input.cursor,
+            input.clicked,
+            cx - w / 2.0,
+            y + f.px(8.0),
+            w,
+            btn_h,
             gs,
-        );
+            label,
+            true,
+        )
     }
 
     /// Apply mouse-wheel scrolling within `area`, clamp the offset, and return
@@ -713,14 +1037,23 @@ impl MainMenu {
         gs: f32,
     ) -> f32 {
         let max_scroll = (total - area[3]).max(0.0);
-        if common::hit_test(input.cursor, area) {
-            self.scroll_offset -= input.scroll_delta * 20.0 * gs;
-        }
-        self.scroll_offset = self.scroll_offset.clamp(0.0, max_scroll);
+        self.glide_list(
+            common::hit_test(input.cursor, area),
+            -input.scroll_delta * 20.0 * gs,
+            max_scroll,
+        );
         if max_scroll > 0.0 { 8.0 * gs } else { 0.0 }
     }
 
     fn friend_mutate(&mut self, action: FriendAction) {
+        #[cfg(feature = "test-harness")]
+        if self.fake_friends_kind().is_some() {
+            let mut state = self.friends_data.write();
+            if let FriendsState::Loaded(lists) = &mut *state {
+                *self.action_error.write() = friends::fake::apply(lists, &action).err();
+            }
+            return;
+        }
         if let Some(token) = self.access_token.clone() {
             friends::friend_action(
                 std::sync::Arc::clone(&self.rt),
@@ -735,6 +1068,11 @@ impl MainMenu {
 
     /// Re-fetch the friends list + faces (no-op without a signed-in account).
     pub(super) fn refresh_friends_now(&mut self) {
+        #[cfg(feature = "test-harness")]
+        if let Some(kind) = self.fake_friends_kind() {
+            *self.friends_data.write() = friends::fake::state(&kind);
+            return;
+        }
         if let Some(token) = self.access_token.clone() {
             friends::refresh_friends(
                 std::sync::Arc::clone(&self.rt),
@@ -746,170 +1084,217 @@ impl MainMenu {
     }
 }
 
-/// An icon button with a faint hover highlight; returns whether hovered. These
-/// aren't in a focus ring, so unlike the title screen's they take no
-/// `FocusCtx`.
-#[allow(clippy::too_many_arguments)]
-fn icon_button(
-    elements: &mut Vec<MenuElement>,
-    cursor: (f32, f32),
-    x: f32,
-    y: f32,
-    size: f32,
-    gs: f32,
-    sprite: SpriteId,
-    iw: f32,
-    ih: f32,
-    screen_w: f32,
-    screen_h: f32,
-    tooltip: &str,
-) -> bool {
-    let hovered = common::hit_test(cursor, [x, y, size, size]);
-    push_icon_widget(
-        elements,
-        x,
-        y,
-        size,
-        gs,
-        IconFace::Sprite {
-            id: sprite,
-            w: iw,
-            h: ih,
-        },
-        true,
-        hovered,
-    );
-    if hovered && !tooltip.is_empty() {
-        common::push_tooltip(elements, cursor, screen_w, screen_h, gs, tooltip);
+/// Eternal: the in-game tests' made-up friends (`ui::friends::fake`).
+#[cfg(feature = "test-harness")]
+impl MainMenu {
+    /// Signs the menu in to the made-up lists `kind` names, as if a
+    /// Microsoft account were signed in, so the title screen's Friends
+    /// button opens the screen.
+    pub fn set_fake_friends(&mut self, kind: &str) -> Result<(), String> {
+        self.access_token = Some(friends::fake::token(kind)?);
+        *self.friends_data.write() = friends::fake::state(kind);
+        Ok(())
     }
-    hovered
+
+    fn fake_friends_kind(&self) -> Option<String> {
+        let token = self.access_token.as_deref()?;
+        friends::fake::kind(token).map(str::to_owned)
+    }
 }
 
-/// Face + name; with `status` it's a two-line row, without it the name is
-/// vertically centered (used for requests, which carry no presence).
-#[allow(clippy::too_many_arguments)]
-fn push_face_name(
+/// A row's face, name and second line, the text kept clear of `actions`
+/// buttons whether or not they show.
+fn push_person(
     elements: &mut Vec<MenuElement>,
-    gs: f32,
-    fs: f32,
-    content_x: f32,
-    ey: f32,
-    row_h: f32,
-    face: f32,
-    uuid: &str,
-    name: &str,
-    status: Option<&FriendStatus>,
+    f: &Frame,
+    rect: [f32; 4],
+    person: &FriendView,
+    kind: RowKind,
+    actions: usize,
+    wf: &dyn Fn(&str) -> f32,
 ) {
+    let [x, y, w, h] = rect;
     elements.push(MenuElement::SkinFace {
-        x: content_x,
-        y: ey + (row_h - face) / 2.0,
-        size: face,
-        uuid: uuid.into(),
-        tint: [1.0, 1.0, 1.0, 1.0],
+        x: x + f.px(layout::PAD),
+        y: y + (h - f.px(FACE)) / 2.0,
+        size: f.px(FACE),
+        uuid: person.uuid.clone(),
+        tint: WHITE,
     });
-    let text_x = content_x + face + 4.0 * gs;
-    match status {
-        Some(s) => {
-            // Vanilla: name at row_h/3 (centered on the glyph), status below
-            // it.
-            let name_y = ey + row_h / 3.0 - fs / 2.0;
-            elements.push(MenuElement::Text {
+    let (text_x, text_w) = layout::row_text(x / f.gs, w / f.gs, actions);
+    let (text_x, text_w) = (f.px(text_x), f.px(text_w));
+    let name_y = y + f.px(6.0);
+    elements.push(MenuElement::Text {
+        x: text_x,
+        y: name_y,
+        text: layout::ellipsize(&person.name, text_w, wf),
+        scale: f.fs,
+        color: WHITE,
+        centered: false,
+    });
+    let second_y = name_y + f.px(11.0);
+    match kind {
+        RowKind::Friend => {
+            let (label, color) = status_label(&person.status);
+            elements.push(MenuElement::Rect {
                 x: text_x,
-                y: name_y,
-                text: name.into(),
-                scale: fs,
-                color: WHITE,
-                centered: false,
+                y: second_y + f.px(2.0),
+                w: f.px(DOT),
+                h: f.px(DOT),
+                corner_radius: 0.0,
+                color,
             });
-            let (label, color) = status_label(s);
+            let dot_w = f.px(DOT + 3.0);
             elements.push(MenuElement::Text {
-                x: text_x,
-                y: name_y + fs + 2.0 * gs,
-                text: label.into(),
-                scale: fs,
+                x: text_x + dot_w,
+                y: second_y,
+                text: layout::ellipsize(label, text_w - dot_w, wf),
+                scale: f.fs,
                 color,
                 centered: false,
             });
         }
-        None => elements.push(MenuElement::Text {
-            x: text_x,
-            y: ey + (row_h - fs) / 2.0,
-            text: name.into(),
-            scale: fs,
-            color: WHITE,
-            centered: false,
-        }),
+        RowKind::Incoming | RowKind::Outgoing => {
+            let note = if kind == RowKind::Incoming {
+                "Wants to be your friend"
+            } else {
+                "Waiting for them to accept"
+            };
+            elements.push(MenuElement::Text {
+                x: text_x,
+                y: second_y,
+                text: layout::ellipsize(note, text_w, wf),
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: false,
+            });
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A Requests section's title: white, bold and underlined, centred, as
+/// vanilla's RECEIVED and SENT headers.
 fn push_section_header(
     elements: &mut Vec<MenuElement>,
-    text_width_fn: &dyn Fn(&str, f32) -> f32,
-    content_x: f32,
-    content_w: f32,
+    wf: &dyn Fn(&str) -> f32,
+    title: &str,
     y: f32,
-    fs: f32,
-    gs: f32,
-    text: &str,
+    f: &Frame,
 ) {
-    // Vanilla RECEIVED/SENT headers: white, BOLD + UNDERLINE, centered.
-    let cx = content_x + content_w / 2.0;
-    let ty = y + 3.0 * gs;
-    // Faux-bold: draw twice, second offset 1px in x (MC's bold overdraw).
-    for dx in [0.0, gs] {
+    let cx = common::gui_half_width(f.screen_w, f.gs);
+    let ty = y + f.px(4.0);
+    // Faux bold: drawn twice, the second 1px right, as Minecraft's bold is.
+    for dx in [0.0, f.gs] {
         elements.push(MenuElement::Text {
             x: cx + dx,
             y: ty,
-            text: text.into(),
-            scale: fs,
+            text: title.into(),
+            scale: f.fs,
             color: WHITE,
             centered: true,
         });
     }
-    let tw = text_width_fn(text, fs) + gs; // +1px for the bold overdraw
+    let tw = wf(title) + f.gs;
     elements.push(MenuElement::Rect {
         x: cx - tw / 2.0,
-        y: ty + fs + gs,
+        y: ty + f.fs + f.gs,
         w: tw,
-        h: gs,
+        h: f.gs,
         corner_radius: 0.0,
         color: WHITE,
     });
 }
 
-/// Vanilla `gui.friends.presence.status.*` label + color for a friend.
+/// The status line for a friend, and its colour.
 fn status_label(status: &FriendStatus) -> (&'static str, [f32; 4]) {
     match status {
-        FriendStatus::Online => ("Online", STATUS_ONLINE),
-        FriendStatus::PlayingOffline => ("Playing offline", STATUS_ONLINE),
-        FriendStatus::PlayingServer => ("Playing on a server", STATUS_ONLINE),
-        FriendStatus::Offline => ("Offline", STATUS_OFFLINE),
+        FriendStatus::Online => ("Online", COL_ONLINE),
+        FriendStatus::PlayingOffline => ("Playing offline", COL_ONLINE),
+        FriendStatus::PlayingServer => ("Playing on a server", COL_ONLINE),
+        FriendStatus::PlayingHostedServer => ("Playing in a hosted world", COL_ONLINE),
+        FriendStatus::PlayingRealms => ("Playing on Realms", COL_ONLINE),
+        FriendStatus::Offline => ("Offline", COL_OFFLINE),
     }
 }
 
-/// Vanilla insets the input/profile rows and list entries 8px from the
-/// content's left edge (paddingLeft 8; getListContentWidth = w - 16), leaving
-/// the right margin for the scrollbar. Returns `(left x, usable width)`.
-fn content_inset(content_x: f32, content_w: f32, gs: f32) -> (f32, f32) {
-    let inset = 8.0 * gs;
-    (content_x + inset, content_w - inset * 2.0)
+/// How the request to `sent` went, from the lists it changed.
+fn sent_note(sent: &str, lists: Option<&FriendLists>) -> (String, [f32; 4]) {
+    let has = |list: &[FriendView]| list.iter().any(|f| f.name.eq_ignore_ascii_case(sent));
+    match lists {
+        Some(lists) if has(&lists.friends) => {
+            (format!("You and {sent} are now friends"), COL_ONLINE)
+        }
+        Some(lists) if has(&lists.outgoing) => {
+            (format!("Friend request sent to {sent}"), COL_ONLINE)
+        }
+        _ => (format!("Sending a friend request to {sent}..."), COL_NOTE),
+    }
 }
 
-fn push_centered(
-    elements: &mut Vec<MenuElement>,
-    cx: f32,
-    y: f32,
-    fs: f32,
-    text: &str,
-    color: [f32; 4],
-) {
-    elements.push(MenuElement::Text {
-        x: cx,
-        y,
-        text: text.into(),
-        scale: fs,
-        color,
-        centered: true,
-    });
+/// The server list's LAN scan dots, for the loading line.
+fn loading_dots() -> &'static str {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    match (millis / 300) % 4 {
+        0 => "O o o",
+        1 => "o O o",
+        2 => "o o O",
+        _ => "o O o",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(name: &str) -> FriendView {
+        FriendView {
+            name: name.into(),
+            uuid: String::new(),
+            status: FriendStatus::Offline,
+        }
+    }
+
+    #[test]
+    fn the_add_tab_says_how_a_request_went() {
+        let mut lists = FriendLists::default();
+        assert_eq!(sent_note("Kai", Some(&lists)).1, COL_NOTE);
+        lists.outgoing.push(view("kai"));
+        assert_eq!(
+            sent_note("Kai", Some(&lists)).0,
+            "Friend request sent to Kai"
+        );
+        lists.friends.push(view("Kai"));
+        assert_eq!(
+            sent_note("Kai", Some(&lists)).0,
+            "You and Kai are now friends"
+        );
+        assert_eq!(sent_note("Kai", None).1, COL_NOTE);
+    }
+
+    #[test]
+    fn every_status_has_a_line_and_offline_is_grey() {
+        for status in [
+            FriendStatus::Online,
+            FriendStatus::PlayingOffline,
+            FriendStatus::PlayingServer,
+            FriendStatus::PlayingHostedServer,
+            FriendStatus::PlayingRealms,
+        ] {
+            assert_eq!(status_label(&status).1, COL_ONLINE);
+        }
+        assert_eq!(status_label(&FriendStatus::Offline).1, COL_OFFLINE);
+    }
+
+    #[test]
+    fn rows_offer_their_actions() {
+        assert_eq!(RowAction::of(RowKind::Friend), [RowAction::Remove]);
+        assert_eq!(
+            RowAction::of(RowKind::Incoming),
+            [RowAction::Accept, RowAction::Decline]
+        );
+        assert_eq!(RowAction::of(RowKind::Outgoing), [RowAction::Cancel]);
+    }
 }

@@ -1,0 +1,87 @@
+# Eternal: fire draws as fire (not a snow layer), crackles, and punching it
+# out plays the extinguish sound. Soul fire and a snow layer beside it check
+# the ids around fire's.
+
+deterministic = false
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 2440.5 -60 2440.5 0 0"
+
+[[step]]
+expect = { player = { position = [2440.5, -60.0, 2440.5] } }
+
+[[step]]
+chat = "/setblock 2440 -61 2443 minecraft:netherrack"
+
+[[step]]
+chat = "/setblock 2440 -60 2443 minecraft:fire"
+
+[[step]]
+chat = "/setblock 2442 -61 2443 minecraft:soul_sand"
+
+[[step]]
+chat = "/setblock 2442 -60 2443 minecraft:soul_fire"
+
+[[step]]
+chat = "/setblock 2438 -60 2443 minecraft:snow[layers=2]"
+
+[[step]]
+expect = { block = "fire", at = [2440, -60, 2443] }
+
+[[step]]
+expect = { block = "soul_fire", at = [2442, -60, 2443] }
+
+[[step]]
+expect = { block = "snow", at = [2438, -60, 2443] }
+
+[[step]]
+look_at = [2440.5, -59.97, 2443.5]
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fire"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+expect = { block = "air", at = [2440, -60, 2443] }
+timeout_ms = 3000
+
+[[step]]
+expect = { sound = "block.fire.extinguish" }
+timeout_ms = 2000
+
+[[step]]
+mouse_up = "left"
+
+# A field of fire crackles, and its large smoke rises (seen in the shot).
+[[step]]
+chat = "/fill 2436 -61 2446 2444 -61 2450 minecraft:netherrack"
+
+[[step]]
+chat = "/fill 2436 -60 2446 2444 -60 2450 minecraft:fire"
+
+[[step]]
+look_at = [2440.5, -59.0, 2448.0]
+
+[[step]]
+expect = { sound = "block.fire.ambient" }
+timeout_ms = 30000
+
+[[step]]
+wait_ticks = 20
+
+[[step]]
+screenshot = "fire_field"

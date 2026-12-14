@@ -1,11 +1,11 @@
 //! The `CODEC` forms of the components pomme has no use for beyond hashing
 //! them: each is read from its `STREAM_CODEC` bytes straight into the form.
-// TODO: `can_place_on`, `can_break` and `lock` hold predicates, which have
-// no form here yet.
+// TODO: `can_place_on` and `can_break` with an NBT or component predicate
+// have no form here yet.
 
 use pomme_protocol::codec::{DecodeResult, Reader};
 use pomme_registry::builtin::{
-    BlockEntityKind, DataComponentKind, EntityKind, ItemKind, MobEffect, VillagerKind,
+    BlockEntityKind, BlockKind, DataComponentKind, EntityKind, ItemKind, MobEffect, VillagerKind,
 };
 use pomme_registry::data::{
     BannerPatternKind, BlockTransformer, CatSoundVariant, CatVariant, ChickenSoundVariant,
@@ -377,7 +377,11 @@ fn read(kind: DataComponentKind, r: &mut Reader, names: &dyn Names) -> DecodeRes
                 .flag("tracked", r.bool()?, true)
                 .build()
         }
+        // Eternal: the block predicates a GUI item carries, without NBT or
+        // component matchers.
+        Kind::CanBreak | Kind::CanPlaceOn => return adventure_predicate(r),
         Kind::IntangibleProjectile
+        | Kind::Lock
         | Kind::MapDecorations
         | Kind::DebugStickState
         | Kind::Recipes
@@ -425,5 +429,50 @@ fn read(kind: DataComponentKind, r: &mut Reader, names: &dyn Names) -> DecodeRes
                 .build()
         }
         _ => return Ok(None),
+    }))
+}
+
+/// Eternal: `AdventureModePredicate.CODEC`, a list of `BlockPredicate`s that
+/// is just the predicate when there is one. A predicate with an NBT or
+/// component matcher has no form here.
+fn adventure_predicate(r: &mut Reader) -> DecodeResult<Option<Value>> {
+    let predicates = r.list(usize::MAX, |r| {
+        let blocks = r.optional(holder_set::<BlockKind>)?;
+        let state = r.optional(|r| {
+            r.list(usize::MAX, |r| {
+                let name = string(r)?;
+                // `ValueMatcher`: an exact value, or optional bounds.
+                let matcher = if r.bool()? {
+                    Value::String(string(r)?)
+                } else {
+                    let min = r.optional(string)?;
+                    let max = r.optional(string)?;
+                    Record::new()
+                        .optional("min", min.map(Value::String))
+                        .optional("max", max.map(Value::String))
+                        .build()
+                };
+                Ok((Value::String(name), matcher))
+            })
+        })?;
+        let nbt = r.optional(Nbt::read)?;
+        let exact = r.varint()?;
+        let partial = r.varint()?;
+        if nbt.is_some() || exact != 0 || partial != 0 {
+            return Ok(None);
+        }
+        Ok(Some(
+            Record::new()
+                .optional("blocks", blocks.as_ref().map(entries_value))
+                .optional("state", state.map(Value::Map))
+                .build(),
+        ))
+    })?;
+    let Some(mut predicates) = predicates.into_iter().collect::<Option<Vec<_>>>() else {
+        return Ok(None);
+    };
+    Ok(Some(match predicates.len() {
+        1 => predicates.remove(0),
+        _ => Value::List(predicates),
     }))
 }

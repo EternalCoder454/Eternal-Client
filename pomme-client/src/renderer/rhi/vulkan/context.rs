@@ -37,7 +37,7 @@ pub enum ContextError {
     Loader(#[from] pyronyx::LoadError),
 }
 
-const VK_APP_NAME: &CStr = c"Pomme";
+const VK_APP_NAME: &CStr = c"Eternal Client";
 const VK_APP_VERSION: u32 = vk::make_api_version(0, 0, 1, 0);
 const VK_ENGINE_NAME: &CStr = c"Pomme Engine";
 const VK_ENGINE_VERSION: u32 = vk::make_api_version(0, 0, 1, 0);
@@ -76,6 +76,8 @@ pub struct Context {
 
     pub gpu_name: String,
     pub api_version: String,
+    /// Eternal: the device's `vendorID`.
+    pub vendor_id: u32,
 }
 
 impl Context {
@@ -170,6 +172,7 @@ impl Context {
         let (physical_device, graphics_family, present_family) =
             pick_physical_device(&instance, surface)?;
 
+        let vendor_id = physical_device.get_properties().vendor_id;
         let (gpu_name, api_version) = {
             let props = physical_device.get_properties();
             let name = device_name(&props);
@@ -216,7 +219,22 @@ impl Context {
             fragment_stores: physical_device.get_features().fragment_stores_and_atomics == vk::TRUE,
         };
         tracing::info!("Indirect draws: {indirect_draw:?}");
+        // Eternal: anisotropic filtering, for Video Settings.
+        let anisotropy = physical_device.get_features().sampler_anisotropy == vk::TRUE;
+        let max_anisotropy = if anisotropy {
+            physical_device
+                .get_properties()
+                .limits
+                .max_sampler_anisotropy
+        } else {
+            0.0
+        };
+        super::MAX_ANISOTROPY.store(
+            max_anisotropy.to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let enabled_features = vk::PhysicalDeviceFeatures {
+            sampler_anisotropy: anisotropy.into(),
             multi_draw_indirect: indirect_draw.multi_draw.into(),
             draw_indirect_first_instance: vk::TRUE,
             depth_clamp: physical_device.get_features().depth_clamp,
@@ -287,7 +305,16 @@ impl Context {
             physical_device,
             debug_settings: Default::default(),
             buffer_device_address: false,
-            allocation_sizes: Default::default(),
+            // Eternal: blocks start small and double as more are needed
+            // (up to the old fixed 256 MB device / 64 MB host), so a session
+            // doesn't hold mostly empty 256 MB blocks (~150 MB at render
+            // distance 8).
+            allocation_sizes: {
+                const MB: u64 = 1024 * 1024;
+                pomme_gpu_allocator::AllocationSizes::new(32 * MB, 16 * MB)
+                    .with_max_device_memblock_size(256 * MB)
+                    .with_max_host_memblock_size(64 * MB)
+            },
         })?;
 
         let pool_info = vk::CommandPoolCreateInfo {
@@ -317,6 +344,7 @@ impl Context {
             #[cfg(debug_assertions)]
             debug_messenger,
             gpu_name,
+            vendor_id,
             api_version,
         })
     }

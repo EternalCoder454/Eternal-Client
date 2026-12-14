@@ -4,3 +4,8 @@
 /logs
 /tools/stategen/out
 __pycache__/
+/eternal-launcher/target
+/tests/ingame/fixtures/shaderpacks/Complementary*
+
+# Eternal: game dirs left by keybind unit tests
+/pomme-client/pomme-keybind-*-test/

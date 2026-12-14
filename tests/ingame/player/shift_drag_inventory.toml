@@ -1,0 +1,87 @@
+# Eternal: shift held with the mouse button down, dragged across the hotbar,
+# moves each stack the cursor passes up into the main inventory, as if each
+# were shift-clicked.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:stone 64"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:dirt 32"
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:oak_planks 16"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "inventory" }
+
+[[step]]
+cursor = [248, 238]
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+modifiers = { shift = true }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+cursor = [266, 238]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+cursor = [284, 238]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+cursor = [302, 238]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+modifiers = { shift = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "after"
+
+[[step]]
+expect = { slot = 36, item = "air" }
+
+[[step]]
+expect = { slot = 37, item = "air" }
+
+[[step]]
+expect = { slot = 38, item = "air" }
+
+[[step]]
+expect = { slot = 9, item = "stone", count = 64 }

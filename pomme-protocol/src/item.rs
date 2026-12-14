@@ -892,6 +892,60 @@ static COMPONENTS_1_21_5: &[(&str, Shape)] = &[
     ("equippable", equippable!(Bool, Absent(&[0]), SHEARS_SNIP)),
 ];
 
+/// 26.4's components that differ from 26.3's, layered over
+/// [`COMPONENTS_26_3`] (checked against the 26.4 server jar's stream codecs).
+/// Its sounds became optional, `tooltip_display` gained a leading
+/// `splitLines`, and `dispense_behavior` (persistent only, so network NBT
+/// through `fromCodecWithRegistries`) is new; 26.3 has no place for it, so it
+/// is dropped.
+static COMPONENTS_26_4: &[(&str, Shape)] = &[
+    (
+        "consumable",
+        Struct(&[Float, VarInt, Optional(&SOUND), Ref(&CONSUMABLE_TAIL_26_3)]),
+    ),
+    (
+        "equippable",
+        Struct(&[
+            VarInt,
+            Optional(&SOUND),
+            Ref(&EQUIPPABLE_MIDDLE),
+            Optional(&SOUND),
+        ]),
+    ),
+    (
+        "tooltip_display",
+        Struct(&[Bool, Bool, List(UNBOUNDED, &VarInt)]),
+    ),
+    ("dispense_behavior", Nbt),
+];
+
+/// What follows 26.3's consumable sound: `hasConsumeParticles` and the
+/// effects.
+static CONSUMABLE_TAIL_26_3: Shape = Struct(&[Bool, List(UNBOUNDED, &CONSUME_EFFECT_26_3)]);
+
+/// What sits between `Equippable`'s two sounds, unchanged in 26.4: the asset
+/// and camera overlay, the allowed entities and five flags.
+static EQUIPPABLE_MIDDLE: Shape = Struct(&[
+    Optional(&IDENTIFIER),
+    Optional(&IDENTIFIER),
+    Optional(&HolderSet),
+    Bool,
+    Bool,
+    Bool,
+    Bool,
+    Bool,
+]);
+
+/// 26.4's one layer: its grammar converts straight to and from the native
+/// 26.3.
+static LAYER_26_4: [Layer; 1] = [Layer {
+    versions: &["26.4"],
+    shapes: &COMPONENTS_26_4,
+    up: FROM_26_4,
+    down: TO_26_4,
+    entity_data: SERIALIZERS_26_3,
+}];
+
 /// 26.3's components that differ from 26.2's, layered over
 /// [`COMPONENTS_26_2`]: the four whose layout changed, then the added ones.
 static COMPONENTS_26_3: &[(&str, Shape)] = &[
@@ -1099,6 +1153,12 @@ impl ItemCodec {
                             vec![COMPONENTS_26_3, COMPONENTS_26_2],
                             SERIALIZERS_26_3,
                             &[],
+                        )
+                    } else if name == "26.4" {
+                        (
+                            vec![COMPONENTS_26_4, COMPONENTS_26_3, COMPONENTS_26_2],
+                            SERIALIZERS_26_3,
+                            &LAYER_26_4,
                         )
                     } else {
                         let layer = LAYERS.iter().position(|l| l.versions.contains(&name))?;
@@ -2415,6 +2475,99 @@ const TO_26_3: Conversions = &[
     ("pot_decorations", pot_decorations_26_3),
     ("swing_animation", swing_animation),
 ];
+
+/// 26.4's changed components in 26.3's layouts.
+const FROM_26_4: Conversions = &[
+    ("consumable", |t, r, out, depth| {
+        out.extend_from_slice(r.bytes(4)?); // consumeSeconds
+        let animation = r.varint()?;
+        write_varint(out, animation);
+        // `ItemUseAnimation.DRINK` is 2; the rest eat.
+        let default = if animation == 2 {
+            "minecraft:entity.generic.drink"
+        } else {
+            "minecraft:entity.generic.eat"
+        };
+        let sound = required_sound(t, r, out, depth, default)?;
+        let tail = t.convert(r, out, &CONSUMABLE_TAIL_26_3, &CONSUMABLE_TAIL_26_3, depth)?;
+        Ok(sound && tail)
+    }),
+    ("equippable", |t, r, out, depth| {
+        write_varint(out, r.varint()?); // slot
+        let equip = required_sound(t, r, out, depth, "minecraft:item.armor.equip_generic")?;
+        let middle = t.convert(r, out, &EQUIPPABLE_MIDDLE, &EQUIPPABLE_MIDDLE, depth)?;
+        let shear = required_sound(t, r, out, depth, "minecraft:item.shears.snip")?;
+        Ok(equip && middle && shear)
+    }),
+    ("tooltip_display", |t, r, out, _| {
+        r.bool()?; // splitLines
+        tooltip_display(t, r, out)
+    }),
+];
+
+/// 26.3's components in 26.4's layouts: every sound present, and lines split
+/// as 26.4 defaults.
+const TO_26_4: Conversions = &[
+    ("consumable", |t, r, out, depth| {
+        out.extend_from_slice(r.bytes(4)?);
+        write_varint(out, r.varint()?);
+        out.push(1);
+        let sound = t.convert(r, out, &SOUND, &SOUND, depth)?;
+        let tail = t.convert(r, out, &CONSUMABLE_TAIL_26_3, &CONSUMABLE_TAIL_26_3, depth)?;
+        Ok(sound && tail)
+    }),
+    ("equippable", |t, r, out, depth| {
+        write_varint(out, r.varint()?);
+        out.push(1);
+        let equip = t.convert(r, out, &SOUND, &SOUND, depth)?;
+        let middle = t.convert(r, out, &EQUIPPABLE_MIDDLE, &EQUIPPABLE_MIDDLE, depth)?;
+        out.push(1);
+        let shear = t.convert(r, out, &SOUND, &SOUND, depth)?;
+        Ok(equip && middle && shear)
+    }),
+    ("tooltip_display", |t, r, out, _| {
+        out.push(1);
+        tooltip_display(t, r, out)
+    }),
+];
+
+/// A 26.4 `Optional<Holder<SoundEvent>>` as 26.3's required holder: an
+/// absent one becomes `default`, as a direct sound event.
+fn required_sound(
+    t: &Translator,
+    r: &mut Reader,
+    out: &mut Vec<u8>,
+    depth: u32,
+    default: &str,
+) -> DecodeResult<bool> {
+    if r.bool()? {
+        return t.convert(r, out, &SOUND, &SOUND, depth);
+    }
+    out.push(0); // direct holder
+    write_varint(out, default.len() as u32);
+    out.extend_from_slice(default.as_bytes());
+    out.push(0); // no fixed range
+    Ok(true)
+}
+
+/// `hideTooltip` and the hidden component types, whose ids move between
+/// grammars (26.4 inserted `dispense_behavior`); one the target lacks is
+/// left out.
+fn tooltip_display(t: &Translator, r: &mut Reader, out: &mut Vec<u8>) -> DecodeResult<bool> {
+    out.push(u8::from(r.bool()?));
+    let mut hidden = Vec::new();
+    for _ in 0..r.len(UNBOUNDED)? {
+        let id = r.varint()?;
+        if let Some(id) = t.remaps.remap(ClientRegistry::DataComponentType, id) {
+            hidden.push(id);
+        }
+    }
+    write_varint(out, hidden.len() as u32);
+    for id in hidden {
+        write_varint(out, id);
+    }
+    Ok(true)
+}
 
 impl Translator<'_> {
     /// An `EitherHolder`'s holder converted by `holder`; a bare key can't be

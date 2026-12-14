@@ -10,6 +10,8 @@ pub mod glowing;
 pub mod guardian;
 pub mod illusioner;
 pub mod light;
+// Eternal: vanilla 26.x mannequins.
+pub mod mannequin;
 pub mod minecart;
 pub mod minecart_lerp;
 pub mod non_living;
@@ -853,6 +855,8 @@ pub struct LivingEntity {
     /// `RemotePlayer`'s `GameProfile`), which outlives its tab list entry: a
     /// server's NPCs leave the list right after they spawn.
     pub profile_name: Option<String>,
+    /// Eternal: a mannequin's profile and description.
+    pub mannequin: Option<Box<mannequin::Mannequin>>,
     pub walk_anim_pos: f32,
     pub walk_anim_speed: f32,
     pub prev_walk_anim_speed: f32,
@@ -1089,6 +1093,8 @@ pub struct LivingEntity {
     interp_steps: i32,
     interp_head_y_rot_deg: f32,
     interp_head_y_rot_steps: i32,
+    /// Eternal: its random textures (`renderer::optifine_entity`).
+    pub etf: crate::renderer::optifine_entity::EntityChoices,
 }
 
 /// Vanilla `Creeper`'s swell, which the client ticks itself from the synced
@@ -1408,6 +1414,7 @@ impl LivingEntity {
             player_uuid: (entity_type == EntityKind::Player).then_some(uuid),
             skin_parts: 0,
             profile_name: None,
+            mannequin: (entity_type == EntityKind::Mannequin).then(Box::default),
             walk_anim_pos: 0.0,
             walk_anim_speed: 0.0,
             prev_walk_anim_speed: 0.0,
@@ -1572,6 +1579,7 @@ impl LivingEntity {
             interp_steps: 0,
             interp_head_y_rot_deg: y_rot_deg,
             interp_head_y_rot_steps: 0,
+            etf: Default::default(),
         }
     }
 
@@ -2334,6 +2342,16 @@ pub struct ItemEntityStore {
 }
 
 impl ItemEntityStore {
+    /// Eternal: how many items lie loaded, for the F3 screen.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Eternal: every item entity, for Dynamic Lights.
+    pub fn iter(&self) -> impl Iterator<Item = &ItemEntity> {
+        self.items.values()
+    }
+
     #[cfg(feature = "test-harness")]
     pub fn items(&self) -> impl Iterator<Item = (i32, &ItemEntity)> {
         self.items.iter().map(|(id, item)| (*id, item))
@@ -2743,11 +2761,13 @@ impl EntityStore {
                 entity.use_item_ticks = (f & 0x01 != 0).then(|| entity.use_item_ticks.unwrap_or(0));
             }
             (_, 9, Float(h)) => entity.health = h,
-            (EntityKind::Player, 16, Byte(parts)) => entity.skin_parts = parts,
+            (EntityKind::Player | EntityKind::Mannequin, 16, Byte(parts)) => {
+                entity.skin_parts = parts;
+            }
             // Mob flags byte: 0x01 no AI, 0x02 left-handed, 0x04 aggressive.
             // Players aren't mobs; their 15 is Avatar's main hand (a byte on
             // 1.21.9-1.21.10).
-            (k, 15, Byte(f)) if k != EntityKind::Player => {
+            (k, 15, Byte(f)) if !matches!(k, EntityKind::Player | EntityKind::Mannequin) => {
                 entity.no_ai = f & 0x01 != 0;
                 entity.left_handed = f & 0x02 != 0;
                 entity.aggressive = f & 0x04 != 0;
@@ -3198,14 +3218,22 @@ impl EntityStore {
         self.living.remove(&id)
     }
 
-    pub fn has_player_uuid(&self, uuid: &uuid::Uuid) -> bool {
-        self.player_by_uuid(uuid).is_some()
-    }
-
     pub fn player_by_uuid(&self, uuid: &uuid::Uuid) -> Option<&LivingEntity> {
         self.living
             .values()
             .find(|entity| entity.player_uuid == Some(*uuid))
+    }
+
+    /// Eternal: whether a player or a mannequin draws the skin held under
+    /// `uuid`, so it stays while either is here.
+    pub fn draws_skin(&self, uuid: &uuid::Uuid) -> bool {
+        self.living.values().any(|entity| {
+            entity.player_uuid == Some(*uuid)
+                || entity
+                    .mannequin
+                    .as_ref()
+                    .is_some_and(|mannequin| mannequin.skin_uuid() == *uuid)
+        })
     }
 
     /// `WitherBoss.aiStep`'s head turn, after [`Self::tick_living`]: it runs
@@ -3254,12 +3282,14 @@ impl EntityStore {
                 boat::tick_client(entity, chunks, block_state_table);
                 // `AbstractBoat.tick`'s push, through `AbstractBoat.push`.
                 let hull = boat::boat_aabb(entity);
+                // Eternal: the box tests first; `pusher_allowed` formats a
+                // name and scans the teams.
                 if let Some(local_box) = local_push_box
-                    && pusher_allowed(id, entity)
                     && hull
                         .inflate(DVec3::new(0.2, -0.01, 0.2))
                         .intersects(&local_box)
                     && local_box.min.y <= hull.min.y
+                    && pusher_allowed(id, entity)
                     && let Some((local_impulse, _)) =
                         living_push_impulses(player_position, entity.position)
                 {
@@ -3350,8 +3380,8 @@ impl EntityStore {
 
             if let Some(local_box) = local_push_box
                 && pushes_local_player(entity)
-                && pusher_allowed(id, entity)
                 && living_entity_aabb(entity).intersects(&local_box)
+                && pusher_allowed(id, entity)
                 && let Some((local_impulse, remote_impulse)) =
                     living_push_impulses(player_position, entity.position)
             {
@@ -3512,6 +3542,8 @@ pub fn is_living_mob(kind: &EntityKind) -> bool {
         || matches!(
             kind,
             EntityKind::Player
+                // Eternal: drawn as a player (`entity::mannequin`).
+                | EntityKind::Mannequin
                 | EntityKind::ArmorStand
                 | EntityKind::Bee
                 | EntityKind::Parrot

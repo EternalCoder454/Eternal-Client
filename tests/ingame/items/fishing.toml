@@ -1,0 +1,73 @@
+# Eternal: casting a fishing rod (Pomme drew no hook and never read
+# `fishing_rod/cast`): the hook and its line out over water, the rod drawn
+# cast in first and third person and in the hotbar, then reeled back in.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:fishing_rod"
+
+[[step]]
+expect = { slot = 36, item = "fishing_rod" }
+
+[[step]]
+chat = "/fill 60 -61 4 68 -61 14 minecraft:water"
+
+[[step]]
+chat = "/tp @s 64.5 -60 0.5 0 20"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "before"
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "cast"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+# Turned aside, so the body doesn't hide the hook.
+[[step]]
+look_at = [70.0, -60.0, 6.0]
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "cast_third_person"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "reeled"

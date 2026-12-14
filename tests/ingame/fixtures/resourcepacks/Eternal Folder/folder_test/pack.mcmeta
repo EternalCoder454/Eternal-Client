@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "A pack inside a folder",
+    "min_format": 97,
+    "max_format": 97
+  }
+}

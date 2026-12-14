@@ -262,6 +262,19 @@ impl ResourceContent {
         }
     }
 
+    /// Eternal: in-memory content, for the assets generated from resource-pack
+    /// formats Minecraft doesn't have (custom item textures).
+    pub(crate) fn from_bytes(id: ResourceId, bytes: Vec<u8>) -> Self {
+        let bytes: std::sync::Arc<[u8]> = bytes.into();
+        Self::from_supplier(
+            id,
+            ResourceOrigin {
+                name: "eternal:generated".to_owned(),
+            },
+            std::sync::Arc::new(move || Ok(Box::new(io::Cursor::new(bytes.clone())) as ReadStream)),
+        )
+    }
+
     pub(crate) fn id(&self) -> &ResourceId {
         &self.id
     }

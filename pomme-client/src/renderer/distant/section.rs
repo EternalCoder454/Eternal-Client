@@ -2,7 +2,7 @@
 //! of detail, what a vanilla section becomes at every level before it's
 //! written in, and a section's file.
 
-use std::io::{Read, Write};
+use std::io::Read;
 
 use super::voxel::{self, States};
 use crate::world::chunk::ChunkLightData;
@@ -323,22 +323,40 @@ pub(crate) fn settle_level(
     (changed || emptiness != 0, emptiness)
 }
 
-/// A section's file: the key, a palette's size and the non-empty children,
-/// a `u16` palette index per voxel, then the palette; little-endian,
-/// zlib-compressed.
+/// A section as stored: the key, a palette's size, the non-empty children
+/// and (Eternal) whether indices are a byte, a palette index per voxel,
+/// then the palette; little-endian, zstd-compressed. Eternal: a palette of
+/// 256 or fewer (nearly every section) takes a byte an index, and zstd
+/// replaced zlib: a third of the size, and quicker to read.
 pub(crate) fn encode(key: SectionKey, section: &WorldSection) -> Vec<u8> {
     let mut palette: Vec<u64> = Vec::new();
     let mut lookup = std::collections::HashMap::new();
     let mut indices = Vec::with_capacity(VOLUME * 2);
+    // Eternal: runs of one voxel, most of a section, skip the lookup.
+    let mut last: Option<(u64, u16)> = None;
     for &voxel in &section.data {
-        let next = palette.len();
-        let index = *lookup.entry(voxel).or_insert_with(|| {
-            palette.push(voxel);
-            next
-        });
-        indices.extend((index as u16).to_le_bytes());
+        let index = match last {
+            Some((same, index)) if same == voxel => index,
+            _ => {
+                let next = palette.len();
+                let index = *lookup.entry(voxel).or_insert_with(|| {
+                    palette.push(voxel);
+                    next
+                }) as u16;
+                last = Some((voxel, index));
+                index
+            }
+        };
+        indices.extend(index.to_le_bytes());
     }
-    let meta = palette.len() as u64 | u64::from(section.non_empty_children) << 16;
+    let narrow = palette.len() <= 256;
+    if narrow {
+        // The low byte of each.
+        indices = indices.iter().step_by(2).copied().collect();
+    }
+    let meta = palette.len() as u64
+        | u64::from(section.non_empty_children) << 16
+        | u64::from(narrow) << NARROW_BIT;
     let mut out = Vec::with_capacity(16 + indices.len() + palette.len() * 8);
     out.extend(key.pack().to_le_bytes());
     out.extend(meta.to_le_bytes());
@@ -346,26 +364,37 @@ pub(crate) fn encode(key: SectionKey, section: &WorldSection) -> Vec<u8> {
     for voxel in palette {
         out.extend(voxel.to_le_bytes());
     }
-    let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-    zlib.write_all(&out)
-        .and_then(|()| zlib.finish())
-        .expect("compressing into memory")
+    zstd::bulk::compress(&out, 3).expect("compressing into memory")
 }
 
-/// The section [`encode`] wrote for `key`; `None` for another's or a
-/// damaged file.
-pub(crate) fn decode(key: SectionKey, file: &[u8]) -> Option<WorldSection> {
+/// Eternal: the meta bit saying indices are a byte each.
+const NARROW_BIT: u32 = 32;
+
+/// The section [`encode`] wrote for `key`; `None` for another's or damaged
+/// bytes.
+pub(crate) fn decode(key: SectionKey, stored: &[u8]) -> Option<WorldSection> {
+    parse(key, &zstd::stream::decode_all(stored).ok()?)
+}
+
+/// Eternal: a section file as Pomme wrote them, zlib-compressed with a
+/// `u16` an index, read once to move it into a region.
+pub(crate) fn decode_legacy(key: SectionKey, file: &[u8]) -> Option<WorldSection> {
     let mut bytes = Vec::new();
     flate2::read::ZlibDecoder::new(file)
         .read_to_end(&mut bytes)
         .ok()?;
-    let mut rest = bytes.as_slice();
+    parse(key, &bytes)
+}
+
+fn parse(key: SectionKey, bytes: &[u8]) -> Option<WorldSection> {
+    let mut rest = bytes;
     if u64::from_le_bytes(take(&mut rest)?) != key.pack() {
         return None;
     }
     let meta = u64::from_le_bytes(take(&mut rest)?);
     let palette_len = (meta & 0xFFFF) as usize;
-    let (indices, after) = rest.split_at_checked(VOLUME * 2)?;
+    let width = if meta >> NARROW_BIT & 1 != 0 { 1 } else { 2 };
+    let (indices, after) = rest.split_at_checked(VOLUME * width)?;
     let palette: Vec<u64> = after
         .as_chunks::<8>()
         .0
@@ -376,12 +405,19 @@ pub(crate) fn decode(key: SectionKey, file: &[u8]) -> Option<WorldSection> {
     if palette.len() != palette_len {
         return None;
     }
-    let data: Option<Box<[u64]>> = indices
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&bytes| palette.get(u16::from_le_bytes(bytes) as usize).copied())
-        .collect();
+    let data: Option<Box<[u64]>> = if width == 1 {
+        indices
+            .iter()
+            .map(|&index| palette.get(usize::from(index)).copied())
+            .collect()
+    } else {
+        indices
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&bytes| palette.get(u16::from_le_bytes(bytes) as usize).copied())
+            .collect()
+    };
     let data = data?;
     let non_empty_count = if key.level == 0 {
         data.iter().filter(|&&v| !voxel::is_air(v)).count() as u32
@@ -404,6 +440,8 @@ fn take<const N: usize>(rest: &mut &[u8]) -> Option<[u8; N]> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
     use crate::world::block::BlockStateTable;
 
@@ -594,24 +632,44 @@ mod tests {
         let file = encode(key, &section);
         assert!(decode(key, &file[..file.len() / 2]).is_none(), "truncated");
 
-        let zlib = |bytes: &[u8]| {
-            let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-            zlib.write_all(bytes).unwrap();
-            zlib.finish().unwrap()
-        };
-        let mut raw = Vec::new();
-        flate2::read::ZlibDecoder::new(file.as_slice())
-            .read_to_end(&mut raw)
-            .unwrap();
+        let zstd = |bytes: &[u8]| zstd::bulk::compress(bytes, 3).unwrap();
+        let raw = zstd::stream::decode_all(file.as_slice()).unwrap();
         // Two palette entries: an index past them, then a palette cut short.
         let mut past = raw.clone();
-        past[16..18].copy_from_slice(&2u16.to_le_bytes());
+        past[16] = 2;
         assert!(
-            decode(key, &zlib(&past)).is_none(),
+            decode(key, &zstd(&past)).is_none(),
             "index past the palette"
         );
         let short = &raw[..raw.len() - 8];
-        assert!(decode(key, &zlib(short)).is_none(), "short palette");
-        assert!(decode(key, &zlib(&raw)).is_some());
+        assert!(decode(key, &zstd(short)).is_none(), "short palette");
+        assert!(decode(key, &zstd(&raw)).is_some());
+    }
+
+    #[test]
+    fn a_legacy_file_still_reads() {
+        let key = SectionKey {
+            level: 2,
+            x: -1,
+            y: 0,
+            z: 4,
+        };
+        let mut section = WorldSection::unseen();
+        section.data[7] = voxel::compose(0, 9, 0);
+        // As Pomme wrote it: a u16 an index, zlib.
+        let mut raw = Vec::new();
+        raw.extend(key.pack().to_le_bytes());
+        raw.extend((2u64 | 0x3 << 16).to_le_bytes());
+        for i in 0..VOLUME {
+            raw.extend(u16::from(i == 7).to_le_bytes());
+        }
+        raw.extend(section.data[0].to_le_bytes());
+        raw.extend(section.data[7].to_le_bytes());
+        let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        zlib.write_all(&raw).unwrap();
+        let read = decode_legacy(key, &zlib.finish().unwrap()).unwrap();
+        assert_eq!(read.data, section.data);
+        assert_eq!(read.non_empty_children, 3);
+        assert!(decode(key, &encode(key, &read)).is_some());
     }
 }

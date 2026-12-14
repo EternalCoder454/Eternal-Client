@@ -1,7 +1,12 @@
+// Eternal: small UI animations.
+pub mod anim;
 pub mod anvil;
 pub mod boss_bar;
 pub mod brewing_stand;
 pub mod chat;
+// Eternal: chat stacking, timestamps, faces, copy, search and history.
+pub mod chat_extras;
+// Eternal: tooltip extras, container search, sorting and hotbar locks.
 pub mod chest;
 pub mod common;
 pub mod confirm_screen;
@@ -15,6 +20,9 @@ pub mod death;
 pub mod debug_entries;
 pub mod effects_in_inventory;
 pub mod enchantment;
+pub mod item_extras;
+// Eternal: the F3 screen as cards.
+pub mod eternal_debug;
 pub mod font;
 pub mod friends;
 pub mod furnace;
@@ -26,14 +34,22 @@ pub mod merchant;
 pub mod object_glyph;
 pub mod pack_prompt;
 pub mod pause;
+// Eternal: the Advancements and Statistics screens.
 pub mod player_tab;
+pub mod progress;
 pub mod recipe_book;
 pub mod server_dialog;
 pub mod server_list;
+// Eternal: shift-drag across slots.
+pub mod shift_sweep;
 pub mod smithing;
 pub mod spectator_menu;
+// Eternal: the Statistics screen's layout.
+pub mod stats_layout;
 pub mod stonecutter;
 pub mod subtitles;
+// Eternal: chat lines for the log, with their colours.
+pub mod chat_log;
 pub mod text;
 pub mod text_edit;
 pub mod title;

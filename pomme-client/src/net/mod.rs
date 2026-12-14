@@ -1,7 +1,9 @@
 pub mod address;
 mod advancement_wire;
+// Eternal: statistics, for the Statistics screen.
 mod block_wire;
 mod border_wire;
+// Eternal: filled maps.
 pub(crate) mod capture;
 pub(crate) mod chat;
 pub(crate) mod chat_security;
@@ -13,7 +15,8 @@ mod config_wire;
 pub mod conn;
 pub mod connection;
 mod container_wire;
-mod crypt;
+pub mod cookies;
+pub(crate) mod crypt; // Eternal: the cpu-bench reads it
 mod dialog;
 mod entity_data;
 mod entity_wire;
@@ -24,9 +27,12 @@ pub(crate) mod http;
 mod hud_wire;
 pub mod item_codec;
 pub mod known_packs;
+pub(crate) mod level_shape; // Eternal: chunk parse state shared with the game thread
 mod lifecycle_wire;
+mod map_wire;
 mod player_info_wire;
 mod player_wire;
+pub mod protocol_hint; // Eternal: per-server protocol preferences
 mod recipe_wire;
 pub mod registry_holder;
 pub mod resolve;
@@ -34,7 +40,9 @@ mod resource_pack_wire;
 mod scoreboard_wire;
 pub mod sender;
 mod session;
+mod session_keys;
 mod sound_wire;
+pub mod stats_wire;
 pub mod stream;
 pub mod translate;
 mod waypoint_wire;
@@ -58,7 +66,6 @@ use crate::entity::MetaValue;
 use crate::entity::components::Position;
 use crate::entity::villager::{VillagerKind, VillagerProfession};
 use crate::position::{BlockPos, ChunkPos};
-use crate::world::chunk::HeightmapKind;
 
 /// A packet's per-column light payload (chunk load or standalone update):
 /// present sections listed in `*_updates`, selected by `*_y_mask`, with
@@ -170,8 +177,8 @@ pub enum NetworkEvent {
     DimensionInfo(DimensionInfo),
     ChunkLoaded {
         pos: ChunkPos,
-        data: Arc<Box<[u8]>>,
-        heightmaps: Vec<(HeightmapKind, Box<[u64]>)>,
+        /// Eternal: parsed on the network thread, in packet order.
+        chunk: Box<crate::world::chunk::Chunk>,
         light: PacketLightData,
     },
     /// Standalone server light correction (`ClientboundLightUpdate`).
@@ -325,6 +332,8 @@ pub enum NetworkEvent {
         op: crate::ui::boss_bar::BossBarOp,
     },
     AdvancementsUpdate(Box<crate::ui::toast::AdvancementsUpdate>),
+    /// Eternal: `award_stats`, for the Statistics screen.
+    Stats(Vec<stats_wire::Stat>),
     RecipeBookAdd {
         entries: Vec<crate::recipe::RecipeBookAddEntry>,
         replace: bool,
@@ -452,6 +461,8 @@ pub enum NetworkEvent {
     },
     WeatherUpdate(Weather),
     InitializeBorder(crate::world::border::WorldBorderInit),
+    /// Eternal: `ClientboundMapItemDataPacket`.
+    MapItemData(crate::world::map::MapUpdate),
     SetBorderCenter {
         center_x: f64,
         center_z: f64,
@@ -729,6 +740,16 @@ pub enum NetworkEvent {
         name: Option<String>,
         spans: Option<Vec<crate::ui::text::TextSpan>>,
     },
+    /// Eternal: `Mannequin.DATA_PROFILE`; `None` for one unreadable.
+    MannequinProfile {
+        id: i32,
+        profile: Option<crate::ui::common::HeadProfile>,
+    },
+    /// Eternal: `Mannequin.DATA_DESCRIPTION`; `None` when hidden.
+    MannequinDescription {
+        id: i32,
+        spans: Option<Vec<crate::ui::text::TextSpan>>,
+    },
     EntitySwing {
         id: i32,
         hand: InteractionHand,
@@ -738,6 +759,11 @@ pub enum NetworkEvent {
     },
     EntityDied {
         id: i32,
+    },
+    // Eternal: `LivingEntity.handleEntityEvent` 47..=52, 65 and 68.
+    EquipmentBreak {
+        id: i32,
+        slot: pomme_item::components::EquipmentSlot,
     },
     HurtAnimation {
         id: i32,
@@ -789,6 +815,13 @@ pub enum NetworkEvent {
     /// The server re-entered the configuration phase (a proxy transfer);
     /// world-scoped state resets like vanilla's `clearClientLevel`.
     Reconfiguring,
+    /// Eternal: the server sent `transfer`; the app drops this connection
+    /// and joins `host:port` with these cookies.
+    Transfer {
+        host: String,
+        port: u16,
+        cookies: cookies::Cookies,
+    },
     Disconnected {
         reason: String,
     },
@@ -814,7 +847,8 @@ pub fn client_information(
     skin: crate::ui::menu::SkinOptions,
 ) -> pomme_protocol::serverbound::ClientInformation {
     pomme_protocol::serverbound::ClientInformation {
-        language: "en_us".into(),
+        // Eternal: the chosen language, which servers may answer in.
+        language: crate::lang::language(),
         view_distance,
         chat_visibility: match chat_options.visibility {
             crate::ui::chat::ChatVisibilitySetting::Full => 0,
@@ -834,6 +868,6 @@ pub fn client_information(
 /// configuration phase, or the game phase on versions without one.
 pub fn brand_payload() -> Vec<u8> {
     let mut out = Vec::new();
-    pomme_protocol::wire::write_utf(&mut out, "pomme");
+    pomme_protocol::wire::write_utf(&mut out, "eternal-client");
     out
 }

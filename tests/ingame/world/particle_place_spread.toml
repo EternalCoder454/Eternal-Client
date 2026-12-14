@@ -1,0 +1,169 @@
+# Eternal: `/particle`, `/place template` and `/spreadplayers` in the integrated server.
+# The particle command reaches the player, a template lands rotated, `feature`, `structure`
+# and `jigsaw` report vanilla's failure message, and a spread teleports the player to a safe spot.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+# Leave the harness's vanilla server and open the fresh singleplayer world.
+[[step]]
+press = { action = "key.menu" }
+[[step]]
+expect = { menu = "pause" }
+[[step]]
+cursor_to_button = "Disconnect"
+[[step]]
+mouse_down = "left"
+[[step]]
+mouse_up = "left"
+[[step]]
+expect = { screen = "server_list" }
+[[step]]
+cursor_to_button = "Back"
+[[step]]
+mouse_down = "left"
+[[step]]
+mouse_up = "left"
+[[step]]
+expect = { screen = "title" }
+[[step]]
+cursor_to_button = "Singleplayer"
+[[step]]
+mouse_down = "left"
+[[step]]
+mouse_up = "left"
+[[step]]
+expect = { screen = "world_list" }
+[[step]]
+cursor = [200, 71]
+[[step]]
+mouse_down = "left"
+[[step]]
+mouse_up = "left"
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 100.5 -60 100.5 0 20"
+
+[[step]]
+expect = { player = { position = [100.5, -60.0, 100.5] } }
+
+[[step]]
+chat = "/particle minecraft:flame 100.5 -58 103.5 0.4 0.4 0.4 0.02 200 force"
+
+[[step]]
+expect = { chat = "Displaying particle" }
+
+[[step]]
+chat = "/particle minecraft:dust{color:[1.0,0.0,0.0],scale:2.0} 100.5 -58 103.5 0.4 0.4 0.4 0 100"
+
+[[step]]
+expect = { chat = "Displaying particle" }
+
+[[step]]
+chat = "/particle minecraft:nonsense"
+
+[[step]]
+expect = { chat = "Unknown particle" }
+
+[[step]]
+chat = "/place template minecraft:igloo/top 108 -60 104"
+
+[[step]]
+expect = { chat = "Loaded template" }
+
+[[step]]
+expect = { block = "crafting_table", at = [109, -59, 109] }
+
+[[step]]
+chat = "/place template minecraft:igloo/top 130 -60 104 clockwise_90"
+
+[[step]]
+expect = { chat = "Loaded template" }
+
+[[step]]
+chat = "/place template minecraft:igloo/top 108 -60 124 none left_right 0.5 42"
+
+[[step]]
+expect = { chat = "Loaded template" }
+
+[[step]]
+chat = "/place template minecraft:missing/nothing 108 -60 104"
+
+[[step]]
+expect = { chat = "There is no template with ID" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/place feature minecraft:oak 100 -60 100"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/place structure minecraft:igloo 100 -60 100"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/place jigsaw minecraft:village/plains/town_centers minecraft:bottom 3 100 -60 100"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "stubs"
+keep_chat = true
+
+[[step]]
+expect = { chat = "Failed to place feature" }
+
+[[step]]
+expect = { chat = "Failed to place structure" }
+
+[[step]]
+expect = { chat = "Failed to generate jigsaw" }
+
+[[step]]
+look_at = [114.5, -58.0, 108.5]
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "template"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+chat = "/spreadplayers 100 100 4 12 false @s"
+
+[[step]]
+expect = { chat = "Spread 1 entity" }
+
+[[step]]
+chat = "/spreadplayers 100 100 4 12 true @e[type=minecraft:pig]"
+
+[[step]]
+expect = { chat = "team(s) around 100.5, 100.5" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "spread"
+keep_chat = true

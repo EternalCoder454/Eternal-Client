@@ -23,7 +23,11 @@ pub fn init(log_dir: &Path) -> Option<WorkerGuard> {
         .buffered_lines_limit(16_384)
         .finish(file_appender);
 
-    let file_filter = EnvFilter::new("debug");
+    // Eternal: the file logs this client's debug lines and everyone else's
+    // info (hyper, reqwest and symphonia chatter at debug filled it); both
+    // outputs follow `RUST_LOG` when it is set.
+    let file_filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILE_FILTER));
     let stdout_filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
@@ -45,6 +49,8 @@ pub fn init(log_dir: &Path) -> Option<WorkerGuard> {
 }
 
 const LATEST_LOG: &str = "latest.log";
+/// The log file's filter when `RUST_LOG` is unset.
+const DEFAULT_FILE_FILTER: &str = "info,pomme_client=debug";
 /// The log file, for the panic hook.
 static LOG_FILE: OnceLock<PathBuf> = OnceLock::new();
 
@@ -56,6 +62,8 @@ pub fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log_panic(info);
+        // Eternal: a crash report, offered on the next launch.
+        crate::crash_report::write(info);
         default_hook(info);
     }));
 }
@@ -183,5 +191,14 @@ mod tests {
         let written = std::fs::read_to_string(&log).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(written.contains("PANIC") && written.contains("the message under test"));
+    }
+
+    #[test]
+    fn the_default_file_filter_parses_and_keeps_our_debug_lines() {
+        let filter = EnvFilter::new(DEFAULT_FILE_FILTER);
+        assert_eq!(
+            filter.max_level_hint(),
+            Some(tracing::level_filters::LevelFilter::DEBUG)
+        );
     }
 }

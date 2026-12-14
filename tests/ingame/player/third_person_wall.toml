@@ -1,0 +1,79 @@
+# Eternal: the third-person camera never ends up inside a block. Backed
+# against a wall, the back view stops in front of it and the front view
+# does with the wall ahead; the player isn't drawn from inside their head.
+# Glass doesn't stop it, as in vanilla (`Camera.getMaxZoom`).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/fill 57 -60 -63 58 -54 -57 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [58, -55, -60] }
+
+# Facing east with the wall at our back.
+[[step]]
+chat = "/tp @s 59.31 -60 -59.5 -90 10"
+
+[[step]]
+expect = { player = { position = [59.31, -60.0, -59.5] } }
+timeout_ms = 20000
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "wall_back"
+
+# Facing the wall: the front view's camera would be inside it.
+[[step]]
+chat = "/tp @s 59.31 -60 -59.5 90 10"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "wall_front"
+
+[[step]]
+chat = "/fill 57 -60 -63 58 -54 -57 minecraft:glass"
+
+[[step]]
+expect = { block = "glass", at = [58, -55, -60] }
+
+[[step]]
+chat = "/tp @s 59.31 -60 -59.5 -90 10"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "glass_back"
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+chat = "/fill 57 -60 -63 58 -54 -57 minecraft:air"
+
+[[step]]
+expect = { block = "air", at = [58, -55, -60] }

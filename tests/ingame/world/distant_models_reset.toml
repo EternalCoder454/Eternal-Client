@@ -1,0 +1,109 @@
+# Eternal: a resource reload gives distant terrain's models new ids, whose
+# tiles overwrite the old ones; what was drawn with the old ids is dropped
+# and meshed again rather than drawn with other blocks' faces (far hills
+# showed planks and stone bricks). Compare before, pack (the test pack's red
+# stone, nothing else changed) and after, which matches before.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+# Over the land, low enough to look across the chunks' edge.
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 0 110 0"
+
+[[step]]
+expect = { player = { position = [0.5, 110.0, 0.5] } }
+timeout_ms = 20000
+
+[[step]]
+option = { render_distance = 8, distant_terrain = 32, generate_distant_terrain = true }
+
+[[step]]
+look_at = [300.0, 40.0, 0.0]
+
+[[step]]
+wait_ms = 30000
+
+[[step]]
+screenshot = "before"
+
+[[step]]
+option = { resource_pack = "pomme_test" }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+screenshot = "pack"
+
+[[step]]
+option = { resource_pack = "-pomme_test" }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+screenshot = "after"

@@ -1,0 +1,295 @@
+# Eternal: the Friends screen, opened from the title screen's Friends
+# button. The harness plays signed out, so the `fake_friends` option signs
+# the menu in to made-up lists that never touch the network. The script goes
+# through each tab and row action, then the empty, failed and loading states,
+# at GUI scale 2 (Auto here) and 1.
+
+pomme_only = true
+
+[[step]]
+option = { fake_friends = "populated" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+wait_ms = 500
+
+# The Friends icon button, left of Language and Accessibility.
+[[step]]
+cursor_to_button = "Friends"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends (12)" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "friends"
+
+# A row shows its Remove button while hovered, and Remove asks first.
+[[step]]
+cursor_to_button = "CopperGolem"
+
+[[step]]
+cursor_to_button = "Remove Friend CopperGolem"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "remove_hover"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Remove" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "remove_confirm"
+
+[[step]]
+cursor_to_button = "Remove"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends (11)" }
+
+# The list scrolls to its end.
+[[step]]
+cursor_to_button = "Alex_Builds"
+
+[[step]]
+scroll = -10
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "scrolled"
+
+# Search narrows the list.
+[[step]]
+cursor_to_button = "Search friends..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "ow"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "search"
+
+# Requests: accept one.
+[[step]]
+cursor_to_button = "Requests (2)"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "NewNeighbour"
+
+[[step]]
+cursor_to_button = "Accept Request NewNeighbour"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "requests"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Requests (1)" }
+
+[[step]]
+expect = { button = "Friends (12)" }
+
+# Add Friend: a request goes out, and an unknown name says so.
+[[step]]
+cursor_to_button = "Add Friend"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "Steve"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "add_sent"
+
+[[step]]
+text = "Unknown"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "add_error"
+
+# No friends and no requests.
+[[step]]
+option = { fake_friends = "empty" }
+
+[[step]]
+cursor_to_button = "Requests"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "requests_empty"
+
+[[step]]
+cursor_to_button = "Friends"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "friends_empty"
+
+# GUI scale 1: the same screen in a window four times the size.
+[[step]]
+option = { gui_scale = 1 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "friends_empty_gui1"
+
+[[step]]
+option = { fake_friends = "populated" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "friends_gui1"
+
+[[step]]
+option = { fake_friends = "failed" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "failed_gui1"
+
+[[step]]
+option = { gui_scale = 0, fake_friends = "loading" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "loading"
+
+# Done goes back to the title screen.
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }

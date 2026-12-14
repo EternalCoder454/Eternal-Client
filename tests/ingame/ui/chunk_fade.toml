@@ -1,7 +1,7 @@
-# Video Settings' Chunk Fade slider: 0.75 seconds by default, with its
-# tooltip when hovered, and None once dragged to its left end.
-# TODO: nothing here fails without the option; only compare.py against
-# vanilla's screenshots shows it.
+# Chunk Fade, on Video Settings' Quality tab: 0.75 seconds by default, and
+# None once dragged to its left end.
+
+pomme_only = true
 
 # Settings outlive a run, so start from the default.
 [[step]]
@@ -13,19 +13,9 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
+# Options..., then Settings...
 [[step]]
-cursor = [161, 151]
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-# Video Settings...
-[[step]]
-cursor_to_button = "Video Settings..."
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -37,13 +27,31 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-scroll = -40
+cursor_to_button = "Settings..."
 
 [[step]]
-expect = { list = "end" }
+mouse_down = "left"
 
 [[step]]
-cursor = [330, 194]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Quality"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Chunk Fade: max"
 
 [[step]]
 wait_ms = 100
@@ -52,21 +60,18 @@ wait_ms = 100
 screenshot = "default"
 
 [[step]]
-cursor = [300, 194]
+cursor_to_button = "Chunk Fade: min"
 
 [[step]]
 mouse_down = "left"
 
 [[step]]
-cursor = [200, 194]
+mouse_up = "left"
 
 [[step]]
 wait_ms = 100
 
-[[step]]
-mouse_up = "left"
-
-# Off the slider, so neither client draws it hovered.
+# Off the slider, so it isn't drawn hovered.
 [[step]]
 cursor = [2, 2]
 
@@ -76,9 +81,24 @@ wait_ms = 100
 [[step]]
 screenshot = "none"
 
-# Done, then Done again on Options.
 [[step]]
-cursor = [213, 223]
+option = { chunk_fade = 0.75 }
+
+[[step]]
+cursor_to_button = "General"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Done on Video Settings, then on Options.
+[[step]]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"
@@ -90,7 +110,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor = [213, 223]
+cursor_to_button = "Done"
 
 [[step]]
 mouse_down = "left"
@@ -106,4 +126,3 @@ press = { action = "key.menu" }
 
 [[step]]
 expect = { menu = "none" }
-

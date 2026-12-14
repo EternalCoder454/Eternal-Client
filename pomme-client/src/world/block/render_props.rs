@@ -89,6 +89,8 @@ fn mesh_kind(data: &BlockStateData) -> MeshKind {
         "lava" => MeshKind::Lava,
         // Drawn by the block-entity pipeline; nothing to mesh.
         id if crate::world::block_entity::rendered_kind(id).is_some() => MeshKind::Air,
+        // Eternal: skulls and conduits, drawn since `block_entity_client`.
+        id if crate::world::block_entity_client::hides_block_model(id) => MeshKind::Air,
         _ => MeshKind::Solid,
     }
 }

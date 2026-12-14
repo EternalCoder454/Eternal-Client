@@ -30,6 +30,8 @@ pub enum ContextualBarKind<'a> {
     },
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 pub struct FrameTimings {
     pub gpu: Vec<(&'static str, f32)>,
     pub pace_ms: f32,
@@ -93,6 +95,9 @@ pub struct Scoreboard {
     objectives: HashMap<String, Objective>,
     scores: HashMap<ScoreKey, ScoreEntry>,
     teams: HashMap<String, ScoreboardTeam>,
+    /// Eternal: each member's team, kept with the rosters, so a lookup per
+    /// name tag, push or sidebar row isn't a scan of every team.
+    member_team: HashMap<String, String>,
 }
 
 pub(crate) struct ScoreboardTeam {
@@ -131,6 +136,7 @@ impl Scoreboard {
         self.objectives.clear();
         self.scores.clear();
         self.teams.clear();
+        self.member_team.clear();
     }
 
     pub fn set_objective(
@@ -212,6 +218,11 @@ impl Scoreboard {
         if let Some(members) = &members {
             self.strip_members(members);
         }
+        if let Some(members) = &members {
+            for member in members {
+                self.member_team.insert(member.clone(), name.clone());
+            }
+        }
         let team = self.teams.entry(name).or_insert_with(|| ScoreboardTeam {
             display_name: Vec::new(),
             prefix: Vec::new(),
@@ -250,16 +261,21 @@ impl Scoreboard {
         if let Some(team) = self.teams.get_mut(name) {
             for member in members {
                 if join {
+                    self.member_team.insert(member.clone(), name.to_owned());
                     team.members.insert(member);
-                } else {
-                    team.members.remove(&member);
+                } else if team.members.remove(&member) {
+                    self.member_team.remove(&member);
                 }
             }
         }
     }
 
     pub fn remove_team(&mut self, name: &str) {
-        self.teams.remove(name);
+        if let Some(team) = self.teams.remove(name) {
+            for member in &team.members {
+                self.member_team.remove(member);
+            }
+        }
     }
 
     pub(crate) fn teams(&self) -> impl Iterator<Item = (&String, &ScoreboardTeam)> {
@@ -280,9 +296,9 @@ impl Scoreboard {
     }
 
     fn team_of(&self, member: &str) -> Option<(&str, &ScoreboardTeam)> {
+        let name = self.member_team.get(member)?;
         self.teams
-            .iter()
-            .find(|(_, team)| team.members.contains(member))
+            .get_key_value(name)
             .map(|(name, team)| (name.as_str(), team))
     }
 
@@ -351,10 +367,7 @@ impl Scoreboard {
     }
 
     pub fn member_team_color(&self, member: &str) -> Option<u32> {
-        self.teams
-            .values()
-            .find(|team| team.members.contains(member))?
-            .fill_color
+        self.team_of(member)?.1.fill_color
     }
 
     /// `PlayerTeam.formatNameForTeam`: `owner`'s name, or `display` in its
@@ -405,11 +418,9 @@ impl Scoreboard {
                 entry_objective == objective && !owner.starts_with('#')
             })
             .collect();
-        entries.sort_by(|((_, a), a_entry), ((_, b), b_entry)| {
-            b_entry
-                .score
-                .cmp(&a_entry.score)
-                .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+        // Eternal: each owner lowercased once, not twice per comparison.
+        entries.sort_by_cached_key(|((_, owner), entry)| {
+            (std::cmp::Reverse(entry.score), owner.to_lowercase())
         });
         entries.truncate(15);
         let rows = entries
@@ -436,6 +447,8 @@ impl Scoreboard {
     }
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 pub struct DebugInfo<'a> {
     /// [`format_debug_keybind`] for the Debug Options key.
     pub debug_options_key: String,
@@ -709,6 +722,8 @@ pub fn build_hud(
     // Vanilla `Screen.showsActiveEffects`: the open screen lists them instead.
     screen_shows_effects: bool,
     boss_bars: &BossBarState,
+    // Eternal: the F3 screen is open, and hides the boss bars and sidebar.
+    debug_screen: bool,
     first_person: bool,
     gs: f32,
     attack: &AttackIndicatorState,
@@ -760,6 +775,8 @@ pub fn build_hud(
                 using,
                 selected,
                 right_handed: main_hand_right,
+                // Eternal: the renderer marks the rod being fished with.
+                fishing: false,
             })
         };
         for (i, item) in hotbar.iter().enumerate().take(9) {
@@ -872,17 +889,20 @@ pub fn build_hud(
         build_effect_icons(elements, screen_w, gs, effects);
     }
 
-    build_boss_bars(elements, screen_w, screen_h, gs, boss_bars);
+    // Eternal: F3's cards take the top and the right, where these go.
+    if !debug_screen {
+        build_boss_bars(elements, screen_w, screen_h, gs, boss_bars);
 
-    build_scoreboard(
-        elements,
-        screen_w,
-        screen_h,
-        gs,
-        scoreboard,
-        text_width_fn,
-        spans_width_fn,
-    );
+        build_scoreboard(
+            elements,
+            screen_w,
+            screen_h,
+            gs,
+            scoreboard,
+            text_width_fn,
+            spans_width_fn,
+        );
+    }
 
     let status_bar_y = (hotbar_y - (XP_BAR_H + 1.0 + 2.0) * gs).round();
     // Vanilla Hud shares one Random across heart jitter, food shake and bubble
@@ -1729,6 +1749,8 @@ fn build_vehicle_hearts(
     }
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 /// The F3 lines not yet on debug entries, after the entries' lines.
 pub fn build_debug_overlay(columns: &mut DebugColumns, info: &DebugInfo<'_>) {
     let pos = info.position;
@@ -1739,7 +1761,7 @@ pub fn build_debug_overlay(columns: &mut DebugColumns, info: &DebugInfo<'_>) {
     let cz = bz.div_euclid(16);
 
     let mut left_lines: Vec<String> = vec![
-        "Pomme".to_owned(),
+        crate::APP_NAME.to_owned(),
         String::new(),
         format!("XYZ: {:.3} / {:.5} / {:.3}", pos.x, pos.y, pos.z),
         format!("Block: {} {} {}", bx, by, bz),
@@ -1812,6 +1834,8 @@ pub fn build_debug_overlay(columns: &mut DebugColumns, info: &DebugInfo<'_>) {
         .push(format!("To edit: press {}", info.debug_options_key));
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 /// Vanilla `DebugScreenOverlay.formatKeybind`: `[F3+key]`, without the
 /// modifier when it's unbound.
 pub fn format_debug_keybind(bindings: &KeyBindings, action: Action) -> String {
@@ -1822,6 +1846,8 @@ pub fn format_debug_keybind(bindings: &KeyBindings, action: Action) -> String {
     format!("[{modifier}{}]", bindings.key_name(action))
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 /// Vanilla `DebugEntryPosition`: the direction, which way it points, and
 /// both angles wrapped to [-180, 180).
 fn facing_line(y_rot_deg: f32, x_rot_deg: f32) -> String {
@@ -1833,6 +1859,8 @@ fn facing_line(y_rot_deg: f32, x_rot_deg: f32) -> String {
     )
 }
 
+// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
+#[allow(dead_code)]
 /// Vanilla `Direction.fromYRot`.
 fn facing(y_rot_deg: f32) -> (&'static str, &'static str) {
     match ((y_rot_deg / 90.0 + 0.5).floor() as i32) & 3 {
@@ -2054,12 +2082,10 @@ mod tests {
             add_team(&mut scoreboard, "a", CollisionRule::Always, &["target"]);
             scoreboard.teams.get_mut("a").unwrap().name_tag_visibility = visibility;
             match viewer_team {
-                Some("a") => scoreboard
-                    .teams
-                    .get_mut("a")
-                    .unwrap()
-                    .members
-                    .insert("viewer".into()),
+                Some("a") => {
+                    scoreboard.update_team_members("a", vec!["viewer".into()], true);
+                    true
+                }
                 Some(team) => {
                     add_team(&mut scoreboard, team, CollisionRule::Always, &["viewer"]);
                     true
@@ -2116,6 +2142,30 @@ mod tests {
         let mut scoreboard = Scoreboard::default();
         add_colored_team(&mut scoreboard, "reset", None);
         assert_eq!(scoreboard.member_team_color("Player"), None);
+    }
+
+    /// Eternal: the member index follows moves between teams, and a leave
+    /// sent for the wrong team changes nothing, as vanilla's rosters do.
+    #[test]
+    fn the_member_index_follows_the_rosters() {
+        let mut scoreboard = Scoreboard::default();
+        add_team(&mut scoreboard, "a", CollisionRule::Always, &["p"]);
+        add_team(&mut scoreboard, "b", CollisionRule::Always, &[]);
+        assert_eq!(scoreboard.team_name("p"), "a");
+
+        scoreboard.update_team_members("b", vec!["p".into()], true);
+        assert_eq!(scoreboard.team_name("p"), "b");
+        assert!(!scoreboard.teams["a"].members.contains("p"));
+
+        scoreboard.update_team_members("a", vec!["p".into()], false);
+        assert_eq!(scoreboard.team_name("p"), "b");
+
+        add_team(&mut scoreboard, "a", CollisionRule::Always, &["p"]);
+        assert_eq!(scoreboard.team_name("p"), "a");
+        scoreboard.remove_team("b");
+        assert_eq!(scoreboard.team_name("p"), "a");
+        scoreboard.clear();
+        assert_eq!(scoreboard.team_name("p"), "");
     }
 
     #[test]

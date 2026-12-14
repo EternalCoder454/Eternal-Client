@@ -33,6 +33,10 @@ pub struct RawWriter {
     stream: NetWriter,
     compression_threshold: Option<u32>,
     enc_cipher: Option<Encryptor>,
+    /// Eternal: encoded, encrypted frames [`RawWriter::queue`]d and not yet on
+    /// the socket. The cipher is a stream, so queueing in order and sending
+    /// once is the same bytes as sending each.
+    pending: Vec<u8>,
 }
 
 /// Held as two fields rather than behind accessors so the game loop can read
@@ -40,6 +44,9 @@ pub struct RawWriter {
 pub struct Conn {
     /// Translation state owned by this connection; absent for native sessions.
     pub translation: Option<std::sync::Arc<super::translate::TranslationSession>>,
+    /// Eternal: what the server stored; shared with whoever hands it to a
+    /// transfer.
+    pub cookies: super::cookies::Cookies,
     pub reader: RawReader,
     pub writer: RawWriter,
 }
@@ -92,15 +99,66 @@ impl RawReader {
 }
 
 impl RawWriter {
-    /// Writes one already-encoded packet, compressing and encrypting it.
+    /// Writes one already-encoded packet, compressing and encrypting it, and
+    /// everything queued before it. On the socket when this returns; login,
+    /// configuration and status use this, since each waits on a reply.
     pub async fn write(&mut self, packet: &[u8]) -> io::Result<()> {
-        let mut wire = frame::pack(packet, self.compression_threshold).map_err(io::Error::other)?;
+        self.queue(packet)?;
+        self.flush().await
+    }
+
+    /// Eternal: encodes, compresses and encrypts `packet` onto the end of the
+    /// unsent bytes without touching the socket. Whoever queues must
+    /// [`flush`](Self::flush) before waiting on anything.
+    pub fn queue(&mut self, packet: &[u8]) -> io::Result<()> {
+        let wire = frame::pack(packet, self.compression_threshold).map_err(io::Error::other)?;
+        let start = self.pending.len();
+        self.pending.extend_from_slice(&wire);
         if let Some(cipher) = &mut self.enc_cipher {
-            crypt::encrypt(cipher, &mut wire);
+            crypt::encrypt(cipher, &mut self.pending[start..]);
         }
-        self.stream.write_all(&wire).await
+        Ok(())
+    }
+
+    /// Eternal: sends what is queued, in one write.
+    pub async fn flush(&mut self) -> io::Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let sent = self.stream.write_all(&self.pending).await;
+        self.pending.clear();
+        self.pending.shrink_to(PENDING_KEEP);
+        sent
+    }
+
+    /// Eternal: queues `first` and whatever else `rx` already holds (up to
+    /// [`BATCH_PACKETS`] or [`BATCH_BYTES`], so a flood can't keep the reader
+    /// waiting), then flushes once. It never waits for more: when `rx` is
+    /// empty the batch is sent at that moment, so a lone packet leaves
+    /// straight away.
+    pub async fn queue_ready<T, E: From<io::Error>>(
+        &mut self,
+        first: T,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<T>,
+        mut queue: impl FnMut(&mut Self, T) -> Result<(), E>,
+    ) -> Result<(), E> {
+        queue(self, first)?;
+        let mut packets = 1;
+        while packets < BATCH_PACKETS && self.pending.len() < BATCH_BYTES {
+            let Ok(next) = rx.try_recv() else { break };
+            queue(self, next)?;
+            packets += 1;
+        }
+        Ok(self.flush().await?)
     }
 }
+
+/// Most packets one batch holds.
+const BATCH_PACKETS: usize = 256;
+/// Unsent bytes past which a batch stops taking more.
+const BATCH_BYTES: usize = 48 * 1024;
+/// Capacity the unsent buffer keeps between batches.
+const PENDING_KEEP: usize = 64 * 1024;
 
 /// One side of an in-process connection.
 pub struct MemoryEnd {
@@ -150,6 +208,7 @@ impl Conn {
     fn new(stream_in: NetReader, stream_out: NetWriter) -> Self {
         Self {
             translation: None,
+            cookies: Default::default(),
             reader: RawReader {
                 stream: stream_in,
                 buffer: Cursor::new(Vec::new()),
@@ -161,6 +220,7 @@ impl Conn {
                 stream: stream_out,
                 compression_threshold: None,
                 enc_cipher: None,
+                pending: Vec::new(),
             },
         }
     }
@@ -170,6 +230,28 @@ impl Conn {
         let threshold = u32::try_from(threshold).ok();
         self.reader.compression_threshold = threshold;
         self.writer.compression_threshold = threshold;
+    }
+
+    /// 26.4 turns each direction's compression on at its own moment: inbound
+    /// on `login_finished`, outbound once `login_acknowledged` has gone out.
+    pub fn set_inbound_compression(&mut self, threshold: i32) {
+        self.reader.compression_threshold = u32::try_from(threshold).ok();
+    }
+
+    pub fn set_outbound_compression(&mut self, threshold: i32) {
+        self.writer.compression_threshold = u32::try_from(threshold).ok();
+    }
+
+    /// 26.4's inbound stream (`session_keys`), armed on `apply_options`
+    /// before anything after it is read.
+    pub(super) fn set_inbound_stream(&mut self, keys: &super::session_keys::StreamKeys) {
+        self.reader.dec_cipher = Some(crypt::stream_ciphers(keys).1);
+    }
+
+    /// 26.4's outbound stream, armed once `options_applied`, the last
+    /// plaintext frame, has been written.
+    pub(super) fn set_outbound_stream(&mut self, keys: &super::session_keys::StreamKeys) {
+        self.writer.enc_cipher = Some(crypt::stream_ciphers(keys).0);
     }
 
     /// Arms both directions. The caller must have flushed the key packet first:
@@ -218,6 +300,106 @@ mod tests {
         reader.buffer.set_position(1000);
         reader.compact();
         assert_eq!(reader.buffer.position(), 1000);
+    }
+
+    /// Everything a connection's writer has put on the wire, read until the
+    /// pipe goes quiet.
+    async fn wire_bytes(mut rx: ReadHalf<SimplexStream>) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 4096];
+        while let Ok(Ok(n)) =
+            tokio::time::timeout(std::time::Duration::from_millis(100), rx.read(&mut buf)).await
+        {
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        bytes
+    }
+
+    /// Queueing a run of packets and flushing once is the same byte stream as
+    /// writing each, with and without compression and encryption.
+    #[tokio::test]
+    async fn batching_leaves_the_byte_stream_unchanged() {
+        let big: Vec<u8> = (0..5000u32).map(|i| (i % 13) as u8).collect();
+        let packets: Vec<Vec<u8>> = vec![
+            ping(1),
+            big.clone(),
+            ping(2),
+            vec![9; 300],
+            ping(3),
+            big[..700].to_vec(),
+        ];
+        for threshold in [None, Some(256), Some(1)] {
+            for encrypted in [false, true] {
+                let mut streams = Vec::new();
+                for batched in [false, true] {
+                    let (mut conn, rx, _tx) = conn_and_wire();
+                    if let Some(threshold) = threshold {
+                        conn.set_outbound_compression(threshold);
+                    }
+                    // Plaintext first, as the key packet is, then the stream.
+                    conn.writer.write(&ping(0)).await.unwrap();
+                    if encrypted {
+                        conn.set_encryption_key([5; 16]);
+                    }
+                    for packet in &packets {
+                        if batched {
+                            conn.writer.queue(packet).unwrap();
+                        } else {
+                            conn.writer.write(packet).await.unwrap();
+                        }
+                    }
+                    conn.writer.flush().await.unwrap();
+                    streams.push(wire_bytes(rx).await);
+                }
+                assert_eq!(
+                    streams[0], streams[1],
+                    "threshold {threshold:?}, encrypted {encrypted}"
+                );
+            }
+        }
+    }
+
+    /// A packet alone in the queue is on the wire at once, not held for a
+    /// timer or a companion; a backlog goes out as one batch.
+    #[tokio::test]
+    async fn a_lone_packet_is_flushed_without_waiting() {
+        let (mut conn, mut wire_rx, _peer_tx) = conn_and_wire();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let queue = |w: &mut RawWriter, p: Vec<u8>| -> io::Result<()> { w.queue(&p) };
+
+        let started = std::time::Instant::now();
+        conn.writer
+            .queue_ready(ping(4), &mut rx, queue)
+            .await
+            .unwrap();
+        let mut got = [0u8; 10];
+        tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            wire_rx.read_exact(&mut got),
+        )
+        .await
+        .expect("the packet was sent")
+        .unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_millis(250));
+        assert_eq!(got[1..], ping(4));
+
+        for n in 1..=3 {
+            tx.send(ping(n)).unwrap();
+        }
+        let first = rx.recv().await.unwrap();
+        conn.writer
+            .queue_ready(first, &mut rx, queue)
+            .await
+            .unwrap();
+        assert!(conn.writer.pending.is_empty());
+        let mut got = [0u8; 30];
+        wire_rx.read_exact(&mut got).await.unwrap();
+        for (n, chunk) in got.chunks(10).enumerate() {
+            assert_eq!(chunk[1..], ping(n as i64 + 1));
+        }
     }
 
     async fn recv(conn: &mut Conn) -> Vec<u8> {

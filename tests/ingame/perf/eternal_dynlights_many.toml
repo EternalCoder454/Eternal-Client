@@ -1,0 +1,84 @@
+# Eternal: a timing run, not a check. 64 dropped glowstone, each a dynamic
+# light, over natural terrain, so the terrain vertex shader loops over a full
+# light list. One `frame_times` line each with Dynamic Lights Fancy, then
+# Off, then Fancy again.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260, dynamic_lights = 0 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s -120 100 160 45 30"
+
+[[step]]
+wait_ms = 25000
+
+[[step]]
+chat = '/summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = '/execute as @e[tag=g] at @s run summon minecraft:item -120 100 160 {Item:{id:"minecraft:glowstone",count:1},PickupDelay:32767,NoGravity:1b,Age:-32768,Tags:["g"]}'
+
+[[step]]
+chat = "/spreadplayers -120 170 2 14 false @e[tag=g]"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+screenshot = "lights_off"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { dynamic_lights = 2 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "lights_on"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { dynamic_lights = 0 }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+frame_times = { ms = 6000 }

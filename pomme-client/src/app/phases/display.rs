@@ -91,6 +91,7 @@ pub(super) fn push(
                 model_matrix: pose * Mat4::from_rotation_y(std::f32::consts::PI) * transform,
                 light,
                 overlay: NO_OVERLAY,
+                glint: crate::renderer::pipelines::item_glint::has_foil(stack),
             });
         }
         EntityKind::TextDisplay => out.text_displays.push(TextDisplayRenderInfo {

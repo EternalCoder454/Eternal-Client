@@ -154,6 +154,27 @@ fn send_data_value(
             };
             NetworkEvent::EntityCustomName { id, name, spans }
         }
+        // Eternal: `Mannequin.DATA_PROFILE` and `DATA_DESCRIPTION`; no other
+        // entity has a profile, or an optional text at 19.
+        (crate::entity::mannequin::PROFILE_INDEX, Value::Profile(bytes)) => {
+            NetworkEvent::MannequinProfile {
+                id,
+                profile: crate::entity::mannequin::read_profile(bytes),
+            }
+        }
+        (crate::entity::mannequin::DESCRIPTION_INDEX, Value::OptionalComponent(text)) => {
+            let spans = match text {
+                Some(nbt) => match styled_text(nbt) {
+                    Ok((_, spans)) => Some(spans),
+                    Err(e) => {
+                        tracing::debug!("Skipping unreadable mannequin description: {e}");
+                        return;
+                    }
+                },
+                None => None,
+            };
+            NetworkEvent::MannequinDescription { id, spans }
+        }
         // `TextDisplay.DATA_TEXT_ID`.
         (23, Value::Component(nbt)) => match styled_text(nbt) {
             Ok((_, spans)) => NetworkEvent::DisplayText { id, spans },

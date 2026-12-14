@@ -408,7 +408,7 @@ const GAUSSIAN_KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
 /// TODO: attributes vanilla doesn't interpolate spatially (the moon phase,
 /// the sky light level) take the blend too; no vanilla biome sets them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct BiomeWeights(Vec<(u32, f64)>);
+pub struct BiomeWeights(pub(crate) Vec<(u32, f64)>);
 
 impl BiomeWeights {
     /// `GaussianSampler.sample` around `position`, in quart (4-block) cells,

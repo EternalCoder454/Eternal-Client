@@ -634,6 +634,10 @@ struct WalkState {
 
 impl WalkState {
     fn apply(&mut self, update: Update) {
+        let shrinks = matches!(
+            update,
+            Update::Unload { .. } | Update::ClearSections | Update::Clear
+        );
         match update {
             Update::Section { pos, si, vis } => {
                 self.section_vis.insert((pos, si), vis);
@@ -652,6 +656,12 @@ impl WalkState {
                 self.section_vis.clear();
                 self.columns.clear();
             }
+        }
+        // Eternal: a teleport leaves the maps at their peak size.
+        if shrinks {
+            use crate::shrink::ShrinkSparse;
+            self.section_vis.shrink_sparse();
+            self.columns.shrink_sparse();
         }
     }
 

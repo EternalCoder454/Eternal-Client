@@ -11,6 +11,10 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
+// Eternal: made-up friends for the in-game tests, which play signed out.
+#[cfg(feature = "test-harness")]
+pub mod fake;
+
 const FRIENDS_URL: &str = "https://api.minecraftservices.com/friends";
 const PRESENCE_URL: &str = "https://api.minecraftservices.com/presence";
 
@@ -46,23 +50,40 @@ struct PresenceResponse {
 
 /// A friend's online status, resolved from the presence response. Mirrors the
 /// vanilla `gui.friends.presence.status.*` states.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FriendStatus {
     Offline,
     Online,
     PlayingOffline,
     PlayingServer,
+    // Eternal: what the presence says they're playing, where it says more
+    // than "a server".
+    PlayingHostedServer,
+    PlayingRealms,
 }
 
 impl FriendStatus {
     pub fn is_online(&self) -> bool {
         !matches!(self, Self::Offline)
     }
+
+    /// Eternal: the presence API's status string.
+    pub fn from_presence(status: &str) -> Self {
+        match status {
+            "ONLINE" => Self::Online,
+            "PLAYING_OFFLINE" => Self::PlayingOffline,
+            "PLAYING_HOSTED_SERVER" => Self::PlayingHostedServer,
+            "PLAYING_REALMS" => Self::PlayingRealms,
+            // PLAYING_SERVER, and any other PLAYING_* the API adds.
+            s if s.starts_with("PLAYING") => Self::PlayingServer,
+            _ => Self::Offline,
+        }
+    }
 }
 
 /// A list entry ready to display: name, UUID (for the skin face) and presence
 /// (only meaningful/rendered for confirmed friends, not requests).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FriendView {
     pub name: String,
     pub uuid: String,
@@ -220,13 +241,7 @@ async fn fetch(access_token: &str) -> Result<FriendLists, String> {
             }
         })
         .collect();
-    // Online first, then alphabetical.
-    friends.sort_by(|a, b| {
-        b.status
-            .is_online()
-            .cmp(&a.status.is_online())
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    sort_friends(&mut friends);
 
     Ok(FriendLists {
         friends,
@@ -241,6 +256,16 @@ async fn fetch(access_token: &str) -> Result<FriendLists, String> {
             .map(request_view)
             .collect(),
     })
+}
+
+/// Online first, then alphabetical.
+pub fn sort_friends(friends: &mut [FriendView]) {
+    friends.sort_by(|a, b| {
+        b.status
+            .is_online()
+            .cmp(&a.status.is_online())
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
 }
 
 /// Requests carry no presence; render as offline (status isn't shown for them).
@@ -286,14 +311,7 @@ async fn get_presence(access_token: &str) -> Result<HashMap<String, FriendStatus
         .map(|mut e| {
             // /presence returns dashed UUIDs; /friends returns undashed.
             e.profile_id.retain(|c| c != '-');
-            let status = match e.status.as_str() {
-                "ONLINE" => FriendStatus::Online,
-                "PLAYING_OFFLINE" => FriendStatus::PlayingOffline,
-                // PLAYING_SERVER / PLAYING_HOSTED_SERVER / PLAYING_REALMS
-                s if s.starts_with("PLAYING") => FriendStatus::PlayingServer,
-                _ => FriendStatus::Offline,
-            };
-            (e.profile_id, status)
+            (e.profile_id, FriendStatus::from_presence(&e.status))
         })
         .collect())
 }
@@ -366,4 +384,45 @@ fn check_status(resp: &reqwest::Response, by_name: bool) -> Result<(), String> {
         s if s >= 500 => "Friends service unavailable, try again later".to_string(),
         s => format!("Friends service returned HTTP {s}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presence_statuses_say_what_a_friend_is_playing() {
+        assert_eq!(FriendStatus::from_presence("ONLINE"), FriendStatus::Online);
+        assert_eq!(
+            FriendStatus::from_presence("PLAYING_REALMS"),
+            FriendStatus::PlayingRealms
+        );
+        assert_eq!(
+            FriendStatus::from_presence("PLAYING_HOSTED_SERVER"),
+            FriendStatus::PlayingHostedServer
+        );
+        assert_eq!(
+            FriendStatus::from_presence("PLAYING_SOMETHING_NEW"),
+            FriendStatus::PlayingServer
+        );
+        assert_eq!(FriendStatus::from_presence("AWAY"), FriendStatus::Offline);
+    }
+
+    #[test]
+    fn friends_sort_online_first_then_by_name() {
+        let view = |name: &str, status| FriendView {
+            name: name.into(),
+            uuid: String::new(),
+            status,
+        };
+        let mut friends = vec![
+            view("zed", FriendStatus::Offline),
+            view("Bob", FriendStatus::PlayingRealms),
+            view("alice", FriendStatus::Offline),
+            view("carl", FriendStatus::Online),
+        ];
+        sort_friends(&mut friends);
+        let names: Vec<_> = friends.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Bob", "carl", "alice", "zed"]);
+    }
 }

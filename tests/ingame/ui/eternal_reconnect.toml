@@ -1,0 +1,48 @@
+# Eternal: losing the connection counts down to reconnecting, with Cancel;
+# Reconnect then joins the same server again.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/kick @s Server closed"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "counting"
+
+[[step]]
+cursor_to_button = "Cancel"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Cancelled: no join once the count would have ended.
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "cancelled"
+
+[[step]]
+cursor_to_button = "Reconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+expect = { player = { health = 20.0 } }

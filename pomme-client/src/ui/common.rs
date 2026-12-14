@@ -103,12 +103,16 @@ pub fn styled_hover_name(data: &ItemStackData) -> Vec<crate::ui::text::TextSpan>
         Some(Rarity::Epic) => rgb(0xff55ff),
         _ => WHITE,
     };
-    let italic = data.component::<CustomName>().is_some();
-    let mut spans = item_display_spans(data, color);
-    for span in &mut spans {
-        span.italic |= italic;
-    }
-    spans
+    // Eternal: italic as the parent style (vanilla `Style.withItalic(true)`
+    // under the name), so a name saying `italic: false`, as Hypixel's all
+    // do, stays upright. Pomme forced every span italic.
+    let parent = pomme_text::ResolvedStyle {
+        italic: data.component::<CustomName>().is_some(),
+        ..Default::default()
+    };
+    item_hover_component(data)
+        .map(|name| crate::ui::text::format_component_spans_with_parent(&name, &parent, color))
+        .unwrap_or_else(|| item_display_spans(data, color))
 }
 
 /// The hover name as styled spans; `base_color` fills wherever the name
@@ -195,7 +199,9 @@ pub fn push_stack_tooltip(
     screen_h: f32,
     gs: f32,
 ) {
-    let lines = super::chat::stack_tooltip_lines(stack, registries, advanced);
+    let mut lines = super::chat::stack_tooltip_lines(stack, registries, advanced);
+    // Eternal: durability and food values.
+    super::item_extras::tooltip_lines(&mut lines, stack, advanced);
     if !lines.is_empty() {
         push_tooltip_lines(elements, cursor, screen_w, screen_h, gs, lines);
     }
@@ -763,6 +769,11 @@ impl HeadProfile {
             return None;
         }
         let profile = data.component::<Profile>()?;
+        Some(Self::of_profile(&profile))
+    }
+
+    /// Eternal: a `ResolvableProfile`, an item's or a mannequin's.
+    pub(crate) fn of_profile(profile: &Profile) -> Self {
         let textures = |properties: &[ProfileProperty]| {
             properties
                 .iter()
@@ -774,15 +785,15 @@ impl HeadProfile {
             .body
             .as_ref()
             .map(|texture| format!("{}:{}", texture.namespace(), texture.path()));
-        Some(match profile.contents {
+        match &profile.contents {
             ProfileContents::Partial {
                 name,
                 id,
                 properties,
             } => Self {
                 id: id.map(uuid::Uuid::from_u128),
-                name,
-                textures: textures(&properties),
+                name: name.clone(),
+                textures: textures(properties),
                 patch_texture,
             },
             ProfileContents::Full {
@@ -790,12 +801,12 @@ impl HeadProfile {
                 name,
                 properties,
             } => Self {
-                id: Some(uuid::Uuid::from_u128(id)),
-                name: Some(name),
-                textures: textures(&properties),
+                id: Some(uuid::Uuid::from_u128(*id)),
+                name: Some(name.clone()),
+                textures: textures(properties),
                 patch_texture,
             },
-        })
+        }
     }
 
     /// `ResolvableProfile.create`: a profile carrying properties, or both or
@@ -1213,12 +1224,10 @@ pub fn push_button_label(
     #[cfg(feature = "test-harness")]
     crate::harness::buttons::note(&label.text(), [x, y, w, h]);
 
-    let sprite = if !enabled {
-        SpriteId::ButtonDisabled
-    } else if hovered {
-        SpriteId::ButtonHover
-    } else {
+    let sprite = if enabled {
         SpriteId::ButtonNormal
+    } else {
+        SpriteId::ButtonDisabled
     };
 
     let border = if enabled { BTN_BORDER } else { 1.0 };
@@ -1231,6 +1240,23 @@ pub fn push_button_label(
         border: border * gs,
         tint: WHITE,
     });
+    // Eternal: the highlight fades in over the plain button and out again.
+    let mix = if enabled {
+        crate::ui::anim::hover_mix([x, y, w, h], hovered)
+    } else {
+        0.0
+    };
+    if mix > 0.0 {
+        elements.push(MenuElement::NineSlice {
+            x,
+            y,
+            w,
+            h,
+            sprite: SpriteId::ButtonHover,
+            border: border * gs,
+            tint: [1.0, 1.0, 1.0, mix],
+        });
+    }
 
     let label = if enabled { label } else { label.disabled() };
     push_widget_label(elements, x, y, w, h, gs, fs, label, scroll);
@@ -1371,6 +1397,30 @@ mod tests {
         push_item_count, push_item_icon, push_slot_with_owner, resolve_item_cooldowns,
     };
     use crate::player::item_cooldowns::ItemCooldowns;
+
+    #[test]
+    fn a_custom_names_own_italic_false_beats_the_italic_default() {
+        let parent = pomme_text::ResolvedStyle {
+            italic: true,
+            ..Default::default()
+        };
+        let spans = |json| {
+            crate::ui::text::format_component_spans_with_parent(
+                &crate::ui::text::component_from_json(&json),
+                &parent,
+                [1.0; 4],
+            )
+        };
+        // Hypixel's names: upright.
+        let upright = spans(serde_json::json!({"text": "Drill", "italic": false}));
+        assert!(upright.iter().all(|span| !span.italic));
+        // A plain renamed item: italic, as in vanilla.
+        assert!(
+            spans(serde_json::json!("Renamed"))
+                .iter()
+                .all(|span| span.italic)
+        );
+    }
 
     #[test]
     fn the_append_caret_follows_text_by_a_pixel_and_starts_an_empty_field() {

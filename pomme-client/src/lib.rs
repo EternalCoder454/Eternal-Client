@@ -4,6 +4,13 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+/// The app's name as shown to the user. Eternal Client is a fork of Pomme
+/// (https://github.com/PommeMC/Client); crate and module names keep Pomme's so
+/// upstream changes merge cleanly.
+pub const APP_NAME: &str = "Eternal Client";
+/// The title screen's wordmark.
+pub const WORDMARK: &str = "Eternal";
+
 mod account;
 mod app;
 mod args;
@@ -21,18 +28,30 @@ mod entity;
 mod harness;
 mod headless;
 mod lang;
+// Eternal: the languages the Language screen offers.
+mod lang_names;
+// Eternal: crash reports, offered on the next launch.
+mod crash_report;
 mod logging;
+// Eternal: the Modrinth pack browser's data side (API, installs, markdown).
 mod mob_effect;
+mod modrinth;
 mod net;
 mod particle;
+// Eternal: main-thread particle timing for test builds.
+mod particle_probe;
 mod physics;
 mod player;
+mod plugins;
 mod position;
 mod recipe;
 mod renderer;
 pub(crate) mod resources;
+// Eternal: shrinks collections left mostly empty by an unload.
 mod shaderpack;
+mod shrink;
 mod singleplayer;
+mod sky_probe; // Eternal
 #[cfg(test)]
 mod test_util;
 mod tool;
@@ -147,6 +166,14 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     }
 
     let data_dirs = args.data_dirs(version);
+    // Eternal: GPU pipelines cached between runs.
+    renderer::rhi::vulkan::pipeline_cache::set_dir(data_dirs.cache_dir.clone());
+    // Eternal: what you sent in chat, kept between runs.
+    ui::chat_extras::set_dir(data_dirs.game_dir.clone());
+    // Eternal: locked hotbar slots, kept between runs.
+    ui::item_extras::set_dir(data_dirs.game_dir.clone());
+    // Eternal: where a crash writes its report.
+    crash_report::set_dir(data_dirs.game_dir.clone());
 
     let log_dir = data_dirs.game_dir.join("logs");
     std::fs::create_dir_all(&log_dir).unwrap();
@@ -201,20 +228,20 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         std::process::exit(headless::run(rd, play, user, version, &data_dirs, &rt));
     }
 
+    let preferred_account = args.account.clone();
     let (user, require_account) = UserData::for_launch(
         args.username,
         args.uuid,
         args.access_token,
-        cfg!(not(debug_assertions)),
+        // Eternal: a harness build plays as its script's offline player
+        // even when optimized, so timing runs can use a release build.
+        cfg!(not(debug_assertions)) && !cfg!(feature = "test-harness"),
         cfg!(mobile),
     );
 
-    // A harness script stays off the user's Discord profile, and phones have
-    // no Discord client to talk to.
-    #[cfg(feature = "test-harness")]
-    let discord = args.harness_script.is_none();
-    #[cfg(not(feature = "test-harness"))]
-    let discord = cfg!(not(mobile));
+    // Pomme's Discord app would advertise Pomme, so Eternal Client leaves
+    // rich presence off.
+    let discord = false;
     let presence = discord
         .then(|| {
             crate::discord::DiscordPresence::start(version)
@@ -236,8 +263,11 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     if check_for_update {
         app.check_for_update();
     }
+    if !args.no_plugins && args.chunk_bench.is_none() {
+        app.load_plugins();
+    }
     if require_account {
-        app.require_account();
+        app.require_account(preferred_account);
     }
     #[cfg(feature = "test-harness")]
     {

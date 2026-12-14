@@ -3,6 +3,8 @@ pub mod elytra_wind;
 pub mod embedded_openal;
 pub mod minecart;
 mod openal;
+// Eternal: the byte-budgeted LRU of decoded sounds.
+mod pcm_cache;
 mod sounds;
 
 use std::collections::{HashMap, VecDeque};
@@ -828,7 +830,8 @@ struct AudioWorker {
     events: Sender<AudioEvent>,
     // Resource activation queues ReloadAssets before any play from the new
     // view.
-    static_buffers: HashMap<ResourceId, Rc<Buffer>>,
+    // Eternal: an LRU under a byte budget (`pcm_cache`), not unbounded.
+    static_buffers: pcm_cache::PcmCache<ResourceId, Buffer>,
     active: HashMap<u64, ActiveSound>,
 }
 
@@ -882,7 +885,7 @@ impl AudioWorker {
             volumes,
             commands,
             events,
-            static_buffers: HashMap::new(),
+            static_buffers: pcm_cache::PcmCache::new(pcm_cache::BUDGET_BYTES),
             active: HashMap::new(),
         }
     }
@@ -1141,15 +1144,18 @@ impl AudioWorker {
 
     fn static_buffer(&mut self, content: &ResourceContent) -> Result<Rc<Buffer>, String> {
         if let Some(buffer) = self.static_buffers.get(content.id()) {
-            return Ok(Rc::clone(buffer));
+            return Ok(buffer);
         }
         let decoded = decode_all(content)?;
         let buffer = Rc::new(
             self.context
                 .create_buffer(decoded.format, &decoded.samples)?,
         );
-        self.static_buffers
-            .insert(content.id().clone(), Rc::clone(&buffer));
+        self.static_buffers.insert(
+            content.id().clone(),
+            Rc::clone(&buffer),
+            std::mem::size_of_val(&decoded.samples[..]),
+        );
         Ok(buffer)
     }
 

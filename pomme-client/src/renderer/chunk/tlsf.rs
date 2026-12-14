@@ -36,6 +36,10 @@ fn fitting_class(size: u32) -> (usize, usize) {
     class(size.saturating_add(round))
 }
 
+/// Eternal: where [`Tlsf::alloc`] puts an empty slice, which frees as a
+/// no-op. Terrain indices are implicit now, so every index slice is empty.
+pub const EMPTY: u32 = u32::MAX;
+
 pub struct Tlsf {
     capacity: u32,
     /// Every block by offset: its length and whether it's free.
@@ -87,7 +91,11 @@ impl Tlsf {
     }
 
     /// `n` contiguous elements, or `None` if no free block holds them.
+    /// Eternal: nothing is always there, at [`EMPTY`], taking no room.
     pub fn alloc(&mut self, n: u32) -> Option<u32> {
+        if n == 0 {
+            return Some(EMPTY);
+        }
         let (offset, len) = self.find(n)?;
         self.remove_free(offset, len);
         self.blocks.insert(offset, (n, false));
@@ -100,7 +108,7 @@ impl Tlsf {
 
     /// Whether [`Self::alloc`] would find `n` elements.
     pub fn fits(&self, n: u32) -> bool {
-        self.find(n).is_some()
+        n == 0 || self.find(n).is_some()
     }
 
     /// The free block `alloc(n)` takes, as `(offset, len)`.
@@ -122,6 +130,9 @@ impl Tlsf {
 
     /// Returns the block at `offset`, merging it with free neighbours.
     pub fn free(&mut self, offset: u32) {
+        if offset == EMPTY {
+            return;
+        }
         let Some(&(len, false)) = self.blocks.get(&offset) else {
             debug_assert!(false, "freeing {offset}, which isn't an allocated block");
             return;

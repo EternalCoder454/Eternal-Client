@@ -139,8 +139,7 @@ ios-upload team:
 # so the two can't drift.
 client-pre-pr: ci-fmt ci-lint ci-test ci-singleplayer
 
-# The client's optional features clippy covers; `ttf-fonts` needs the system
-# FreeType.
+# The client's optional features clippy covers.
 lint_features := "test-harness,cpu-bench"
 
 # Formatting, for every crate.

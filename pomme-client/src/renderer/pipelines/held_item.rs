@@ -24,6 +24,8 @@ pub struct HeldItemInfo {
     pub charged_crossbow: bool,
     /// A `ShieldItem`, which raises without the block pose's turn.
     pub shield: bool,
+    /// Eternal: `ItemStack.hasFoil`.
+    pub glint: bool,
 }
 
 /// One first-person hand holding an item (vanilla `submitArmWithItem` for a
@@ -34,6 +36,8 @@ pub struct HeldHand<'a> {
     pub right_arm: bool,
     pub swing_progress: f32,
     pub use_anim: Option<UseAnim>,
+    /// Eternal: vanilla `inverseArmHeight`, 0 raised to 1 lowered.
+    pub inverse_arm_height: f32,
 }
 
 /// An item in a hand of the inventory's player preview (vanilla
@@ -113,6 +117,8 @@ pub struct HeldItemPipeline {
     /// in the same frame.
     preview: ItemPipelineShared,
     display: DisplayResolver,
+    /// Eternal: foil items' second draw.
+    glint: super::item_glint::GlintPass,
 }
 
 impl HeldItemPipeline {
@@ -126,17 +132,36 @@ impl HeldItemPipeline {
         let shared = ItemPipelineShared::new(device, atlas, lightmap, "held_item");
         let preview = ItemPipelineShared::new(device, atlas, lightmap, "preview_item");
         let pipeline = item_entity::create_pipeline(device, targets, shared.pipeline_layout);
+        let glint = super::item_glint::GlintPass::new(
+            device,
+            targets,
+            &shared,
+            rhi::FrontFace::Ccw,
+            true,
+            atlas.size,
+        );
         Self {
             pipeline,
             shared,
             preview,
             display: DisplayResolver::new(inputs),
+            glint,
         }
     }
 
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
         self.shared.rebind_atlas(device, atlas);
         self.preview.rebind_atlas(device, atlas);
+        self.glint.atlas_px = atlas.size;
+    }
+
+    /// Eternal: the glint texture, or none to draw no glint.
+    pub fn set_glint_texture(
+        &mut self,
+        device: &rhi::backend::Device,
+        texture: Option<rhi::backend::TextureHandle>,
+    ) {
+        self.glint.set_texture(device, &self.shared, texture);
     }
 
     pub(crate) fn reload_display(&mut self, inputs: &ModelInputs) {
@@ -215,12 +240,15 @@ impl HeldItemPipeline {
         self.shared.update_camera(frame, &uniform);
 
         let tint_count = hands.iter().map(|hand| hand.item.item_tints.len()).sum();
+        // Eternal: room for each hand's glint copy.
         self.shared
-            .begin_frame(device, frame, hands.len(), tint_count);
+            .begin_frame(device, frame, hands.len() * 2, tint_count);
         self.shared.bind(pass, frame, self.pipeline);
+        let mut glints = Vec::new();
         for hand in hands {
             let item = hand.item;
-            let Some((buffer, vertex_count)) = meshes.mesh_handle(&item.model) else {
+            // Eternal: a player head binds its owner's skin.
+            let Some((buffer, vertex_count, skin)) = meshes.skinned_mesh_handle(&item.model) else {
                 continue;
             };
             let default = default_first_person(item.has_3d_model, hand.right_arm);
@@ -234,6 +262,15 @@ impl HeldItemPipeline {
                     item_arm_matrix(invert) * bow_matrix(time_held, invert)
                 }
                 None => first_person_item_matrix(hand.swing_progress, invert),
+            };
+            // Eternal: `applyItemArmTransform`'s `inverseArmHeight * -0.6`, a
+            // translation beside the arm transform's: that leads every pose
+            // but eating's, which ends with it.
+            let lowered =
+                Mat4::from_translation(Vec3::new(0.0, hand.inverse_arm_height * -0.6, 0.0));
+            arm = match hand.use_anim {
+                Some(UseAnim::Eat(_)) => arm * lowered,
+                _ => lowered * arm,
             };
             // Vanilla `submitArmWithItem`'s crossbow branch: a charged one
             // held still in the main hand turns toward the crosshair.
@@ -250,8 +287,34 @@ impl HeldItemPipeline {
                 &item.item_tints,
                 ItemMarks::default(),
             );
+            if skin.is_some() {
+                self.shared.bind_texture(pass, skin);
+            }
             pass.set_vertex_buffer(0, buffer);
             pass.draw(vertex_count, 1, 0, instance);
+            if skin.is_some() {
+                self.shared.bind_texture(pass, None);
+            }
+            if item.glint && self.glint.ready() {
+                let marks = self.glint.marks_for(&item.model);
+                let instance = self.shared.push_item(
+                    frame,
+                    &model,
+                    Mat3::from_mat4(hand_pose),
+                    light.lane(),
+                    &[],
+                    marks,
+                );
+                glints.push((buffer, vertex_count, instance));
+            }
+        }
+        if !glints.is_empty() {
+            self.glint.bind(pass, &self.shared, frame);
+            for (buffer, vertex_count, instance) in glints {
+                pass.set_vertex_buffer(0, buffer);
+                pass.draw(vertex_count, 1, 0, instance);
+            }
+            self.shared.bind_texture(pass, None);
         }
     }
 
@@ -276,7 +339,8 @@ impl HeldItemPipeline {
         self.preview.bind(pass, frame, self.pipeline);
         for hand in hands {
             let item = hand.item;
-            let Some((buffer, vertex_count)) = meshes.mesh_handle(&item.model) else {
+            // Eternal: a player head binds its owner's skin.
+            let Some((buffer, vertex_count, skin)) = meshes.skinned_mesh_handle(&item.model) else {
                 continue;
             };
             let display = self.third_person_display(item, hand.right_arm);
@@ -288,8 +352,14 @@ impl HeldItemPipeline {
                 &item.item_tints,
                 ItemMarks::default(),
             );
+            if skin.is_some() {
+                self.preview.bind_texture(pass, skin);
+            }
             pass.set_vertex_buffer(0, buffer);
             pass.draw(vertex_count, 1, 0, instance);
+            if skin.is_some() {
+                self.preview.bind_texture(pass, None);
+            }
         }
     }
 
@@ -300,9 +370,11 @@ impl HeldItemPipeline {
     ) {
         self.pipeline.destroy(device);
         self.pipeline = item_entity::create_pipeline(device, targets, self.shared.pipeline_layout);
+        self.glint.recreate_pipeline(device, targets, &self.shared);
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
+        self.glint.destroy(device);
         self.pipeline.destroy(device);
         self.shared.destroy(device);
         self.preview.destroy(device);

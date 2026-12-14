@@ -1,0 +1,160 @@
+# Eternal: a timing run, not a check. A SkyBlock-island-sized field of
+# about 2,900 block entities, all within the 64-block block-entity view
+# distance and in view: 24 rows of 41 x 3 chests, trapped chests, ender
+# chests, shulker boxes, patterned banners, decorated pots with sherds and
+# copper chests, with VSync and the frame limit off. Three `frame_times`
+# lines: batched (`world::block_entity_render`), as before (the
+# `block_entity_batching` option off), and batched again; each after a
+# shot of the field, 100 ticks apart, which must match.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 260, block_entity_batching = true }
+
+[[step]]
+chat = '/gamemode creative'
+
+[[step]]
+chat = '/gamerule doMobSpawning false'
+
+[[step]]
+chat = '/tp @s 7200.5 -60 7194.5 0 40'
+
+[[step]]
+expect = { block = "grass_block", at = [7200, -61, 7240] }
+
+[[step]]
+chat = '/setblock 7200 -45 7194 minecraft:glass'
+
+[[step]]
+expect = { block = "glass", at = [7200, -45, 7194] }
+
+[[step]]
+chat = '/tp @s 7200.5 -44 7194.5 0 40'
+
+[[step]]
+chat = '/fill 7180 -60 7200 7220 -58 7200 minecraft:chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7202 7220 -58 7202 minecraft:trapped_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7204 7220 -58 7204 minecraft:ender_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7206 7220 -58 7206 minecraft:red_shulker_box'
+
+[[step]]
+chat = '/fill 7180 -60 7208 7220 -58 7208 minecraft:white_banner[rotation=0]{patterns:[{pattern:"minecraft:stripe_top",color:"red"},{pattern:"minecraft:cross",color:"blue"}]}'
+
+[[step]]
+chat = '/fill 7180 -60 7210 7220 -58 7210 minecraft:decorated_pot[facing=north]{sherds:["minecraft:arms_up_pottery_sherd","minecraft:brick","minecraft:skull_pottery_sherd","minecraft:brick"]}'
+
+[[step]]
+chat = '/fill 7180 -60 7212 7220 -58 7212 minecraft:copper_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7214 7220 -58 7214 minecraft:blue_shulker_box'
+
+[[step]]
+chat = '/fill 7180 -60 7216 7220 -58 7216 minecraft:chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7218 7220 -58 7218 minecraft:trapped_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7220 7220 -58 7220 minecraft:ender_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7222 7220 -58 7222 minecraft:red_shulker_box'
+
+[[step]]
+chat = '/fill 7180 -60 7224 7220 -58 7224 minecraft:white_banner[rotation=0]{patterns:[{pattern:"minecraft:stripe_top",color:"red"},{pattern:"minecraft:cross",color:"blue"}]}'
+
+[[step]]
+chat = '/fill 7180 -60 7226 7220 -58 7226 minecraft:decorated_pot[facing=north]{sherds:["minecraft:arms_up_pottery_sherd","minecraft:brick","minecraft:skull_pottery_sherd","minecraft:brick"]}'
+
+[[step]]
+chat = '/fill 7180 -60 7228 7220 -58 7228 minecraft:copper_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7230 7220 -58 7230 minecraft:blue_shulker_box'
+
+[[step]]
+chat = '/fill 7180 -60 7232 7220 -58 7232 minecraft:chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7234 7220 -58 7234 minecraft:trapped_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7236 7220 -58 7236 minecraft:ender_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7238 7220 -58 7238 minecraft:red_shulker_box'
+
+[[step]]
+chat = '/fill 7180 -60 7240 7220 -58 7240 minecraft:white_banner[rotation=0]{patterns:[{pattern:"minecraft:stripe_top",color:"red"},{pattern:"minecraft:cross",color:"blue"}]}'
+
+[[step]]
+chat = '/fill 7180 -60 7242 7220 -58 7242 minecraft:decorated_pot[facing=north]{sherds:["minecraft:arms_up_pottery_sherd","minecraft:brick","minecraft:skull_pottery_sherd","minecraft:brick"]}'
+
+[[step]]
+chat = '/fill 7180 -60 7244 7220 -58 7244 minecraft:copper_chest[facing=south]'
+
+[[step]]
+chat = '/fill 7180 -60 7246 7220 -58 7246 minecraft:blue_shulker_box'
+
+[[step]]
+expect = { block = "blue_shulker_box", at = [7220, -58, 7246] }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "field"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+# The same field drawn as before, one draw per part and layer from lists
+# built each frame: the shot should match, and the timing shows the gain.
+[[step]]
+option = { block_entity_batching = false }
+
+[[step]]
+wait_ticks = 100
+
+[[step]]
+screenshot = "field_unbatched"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+option = { block_entity_batching = true }
+
+[[step]]
+wait_ticks = 100
+
+[[step]]
+screenshot = "field_again"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+# The far banners' coplanar pattern layers settle a few pixels apart
+# between the two vertex shaders; everything else matches.
+[[step]]
+match_screenshots = ["field", "field_unbatched"]
+max_differing_pixels = 300
+
+[[step]]
+match_screenshots = ["field", "field_again"]
+
+[[step]]
+chat = "/fill 7180 -60 7200 7220 -58 7246 minecraft:air"
+
+[[step]]
+chat = "/setblock 7200 -45 7194 minecraft:air"

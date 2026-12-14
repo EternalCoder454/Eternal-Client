@@ -214,7 +214,26 @@ pub struct PalettedContainer {
     strategy: Strategy,
     palette: Palette,
     storage: BitStorage,
+    /// Eternal: edits since the last uniformity check.
+    edits: EditCount,
 }
+
+/// Eternal: edits since a container last checked whether it went uniform.
+/// Never part of what two containers compare equal on.
+#[derive(Clone, Copy, Debug, Default)]
+struct EditCount(u8);
+
+impl PartialEq for EditCount {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Eternal: a container checks whether it went uniform once per this many
+/// edits that changed a value. The check stops at the first entry that
+/// differs, so a busy section pays a few reads, and a uniform one shrinks
+/// from 2 KB (blocks) or 64 B (biomes) back to a single value.
+const COMPACT_EVERY: u8 = 16;
 
 impl PalettedContainer {
     /// An all-zero container (air, or the first biome).
@@ -223,7 +242,18 @@ impl PalettedContainer {
             strategy,
             palette: Palette::SingleValue(0),
             storage: BitStorage::new(0, strategy.entry_count()),
+            edits: EditCount::default(),
         }
+    }
+
+    /// Eternal: the bytes the container holds on the heap, for memory
+    /// measurements.
+    pub fn heap_bytes(&self) -> usize {
+        let palette = match &self.palette {
+            Palette::List(ids) => ids.capacity() * size_of::<u32>(),
+            _ => 0,
+        };
+        self.storage.data.len() * size_of::<u64>() + palette
     }
 
     /// Vanilla `PalettedContainer.read`: the bit count, the palette, then the
@@ -241,6 +271,7 @@ impl PalettedContainer {
             strategy,
             palette,
             storage,
+            edits: EditCount::default(),
         })
     }
 
@@ -291,7 +322,28 @@ impl PalettedContainer {
     pub fn get_and_set(&mut self, x: u32, y: u32, z: u32, value: u32, registry_size: usize) -> u32 {
         let id = self.id_for(value, registry_size);
         let index = self.index(x, y, z);
-        self.palette.value_for(self.storage.get_and_set(index, id))
+        let old = self.palette.value_for(self.storage.get_and_set(index, id));
+        // Eternal: shrink back to one value when edits made it uniform again.
+        if old != value && matches!(self.palette, Palette::List(_)) {
+            self.edits.0 += 1;
+            if self.edits.0 >= COMPACT_EVERY {
+                self.edits.0 = 0;
+                self.compact_if_uniform();
+            }
+        }
+        old
+    }
+
+    /// Eternal: drops a list palette and its storage for a single value when
+    /// every entry holds the same one. Vanilla never shrinks a container.
+    fn compact_if_uniform(&mut self) {
+        let first = self.palette.value_for(self.storage.get(0));
+        let uniform = (1..self.strategy.entry_count())
+            .all(|i| self.palette.value_for(self.storage.get(i)) == first);
+        if uniform {
+            self.palette = Palette::SingleValue(first);
+            self.storage = BitStorage::new(0, self.strategy.entry_count());
+        }
     }
 
     /// Vanilla `Palette.idFor`, growing the container through `on_resize`
@@ -326,6 +378,7 @@ impl PalettedContainer {
             strategy,
             palette: Palette::empty(kind),
             storage: BitStorage::new(storage_bits, strategy.entry_count()),
+            edits: EditCount::default(),
         };
         for i in 0..strategy.entry_count() {
             let entry = self.palette.value_for(self.storage.get(i));
@@ -523,6 +576,43 @@ mod tests {
     /// Sections vanilla's `LevelChunkSection.write` produced, one per palette
     /// kind (`CodecOracle.sections`), read back entry by entry and written
     /// out byte for byte.
+    #[test]
+    fn a_section_that_goes_uniform_shrinks_to_one_value() {
+        let mut c = PalettedContainer::new(Strategy::BlockStates);
+        // Fill with stone, then mix in 20 other blocks, then put them back.
+        for i in 0..4096u32 {
+            c.get_and_set(i & 15, (i >> 8) & 15, (i >> 4) & 15, 1, 100);
+        }
+        for i in 0..20u32 {
+            c.get_and_set(i, 0, 0, 2, 100);
+        }
+        assert!(c.single_value().is_none());
+        assert!(c.heap_bytes() > 0);
+        for i in 0..20u32 {
+            c.get_and_set(i, 0, 0, 1, 100);
+        }
+        // A check ran within the last 16 edits; push it over if not.
+        for _ in 0..16 {
+            c.get_and_set(0, 1, 0, 1, 100);
+        }
+        assert_eq!(c.get(3, 0, 0), 1);
+        assert_eq!(c.get(0, 1, 0), 1);
+        // Those writes changed nothing, so run the check by hand.
+        c.compact_if_uniform();
+        assert_eq!(c.single_value(), Some(1));
+        assert_eq!(c.heap_bytes(), 0);
+        // Edited back and forth it compacts on its own, with no manual check.
+        for _ in 0..8 {
+            c.get_and_set(1, 1, 1, 9, 100);
+            c.get_and_set(1, 1, 1, 1, 100);
+        }
+        assert_eq!(c.single_value(), Some(1));
+        // And it grows back on a different block.
+        c.get_and_set(5, 5, 5, 7, 100);
+        assert_eq!(c.get(5, 5, 5), 7);
+        assert_eq!(c.get(4, 5, 5), 1);
+    }
+
     #[test]
     fn matches_vanilla_encoder() {
         for (name, distinct_states, distinct_biomes) in [

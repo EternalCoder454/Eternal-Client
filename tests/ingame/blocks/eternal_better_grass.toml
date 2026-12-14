@@ -1,0 +1,274 @@
+# Eternal: Better Grass. A hillside in three terraces, rising to the north,
+# with strips of grass, dirt path, podzol and snow-covered grass (snow layers
+# on every terrace), and short grass beside a snow layer on the east. Off is
+# vanilla: each terrace step shows its dirt side. Fancy shows the top texture
+# on a step where the same block lies below, the snowy strip turns white where
+# snow lies beside it, and the plants stand on a snow layer. Fast does the top
+# texture on every side. Screenshots: off, fancy, fast.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 5005 -50 5026 180 28"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 4994 -62 5002 5016 -50 5014 minecraft:air"
+
+[[step]]
+chat = "/fill 4996 -63 5010 4999 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -60 5010 4999 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5010 5003 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -60 5010 5003 -60 5013 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5010 5007 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -60 5010 5007 -60 5013 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5010 5011 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -60 5010 5011 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 4996 -63 5007 4999 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -59 5007 4999 -59 5009 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5007 5003 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -59 5007 5003 -59 5009 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5007 5007 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -59 5007 5007 -59 5009 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5007 5011 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -59 5007 5011 -59 5009 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 4996 -63 5004 4999 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -58 5004 4999 -58 5006 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5004 5003 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -58 5004 5003 -58 5006 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5004 5007 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -58 5004 5007 -58 5006 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5004 5011 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -58 5004 5011 -58 5006 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5008 -59 5010 5011 -59 5013 minecraft:snow"
+
+[[step]]
+chat = "/fill 5008 -58 5007 5011 -58 5009 minecraft:snow"
+
+[[step]]
+chat = "/fill 5008 -57 5004 5011 -57 5006 minecraft:snow"
+
+[[step]]
+chat = "/fill 5012 -63 5010 5014 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5012 -60 5010 5013 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5012 -59 5010 5013 -59 5013 minecraft:short_grass"
+
+[[step]]
+chat = "/fill 5014 -60 5010 5014 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5014 -59 5010 5014 -59 5013 minecraft:snow"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 4994 -62 5002 5016 -50 5014 minecraft:air"
+
+[[step]]
+chat = "/fill 4996 -63 5010 4999 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -60 5010 4999 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5010 5003 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -60 5010 5003 -60 5013 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5010 5007 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -60 5010 5007 -60 5013 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5010 5011 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -60 5010 5011 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 4996 -63 5007 4999 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -59 5007 4999 -59 5009 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5007 5003 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -59 5007 5003 -59 5009 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5007 5007 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -59 5007 5007 -59 5009 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5007 5011 -60 5009 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -59 5007 5011 -59 5009 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 4996 -63 5004 4999 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 4996 -58 5004 4999 -58 5006 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5000 -63 5004 5003 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5000 -58 5004 5003 -58 5006 minecraft:dirt_path"
+
+[[step]]
+chat = "/fill 5004 -63 5004 5007 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5004 -58 5004 5007 -58 5006 minecraft:podzol"
+
+[[step]]
+chat = "/fill 5008 -63 5004 5011 -59 5006 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5008 -58 5004 5011 -58 5006 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5008 -59 5010 5011 -59 5013 minecraft:snow"
+
+[[step]]
+chat = "/fill 5008 -58 5007 5011 -58 5009 minecraft:snow"
+
+[[step]]
+chat = "/fill 5008 -57 5004 5011 -57 5006 minecraft:snow"
+
+[[step]]
+chat = "/fill 5012 -63 5010 5014 -61 5013 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5012 -60 5010 5013 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5012 -59 5010 5013 -59 5013 minecraft:short_grass"
+
+[[step]]
+chat = "/fill 5014 -60 5010 5014 -60 5013 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 5014 -59 5010 5014 -59 5013 minecraft:snow"
+
+[[step]]
+expect = { block = "podzol", at = [5005, -60, 5011] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "dirt_path", at = [5001, -59, 5008] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "snow", at = [5009, -57, 5006] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "short_grass", at = [5013, -59, 5011] }
+timeout_ms = 20000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+option = { better_grass = 0 }
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { better_grass = 2 }
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "fancy"
+
+[[step]]
+option = { better_grass = 1 }
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "fast"
+
+[[step]]
+option = { better_grass = 2 }
+
+[[step]]
+wait_ms = 1000

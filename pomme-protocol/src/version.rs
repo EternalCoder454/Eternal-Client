@@ -196,7 +196,7 @@ pub(crate) fn embedded_get<T>(
 /// embedded tables but no entry here (the staging state while its
 /// translation is built) pings with the right version but stays un-joinable.
 pub const TRANSLATED: &[i32] = &[
-    776, 775, 774, 773, 772, 771, 770, 769, 768, 767, 766, 765, 764, 763,
+    778, 776, 775, 774, 773, 772, 771, 770, 769, 768, 767, 766, 765, 764, 763,
 ];
 
 /// Whether a server speaking `protocol` can be joined: the native version,
@@ -244,8 +244,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "26.3", "26.2", "26.1.2", "1.21.11", "1.21.10", "1.21.8", "1.21.6", "1.21.5",
-                "1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.2", "1.20.1",
+                "26.4", "26.3", "26.2", "26.1.2", "1.21.11", "1.21.10", "1.21.8", "1.21.6",
+                "1.21.5", "1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.2", "1.20.1",
             ]
         );
     }
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(ProtocolVersion::from_protocol(777).unwrap().name, "26.3");
         assert_eq!(ProtocolVersion::from_name("26.4").unwrap().protocol, 778);
         assert_eq!(ProtocolVersion::from_protocol(778).unwrap().name, "26.4");
-        assert!(!joinable(778));
+        assert!(joinable(778));
         assert_eq!(ProtocolVersion::from_name("26.2").unwrap().protocol, 776);
         assert_eq!(ProtocolVersion::from_name("26.1.2").unwrap().protocol, 775);
         assert_eq!(ProtocolVersion::from_protocol(775).unwrap().name, "26.1.2");

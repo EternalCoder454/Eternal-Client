@@ -1,0 +1,70 @@
+# Eternal: every kind of fire state draws as flames (floor, side and up
+# models), with no snow-like layer, next to its flammable neighbours.
+
+deterministic = false
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 2460.5 -60 2460.5 0 0"
+
+[[step]]
+expect = { player = { position = [2460.5, -60.0, 2460.5] } }
+
+[[step]]
+chat = "/fill 2456 -61 2463 2465 -57 2465 minecraft:air"
+
+[[step]]
+chat = "/setblock 2458 -60 2464 minecraft:oak_planks"
+
+[[step]]
+chat = "/setblock 2458 -60 2463 minecraft:fire[north=true,age=3]"
+
+[[step]]
+chat = "/setblock 2460 -60 2464 minecraft:oak_planks"
+
+[[step]]
+chat = "/setblock 2460 -59 2464 minecraft:oak_planks"
+
+[[step]]
+chat = "/setblock 2460 -60 2463 minecraft:fire[north=true,up=true,age=7]"
+
+[[step]]
+chat = "/setblock 2462 -60 2464 minecraft:netherrack"
+
+[[step]]
+chat = "/setblock 2462 -59 2464 minecraft:fire"
+
+[[step]]
+chat = "/setblock 2464 -60 2464 minecraft:soul_sand"
+
+[[step]]
+chat = "/setblock 2464 -59 2464 minecraft:soul_fire"
+
+[[step]]
+expect = { block = "fire", at = [2462, -59, 2464] }
+
+[[step]]
+look_at = [2461.0, -59.0, 2464.0]
+
+[[step]]
+wait_ticks = 30
+
+[[step]]
+screenshot = "states"
+
+[[step]]
+wait_ticks = 7
+
+[[step]]
+screenshot = "states_b"
+
+[[step]]
+wait_ticks = 13
+
+[[step]]
+screenshot = "states_c"

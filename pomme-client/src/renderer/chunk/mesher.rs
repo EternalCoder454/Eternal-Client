@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use pomme_block::BlockState;
 
 use super::block_lighter::{self, LightLevels, LightSource, VertexLight};
+// Eternal: overlay and emissive quads over connected-texture faces.
+mod ctm_extras;
 use super::occlusion_graph::{VisibilitySet, compute_visibility};
 use crate::position::ChunkPos;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
@@ -270,21 +273,61 @@ pub struct SectionMesh {
     /// Section-local bounds of the un-quantized vertex positions, for
     /// culling (rebase via the section origin).
     pub aabb: ChunkAABB,
-    /// Solid (opaque) indices first, then cutout indices. `solid_index_count`
-    /// splits the two so each renders in its own pass.
-    pub indices: Vec<u32>,
-    /// Number of leading `indices` that belong to the solid (no-discard) pass;
+    /// Eternal: the vertices hold whole quads in draw order, solid then
+    /// cutout then translucent, four to a quad, so the shared quad index
+    /// buffer draws them (Sodium's `SharedQuadIndexBuffer`): a layer's
+    /// indices are six per quad, counted here rather than stored.
+    ///
+    /// Solid then cutout indices, the opaque passes'.
+    pub opaque_index_count: u32,
+    /// Leading opaque indices that belong to the solid (no-discard) pass;
     /// the rest are cutout (discard) geometry.
     pub solid_index_count: u32,
-    /// Translucent indices into the same `vertices`, drawn in a separate
-    /// blended pass after opaque geometry.
-    pub translucent_indices: Vec<u32>,
+    /// Translucent indices, after the opaque ones, drawn in a separate
+    /// blended pass.
+    pub translucent_index_count: u32,
+    /// Eternal: the solid then cutout quads per facing, as
+    /// [`super::face_groups::pack`] packs them; each layer's quads are
+    /// sorted to match.
+    pub faces: [u32; 6],
+    /// Eternal: the section-local box around the translucent quads, which
+    /// [`super::translucent_sort`] watches the camera against.
+    pub translucent_bounds: Option<[[f32; 3]; 2]>,
 }
 
 impl SectionMesh {
-    /// Opaque then translucent indices, which share one slice.
-    pub fn index_len(&self) -> u32 {
-        (self.indices.len() + self.translucent_indices.len()) as u32
+    /// Quads in `vertices`, which the shared index buffer must reach.
+    pub fn quads(&self) -> u32 {
+        (self.vertices.len() / 4) as u32
+    }
+}
+
+/// [`linear_quads_into`] into a new buffer.
+#[cfg(test)]
+fn linear_quads(vertices: &[TerrainVertex], layers: [&[u32]; 3]) -> Vec<TerrainVertex> {
+    let mut out = Vec::new();
+    linear_quads_into(&mut out, vertices, layers);
+    out
+}
+
+/// Eternal: `layers`' quads' vertices into `out` (cleared first, so a sink
+/// reuses one buffer), in order, each quad's four laid out so
+/// [`super::quad_indices`]' pattern `0 1 2 2 3 0` draws its two triangles
+/// as its indices `a b c c d a` did. Every quad the mesher emits has that
+/// shape, the diagonal flip included (it starts one vertex on).
+fn linear_quads_into(
+    out: &mut Vec<TerrainVertex>,
+    vertices: &[TerrainVertex],
+    layers: [&[u32]; 3],
+) {
+    out.clear();
+    out.reserve(layers.iter().map(|l| l.len()).sum::<usize>() / 6 * 4);
+    for quad in layers.into_iter().flat_map(|l| l.as_chunks::<6>().0) {
+        debug_assert!(
+            quad[3] == quad[2] && quad[5] == quad[0],
+            "a quad indexed {quad:?}, not a b c c d a"
+        );
+        out.extend([quad[0], quad[1], quad[2], quad[4]].map(|i| vertices[i as usize]));
     }
 }
 
@@ -298,6 +341,12 @@ struct MeshSink {
     solid: Vec<u32>,
     cutout: Vec<u32>,
     translucent: Vec<u32>,
+    /// Eternal: the finished section's quads in draw order, kept between
+    /// sections for its capacity.
+    linear: Vec<TerrainVertex>,
+    /// Eternal: the block being meshed goes in the solid pass whatever its
+    /// sprite (Fast leaves).
+    force_solid: bool,
 }
 
 impl MeshSink {
@@ -305,22 +354,42 @@ impl MeshSink {
     /// (recording the split), the section-local AABB from the float positions
     /// and the vertices quantized so upload is a plain memcpy; `None` if it
     /// drew nothing. Leaves the sink empty for the next section.
-    fn finish(&mut self, section_index: i32, format: TerrainFormat) -> Option<SectionMesh> {
-        let section =
-            (!self.solid.is_empty() || !self.cutout.is_empty() || !self.translucent.is_empty())
-                .then(|| {
-                    let mut indices = Vec::with_capacity(self.solid.len() + self.cutout.len());
-                    indices.extend_from_slice(&self.solid);
-                    indices.extend_from_slice(&self.cutout);
-                    SectionMesh {
-                        section_index,
-                        vertices: TerrainVertices::pack(format, &self.vertices),
-                        aabb: section_aabb(&self.vertices),
-                        indices,
-                        solid_index_count: self.solid.len() as u32,
-                        translucent_indices: self.translucent.clone(),
-                    }
-                });
+    ///
+    /// Eternal: the translucent quads sort far to near from `camera`
+    /// (section-local), as vanilla's `SectionCompiler` sorts them.
+    fn finish(
+        &mut self,
+        section_index: i32,
+        format: TerrainFormat,
+        camera: [f32; 3],
+    ) -> Option<SectionMesh> {
+        let section = (!self.solid.is_empty()
+            || !self.cutout.is_empty()
+            || !self.translucent.is_empty())
+        .then(|| {
+            let vertices = &self.vertices;
+            let position = |i: u32| vertices[i as usize].position;
+            let solid_faces = super::face_groups::sort(position, &mut self.solid);
+            let cutout_faces = super::face_groups::sort(position, &mut self.cutout);
+            let translucent_bounds =
+                super::translucent_sort::sort_far_to_near(position, &mut self.translucent, camera);
+            linear_quads_into(
+                &mut self.linear,
+                &self.vertices,
+                [&self.solid[..], &self.cutout[..], &self.translucent[..]],
+            );
+            let quads = &self.linear;
+            SectionMesh {
+                section_index,
+                vertices: TerrainVertices::pack(format, quads),
+                aabb: section_aabb(quads),
+                opaque_index_count: (self.solid.len() + self.cutout.len()) as u32,
+                solid_index_count: self.solid.len() as u32,
+                translucent_index_count: self.translucent.len() as u32,
+                faces: super::face_groups::pack(solid_faces, cutout_faces),
+                translucent_bounds,
+            }
+        });
         self.vertices.clear();
         self.solid.clear();
         self.cutout.clear();
@@ -334,9 +403,9 @@ impl MeshSink {
     // TODO: vanilla reads the transparency of the quad's UV area
     // (`FaceBakery`), not the whole sprite's.
     fn layer_for(&mut self, region: AtlasRegion) -> (&mut Vec<TerrainVertex>, &mut Vec<u32>) {
-        let indices = if region.translucent {
+        let indices = if region.translucent && !self.force_solid {
             &mut self.translucent
-        } else if region.opaque {
+        } else if region.opaque || self.force_solid {
             &mut self.solid
         } else {
             &mut self.cutout
@@ -376,6 +445,8 @@ pub struct ChunkMeshData {
     /// in-flight bulk mesh can never clobber a section a newer edit already
     /// uploaded (the edit always enqueues a higher epoch after its write).
     pub upload_epoch: u64,
+    /// Eternal: the camera the translucent quads were sorted from.
+    pub sorted_for: glam::DVec3,
     /// Per-section cave-cull visibility, one entry per index in `replaced`
     /// (including now-empty sections, which connect all faces).
     pub visibility: Vec<(i32, VisibilitySet)>,
@@ -556,13 +627,13 @@ pub fn dry_foliage_color(climate: &BiomeClimate, colormap: &Colormap) -> [f32; 3
         .unwrap_or_else(|| colormap.lookup(climate.temperature, climate.downfall))
 }
 
-/// Vanilla's default biome-blend radius. Pomme does not expose the graphics
-/// option yet, so tint rendering uses the vanilla default while matching
-/// `ClientLevel.calculateBlockTint`'s integer-channel averaging exactly.
-pub const DEFAULT_BIOME_BLEND_RADIUS: i32 = 2;
+// Eternal: the biome-blend radius is Video Settings' Biome Blend
+// (`mesh_options::biome_blend`), averaged as `ClientLevel.calculateBlockTint`
+// averages its integer channels.
 
 pub fn blend_color(x: i32, z: i32, color_at: impl FnMut(i32, i32) -> [f32; 3]) -> [f32; 3] {
-    blend_color_with_radius(x, z, DEFAULT_BIOME_BLEND_RADIUS, color_at)
+    // Eternal: Video Settings' Biome Blend.
+    blend_color_with_radius(x, z, super::mesh_options::biome_blend(), color_at)
 }
 
 fn blend_color_with_radius(
@@ -826,6 +897,10 @@ impl BufferPool {
 }
 
 pub struct MeshDispatcher {
+    /// Eternal: the camera new jobs sort their translucent quads from.
+    camera: glam::DVec3,
+    /// Eternal: new jobs cull buried leaf faces ([`LEAF_CULL_DEPTH`]).
+    leaf_culling: super::leaf_culling::LeafCulling,
     result_rx: crossbeam_channel::Receiver<ChunkMeshData>,
     result_tx: crossbeam_channel::Sender<ChunkMeshData>,
     // Edits drain ahead of and uncapped by the bulk load lane (see
@@ -855,6 +930,38 @@ pub struct MeshDispatcher {
     /// A shader pack's block ids, meshed in its vertex format.
     pack: Option<Arc<PackBlockIds>>,
     pool: Arc<BufferPool>,
+    /// Eternal: moving blocks' meshes, kept for a tick.
+    moving_meshes: MovingMeshCache,
+}
+
+/// Eternal: what [`MeshDispatcher::mesh_moving_block`] builds, by block
+/// state, cell and model seed, at a `base` of zero. A moving piston or a
+/// falling block only changes where it's drawn from frame to frame, so it
+/// meshes once a game tick (when its light or cell may have changed) and is
+/// shifted into place, not rebuilt every frame.
+#[derive(Default)]
+struct MovingMeshCache(Mutex<HashMap<MovingKey, (Instant, Arc<MovingParts>)>>);
+
+/// A moving block's state, cell and model seed.
+type MovingKey = (pomme_block::BlockState, [i32; 3], [i32; 3]);
+
+struct MovingParts {
+    vertices: Vec<TerrainVertex>,
+    solid: Vec<u32>,
+    cutout: Vec<u32>,
+    translucent: Vec<u32>,
+}
+
+/// How long a moving block's mesh is kept: a game tick.
+const MOVING_MESH_TTL: Duration = Duration::from_millis(50);
+
+impl MovingMeshCache {
+    fn clear(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
 }
 
 impl MeshDispatcher {
@@ -956,6 +1063,8 @@ impl MeshDispatcher {
             queue,
             claimed,
             published: HashMap::new(),
+            camera: glam::DVec3::ZERO,
+            leaf_culling: super::leaf_culling::LeafCulling::default(),
             workers,
             next_epoch: AtomicU64::new(1),
             render_view,
@@ -967,6 +1076,7 @@ impl MeshDispatcher {
             cardinal_lighting,
             pack: None,
             pool: Arc::new(BufferPool::new(worker_count)),
+            moving_meshes: MovingMeshCache::default(),
         }
     }
 
@@ -1007,10 +1117,12 @@ impl MeshDispatcher {
 
     pub fn set_biome_climate(&mut self, climate: Arc<HashMap<u32, BiomeClimate>>) {
         self.biome_climate = climate;
+        self.moving_meshes.clear();
     }
 
     pub(crate) fn set_block_tags(&mut self, tags: Arc<BlockTags>) {
         self.render_view.set_tags(tags);
+        self.moving_meshes.clear();
     }
 
     /// How each block state looks in distant terrain, from this
@@ -1044,6 +1156,7 @@ impl MeshDispatcher {
         camera: glam::DVec3,
         requests: Vec<MeshRequest>,
     ) {
+        self.camera = camera;
         let mut previous = std::mem::take(&mut self.published);
         let mut recompiles = Vec::new();
         let mut initial = Vec::new();
@@ -1084,6 +1197,18 @@ impl MeshDispatcher {
             },
             pool: Arc::clone(&self.pool),
         }
+    }
+
+    /// Eternal: whether jobs made from here on cull buried leaf faces;
+    /// returns whether that changed, so the caller can mesh again.
+    pub fn set_leaf_culling(&mut self, mode: super::leaf_culling::LeafCulling) -> bool {
+        std::mem::replace(&mut self.leaf_culling, mode) != mode
+    }
+
+    /// Eternal: where the camera is, for the jobs made from here on to sort
+    /// their translucent quads from.
+    pub fn set_camera(&mut self, camera: glam::DVec3) {
+        self.camera = camera;
     }
 
     /// The newest generation a worker has taken for `pos`.
@@ -1141,6 +1266,53 @@ impl MeshDispatcher {
         seed_pos: [i32; 3],
         base: [f32; 3],
     ) -> MovingBlockMesh {
+        // Eternal: meshed once a tick at the origin, then moved to `base`.
+        let key = (state, cell, seed_pos);
+        let now = Instant::now();
+        let lock = || {
+            self.moving_meshes
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        let cached = lock()
+            .get(&key)
+            .filter(|(at, _)| now.duration_since(*at) < MOVING_MESH_TTL)
+            .map(|(_, parts)| Arc::clone(parts));
+        let parts = cached.unwrap_or_else(|| {
+            let parts = Arc::new(self.mesh_moving_parts(chunk_store, state, cell, seed_pos));
+            let mut entries = lock();
+            if entries.len() >= 256 {
+                entries.retain(|_, (at, _)| now.duration_since(*at) < MOVING_MESH_TTL);
+            }
+            entries.insert(key, (now, Arc::clone(&parts)));
+            parts
+        });
+        let base = glam::Vec3::from(base);
+        let moved: Vec<TerrainVertex> = parts
+            .vertices
+            .iter()
+            .map(|v| TerrainVertex {
+                position: (glam::Vec3::from(v.position) + base).to_array(),
+                ..*v
+            })
+            .collect();
+        MovingBlockMesh {
+            vertices: TerrainVertices::pack(self.format(), &moved),
+            solid: parts.solid.clone(),
+            cutout: parts.cutout.clone(),
+            translucent: parts.translucent.clone(),
+        }
+    }
+
+    /// The moving block's mesh with its model at the origin.
+    fn mesh_moving_parts(
+        &self,
+        chunk_store: &ChunkStore,
+        state: pomme_block::BlockState,
+        cell: [i32; 3],
+        seed_pos: [i32; 3],
+    ) -> MovingParts {
         let [x, y, z] = cell;
         let mut snapshot = self.build_snapshot(
             chunk_store,
@@ -1157,7 +1329,7 @@ impl MeshDispatcher {
             .block_state_table
             .block_state_data(state)
             .block_position_offset(x, z);
-        let model_pos = (glam::Vec3::from(base) + model_offset.as_vec3()).to_array();
+        let model_pos = model_offset.as_vec3().to_array();
         emit_block_model(
             &mut sink,
             model_pos,
@@ -1171,8 +1343,8 @@ impl MeshDispatcher {
             z,
         );
         snapshot.flatten_shade(&mut sink.vertices);
-        MovingBlockMesh {
-            vertices: TerrainVertices::pack(self.format(), &sink.vertices),
+        MovingParts {
+            vertices: sink.vertices,
             solid: sink.solid,
             cutout: sink.cutout,
             translucent: sink.translucent,
@@ -1208,6 +1380,8 @@ impl MeshDispatcher {
             climates: None,
             light_levels: None,
             tint_biome: None,
+            camera: self.camera,
+            leaf_culling: self.leaf_culling,
         }
     }
 
@@ -1453,7 +1627,7 @@ impl MeshQueue {
 /// Run mesh workers below normal priority so the OS preempts them for the
 /// main/render thread during a load burst, while they still use idle cores.
 #[cfg(windows)]
-fn lower_current_thread_priority() {
+pub(crate) fn lower_current_thread_priority() {
     const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -1465,8 +1639,22 @@ fn lower_current_thread_priority() {
     }
 }
 
-#[cfg(not(windows))]
-fn lower_current_thread_priority() {
+// Eternal: Linux nice values belong to the thread, so `setpriority` with
+// `who` 0 lowers only the calling worker, the way BELOW_NORMAL does above.
+#[cfg(target_os = "linux")]
+pub(crate) fn lower_current_thread_priority() {
+    const PRIO_PROCESS: i32 = 0;
+    const NICE: i32 = 5;
+    unsafe extern "C" {
+        fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+    }
+    unsafe {
+        setpriority(PRIO_PROCESS, 0, NICE);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub(crate) fn lower_current_thread_priority() {
     // TODO: lower priority on non-Windows (libc::nice / pthread_setschedparam).
 }
 
@@ -1493,6 +1681,11 @@ struct ChunkStoreSnapshot {
     /// tints a moving block from the biome of the cell it left. `None` for
     /// terrain, which blends the biomes around each block.
     tint_biome: Option<u32>,
+    /// Eternal: where the camera was as the job was made, which the
+    /// translucent quads sort from.
+    camera: glam::DVec3,
+    /// Eternal: leaf faces buried in a canopy go ([`LEAF_CULL_DEPTH`]).
+    leaf_culling: super::leaf_culling::LeafCulling,
 }
 
 /// An axis-aligned box of grid cells, laid out X-major then Z, Y innermost
@@ -1569,7 +1762,8 @@ impl ClimateCache {
     fn new(pos: ChunkPos, ys: std::ops::Range<i32>) -> Self {
         // A tint samples its block's Y or one off it (`tint_sample_y`), blended
         // over the X/Z radius around blocks up to one outside the column.
-        let reach = 1 + DEFAULT_BIOME_BLEND_RADIUS;
+        // Eternal: as far as the widest Biome Blend reaches.
+        let reach = 1 + super::mesh_options::MAX_BIOME_BLEND;
         Self {
             indices: LazyGrid::new(GridBox::spanning(
                 Self::cell([pos.x * 16 - reach, ys.start - 2, pos.z * 16 - reach]),
@@ -1682,7 +1876,46 @@ impl ChunkStoreSnapshot {
     fn face_shown_of(&self, data: &BlockStateData, pos: [i32; 3], direction: Direction) -> bool {
         let offset = direction.offset();
         let neighbour = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
-        should_render_face(data, self.state_data(neighbour), direction)
+        let neighbour_data = self.state_data(neighbour);
+        // Eternal: Fast leaves hide every face between two leaves.
+        let fast_leaves =
+            super::mesh_options::fast_leaves() && data.is_leaves() && neighbour_data.is_leaves();
+        should_render_face(data, neighbour_data, direction)
+            && !fast_leaves
+            && !(data.is_leaves()
+                && neighbour_data.is_leaves()
+                && self.leaf_hidden(pos, neighbour, offset))
+    }
+
+    /// Eternal: whether Leaf Culling's mode hides a leaf face that looks at
+    /// a leaf across `offset`.
+    fn leaf_hidden(&self, pos: [i32; 3], neighbour: [i32; 3], offset: [i32; 3]) -> bool {
+        use super::leaf_culling::LeafCulling;
+        match self.leaf_culling {
+            LeafCulling::Off => false,
+            LeafCulling::Depth => self.leaves_beyond(neighbour, offset),
+            LeafCulling::Fast => true,
+            LeafCulling::Check => {
+                let behind = [pos[0] - offset[0], pos[1] - offset[1], pos[2] - offset[2]];
+                self.state_data(behind).is_leaves()
+            }
+        }
+    }
+
+    /// Eternal: whether the [`LEAF_CULL_DEPTH`] - 1 blocks past `from` along
+    /// `offset` are leaves too, so a leaf face looking that way is buried
+    /// that deep in the canopy. Past the meshed span's border it says no,
+    /// keeping the face.
+    fn leaves_beyond(&self, from: [i32; 3], offset: [i32; 3]) -> bool {
+        let Some(blocks) = &self.blocks else {
+            return false;
+        };
+        (1..LEAF_CULL_DEPTH).all(|i| {
+            let [x, y, z] = std::array::from_fn(|axis| from[axis] + offset[axis] * i);
+            blocks
+                .get(x, y, z)
+                .is_some_and(|state| self.block_state_table.block_state_data(state).is_leaves())
+        })
     }
 }
 
@@ -2083,7 +2316,11 @@ fn mesh_chunk_snapshot(
             }
             local_z += step;
         }
-        if let Some(section) = sink.finish(si, TerrainFormat::of(&snapshot.pack)) {
+        let camera = (snapshot.camera
+            - glam::DVec3::new(world_x.into(), section_y.into(), world_z.into()))
+        .as_vec3()
+        .to_array();
+        if let Some(section) = sink.finish(si, TerrainFormat::of(&snapshot.pack), camera) {
             sections.push(section);
         }
     }
@@ -2098,6 +2335,7 @@ fn mesh_chunk_snapshot(
         incarnation: 0,
         content_gen: 0,
         upload_epoch: 0,
+        sorted_for: snapshot.camera,
         visibility,
         timing: None,
         queue_ms: 0.0,
@@ -2122,6 +2360,10 @@ fn emit_block_model(
     by: i32,
     bz: i32,
 ) -> bool {
+    // Eternal: connected textures; `None` for nearly every block.
+    let ctm = uv_map.ctm().block(registry, state);
+    // Eternal: Better Grass; `None` for nearly every block.
+    let better = uv_map.better_grass().block(registry, state);
     if let Some(baked) = registry.get_baked_model(state, seed) {
         emit_quads(
             sink,
@@ -2130,6 +2372,8 @@ fn emit_block_model(
             baked.quads.iter(),
             snapshot,
             uv_map,
+            ctm.as_ref(),
+            better.as_ref(),
             bx,
             by,
             bz,
@@ -2142,6 +2386,8 @@ fn emit_block_model(
             quads.iter().copied(),
             snapshot,
             uv_map,
+            ctm.as_ref(),
+            better.as_ref(),
             bx,
             by,
             bz,
@@ -2162,6 +2408,41 @@ fn emit_block_model(
         emit_missing_cube(sink, model_pos, snapshot, uv_map, bx, by, bz);
         return false;
     }
+    // Eternal: better snow lays a snow layer under a plant beside snow.
+    if let Some(better) = &better
+        && let Some(region) =
+            better.snow_under([bx, by, bz], &|[x, y, z]| snapshot.get_block_state(x, y, z))
+    {
+        let offset = snapshot
+            .block_state_table
+            .block_state_data(state)
+            .block_position_offset(bx, bz)
+            .as_vec3();
+        let (mut positions, uvs) = cube_face_geometry(Direction::Up);
+        for position in &mut positions {
+            position[1] = 2.0 / 16.0;
+        }
+        let lights = quad_light(
+            snapshot,
+            false,
+            [bx, by, bz],
+            &positions,
+            Some(Direction::Up),
+            Some(Direction::Up),
+            None,
+            0,
+        );
+        emit_face(
+            sink,
+            (glam::Vec3::from(model_pos) - offset).to_array(),
+            &positions,
+            Some(Direction::Up),
+            &uvs,
+            lights,
+            region,
+            PACKED_WHITE_SHIFTED,
+        );
+    }
     true
 }
 
@@ -2173,7 +2454,9 @@ fn smooth_lighting(
     state: BlockState,
     ambient_occlusion: bool,
 ) -> bool {
+    // Eternal: Smooth Lighting can be off.
     ambient_occlusion
+        && super::mesh_options::smooth_lighting()
         && snapshot
             .block_state_table
             .block_state_data(state)
@@ -2225,6 +2508,8 @@ fn emit_quads<'q>(
     quads: impl Iterator<Item = &'q crate::world::block::model::BakedQuad> + Clone,
     snapshot: &ChunkStoreSnapshot,
     uv_map: &AtlasUVMap,
+    ctm: Option<&super::ctm::BlockCtm<'_>>,
+    better: Option<&super::better_grass::BlockBetter<'_>>,
     bx: i32,
     by: i32,
     bz: i32,
@@ -2235,6 +2520,8 @@ fn emit_quads<'q>(
         .is_some_and(|quad| quad.ambient_occlusion);
     let smooth = smooth_lighting(snapshot, state, first_ao);
     let data = snapshot.block_state_table.block_state_data(state);
+    // Eternal: Fast leaves are opaque.
+    sink.force_solid = super::mesh_options::fast_leaves() && data.is_leaves();
     // A block's quads nearly all share one tint, and each costs a biome blend.
     let mut last_tint = (Tint::None, PACKED_WHITE_SHIFTED);
     for quad in quads {
@@ -2245,15 +2532,53 @@ fn emit_quads<'q>(
             continue;
         }
 
-        let region = uv_map.region(quad.texture);
-        if quad.tint != last_tint.0 {
+        let mut region = uv_map.region(quad.texture);
+        let direction = direction_from_positions(&quad.positions);
+        // Eternal: better grass shows a side's top texture.
+        let mut quad_tint = quad.tint;
+        if let Some(better) = better {
+            match better.face(quad.texture, direction, [bx, by, bz], &|[x, y, z]| {
+                snapshot.get_block_state(x, y, z)
+            }) {
+                super::better_grass::Face::Keep => {}
+                super::better_grass::Face::Skip => continue,
+                super::better_grass::Face::Replace(top, top_tint) => {
+                    region = top;
+                    quad_tint = top_tint;
+                }
+            }
+        }
+        if quad_tint != last_tint.0 {
             last_tint = (
-                quad.tint,
-                tint_color(quad.tint, snapshot, state, bx, by, bz),
+                quad_tint,
+                tint_color(quad_tint, snapshot, state, bx, by, bz),
             );
         }
         let tint = last_tint.1;
-        let direction = direction_from_positions(&quad.positions);
+        // Eternal: stacked connected panes leave out the edge between them.
+        if let Some(ctm) = ctm
+            && ctm.hides_edge(direction, quad.cullface, [bx, by, bz], &|[x, y, z]| {
+                snapshot.get_block_state(x, y, z)
+            })
+        {
+            continue;
+        }
+        // Eternal: connected textures pick the face's tile from its
+        // neighbours.
+        if let Some(ctm) = ctm
+            && let Some(connected) = ctm.region(
+                quad.texture,
+                &quad.positions,
+                &quad.uvs,
+                direction,
+                quad.cullface,
+                [bx, by, bz],
+                &|[x, y, z]| snapshot.get_block_state(x, y, z),
+                &|[x, y, z]| snapshot.get_biome(x, y, z),
+            )
+        {
+            region = connected;
+        }
         let lights = quad_light(
             snapshot,
             smooth,
@@ -2264,17 +2589,45 @@ fn emit_quads<'q>(
             quad.cullface,
             quad.emission,
         );
+        // Eternal: the end of a connected pane wall shows the glass frame.
+        let uvs = ctm
+            .and_then(|ctm| {
+                ctm.pane_end_uvs(
+                    quad.texture,
+                    &quad.positions,
+                    &quad.uvs,
+                    direction,
+                    quad.cullface,
+                )
+            })
+            .unwrap_or(quad.uvs);
         emit_face(
             sink,
             block_pos,
             &quad.positions,
             direction,
-            &quad.uvs,
+            &uvs,
             lights,
             region,
             tint,
         );
+        // Eternal: overlay rules and emissive sprites draw over the face.
+        if let Some(ctm) = ctm {
+            ctm_extras::emit(
+                sink,
+                ctm,
+                block_pos,
+                quad,
+                direction,
+                &uvs,
+                lights,
+                snapshot,
+                state,
+                [bx, by, bz],
+            );
+        }
     }
+    sink.force_solid = false;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2292,6 +2645,8 @@ fn emit_cube_faces(
     let tint = tint_color(textures.tint, snapshot, state, bx, by, bz);
     let smooth = smooth_lighting(snapshot, state, true);
     let data = snapshot.block_state_table.block_state_data(state);
+    // Eternal: Fast leaves are opaque.
+    sink.force_solid = super::mesh_options::fast_leaves() && data.is_leaves();
 
     for (i, dir) in CUBE_FACE_DIRS.iter().enumerate() {
         if !snapshot.face_shown_of(data, [bx, by, bz], *dir) {
@@ -2356,6 +2711,7 @@ fn emit_cube_faces(
             );
         }
     }
+    sink.force_solid = false;
 }
 
 // TODO: biome-based water color
@@ -2392,6 +2748,12 @@ fn face_occlusion_shape(block_state_data: &BlockStateData, direction: Direction)
 /// skips rendering against its own kind (`skipRendering`).
 // TODO: `IronBarsBlock.skipRendering` (panes and bars hide the edge strip
 // against a connected neighbour of their kind).
+/// Eternal: leaf culling (More Culling's depth mode). A leaf face looking
+/// into the canopy goes once this many leaves lie in front of it, so from any
+/// side the outer layers draw as vanilla's do, see-through gaps and all, and
+/// only faces buried behind them are skipped.
+pub(crate) const LEAF_CULL_DEPTH: i32 = 3;
+
 pub(crate) fn should_render_face(
     block_state_data: &BlockStateData,
     neighbour: &BlockStateData,
@@ -2403,6 +2765,12 @@ pub(crate) fn should_render_face(
         FaceShape::Mask(mask) => Some(mask),
     };
     if block_state_data.culls_same(direction) && block_state_data.id() == neighbour.id() {
+        return false;
+    }
+    // Eternal: panes and bars hide the faces they join each other by.
+    if std::ptr::eq(block_state_data.id(), neighbour.id())
+        && super::ctm::panes::joined_bars_hide(block_state_data, neighbour, direction)
+    {
         return false;
     }
     match (face_occlusion_shape(block_state_data, direction), occluder) {
@@ -2624,6 +2992,46 @@ fn block_face_tex_tint(
     }
 }
 
+/// Eternal: whether [`emit_fluid`] could draw any face of the fluid at
+/// `bx, by, bz`. It errs only towards yes: each face it rules out is one
+/// `emit_fluid` skips whatever the fluid's heights, so the inside of a sea,
+/// or water against stone, draws as before without working out its tint,
+/// corner heights and light.
+fn fluid_may_show(
+    snapshot: &ChunkStoreSnapshot,
+    state: pomme_block::BlockState,
+    bx: i32,
+    by: i32,
+    bz: i32,
+) -> bool {
+    let table = snapshot.block_state_table;
+    let data = table.block_state_data(state);
+    let kind = data.fluid().kind;
+    CUBE_FACE_DIRS.iter().any(|&dir| {
+        let [dx, dy, dz] = dir.offset();
+        let neighbour = table.block_state_data(snapshot.get_block_state(bx + dx, by + dy, bz + dz));
+        if same_fluid(neighbour, kind) {
+            return false;
+        }
+        match dir {
+            // Hidden only by a full-height surface under a covering block.
+            Direction::Up => true,
+            Direction::Down => {
+                !fluid_face_occluded_by_self(data, dir)
+                    && !fluid_face_occluded_by_state(neighbour, dir, MAX_FLUID_HEIGHT)
+            }
+            // A full neighbour hides a side of any height.
+            _ => {
+                !fluid_face_occluded_by_self(data, dir)
+                    && !matches!(
+                        face_occlusion_shape(neighbour, dir.opposite()),
+                        FaceShape::Full
+                    )
+            }
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn emit_fluid(
     sink: &mut MeshSink,
@@ -2636,6 +3044,11 @@ fn emit_fluid(
     by: i32,
     bz: i32,
 ) {
+    // Eternal: most of a sea's water shows no face; skip its tint, heights
+    // and light.
+    if !fluid_may_show(snapshot, state, bx, by, bz) {
+        return;
+    }
     let Some((model, tint)) = fluid_model_tint(kind, snapshot, bx, by, bz) else {
         return;
     };
@@ -3029,6 +3442,52 @@ pub(crate) fn cube_face_geometry(dir: Direction) -> ([[f32; 3]; 4], [[f32; 2]; 4
         face_positions(dir, from, to),
         face_uvs(dir, from, to, None, None),
     )
+}
+
+#[cfg(test)]
+mod linear_quad_tests {
+    use super::{TerrainVertex, linear_quads};
+    use crate::renderer::chunk::block_lighter::{LightLevels, VertexLight};
+    use crate::renderer::chunk::quad_indices;
+
+    fn vertex(n: u32) -> TerrainVertex {
+        TerrainVertex {
+            position: [n as f32, 0.0, 0.0],
+            sprite_uv: [0.0; 2],
+            sprite: 0,
+            face: 0,
+            light: VertexLight::flat(1.0, LightLevels::new(15, 0)),
+            tint: 0,
+            entity: 0,
+            flat_shade: 1.0,
+        }
+    }
+
+    /// The triangles `indices` draw, as their corners' positions.
+    fn triangles(vertices: &[TerrainVertex], indices: &[u32]) -> Vec<[f32; 3]> {
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| t.map(|i| vertices[i as usize].position[0]))
+            .collect()
+    }
+
+    #[test]
+    fn the_shared_pattern_draws_the_same_triangles_flipped_or_not() {
+        let vertices: Vec<_> = (0..12).map(vertex).collect();
+        // Plain, flipped (the mesher's AO diagonal), then plain in another
+        // layer.
+        let solid = [0, 1, 2, 2, 3, 0, 5, 6, 7, 7, 4, 5];
+        let translucent = [8, 9, 10, 10, 11, 8];
+        let linear = linear_quads(&vertices, [&solid, &[], &translucent]);
+        let pattern = quad_indices::pattern(3);
+        let before: Vec<_> = [&solid[..], &translucent[..]]
+            .iter()
+            .flat_map(|indices| triangles(&vertices, indices))
+            .collect();
+        assert_eq!(triangles(&linear, &pattern), before);
+    }
 }
 
 #[cfg(test)]

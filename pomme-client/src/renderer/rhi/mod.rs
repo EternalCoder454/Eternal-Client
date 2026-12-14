@@ -342,7 +342,10 @@ impl TextureDesc<'static> {
             extent.width,
             extent.height,
             TextureFormat::Depth32Float,
-            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            // Eternal: a shader pack's depth is copied in.
+            TextureUsages::RENDER_ATTACHMENT
+                | TextureUsages::TEXTURE_BINDING
+                | TextureUsages::COPY_DST,
         )
     }
 }
@@ -500,6 +503,9 @@ pub struct SamplerDesc {
     pub lod_max_clamp: f32,
     /// A comparison sampler for depth textures (GLSL's `sampler2DShadow`).
     pub compare: Option<CompareFunction>,
+    /// Eternal: anisotropic filtering's most samples; 1 is off. Where the
+    /// device can't, it's off.
+    pub max_anisotropy: f32,
 }
 
 impl SamplerDesc {
@@ -516,6 +522,7 @@ impl SamplerDesc {
             mipmap_filter: FilterMode::Nearest,
             lod_max_clamp: 0.0,
             compare: None,
+            max_anisotropy: 1.0,
         }
     }
 
@@ -708,6 +715,8 @@ pub enum CompareFunction {
     LessEqual,
     Greater,
     Always,
+    /// Eternal: for the enchantment glint, over its item's own depth.
+    Equal,
 }
 
 #[derive(Clone, Copy)]
@@ -806,6 +815,18 @@ impl BlendState {
         color: BlendComponent {
             src: BlendFactor::Zero,
             dst: BlendFactor::OneMinusSrcColor,
+        },
+        alpha: BlendComponent {
+            src: BlendFactor::Zero,
+            dst: BlendFactor::One,
+        },
+    };
+    /// Eternal: vanilla `BlendFunction.GLINT`, the enchantment glint:
+    /// the color adds itself squared, the alpha is kept.
+    pub const GLINT: Self = Self {
+        color: BlendComponent {
+            src: BlendFactor::SrcColor,
+            dst: BlendFactor::One,
         },
         alpha: BlendComponent {
             src: BlendFactor::Zero,

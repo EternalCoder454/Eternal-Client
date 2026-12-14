@@ -23,7 +23,28 @@ pub struct ControlOptions {
     /// 0 turns the double tap off.
     pub sprint_window: u8,
     pub operator_items_tab: bool,
+    /// Eternal: sprint whenever moving forward, as if the sprint key were
+    /// held.
+    pub always_sprint: bool,
+    /// Eternal: the fewest milliseconds between an inventory sort's clicks.
+    pub sort_delay_ms: u16,
+    /// Eternal: the most; each click waits a random time between the two.
+    pub sort_delay_max_ms: u16,
+    /// Eternal: InvMove (`inv_move.rs`): the movement keys keep working in
+    /// inventory and container screens.
+    pub inv_move: bool,
+    /// Eternal: InvMove lets the sneak key sneak too.
+    pub inv_move_sneak: bool,
+    /// Eternal: InvMove works on Hypixel too.
+    pub inv_move_hypixel: bool,
 }
+
+/// Eternal: Sort Click Delay's range and step, in milliseconds.
+pub const SORT_DELAY_MIN: u16 = 25;
+pub const SORT_DELAY_MAX: u16 = 500;
+pub const SORT_DELAY_STEP: u16 = 25;
+pub const SORT_DELAY_DEFAULT: u16 = 50;
+pub const SORT_DELAY_MAX_DEFAULT: u16 = 125;
 
 impl Default for ControlOptions {
     fn default() -> Self {
@@ -35,6 +56,12 @@ impl Default for ControlOptions {
             auto_jump: false,
             sprint_window: 7,
             operator_items_tab: false,
+            always_sprint: false,
+            sort_delay_ms: SORT_DELAY_DEFAULT,
+            sort_delay_max_ms: SORT_DELAY_MAX_DEFAULT,
+            inv_move: true,
+            inv_move_sneak: false,
+            inv_move_hypixel: false,
         }
     }
 }
@@ -54,6 +81,10 @@ impl ControlOptions {
     /// The saved options with `sprint_window` brought into its range.
     pub fn sanitized(mut self) -> Self {
         self.sprint_window = self.sprint_window.min(MAX_SPRINT_WINDOW);
+        self.sort_delay_ms = self.sort_delay_ms.clamp(SORT_DELAY_MIN, SORT_DELAY_MAX);
+        self.sort_delay_max_ms = self
+            .sort_delay_max_ms
+            .clamp(self.sort_delay_ms, SORT_DELAY_MAX);
         self
     }
 }
@@ -81,6 +112,12 @@ impl ToggleKeys {
 
     pub fn is_down(&self, action: Action) -> bool {
         self.down.contains(&action)
+    }
+
+    /// Eternal: InvMove. Toggled on, or on when the open screen let go of
+    /// it, which closing the screen may put back.
+    pub fn on_through_screen(&self, action: Action) -> bool {
+        self.down.contains(&action) || self.released_by_screen.contains(&action)
     }
 
     /// `KeyMapping.resetToggleKeys`.

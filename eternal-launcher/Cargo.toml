@@ -1,0 +1,37 @@
+[package]
+name = "eternal-launcher"
+description = "Eternal Client's launcher: installs, updates and starts the game."
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+open = "5"
+pomme-auth = { path = "../pomme-auth", features = ["keyring"] }
+pomme-dirs = { path = "../pomme-dirs" }
+pomme-install = { path = "../pomme-install" }
+pomme-protocol = { path = "../pomme-protocol" }
+reqwest = { version = "0.13", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
+# For the log view's screenshot test (`log_shot.rs`).
+gpui_renderer_wgpu = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Its own workspace: GPUI's freetype clashes with the client's.
+[workspace]
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

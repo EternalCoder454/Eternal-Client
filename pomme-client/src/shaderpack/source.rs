@@ -63,6 +63,14 @@ impl PackSource {
         Ok(Self::Zip(files))
     }
 
+    /// Eternal: the file at `path` as bytes, for a pack's custom textures.
+    pub fn read_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        match self {
+            Self::Dir(root) => std::fs::read(root.join(inside(path)?)).ok(),
+            Self::Zip(files) => files.get(path).cloned(),
+        }
+    }
+
     /// The file at `path`, relative to `shaders/` with `/` separators.
     pub fn read(&self, path: &str) -> Option<String> {
         let bytes = match self {

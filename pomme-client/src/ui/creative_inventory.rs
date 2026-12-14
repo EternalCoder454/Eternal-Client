@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use pomme_item::components::{BlockItemStateProperties, EquipmentSlot, Equippable};
+use pomme_item::components::{BlockItemStateProperties, EquipmentSlot, Equippable, PotionContents};
 use pomme_item::defaults::ItemKindExt;
 use pomme_item::{ItemStack, ItemStackData};
-use pomme_registry::builtin::{DataComponentKind, ItemKind};
+use pomme_registry::Registry;
+use pomme_registry::builtin::{DataComponentKind, ItemKind, Potion};
 
 use super::common::{
     self, FONT_SIZE, SLOT_LABEL_COLOR, SLOT_SIZE, SLOT_STRIDE, WHITE, hit_test, push_slot, rgb,
@@ -15,7 +16,7 @@ use super::creative_tab_data::{
     FUNCTIONAL_BLOCKS_ITEMS, INGREDIENTS_ITEMS, NATURAL_BLOCKS_ITEMS, OP_BLOCKS_ITEMS,
     REDSTONE_BLOCKS_ITEMS, SPAWN_EGGS_ITEMS, TOOLS_AND_UTILITIES_ITEMS,
 };
-use crate::player::click::{ClickOperation, PickupClick};
+use crate::player::click::{ClickOperation, PickupClick, QuickMoveClick};
 use crate::player::inventory::{Inventory, item_resource_name};
 use crate::player::menu_click::{self, BundleClick, ContainerKind};
 use crate::renderer::PlayerPreview;
@@ -705,15 +706,24 @@ pub fn build_creative_inventory(
                                     // carried stack up to its max. A different
                                     // item or empty cell discards it (stays
                                     // empty).
-                                    if carried.count < carried.kind.max_stack_size() {
+                                    // A shift click fills it at once.
+                                    if shift {
+                                        carried.count = carried.kind.max_stack_size();
+                                    } else if carried.count < carried.kind.max_stack_size() {
                                         carried.count += 1;
                                     }
                                     state.cursor_item = ItemStack::Present(carried);
                                 }
                             }
                             ItemStack::Empty => {
+                                // Vanilla `slotClicked`: a quick-move picks up
+                                // a full stack.
                                 if let ItemStack::Present(data) = &item {
-                                    state.cursor_item = ItemStack::Present(data.clone());
+                                    state.cursor_item = if shift {
+                                        stack_with_count(data, data.kind.max_stack_size())
+                                    } else {
+                                        ItemStack::Present(data.clone())
+                                    };
                                 }
                             }
                         }
@@ -815,6 +825,8 @@ pub fn build_creative_inventory(
                 inventory,
             );
             state.drag = Some(started);
+        } else if shift && state.cursor_item.is_empty() {
+            action = quick_move_slot(state, inventory, hit.slot, kind, bundle);
         } else {
             action = click_slot(state, inventory, hit.slot, kind, bundle);
         }
@@ -1318,6 +1330,43 @@ fn click_slot(
     }
 }
 
+/// A shift click on a real slot. The inventory tab moves the stack as the
+/// survival inventory does (`InventoryMenu.quickMoveStack`); an item tab
+/// shows only the hotbar, and there it deletes the stack
+/// (`ItemPickerMenu.quickMoveStack`).
+fn quick_move_slot(
+    state: &mut CreativeState,
+    inventory: &Inventory,
+    slot: u16,
+    kind: ClickKind,
+    bundle: &mut BundleClick,
+) -> CreativeAction {
+    if !matches!(state.tab, CreativeTab::SurvivalInventory) {
+        return if inventory.slot(slot as usize).is_present() {
+            CreativeAction::SetSlot(slot, ItemStack::Empty)
+        } else {
+            CreativeAction::None
+        };
+    }
+    let op = ClickOperation::QuickMove(match kind {
+        ClickKind::Left => QuickMoveClick::Left { slot },
+        ClickKind::Right => QuickMoveClick::Right { slot },
+    });
+    let changed = menu_click::apply_click(
+        ContainerKind::Player,
+        inventory.slots(),
+        &mut state.cursor_item,
+        &op,
+        true,
+        bundle,
+    );
+    if changed.is_empty() {
+        CreativeAction::None
+    } else {
+        CreativeAction::SetSlots(changed)
+    }
+}
+
 /// A copy of `item` at `count`, or `Empty` when `count` drops to zero or below.
 fn stack_with_count(item: &ItemStackData, count: i32) -> ItemStack {
     if count > 0 {
@@ -1706,7 +1755,8 @@ fn visible_items(state: &CreativeState) -> Vec<ItemStack> {
                 &[]
             };
             list.iter()
-                .map(|&kind| stack_of(kind))
+                .flat_map(|&kind| stacks_of(kind))
+                .chain(tab_tail(state.tab))
                 .chain(extra.iter().cloned())
                 .collect()
         }
@@ -1718,7 +1768,8 @@ fn visible_items(state: &CreativeState) -> Vec<ItemStack> {
             };
             search_items_cached(state.operator_tab)
                 .iter()
-                .map(|&kind| stack_of(kind))
+                .flat_map(|&kind| stacks_of(kind))
+                .chain(shown_tabs(state.operator_tab).flat_map(tab_tail))
                 .chain(state.operator_stacks.iter().cloned())
                 .filter(|stack| matches(stack.kind()))
                 .collect()
@@ -1787,6 +1838,64 @@ fn preset_paintings(sizes: &[(i32, i32)], placeable: &[i32]) -> Vec<u32> {
         (width * height, width)
     });
     ids
+}
+
+/// Eternal: the stacks vanilla appends after a tab's plain items from the
+/// potion registry (`generatePotionEffectTypes`): a potion, splash potion and
+/// lingering potion per potion in the food tab, a tipped arrow per potion in
+/// combat.
+fn tab_tail(tab: CreativeTab) -> Vec<ItemStack> {
+    let kinds: &[ItemKind] = match tab {
+        CreativeTab::FoodAndDrinks => &[
+            ItemKind::Potion,
+            ItemKind::SplashPotion,
+            ItemKind::LingeringPotion,
+        ],
+        CreativeTab::Combat => &[ItemKind::TippedArrow],
+        _ => return Vec::new(),
+    };
+    kinds
+        .iter()
+        .flat_map(|&kind| {
+            (0..).map_while(Potion::from_u32).map(move |potion| {
+                ItemStack::Present(stack_data(kind).with(&PotionContents {
+                    potion: Some(potion),
+                    ..PotionContents::default()
+                }))
+            })
+        })
+        .collect()
+}
+
+/// Eternal: what a tab entry shows. Vanilla's `generateFireworksAllDurations`
+/// lists a rocket per craftable flight duration (1 to 3); every other entry
+/// is its plain item.
+fn stacks_of(kind: ItemKind) -> Vec<ItemStack> {
+    if kind == ItemKind::FireworkRocket {
+        return (1..=3u8)
+            .map(|duration| {
+                let mut stack = stack_data(kind);
+                // `Fireworks`: the flight duration, then no explosions.
+                stack
+                    .component_patch
+                    .set(DataComponentKind::Fireworks, vec![duration, 0]);
+                ItemStack::Present(stack)
+            })
+            .collect();
+    }
+    if kind == ItemKind::OminousBottle {
+        // `generateOminousBottles`: amplifiers 0 to 4.
+        return (0..5u8)
+            .map(|amplifier| {
+                let mut stack = stack_data(kind);
+                stack
+                    .component_patch
+                    .set(DataComponentKind::OminousBottleAmplifier, vec![amplifier]);
+                ItemStack::Present(stack)
+            })
+            .collect();
+    }
+    vec![stack_of(kind)]
 }
 
 fn stack_of(kind: ItemKind) -> ItemStack {
@@ -2202,6 +2311,93 @@ mod tests {
                 (36, dropped, left)
             );
         }
+    }
+
+    #[test]
+    fn shift_clicking_the_catalog_picks_up_a_full_stack() {
+        let grid = centre(HoverTarget::Catalog(0));
+        for (shift, count) in [(false, 1), (true, 64)] {
+            let mut state = CreativeState::new();
+            let frame = Frame {
+                cursor: grid,
+                clicked: true,
+                shift,
+                ..Default::default()
+            };
+            run(&mut state, &Inventory::new(), frame);
+            assert_eq!(state.cursor_item.count(), count);
+        }
+    }
+
+    #[test]
+    fn shift_clicking_a_carried_catalog_item_fills_the_stack() {
+        let grid = centre(HoverTarget::Catalog(0));
+        let mut state = CreativeState::new();
+        let pick = Frame {
+            cursor: grid,
+            clicked: true,
+            ..Default::default()
+        };
+        run(&mut state, &Inventory::new(), pick);
+        assert_eq!(state.cursor_item.count(), 1);
+        let fill = Frame {
+            cursor: grid,
+            clicked: true,
+            shift: true,
+            ..Default::default()
+        };
+        run(&mut state, &Inventory::new(), fill);
+        assert_eq!(state.cursor_item.count(), 64);
+    }
+
+    #[test]
+    fn shift_clicking_the_hotbar_on_an_item_tab_deletes_the_stack() {
+        let mut state = CreativeState::new();
+        let mut inventory = Inventory::new();
+        inventory.set_slot(36, ItemStack::new(ItemKind::Stone, 64));
+        let frame = Frame {
+            cursor: centre(HoverTarget::Hotbar(36)),
+            clicked: true,
+            shift: true,
+            ..Default::default()
+        };
+        let action = run(&mut state, &inventory, frame);
+        assert!(matches!(&action, CreativeAction::SetSlot(36, stack) if stack.is_empty()));
+        assert!(state.cursor_item.is_empty());
+    }
+
+    #[test]
+    fn shift_clicking_the_inventory_tab_moves_the_stack_across() {
+        let mut state = CreativeState::new();
+        state.select_tab(CreativeTab::SurvivalInventory);
+        let mut inventory = Inventory::new();
+        inventory.set_slot(36, ItemStack::new(ItemKind::Stone, 64));
+        let hotbar = slot_center(
+            &state,
+            HoverTarget::Hotbar(36),
+            [0.0; 2],
+            SCREEN.0,
+            SCREEN.1,
+            2.0,
+        )
+        .unwrap();
+        let frame = Frame {
+            cursor: hotbar,
+            clicked: true,
+            shift: true,
+            ..Default::default()
+        };
+        let CreativeAction::SetSlots(slots) = run(&mut state, &inventory, frame) else {
+            panic!("expected SetSlots");
+        };
+        assert!(slots.contains(&(36, ItemStack::Empty)), "{slots:?}");
+        assert!(
+            slots
+                .iter()
+                .any(|(slot, stack)| *slot == 9 && stack.count() == 64),
+            "{slots:?}"
+        );
+        assert!(state.cursor_item.is_empty());
     }
 
     #[test]

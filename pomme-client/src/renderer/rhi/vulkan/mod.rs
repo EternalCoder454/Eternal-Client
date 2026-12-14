@@ -49,6 +49,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 mod context;
+// Eternal: pipelines cached on disk between runs.
+pub mod pipeline_cache;
 mod swapchain;
 
 pub use context::{Context, ContextError};
@@ -81,6 +83,9 @@ pub struct Device {
     memory_types: Vec<(vk::MemoryPropertyFlags, usize)>,
     /// Each heap's size, in bytes.
     heap_sizes: Vec<u64>,
+    /// Eternal: every pipeline is made through this, saved on disk
+    /// ([`pipeline_cache`]).
+    pipeline_cache: vk::PipelineCache,
 }
 
 /// Memory heaps' budget for this process and what it uses of them, in bytes.
@@ -120,6 +125,7 @@ impl Device {
         } else {
             u64::MAX
         };
+        let pipeline_cache = pipeline_cache::load(&raw, &properties);
         Self {
             raw,
             allocator: ManuallyDrop::new(Mutex::new(allocator)),
@@ -136,6 +142,7 @@ impl Device {
             memory_budget,
             memory_types,
             heap_sizes,
+            pipeline_cache,
         }
     }
 
@@ -171,6 +178,26 @@ impl Device {
             .into_iter()
             .map(|heap| self.heap_sizes[heap])
             .sum()
+    }
+
+    /// Eternal: live allocations summed by name, largest first, then the
+    /// memory blocks' total capacity (test builds, for finding what holds
+    /// video memory).
+    #[cfg(feature = "test-harness")]
+    pub fn allocation_summary(&self) -> (Vec<(String, u64, usize)>, u64) {
+        let report = self.allocator().generate_report();
+        let mut by_name = std::collections::HashMap::<String, (u64, usize)>::new();
+        for allocation in &report.allocations {
+            let entry = by_name.entry(allocation.name.clone()).or_default();
+            entry.0 += allocation.size;
+            entry.1 += 1;
+        }
+        let mut summary: Vec<_> = by_name
+            .into_iter()
+            .map(|(name, (bytes, count))| (name, bytes, count))
+            .collect();
+        summary.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
+        (summary, report.total_capacity_bytes)
     }
 
     /// The budget and use right now of the heaps `location` memory may go
@@ -282,6 +309,13 @@ impl Device {
         BindGroup { raw, pool }
     }
 
+    /// Eternal: writes the pipeline cache to disk, as the device goes and
+    /// once the game has made its pipelines, in case it never closes
+    /// cleanly.
+    pub fn save_pipeline_cache(&self) {
+        pipeline_cache::save(&self.raw, self.pipeline_cache);
+    }
+
     fn allocator(&self) -> MutexGuard<'_, Allocator> {
         lock(&self.allocator)
     }
@@ -293,6 +327,8 @@ impl Device {
     /// it must already be destroyed.
     pub unsafe fn destroy(&mut self) {
         let _ = self.raw.wait_idle();
+        self.save_pipeline_cache();
+        self.raw.destroy_pipeline_cache(self.pipeline_cache, None);
         self.targets.destroy(self);
         self.bind_groups.destroy(&self.raw);
         self.raw.destroy_command_pool(self.command_pool, None);
@@ -360,6 +396,10 @@ impl Buffer {
         location: MemoryLocation,
         dedicated: bool,
     ) -> Result<Self, String> {
+        // Eternal: Vulkan has no zero-sized buffers and the allocator rejects
+        // a zero-sized request; an empty mesh (a CEM model whose parts are all
+        // empty, say) gets the smallest real buffer instead of a crash.
+        let size = size.max(4);
         let info = vk::BufferCreateInfo {
             size,
             usage: buffer_usage_flags(usage),
@@ -543,8 +583,20 @@ impl Texture {
     }
 
     pub fn try_new(device: &Device, desc: &TextureDesc<'_>) -> Result<Self, String> {
+        let usage = texture_usage_flags(desc.usage, desc.format);
+        Self::try_new_as(device, desc, texture_format(desc.format), usage)
+    }
+
+    /// Eternal: [`Self::try_new`] in a Vulkan `format` and `usage` the RHI
+    /// has no name for (a swapchain's, for an offscreen frame); `desc.format`
+    /// names only the aspect.
+    pub(super) fn try_new_as(
+        device: &Device,
+        desc: &TextureDesc<'_>,
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+    ) -> Result<Self, String> {
         let label = desc.label;
-        let format = texture_format(desc.format);
         let cube = desc.dimension == TextureViewDimension::Cube;
         let info = vk::ImageCreateInfo {
             image_type: vk::ImageType::Type2D,
@@ -558,7 +610,7 @@ impl Texture {
             array_layers: desc.layers,
             samples: vk::SampleCountFlags::Type1,
             tiling: vk::ImageTiling::Optimal,
-            usage: texture_usage_flags(desc.usage, desc.format),
+            usage,
             flags: if cube {
                 vk::ImageCreateFlags::CubeCompatible
             } else {
@@ -746,7 +798,15 @@ pub fn create_sampler(device: &Device, desc: &SamplerDesc) -> Sampler {
     try_create_sampler(device, desc).unwrap_or_else(|error| panic!("{error}"))
 }
 
+/// Eternal: the most anisotropy the device's samplers take; 0 where it has
+/// no anisotropic filtering. Set as the device is made.
+pub(crate) static MAX_ANISOTROPY: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+
 pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler, String> {
+    // Eternal: anisotropic filtering, where asked for and supported.
+    let device_max = f32::from_bits(MAX_ANISOTROPY.load(std::sync::atomic::Ordering::Relaxed));
+    let anisotropy = desc.max_anisotropy.min(device_max);
     let filter = |mode| match mode {
         FilterMode::Nearest => vk::Filter::Nearest,
         FilterMode::Linear => vk::Filter::Linear,
@@ -766,6 +826,8 @@ pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler
         address_mode_v: address,
         address_mode_w: address,
         max_lod: desc.lod_max_clamp,
+        anisotropy_enable: (anisotropy > 1.0).into(),
+        max_anisotropy: anisotropy.max(1.0),
         compare_enable: if desc.compare.is_some() {
             vk::TRUE
         } else {
@@ -776,6 +838,7 @@ pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler
             Some(CompareFunction::LessEqual) | None => vk::CompareOp::LessOrEqual,
             Some(CompareFunction::Greater) => vk::CompareOp::Greater,
             Some(CompareFunction::Always) => vk::CompareOp::Always,
+            Some(CompareFunction::Equal) => vk::CompareOp::Equal,
         },
         ..Default::default()
     };
@@ -970,7 +1033,7 @@ pub fn create_compute_pipeline(
     device
         .raw
         .create_compute_pipelines(
-            vk::PipelineCache::null(),
+            device.pipeline_cache,
             slice::from_ref(&info),
             None,
             slice::from_mut(&mut raw),
@@ -1106,6 +1169,7 @@ pub fn try_create_render_pipeline(
                 CompareFunction::LessEqual => vk::CompareOp::LessOrEqual,
                 CompareFunction::Greater => vk::CompareOp::Greater,
                 CompareFunction::Always => vk::CompareOp::Always,
+                CompareFunction::Equal => vk::CompareOp::Equal,
             },
             ..Default::default()
         },
@@ -1158,7 +1222,7 @@ pub fn try_create_render_pipeline(
 
     let mut pipeline = vk::Pipeline::null();
     let created = device.raw.create_graphics_pipelines(
-        vk::PipelineCache::null(),
+        device.pipeline_cache,
         &pipeline_info,
         None,
         slice::from_mut(&mut pipeline),

@@ -1,6 +1,6 @@
-# Pomme's own settings (Pomme-only): a button under the Options grid opens
-# them, one screen per category. Performance holds Chunk Detail and Distant
-# Terrain, Shaders holds Shader Pack, Updates holds Client Updates.
+# Video Settings, laid out as Sodium's (Eternal): tabs across the top, the
+# options in groups of name/value rows, and the hovered one's description
+# beside them. Performance, Shaders and Updates are Pomme Settings' old pages.
 
 pomme_only = true
 
@@ -10,51 +10,9 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
+# Options..., then Settings...
 [[step]]
-cursor = [161, 151]
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-cursor = [213, 60]
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "options"
-
-[[step]]
-cursor_to_button = "Pomme Settings..."
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "entry_hovered"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-cursor = [213, 200]
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "categories"
-
-[[step]]
-cursor_to_button = "Performance..."
+cursor_to_button = "Options..."
 
 [[step]]
 mouse_down = "left"
@@ -66,7 +24,70 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor = [213, 200]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "general"
+
+[[step]]
+cursor_to_button = "VSync: ON"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "described"
+
+[[step]]
+cursor_to_button = "Quality"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "quality"
+
+[[step]]
+cursor_to_button = "Performance"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [2, 2]
 
 [[step]]
 wait_ms = 300
@@ -75,7 +96,7 @@ wait_ms = 300
 screenshot = "performance"
 
 [[step]]
-cursor_to_button = "Done"
+cursor_to_button = "Shaders"
 
 [[step]]
 mouse_down = "left"
@@ -87,19 +108,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor_to_button = "Shaders..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-cursor = [213, 200]
+cursor = [2, 2]
 
 [[step]]
 wait_ms = 300
@@ -108,7 +117,7 @@ wait_ms = 300
 screenshot = "shaders"
 
 [[step]]
-cursor_to_button = "Done"
+cursor_to_button = "Updates"
 
 [[step]]
 mouse_down = "left"
@@ -118,27 +127,6 @@ mouse_up = "left"
 
 [[step]]
 wait_ms = 300
-
-[[step]]
-cursor_to_button = "Updates..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-cursor = [213, 200]
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "updates"
 
 [[step]]
 cursor_to_button = "Client Updates: Weekly"
@@ -161,15 +149,6 @@ wait_ms = 300
 [[step]]
 screenshot = "daily"
 
-[[step]]
-cursor = [213, 200]
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "updates_daily"
-
 # Back to Weekly, since the options save.
 [[step]]
 cursor_to_button = "Client Updates: Daily"
@@ -184,7 +163,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor_to_button = "Done"
+cursor_to_button = "General"
 
 [[step]]
 mouse_down = "left"
@@ -195,7 +174,7 @@ mouse_up = "left"
 [[step]]
 wait_ms = 300
 
-# Back out of Pomme Settings, then Options.
+# Done on Video Settings, then on Options.
 [[step]]
 cursor_to_button = "Done"
 

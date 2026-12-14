@@ -219,10 +219,12 @@ fn spawn_events(
         spawn.dimension_type,
     ) {
         Some((_, dim)) => {
-            send_ordered(
-                event_tx,
-                dimension_info(dim, &spawn.dimension, spawn.is_flat, registry_holder),
-            );
+            let info = dimension_info(dim, &spawn.dimension, spawn.is_flat, registry_holder);
+            // Eternal: chunks behind this event parse with its shape.
+            if let NetworkEvent::DimensionInfo(d) = &info {
+                super::level_shape::set_dimension(d.height, d.min_y);
+            }
+            send_ordered(event_tx, info);
         }
         None => tracing::error!("Unknown dimension_type {}", spawn.dimension_type),
     }
@@ -401,5 +403,57 @@ mod tests {
         assert_eq!(cardinal_light, CardinalLightType::Default);
         assert_eq!(ambient_light, 0.0);
         assert_eq!(default_clock, None);
+    }
+
+    /// A frozen game thread must not stop keep-alives: the queue takes every
+    /// event without a reader, keep-alives are answered on the spot, and
+    /// the events stay in the order they arrived.
+    #[test]
+    fn keep_alive_is_answered_while_the_game_thread_never_drains() {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (event_tx, event_rx) = crossbeam_channel::unbounded();
+            let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel();
+            let sender = PacketSender::new(out_tx);
+            let registries = RegistryHolder::default();
+            // Far past the old 256 slots, with keep-alives in the middle.
+            for id in 0..2000i64 {
+                if id % 500 == 250 {
+                    handle(
+                        LifecyclePacket::KeepAlive(id),
+                        &registries,
+                        &sender,
+                        &event_tx,
+                    );
+                }
+                handle(
+                    LifecyclePacket::Ping(id as i32),
+                    &registries,
+                    &sender,
+                    &event_tx,
+                );
+            }
+            let mut answered = Vec::new();
+            while let Ok(out) = out_rx.try_recv() {
+                if let crate::net::sender::Outbound::Packet(packet) = out
+                    && let GamePacket::KeepAlive { id } = *packet
+                {
+                    answered.push(id);
+                }
+            }
+            let queued: Vec<u32> = event_rx
+                .try_iter()
+                .map(|event| match event {
+                    NetworkEvent::Ping { id } => id,
+                    _ => panic!("only pings were sent"),
+                })
+                .collect();
+            let _ = done_tx.send((answered, queued));
+        });
+        let (answered, queued) = done_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the network thread never blocks on the game thread");
+        assert_eq!(answered, [250, 750, 1250, 1750]);
+        assert_eq!(queued, (0..2000).collect::<Vec<u32>>());
     }
 }

@@ -32,21 +32,33 @@ pub(super) fn translate_recipe_book_add(
     let mut out = Vec::with_capacity(payload.len() + 8);
     wire::write_varint(&mut out, id);
 
-    let entries = copy_varint(&mut cur, &mut out)?;
+    // An entry needing an ingredient made only of items the native version
+    // lacks (a newer wire's) is left out: an empty ingredient doesn't decode.
+    let entries = var_u32(&mut cur)?;
+    let mut kept = 0;
+    let mut book = Vec::new();
     for _ in 0..entries {
-        copy_varint(&mut cur, &mut out)?; // RecipeDisplayId
-        translate_recipe_display(&mut cur, &mut out, ctx)?;
-        copy_varint(&mut cur, &mut out)?; // OptionalInt wire sentinel
-        copy_varint(&mut cur, &mut out)?; // RecipeBookCategory
-        copy_optional(&mut cur, &mut out, |cur, out| {
+        let mut entry = Vec::new();
+        let mut craftable = true;
+        copy_varint(&mut cur, &mut entry)?; // RecipeDisplayId
+        translate_recipe_display(&mut cur, &mut entry, ctx)?;
+        copy_varint(&mut cur, &mut entry)?; // OptionalInt wire sentinel
+        copy_varint(&mut cur, &mut entry)?; // RecipeBookCategory
+        copy_optional(&mut cur, &mut entry, |cur, out| {
             let requirements = copy_varint(cur, out)?;
             for _ in 0..requirements {
-                translate_item_holder_set(cur, out, ctx.remaps)?;
+                craftable &= translate_item_holder_set(cur, out, ctx.remaps)?;
             }
             Some(())
         })?;
-        copy_bytes(&mut cur, &mut out, 1)?; // entry flags
+        copy_bytes(&mut cur, &mut entry, 1)?; // entry flags
+        if craftable {
+            kept += 1;
+            book.extend_from_slice(&entry);
+        }
     }
+    wire::write_varint(&mut out, kept);
+    out.extend_from_slice(&book);
     copy_bytes(&mut cur, &mut out, 1)?; // replace
     (cur.position() as usize == payload.len()).then_some(out)
 }
@@ -61,21 +73,35 @@ pub(super) fn translate_update_recipes(
     let mut out = Vec::with_capacity(payload.len() + 8);
     wire::write_varint(&mut out, id);
 
+    // Items the native version lacks (a newer wire's) leave the sets.
     let property_sets = copy_varint(&mut cur, &mut out)?;
     for _ in 0..property_sets {
         copy_utf(&mut cur, &mut out)?;
-        let items = copy_varint(&mut cur, &mut out)?;
-        for _ in 0..items {
-            let item = var_u32(&mut cur)?;
-            wire::write_varint(&mut out, ctx.remaps.remap(ClientRegistry::Item, item)?);
+        let count = var_u32(&mut cur)?;
+        let items = native_items(&mut cur, count, ctx.remaps)?;
+        wire::write_varint(&mut out, items.len() as u32);
+        for item in items {
+            wire::write_varint(&mut out, item);
         }
     }
 
-    let stonecutter = copy_varint(&mut cur, &mut out)?;
+    // A stonecutter recipe no native item can be its input of is left out.
+    // One whose result the native version lacks stays, emptied: the menu
+    // picks recipes by index among those an input matches, as the server does.
+    let stonecutter = var_u32(&mut cur)?;
+    let mut kept = 0;
+    let mut recipes = Vec::new();
     for _ in 0..stonecutter {
-        translate_item_holder_set(&mut cur, &mut out, ctx.remaps)?;
-        translate_slot_display(&mut cur, &mut out, ctx, MAX_SLOT_DISPLAY_DEPTH)?;
+        let mut recipe = Vec::new();
+        let input = translate_item_holder_set(&mut cur, &mut recipe, ctx.remaps)?;
+        translate_slot_display(&mut cur, &mut recipe, ctx, MAX_SLOT_DISPLAY_DEPTH)?;
+        if input {
+            kept += 1;
+            recipes.extend_from_slice(&recipe);
+        }
     }
+    wire::write_varint(&mut out, kept);
+    out.extend_from_slice(&recipes);
     (cur.position() as usize == payload.len()).then_some(out)
 }
 
@@ -160,7 +186,14 @@ pub(super) fn translate_slot_display(
         nested(cur, &mut discarded)?; // material
         return nested(cur, &mut discarded); // pattern
     }
+    let display_at = out.len();
     wire::write_varint(out, display);
+    // An item the native version lacks (a newer wire's) empties the display.
+    let empty = |out: &mut Vec<u8>| {
+        out.truncate(display_at);
+        out.push(0);
+        Some(())
+    };
     match display {
         0 | 1 => Some(()),     // empty, any_fuel
         2 => nested(cur, out), // with_any_potion
@@ -177,10 +210,25 @@ pub(super) fn translate_slot_display(
         }
         4 => {
             let item = var_u32(cur)?;
-            wire::write_varint(out, ctx.remaps.remap(ClientRegistry::Item, item)?);
+            match ctx.remaps.remap(ClientRegistry::Item, item) {
+                Some(item) => wire::write_varint(out, item),
+                None => return empty(out),
+            }
             Some(())
         }
-        5 => translate_item_stack_template(cur, out, ctx),
+        5 => {
+            let (item, count) = read_item_and_count(cur, ctx.layout.item_stack_count_first)?;
+            let mut patch = Vec::new();
+            ctx.items.patch(cur, &mut patch)?;
+            let Some(item) = ctx.remaps.remap(ClientRegistry::Item, item) else {
+                return empty(out);
+            };
+            wire::write_varint(out, item);
+            wire::write_varint(out, count as u32);
+            out.extend_from_slice(&patch);
+            Some(())
+        }
+        6 if ctx.layout.tag_holder_set => translate_item_holder_set(cur, out, ctx.remaps).map(drop),
         6 => {
             // tag: 26.3 reads a `HolderSet`, whose named form is a zero
             // ahead of the tag id every older version sent.

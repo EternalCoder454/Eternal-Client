@@ -1,0 +1,85 @@
+# Eternal: F3 draws cards: where the player is top left; GPU, memory, frame
+# rate and network down the right, each card's accent on its right edge;
+# the entities bottom left, its legend clear of its bar. A boss bar and a
+# scoreboard show without F3 and hide under it.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+chat = "/summon minecraft:zombie 2 -60 6 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:skeleton -2 -60 6 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:cow 0 -60 8 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:pig 3 -60 9 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:sheep -3 -60 9 {NoAI:1b}"
+
+[[step]]
+chat = '/summon minecraft:item 1 -60 4 {NoGravity:1b,PickupDelay:32767,Item:{id:"minecraft:diamond",count:1}}'
+
+[[step]]
+chat = "/setblock 0 -60 3 minecraft:oak_stairs[facing=north]"
+
+[[step]]
+chat = '/bossbar add eternal:test "Event"'
+
+[[step]]
+chat = "/bossbar set eternal:test players @a"
+
+[[step]]
+chat = "/scoreboard objectives add eternal dummy"
+
+[[step]]
+chat = "/scoreboard objectives setdisplay sidebar eternal"
+
+[[step]]
+chat = "/scoreboard players set Coins eternal 42"
+
+[[step]]
+expect = { entity = "sheep" }
+
+[[step]]
+look_at = [0.5, -59.5, 3.5]
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "hud"
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cards"
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "closed"
+
+[[step]]
+chat = "/bossbar remove eternal:test"
+
+[[step]]
+chat = "/scoreboard objectives remove eternal"

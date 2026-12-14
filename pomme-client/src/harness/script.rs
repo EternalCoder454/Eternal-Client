@@ -116,6 +116,7 @@ enum Expect {
     Player(PlayerExpect),
     Hud(HudExpect),
     Sound(SoundExpect),
+    Corrections(CorrectionsExpect),
     Block(BlockExpect),
     Biome(BiomeExpect),
     Terrain(TerrainExpect),
@@ -195,6 +196,14 @@ struct PlayerExpect {
 #[serde(deny_unknown_fields)]
 struct SoundExpect {
     sound: String,
+}
+
+/// Eternal: how many predicted container clicks the server has answered
+/// with a slot, cursor or content update (0 when every hash matched).
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorrectionsExpect {
+    container_corrections: u32,
 }
 
 /// The HUD text; each field is checked when given.
@@ -403,6 +412,8 @@ impl Step {
     /// Whether the step works outside a world, once a script has left it.
     fn runs_anywhere(&self) -> bool {
         match self {
+            // Eternal: menus scroll too.
+            Step::Run(Command::Scroll { .. }) => true,
             Step::Run(command) => exec::runs_anywhere(command),
             Step::Wait(_)
             | Step::Screenshot { .. }
@@ -617,10 +628,11 @@ fn summarize(samples: &[FrameSample]) -> String {
         )
     };
     format!(
-        "{} frames: {:.1} fps, 1% low {:.1} fps; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles",
+        "{} frames: {:.1} fps, 1% low {:.1} fps, max {:.1} ms; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles",
         samples.len(),
         1000.0 / mean(|s| s.interval_ms),
         1000.0 / low,
+        intervals.last().copied().unwrap_or(0.0), // Eternal: the worst frame
         mean(|s| s.frame_ms),
         mean(|s| s.fence_ms),
         mean(|s| s.sections as f32),
@@ -1043,6 +1055,14 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                 format!("{sound} not played; recent: {recent:?}")
             })
         }
+        Expect::Corrections(CorrectionsExpect {
+            container_corrections,
+        }) => {
+            let seen = crate::player::click_sync::corrections();
+            ensure(seen == *container_corrections, || {
+                format!("{seen} predicted clicks were answered by the server")
+            })
+        }
         Expect::Hud(HudExpect { hud: want }) => {
             let seen = protocol::hud(game);
             let shown = |text: &Option<String>| text.as_deref().unwrap_or("").to_owned();
@@ -1209,6 +1229,22 @@ mod tests {
         assert!(!steps[0].runs_anywhere());
     }
 
+    /// Eternal: the GUI scale and the made-up friends can change on the
+    /// title screens; options of the game can't.
+    #[test]
+    fn menu_only_options_run_anywhere() {
+        let steps = parse(
+            "[[step]]
+option = { gui_scale = 1, fake_friends = \"empty\" }
+[[step]]
+option = { gui_scale = 1, main_hand = \"left\" }",
+        )
+        .unwrap()
+        .steps;
+        assert!(steps[0].runs_anywhere());
+        assert!(!steps[1].runs_anywhere());
+    }
+
     /// A script about a screen the join raises starts on the connect screen,
     /// and waiting for a button works there.
     #[test]
@@ -1319,12 +1355,41 @@ wait_ms = 1"
                 shader_pack: None,
                 render_distance: None,
                 distant_terrain: None,
+                generate_distant_terrain: None,
                 resource_pack: None,
                 show_subtitles: None,
                 chunk_fade: None,
                 inactivity_fps_limit: None,
                 skin_parts: None,
                 gui_scale: None,
+                mipmap_levels: None,
+                particles: None,
+                always_sprint: None,
+                entity_culling: None,
+                dynamic_lights: None,
+                dynamic_light_entities: None,
+                leaf_culling: None,
+                leaf_mode: None,
+                beam_culling: None,
+                sign_text_culling: None,
+                frame_culling: None,
+                weather_culling: None,
+                async_particles: None,
+                block_entity_batching: None,
+                connected_textures: None,
+                connected_glass: None,
+                better_grass: None,
+                emissive_textures: None,
+                custom_entity_models: None,
+                random_entity_textures: None,
+                vsync: None,
+                vsync_mode: None,
+                render_scale: None,
+                upscale_sharpening: None,
+                max_framerate: None,
+                fov: None,
+                fake_friends: None,
+                modrinth_api: None,
             }))
         );
         assert_eq!(
@@ -1449,7 +1514,7 @@ wait_ms = 1"
             .collect();
         assert_eq!(
             summarize(&samples),
-            "200 frames: 96.2 fps, 1% low 20.0 fps; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles"
+            "200 frames: 96.2 fps, 1% low 20.0 fps, max 50.0 ms; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles"
         );
     }
 }

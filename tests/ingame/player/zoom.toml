@@ -1,0 +1,313 @@
+# Eternal's built-in Zoom plugin (after Ok Zoomer): holding C eases the view
+# in to 4x, the wheel zooms further while held, and letting go eases back.
+# Then Options > Plugins turns it off (C no longer zooms) and on again, and
+# the Key Binds search finds its keys.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 0"
+
+[[step]]
+chat = "/summon minecraft:cow 60.5 -60 62.5 {NoAI:1b,Rotation:[180f,0f]}"
+
+[[step]]
+expect = { entity = "cow" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "normal"
+
+[[step]]
+key_down = { action = "key.eternal.zoom" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "zoomed"
+
+[[step]]
+scroll = 5
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "zoomed_more"
+
+[[step]]
+key_up = { action = "key.eternal.zoom" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "released"
+
+# Options > Settings > Plugins: turn Zoom off.
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Settings' Plugins tab.
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Plugins"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "plugins"
+
+[[step]]
+cursor_to_button = "Zoom: ON"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "plugins_off"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Return to Game"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+key_down = { action = "key.eternal.zoom" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "zoom_off"
+
+[[step]]
+key_up = { action = "key.eternal.zoom" }
+
+# Back on, and the Key Binds search for its keys.
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Plugins"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Zoom: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "plugins_on"
+
+# Zoom's settings, further down the tab: Zoom Mode from Hold to Toggle,
+# saved at once.
+[[step]]
+cursor_to_button = "Zoom Mode: Hold"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "zoom_settings"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Key Binds, beside Settings in Options.
+[[step]]
+cursor_to_button = "Key Binds..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+text = "zoom"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "keybinds_search"
+
+# Back in the world, Toggle mode: one press zooms and stays zoomed. Key
+# Binds returns to Options, which returns to the pause menu.
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Return to Game"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { action = "key.eternal.zoom" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "toggled"
+

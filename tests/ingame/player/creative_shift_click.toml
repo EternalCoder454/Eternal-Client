@@ -1,0 +1,96 @@
+# Shift clicks in the creative screen: on the inventory tab the hotbar's
+# stack moves up into the main inventory, and on an item tab a hotbar stack
+# is deleted.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/give @s minecraft:stone 64"
+
+[[step]]
+chat = "/give @s minecraft:oak_log 16"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "creative" }
+
+[[step]]
+hover = { tab = "inventory" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "creative", tab = "inventory" }
+
+[[step]]
+hover = { slot = 36 }
+
+[[step]]
+modifiers = { shift = true }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+modifiers = { shift = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+expect = { slot = 36, item = "air" }
+
+[[step]]
+expect = { slot = 9, item = "stone", count = 64 }
+
+[[step]]
+hover = { tab = "building_blocks" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "creative", tab = "building_blocks" }
+
+[[step]]
+hover = { slot = 37 }
+
+[[step]]
+modifiers = { shift = true }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+modifiers = { shift = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+expect = { slot = 37, item = "air" }

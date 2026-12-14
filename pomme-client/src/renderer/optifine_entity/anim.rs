@@ -1,0 +1,1583 @@
+//! Eternal: the `animations` of OptiFine custom entity models, as the EMF mod
+//! runs them: each is `"<target>.<property>": "<expression>"`, evaluated in
+//! file order every frame for every entity drawn with the model.
+//!
+//! Expressions are compiled once, when the pack loads, to a postfix program
+//! over `f32`s (booleans are 0 and 1); drawing only runs the programs, on a
+//! fixed stack, so a frame allocates nothing. A model without `animations`
+//! has no [`Animations`] at all, and the renderer does nothing for it.
+//!
+//! Units follow OptiFine's: `rx ry rz` in radians, `tx ty tz` in pixels (a
+//! part's own pivot, as vanilla's `ModelPart.x/y/z`), `sx sy sz` factors,
+//! `head_yaw` and `head_pitch` in degrees. `visible` hides the part and its
+//! submodels (through a zero scale, as the player's hidden layers do);
+//! `visible_boxes` reads as `visible` and ignores writes; `render.*` is
+//! parsed and ignored. `var.<name>` and `varb.<name>` persist per entity.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use glam::Vec3;
+use serde::Deserialize;
+use serde::de::{MapAccess, Visitor};
+
+use super::cem::{self, JemModel};
+use crate::renderer::entity_model::{BakedEntityModel, PartAnim};
+
+/// One `animations` block's entries, in file order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RawAnimations {
+    /// The entry's `id` and `part`: what `this` and `part` mean in it.
+    pub id: Option<String>,
+    pub part: Option<String>,
+    pub entries: Vec<(String, String)>,
+}
+
+/// A JSON object read as its entries in order (serde_json's own map sorts
+/// them, and a later expression may read an earlier one's variable).
+struct Ordered(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for Ordered {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Ordered;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Ordered, A::Error> {
+                let mut out = Vec::new();
+                while let Some((k, v)) = map.next_entry::<String, serde_json::Value>()? {
+                    let v = match v {
+                        serde_json::Value::String(s) => s,
+                        other => other.to_string(),
+                    };
+                    out.push((k, v));
+                }
+                Ok(Ordered(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+#[derive(Deserialize)]
+struct FileJson {
+    #[serde(default)]
+    models: Vec<ModelJson>,
+    #[serde(default)]
+    animations: Vec<Ordered>,
+}
+
+#[derive(Deserialize)]
+struct ModelJson {
+    id: Option<String>,
+    part: Option<String>,
+    #[serde(default)]
+    animations: Vec<Ordered>,
+}
+
+/// The animations a `.jem` holds, each model's then the file's own.
+pub fn read_animations(text: &str) -> Vec<RawAnimations> {
+    let Ok(file) = serde_json::from_str::<FileJson>(text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for m in file.models {
+        let entries: Vec<_> = m.animations.into_iter().flat_map(|o| o.0).collect();
+        if !entries.is_empty() {
+            out.push(RawAnimations {
+                id: m.id,
+                part: m.part,
+                entries,
+            });
+        }
+    }
+    let entries: Vec<_> = file.animations.into_iter().flat_map(|o| o.0).collect();
+    if !entries.is_empty() {
+        out.push(RawAnimations {
+            entries,
+            ..Default::default()
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// Language
+
+/// An entity's numbers an expression can read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Param {
+    LimbSwing,
+    LimbSpeed,
+    Age,
+    HeadYaw,
+    HeadPitch,
+    Time,
+    Health,
+    MaxHealth,
+    HurtTime,
+    DeathTime,
+    SwingProgress,
+    Id,
+    IsHurt,
+    IsInWater,
+    IsOnGround,
+    IsChild,
+    IsAlive,
+    IsSneaking,
+    IsSprinting,
+    IsAggressive,
+    IsSitting,
+    IsRiding,
+    IsRidden,
+    /// The entity's body yaw, degrees.
+    RotY,
+    /// Its pitch, degrees (the head's).
+    RotX,
+    /// Which `.properties` model rule picked the model (not tracked: 0).
+    RuleIndex,
+    PosX,
+    PosY,
+    PosZ,
+    FrameTime,
+    FrameCounter,
+    IsInLava,
+    IsOnShoulder,
+    IsTamed,
+    PlayerPosX,
+    PlayerPosY,
+    PlayerPosZ,
+    /// Eternal: player state, read as OptiFine's `is_paused`.
+    IsPaused,
+    /// Eternal: player state, read as OptiFine's `is_jumping`.
+    IsJumping,
+    /// Eternal: player state, read as OptiFine's `move_forward`.
+    MoveForward,
+    /// Eternal: player state, read as OptiFine's `move_strafing`.
+    MoveStrafing,
+    /// Eternal: player state, read as OptiFine's `is_holding_item_left`.
+    IsHoldingItemLeft,
+    /// Eternal: player state, read as OptiFine's `is_holding_item_right`.
+    IsHoldingItemRight,
+    /// Eternal: player state, read as OptiFine's `is_right_handed`.
+    IsRightHanded,
+    /// Eternal: player state, read as OptiFine's `is_blocking`.
+    IsBlocking,
+    /// Eternal: player state, read as OptiFine's `is_using_item`.
+    IsUsingItem,
+    /// Eternal: player state, read as OptiFine's `is_swinging_left_arm`.
+    IsSwingingLeftArm,
+    /// Eternal: player state, read as OptiFine's `is_swinging_right_arm`.
+    IsSwingingRightArm,
+    /// Eternal: player state, read as OptiFine's `is_climbing`.
+    IsClimbing,
+    /// Eternal: player state, read as OptiFine's `is_crawling`.
+    IsCrawling,
+    /// Eternal: player state, read as OptiFine's `is_gliding`.
+    IsGliding,
+    /// Eternal: player state, read as OptiFine's `is_swimming`.
+    IsSwimming,
+    /// Eternal: player state, read as OptiFine's `is_in_gui`.
+    IsInGui,
+    /// Eternal: player state, read as OptiFine's `fluid_depth_up`.
+    FluidDepthUp,
+    /// Eternal: player state, read as OptiFine's `is_first_person_hand`.
+    IsFirstPersonHand,
+    /// Eternal: player state, read as OptiFine's `nbt_flying`.
+    NbtFlying,
+    /// Eternal: player state, read as OptiFine's `nbt_sleeping`.
+    NbtSleeping,
+    /// Eternal: player state, read as OptiFine's `nbt_main_shield`.
+    MainShield,
+    /// Eternal: player state, read as OptiFine's `nbt_main_spear`.
+    MainSpear,
+    /// Eternal: player state, read as OptiFine's `nbt_main_map`.
+    MainMap,
+    /// Eternal: player state, read as OptiFine's `nbt_off_shield`.
+    OffShield,
+    /// Eternal: player state, read as OptiFine's `nbt_off_spear`.
+    OffSpear,
+    /// Eternal: player state, read as OptiFine's `nbt_off_map`.
+    OffMap,
+}
+
+const PARAMS: [(&str, Param); 63] = [
+    ("limb_swing", Param::LimbSwing),
+    ("limb_speed", Param::LimbSpeed),
+    ("age", Param::Age),
+    ("head_yaw", Param::HeadYaw),
+    ("head_pitch", Param::HeadPitch),
+    ("time", Param::Time),
+    ("health", Param::Health),
+    ("max_health", Param::MaxHealth),
+    ("hurt_time", Param::HurtTime),
+    ("death_time", Param::DeathTime),
+    ("swing_progress", Param::SwingProgress),
+    ("id", Param::Id),
+    ("is_hurt", Param::IsHurt),
+    ("is_in_water", Param::IsInWater),
+    ("is_on_ground", Param::IsOnGround),
+    ("is_child", Param::IsChild),
+    ("is_alive", Param::IsAlive),
+    ("is_sneaking", Param::IsSneaking),
+    ("is_sprinting", Param::IsSprinting),
+    ("is_aggressive", Param::IsAggressive),
+    ("is_sitting", Param::IsSitting),
+    ("is_riding", Param::IsRiding),
+    ("is_ridden", Param::IsRidden),
+    ("rot_y", Param::RotY),
+    ("rot_x", Param::RotX),
+    ("rule_index", Param::RuleIndex),
+    ("pos_x", Param::PosX),
+    ("pos_y", Param::PosY),
+    ("pos_z", Param::PosZ),
+    ("frame_time", Param::FrameTime),
+    ("frame_counter", Param::FrameCounter),
+    ("is_in_lava", Param::IsInLava),
+    ("is_on_shoulder", Param::IsOnShoulder),
+    ("is_tamed", Param::IsTamed),
+    ("player_pos_x", Param::PlayerPosX),
+    ("player_pos_y", Param::PlayerPosY),
+    ("player_pos_z", Param::PlayerPosZ),
+    ("is_paused", Param::IsPaused),
+    ("is_jumping", Param::IsJumping),
+    ("move_forward", Param::MoveForward),
+    ("move_strafing", Param::MoveStrafing),
+    ("is_holding_item_left", Param::IsHoldingItemLeft),
+    ("is_holding_item_right", Param::IsHoldingItemRight),
+    ("is_right_handed", Param::IsRightHanded),
+    ("is_blocking", Param::IsBlocking),
+    ("is_using_item", Param::IsUsingItem),
+    ("is_swinging_left_arm", Param::IsSwingingLeftArm),
+    ("is_swinging_right_arm", Param::IsSwingingRightArm),
+    ("is_climbing", Param::IsClimbing),
+    ("is_crawling", Param::IsCrawling),
+    ("is_gliding", Param::IsGliding),
+    ("is_swimming", Param::IsSwimming),
+    ("is_in_gui", Param::IsInGui),
+    ("fluid_depth_up", Param::FluidDepthUp),
+    ("is_first_person_hand", Param::IsFirstPersonHand),
+    ("nbt_flying", Param::NbtFlying),
+    ("nbt_sleeping", Param::NbtSleeping),
+    ("nbt_main_shield", Param::MainShield),
+    ("nbt_main_spear", Param::MainSpear),
+    ("nbt_main_map", Param::MainMap),
+    ("nbt_off_shield", Param::OffShield),
+    ("nbt_off_spear", Param::OffSpear),
+    ("nbt_off_map", Param::OffMap),
+];
+
+/// The living entity's numbers the renderer info doesn't already carry.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CemLive {
+    pub health: f32,
+    pub max_health: f32,
+    pub hurt_time: u8,
+    pub on_ground: bool,
+    /// Eternal: a player's own state, which Fresh Animations' player reads.
+    pub player: Option<PlayerLive>,
+}
+
+/// What a player model's expressions read of the player.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PlayerLive {
+    pub age: f32,
+    pub sprinting: bool,
+    pub in_water: bool,
+    pub jumping: bool,
+    pub move_forward: f32,
+    pub move_strafe: f32,
+    pub using_item: bool,
+    pub blocking: bool,
+    /// Swing progress 0..1, and whether the right arm swings.
+    pub swing: f32,
+    pub swing_right: bool,
+    pub right_handed: bool,
+    pub climbing: bool,
+    pub crawling: bool,
+    pub gliding: bool,
+    pub swimming: bool,
+    pub flying: bool,
+    pub sleeping: bool,
+    pub fluid_depth: f32,
+}
+
+/// The values of every [`Param`] for one entity this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inputs(pub [f32; PARAMS.len()]);
+
+impl Default for Inputs {
+    fn default() -> Self {
+        Self([0.0; PARAMS.len()])
+    }
+}
+
+impl Inputs {
+    pub fn set(&mut self, p: Param, v: f32) {
+        self.0[p as usize] = v;
+    }
+
+    pub fn set_bool(&mut self, p: Param, v: bool) {
+        self.set(p, f32::from(u8::from(v)));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Prop {
+    Rx,
+    Ry,
+    Rz,
+    Tx,
+    Ty,
+    Tz,
+    Sx,
+    Sy,
+    Sz,
+    Visible,
+    VisibleBoxes,
+}
+
+fn prop(name: &str) -> Option<Prop> {
+    Some(match name {
+        "rx" => Prop::Rx,
+        "ry" => Prop::Ry,
+        "rz" => Prop::Rz,
+        "tx" => Prop::Tx,
+        "ty" => Prop::Ty,
+        "tz" => Prop::Tz,
+        "sx" => Prop::Sx,
+        "sy" => Prop::Sy,
+        "sz" => Prop::Sz,
+        "visible" => Prop::Visible,
+        "visible_boxes" => Prop::VisibleBoxes,
+        _ => return None,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Func {
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Atan2,
+    ToRad,
+    ToDeg,
+    Min,
+    Max,
+    Clamp,
+    Abs,
+    Floor,
+    Ceil,
+    Round,
+    Signum,
+    Sqrt,
+    Exp,
+    Log,
+    Pow,
+    Frac,
+    WrapRad,
+    WrapDeg,
+    Fmod,
+    Lerp,
+    Random,
+    If,
+    Between,
+    Equals,
+    In,
+}
+
+/// Name, function, fewest and most arguments.
+const FUNCS: [(&str, Func, usize, usize); 32] = [
+    ("sin", Func::Sin, 1, 1),
+    ("cos", Func::Cos, 1, 1),
+    ("tan", Func::Tan, 1, 1),
+    ("asin", Func::Asin, 1, 1),
+    ("acos", Func::Acos, 1, 1),
+    ("atan", Func::Atan, 1, 1),
+    ("atan2", Func::Atan2, 2, 2),
+    ("torad", Func::ToRad, 1, 1),
+    ("todeg", Func::ToDeg, 1, 1),
+    ("min", Func::Min, 1, 16),
+    ("max", Func::Max, 1, 16),
+    ("clamp", Func::Clamp, 3, 3),
+    ("abs", Func::Abs, 1, 1),
+    ("floor", Func::Floor, 1, 1),
+    ("ceil", Func::Ceil, 1, 1),
+    ("round", Func::Round, 1, 1),
+    ("signum", Func::Signum, 1, 1),
+    ("sqrt", Func::Sqrt, 1, 1),
+    ("exp", Func::Exp, 1, 1),
+    ("log", Func::Log, 1, 1),
+    ("pow", Func::Pow, 2, 2),
+    ("frac", Func::Frac, 1, 1),
+    ("wraprad", Func::WrapRad, 1, 1),
+    ("wrapdeg", Func::WrapDeg, 1, 1),
+    ("fmod", Func::Fmod, 2, 2),
+    ("lerp", Func::Lerp, 3, 3),
+    ("random", Func::Random, 0, 1),
+    ("if", Func::If, 3, 15),
+    ("ifb", Func::If, 3, 15),
+    ("between", Func::Between, 3, 3),
+    ("equals", Func::Equals, 3, 3),
+    ("in", Func::In, 2, 16),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bin {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    And,
+    Or,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Op {
+    Const(f32),
+    Param(Param),
+    /// An entity variable's slot.
+    Var(usize),
+    /// A touched part's slot and property.
+    Part(usize, Prop),
+    Neg,
+    Not,
+    Bin(Bin),
+    Call(Func, u8),
+}
+
+/// The deepest an expression's stack may get.
+const STACK: usize = 48;
+
+/// What a name means while compiling.
+struct Scope<'a> {
+    /// A part's name (or `this`, `part`) to its index in the model.
+    resolve: &'a dyn Fn(&str) -> Option<usize>,
+    /// Touched parts, by slot.
+    touched: &'a mut Vec<usize>,
+    vars: &'a mut HashMap<String, usize>,
+}
+
+impl Scope<'_> {
+    fn slot(&mut self, part: usize) -> usize {
+        match self.touched.iter().position(|&p| p == part) {
+            Some(s) => s,
+            None => {
+                self.touched.push(part);
+                self.touched.len() - 1
+            }
+        }
+    }
+
+    fn var(&mut self, name: &str) -> usize {
+        let next = self.vars.len();
+        *self.vars.entry(name.to_owned()).or_insert(next)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Num(f32),
+    Id(String),
+    Sym(&'static str),
+}
+
+fn lex(s: &str) -> Result<Vec<Tok>, String> {
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < b.len() {
+        let c = b[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c.is_ascii_digit() || c == '.' && b.get(i + 1).is_some_and(char::is_ascii_digit) {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == '.') {
+                i += 1;
+            }
+            if i < b.len() && (b[i] == 'e' || b[i] == 'E') {
+                let mut j = i + 1;
+                if j < b.len() && (b[j] == '-' || b[j] == '+') {
+                    j += 1;
+                }
+                if j < b.len() && b[j].is_ascii_digit() {
+                    while j < b.len() && b[j].is_ascii_digit() {
+                        j += 1;
+                    }
+                    i = j;
+                }
+            }
+            let text: String = b[start..i].iter().collect();
+            // A trailing `f` (Java style) is allowed.
+            if i < b.len() && (b[i] == 'f' || b[i] == 'F') {
+                i += 1;
+            }
+            out.push(Tok::Num(
+                text.parse().map_err(|_| format!("number {text}"))?,
+            ));
+        } else if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < b.len() && (b[i].is_alphanumeric() || matches!(b[i], '_' | '.' | ':')) {
+                i += 1;
+            }
+            out.push(Tok::Id(b[start..i].iter().collect()));
+        } else {
+            let two: String = b[i..(i + 2).min(b.len())].iter().collect();
+            let sym = match two.as_str() {
+                "&&" => "&&",
+                "||" => "||",
+                "==" => "==",
+                "!=" => "!=",
+                "<=" => "<=",
+                ">=" => ">=",
+                _ => "",
+            };
+            if !sym.is_empty() {
+                out.push(Tok::Sym(sym));
+                i += 2;
+                continue;
+            }
+            let sym = match c {
+                '+' => "+",
+                '-' => "-",
+                '*' => "*",
+                '/' => "/",
+                '%' => "%",
+                '!' => "!",
+                '<' => "<",
+                '>' => ">",
+                '(' => "(",
+                ')' => ")",
+                ',' => ",",
+                _ => return Err(format!("unexpected {c:?}")),
+            };
+            out.push(Tok::Sym(sym));
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+struct Parser<'a, 'b> {
+    toks: Vec<Tok>,
+    at: usize,
+    code: Vec<Op>,
+    depth: usize,
+    max_depth: usize,
+    scope: &'a mut Scope<'b>,
+}
+
+impl Parser<'_, '_> {
+    fn peek_sym(&self) -> Option<&'static str> {
+        match self.toks.get(self.at) {
+            Some(Tok::Sym(s)) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn eat(&mut self, sym: &str) -> bool {
+        if self.peek_sym() == Some(sym) {
+            self.at += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn push(&mut self, op: Op, grows: bool) {
+        self.code.push(op);
+        if grows {
+            self.depth += 1;
+            self.max_depth = self.max_depth.max(self.depth);
+        }
+    }
+
+    fn binary(&mut self, op: Bin) {
+        self.code.push(Op::Bin(op));
+        self.depth -= 1;
+    }
+
+    /// One precedence level: `ops` joins `next`s, left to right.
+    fn level(
+        &mut self,
+        ops: &[(&str, Bin)],
+        next: fn(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        next(self)?;
+        'more: loop {
+            for &(sym, op) in ops {
+                if self.eat(sym) {
+                    next(self)?;
+                    self.binary(op);
+                    continue 'more;
+                }
+            }
+            return Ok(());
+        }
+    }
+
+    fn or(&mut self) -> Result<(), String> {
+        self.level(&[("||", Bin::Or)], Self::and)
+    }
+    fn and(&mut self) -> Result<(), String> {
+        self.level(&[("&&", Bin::And)], Self::equality)
+    }
+    fn equality(&mut self) -> Result<(), String> {
+        self.level(&[("==", Bin::Eq), ("!=", Bin::Ne)], Self::compare)
+    }
+    fn compare(&mut self) -> Result<(), String> {
+        self.level(
+            &[
+                ("<=", Bin::Le),
+                (">=", Bin::Ge),
+                ("<", Bin::Lt),
+                (">", Bin::Gt),
+            ],
+            Self::additive,
+        )
+    }
+    fn additive(&mut self) -> Result<(), String> {
+        self.level(&[("+", Bin::Add), ("-", Bin::Sub)], Self::multiplicative)
+    }
+    fn multiplicative(&mut self) -> Result<(), String> {
+        self.level(
+            &[("*", Bin::Mul), ("/", Bin::Div), ("%", Bin::Rem)],
+            Self::unary,
+        )
+    }
+
+    fn unary(&mut self) -> Result<(), String> {
+        if self.eat("-") {
+            self.unary()?;
+            self.code.push(Op::Neg);
+            Ok(())
+        } else if self.eat("!") {
+            self.unary()?;
+            self.code.push(Op::Not);
+            Ok(())
+        } else if self.eat("+") {
+            self.unary()
+        } else {
+            self.primary()
+        }
+    }
+
+    fn primary(&mut self) -> Result<(), String> {
+        let tok = self.toks.get(self.at).cloned().ok_or("unexpected end")?;
+        self.at += 1;
+        match tok {
+            Tok::Num(n) => self.push(Op::Const(n), true),
+            Tok::Sym("(") => {
+                self.or()?;
+                if !self.eat(")") {
+                    return Err("missing )".into());
+                }
+            }
+            Tok::Sym(s) => return Err(format!("unexpected {s}")),
+            Tok::Id(name) => {
+                if self.peek_sym() == Some("(") {
+                    self.at += 1;
+                    self.call(&name)?;
+                } else {
+                    self.name(&name)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn call(&mut self, name: &str) -> Result<(), String> {
+        let &(_, func, min, max) = FUNCS
+            .iter()
+            .find(|f| f.0 == name)
+            .ok_or_else(|| format!("no function {name}"))?;
+        let mut argc = 0;
+        if !self.eat(")") {
+            loop {
+                self.or()?;
+                argc += 1;
+                if self.eat(")") {
+                    break;
+                }
+                if !self.eat(",") {
+                    return Err(format!("bad arguments to {name}"));
+                }
+            }
+        }
+        if argc < min || argc > max || func == Func::If && argc % 2 == 0 {
+            return Err(format!("{argc} arguments to {name}"));
+        }
+        self.code.push(Op::Call(func, argc as u8));
+        self.depth = self.depth + 1 - argc;
+        self.max_depth = self.max_depth.max(self.depth);
+        Ok(())
+    }
+
+    fn name(&mut self, name: &str) -> Result<(), String> {
+        match name {
+            "pi" => self.push(Op::Const(std::f32::consts::PI), true),
+            "true" => self.push(Op::Const(1.0), true),
+            "false" => self.push(Op::Const(0.0), true),
+            _ => {
+                if let Some(&(_, p)) = PARAMS.iter().find(|p| p.0 == name) {
+                    self.push(Op::Param(p), true);
+                } else if name.starts_with("var.") || name.starts_with("varb.") {
+                    let slot = self.scope.var(name);
+                    self.push(Op::Var(slot), true);
+                } else if name.starts_with("render.") {
+                    self.push(Op::Const(0.0), true);
+                } else if let Some((target, p)) = name.rsplit_once('.')
+                    && let Some(p) = prop(p)
+                {
+                    let part =
+                        (self.scope.resolve)(target).ok_or_else(|| format!("no part {target}"))?;
+                    let slot = self.scope.slot(part);
+                    self.push(Op::Part(slot, p), true);
+                } else {
+                    return Err(format!("unknown name {name}"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Rewrites OptiFine's `nbt(path, test)` calls to the entity values we have:
+/// the held items by name, `abilities.flying`, and whether it sleeps. Others
+/// read false.
+fn rewrite_nbt(src: &str) -> std::borrow::Cow<'_, str> {
+    if !src.contains("nbt(") && !src.contains("nbt (") {
+        return src.into();
+    }
+    let mut out = String::new();
+    let mut rest = src;
+    while let Some(at) = rest.find("nbt(") {
+        out.push_str(&rest[..at]);
+        let body = &rest[at + 4..];
+        let mut depth = 1;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(body.len(), |(i, _)| i);
+        let call = body[..end].to_lowercase();
+        let item = ["shield", "spear", "filled_map"]
+            .iter()
+            .find(|k| call.contains(*k))
+            .map(|k| k.trim_start_matches("filled_"));
+        let repl = if call.contains("abilities.flying") {
+            let want = call.rsplit(',').next().unwrap_or("1").trim().to_owned();
+            format!("(nbt_flying == {want})")
+        } else if call.contains("sleepingx") || call.contains("sleeping_pos") {
+            "nbt_sleeping".to_owned()
+        } else if let Some(item) = item {
+            let hand = if call.contains("slot:-106b") || call.contains("offhand") {
+                "off"
+            } else {
+                "main"
+            };
+            format!("nbt_{hand}_{item}")
+        } else {
+            "false".to_owned()
+        };
+        out.push_str(&repl);
+        rest = body.get(end + 1..).unwrap_or("");
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+fn compile_expr(src: &str, scope: &mut Scope) -> Result<Vec<Op>, String> {
+    let src = rewrite_nbt(src);
+    let toks = lex(&src)?;
+    let mut p = Parser {
+        toks,
+        at: 0,
+        code: Vec::new(),
+        depth: 0,
+        max_depth: 0,
+        scope,
+    };
+    p.or()?;
+    if p.at != p.toks.len() {
+        return Err("trailing input".into());
+    }
+    if p.max_depth > STACK {
+        return Err("too deep".into());
+    }
+    Ok(p.code)
+}
+
+// ---------------------------------------------------------------------
+// Program
+
+#[derive(Debug)]
+enum Target {
+    Part(usize, Prop),
+    Var(usize),
+    /// `render.*`: evaluated for nothing.
+    Ignore,
+}
+
+#[derive(Debug)]
+struct Step {
+    target: Target,
+    code: Vec<Op>,
+}
+
+/// Per-entity variables, by the entity's id.
+#[derive(Default)]
+struct Store {
+    map: HashMap<i32, (Vec<f32>, Instant)>,
+}
+
+/// The space a part's `tx ty tz` are in, as Fresh Animations writes them:
+/// a jem-level entry's is its pivot measured from the model's origin, a
+/// direct submodel's the same with 24 taken off y (its `translate` read from
+/// the feet), a deeper one's the offset from its parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Frame {
+    Top,
+    Child,
+    Deep,
+}
+
+/// A custom model's compiled animations.
+pub struct Animations {
+    steps: Vec<Step>,
+    /// The model parts any step reads or writes, by slot.
+    touched: Vec<usize>,
+    /// How each touched part's `tx ty tz` are read, as [`Frame`].
+    frames: Vec<Frame>,
+    vars: usize,
+    store: Mutex<Store>,
+}
+
+impl std::fmt::Debug for Animations {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Animations({} steps)", self.steps.len())
+    }
+}
+
+/// A touched part's pose while the steps run.
+#[derive(Clone, Copy)]
+struct PartState {
+    rot: Vec3,
+    pos: Vec3,
+    scale: Vec3,
+    visible: bool,
+    /// Which of rotation, translation, scale and visibility a step wrote.
+    dirty: u8,
+}
+
+const D_ROT: u8 = 1;
+const D_POS: u8 = 2;
+const D_SCALE: u8 = 4;
+
+/// Compiles the animations of `jem`, whose parts are now in `model`. `None`
+/// when there are none, or none that compile.
+pub fn compile(jem: &JemModel, model: &BakedEntityModel) -> Option<std::sync::Arc<Animations>> {
+    if jem.animations.is_empty() {
+        return None;
+    }
+    // Ids of top-level entries, which may differ from the part they replace.
+    let mut ids: HashMap<&str, usize> = HashMap::new();
+    for jp in &jem.parts {
+        let Some(id) = jp.node.id.as_deref() else {
+            continue;
+        };
+        let idx = if jp.attach {
+            let fallback = format!("{}_cem", jp.part);
+            model
+                .parts
+                .iter()
+                .position(|p| p.name == id || p.name == fallback)
+        } else {
+            cem::resolve_part(&model.parts, &jp.part)
+        };
+        if let Some(idx) = idx {
+            ids.entry(id).or_insert(idx);
+        }
+    }
+    let by_name = |name: &str| -> Option<usize> {
+        let name = name.rsplit(':').next().unwrap_or(name);
+        ids.get(name)
+            .copied()
+            .or_else(|| model.parts.iter().position(|p| p.name == name))
+            .or_else(|| cem::resolve_part(&model.parts, name))
+    };
+
+    let mut steps = Vec::new();
+    let mut touched = Vec::new();
+    let mut vars = HashMap::new();
+    for block in &jem.animations {
+        let own = block.id.as_deref().and_then(by_name);
+        let part = block
+            .part
+            .as_deref()
+            .and_then(|p| cem::resolve_part(&model.parts, p));
+        let resolve = |name: &str| match name {
+            "this" => own.or(part),
+            "part" => part,
+            other => by_name(other),
+        };
+        for (key, src) in &block.entries {
+            let mut scope = Scope {
+                resolve: &resolve,
+                touched: &mut touched,
+                vars: &mut vars,
+            };
+            let compiled = (|| {
+                let (name, p) = key.rsplit_once('.').ok_or("no property")?;
+                let code = compile_expr(src, &mut scope)?;
+                let target = if name == "var" || name == "varb" {
+                    Target::Var(scope.var(key))
+                } else if name == "render" {
+                    Target::Ignore
+                } else {
+                    let part = (scope.resolve)(name).ok_or_else(|| format!("no part {name}"))?;
+                    let p = prop(p).ok_or_else(|| format!("no property {p}"))?;
+                    Target::Part(scope.slot(part), p)
+                };
+                Ok::<_, String>(Step { target, code })
+            })();
+            match compiled {
+                Ok(step) => steps.push(step),
+                Err(e) => tracing::warn!("CEM animation {key} = {src}: {e}"),
+            }
+        }
+    }
+    if steps.is_empty() {
+        return None;
+    }
+    let mut top: Vec<usize> = Vec::new();
+    for jp in &jem.parts {
+        let idx = if jp.attach {
+            let id = jp.node.id.as_deref().unwrap_or("");
+            let fallback = format!("{}_cem", jp.part);
+            model
+                .parts
+                .iter()
+                .position(|p| p.name == id || p.name == fallback)
+        } else {
+            cem::resolve_part(&model.parts, &jp.part).or_else(|| {
+                model
+                    .parts
+                    .iter()
+                    .position(|p| Some(&p.name) == jp.node.id.as_ref())
+            })
+        };
+        top.extend(idx);
+    }
+    let is_top = |i: usize| top.contains(&i) || model.parts[i].parent.is_none();
+    let frames = touched
+        .iter()
+        .map(|&i| match model.parts[i].parent {
+            _ if is_top(i) => Frame::Top,
+            Some(p) if is_top(p) => Frame::Child,
+            _ => Frame::Deep,
+        })
+        .collect();
+    Some(std::sync::Arc::new(Animations {
+        steps,
+        touched,
+        frames,
+        vars: vars.len(),
+        store: Mutex::new(Store::default()),
+    }))
+}
+
+impl Animations {
+    /// Part `i`'s pivot from the model's origin, with the translations the
+    /// steps have written so far (in their frames) or vanilla's pose.
+    fn abs_of(
+        &self,
+        model: &BakedEntityModel,
+        anim: &PartAnim,
+        state: &[PartState],
+        i: usize,
+    ) -> Vec3 {
+        let part = &model.parts[i];
+        let parent = |this: &Self| {
+            part.parent
+                .map_or(Vec3::ZERO, |p| this.abs_of(model, anim, state, p))
+        };
+        if let Some(slot) = self.touched.iter().position(|&p| p == i)
+            && state[slot].dirty & D_POS != 0
+        {
+            let w = state[slot].pos;
+            return match self.frames[slot] {
+                Frame::Top => w,
+                Frame::Child => w + Vec3::new(0.0, 24.0, 0.0),
+                Frame::Deep => parent(self) + w,
+            };
+        }
+        let rel = part.offset
+            + anim
+                .translation
+                .iter()
+                .find(|t| t.0 == i)
+                .map_or(Vec3::ZERO, |t| t.1);
+        parent(self) + rel
+    }
+
+    /// Runs the steps for one entity over `anim` (vanilla's pose of `model`),
+    /// leaving the parts they wrote in it.
+    pub fn apply(&self, model: &BakedEntityModel, anim: &mut PartAnim, inputs: &Inputs) {
+        let mut state = [PartState {
+            rot: Vec3::ZERO,
+            pos: Vec3::ZERO,
+            scale: Vec3::ONE,
+            visible: true,
+            dirty: 0,
+        }; 16];
+        let mut heap;
+        let state: &mut [PartState] = if self.touched.len() <= state.len() {
+            &mut state[..self.touched.len()]
+        } else {
+            heap = vec![state[0]; self.touched.len()];
+            &mut heap
+        };
+        for slot in 0..self.touched.len() {
+            let i = self.touched[slot];
+            let part = &model.parts[i];
+            let rel = part.offset
+                + anim
+                    .translation
+                    .iter()
+                    .find(|t| t.0 == i)
+                    .map_or(Vec3::ZERO, |t| t.1);
+            let pos = match self.frames[slot] {
+                Frame::Top => self.abs_of(model, anim, state, i),
+                Frame::Child => self.abs_of(model, anim, state, i) - Vec3::new(0.0, 24.0, 0.0),
+                Frame::Deep => rel,
+            };
+            let s = &mut state[slot];
+            s.pos = pos;
+            s.rot = anim
+                .rotation
+                .iter()
+                .find(|r| r.0 == i)
+                .map_or(part.default_rotation, |r| r.1);
+            if let Some(sc) = anim.scale.iter().find(|x| x.0 == i) {
+                s.visible = sc.1 != Vec3::ZERO;
+                s.scale = if s.visible { sc.1 } else { Vec3::ONE };
+            }
+        }
+
+        let id = inputs.0[Param::Id as usize] as i32;
+        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        if store.map.len() > 256 {
+            store
+                .map
+                .retain(|_, (_, used)| used.elapsed() < Duration::from_secs(20));
+        }
+        let vars = store
+            .map
+            .entry(id)
+            .or_insert_with(|| (vec![0.0; self.vars], Instant::now()));
+        vars.1 = Instant::now();
+        let mut rng =
+            (id as u32).wrapping_mul(0x9E37_79B9) ^ inputs.0[Param::Age as usize].to_bits();
+
+        for step in &self.steps {
+            let v = run(&step.code, inputs, &vars.0, state, &mut rng);
+            match step.target {
+                Target::Var(slot) => vars.0[slot] = v,
+                Target::Ignore => {}
+                Target::Part(slot, p) => write(&mut state[slot], p, v),
+            }
+        }
+
+        for (slot, &i) in self.touched.iter().enumerate() {
+            let s = &state[slot];
+            if s.dirty & D_ROT != 0 {
+                match anim.rotation.iter_mut().find(|r| r.0 == i) {
+                    Some(r) => r.1 = s.rot,
+                    None => anim.rotation.push((i, s.rot)),
+                }
+            }
+            if s.dirty & D_POS != 0 {
+                let part = &model.parts[i];
+                let abs = self.abs_of(model, anim, state, i);
+                let parent = part
+                    .parent
+                    .map_or(Vec3::ZERO, |p| self.abs_of(model, anim, state, p));
+                let mut extra = abs - parent - part.offset;
+                if part.parent.is_none() {
+                    // The model scales a root's translation by its scale.
+                    let k = model.part_scales.get(i).copied().unwrap_or(1.0);
+                    if k != 0.0 {
+                        extra /= k;
+                    }
+                }
+                match anim.translation.iter_mut().find(|t| t.0 == i) {
+                    Some(t) => t.1 = extra,
+                    None => anim.translation.push((i, extra)),
+                }
+            }
+            if s.dirty & D_SCALE != 0 {
+                let sc = if s.visible { s.scale } else { Vec3::ZERO };
+                match anim.scale.iter_mut().find(|x| x.0 == i) {
+                    Some(x) => x.1 = sc,
+                    None => anim.scale.push((i, sc)),
+                }
+            }
+        }
+    }
+}
+
+fn write(s: &mut PartState, p: Prop, v: f32) {
+    match p {
+        Prop::Rx => (s.rot.x, s.dirty) = (v, s.dirty | D_ROT),
+        Prop::Ry => (s.rot.y, s.dirty) = (v, s.dirty | D_ROT),
+        Prop::Rz => (s.rot.z, s.dirty) = (v, s.dirty | D_ROT),
+        Prop::Tx => (s.pos.x, s.dirty) = (v, s.dirty | D_POS),
+        Prop::Ty => (s.pos.y, s.dirty) = (v, s.dirty | D_POS),
+        Prop::Tz => (s.pos.z, s.dirty) = (v, s.dirty | D_POS),
+        Prop::Sx => (s.scale.x, s.dirty) = (v, s.dirty | D_SCALE),
+        Prop::Sy => (s.scale.y, s.dirty) = (v, s.dirty | D_SCALE),
+        Prop::Sz => (s.scale.z, s.dirty) = (v, s.dirty | D_SCALE),
+        Prop::Visible => (s.visible, s.dirty) = (v != 0.0, s.dirty | D_SCALE),
+        Prop::VisibleBoxes => {}
+    }
+}
+
+fn read(s: &PartState, p: Prop) -> f32 {
+    match p {
+        Prop::Rx => s.rot.x,
+        Prop::Ry => s.rot.y,
+        Prop::Rz => s.rot.z,
+        Prop::Tx => s.pos.x,
+        Prop::Ty => s.pos.y,
+        Prop::Tz => s.pos.z,
+        Prop::Sx => s.scale.x,
+        Prop::Sy => s.scale.y,
+        Prop::Sz => s.scale.z,
+        Prop::Visible | Prop::VisibleBoxes => f32::from(u8::from(s.visible)),
+    }
+}
+
+fn hash01(x: u32) -> f32 {
+    let mut h = x.wrapping_mul(0x85EB_CA6B) ^ 0xC2B2_AE35;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 15;
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+fn b(v: bool) -> f32 {
+    f32::from(u8::from(v))
+}
+
+fn run(code: &[Op], inputs: &Inputs, vars: &[f32], parts: &[PartState], rng: &mut u32) -> f32 {
+    let mut st = [0.0f32; STACK];
+    let mut sp = 0;
+    for &op in code {
+        match op {
+            Op::Const(c) => {
+                st[sp] = c;
+                sp += 1;
+            }
+            Op::Param(p) => {
+                st[sp] = inputs.0[p as usize];
+                sp += 1;
+            }
+            Op::Var(i) => {
+                st[sp] = vars[i];
+                sp += 1;
+            }
+            Op::Part(slot, p) => {
+                st[sp] = read(&parts[slot], p);
+                sp += 1;
+            }
+            Op::Neg => st[sp - 1] = -st[sp - 1],
+            Op::Not => st[sp - 1] = b(st[sp - 1] == 0.0),
+            Op::Bin(op) => {
+                sp -= 1;
+                let (l, r) = (st[sp - 1], st[sp]);
+                st[sp - 1] = match op {
+                    Bin::Add => l + r,
+                    Bin::Sub => l - r,
+                    Bin::Mul => l * r,
+                    Bin::Div => l / r,
+                    Bin::Rem => l % r,
+                    Bin::And => b(l != 0.0 && r != 0.0),
+                    Bin::Or => b(l != 0.0 || r != 0.0),
+                    Bin::Eq => b(l == r),
+                    Bin::Ne => b(l != r),
+                    Bin::Lt => b(l < r),
+                    Bin::Le => b(l <= r),
+                    Bin::Gt => b(l > r),
+                    Bin::Ge => b(l >= r),
+                };
+            }
+            Op::Call(f, n) => {
+                let n = n as usize;
+                let base = sp - n;
+                let a = &st[base..sp];
+                let v = call(f, a, rng);
+                st[base] = v;
+                sp = base + 1;
+            }
+        }
+    }
+    if sp == 0 { 0.0 } else { st[sp - 1] }
+}
+
+fn call(f: Func, a: &[f32], rng: &mut u32) -> f32 {
+    match f {
+        Func::Sin => a[0].sin(),
+        Func::Cos => a[0].cos(),
+        Func::Tan => a[0].tan(),
+        Func::Asin => a[0].asin(),
+        Func::Acos => a[0].acos(),
+        Func::Atan => a[0].atan(),
+        Func::Atan2 => a[0].atan2(a[1]),
+        Func::ToRad => a[0].to_radians(),
+        Func::ToDeg => a[0].to_degrees(),
+        Func::Min => a.iter().copied().fold(f32::INFINITY, f32::min),
+        Func::Max => a.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+        Func::Clamp => a[0].max(a[1]).min(a[2]),
+        Func::Abs => a[0].abs(),
+        Func::Floor => a[0].floor(),
+        Func::Ceil => a[0].ceil(),
+        Func::Round => (a[0] + 0.5).floor(),
+        Func::Signum => {
+            if a[0] > 0.0 {
+                1.0
+            } else if a[0] < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }
+        }
+        Func::Sqrt => a[0].sqrt(),
+        Func::Exp => a[0].exp(),
+        Func::Log => a[0].ln(),
+        Func::Pow => a[0].powf(a[1]),
+        Func::Frac => a[0] - a[0].floor(),
+        Func::WrapRad => {
+            let tau = std::f32::consts::TAU;
+            let r = a[0].rem_euclid(tau);
+            if r >= std::f32::consts::PI {
+                r - tau
+            } else {
+                r
+            }
+        }
+        Func::WrapDeg => {
+            let r = a[0].rem_euclid(360.0);
+            if r >= 180.0 { r - 360.0 } else { r }
+        }
+        Func::Fmod => a[0] - a[1] * (a[0] / a[1]).floor(),
+        Func::Lerp => a[1] + a[0] * (a[2] - a[1]),
+        Func::Random => match a.first() {
+            Some(seed) => hash01(seed.to_bits()),
+            None => {
+                *rng = rng.wrapping_add(0x9E37_79B9);
+                hash01(*rng)
+            }
+        },
+        Func::If => {
+            // (cond, value)..., else
+            let mut i = 0;
+            while i + 1 < a.len() {
+                if a[i] != 0.0 {
+                    return a[i + 1];
+                }
+                i += 2;
+            }
+            a[a.len() - 1]
+        }
+        Func::Between => b(a[0] >= a[1] && a[0] <= a[2]),
+        Func::Equals => b((a[0] - a[1]).abs() <= a[2]),
+        Func::In => b(a[1..].contains(&a[0])),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer::entity_model::bake_pig_model;
+
+    fn eval(src: &str) -> f32 {
+        eval_with(src, &Inputs::default())
+    }
+
+    fn eval_with(src: &str, inputs: &Inputs) -> f32 {
+        let mut touched = Vec::new();
+        let mut vars = HashMap::new();
+        let resolve = |_: &str| None;
+        let mut scope = Scope {
+            resolve: &resolve,
+            touched: &mut touched,
+            vars: &mut vars,
+        };
+        let code = compile_expr(src, &mut scope).unwrap_or_else(|e| panic!("{src}: {e}"));
+        run(&code, inputs, &[], &[], &mut 7)
+    }
+
+    #[test]
+    fn nbt_tests_read_the_held_items_and_flight() {
+        let mut i = Inputs::default();
+        i.set_bool(Param::OffShield, true);
+        i.set_bool(Param::NbtFlying, true);
+        assert_eq!(
+            eval_with("nbt(Inventory, raw:iregex:.*Slot:-106b.*shield.*)", &i),
+            1.0
+        );
+        assert_eq!(
+            eval_with("nbt(SelectedItem.id, raw:iregex:.*shield.*)", &i),
+            0.0
+        );
+        assert_eq!(eval_with("nbt( abilities.flying, 1 ) + 2", &i), 3.0);
+        assert_eq!(eval_with("nbt( abilities.flying, 0 )", &i), 0.0);
+        assert_eq!(eval_with("is_jumping || is_paused", &i), 0.0);
+    }
+
+    #[test]
+    fn arithmetic_and_precedence() {
+        assert_eq!(eval("1 + 2 * 3"), 7.0);
+        assert_eq!(eval("(1 + 2) * 3"), 9.0);
+        assert_eq!(eval("10 - 4 - 3"), 3.0);
+        assert_eq!(eval("-2 * -3"), 6.0);
+        assert_eq!(eval("7 % 4 + 8 / 4"), 5.0);
+        assert_eq!(eval("2 + 3 > 4 && 1 < 2"), 1.0);
+        assert_eq!(eval("1 > 2 || 3 >= 3"), 1.0);
+        assert_eq!(eval("!(1 == 1) || 2 != 2"), 0.0);
+        assert_eq!(eval("true && !false"), 1.0);
+        assert_eq!(eval(".5 + 1e1 + 2f"), 12.5);
+    }
+
+    #[test]
+    fn functions() {
+        assert!((eval("sin(pi / 2)") - 1.0).abs() < 1e-6);
+        assert!((eval("cos(0)") - 1.0).abs() < 1e-6);
+        assert!((eval("torad(180)") - std::f32::consts::PI).abs() < 1e-6);
+        assert!((eval("todeg(pi)") - 180.0).abs() < 1e-4);
+        assert_eq!(eval("abs(-3) + min(4, 2, 9) + max(1, 5)"), 10.0);
+        assert_eq!(eval("clamp(7, 0, 5) + clamp(-1, 0, 5)"), 5.0);
+        assert_eq!(
+            eval("floor(1.7) + ceil(1.2) + round(2.5) + round(-0.5)"),
+            1.0 + 2.0 + 3.0
+        );
+        assert!((eval("frac(2.25)") - 0.25).abs() < 1e-6);
+        assert_eq!(eval("pow(2, 10) + sqrt(16)"), 1028.0);
+        assert_eq!(eval("lerp(0.25, 10, 20)"), 12.5);
+        assert_eq!(eval("fmod(-1, 3)"), 2.0);
+        assert_eq!(eval("if(0, 1, 0, 2, 3)"), 3.0);
+        assert_eq!(eval("if(1 > 0, 4, 5)"), 4.0);
+        assert_eq!(eval("if(0, 1, 1, 2, 3)"), 2.0);
+        assert_eq!(
+            eval("between(3, 1, 5) + equals(1, 1.05, 0.1) + in(3, 1, 2, 3)"),
+            3.0
+        );
+        let r = eval("random()");
+        assert!((0.0..1.0).contains(&r));
+        assert_eq!(eval("random(5)"), eval("random(5)"));
+        assert_ne!(eval("random(5)"), eval("random(6)"));
+    }
+
+    #[test]
+    fn bad_expressions_are_errors() {
+        let mut touched = Vec::new();
+        let mut vars = HashMap::new();
+        let resolve = |_: &str| None;
+        for src in [
+            "1 +",
+            "foo",
+            "sin()",
+            "if(1, 2)",
+            "(1",
+            "1 2",
+            "head.rx",
+            "sin(1, 2)",
+        ] {
+            let mut scope = Scope {
+                resolve: &resolve,
+                touched: &mut touched,
+                vars: &mut vars,
+            };
+            assert!(compile_expr(src, &mut scope).is_err(), "{src}");
+        }
+    }
+
+    #[test]
+    fn reads_the_entity() {
+        let mut i = Inputs::default();
+        i.set(Param::LimbSwing, 2.0);
+        i.set(Param::Age, 10.0);
+        i.set_bool(Param::IsHurt, true);
+        assert_eq!(eval_with("limb_swing * 3 + if(is_hurt, age, 0)", &i), 16.0);
+    }
+
+    const JEM: &str = r#"{
+        "models": [
+            {"part": "head", "id": "head", "invertAxis": "xy", "translate": [0, -12, 6],
+             "animations": [
+                {"var.t": "age * 0.1",
+                 "this.ry": "sin(var.t) * 2",
+                 "this.tx": "this.tx + 1",
+                 "body.visible": "!is_hurt"},
+                {"varb.fast": "limb_speed > 0.5", "this.rx": "if(varb.fast, 1, 2)",
+                 "render.shadow_size": "0.5", "this.bogus": "1", "this.rz": "nope"}
+             ]}
+        ]
+    }"#;
+
+    #[test]
+    fn animations_keep_file_order_and_skip_bad_lines() {
+        let raw = read_animations(JEM);
+        assert_eq!(raw.len(), 1);
+        let keys: Vec<_> = raw[0].entries.iter().map(|e| e.0.as_str()).collect();
+        // Not sorted: `var.t` comes before the `this.ry` reading it.
+        assert_eq!(
+            keys,
+            [
+                "var.t",
+                "this.ry",
+                "this.tx",
+                "body.visible",
+                "varb.fast",
+                "this.rx",
+                "render.shadow_size",
+                "this.bogus",
+                "this.rz"
+            ]
+        );
+    }
+
+    #[test]
+    fn runs_against_a_model() {
+        let vanilla = bake_pig_model();
+        let jem = cem::parse_jem(JEM, &|_| None).unwrap();
+        let model = cem::apply(&jem, &vanilla).unwrap();
+        let anims = compile(&jem, &model).expect("compiles");
+        // `this.bogus` and `this.rz = nope` are dropped; `render.*` is kept
+        // as a no-op.
+        assert_eq!(anims.steps.len(), 7);
+        let head = cem::resolve_part(&model.parts, "head").unwrap();
+        let body = cem::resolve_part(&model.parts, "body").unwrap();
+
+        let mut inputs = Inputs::default();
+        inputs.set(Param::Age, 5.0);
+        inputs.set(Param::LimbSpeed, 0.8);
+        let mut anim = PartAnim::default();
+        anims.apply(&model, &mut anim, &inputs);
+        let rot = anim.rotation.iter().find(|r| r.0 == head).unwrap().1;
+        assert!((rot.y - 0.5f32.sin() * 2.0).abs() < 1e-6);
+        assert_eq!(rot.x, 1.0, "varb.fast");
+        let t = anim.translation.iter().find(|t| t.0 == head).unwrap().1;
+        assert_eq!(t, Vec3::new(1.0, 0.0, 0.0), "tx is relative to the pivot");
+        // Not hurt: the body stays visible (written as visible, so scale 1).
+        let s = anim.scale.iter().find(|s| s.0 == body).unwrap().1;
+        assert_eq!(s, Vec3::ONE);
+
+        // Hurt hides it; a vanilla pose is the starting point.
+        inputs.set_bool(Param::IsHurt, true);
+        let mut anim = PartAnim::default();
+        anim.rotation.push((head, Vec3::new(0.0, 0.0, 0.7)));
+        anims.apply(&model, &mut anim, &inputs);
+        assert_eq!(
+            anim.scale.iter().find(|s| s.0 == body).unwrap().1,
+            Vec3::ZERO
+        );
+        let rot = anim.rotation.iter().find(|r| r.0 == head).unwrap().1;
+        assert_eq!(rot.z, 0.7, "unwritten axes keep vanilla's pose");
+    }
+
+    /// Fresh Animations' `tx ty tz`: a jem entry's are its pivot from the
+    /// origin, a direct submodel's the same less 24 on y, a deeper one's
+    /// relative to its parent.
+    #[test]
+    fn translations_are_read_in_the_frame_of_their_depth() {
+        let vanilla = bake_pig_model();
+        let jem = cem::parse_jem(
+            r#"{"models": [{"part": "head", "id": "head", "invertAxis": "xy", "translate": [0, -12, 6],
+                "submodels": [{"id": "a", "invertAxis": "xy", "translate": [0, 14, -6],
+                    "submodels": [{"id": "b", "invertAxis": "xy", "translate": [-3, -2, -4]}]}],
+                "animations": [{"head.tx": "1", "a.ty": "-10 + 0 * head.ty", "b.tz": "b.tz + 1"}]}]}"#,
+            &|_| None,
+        )
+        .unwrap();
+        let model = cem::apply(&jem, &vanilla).unwrap();
+        let anims = compile(&jem, &model).unwrap();
+        let find = |n: &str| model.parts.iter().position(|p| p.name == n).unwrap();
+        let (head, a, b) = (find("head"), find("a"), find("b"));
+        let mut anim = PartAnim::default();
+        anims.apply(&model, &mut anim, &Inputs::default());
+        let t = |i: usize| anim.translation.iter().find(|t| t.0 == i).map(|t| t.1);
+        // The head, a pivot at x = 1 rather than 0.
+        assert_eq!(t(head), Some(Vec3::new(1.0, 0.0, 0.0)));
+        // `a` at y_down 14 from the origin (-10 + 24), x still the origin's:
+        // relative to the head's moved pivot (1, 12), where it rested at
+        // (0, -2), that is 4 lower and 1 to the side.
+        assert_eq!(t(a), Some(Vec3::new(-1.0, 4.0, 0.0)));
+        // `b` stays relative to `a`; reading its own tz saw the rest (-4).
+        assert_eq!(t(b), Some(Vec3::new(0.0, 0.0, 1.0)));
+    }
+
+    #[test]
+    fn wrapping_functions() {
+        assert!((eval("wraprad(torad(190))") - (-170f32).to_radians()).abs() < 1e-5);
+        assert!((eval("wraprad(-1)") + 1.0).abs() < 1e-6);
+        assert!((eval("wrapdeg(370)") - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn variables_persist_per_entity() {
+        let vanilla = bake_pig_model();
+        let jem = cem::parse_jem(
+            r#"{"models": [{"part": "head", "id": "head", "invertAxis": "xy", "translate": [0, -12, 6],
+                "animations": [{"var.n": "var.n + 1", "this.rx": "var.n"}]}]}"#,
+            &|_| None,
+        )
+        .unwrap();
+        let model = cem::apply(&jem, &vanilla).unwrap();
+        let anims = compile(&jem, &model).unwrap();
+        let head = cem::resolve_part(&model.parts, "head").unwrap();
+        let rx = |id: f32| {
+            let mut inputs = Inputs::default();
+            inputs.set(Param::Id, id);
+            let mut anim = PartAnim::default();
+            anims.apply(&model, &mut anim, &inputs);
+            anim.rotation.iter().find(|r| r.0 == head).unwrap().1.x
+        };
+        assert_eq!((rx(1.0), rx(1.0), rx(2.0), rx(1.0)), (1.0, 2.0, 1.0, 3.0));
+    }
+
+    #[test]
+    fn no_animations_compiles_to_nothing() {
+        let vanilla = bake_pig_model();
+        let jem = cem::parse_jem(
+            r#"{"models": [{"part": "head", "invertAxis": "xy", "translate": [0, -12, 6]}]}"#,
+            &|_| None,
+        )
+        .unwrap();
+        let model = cem::apply(&jem, &vanilla).unwrap();
+        assert!(compile(&jem, &model).is_none());
+    }
+}

@@ -4,6 +4,7 @@ use pyronyx::vk;
 
 use super::{Context, ContextError};
 use crate::renderer::rhi;
+use crate::renderer::vsync_mode::VsyncMode;
 
 /// An 8-bit UNORM format, BGRA (desktop drivers) or RGBA (Android), so the
 /// display gets the gamma-space bytes as vanilla's present blit does; else the
@@ -57,10 +58,39 @@ pub struct Swapchain {
     pub extent: rhi::Extent,
     pub present_mode: vk::PresentModeKHR,
     pub depth: super::Texture,
+    /// Eternal: while a frame draws offscreen ([`Self::begin_offscreen`]),
+    /// its image, and the swapchain's own depth and extent set aside.
+    offscreen: Option<Offscreen>,
+    /// The images take blits, for an offscreen frame to show.
+    blit_target: bool,
+    /// Eternal: Render Scale's image and depth for the 3D world, kept
+    /// between frames; swapped in by [`Self::enter_scaled`].
+    scaled: Option<Scaled>,
+    scaled_active: bool,
+}
+
+/// Eternal: the world's image at Render Scale's size, which the frame's
+/// `extent` and `depth` are swapped for while the world draws.
+struct Scaled {
+    color: super::Texture,
+    depth: super::Texture,
+    extent: rhi::Extent,
+}
+
+/// Eternal: an offscreen frame's image, and what it displaced.
+struct Offscreen {
+    color: super::Texture,
+    depth: super::Texture,
+    extent: rhi::Extent,
 }
 
 impl Swapchain {
-    pub fn new(ctx: &Context, width: u32, height: u32, vsync: bool) -> Result<Self, ContextError> {
+    pub fn new(
+        ctx: &Context,
+        width: u32,
+        height: u32,
+        vsync: VsyncMode,
+    ) -> Result<Self, ContextError> {
         Self::replacing(ctx, width, height, vsync, vk::SwapchainKHR::null())
     }
 
@@ -69,7 +99,7 @@ impl Swapchain {
         ctx: &Context,
         width: u32,
         height: u32,
-        vsync: bool,
+        vsync: VsyncMode,
         old_swapchain: vk::SwapchainKHR,
     ) -> Result<Self, ContextError> {
         let caps = ctx.physical_device.get_surface_capabilities(ctx.surface)?;
@@ -78,15 +108,21 @@ impl Swapchain {
 
         let format = choose_format(&formats);
 
-        let present_mode = if vsync {
-            vk::PresentModeKHR::Fifo
-        } else {
-            // Vanilla `GpuSurface.PresentMode`: vsync off takes Immediate,
-            // then Mailbox, then Fifo.
-            [vk::PresentModeKHR::Immediate, vk::PresentModeKHR::Mailbox]
-                .into_iter()
-                .find(|m| present_modes.contains(m))
-                .unwrap_or(vk::PresentModeKHR::Fifo)
+        // Eternal: VSync Off, Mailbox or On; vanilla `GpuSurface.PresentMode`
+        // for Off (Immediate, then Mailbox, then Fifo).
+        let offered: Vec<rhi::PresentMode> = present_modes
+            .iter()
+            .filter_map(|mode| match *mode {
+                vk::PresentModeKHR::Immediate => Some(rhi::PresentMode::Immediate),
+                vk::PresentModeKHR::Mailbox => Some(rhi::PresentMode::Mailbox),
+                vk::PresentModeKHR::Fifo => Some(rhi::PresentMode::Fifo),
+                _ => None,
+            })
+            .collect();
+        let present_mode = match vsync.choose(&offered) {
+            rhi::PresentMode::Immediate => vk::PresentModeKHR::Immediate,
+            rhi::PresentMode::Mailbox => vk::PresentModeKHR::Mailbox,
+            _ => vk::PresentModeKHR::Fifo,
         };
 
         // Prefer the surface's reported drawable size: when `current_extent` is
@@ -131,7 +167,11 @@ impl Swapchain {
             image_color_space: format.color_space,
             image_extent: extent,
             image_array_layers: 1,
-            image_usage: vk::ImageUsageFlags::ColorAttachment | vk::ImageUsageFlags::TransferSrc,
+            // Eternal: and a blit's target where the surface allows, for an
+            // offscreen frame to show (see `begin_offscreen`).
+            image_usage: vk::ImageUsageFlags::ColorAttachment
+                | vk::ImageUsageFlags::TransferSrc
+                | (caps.supported_usage_flags & vk::ImageUsageFlags::TransferDst),
             image_sharing_mode: sharing_mode,
             queue_family_index_count: queue_families.len() as u32,
             queue_family_indices: queue_families.as_ptr(),
@@ -176,6 +216,12 @@ impl Swapchain {
             extent,
             present_mode,
             depth,
+            offscreen: None,
+            blit_target: caps
+                .supported_usage_flags
+                .contains(vk::ImageUsageFlags::TransferDst),
+            scaled: None,
+            scaled_active: false,
         })
     }
 
@@ -187,8 +233,10 @@ impl Swapchain {
         frames: &mut super::Frames,
         width: u32,
         height: u32,
-        vsync: bool,
+        vsync: VsyncMode,
     ) -> Result<(), ContextError> {
+        self.end_offscreen(&ctx.device);
+        self.drop_scaled(&ctx.device);
         let new = Swapchain::replacing(ctx, width, height, vsync, self.handle)?;
         std::mem::replace(self, new).destroy(ctx);
         frames.resize(&ctx.device, self.images.len())?;
@@ -204,8 +252,203 @@ impl Swapchain {
         super::PipelineTargets::new(self.format.format, true)
     }
 
+    /// Eternal: draws the next frame into an image of `extent` with a depth
+    /// buffer to match, as if the swapchain were that size (`extent`,
+    /// `depth`, [`Self::image`] and the passes all answer for it), for a
+    /// screenshot bigger than the window; [`Self::ready_to_present`] then
+    /// shows it scaled into the window's image.
+    pub fn begin_offscreen(
+        &mut self,
+        device: &super::Device,
+        extent: rhi::Extent,
+    ) -> Result<(), String> {
+        if self.offscreen.is_some() {
+            return Ok(());
+        }
+        let desc = |label| {
+            rhi::TextureDesc::new(
+                label,
+                extent.width,
+                extent.height,
+                rhi::TextureFormat::Rgba8Unorm,
+                rhi::TextureUsages::RENDER_ATTACHMENT,
+            )
+        };
+        let color = super::Texture::try_new_as(
+            device,
+            &desc("offscreen_frame"),
+            self.format.format,
+            vk::ImageUsageFlags::ColorAttachment | vk::ImageUsageFlags::TransferSrc,
+        )?;
+        let depth =
+            match super::Texture::try_new(device, &rhi::TextureDesc::swapchain_depth(extent)) {
+                Ok(depth) => depth,
+                Err(error) => {
+                    color.destroy(device);
+                    return Err(error);
+                }
+            };
+        self.offscreen = Some(Offscreen {
+            color,
+            depth: std::mem::replace(&mut self.depth, depth),
+            extent: std::mem::replace(&mut self.extent, extent),
+        });
+        Ok(())
+    }
+
+    /// Eternal: back to drawing into the swapchain's own images; the GPU
+    /// must be done with the offscreen frame.
+    pub fn end_offscreen(&mut self, device: &super::Device) {
+        let Some(Offscreen {
+            color,
+            depth,
+            extent,
+        }) = self.offscreen.take()
+        else {
+            return;
+        };
+        std::mem::replace(&mut self.depth, depth).destroy(device);
+        self.extent = extent;
+        color.destroy(device);
+    }
+
+    /// Eternal: makes sure the world's image of `extent` exists, for
+    /// [`Self::enter_scaled`]; whether it was just made (what was bound to
+    /// the old one must be rebuilt). The GPU is waited out when it is
+    /// replaced.
+    pub fn ensure_scaled(
+        &mut self,
+        device: &super::Device,
+        extent: rhi::Extent,
+    ) -> Result<bool, String> {
+        if self.scaled_active {
+            return Ok(false);
+        }
+        if self.scaled.as_ref().is_some_and(|s| s.extent == extent) {
+            return Ok(false);
+        }
+        self.drop_scaled(device);
+        let desc = |label| {
+            rhi::TextureDesc::new(
+                label,
+                extent.width,
+                extent.height,
+                rhi::TextureFormat::Rgba8Unorm,
+                rhi::TextureUsages::RENDER_ATTACHMENT | rhi::TextureUsages::TEXTURE_BINDING,
+            )
+        };
+        let color = super::Texture::try_new_as(
+            device,
+            &desc("world_scaled"),
+            self.format.format,
+            vk::ImageUsageFlags::ColorAttachment | vk::ImageUsageFlags::Sampled,
+        )?;
+        let depth =
+            match super::Texture::try_new(device, &rhi::TextureDesc::swapchain_depth(extent)) {
+                Ok(depth) => depth,
+                Err(error) => {
+                    color.destroy(device);
+                    return Err(error);
+                }
+            };
+        // Starts where every frame leaves it: waiting to be sampled.
+        crate::renderer::util::transition_image_to_shader_read(device, color.handle());
+        self.scaled = Some(Scaled {
+            color,
+            depth,
+            extent,
+        });
+        Ok(true)
+    }
+
+    /// Eternal: frees the world's image.
+    pub fn drop_scaled(&mut self, device: &super::Device) {
+        self.leave_scaled();
+        if let Some(scaled) = self.scaled.take() {
+            device.wait_idle();
+            scaled.color.destroy(device);
+            scaled.depth.destroy(device);
+        }
+    }
+
+    /// Eternal: until [`Self::leave_scaled`], `extent`, `depth` and
+    /// [`Self::image`] answer for the world's image.
+    pub fn enter_scaled(&mut self) -> bool {
+        let Some(scaled) = &mut self.scaled else {
+            return false;
+        };
+        if !self.scaled_active {
+            std::mem::swap(&mut self.depth, &mut scaled.depth);
+            std::mem::swap(&mut self.extent, &mut scaled.extent);
+            self.scaled_active = true;
+        }
+        true
+    }
+
+    /// Eternal: back to the window's own size and depth.
+    pub fn leave_scaled(&mut self) {
+        if !self.scaled_active {
+            return;
+        }
+        if let Some(scaled) = &mut self.scaled {
+            std::mem::swap(&mut self.depth, &mut scaled.depth);
+            std::mem::swap(&mut self.extent, &mut scaled.extent);
+        }
+        self.scaled_active = false;
+    }
+
+    /// Eternal: the world's image, for sampling.
+    pub fn scaled_texture(&self) -> Option<super::TextureHandle> {
+        self.scaled.as_ref().map(|s| s.color.handle())
+    }
+
+    /// Eternal: the world's image waits for the frame's first pass...
+    pub fn scaled_to_attachment(&self, encoder: &super::CommandEncoder) {
+        if let Some(scaled) = &self.scaled {
+            encoder.transition_textures(&[super::TextureTransition::color(
+                scaled.color.handle(),
+                rhi::TextureUse::ShaderRead,
+                rhi::TextureUse::ColorAttachment,
+            )]);
+        }
+    }
+
+    /// Eternal: ...and is sampled once its last pass is done.
+    pub fn scaled_to_sampled(&self, encoder: &super::CommandEncoder) {
+        if let Some(scaled) = &self.scaled {
+            encoder.transition_textures(&[super::TextureTransition::color(
+                scaled.color.handle(),
+                rhi::TextureUse::ColorAttachment,
+                rhi::TextureUse::ShaderRead,
+            )]);
+        }
+    }
+
+    /// Eternal: a frame is drawing offscreen.
+    pub fn is_offscreen(&self) -> bool {
+        self.offscreen.is_some()
+    }
+
+    /// Eternal: how [`Self::image`] is held once [`Self::ready_to_present`]
+    /// has run: presenting, or a copy's source for an offscreen frame.
+    pub fn presented_use(&self) -> rhi::TextureUse {
+        if self.offscreen.is_some() {
+            rhi::TextureUse::CopySrc
+        } else {
+            rhi::TextureUse::Present
+        }
+    }
+
     /// Image `index`, as the RHI takes it.
     pub fn image(&self, index: u32) -> super::TextureHandle {
+        if self.scaled_active
+            && let Some(scaled) = &self.scaled
+        {
+            return scaled.color.handle();
+        }
+        if let Some(offscreen) = &self.offscreen {
+            return offscreen.color.handle();
+        }
         super::TextureHandle::new(
             self.images[index as usize],
             self.image_views[index as usize],
@@ -281,6 +524,49 @@ impl Swapchain {
 
     /// Hands image `index` from its last pass over to presenting.
     pub fn ready_to_present(&self, encoder: &super::CommandEncoder, index: u32) {
+        // Eternal: an offscreen frame shows scaled into the window's image.
+        if let Some(offscreen) = &self.offscreen {
+            let window = super::TextureHandle::new(
+                self.images[index as usize],
+                self.image_views[index as usize],
+            );
+            let frame = offscreen.color.handle();
+            encoder.transition_textures(&[super::TextureTransition::color(
+                frame,
+                rhi::TextureUse::ColorAttachment,
+                rhi::TextureUse::CopySrc,
+            )]);
+            if self.blit_target {
+                encoder.transition_textures(&[super::TextureTransition::color(
+                    window,
+                    rhi::TextureUse::Undefined,
+                    rhi::TextureUse::CopyDst,
+                )]);
+                encoder.blit(
+                    frame,
+                    window,
+                    &rhi::Blit {
+                        src_level: 0,
+                        src_size: [self.extent.width, self.extent.height],
+                        dst_level: 0,
+                        dst_size: [offscreen.extent.width, offscreen.extent.height],
+                        layers: 1,
+                    },
+                );
+                encoder.transition_textures(&[super::TextureTransition::color(
+                    window,
+                    rhi::TextureUse::CopyDst,
+                    rhi::TextureUse::Present,
+                )]);
+            } else {
+                encoder.transition_textures(&[super::TextureTransition::color(
+                    window,
+                    rhi::TextureUse::Undefined,
+                    rhi::TextureUse::Present,
+                )]);
+            }
+            return;
+        }
         encoder.transition_textures(&[super::TextureTransition::color(
             self.image(index),
             rhi::TextureUse::ColorAttachment,
@@ -306,6 +592,8 @@ impl Swapchain {
 
     pub fn destroy(&mut self, ctx: &Context) {
         ctx.device.wait_idle();
+        self.end_offscreen(&ctx.device);
+        self.drop_scaled(&ctx.device);
 
         self.release_surface(ctx);
 

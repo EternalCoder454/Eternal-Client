@@ -12,7 +12,7 @@ mod registered;
 mod symlinks;
 
 pub(crate) use builtin::{BuiltinRepositorySource, InstallationLocation, ThemeSpecification};
-pub(crate) use folder::FolderRepositorySource;
+pub(crate) use folder::{FolderRepositorySource, FolderScan, ScannedPack};
 pub(crate) use registered::{PhysicalPack, RegisteredRepositorySource};
 pub(crate) use symlinks::SymlinkPolicy;
 

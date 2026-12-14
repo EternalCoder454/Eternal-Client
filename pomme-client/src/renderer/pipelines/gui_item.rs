@@ -23,6 +23,8 @@ pub struct GuiItemPipeline {
     /// their head bakes, as vanilla draws a profiled head's skull with the
     /// player's skin.
     head_skins: HashMap<String, HeadSkin>,
+    /// Eternal: foil icons' second draw.
+    glint: super::item_glint::GlintPass,
 }
 
 struct HeadSkin {
@@ -48,13 +50,69 @@ impl GuiItemPipeline {
             shared.pipeline_layout,
             rhi::FrontFace::Cw,
         );
+        let glint = super::item_glint::GlintPass::new(
+            device,
+            atlas_targets,
+            &shared,
+            rhi::FrontFace::Cw,
+            false,
+            atlas.size,
+        );
         Self {
             pipeline,
             shared,
             camera_px: [None; MAX_FRAMES_IN_FLIGHT],
             atlas_px,
             head_skins: HashMap::new(),
+            glint,
         }
+    }
+
+    /// Eternal: the glint texture, or none to draw no glint.
+    pub fn set_glint_texture(
+        &mut self,
+        device: &rhi::backend::Device,
+        texture: Option<rhi::backend::TextureHandle>,
+    ) {
+        self.glint.set_texture(device, &self.shared, texture);
+    }
+
+    /// Eternal: the glint over what [`Self::bake_to_slot`] or
+    /// [`Self::bake_head_to_slot`] just baked for `item_name`; the pass is
+    /// left bound as it was.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bake_glint_to_slot(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        item_entity: &ItemEntityPipeline,
+        slot_x_px: u32,
+        slot_y_px: u32,
+        slot_size_px: u32,
+        item_name: &str,
+        display: DisplayTransform,
+    ) {
+        let mesh = match item_name.strip_prefix(item_entity::HEAD_SKIN_ITEM_PREFIX) {
+            Some(_) => item_entity.mesh_handle(PLAYER_HEAD_SKIN_MESH),
+            None => item_entity.mesh_handle(item_name),
+        };
+        let Some((buffer, vertex_count)) = mesh.filter(|_| self.glint.ready()) else {
+            return;
+        };
+        let size = slot_size_px as f32;
+        let model = slot_model_matrix(slot_x_px as f32, slot_y_px as f32, size, size, display);
+        let instance = self.shared.push_item(
+            frame,
+            &model,
+            Mat3::IDENTITY,
+            UNLIT_LANE,
+            &[],
+            self.glint.marks_for(item_name),
+        );
+        self.glint.bind(pass, &self.shared, frame);
+        pass.set_vertex_buffer(0, buffer);
+        pass.draw(vertex_count, 1, 0, instance);
+        self.shared.bind(pass, frame, self.pipeline);
     }
 
     pub fn set_atlas_px(&mut self, atlas_px: u32) {
@@ -73,6 +131,8 @@ impl GuiItemPipeline {
             self.shared.pipeline_layout,
             rhi::FrontFace::Cw,
         );
+        self.glint
+            .recreate_pipeline(device, atlas_targets, &self.shared);
     }
 
     /// Brings `frame`'s camera buffer up to the current atlas size.
@@ -92,6 +152,7 @@ impl GuiItemPipeline {
 
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
         self.shared.rebind_atlas(device, atlas);
+        self.glint.atlas_px = atlas.size;
     }
 
     /// Binds for `items` bakes with `colors` tints between them.
@@ -156,6 +217,7 @@ impl GuiItemPipeline {
         &mut self,
         device: &rhi::backend::Device,
         heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        retired: &mut util::Retired,
     ) {
         let mut wanted = HashSet::new();
         for (key, pixels) in heads {
@@ -172,13 +234,10 @@ impl GuiItemPipeline {
             .extract_if(|key, _| !wanted.contains(key.as_str()))
             .map(|(_, skin)| skin)
             .collect();
-        if !dropped.is_empty() {
-            // A frame still in flight may have baked a head with one.
-            device.wait_idle();
-        }
+        // Eternal: freed once no frame in flight can still draw with them,
+        // with no wait for the GPU to go idle.
         for skin in dropped {
-            skin.texture.destroy(device);
-            skin.group.destroy(device);
+            retired.retire(skin.texture, skin.group);
         }
     }
 
@@ -215,7 +274,12 @@ impl GuiItemPipeline {
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
-        self.sync_head_skins(device, []);
+        // Eternal: the renderer's drop has waited for the GPU.
+        for (_, skin) in self.head_skins.drain() {
+            skin.texture.destroy(device);
+            skin.group.destroy(device);
+        }
+        self.glint.destroy(device);
         self.pipeline.destroy(device);
         self.shared.destroy(device);
     }

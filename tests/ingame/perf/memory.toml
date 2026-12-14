@@ -1,0 +1,49 @@
+# A memory run, not a check: settled terrain at render distance 16, a jump
+# into unloaded land and that settled (memory should come back to where it
+# was, not grow), then render distance 8 (it should shrink). Sample the
+# client's RSS and GPU memory from outside while it runs, e.g. from
+# /proc/<pid>/status and the DRM fdinfo; the long waits are the phases.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 16, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 16 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s -120 130 160 45 15"
+
+[[step]]
+wait_ms = 60000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+chat = "/tp @s 1400 130 1600 45 15"
+
+[[step]]
+wait_ms = 60000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+option = { render_distance = 8 }
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+screenshot = "out"

@@ -1,0 +1,10 @@
+{
+  "name": "Fresh World",
+  "last_played": 0,
+  "game_mode": "creative",
+  "hardcore": false,
+  "allow_commands": true,
+  "difficulty": "peaceful",
+  "seed": "8675309",
+  "version": "26.4"
+}

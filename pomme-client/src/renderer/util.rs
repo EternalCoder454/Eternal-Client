@@ -34,6 +34,8 @@ pub fn load_asset_texture(
         (vec![255u8; 16 * 16 * 4], 16, 16)
     });
     let texture = create_sampled_texture(device, &key.to_string(), &pixels, w, h);
+    // Eternal: a pack's custom animation of this texture.
+    super::custom_anim::attach(device, key, &texture, w, h);
     tracing::info!("Loaded {key} ({w}x{h})");
     texture
 }
@@ -516,5 +518,93 @@ mod tests {
         let (pixels, width, height) = load_png_reader(bytes.as_slice(), "fixture", 2).unwrap();
         assert_eq!((width, height, pixels.len()), (2, 2, 16));
         assert!(load_png_reader(bytes.as_slice(), "fixture", 1).is_none());
+    }
+}
+
+/// Eternal: textures and their bind groups no longer drawn with, freed once
+/// every frame that might still read them has finished on the GPU, in place
+/// of waiting for the GPU to go idle (which stalls the CPU and leaves the
+/// GPU with nothing queued).
+///
+/// Frames are counted as they're submitted ([`Self::submitted`]). Each frame
+/// begins by waiting on the fence of the frame `MAX_FRAMES_IN_FLIGHT`
+/// submissions back, and one queue finishes its work in order, so once
+/// `MAX_FRAMES_IN_FLIGHT` more frames have gone out, a frame beginning has
+/// seen every frame from before the retirement finish. A frame that gives up
+/// before submitting counts for nothing.
+#[derive(Default)]
+pub struct Retired {
+    submitted: u64,
+    /// What to free, and the submitted count that frees it.
+    items: Vec<(u64, rhi::backend::Texture, rhi::backend::BindGroup)>,
+    // Eternal: anything else that is freed the same way, as a closure.
+    deferred: Vec<(u64, DeferredFree)>,
+}
+
+type DeferredFree = Box<dyn FnOnce(&rhi::backend::Device)>;
+
+impl Retired {
+    pub fn retire(&mut self, texture: rhi::backend::Texture, group: rhi::backend::BindGroup) {
+        // One frame to spare.
+        let free_at = self.submitted + MAX_FRAMES_IN_FLIGHT as u64 + 1;
+        self.items.push((free_at, texture, group));
+    }
+
+    /// Eternal: runs `free` once no frame in flight can still read what it
+    /// frees, for resources that aren't a texture and a group.
+    pub fn defer(&mut self, free: impl FnOnce(&rhi::backend::Device) + 'static) {
+        let free_at = self.submitted + MAX_FRAMES_IN_FLIGHT as u64 + 1;
+        self.deferred.push((free_at, Box::new(free)));
+    }
+
+    /// A frame went to the GPU.
+    pub fn submitted(&mut self) {
+        self.submitted += 1;
+    }
+
+    /// Frees what no frame in flight can still read. Runs as a frame begins,
+    /// after its fence.
+    pub fn tick(&mut self, device: &rhi::backend::Device) {
+        let submitted = self.submitted;
+        for (_, texture, group) in self.items.extract_if(.., |item| item.0 <= submitted) {
+            texture.destroy(device);
+            group.destroy(device);
+        }
+        for (_, free) in self.deferred.extract_if(.., |item| item.0 <= submitted) {
+            free(device);
+        }
+    }
+
+    /// Frees everything, once the GPU is idle.
+    pub fn destroy_all(&mut self, device: &rhi::backend::Device) {
+        for (_, texture, group) in self.items.drain(..) {
+            texture.destroy(device);
+            group.destroy(device);
+        }
+        for (_, free) in self.deferred.drain(..) {
+            free(device);
+        }
+    }
+}
+
+#[cfg(test)]
+mod retired_tests {
+    use super::*;
+
+    /// The submitted count at which something retired now is freed.
+    fn free_at(retired: &Retired) -> u64 {
+        retired.submitted + MAX_FRAMES_IN_FLIGHT as u64 + 1
+    }
+
+    #[test]
+    fn waits_out_every_frame_in_flight() {
+        let mut retired = Retired::default();
+        for _ in 0..5 {
+            retired.submitted();
+        }
+        // Frames 3, 4 and 5 may be in flight when something is retired.
+        // Frame 9 beginning waits on frame 6's fence, past all of them.
+        assert_eq!(free_at(&retired), 5 + MAX_FRAMES_IN_FLIGHT as u64 + 1);
+        assert!(free_at(&retired) - MAX_FRAMES_IN_FLIGHT as u64 > 5);
     }
 }

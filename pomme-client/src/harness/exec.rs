@@ -23,6 +23,13 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
     if runs_anywhere(command) {
         return run_anywhere(command, core, phase);
     }
+    // Eternal: the wheel over the open screen outside a world too.
+    if let Command::Scroll { y } = command
+        && !matches!(phase, AppPhase::InGame { .. })
+    {
+        core.input.on_menu_scroll_xy(0.0, *y);
+        return Outcome::Done(Ok(Value::Null));
+    }
     let name = phase_name(phase);
     let AppPhase::InGame {
         gfx,
@@ -35,7 +42,15 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
     };
     Outcome::Done(match command {
         Command::Chat { text } => {
-            connection.packet_tx.send_chat(text.clone());
+            // Eternal: a script can't know the test server's port, so
+            // `{server_host}` and `{server_port}` stand for the joined one.
+            let text = match core.joined_address().and_then(|a| a.rsplit_once(':')) {
+                Some((host, port)) => text
+                    .replace("{server_host}", host)
+                    .replace("{server_port}", port),
+                None => text.clone(),
+            };
+            connection.packet_tx.send_chat(text);
             Ok(Value::Null)
         }
         Command::OpenInventory | Command::CloseMenu => {
@@ -76,7 +91,7 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         Command::Block { at } => Ok(json!(protocol::block(game, *at))),
         Command::Bind(bind) => bind_keys(core, bind),
         Command::Option(options) => set_options(core, options).inspect(|_| {
-            if options.resource_pack.is_some() {
+            if options.resource_pack.is_some() || options.mipmap_levels.is_some() {
                 crate::ui::menu::apply_resource_pack_options(core, &mut gfx.renderer, Some(game));
             }
         }),
@@ -100,12 +115,14 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         }
         Command::Hover(target) => hover(core, gfx, game, target),
         Command::Scroll { y } => {
-            if game.gui_open() || game.options_from_game {
+            // Eternal: Advancements and Statistics take the wheel too.
+            if game.gui_open() || game.options_from_game || game.progress_open() {
                 core.input.on_menu_scroll_xy(0.0, *y);
-                Ok(Value::Null)
             } else {
-                Err("scroll needs a screen open".into())
+                // Eternal: the world's wheel, plugins first (zoom).
+                crate::app::scroll_world(core, *y);
             }
+            Ok(Value::Null)
         }
         Command::LookAt { at } => {
             let eye = game.player.eye_pos();
@@ -138,7 +155,7 @@ pub fn runs_anywhere(command: &Command) -> bool {
             | Command::MouseDown { .. }
             | Command::MouseUp { .. }
             | Command::Screenshot { .. }
-    )
+    ) || matches!(command, Command::Option(options) if options.menu_only()) // Eternal
 }
 
 fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outcome {
@@ -147,9 +164,20 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
         Command::Press(press) => keyboard_key(&press.action, &press.key).map(|code| {
             // On the menu every key goes to the open screen.
             let to_screen = match phase {
-                AppPhase::InGame { game, .. } => game.wants_text_input(),
+                // The chat box takes typing as a screen's field does.
+                AppPhase::InGame { game, .. } => game.wants_text_input() || game.chat.is_open(),
                 _ => true,
             };
+            // Eternal: F2 goes with the window's key events, which a press
+            // here skips.
+            if core
+                .input
+                .key_bindings
+                .matches_key(crate::app::input::action::Action::Screenshot, code)
+                && let Some(gfx) = phase.gfx_mut()
+            {
+                gfx.renderer.request_screenshot();
+            }
             core.input.press_key(code, press.ctrl, to_screen);
             Value::Null
         }),
@@ -210,6 +238,8 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             gfx.renderer.request_screenshot_to(path.clone());
             return Outcome::Screenshot(path.clone());
         }
+        // Eternal: options the menu holds alone, such as the GUI scale.
+        Command::Option(options) => set_options(core, options),
         _ => unreachable!("runs_anywhere lists the commands run here"),
     })
 }
@@ -308,6 +338,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     if let Some(chunks) = options.distant_terrain {
         core.menu.set_distant_terrain(chunks);
     }
+    if let Some(generate) = options.generate_distant_terrain {
+        core.menu.generate_distant_terrain = generate;
+    }
     if let Some(pack) = &options.resource_pack {
         let (name, enable) = match pack.strip_prefix('-') {
             Some(name) => (name, false),
@@ -336,6 +369,115 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     }
     if let Some(scale) = options.gui_scale {
         core.menu.gui_scale_setting = scale;
+    }
+    if let Some(levels) = options.mipmap_levels {
+        core.menu.set_mipmap_levels_now(levels);
+    }
+    // Eternal: the Modrinth browser's API, a local fixture in tests.
+    if let Some(api) = &options.modrinth_api {
+        crate::modrinth::fixture::set_api_for_harness(api);
+        if api == "fixture" {
+            crate::modrinth::fixture::remove_stale_packs(&core.menu.packs_dir);
+            crate::modrinth::fixture::remove_stale_packs(&core.menu.shader_packs_dir);
+        }
+    }
+    // Eternal: the Friends screen's made-up lists.
+    if let Some(kind) = &options.fake_friends {
+        core.menu.set_fake_friends(kind)?;
+    }
+    if let Some(status) = options.particles {
+        core.menu.particles = status.min(2);
+        crate::particle::set_status(core.menu.particles);
+    }
+    if let Some(on) = options.entity_culling {
+        core.menu.entity_culling = on;
+    }
+    if let Some(mode) = options.dynamic_lights {
+        core.menu.dynamic_lights = mode.min(2);
+    }
+    if let Some(on) = options.dynamic_light_entities {
+        core.menu.dynamic_light_entities = on;
+    }
+    if let Some(on) = options.connected_textures {
+        core.menu.connected_textures = on;
+    }
+    if let Some(mode) = options.better_grass {
+        core.menu.better_grass = mode.min(2);
+    }
+    if let Some(on) = options.connected_glass {
+        core.menu.connected_glass = on;
+    }
+    if let Some(on) = options.emissive_textures {
+        core.menu.emissive_textures = on;
+    }
+    if let Some(on) = options.custom_entity_models {
+        core.menu.custom_entity_models = on;
+    }
+    if let Some(on) = options.random_entity_textures {
+        core.menu.random_entity_textures = on;
+    }
+    if let Some(on) = options.leaf_culling {
+        core.menu.leaf_culling = if on {
+            crate::renderer::chunk::leaf_culling::LeafCulling::Depth
+        } else {
+            crate::renderer::chunk::leaf_culling::LeafCulling::Off
+        };
+    }
+    if let Some(mode) = options
+        .leaf_mode
+        .as_deref()
+        .and_then(crate::renderer::chunk::leaf_culling::LeafCulling::from_name)
+    {
+        core.menu.leaf_culling = mode;
+    }
+    if let Some(on) = options.beam_culling {
+        core.menu.beam_culling = on;
+    }
+    if let Some(on) = options.sign_text_culling {
+        core.menu.sign_text_culling = on;
+    }
+    if let Some(on) = options.frame_culling {
+        core.menu.frame_culling = on;
+    }
+    if let Some(on) = options.weather_culling {
+        core.menu.weather_culling = on;
+    }
+    if let Some(on) = options.async_particles {
+        core.menu.async_particles = on;
+    }
+    // Eternal: not a menu option; for timing runs.
+    if let Some(on) = options.block_entity_batching {
+        crate::renderer::pipelines::block_entity::set_batching(on);
+    }
+    if let Some(on) = options.always_sprint {
+        core.menu.controls.always_sprint = on;
+    }
+    if let Some(on) = options.vsync {
+        core.menu.vsync = if on {
+            crate::renderer::vsync_mode::VsyncMode::On
+        } else {
+            crate::renderer::vsync_mode::VsyncMode::Off
+        };
+    }
+    if let Some(mode) = options
+        .vsync_mode
+        .as_deref()
+        .and_then(crate::renderer::vsync_mode::VsyncMode::from_name)
+    {
+        core.menu.vsync = mode;
+    }
+    if let Some(percent) = options.render_scale {
+        core.menu.set_render_scale(percent);
+    }
+    if let Some(on) = options.upscale_sharpening {
+        core.menu.upscale_sharpening = on;
+    }
+    if let Some(fps) = options.max_framerate {
+        core.menu.max_framerate = fps.clamp(10, crate::ui::menu::MAX_FRAMERATE_UNLIMITED);
+    }
+    // Eternal: FOV.
+    if let Some(fov) = options.fov {
+        core.menu.fov = fov.clamp(30, 110) as _;
     }
     core.menu.save_options(&core.input.key_bindings);
     Ok(Value::Null)

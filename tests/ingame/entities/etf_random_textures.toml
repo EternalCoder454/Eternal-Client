@@ -1,0 +1,72 @@
+# Eternal: random entity textures (`renderer/optifine_entity`), from the
+# `eternal_entity_features` fixture pack. A pig named Red wears the pack's
+# orange texture 2, one named "blue pig" the blue striped texture 3 (an
+# `ipattern:` name rule), and five unnamed pigs pick among all three by their
+# UUIDs. Each keeps its texture: the `later` shot matches `random`. With
+# Random/Emissive Entity Textures off they are all vanilla pink (`off`).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+option = { resource_pack = "eternal_entity_features" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 15"
+
+[[step]]
+chat = '/summon minecraft:pig -1.5 -60 5.5 {CustomName:"Red",NoAI:1b,Rotation:[150f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 2.5 -60 5.5 {CustomName:"blue pig",NoAI:1b,Rotation:[210f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig -4.5 -60 9.5 {NoAI:1b,UUID:[I;11,22,33,44],Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig -2 -60 9.5 {NoAI:1b,UUID:[I;55,66,77,88],Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 0.5 -60 9.5 {NoAI:1b,UUID:[I;99,100,101,102],Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 3 -60 9.5 {NoAI:1b,UUID:[I;5,6,7,8],Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 5.5 -60 9.5 {NoAI:1b,UUID:[I;1,2,3,9],Rotation:[180f,0f]}'
+
+[[step]]
+expect = { entity = "pig", name = "Red" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "random"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "later"
+
+[[step]]
+option = { random_entity_textures = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { random_entity_textures = true }

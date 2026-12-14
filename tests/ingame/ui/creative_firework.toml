@@ -1,0 +1,52 @@
+# Eternal: the creative catalog lists vanilla's component items: a firework
+# rocket per flight duration 1 to 3 (Tools & Utilities after the elytra,
+# Combat after the crossbow), ominous bottles of every amplifier and
+# potions, splash and lingering potions and tipped arrows per potion.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+open_inventory = true
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+hover = { tab = "search" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "firework"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+hover = { catalog = 0 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "search_firework"
+
+[[step]]
+hover = { catalog = 1 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "search_firework_second"
+
+[[step]]
+close_menu = true

@@ -1,0 +1,382 @@
+# Eternal: InvMove. With an inventory open the movement keys keep walking
+# the player: a key held as the inventory opens walks on, letting go of it
+# there stops, pressing it there walks, and one held as the inventory closes
+# walks on. Chat never moves the player, and with Move in Inventories off
+# the inventory doesn't either. The walks end at a wall, at z 7.7.
+
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 420.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# The chunks are loaded once the client has them.
+[[step]]
+expect = { block = "grass_block", at = [420, -61, 8] }
+
+[[step]]
+chat = "/fill 419 -60 8 421 -58 8 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [420, -58, 8] }
+
+# Held in the world, then the inventory opens: the walk goes on.
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ticks = 4
+
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "inventory" }
+
+[[step]]
+wait_ticks = 6
+
+[[step]]
+screenshot = "walking_in_inventory"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 7.7] } }
+
+# Let go in the inventory: the player stays where they're put.
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+chat = "/tp @s 420.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# Pressed in the inventory: the player walks.
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 7.7] } }
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+chat = "/tp @s 420.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# Held as the inventory closes: the walk goes on.
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ticks = 4
+
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 7.7] } }
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Inventory Movement is the tab's last group.
+[[step]]
+cursor_to_button = "Key Binds..."
+
+[[step]]
+scroll = -20
+
+[[step]]
+wait_ms = 300
+
+# Hovered, its description shows beside the list.
+[[step]]
+cursor_to_button = "Move on Hypixel: OFF"
+
+[[step]]
+screenshot = "controls_tab"
+
+[[step]]
+cursor_to_button = "Move in Inventories: ON"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Move in Inventories: OFF"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "none" }
+
+# The game takes input again a frame after the menu goes.
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/tp @s 420.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# Move in Inventories off: the inventory holds the player still.
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "inventory" }
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+press = { action = "key.inventory" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Settings' Controls tab.
+[[step]]
+cursor_to_button = "Controls"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Inventory Movement is the tab's last group.
+[[step]]
+cursor_to_button = "Key Binds..."
+
+[[step]]
+scroll = -20
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Move in Inventories: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Move in Inventories: ON"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "none" }
+
+# The game takes input again a frame after the menu goes.
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/tp @s 420.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# Chat has a text field: forward types, it doesn't walk.
+[[step]]
+press = { action = "key.chat" }
+
+[[step]]
+expect = { hud = { chat_open = true } }
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { hud = { chat_open = false } }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { player = { position = [420.5, -60.0, 0.5] } }
+
+# Back as it was.
+[[step]]
+chat = "/fill 419 -60 8 421 -58 8 minecraft:air"
+
+[[step]]
+expect = { block = "air", at = [420, -58, 8] }

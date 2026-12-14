@@ -119,8 +119,18 @@ fn override_line(line: &str, overrides: &Overrides) -> String {
     static DEFINE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(\s*)(//\s*)?#define\s+(\w+)(\s+[^/\s]+)?(.*)$").expect("static regex")
     });
+    // Eternal: a `const int name = 2; // [1 2 3]` option is revalued too.
+    static CONST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(\s*const\s+(?:int|float|bool)\s+)(\w+)(\s*=\s*)[^;]+;(.*)$")
+            .expect("static regex")
+    });
     if overrides.is_empty() {
         return line.to_owned();
+    }
+    if let Some(caps) = CONST.captures(line)
+        && let Some(OptionValue::Value(v)) = overrides.get(&caps[2])
+    {
+        return format!("{}{}{}{v};{}", &caps[1], &caps[2], &caps[3], &caps[4]);
     }
     let Some(caps) = DEFINE.captures(line) else {
         return line.to_owned();

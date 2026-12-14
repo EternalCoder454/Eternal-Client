@@ -1,0 +1,136 @@
+# Eternal: the fishing hook and line stay smooth: the hook moves on its own
+# between server updates (eased over three ticks), and the line's rod end
+# follows the camera and swing. Shots a few frames apart while turning and
+# walking, in first and third person.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:fishing_rod"
+
+[[step]]
+expect = { slot = 36, item = "fishing_rod" }
+
+[[step]]
+chat = "/fill 60 -61 4 68 -61 14 minecraft:water"
+
+[[step]]
+chat = "/tp @s 64.5 -60 0.5 0 20"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "first_turn_0"
+
+[[step]]
+look_at = [66.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "first_turn_1"
+
+[[step]]
+look_at = [67.5, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "first_turn_2"
+
+[[step]]
+look_at = [69.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+key_down = { action = "key.left" }
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "first_walk_0"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "first_walk_1"
+
+[[step]]
+key_up = { action = "key.left" }
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+look_at = [66.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "third_turn_0"
+
+[[step]]
+look_at = [64.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "third_turn_1"
+
+[[step]]
+look_at = [66.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "third_turn_2"
+
+[[step]]
+look_at = [68.0, -60.0, 8.0]
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+key_down = { action = "key.right" }
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "third_walk_0"
+
+[[step]]
+wait_ms = 60
+
+[[step]]
+screenshot = "third_walk_1"
+
+[[step]]
+key_up = { action = "key.right" }

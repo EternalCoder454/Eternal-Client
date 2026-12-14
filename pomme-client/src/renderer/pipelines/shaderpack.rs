@@ -240,6 +240,8 @@ pub struct PackFrame {
     /// The block atlas's width and height, in texels.
     pub atlas_size: u32,
     pub world: PackWorld,
+    /// Eternal: `cloudHeight`, the cloud layer's altitude.
+    pub cloud_height: f32,
 }
 
 /// The player's surroundings as Iris reports them, from the game state.
@@ -363,6 +365,10 @@ pub struct PackRenderer {
     /// `depthtex1`: `depthtex0` copied before translucents.
     depth_opaque: rhi::backend::Texture,
     noise: rhi::backend::Texture,
+    // Eternal: the pack's `texture.<stage>.<sampler>` images, and a repeating
+    // linear sampler for them and `noisetex`.
+    stage_textures: Vec<(String, String, rhi::backend::Texture)>,
+    linear_repeat: rhi::backend::Sampler,
     /// 1×1 stand-ins: white color, and depth at the far plane for shadow maps.
     white: rhi::backend::Texture,
     far_depth: rhi::backend::Texture,
@@ -433,18 +439,17 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
     }
 }
 
-impl PackRenderer {
-    /// Compiles `pack`'s milestone-1 programs for `dimension` and builds
-    /// their targets; an error disables the pack.
-    pub fn new(
-        device: &rhi::backend::Device,
-        pack: &ShaderPack,
-        dimension: &str,
-        extent: rhi::Extent,
-        swapchain_targets: rhi::backend::PipelineTargets,
-        atlas: &TextureAtlas,
-        lightmap: &Lightmap,
-    ) -> Result<Self, String> {
+/// Eternal: a pack's programs for one dimension, translated and compiled to
+/// SPIR-V. Pure CPU work, so a worker can make it while the game draws.
+pub struct PackPrograms {
+    shadow_casters: ShadowCasters,
+    gbuffers: Vec<(PackGeometry, CompiledProgram)>,
+    full_screen: [Vec<CompiledProgram>; Stage::ALL.len()],
+    final_pass: CompiledProgram,
+}
+
+impl PackPrograms {
+    pub fn compile(pack: &ShaderPack, dimension: &str) -> Result<Self, String> {
         let shadow_casters = ShadowCasters::read(pack);
         let gbuffers: Vec<(PackGeometry, CompiledProgram)> = [
             PackGeometry::ShadowTerrain,
@@ -489,6 +494,61 @@ impl PackRenderer {
             .and_then(|t| shaderpack::compile(&t, Geometry::Final, AlphaTest::OFF))
             .map_err(|e| e.to_string())?;
 
+        Ok(Self {
+            shadow_casters,
+            gbuffers,
+            full_screen,
+            final_pass,
+        })
+    }
+}
+
+impl PackRenderer {
+    /// Compiles `pack`'s milestone-1 programs for `dimension` and builds
+    /// their targets; an error disables the pack.
+    #[allow(dead_code)]
+    pub fn new(
+        device: &rhi::backend::Device,
+        pack: &ShaderPack,
+        dimension: &str,
+        extent: rhi::Extent,
+        swapchain_targets: rhi::backend::PipelineTargets,
+        atlas: &TextureAtlas,
+        lightmap: &Lightmap,
+    ) -> Result<Self, String> {
+        let programs = PackPrograms::compile(pack, dimension)?;
+        Self::with_programs(
+            device,
+            pack,
+            programs,
+            dimension,
+            extent,
+            swapchain_targets,
+            atlas,
+            lightmap,
+        )
+    }
+
+    /// Eternal: [`Self::new`] with the programs already compiled
+    /// ([`PackPrograms::compile`], pure CPU, so a worker can run it); this is
+    /// the GPU half and runs on the render thread.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_programs(
+        device: &rhi::backend::Device,
+        pack: &ShaderPack,
+        programs: PackPrograms,
+        dimension: &str,
+        extent: rhi::Extent,
+        swapchain_targets: rhi::backend::PipelineTargets,
+        atlas: &TextureAtlas,
+        lightmap: &Lightmap,
+    ) -> Result<Self, String> {
+        let PackPrograms {
+            shadow_casters,
+            gbuffers,
+            full_screen,
+            final_pass,
+        } = programs;
         // Targets: every buffer a program writes or reads, set up by the
         // `const` settings across all of them.
         let mut settings = TargetSettings::default();
@@ -545,6 +605,8 @@ impl PackRenderer {
 
         let nearest = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
         let linear = rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR);
+        // Eternal: read before `this` is built.
+        let custom_textures = pack.custom_textures();
         let compare = |desc| {
             rhi::backend::create_sampler(
                 device,
@@ -590,7 +652,22 @@ impl PackRenderer {
             buffers: BTreeMap::new(),
             depth: create_depth(device, extent),
             depth_opaque: create_depth(device, extent),
-            noise: create_noise(device),
+            noise: custom_textures.noise.as_ref().map_or_else(
+                || create_noise(device),
+                |i| upload_pack_image(device, "pack_noise", i),
+            ),
+            stage_textures: custom_textures
+                .stages
+                .iter()
+                .map(|t| {
+                    (
+                        t.stage.clone(),
+                        t.sampler.clone(),
+                        upload_pack_image(device, "pack_texture", &t.image),
+                    )
+                })
+                .collect(),
+            linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
             white: create_white(device),
             far_depth: create_far_depth(device),
             nearest,
@@ -917,7 +994,12 @@ impl PackRenderer {
     }
 
     /// What each of a program's samplers reads, by Iris's names.
-    fn sampler_bindings(&self, compiled: &CompiledProgram, full_screen: bool) -> SamplerBindings {
+    fn sampler_bindings(
+        &self,
+        compiled: &CompiledProgram,
+        full_screen: bool,
+        stage: &str,
+    ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
         let watershadow = compiled
@@ -929,9 +1011,15 @@ impl PackRenderer {
             let name = s.name.as_str();
             let colortex = buffer_index(name)
                 .or((full_screen && matches!(name, "tex" | "texture")).then_some(0));
-            let (texture, sampler) = if let Some(buffer) =
-                colortex.and_then(|i| self.buffers.get(&i))
-            {
+            // Eternal: `texture.<stage>.<sampler>` replaces what the sampler
+            // reads.
+            let custom = self
+                .stage_textures
+                .iter()
+                .find(|(st, sa, _)| st == stage && sa == name);
+            let (texture, sampler) = if let Some((_, _, texture)) = custom {
+                (texture.handle(), self.linear_repeat)
+            } else if let Some(buffer) = colortex.and_then(|i| self.buffers.get(&i)) {
                 (buffer.textures[buffer.current].handle(), self.linear)
             } else if let Some(shadow) = self.shadow_map(name, watershadow) {
                 shadow
@@ -944,7 +1032,7 @@ impl PackRenderer {
                         (self.depth_opaque.handle(), self.nearest)
                     }
                     "lightmap" => self.lightmap,
-                    "noisetex" => (self.noise.handle(), self.linear),
+                    "noisetex" => (self.noise.handle(), self.linear_repeat),
                     _ if s.kind == SamplerKind::Tex2DShadow => {
                         (self.far_depth.handle(), self.shadow)
                     }
@@ -1094,7 +1182,16 @@ impl PackRenderer {
         program: ProgramRef,
         full_screen: bool,
     ) -> Option<rhi::backend::BindGroup> {
-        let bindings = self.sampler_bindings(&self.program_ref(program)?.compiled, full_screen);
+        let stage = match program {
+            ProgramRef::Geometry(g) if g.shadow() => "shadow",
+            ProgramRef::Geometry(_) => "gbuffers",
+            ProgramRef::FullScreen(Stage::Prepare, _) => "prepare",
+            ProgramRef::FullScreen(Stage::Deferred, _) => "deferred",
+            ProgramRef::FullScreen(Stage::Composite, _) => "composite",
+            ProgramRef::Final => "final",
+        };
+        let bindings =
+            self.sampler_bindings(&self.program_ref(program)?.compiled, full_screen, stage);
         let program = self.program_mut(program)?;
         let layout = program.sampler_layout;
         Some(cached_set(
@@ -1188,6 +1285,31 @@ impl PackRenderer {
         ];
         encoder.transition_textures(&transitions);
         encoder.copy_depth(depth, opaque, extent);
+        encoder.transition_textures(&reversed(&transitions));
+    }
+
+    /// Eternal: copies `depthtex0` into `target`, a swapchain-sized depth
+    /// image held as an attachment, so text drawn after the final pass tests
+    /// against the pack's scene.
+    pub fn copy_depth_to(
+        &self,
+        encoder: &rhi::backend::CommandEncoder,
+        target: rhi::backend::TextureHandle,
+    ) {
+        let transitions = [
+            TextureTransition::color(
+                self.depth.handle(),
+                TextureUse::DepthRead,
+                TextureUse::DepthCopySrc,
+            ),
+            TextureTransition::color(
+                target,
+                TextureUse::DepthAttachment,
+                TextureUse::DepthCopyDst,
+            ),
+        ];
+        encoder.transition_textures(&transitions);
+        encoder.copy_depth(self.depth.handle(), target, self.extent);
         encoder.transition_textures(&reversed(&transitions));
     }
 
@@ -1501,7 +1623,16 @@ impl PackRenderer {
         ] {
             std::mem::take(texture).destroy(device);
         }
-        for sampler in [self.nearest, self.linear, self.shadow, self.shadow_nearest] {
+        for (_, _, texture) in std::mem::take(&mut self.stage_textures) {
+            texture.destroy(device);
+        }
+        for sampler in [
+            self.nearest,
+            self.linear,
+            self.linear_repeat,
+            self.shadow,
+            self.shadow_nearest,
+        ] {
             sampler.destroy(device);
         }
         util::destroy_buffers(device, &mut self.frame_buffers);
@@ -1583,7 +1714,11 @@ fn shadow_matrices(settings: &ShadowSettings, shadow_angle: f32, camera: DVec3) 
     let interval = settings.interval;
     if interval != 0.0 {
         // Java's float `%`, which keeps the camera coordinate's sign.
-        let offset = camera.as_vec3().map(|c| c % interval - interval / 2.0);
+        // Eternal: the remainder in f64, so far from the origin it doesn't
+        // inherit the camera's f32 rounding.
+        let interval = f64::from(interval);
+        let snap = |c: f64| (c % interval - interval / 2.0) as f32;
+        let offset = Vec3::new(snap(camera.x), snap(camera.y), snap(camera.z));
         model_view *= Mat4::from_translation(offset);
     }
     let d = settings.distance;
@@ -1708,6 +1843,15 @@ fn create_noise(device: &rhi::backend::Device) -> rhi::backend::Texture {
         .map(|i| if i % 4 == 3 { 255 } else { rng.u8(..) })
         .collect();
     util::create_sampled_texture(device, "pack_noise", &pixels, 256, 256)
+}
+
+/// Eternal: a pack's own image as a sampled texture.
+fn upload_pack_image(
+    device: &rhi::backend::Device,
+    label: &str,
+    image: &crate::shaderpack::custom_textures::PackImage,
+) -> rhi::backend::Texture {
+    util::create_sampled_texture(device, label, &image.rgba, image.width, image.height)
 }
 
 /// The frame counters the time uniforms read.
@@ -1851,6 +1995,14 @@ impl UniformValues {
         set("isEyeInWater", Value::Int(i32::from(data.eye_in_water)));
         set("blindness", Value::Float(data.world.blindness));
         set("eyeAltitude", Value::Float(camera.y as f32));
+        // Eternal: Complementary's volumetric clouds sit at `cloudHeight`.
+        set("cloudHeight", Value::Float(data.cloud_height));
+        set("eyePosition", Value::Vec3(camera.as_vec3()));
+        set("relativeEyePosition", Value::Vec3(glam::Vec3::ZERO));
+        set(
+            "previousCameraPositionInt",
+            Value::Vec3(previous.camera.floor().as_vec3()),
+        );
         set("biome", Value::Int(data.world.biome));
         // TODO: Iris's biome categories, from the biome tags.
         set("biome_category", Value::Int(0));
@@ -2034,6 +2186,18 @@ mod tests {
         );
         // Night swaps in the moon, half a turn round.
         assert_eq!(shadow_angle(180.0), 0.25);
+    }
+
+    #[test]
+    fn shadow_snap_keeps_its_precision_far_out() {
+        let settings = ShadowSettings::default();
+        let far = shadow_matrices(&settings, 0.25, DVec3::new(30000.37, 64.0, -9000.61));
+        let near = shadow_matrices(&settings, 0.25, DVec3::new(0.37, 64.0, -0.61));
+        // 30000.37 % 2 == 0.37 and -9000.61 % 2 == -0.61, to f32 precision.
+        close(
+            far.model_view.transform_point3(Vec3::ZERO),
+            near.model_view.transform_point3(Vec3::ZERO),
+        );
     }
 
     #[test]

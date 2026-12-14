@@ -24,6 +24,17 @@ const CLOUD_FADE_END: f32 = MIN_FAR * 0.96;
 /// Disc radius in cells: `ceil(CLOUD_FADE_END / CELL_SIZE)`.
 const RADIUS_CELLS: i32 = (CLOUD_FADE_END as i32 + CELL_SIZE as i32 - 1) / CELL_SIZE as i32;
 
+/// Eternal: where clouds fade out, in blocks: Cloud Range, up to the far
+/// plane's floor.
+fn fade_end() -> f32 {
+    crate::renderer::view_options::cloud_reach_blocks().min(CLOUD_FADE_END)
+}
+
+/// Eternal: the disc's radius in cells at [`fade_end`].
+fn radius_cells() -> i32 {
+    ((fade_end() as i32 + CELL_SIZE as i32 - 1) / CELL_SIZE as i32).min(RADIUS_CELLS)
+}
+
 /// Upper bound on faces for the per-frame instance buffers, mirroring vanilla
 /// `CloudRenderer.getSizeForCloudDistance` (4 faces per cell over the disc's
 /// bounding diamond, plus the 9 interior cells' extra faces).
@@ -118,6 +129,8 @@ pub struct CloudPipeline {
     prev_cell_z: i32,
     prev_mode: CloudMode,
     prev_rel: RelativePos,
+    /// Eternal: the Cloud Range the mesh was built for, in cells.
+    prev_radius: i32,
     have_mesh: bool,
 }
 
@@ -171,6 +184,7 @@ impl CloudPipeline {
             prev_cell_z: i32::MIN,
             prev_mode: CloudMode::Off,
             prev_rel: RelativePos::Inside,
+            prev_radius: 0,
             have_mesh: false,
         }
     }
@@ -234,7 +248,10 @@ impl CloudPipeline {
             || cell_z != self.prev_cell_z
             || mode != self.prev_mode
             || rel != self.prev_rel
+            // Eternal: or Cloud Range changes.
+            || radius_cells() != self.prev_radius
         {
+            self.prev_radius = radius_cells();
             self.build_mesh(cell_x, cell_z, mode, rel);
             self.prev_cell_x = cell_x;
             self.prev_cell_z = cell_z;
@@ -260,7 +277,8 @@ impl CloudPipeline {
         // instead of ending at a hard circle.
         let push = CloudPush {
             tint,
-            offset: [-x_in_cell, relative_bottom_y, -z_in_cell, CLOUD_FADE_END],
+            // Eternal: faded out by Video Settings' Cloud Range.
+            offset: [-x_in_cell, relative_bottom_y, -z_in_cell, fade_end()],
         };
 
         let pipeline = if mode == CloudMode::Fancy {
@@ -287,7 +305,9 @@ impl CloudPipeline {
         };
         let faces = &mut self.faces;
         let fancy = mode == CloudMode::Fancy;
-        let r2 = RADIUS_CELLS * RADIUS_CELLS;
+        // Eternal: as far as Cloud Range reaches.
+        let radius = radius_cells();
+        let r2 = radius * radius;
 
         let mut emit = |rcx: i32, rcz: i32| {
             let gx = (cell_x + rcx).rem_euclid(grid.width as i32) as usize;
@@ -305,10 +325,10 @@ impl CloudPipeline {
 
         // Vanilla `CloudRenderer.buildMesh`: walk rings outward from the centre
         // so nearer cells draw first (depth-write keeps the closest face).
-        for ring in 0..=(2 * RADIUS_CELLS) {
+        for ring in 0..=(2 * radius) {
             for rcx in -ring..=ring {
                 let rcz = ring - rcx.abs();
-                if !(0..=RADIUS_CELLS).contains(&rcz) || rcx * rcx + rcz * rcz > r2 {
+                if !(0..=radius).contains(&rcz) || rcx * rcx + rcz * rcz > r2 {
                     continue;
                 }
                 if rcz != 0 {

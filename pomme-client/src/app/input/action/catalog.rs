@@ -89,6 +89,18 @@ action_categories! {
         fallback: "Debug",
         ui_order: 7,
     },
+    // Eternal's own keys, after vanilla's so its rows keep their places.
+    Eternal => {
+        translation_id: None,
+        fallback: "Eternal Client",
+        ui_order: 8,
+    },
+    // Eternal: the built-in Zoom plugin's keys.
+    Zoom => {
+        translation_id: None,
+        fallback: "Zoom",
+        ui_order: 9,
+    },
 }
 
 // Keep persistent IDs, display labels, categories and default inputs in one
@@ -198,6 +210,52 @@ actions! {
         category: Movement,
         listed: true,
         defaults: [Keyboard(KeyCode::ControlLeft), Controller(Button::West)],
+    },
+    // Eternal: walks forward until pressed again or forward or back is.
+    AutoWalk => {
+        id: "key.eternal.autoWalk",
+        translation_id: None,
+        fallback: "Auto Walk",
+        category: Eternal,
+        listed: true,
+        defaults: [],
+    },
+    // Eternal: the Zoom plugin reads these by id (plugins/zoom).
+    Zoom => {
+        id: "key.eternal.zoom",
+        translation_id: None,
+        fallback: "Zoom",
+        category: Zoom,
+        listed: true,
+        ui_order: 0,
+        defaults: [Keyboard(KeyCode::KeyC)],
+    },
+    ZoomIn => {
+        id: "key.eternal.zoomIn",
+        translation_id: None,
+        fallback: "Zoom In",
+        category: Zoom,
+        listed: true,
+        ui_order: 1,
+        defaults: [],
+    },
+    ZoomOut => {
+        id: "key.eternal.zoomOut",
+        translation_id: None,
+        fallback: "Zoom Out",
+        category: Zoom,
+        listed: true,
+        ui_order: 2,
+        defaults: [],
+    },
+    ZoomReset => {
+        id: "key.eternal.zoomReset",
+        translation_id: None,
+        fallback: "Reset Zoom",
+        category: Zoom,
+        listed: true,
+        ui_order: 3,
+        defaults: [],
     },
     Destroy => {
         id: "key.attack",

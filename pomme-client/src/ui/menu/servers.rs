@@ -9,7 +9,7 @@ impl MainMenu {
         joined_server(self.saved_entry(address), address)
     }
 
-    fn saved_entry(&self, address: &str) -> Option<&ServerEntry> {
+    pub(crate) fn saved_entry(&self, address: &str) -> Option<&ServerEntry> {
         self.server_list
             .servers
             .iter()
@@ -82,13 +82,17 @@ impl MainMenu {
         let entries_h = self.server_list.servers.len() as f32 * entry_h;
         let total_content = list_pad + entries_h + list_pad + fs * 3.0;
         let max_scroll = (total_content - list_h).max(0.0);
-        if common::hit_test(cursor, [0.0, list_top, screen_w, list_h]) {
-            self.scroll_offset -= input.scroll_delta * 20.0 * gs;
-        }
-        self.scroll_offset = self.scroll_offset.clamp(0.0, max_scroll);
+        self.glide_list(
+            common::hit_test(cursor, [0.0, list_top, screen_w, list_h]),
+            -input.scroll_delta * 20.0 * gs,
+            max_scroll,
+        );
 
         let list_left = common::gui_row_left(screen_w, ROW_W, gs);
-        let ping_results = self.ping_results.read().clone();
+        // Eternal: read in place; cloning the map copied every server's
+        // favicon each frame. Let go before pinging, which writes it.
+        let ping_lock = Arc::clone(&self.ping_results);
+        let ping_results = ping_lock.read();
 
         // Persist pinged protocols for joins before a ping completes.
         let mut protocol_changed = false;
@@ -273,6 +277,7 @@ impl MainMenu {
             }
         }
 
+        drop(ping_results);
         if !to_ping.is_empty() {
             ping_all_servers(
                 &self.rt,
@@ -286,6 +291,8 @@ impl MainMenu {
             self.server_list.swap(a, b);
             self.selected_server = Some(b);
         }
+        let ping_results = ping_lock.read();
+        let mut refresh_requested = false;
 
         if self.server_list.servers.is_empty() {
             elements.push(MenuElement::Text {
@@ -492,7 +499,9 @@ impl MainMenu {
             "Refresh",
             true,
         ) {
-            self.refresh_servers();
+            // Eternal: `ping_results` is still read-locked here; refreshing
+            // takes the write lock, so it waits until the guard is dropped.
+            refresh_requested = true;
         }
         if push_button_f(
             &mut elements,
@@ -512,6 +521,10 @@ impl MainMenu {
         }
 
         self.finish_focus(&ctx);
+        drop(ping_results);
+        if refresh_requested {
+            self.refresh_servers();
+        }
 
         push_bottom_text(
             &mut elements,
@@ -567,7 +580,7 @@ impl MainMenu {
 
     /// Vanilla `DirectJoinServerScreen.removed`: the address is kept and saved
     /// however the screen closes.
-    fn close_direct_connect(&mut self, key_bindings: &KeyBindings) {
+    pub(super) fn close_direct_connect(&mut self, key_bindings: &KeyBindings) {
         self.last_mp_ip = self.edit_address.value().to_string();
         self.save_settings(key_bindings);
     }
@@ -874,24 +887,30 @@ impl MainMenu {
             TextTarget::EditName => &mut self.edit_name,
             TextTarget::EditAddress => &mut self.edit_address,
             TextTarget::PackSearch => &mut self.pack_search,
+            TextTarget::ModrinthSearch => &mut self.modrinth_search, // Eternal
             TextTarget::DebugSearch => &mut self.debug_search,
             TextTarget::AddFriend => &mut self.add_friend_name,
+            TextTarget::FriendSearch => &mut self.friends_ui.search, // Eternal
             TextTarget::WorldSearch => &mut self.world_search,
             TextTarget::WorldName => &mut self.world_name,
             TextTarget::WorldSeed => &mut self.world_seed,
+            TextTarget::KeybindSearch => &mut self.keybind_search,
         }
     }
 
-    fn field_ref(&self, target: TextTarget) -> &TextFieldState {
+    pub(super) fn field_ref(&self, target: TextTarget) -> &TextFieldState {
         match target {
             TextTarget::EditName => &self.edit_name,
             TextTarget::EditAddress => &self.edit_address,
             TextTarget::PackSearch => &self.pack_search,
+            TextTarget::ModrinthSearch => &self.modrinth_search, // Eternal
             TextTarget::DebugSearch => &self.debug_search,
             TextTarget::AddFriend => &self.add_friend_name,
+            TextTarget::FriendSearch => &self.friends_ui.search, // Eternal
             TextTarget::WorldSearch => &self.world_search,
             TextTarget::WorldName => &self.world_name,
             TextTarget::WorldSeed => &self.world_seed,
+            TextTarget::KeybindSearch => &self.keybind_search,
         }
     }
 
@@ -902,9 +921,12 @@ impl MainMenu {
             (Screen::AddServer | Screen::EditServer(_), 1) => Some(TextTarget::EditAddress),
             (Screen::DirectConnect, 0) => Some(TextTarget::EditAddress),
             (Screen::OptionsResourcePacks, 0) => Some(TextTarget::PackSearch),
+            (Screen::ModrinthBrowse, 0) => Some(TextTarget::ModrinthSearch), // Eternal
             (Screen::DebugOptions, 0) => Some(TextTarget::DebugSearch),
             (Screen::Friends, 0) => Some(TextTarget::AddFriend),
+            (Screen::Friends, 1) => Some(TextTarget::FriendSearch), // Eternal
             (Screen::WorldList, 0) => Some(TextTarget::WorldSearch),
+            (Screen::OptionsKeybinds, 0) => Some(TextTarget::KeybindSearch),
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
             _ => None,
@@ -933,7 +955,7 @@ impl MainMenu {
         }
     }
 
-    fn unfocus_current_field(&mut self) {
+    pub(super) fn unfocus_current_field(&mut self) {
         if let Some(t) = self.focused_field.and_then(|i| self.focus_target(i)) {
             self.field_mut(t).set_focused(false);
         }
@@ -1098,7 +1120,18 @@ impl MainMenu {
             text_width_fn(ch.encode_utf8(&mut [0; 4]), fs)
         });
         let reason_h = lines.len() as f32 * line_h;
-        let total_h = line_h + reason_h + btn_h + 4.0 * text_pad + 2.0 * btn_pad;
+        // Eternal: a row for reconnecting after a multiplayer disconnect.
+        let now = std::time::Instant::now();
+        let reconnect_view = if back == DisconnectBack::ServerList {
+            self.reconnect.view(now)
+        } else {
+            super::reconnect::ReconnectView::None
+        };
+        let reconnect_h = match reconnect_view {
+            super::reconnect::ReconnectView::None => 0.0,
+            _ => btn_h + 4.0 * gs,
+        };
+        let total_h = line_h + reason_h + btn_h + 4.0 * text_pad + 2.0 * btn_pad + reconnect_h;
         let top = common::gui_centered(screen_h, total_h / gs, gs);
         let cx = common::gui_half_width(screen_w, gs);
 
@@ -1138,13 +1171,80 @@ impl MainMenu {
             button,
             true,
         ) {
+            self.reconnect.cancel();
             self.set_screen(back.screen(), key_bindings);
+        }
+        // Eternal: Reconnect, counting down until Cancel.
+        let row_y = btn_y + btn_h + 4.0 * gs;
+        let left = common::gui_centered(screen_w, btn_w / gs, gs);
+        let half_w = (btn_w - 4.0 * gs) / 2.0;
+        let mut pressed = false;
+        match reconnect_view {
+            super::reconnect::ReconnectView::None => {}
+            super::reconnect::ReconnectView::Idle => {
+                pressed = push_button_f(
+                    &mut elements,
+                    &mut ctx,
+                    &mut any_hovered,
+                    input.cursor,
+                    input.clicked,
+                    left,
+                    row_y,
+                    btn_w,
+                    btn_h,
+                    gs,
+                    "Reconnect",
+                    true,
+                );
+            }
+            super::reconnect::ReconnectView::Counting(secs) => {
+                pressed = push_button_f(
+                    &mut elements,
+                    &mut ctx,
+                    &mut any_hovered,
+                    input.cursor,
+                    input.clicked,
+                    left,
+                    row_y,
+                    half_w,
+                    btn_h,
+                    gs,
+                    &format!("Reconnect ({secs})"),
+                    true,
+                );
+                if push_button_f(
+                    &mut elements,
+                    &mut ctx,
+                    &mut any_hovered,
+                    input.cursor,
+                    input.clicked,
+                    left + half_w + 4.0 * gs,
+                    row_y,
+                    half_w,
+                    btn_h,
+                    gs,
+                    "Cancel",
+                    true,
+                ) {
+                    self.reconnect.cancel();
+                }
+            }
+        }
+        let mut action = MenuAction::None;
+        if matches!(self.screen, Screen::Disconnected(_))
+            && let Some((server, username, protocol)) = self.reconnect.due(now, pressed)
+        {
+            action = MenuAction::Connect {
+                server,
+                username,
+                protocol,
+            };
         }
         self.finish_focus(&ctx);
 
         MainMenuResult {
             elements,
-            action: MenuAction::None,
+            action,
             cursor_pointer: any_hovered,
             clicked_button: (input.clicked && any_hovered) || ctx.fired,
         }
@@ -1158,11 +1258,16 @@ pub(super) enum TextTarget {
     EditName,
     EditAddress,
     PackSearch,
+    /// Eternal: the Modrinth browser's search.
+    ModrinthSearch,
     DebugSearch,
     AddFriend,
+    /// Eternal: the Friends tab's search.
+    FriendSearch,
     WorldSearch,
     WorldName,
     WorldSeed,
+    KeybindSearch,
 }
 
 fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {
@@ -1177,7 +1282,7 @@ pub(super) fn write_clipboard(text: &str) -> bool {
 }
 
 /// `entry` as the server a join targets, or a fresh one at `address`.
-fn joined_server(entry: Option<&ServerEntry>, address: &str) -> JoinedServer {
+pub(super) fn joined_server(entry: Option<&ServerEntry>, address: &str) -> JoinedServer {
     entry.map_or_else(
         || JoinedServer::unlisted(address.to_owned()),
         JoinedServer::from_entry,

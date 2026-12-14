@@ -1,0 +1,80 @@
+# Eternal: More Culling's rain columns behind terrain. A roofed stone room
+# with a window, in the rain, with the cull off and on: each pair must match.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s 900.5 -60 889.5 0 0"
+
+[[step]]
+expect = { block = "grass_block", at = [900, -61, 899] }
+
+[[step]]
+chat = "/fill 895 -60 895 905 -55 905 minecraft:stone hollow"
+
+[[step]]
+chat = "/fill 899 -58 905 901 -57 905 minecraft:glass"
+
+[[step]]
+chat = "/weather rain"
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 900.5 -60 897.5 0 0"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+option = { weather_culling = false }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "room_off"
+
+[[step]]
+option = { weather_culling = true }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "room_on"
+
+[[step]]
+chat = "/tp @s 900.5 -60 890.5 0 0"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+option = { weather_culling = false }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "outside_off"
+
+[[step]]
+option = { weather_culling = true }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "outside_on"

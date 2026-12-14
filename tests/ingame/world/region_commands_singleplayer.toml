@@ -1,0 +1,233 @@
+# Eternal: /clone, /fillbiome and /forceload in the integrated (SteelMC) world.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/fill -2 199 -12 30 199 6 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/fill 0 200 0 3 202 3 minecraft:stone"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/setblock 1 203 1 minecraft:gold_block"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/setblock 2 203 2 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 11.5 200 -6.5 0 12"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [11.5, 200.0, -6.5] } }
+timeout_ms = 5000
+
+[[step]]
+expect = { block = "gold_block", at = [1, 203, 1] }
+timeout_ms = 5000
+
+[[step]]
+chat = "/clone 0 200 0 3 203 3 2 200 2"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "overlap" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/clone 0 200 0 3 203 3 10 200 0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Successfully cloned 64 block(s)" }
+timeout_ms = 5000
+
+[[step]]
+expect = { block = "gold_block", at = [11, 203, 1] }
+timeout_ms = 5000
+
+[[step]]
+expect = { block = "chest", at = [12, 203, 2], block_entity = "chest" }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "clone"
+
+[[step]]
+chat = "/clone 0 200 0 3 203 3 20 200 0 replace move"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { block = "air", at = [1, 203, 1] }
+timeout_ms = 5000
+
+[[step]]
+expect = { block = "gold_block", at = [21, 203, 1] }
+timeout_ms = 5000
+
+[[step]]
+chat = "/fill 90 199 90 110 199 110 minecraft:grass_block"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 100.5 200 100.5 0 90"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [100.5, 200.0, 100.5] } }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "biome_before"
+
+[[step]]
+chat = "/fillbiome 84 -64 84 116 319 116 minecraft:swamp"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { biome = "swamp", at = [100, 200, 100] }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "biome_after"
+
+[[step]]
+chat = "/fillbiome 84 -64 84 116 319 116 minecraft:desert replace minecraft:plains"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { biome = "swamp", at = [100, 200, 100] }
+timeout_ms = 5000
+
+[[step]]
+chat = "/forceload add 300 300"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "force loaded" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/forceload query 300 300"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "is marked for force loading" }
+timeout_ms = 5000
+
+[[step]]
+chat = "/forceload remove all"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { chat = "Unmarked all force loaded chunks" }
+timeout_ms = 5000

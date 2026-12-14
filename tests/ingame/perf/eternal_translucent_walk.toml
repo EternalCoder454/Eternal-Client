@@ -1,0 +1,131 @@
+# Eternal: a timing run, not a check. Walking inside a hollow ice box and then
+# a hollow stained-glass box, whose translucent quads sit all around the
+# camera, so each block it moves sorts the section again. Two passes with
+# VSync and the frame limit off; the report's `max` is the worst frame.
+
+[[step]]
+wait_ms = 2000
+
+
+[[step]]
+option = { render_distance = 8, vsync = false, max_framerate = 260 }
+
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s -10 -60 10 0 5"
+
+[[step]]
+wait_ms = 1500
+
+
+[[step]]
+chat = "/fill 0 -60 20 5 -53 67 minecraft:ice hollow"
+
+[[step]]
+chat = "/fill 50 -60 20 55 -53 67 minecraft:red_stained_glass hollow"
+
+[[step]]
+chat = "/fill 58 -60 20 63 -53 67 minecraft:blue_stained_glass hollow"
+
+[[step]]
+chat = "/fill 66 -60 20 71 -53 67 minecraft:lime_stained_glass hollow"
+
+[[step]]
+chat = "/fill 74 -60 20 79 -53 67 minecraft:yellow_stained_glass hollow"
+
+[[step]]
+wait_ms = 3000
+
+
+[[step]]
+expect = { terrain = "settled" }
+
+
+[[step]]
+chat = "/tp @s 2.5 -60 22.5 0 5"
+
+[[step]]
+wait_ms = 1500
+
+
+[[step]]
+screenshot = "inside"
+
+
+[[step]]
+key_down = { action = "key.forward" }
+
+
+[[step]]
+frame_times = { ms = 8000 }
+
+
+[[step]]
+key_up = { action = "key.forward" }
+
+
+[[step]]
+chat = "/tp @s 52.5 -60 22.5 0 5"
+
+[[step]]
+wait_ms = 1500
+
+
+[[step]]
+key_down = { action = "key.forward" }
+
+
+[[step]]
+frame_times = { ms = 8000 }
+
+
+[[step]]
+key_up = { action = "key.forward" }
+
+
+[[step]]
+chat = "/tp @s 2.5 -60 22.5 0 5"
+
+[[step]]
+wait_ms = 1500
+
+
+[[step]]
+key_down = { action = "key.forward" }
+
+
+[[step]]
+frame_times = { ms = 8000 }
+
+
+[[step]]
+key_up = { action = "key.forward" }
+
+
+[[step]]
+chat = "/tp @s 52.5 -60 22.5 0 5"
+
+[[step]]
+wait_ms = 1500
+
+
+[[step]]
+key_down = { action = "key.forward" }
+
+
+[[step]]
+frame_times = { ms = 8000 }
+
+
+[[step]]
+key_up = { action = "key.forward" }
+

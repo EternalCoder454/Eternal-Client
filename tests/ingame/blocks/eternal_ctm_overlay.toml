@@ -1,0 +1,111 @@
+# Eternal: connected texture overlays, biome-limited rules and emissive
+# textures (fixtures/resourcepacks/eternal_ctm_overlay, generated tiles),
+# at midnight so the glow shows.
+#
+# Left: dirt with a grass block among it takes the pack's `overlay` rule, a
+# green band on each dirt edge the grass touches. Middle: an emerald block
+# takes a purple tile (rule limited to plains), a diamond block stays
+# vanilla (its orange rule is limited to desert). Right: a diamond ore whose
+# `_e` sprite shines at full brightness ("emissive"), and dull again with
+# Emissive Textures off ("emissive_off").
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+option = { resource_pack = "eternal_ctm_overlay" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/time set midnight"
+
+[[step]]
+chat = "/tp @s 6002.5 -58.5 6005 0 12"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 5997 -60 6010 6001 -60 6010 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5998 -59 6010 6000 -59 6010 minecraft:dirt"
+
+[[step]]
+chat = "/setblock 5999 -60 6010 minecraft:grass_block"
+
+[[step]]
+chat = "/setblock 6003 -60 6010 minecraft:emerald_block"
+
+[[step]]
+chat = "/setblock 6005 -60 6010 minecraft:diamond_block"
+
+[[step]]
+chat = "/setblock 6007 -60 6010 minecraft:diamond_ore"
+
+# The server may still be loading the area: wait, then build again.
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 5997 -60 6010 6001 -60 6010 minecraft:dirt"
+
+[[step]]
+chat = "/fill 5998 -59 6010 6000 -59 6010 minecraft:dirt"
+
+[[step]]
+chat = "/setblock 5999 -60 6010 minecraft:grass_block"
+
+[[step]]
+chat = "/setblock 6003 -60 6010 minecraft:emerald_block"
+
+[[step]]
+chat = "/setblock 6005 -60 6010 minecraft:diamond_block"
+
+[[step]]
+chat = "/setblock 6007 -60 6010 minecraft:diamond_ore"
+
+[[step]]
+expect = { block = "diamond_ore", at = [6007, -60, 6010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { block = "grass_block", at = [5999, -60, 6010] }
+timeout_ms = 20000
+
+[[step]]
+expect = { biome = "plains", at = [6003, -60, 6010] }
+timeout_ms = 5000
+
+[[step]]
+option = { emissive_textures = true }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "emissive"
+
+[[step]]
+option = { emissive_textures = false }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "emissive_off"
+
+[[step]]
+option = { emissive_textures = true }
+
+[[step]]
+option = { resource_pack = "-eternal_ctm_overlay" }
+
+[[step]]
+wait_ms = 2000

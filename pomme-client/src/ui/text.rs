@@ -234,7 +234,7 @@ pub fn format_component_spans_with_parent(
         component,
         parent,
         base_color,
-        &KeyBindings::default(),
+        KeyBindings::defaults(),
     )
 }
 

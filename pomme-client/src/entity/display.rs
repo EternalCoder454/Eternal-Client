@@ -425,7 +425,9 @@ impl DisplayState {
 
     /// `shouldRenderAtSqrDistance` at the default entity distance scale.
     pub fn in_view_range(&self, distance_sqr: f64) -> bool {
-        distance_sqr < (f64::from(self.view_range) * 64.0).powi(2)
+        // Eternal: at Video Settings' Entity Distance.
+        let scale = f64::from(crate::renderer::view_options::entity_distance());
+        distance_sqr < (f64::from(self.view_range) * 64.0 * scale).powi(2)
     }
 }
 

@@ -1,0 +1,236 @@
+# Eternal: clicks on GUI-style items (styled names and lore, model data,
+# glint, custom data, heads with texture properties, attributes, banners,
+# potions, trims) are answered by the vanilla server with nothing: every
+# hash a click sends matches vanilla's, so no slot or cursor update comes
+# back to override the prediction.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear"
+
+[[step]]
+chat = "/setblock 90 -60 3 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:player_head\",count:1,components:{custom_name:{text:\"Next page\",color:\"green\",italic:0b},lore:[{text:\"Click to go\",italic:0b,color:\"gray\"}],custom_model_data:{strings:[\"next\"],floats:[1.5f],flags:[1b],colors:[16711680]},item_model:\"minecraft:arrow\",tooltip_display:{hidden_components:[\"minecraft:attribute_modifiers\"]},enchantment_glint_override:1b,custom_data:{action:\"next\",page:2},profile:{properties:[{name:\"textures\",value:\"eyJ0ZXh0dXJlcyI6e319\",signature:\"c2ln\"}]},rarity:\"rare\"}},{Slot:1b,id:\"minecraft:diamond_sword\",count:1,components:{custom_name:{text:\"Blade\",bold:1b,italic:0b,color:\"#ff8800\"},lore:[\"a\",{text:\"b\",italic:0b},{text:\"\",extra:[{text:\"c\",color:\"red\"}]}],enchantments:{\"minecraft:sharpness\":5,\"minecraft:mending\":1},attribute_modifiers:[{type:\"minecraft:attack_damage\",id:\"minecraft:hax\",amount:9.5d,operation:\"add_value\",slot:\"mainhand\",display:{type:\"override\",value:{text:\"+9.5 hax\"}}}],unbreakable:{},tooltip_display:{hide_tooltip:0b,hidden_components:[\"minecraft:unbreakable\",\"minecraft:enchantments\"]}}},{Slot:2b,id:\"minecraft:potion\",count:1,components:{potion_contents:{potion:\"minecraft:strong_healing\",custom_color:255,custom_effects:[{id:\"minecraft:speed\",amplifier:1,duration:100,show_icon:0b}],custom_name:\"x\"},custom_name:{text:\"Elixir\",italic:0b}}},{Slot:3b,id:\"minecraft:leather_chestplate\",count:1,components:{dyed_color:16711680,trim:{material:\"minecraft:gold\",pattern:\"minecraft:coast\"},custom_name:\"Armor\"}},{Slot:4b,id:\"minecraft:white_banner\",count:1,components:{banner_patterns:[{pattern:\"minecraft:stripe_top\",color:\"red\"},{pattern:\"minecraft:creeper\",color:\"black\"}]}},{Slot:5b,id:\"minecraft:paper\",count:1,components:{custom_model_data:{floats:[1234.0f,-0.0f],strings:[\"gui_button\",\"b\"],flags:[1b,0b]},item_model:\"myplugin:gui/button_next\",enchantment_glint_override:0b,max_stack_size:16,rarity:\"epic\",custom_name:{keybind:\"key.inventory\"}}},{Slot:6b,id:\"minecraft:gray_stained_glass_pane\",count:1,components:{custom_name:{text:\" \",italic:0b},tooltip_display:{hide_tooltip:1b}}},{Slot:7b,id:\"minecraft:written_book\",count:1,components:{written_book_content:{title:\"T\",author:\"A\",pages:[\"p1\",{text:\"p2\",color:\"red\"}]}}},{Slot:8b,id:\"minecraft:player_head\",count:1,components:{profile:{name:\"Steve\",id:[I;1,2,3,4]},custom_name:\"Ünï ✓ 𝄞 😀 \\u00a7c\"}},{Slot:9b,id:\"minecraft:paper\",count:1,components:{custom_name:{translate:\"item.minecraft.stone\",fallback:\"Stone\",with:[\"x\",{text:\"y\",underlined:1b}]},custom_data:{l:[[1,2],[3]],m:[{a:1},{b:\"x\"}],n:-1,f:1.5f,s:3s,L:9L,ia:[I;1,2],ba:[B;1,2],\"ключ\":\"значение\",PublicBukkitValues:{\"x:y\":\"z\"}}}},{Slot:10b,id:\"minecraft:firework_star\",count:1,components:{firework_explosion:{shape:\"star\",colors:[16711680],fade_colors:[255],has_trail:1b,has_twinkle:0b}}},{Slot:11b,id:\"minecraft:shulker_box\",count:1,components:{container:[{slot:0,item:{id:\"minecraft:stone\",count:2}},{slot:3,item:{id:\"minecraft:paper\",count:1,components:{custom_name:\"n\"}}}]}},{Slot:12b,id:\"minecraft:enchanted_book\",count:1,components:{stored_enchantments:{\"minecraft:mending\":1}}},{Slot:13b,id:\"minecraft:stone\",count:1,components:{custom_name:\"plain\"}},{Slot:14b,id:\"minecraft:diamond_pickaxe\",count:1,components:{can_break:[{blocks:\"minecraft:stone\"}],damage:5,max_damage:1000,repair_cost:7}},{Slot:15b,id:\"minecraft:compass\",count:1,components:{lodestone_tracker:{target:{dimension:\"minecraft:overworld\",pos:[I;1,2,3]},tracked:0b}}},{Slot:16b,id:\"minecraft:bundle\",count:1,components:{bundle_contents:[{id:\"minecraft:stone\",count:3}]}}]}"
+
+[[step]]
+chat = "/tp @s 90.5 -60 0.5 0 0"
+
+[[step]]
+expect = { block = "chest", at = [90, -60, 3], block_entity = "chest" }
+
+[[step]]
+look_at = [90.5, -59.5, 3.0]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "generic_9x3", title = "Chest" }
+
+[[step]]
+expect = { slot = 16, item = "bundle" }
+
+[[step]]
+expect = { slot = 0, item = "player_head" }
+
+[[step]]
+click = { slot = 0, op = "pickup_left" }
+
+[[step]]
+click = { slot = 26, op = "pickup_left" }
+
+[[step]]
+click = { slot = 1, op = "pickup_left" }
+
+[[step]]
+click = { slot = 25, op = "pickup_left" }
+
+[[step]]
+click = { slot = 2, op = "pickup_left" }
+
+[[step]]
+click = { slot = 24, op = "pickup_left" }
+
+[[step]]
+click = { slot = 3, op = "pickup_left" }
+
+[[step]]
+click = { slot = 23, op = "pickup_left" }
+
+[[step]]
+click = { slot = 4, op = "pickup_left" }
+
+[[step]]
+click = { slot = 22, op = "pickup_left" }
+
+[[step]]
+click = { slot = 5, op = "pickup_left" }
+
+[[step]]
+click = { slot = 21, op = "pickup_left" }
+
+[[step]]
+click = { slot = 6, op = "pickup_left" }
+
+[[step]]
+click = { slot = 20, op = "pickup_left" }
+
+[[step]]
+click = { slot = 7, op = "pickup_left" }
+
+[[step]]
+click = { slot = 19, op = "pickup_left" }
+
+[[step]]
+click = { slot = 8, op = "pickup_left" }
+
+[[step]]
+click = { slot = 18, op = "pickup_left" }
+
+[[step]]
+click = { slot = 9, op = "pickup_left" }
+
+[[step]]
+click = { slot = 26, op = "pickup_left" }
+
+[[step]]
+click = { slot = 10, op = "pickup_left" }
+
+[[step]]
+click = { slot = 25, op = "pickup_left" }
+
+[[step]]
+click = { slot = 11, op = "pickup_left" }
+
+[[step]]
+click = { slot = 24, op = "pickup_left" }
+
+[[step]]
+click = { slot = 12, op = "pickup_left" }
+
+[[step]]
+click = { slot = 23, op = "pickup_left" }
+
+[[step]]
+click = { slot = 13, op = "pickup_left" }
+
+[[step]]
+click = { slot = 22, op = "pickup_left" }
+
+[[step]]
+click = { slot = 14, op = "pickup_left" }
+
+[[step]]
+click = { slot = 21, op = "pickup_left" }
+
+[[step]]
+click = { slot = 15, op = "pickup_left" }
+
+[[step]]
+click = { slot = 20, op = "pickup_left" }
+
+[[step]]
+click = { slot = 16, op = "pickup_left" }
+
+[[step]]
+click = { slot = 19, op = "pickup_left" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+click = { slot = 18, op = "quick_move" }
+
+[[step]]
+click = { slot = 19, op = "quick_move" }
+
+[[step]]
+click = { slot = 20, op = "quick_move" }
+
+[[step]]
+click = { slot = 21, op = "quick_move" }
+
+[[step]]
+click = { slot = 22, op = "quick_move" }
+
+[[step]]
+click = { slot = 23, op = "quick_move" }
+
+[[step]]
+click = { slot = 24, op = "quick_move" }
+
+[[step]]
+click = { slot = 25, op = "quick_move" }
+
+[[step]]
+click = { slot = 26, op = "quick_move" }
+
+[[step]]
+click = { slot = 0, op = "quick_move" }
+
+[[step]]
+click = { slot = 1, op = "quick_move" }
+
+[[step]]
+click = { slot = 2, op = "quick_move" }
+
+[[step]]
+click = { slot = 3, op = "quick_move" }
+
+[[step]]
+click = { slot = 4, op = "quick_move" }
+
+[[step]]
+click = { slot = 5, op = "quick_move" }
+
+[[step]]
+click = { slot = 6, op = "quick_move" }
+
+[[step]]
+click = { slot = 7, op = "quick_move" }
+
+[[step]]
+click = { slot = 8, op = "quick_move" }
+
+[[step]]
+click = { slot = 18, op = "pickup_right" }
+
+[[step]]
+click = { slot = 19, op = "pickup_right" }
+
+[[step]]
+click = { slot = 20, op = { swap = { hotbar = 0 } } }
+
+[[step]]
+click = { slot = 21, op = { swap = { hotbar = 1 } } }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { container_corrections = 0 }
+
+[[step]]
+screenshot = "gui_items"
+
+[[step]]
+chat = "/setblock 90 -60 3 minecraft:air"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+chat = "/clear"
+
+[[step]]
+chat = "/gamemode creative"

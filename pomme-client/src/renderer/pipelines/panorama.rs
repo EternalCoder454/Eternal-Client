@@ -24,6 +24,10 @@ pub struct PanoramaPipeline {
     cube: rhi::backend::Texture,
     cube_sampler: rhi::backend::Sampler,
     has_cubemap: bool,
+    /// Eternal: where the faces came from, to load them again after
+    /// [`Self::park`].
+    faces: Option<[ResourceContent; 6]>,
+    parked: bool,
 }
 
 impl PanoramaPipeline {
@@ -46,6 +50,7 @@ impl PanoramaPipeline {
         let (cube, cube_sampler, has_cubemap) = load_cubemap(device, faces.as_ref());
 
         let cube_set = util::create_texture_group(device, cube_layout, cube.handle(), cube_sampler);
+        let faces = faces.filter(|_| has_cubemap);
 
         Self {
             pipeline,
@@ -58,7 +63,50 @@ impl PanoramaPipeline {
             cube,
             cube_sampler,
             has_cubemap,
+            faces,
+            parked: false,
         }
+    }
+
+    /// Eternal: frees the cubemap while a world is drawn, which never shows
+    /// it (32 MB of video memory for vanilla's panorama), keeping only where
+    /// its faces come from.
+    pub fn park(&mut self, device: &rhi::backend::Device) {
+        if self.parked || !self.has_cubemap {
+            return;
+        }
+        device.wait_idle();
+        self.destroy_cube(device);
+        let (cube, cube_sampler, _) = create_fallback_cubemap(device);
+        self.install(device, cube, cube_sampler, false);
+        self.parked = true;
+    }
+
+    /// Eternal: loads a [`Self::park`]ed cubemap again for the menus.
+    pub fn unpark(&mut self, device: &rhi::backend::Device) {
+        if !self.parked {
+            return;
+        }
+        self.parked = false;
+        let faces = self.faces.take();
+        self.reload_cubemap(device, faces);
+    }
+
+    fn install(
+        &mut self,
+        device: &rhi::backend::Device,
+        cube: rhi::backend::Texture,
+        cube_sampler: rhi::backend::Sampler,
+        has_cubemap: bool,
+    ) {
+        self.cube = cube;
+        self.cube_sampler = cube_sampler;
+        self.has_cubemap = has_cubemap;
+        self.cube_set.replace(
+            device,
+            self.cube_layout,
+            &util::texture_binding(self.cube.handle(), self.cube_sampler),
+        );
     }
 
     pub fn draw(
@@ -90,16 +138,9 @@ impl PanoramaPipeline {
         self.destroy_cube(device);
 
         let (cube, cube_sampler, has_cubemap) = load_cubemap(device, faces.as_ref());
-
-        self.cube = cube;
-        self.cube_sampler = cube_sampler;
-        self.has_cubemap = has_cubemap;
-
-        self.cube_set.replace(
-            device,
-            self.cube_layout,
-            &util::texture_binding(self.cube.handle(), self.cube_sampler),
-        );
+        self.install(device, cube, cube_sampler, has_cubemap);
+        self.faces = faces.filter(|_| has_cubemap);
+        self.parked = false;
     }
 
     fn destroy_cube(&mut self, device: &rhi::backend::Device) {

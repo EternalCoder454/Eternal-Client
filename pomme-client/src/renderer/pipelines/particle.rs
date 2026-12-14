@@ -61,6 +61,8 @@ pub struct ParticlePipeline {
     vertex_buffers: Vec<rhi::backend::Buffer>,
     /// This frame's opaque and translucent vertex ranges.
     layers: [Range<u32>; 2],
+    /// Eternal: the parallel path's vertices, kept between frames.
+    scratch: Vec<ParticleVertex>,
 }
 
 impl ParticlePipeline {
@@ -111,6 +113,7 @@ impl ParticlePipeline {
             lightmap_set: lightmap.group,
             vertex_buffers,
             layers: [0..0, 0..0],
+            scratch: Vec::new(),
         };
         this.rebind_atlas(device, atlas);
         this
@@ -137,6 +140,11 @@ impl ParticlePipeline {
         }
 
         let (right, up) = camera.billboard_axes();
+        // Eternal: Async Particles builds big stores' vertices across threads.
+        if quads.len() >= PARALLEL_FROM && crate::particle::async_enabled() {
+            self.prepare_parallel(frame, right, up, quads);
+            return;
+        }
         let mut verts: Vec<ParticleVertex> =
             Vec::with_capacity(quads.len().min(MAX_PARTICLE_QUADS) * 6);
         // Opaque quads first, then translucent, so each layer is one
@@ -172,6 +180,32 @@ impl ParticlePipeline {
         let bytes = bytemuck::cast_slice::<ParticleVertex, u8>(&verts);
         self.vertex_buffers[frame].write(bytes);
         let opaque_verts = opaque_verts as u32;
+        self.layers = [0..opaque_verts, opaque_verts..verts.len() as u32];
+    }
+
+    /// [`Self::prepare`] with each layer's vertices written in parallel
+    /// slices of one buffer: the same vertices in the same order.
+    fn prepare_parallel(&mut self, frame: usize, right: Vec3, up: Vec3, quads: &[ParticleQuad]) {
+        use rayon::prelude::*;
+        let opaque: Vec<&ParticleQuad> = quads.iter().filter(|q| !q.translucent).collect();
+        let translucent: Vec<&ParticleQuad> = quads.iter().filter(|q| q.translucent).collect();
+        let opaque = &opaque[..opaque.len().min(MAX_PARTICLE_QUADS)];
+        let translucent = &translucent[..translucent.len().min(MAX_PARTICLE_QUADS - opaque.len())];
+        let layer_split = opaque.len();
+        let mut all = opaque.to_vec();
+        all.extend_from_slice(translucent);
+        let verts = &mut self.scratch;
+        verts.resize(all.len() * 6, bytemuck::Zeroable::zeroed());
+        verts
+            .par_chunks_mut(6 * 512)
+            .zip(all.par_chunks(512))
+            .for_each(|(out, quads)| {
+                for (quad, out) in quads.iter().zip(out.as_chunks_mut::<6>().0) {
+                    *out = quad_vertices(quad, right, up);
+                }
+            });
+        self.vertex_buffers[frame].write(bytemuck::cast_slice::<ParticleVertex, u8>(verts));
+        let opaque_verts = (layer_split * 6) as u32;
         self.layers = [0..opaque_verts, opaque_verts..verts.len() as u32];
     }
 
@@ -237,6 +271,28 @@ impl ParticlePipeline {
         self.camera_layout.destroy(device);
         self.atlas_layout.destroy(device);
     }
+}
+
+/// Big enough for [`ParticlePipeline::prepare_parallel`] to pay off.
+const PARALLEL_FROM: usize = 2048;
+
+/// One billboard's two triangles, in vanilla `QuadParticleRenderState`'s
+/// corner order and UV mapping.
+fn quad_vertices(quad: &ParticleQuad, right: Vec3, up: Vec3) -> [ParticleVertex; 6] {
+    let center = Vec3::from(quad.pos);
+    let corner = |nx: f32, ny: f32, u: f32, v: f32| ParticleVertex {
+        position: (center + (right * nx + up * ny) * quad.size).into(),
+        uv: [u, v],
+        color: quad.color,
+        light: quad.light,
+    };
+    let corners = [
+        corner(1.0, -1.0, quad.u1, quad.v1),
+        corner(1.0, 1.0, quad.u1, quad.v0),
+        corner(-1.0, 1.0, quad.u0, quad.v0),
+        corner(-1.0, -1.0, quad.u0, quad.v1),
+    ];
+    [0usize, 1, 2, 0, 2, 3].map(|i| corners[i])
 }
 
 fn create_pipeline(

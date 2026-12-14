@@ -1,0 +1,124 @@
+# Filled maps: the server's map data drawn as a picture. Making a map, then
+# holding it in both hands looking ahead and looking down, in one hand
+# beside a torch, and in a frame and a glow frame on a wall, the glow one
+# turned a quarter.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 3000.5 -60 3000.5 180 0"
+
+[[step]]
+expect = { block = "grass_block", at = [3000, -61, 3000] }
+
+# Colour for the map to show: wool squares and a stone wall.
+[[step]]
+chat = "/fill 2990 -61 2990 2996 -61 2996 minecraft:red_wool"
+
+[[step]]
+chat = "/fill 3004 -61 2990 3010 -61 2996 minecraft:blue_wool"
+
+[[step]]
+chat = "/fill 2990 -61 3004 3010 -61 3008 minecraft:yellow_wool"
+
+[[step]]
+chat = "/fill 2997 -60 2994 3003 -57 2994 minecraft:stone_bricks"
+
+[[step]]
+chat = "/clear @s"
+
+# In survival, so the empty map becomes the filled one in the same slot.
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/give @s minecraft:map"
+
+[[step]]
+press = { key = "key.keyboard.1" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { slot = 36, item = "filled_map", count = 1 }
+
+[[step]]
+chat = "/gamemode creative"
+
+# The map fills in around the player while held.
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "held_ahead"
+
+[[step]]
+chat = "/tp @s 3000.5 -60 3000.5 180 70"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "held_down"
+
+[[step]]
+chat = "/item replace entity @s weapon.offhand with minecraft:torch"
+
+[[step]]
+chat = "/tp @s 3000.5 -60 3000.5 180 20"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "one_handed"
+
+[[step]]
+chat = "/item replace entity @s weapon.offhand with minecraft:air"
+
+[[step]]
+chat = "/summon minecraft:item_frame 2999 -58 2995 {Facing:3b,Item:{id:\"minecraft:filled_map\",count:1,components:{\"minecraft:map_id\":0}}}"
+
+[[step]]
+chat = "/summon minecraft:glow_item_frame 3001 -58 2995 {Facing:3b,ItemRotation:1b,Item:{id:\"minecraft:filled_map\",count:1,components:{\"minecraft:map_id\":0}}}"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 3000.5 -58 2998.5 180 0"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "framed"
+
+[[step]]
+chat = "/kill @e[type=minecraft:item_frame]"
+
+[[step]]
+chat = "/kill @e[type=minecraft:glow_item_frame]"
+
+[[step]]
+chat = "/fill 2990 -61 2990 3010 -61 3008 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 2997 -60 2994 3003 -57 2994 minecraft:air"

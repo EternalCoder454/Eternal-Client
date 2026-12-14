@@ -86,6 +86,9 @@ impl Translation {
             return Vec::new();
         };
         let old = ids.outbound.get(id as usize).copied().flatten();
+        if ids.v778.as_ref().is_some_and(|v| id == v.player_action_id) {
+            raise_player_action(&mut frame);
+        }
         if let (Some(items), Some(old)) = (&ids.items, old)
             && id == items.set_creative_mode_slot_id
         {

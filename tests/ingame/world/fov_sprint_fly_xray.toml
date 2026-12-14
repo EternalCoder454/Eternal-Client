@@ -1,0 +1,121 @@
+# Eternal: sprint-flying at max FOV (the dynamic FOV makes ~139 degrees),
+# pressed against a ceiling or a wall at a wide FOV, the corners of
+# the view must not see through the block into what is behind it. Glowstone
+# sits behind a stone ceiling and a stone wall; any bright yellow in the shots
+# is the near plane cutting the stone (vanilla's near plane is 0.05; at 0.5
+# the ceiling shot is full of it).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+option = { fov = 110, brightness = 1.0 }
+
+[[step]]
+chat = "/fill -8 -64 -8 8 -50 8 minecraft:air"
+
+[[step]]
+chat = "/fill -8 -61 -8 8 -61 8 minecraft:grass_block"
+
+# A stone ceiling at y -58, glowstone over it; a stone wall at x 3, red
+# concrete behind it.
+[[step]]
+chat = "/fill -8 -58 -8 8 -58 8 minecraft:stone"
+
+[[step]]
+chat = "/fill -8 -56 -8 8 -55 8 minecraft:glowstone"
+
+[[step]]
+chat = "/fill 3 -60 -8 3 -59 8 minecraft:stone"
+
+[[step]]
+chat = "/fill 4 -60 -8 5 -59 8 minecraft:glowstone"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { always_sprint = true }
+
+[[step]]
+press = { action = "key.jump" }
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+press = { action = "key.jump" }
+
+[[step]]
+wait_ms = 300
+
+# Run south along the ceiling, clear of the glowstone wall at x 4-5, sprint-flying, eye 0.18 under it.
+[[step]]
+chat = "/tp @s -3.5 -59.9 -7.5 0 -20"
+
+[[step]]
+key_down = { action = "key.jump" }
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+screenshot = "run_a"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+screenshot = "run_b"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+screenshot = "run_c"
+
+[[step]]
+key_up = { action = "key.forward" }
+
+# Along the wall at x 3 (stone, glowstone behind), moving +z.
+[[step]]
+chat = "/tp @s 2.7 -59.9 -7.5 0 0"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "wall_a"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "wall_b"
+
+[[step]]
+chat = "/tp @s 2.7 -59.9 -7.5 -50 -15"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "wall_c"
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+key_up = { action = "key.jump" }
+
+[[step]]
+option = { fov = 70, always_sprint = false }

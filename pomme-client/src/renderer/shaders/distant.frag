@@ -13,6 +13,7 @@ layout(set = 3, binding = 1) uniform texture2D depth_bound;
 
 layout(location = 0) flat in uvec3 v_data;
 layout(location = 1) in vec2 v_uv;
+layout(location = 2) flat in float v_scale;
 
 layout(location = 0) out vec4 out_color;
 
@@ -21,16 +22,19 @@ void main() {
     uint face = flags >> 4u & 7u;
     uint model_id = flags >> 16u;
     vec2 size = vec2(flags >> 8u & 0xFu, flags >> 12u & 0xFu);
-    // The block within the quad, and the texel within its face.
+    // The voxel within the quad, and the texel within its face. Eternal:
+    // the face repeats once a block, not once a voxel, so a coarse level's
+    // voxel shows its 2 to 16 blocks a side rather than one block blown up.
     vec2 tile;
-    vec2 texel = modf(v_uv, tile);
+    modf(v_uv, tile);
+    vec2 texel = fract(v_uv * v_scale);
     vec2 face_origin = vec2(model_id % ATLAS_COLUMNS, model_id / ATLAS_COLUMNS) * TILE_SIZE
         + vec2(face >> 1u, face & 1u) * FACE_SIZE;
     vec2 pos = (face_origin + texel * FACE_SIZE) / ATLAS_SIZE;
     // Mipped by how fast the unwrapped coordinate moves, so the wrap from
     // block to block doesn't pick the smallest mip; taken before any
     // fragment leaves.
-    vec2 unwrapped = v_uv * (FACE_SIZE / ATLAS_SIZE);
+    vec2 unwrapped = v_uv * v_scale * (FACE_SIZE / ATLAS_SIZE);
     vec2 grad_x = dFdx(unwrapped);
     vec2 grad_y = dFdy(unwrapped);
     if (any(notEqual(clamp(tile, vec2(0.0), size), tile))) {

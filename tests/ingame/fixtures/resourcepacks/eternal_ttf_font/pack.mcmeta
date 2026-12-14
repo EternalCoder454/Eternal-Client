@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Eternal: a TrueType font provider, as a server's pack uses (Montserrat, SIL OFL 1.1)",
+    "min_format": 97,
+    "max_format": 97
+  }
+}

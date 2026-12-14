@@ -102,6 +102,11 @@ impl States {
         }
     }
 
+    /// Eternal: state `id`'s opacity, as [`Self::mip`] weighs it.
+    pub fn state_opacity(&self, id: u32) -> u8 {
+        self.opacity.get(id as usize).copied().unwrap_or(0)
+    }
+
     fn is_fluid(&self, voxel: u64) -> bool {
         self.fluid
             .get(block_id(voxel) as usize)

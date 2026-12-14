@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Eternal Client
+GenericName=Minecraft Client
+Comment=Install, update and play Eternal Client, a Minecraft: Java Edition client in Rust
+Exec=eternal-client
+Icon=eternal-client
+Terminal=false
+Categories=Game;
+Keywords=minecraft;game;client;
+StartupWMClass=eternal-client

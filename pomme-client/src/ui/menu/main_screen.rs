@@ -146,11 +146,11 @@ impl MainMenu {
         });
         cy += accent_bar_h + 14.0 * s;
 
-        let pomme_w = text_width_fn("Pomme", title_size);
+        let pomme_w = text_width_fn(crate::WORDMARK, title_size);
         elements.push(MenuElement::Text {
             x: btn_x,
             y: cy,
-            text: "Pomme".into(),
+            text: crate::WORDMARK.into(),
             scale: title_size,
             color: COL_WORDMARK,
             centered: false,
@@ -380,18 +380,13 @@ impl MainMenu {
         } else {
             "Sign in to use friends"
         };
-        let new_row_w = icon_size * 3.0 + icon_gap * 2.0;
+        // Eternal: without Language.
+        let new_row_w = icon_size * 2.0 + icon_gap;
         let new_x0 = btn_x + (content_w - new_row_w) / 2.0;
-        let new_icons: [(f32, char, bool, &str); 3] = [
+        let new_icons: [(f32, char, bool, &str); 2] = [
             (new_x0, ICON_USERS, true, friends_tip),
             (
                 new_x0 + icon_size + icon_gap,
-                ICON_LANGUAGE,
-                false,
-                "Language",
-            ),
-            (
-                new_x0 + (icon_size + icon_gap) * 2.0,
                 ICON_UNIVERSAL_ACCESS,
                 true,
                 "Accessibility Settings",
@@ -411,10 +406,6 @@ impl MainMenu {
                 match icon {
                     ICON_USERS if signed_in => self.open_friends(key_bindings),
                     ICON_USERS => self.open_account(key_bindings),
-                    ICON_LANGUAGE => {
-                        self.settings_back = Screen::Main;
-                        self.set_screen(Screen::OptionsLanguage, key_bindings);
-                    }
                     ICON_UNIVERSAL_ACCESS => {
                         self.settings_back = Screen::Main;
                         self.set_screen(Screen::OptionsAccessibility, key_bindings);
@@ -465,7 +456,7 @@ impl MainMenu {
             color: footer_col,
             centered: false,
         });
-        let copy = format!("Pomme {}", crate::update::version());
+        let copy = format!("{} {}", crate::APP_NAME, crate::update::version());
         let copy_w = text_width_fn(&copy, footer_size);
         elements.push(MenuElement::Text {
             x: screen_w - footer_pad - copy_w,

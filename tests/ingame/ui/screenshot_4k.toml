@@ -1,0 +1,27 @@
+# Eternal: F2 saves a 4K screenshot whatever the window's size: the frame is
+# drawn once at 3840x2160 off screen, saved as a losslessly compressed PNG
+# (and copied to the clipboard), and the window goes on at its own size.
+# The saved file is in the worker profile's screenshots folder.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+press = { action = "key.screenshot" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+expect = { chat = "Saved screenshot as" }
+
+[[step]]
+screenshot = "after"
+keep_chat = true

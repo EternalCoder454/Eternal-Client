@@ -13,7 +13,7 @@ const PARTS_TAKEN: &str = "boot screen parts are taken only by `into_parts`";
 pub struct BootScreen {
     /// Taken by [`Self::into_parts`] when the renderer is built on them.
     parts: Option<BootParts>,
-    vsync: bool,
+    vsync: crate::renderer::vsync_mode::VsyncMode,
 }
 
 pub(super) struct BootParts {
@@ -28,7 +28,7 @@ impl BootScreen {
         window: &Window,
         resources: &dyn ResourceManager,
         font_sources: FontSources<'_>,
-        vsync: bool,
+        vsync: crate::renderer::vsync_mode::VsyncMode,
     ) -> Result<Self, RendererError> {
         let (ctx, swapchain, frames, menu) = bring_up(window, resources, font_sources, vsync)?;
         Ok(Self {
@@ -72,7 +72,7 @@ impl BootScreen {
         )
     }
 
-    pub(super) fn vsync(&self) -> bool {
+    pub(super) fn vsync(&self) -> crate::renderer::vsync_mode::VsyncMode {
         self.vsync
     }
 
@@ -93,7 +93,7 @@ pub(super) fn bring_up(
     window: &Window,
     resources: &dyn ResourceManager,
     font_sources: FontSources<'_>,
-    vsync: bool,
+    vsync: crate::renderer::vsync_mode::VsyncMode,
 ) -> Result<
     (
         rhi::backend::Context,

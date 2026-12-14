@@ -1,0 +1,97 @@
+# Eternal: the title screen's Friends, Language and Accessibility icons sit
+# in a row under Options... and Quit Game. Language opens Language, and
+# Accessibility opens Settings on its Accessibility tab; Done comes back to
+# the title screen.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+cursor_to_button = "Language"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "title"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "language"
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Accessibility Settings"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "accessibility_tab"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { screen = "title" }

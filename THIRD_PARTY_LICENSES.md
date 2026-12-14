@@ -162,3 +162,92 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## lucide-icons/lucide
+
+The launcher's settings button draws Lucide's `settings` icon, unmodified, as
+`eternal-launcher/assets/icons/gear.svg`.
+
+Source: <https://github.com/lucide-icons/lucide/blob/0a0c8aa7e78523cfafd1770ec5983febd07e2bc8/icons/settings.svg>
+
+License: ISC
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## JulietaUla/Montserrat
+
+The launcher embeds the unmodified Montserrat SemiBold font
+(`eternal-launcher/assets/fonts/Montserrat-SemiBold.ttf`, version 9.000) for
+its logo, its main button and its headings.
+
+Source: <https://github.com/JulietaUla/Montserrat/blob/555facfb2a18c72c3c0380f0d9c0f060453a9058/fonts/ttf/Montserrat-SemiBold.ttf>
+
+License: SIL Open Font License 1.1. Copyright 2024 The Montserrat.Git Project
+Authors (https://github.com/JulietaUla/Montserrat.git). Full text at
+[eternal-launcher/assets/fonts/Montserrat-OFL.txt](./eternal-launcher/assets/fonts/Montserrat-OFL.txt).
+
+## googlefonts/opensans
+
+The launcher embeds Open Sans Medium
+(`eternal-launcher/assets/fonts/OpenSans-Medium.ttf`), a static instance of the
+official variable font, for its body text.
+
+Source: <https://github.com/googlefonts/opensans>
+
+License: SIL Open Font License 1.1. Full text at
+[eternal-launcher/assets/fonts/OpenSans-OFL.txt](./eternal-launcher/assets/fonts/OpenSans-OFL.txt).
+
+## JetBrains/JetBrainsMono
+
+The launcher embeds the unmodified JetBrains Mono Regular and Bold fonts
+(`eternal-launcher/assets/fonts/JetBrainsMono-Regular.otf` and
+`eternal-launcher/assets/fonts/JetBrainsMono-Bold.otf`, version 2.304) for its
+game log.
+
+Source: <https://github.com/JetBrains/JetBrainsMono>
+
+License: SIL Open Font License 1.1. Copyright 2020 The JetBrains Mono Project
+Authors (https://github.com/JetBrains/JetBrainsMono). Full text at
+[eternal-launcher/assets/fonts/JetBrainsMono-OFL.txt](./eternal-launcher/assets/fonts/JetBrainsMono-OFL.txt).
+
+## GPUOpen-Effects/FidelityFX-CAS
+
+Upscale Sharpening (Video Settings > Quality, `pomme-client/src/renderer/shaders/world_upscale.frag`)
+is our own GLSL implementation of AMD FidelityFX Contrast Adaptive Sharpening,
+written from the published algorithm.
+
+Source: <https://github.com/GPUOpen-Effects/FidelityFX-CAS>
+
+License: MIT.
+
+Copyright (c) 2019 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

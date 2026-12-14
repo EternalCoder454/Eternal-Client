@@ -48,7 +48,7 @@ pub trait ComponentText {
 
 impl ComponentText for Component {
     fn visit_text(&self, parent: &ResolvedStyle, visitor: &mut impl FnMut(&str, &ResolvedStyle)) {
-        self.visit_text_with_bindings(parent, &KeyBindings::default(), visitor);
+        self.visit_text_with_bindings(parent, KeyBindings::defaults(), visitor);
     }
 
     fn visit_text_with_bindings(
@@ -61,7 +61,7 @@ impl ComponentText for Component {
     }
 
     fn plain_text(&self) -> String {
-        self.plain_text_with_bindings(&KeyBindings::default())
+        self.plain_text_with_bindings(KeyBindings::defaults())
     }
 
     fn plain_text_with_bindings(&self, bindings: &KeyBindings) -> String {

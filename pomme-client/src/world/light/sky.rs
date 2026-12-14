@@ -4,13 +4,14 @@
 //! empty-section fall-through that streams skylight down tall air gaps at
 //! section borders.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use pomme_block::BlockState;
 
 use super::data::{DataLayer, LAYER_BYTES};
 use super::engine::LightEngine;
+use super::fast_hash::{Map as HashMap, Set as HashSet};
 use super::opacity;
 use super::queue::{self as entry, Dir};
 use super::sources::ChunkSkyLightSources;
@@ -38,7 +39,7 @@ pub(crate) struct SkyStorage {
 impl SkyStorage {
     fn new() -> Self {
         Self {
-            top_sections: HashMap::new(),
+            top_sections: HashMap::default(),
             current_lowest_y: i32::MAX,
         }
     }
@@ -147,14 +148,25 @@ pub(crate) struct SkyLightEngine {
 }
 
 impl SkyLightEngine {
+    /// Eternal: see [`StorageCore::shrink`].
+    pub fn shrink(&mut self) {
+        use crate::shrink::ShrinkSparse;
+        self.nodes_to_check.shrink_sparse();
+        self.decrease_queue.shrink_sparse();
+        self.increase_queue.shrink_sparse();
+        self.sources.shrink_sparse();
+        self.sky.top_sections.shrink_sparse();
+        self.storage.shrink();
+    }
+
     pub fn new() -> Self {
         Self {
-            nodes_to_check: HashSet::new(),
+            nodes_to_check: HashSet::default(),
             decrease_queue: VecDeque::new(),
             increase_queue: VecDeque::new(),
             storage: StorageCore::new(),
             sky: SkyStorage::new(),
-            sources: HashMap::new(),
+            sources: HashMap::default(),
         }
     }
 

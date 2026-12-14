@@ -1,0 +1,50 @@
+# Eternal: a server's pack draws its own items, as Hypixel's SkyBlock pack
+# does its drills: a stick whose `item_model` names the pack's definition,
+# and a prismarine shard whose `custom_model_data` string picks the pack's
+# model in a `select`. Both show the pack's red and yellow drill, in the
+# hotbar and in hand; a plain shard stays a shard. The enchanted one glints.
+# Slot 4 is built as Hypixel's drills are: a nested definition, a composite
+# of a head and a handle, each `item/bow` children, picked by `selected`
+# and `keybind_down`: a blue and yellow drill.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { resource_pack = "eternal_custom_items" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = '/item replace entity @s hotbar.0 with minecraft:stick[item_model="eternal_test:drill"]'
+
+[[step]]
+chat = '/item replace entity @s hotbar.1 with minecraft:prismarine_shard[custom_model_data={strings:["drill"]},enchantments={efficiency:5}]'
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:prismarine_shard"
+
+[[step]]
+chat = '/item replace entity @s hotbar.3 with minecraft:prismarine_shard[item_model="eternal_test:item/tools/composite_drill"]'
+
+[[step]]
+expect = { slot = 38, item = "prismarine_shard" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "items"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "items_later"

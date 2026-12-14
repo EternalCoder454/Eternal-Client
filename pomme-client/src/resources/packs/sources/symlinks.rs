@@ -3,7 +3,7 @@
 use std::fs::FileType;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const SYMLINK_RULE_PREFIX: &str = "prefix";
 const SYMLINK_RULE_GLOB: &str = "glob";
@@ -21,7 +21,7 @@ enum SymlinkRule {
 /// The default denies all symlinks; cloning never reparses or copies rules.
 #[derive(Clone, Default)]
 pub(crate) struct SymlinkPolicy {
-    rules: Rc<[SymlinkRule]>,
+    rules: Arc<[SymlinkRule]>,
 }
 
 impl SymlinkPolicy {

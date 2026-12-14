@@ -78,16 +78,19 @@ pub enum Scene {
     Caves,
     /// Grass under a dense oak canopy.
     Foliage,
+    /// Eternal: deep sea over sand, with a few islands.
+    Ocean,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 3] = [Scene::Plains, Scene::Caves, Scene::Foliage];
+    pub const ALL: [Scene; 4] = [Scene::Plains, Scene::Caves, Scene::Foliage, Scene::Ocean];
 
     pub fn name(self) -> &'static str {
         match self {
             Scene::Plains => "plains",
             Scene::Caves => "caves",
             Scene::Foliage => "foliage",
+            Scene::Ocean => "ocean",
         }
     }
 }
@@ -123,6 +126,7 @@ struct States {
     iron_ore: BlockState,
     oak_log: BlockState,
     oak_leaves: BlockState,
+    sand: BlockState,
     air: BlockState,
 }
 
@@ -147,6 +151,7 @@ impl States {
                     ("waterlogged", "false"),
                 ],
             ),
+            sand: block_state_table.find_state("sand", &[]),
             air: block_state_table.find_state("air", &[]),
         }
     }
@@ -251,6 +256,34 @@ pub fn build_world_within(
                 }
             }
         }
+        Scene::Ocean => {
+            // Sand on the floor of a sea 40 deep.
+            let sea_floor = SURFACE_Y - 40;
+            for (x, z) in columns(radius) {
+                for y in sea_floor - 3..sea_floor {
+                    store.set_block_state(x, y, z, s.sand, block_state_table);
+                }
+                for y in sea_floor..SURFACE_Y {
+                    store.set_block_state(x, y, z, s.water, block_state_table);
+                }
+                store.set_block_state(x, SURFACE_Y, z, s.air, block_state_table);
+            }
+            // A few sand islands, a SkyBlock-sized one each 3×3 columns.
+            let side = 2 * radius + 1;
+            for _ in 0..side * side / 9 {
+                let (cx, cz) = (rng.i32(xz(radius)), rng.i32(xz(radius)));
+                let r = rng.i32(2..=5);
+                for x in cx - r..=cx + r {
+                    for z in cz - r..=cz + r {
+                        if (x - cx).pow(2) + (z - cz).pow(2) <= r * r {
+                            for y in sea_floor..=SURFACE_Y {
+                                store.set_block_state(x, y, z, s.sand, block_state_table);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     add_sky_light(&mut store, block_state_table, radius);
     store
@@ -290,4 +323,46 @@ fn add_sky_light(store: &mut ChunkStore, block_state_table: BlockStateTable, rad
             .light_data
             .insert((pos.x, pos.z), std::sync::Arc::new(light));
     }
+}
+
+/// Eternal: plains with glass buildings over the 3×3 columns around (0, 0):
+/// hollow towers walled in glass, stained glass, tinted glass and panes, for
+/// connected glass (`renderer::chunk::ctm`).
+pub fn build_glass_world(block_state_table: BlockStateTable) -> ChunkStore {
+    let mut store = build_world(Scene::Plains, block_state_table);
+    let t = block_state_table;
+    let walls = [
+        t.find_state("glass", &[]),
+        t.find_state("red_stained_glass", &[]),
+        t.find_state("tinted_glass", &[]),
+        t.find_state("light_blue_stained_glass", &[]),
+    ];
+    let pane_x = t.find_state("glass_pane", &[("east", "true"), ("west", "true")]);
+    let pane_z = t.find_state("glass_pane", &[("north", "true"), ("south", "true")]);
+    let (start, end) = xz(1).into_inner();
+    let mut kind = 0;
+    for x0 in (start..end - 6).step_by(8) {
+        for z0 in (start..end - 6).step_by(8) {
+            kind += 1;
+            for y in SURFACE_Y + 1..SURFACE_Y + 13 {
+                for i in 0..6 {
+                    // Every third tower is panes.
+                    let (along_x, along_z) = if kind % 3 == 0 {
+                        (pane_x, pane_z)
+                    } else {
+                        (walls[kind % 4], walls[kind % 4])
+                    };
+                    for (x, z, state) in [
+                        (x0 + i, z0, along_x),
+                        (x0 + i, z0 + 5, along_x),
+                        (x0, z0 + i, along_z),
+                        (x0 + 5, z0 + i, along_z),
+                    ] {
+                        store.set_block_state(x, y, z, state, block_state_table);
+                    }
+                }
+            }
+        }
+    }
+    store
 }

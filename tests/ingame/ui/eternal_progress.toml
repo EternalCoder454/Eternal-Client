@@ -1,0 +1,401 @@
+# Eternal: the pause menu's Statistics and Advancements screens. The player
+# does a few things Statistics counts, and it opens from the pause menu;
+# then a few advancements are granted so the Story tab has obtained and
+# unobtained frames, and Advancements opens. Statistics goes first so the
+# grants' toasts don't cover it.
+
+[[step]]
+wait_ms = 2000
+
+# The world keeps what earlier runs granted; start from nothing.
+[[step]]
+chat = "/advancement revoke @s everything"
+
+[[step]]
+wait_ms = 500
+
+# Something for Statistics to count: two kills, a hit taken, a block mined,
+# jumps, a death to a skeleton, a block placed and a stick dropped.
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+chat = "/summon minecraft:zombie 0.5 -60 5.5 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:creeper 3.5 -60 5.5 {NoAI:1b}"
+
+[[step]]
+chat = "/summon minecraft:skeleton -2.5 -60 5.5 {NoAI:1b}"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/damage @e[type=minecraft:zombie,limit=1,sort=nearest] 100 minecraft:player_attack by @s"
+
+[[step]]
+chat = "/damage @e[type=minecraft:creeper,limit=1,sort=nearest] 100 minecraft:player_attack by @s"
+
+[[step]]
+chat = "/damage @s 6 minecraft:mob_attack by @e[type=minecraft:skeleton,limit=1,sort=nearest]"
+
+[[step]]
+look_at = [0.5, -60.5, 2.5]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+key_down = { action = "key.jump" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+key_up = { action = "key.jump" }
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+key_down = { action = "key.jump" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+key_up = { action = "key.jump" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/setblock 0 -61 2 minecraft:grass_block"
+
+[[step]]
+chat = "/damage @s 100 minecraft:mob_attack by @e[type=minecraft:skeleton,limit=1,sort=nearest]"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+cursor_to_button = "Respawn"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/kill @e[type=minecraft:skeleton]"
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 0"
+
+[[step]]
+chat = "/give @s minecraft:oak_planks 4"
+
+[[step]]
+look_at = [0.5, -60.5, 2.5]
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/item replace entity @s weapon.mainhand with minecraft:stick 2"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.drop" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/kill @e[type=minecraft:item]"
+
+[[step]]
+chat = "/fill -1 -60 0 1 -58 3 minecraft:air"
+
+[[step]]
+wait_ms = 1000
+
+# Monster Hunter's toast passes.
+[[step]]
+wait_ms = 5000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Statistics"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 1000
+
+# The summary and the first sections.
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+screenshot = "statistics"
+
+# The rest of General, scrolled with the wheel.
+[[step]]
+cursor = [160, 120]
+
+[[step]]
+scroll = -6
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "statistics_scrolled"
+
+[[step]]
+cursor_to_button = "Blocks"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "statistics_blocks"
+
+# Sorted by Times Mined, most first; the header's tooltip shows.
+[[step]]
+cursor_to_button = "Mined"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "statistics_blocks_sorted"
+
+[[step]]
+cursor_to_button = "Items"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "statistics_items"
+
+[[step]]
+cursor_to_button = "Mobs"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "statistics_mobs"
+
+# GUI scale 1, as on a large window: the lists stay at their widest,
+# centred. (The test window is too small for a scale above 2, which vanilla's
+# scale caps; `nothing_overlaps_or_runs_off_at_any_size` checks the narrow
+# layouts.)
+[[step]]
+option = { gui_scale = 1 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "General"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+screenshot = "statistics_gui1"
+
+[[step]]
+cursor = [640, 300]
+
+[[step]]
+scroll = -10
+
+[[step]]
+wait_ms = 600
+
+[[step]]
+screenshot = "statistics_gui1_scrolled"
+
+[[step]]
+cursor_to_button = "Blocks"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "statistics_gui1_blocks"
+
+[[step]]
+option = { gui_scale = 0 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/advancement grant @s through minecraft:story/smelt_iron"
+
+[[step]]
+expect = { advancement = "minecraft:story/smelt_iron" }
+
+# Monster Hunter's kill list, partly done, for the hover's criteria; its
+# parent done so the Adventure tab shows.
+[[step]]
+chat = "/advancement grant @s only minecraft:adventure/kill_a_mob"
+
+[[step]]
+chat = "/advancement grant @s only minecraft:adventure/kill_all_mobs minecraft:zombie"
+
+[[step]]
+chat = "/advancement grant @s only minecraft:adventure/kill_all_mobs minecraft:creeper"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+cursor_to_button = "Advancements"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "advancements"
+
+# The Adventure tab, the second shown.
+[[step]]
+cursor = [54, 14]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "advancements_adventure"
+
+# Monsters Hunted: progress and the criteria done and left.
+[[step]]
+cursor_to_button = "Monsters Hunted"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "advancements_hover"

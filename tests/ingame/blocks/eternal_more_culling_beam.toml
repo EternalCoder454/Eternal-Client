@@ -1,0 +1,67 @@
+# Eternal: More Culling's beam segments. An end gateway's beam is drawn in
+# 16-block segments; the ones outside the view or behind terrain are left
+# out. The beam animates, so compare the pair by eye.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 700.5 -60 689.5 0 -20"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+expect = { block = "grass_block", at = [700, -61, 699] }
+
+[[step]]
+chat = "/setblock 700 -60 700 minecraft:end_gateway{Age:90L}"
+
+[[step]]
+expect = { block = "end_gateway", at = [700, -60, 700], block_entity = "end_gateway" }
+
+[[step]]
+option = { beam_culling = false }
+
+[[step]]
+look_at = [700.5, -20, 700.5]
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "beam_off"
+
+[[step]]
+option = { beam_culling = true }
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "beam_on"
+
+[[step]]
+chat = "/tp @s 700.5 -60 689.5 0 -85"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "beam_up"
+
+[[step]]
+chat = "/tp @s 700.5 -60 689.5 180 0"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "beam_behind"

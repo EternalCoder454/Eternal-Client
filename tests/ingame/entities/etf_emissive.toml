@@ -1,0 +1,50 @@
+# Eternal: emissive entity textures (`renderer/optifine_entity`), from the
+# `eternal_entity_features` fixture pack: a zombie at midnight, in the
+# dark, with its `zombie_e.png` eyes and belt glowing cyan at full
+# brightness (`emissive`); with Random/Emissive Entity Textures off it is
+# a plain dark zombie (`off`).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set midnight"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/gamerule doMobSpawning false"
+
+[[step]]
+option = { resource_pack = "eternal_entity_features" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 10"
+
+[[step]]
+chat = '/summon minecraft:zombie 0.5 -60 3.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}'
+
+[[step]]
+expect = { entity = "zombie" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "emissive"
+
+[[step]]
+option = { random_entity_textures = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { random_entity_textures = true }

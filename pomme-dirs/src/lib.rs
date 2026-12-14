@@ -146,17 +146,18 @@ pub fn set_root(root: PathBuf) {
     let _ = ROOT.set(root);
 }
 
-/// The per-user layout: `%LOCALAPPDATA%\Pomme`,
-/// `~/Library/Application Support/Pomme` or `~/.local/share/pomme`, unless
+/// The per-user layout: `%LOCALAPPDATA%\Eternal Client`,
+/// `~/Library/Application Support/Eternal Client` or
+/// `~/.local/share/eternal-client`, unless
 /// [`set_root`] named another.
 pub fn layout() -> &'static Layout {
     static LAYOUT: OnceLock<Layout> = OnceLock::new();
     LAYOUT.get_or_init(|| {
         let root = ROOT.get().cloned().unwrap_or_else(|| {
             let name = if cfg!(target_os = "linux") {
-                "pomme"
+                "eternal-client"
             } else {
-                "Pomme"
+                "Eternal Client"
             };
             directories::BaseDirs::new()
                 .map(|dirs| dirs.data_local_dir().join(name))

@@ -5,6 +5,7 @@
 #include "camera_ubo.glsl"
 
 #include "lightmap.glsl"
+#include "dyn_light.glsl"
 
 #include "light.glsl"
 
@@ -39,7 +40,7 @@ void main() {
     v_tint = tint;
     v_overlay = overlay_color;
     v_alpha_cutoff = uv_params.z;
-    v_light = light_lane_color(uv_params.w);
+    v_light = light_lane_color_dyn(uv_params.w, rel);
     v_diffuse = entity_diffuse(uv_params.w, model, normal.xyz, rel, camera_block.w);
     v_fog = total_fog_value(rel, fog_env, camera_pos.w, fog_color.w);
     v_fog_color = fog_color.rgb;

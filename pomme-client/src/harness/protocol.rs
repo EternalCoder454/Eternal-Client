@@ -14,6 +14,8 @@ use crate::ui::pause::PauseScreen;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
+// Eternal: our harness options made `Option` large; commands are few.
+#[allow(clippy::large_enum_variant)]
 pub enum Command {
     /// The app phase: `menu`, `connecting` or `in_game`.
     Status,
@@ -73,7 +75,7 @@ pub enum Command {
         label: String,
     },
     /// Turns the mouse wheel `y` lines (positive scrolls up) over the open
-    /// screen.
+    /// screen, or in the world (plugins, then the hotbar).
     Scroll {
         y: f32,
     },
@@ -158,6 +160,8 @@ pub struct OptionSet {
     pub render_distance: Option<u32>,
     /// Distant Terrain in chunks, 0 for off, else clamped to 32..256.
     pub distant_terrain: Option<u32>,
+    /// Eternal: Generate Distant Terrain (singleplayer).
+    pub generate_distant_terrain: Option<bool>,
     /// A pack's folder name in `resourcepacks/` to select, as its row's
     /// arrow does; prefix `-` to deselect it.
     pub resource_pack: Option<String>,
@@ -170,6 +174,74 @@ pub struct OptionSet {
     pub skin_parts: Option<std::collections::BTreeMap<crate::player::PlayerModelPart, bool>>,
     /// GUI Scale: a scale, or 0 for Auto.
     pub gui_scale: Option<u32>,
+    /// Mipmap Levels, 0 to 4; the block atlas rebuilds at once.
+    pub mipmap_levels: Option<u8>,
+    /// Particles: 0 All, 1 Decreased, 2 Minimal.
+    pub particles: Option<u8>,
+    /// Sprint whenever walking forward.
+    pub always_sprint: Option<bool>,
+    /// Eternal's raytraced entity culling.
+    pub entity_culling: Option<bool>,
+    /// Eternal: Dynamic Lights, 0 Off, 1 Fast, 2 Fancy.
+    pub dynamic_lights: Option<u8>,
+    /// Eternal: Dynamic Lights from entities.
+    pub dynamic_light_entities: Option<bool>,
+    /// Eternal: Leaf Culling.
+    pub leaf_culling: Option<bool>,
+    /// Eternal: Leaf Culling's mode by name (off, depth, check, fast), and
+    /// the More Culling toggles.
+    pub leaf_mode: Option<String>,
+    pub beam_culling: Option<bool>,
+    pub sign_text_culling: Option<bool>,
+    pub frame_culling: Option<bool>,
+    pub weather_culling: Option<bool>,
+    /// Eternal: Async Particles.
+    pub async_particles: Option<bool>,
+    /// Eternal: block entities drawn batched from kept lists, or as before
+    /// (`pipelines::block_entity::batching`), to compare.
+    pub block_entity_batching: Option<bool>,
+    /// Eternal: Connected Textures and Connected Glass.
+    pub connected_textures: Option<bool>,
+    pub connected_glass: Option<bool>,
+    /// Eternal: Better Grass, 0 Off, 1 Fast, 2 Fancy.
+    pub better_grass: Option<u8>,
+    /// Eternal: Emissive Textures.
+    pub emissive_textures: Option<bool>,
+    /// Eternal: Custom Entity Models and Random/Emissive Entity Textures.
+    pub custom_entity_models: Option<bool>,
+    pub random_entity_textures: Option<bool>,
+    /// Eternal: VSync, off for uncapped timing runs.
+    pub vsync: Option<bool>,
+    /// Eternal: VSync as `off`, `mailbox` or `on`; wins over `vsync`.
+    pub vsync_mode: Option<String>,
+    /// Eternal: Render Scale, 50 to 150 percent.
+    pub render_scale: Option<u32>,
+    /// Eternal: Upscale Sharpening.
+    pub upscale_sharpening: Option<bool>,
+    /// Eternal: Max Framerate, 10 to 260; 260 is Unlimited.
+    pub max_framerate: Option<u32>,
+    /// Eternal: FOV in degrees, 30 to 110.
+    pub fov: Option<u32>,
+    /// Eternal: signs the menu in to made-up friends lists
+    /// (`ui::friends::fake::KINDS`), so the Friends screen opens offline.
+    pub fake_friends: Option<String>,
+    /// Eternal: the Modrinth browser's API: `fixture` for a local stand-in
+    /// server, `""` for the real one, or a base URL.
+    pub modrinth_api: Option<String>,
+}
+
+impl OptionSet {
+    /// Eternal: sets only what the menu holds, the GUI scale and the made-up
+    /// friends, so it works on the title screens too.
+    pub fn menu_only(&self) -> bool {
+        *self
+            == Self {
+                gui_scale: self.gui_scale,
+                fake_friends: self.fake_friends.clone(),
+                modrinth_api: self.modrinth_api.clone(),
+                ..Self::default()
+            }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]

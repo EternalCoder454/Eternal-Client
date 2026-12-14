@@ -299,6 +299,8 @@ impl<'e> SlotCtx<'e> {
             }
             _ => (None, None),
         };
+        // Eternal: where the search box goes, and a fresh hotbar map.
+        super::item_extras::note_panel(panel.ox, panel.oy, panel.w, panel.scale);
         Self {
             elements,
             scale: panel.scale,
@@ -361,6 +363,9 @@ impl<'e> SlotCtx<'e> {
             empty,
             owner,
         );
+        // Eternal: search dimming and lock marks.
+        let size = SLOT_SIZE * self.scale;
+        super::item_extras::slot_drawn(self.elements, [px, py, size, size], shown, num);
     }
 
     /// A slot drawn as an 18x18 `sprite` over its frame instead of its item
@@ -447,6 +452,8 @@ impl<'e> SlotCtx<'e> {
         for col in 0..9u16 {
             let num = hotbar_base + col;
             let item = slots.get(num as usize).unwrap_or(&ItemStack::Empty);
+            // Eternal: hotbar slots can be locked.
+            super::item_extras::note_hotbar(num, col as u8);
             self.slot(x + col as f32 * SLOT_STRIDE, main_y + 58.0, item, None, num);
         }
     }
@@ -576,6 +583,8 @@ pub fn resolve_gesture(
     let carrying = cursor_item.is_present();
     let outside = !panel.contains(cursor);
     let mut ops = resolve_key_ops(input, hovered, slots, cursor_item);
+    // Eternal: a shift-drag moves each slot it passes over.
+    ops.extend(super::shift_sweep::step(input, hovered, slots));
 
     if let Some(active) = drag {
         if extend_drag(active, input, hovered, kind, slots, cursor_item) {
@@ -642,6 +651,7 @@ pub fn resolve_gesture(
         input.left_pressed && double_click(last_click, slot) && kind.can_take_for_pick_all(slot);
 
     if input.shift {
+        super::shift_sweep::start(click_kind, slot);
         ops.push(ClickOperation::QuickMove(match click_kind {
             QuickCraftKind::Left => QuickMoveClick::Left { slot },
             _ => QuickMoveClick::Right { slot },
@@ -781,6 +791,54 @@ mod tests {
             .0
         });
         (press, release, last_click)
+    }
+
+    /// Eternal: a shift-click held and dragged moves each filled slot the
+    /// cursor passes over once, and stops with the button.
+    #[test]
+    fn a_shift_drag_quick_moves_each_slot_it_passes() {
+        let kind = ContainerKind::Chest { rows: 3 };
+        let mut slots = vec![ItemStack::Empty; kind.slot_count()];
+        for slot in [0, 1, 3] {
+            slots[slot] = ItemStack::new(ItemKind::Cobblestone, 16);
+        }
+        let (mut drag, mut last_click) = (None, None);
+        let mut frame = |pressed: bool, held: bool, hovered: u16| {
+            let input = ContainerInput {
+                shift: true,
+                ..left(pressed, held, true)
+            };
+            resolve_gesture(
+                &input,
+                Some(hovered),
+                &PANEL,
+                (10.0, 10.0),
+                kind,
+                &slots,
+                &ItemStack::Empty,
+                &mut drag,
+                &mut last_click,
+            )
+            .0
+        };
+        let moved = |ops: Vec<ClickOperation>| -> Vec<u16> {
+            ops.into_iter()
+                .map(|op| match op {
+                    ClickOperation::QuickMove(QuickMoveClick::Left { slot }) => slot,
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        assert_eq!(moved(frame(true, true, 0)), [0]);
+        assert_eq!(moved(frame(false, true, 0)), [] as [u16; 0]);
+        assert_eq!(moved(frame(false, true, 1)), [1]);
+        // Empty slots are passed over; slots already moved aren't moved again.
+        assert_eq!(moved(frame(false, true, 2)), [] as [u16; 0]);
+        assert_eq!(moved(frame(false, true, 0)), [] as [u16; 0]);
+        assert_eq!(moved(frame(false, true, 3)), [3]);
+        // Released: done.
+        assert_eq!(moved(frame(false, false, 3)), [] as [u16; 0]);
+        assert!(frame(false, true, 1).is_empty());
     }
 
     #[test]

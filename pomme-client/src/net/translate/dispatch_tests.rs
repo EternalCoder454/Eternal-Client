@@ -19,6 +19,7 @@ fn dispatch_tables_resolve_names_and_priorities() {
             763 => Some(Rewrite::SessionFrame(translate_respawn_763)),
             764..=765 => Some(Rewrite::SessionFrame(translate_respawn_765)),
             766..=767 => Some(Rewrite::Frame(translate_respawn_767)),
+            778 => Some(Rewrite::Context(Translation::rewrite_778)),
             _ => None,
         };
         assert!(

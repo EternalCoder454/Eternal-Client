@@ -55,13 +55,68 @@ const OUTLINE_OFFSETS: [(f32, f32); 8] = [
     (1.0, 1.0),
 ];
 
+/// Eternal: each sign face's lines as last laid out, kept between frames.
+/// Wrapping and measuring every line of every sign each frame cost more
+/// than drawing them; a face's text rarely changes, and when it does (or
+/// its block does) its lines are laid out again.
+#[derive(Default)]
+pub struct SignLayouts {
+    faces: std::collections::HashMap<(BlockPos, bool), FaceLayout>,
+}
+
+struct FaceLayout {
+    /// What these were laid out from.
+    block: SignBlock,
+    lines: [Vec<TextSpan>; 4],
+    /// Each line as drawn: cut to the sign's width, and its start x.
+    shown: [(Vec<TextSpan>, f32); 4],
+    seen: bool,
+}
+
+impl FaceLayout {
+    fn new(block: SignBlock, lines: &[Vec<TextSpan>; 4], glyph_map: &GlyphMap) -> Self {
+        let shown = std::array::from_fn(|i| {
+            let line = font_spans(&lines[i]);
+            let width = |spans: &[TextSpan]| spans_advance(spans, glyph_map);
+            let shown = crate::ui::chat::wrap_spans(&line, block.max_text_line_width(), &width)
+                .swap_remove(0);
+            let x1 = -((spans_width(&shown, glyph_map) as i32 / 2) as f32);
+            (shown, x1)
+        });
+        Self {
+            block,
+            lines: lines.clone(),
+            shown,
+            seen: true,
+        }
+    }
+}
+
 pub fn push_signs(
     verts: &mut WorldTextVertices,
+    layouts: &mut SignLayouts,
     anchor: DVec3,
+    camera: DVec3,
     glyph_map: &GlyphMap,
     signs: &[SignRenderInfo],
 ) {
     let verts = &mut verts.depth_tested;
+    for layout in layouts.faces.values_mut() {
+        layout.seen = false;
+    }
+    push_sign_faces(verts, layouts, anchor, camera, glyph_map, signs);
+    layouts.faces.retain(|_, layout| layout.seen);
+}
+
+fn push_sign_faces(
+    verts: &mut Vec<crate::renderer::pipelines::world_text::WorldTextVertex>,
+    layouts: &mut SignLayouts,
+    anchor: DVec3,
+    camera: DVec3,
+    glyph_map: &GlyphMap,
+    signs: &[SignRenderInfo],
+) {
+    let cull = crate::renderer::cull_options::sign_text();
     for sign in signs {
         let origin = Mat4::from_translation((sign.pos.corner() - anchor).as_vec3());
         let block = sign.block;
@@ -69,21 +124,35 @@ pub fn push_signs(
         let midpoint = 4.0 * line_height / 2.0;
         for (face, front) in sign.faces.iter().zip([true, false]) {
             let m = origin * text_transformation(block, front);
+            // Eternal: text only shows from the side it faces, the board
+            // hiding it from the other; keep its layout for when it turns.
+            if cull && !text_faces(&m, anchor, camera) {
+                if let Some(layout) = layouts.faces.get_mut(&(sign.pos, front)) {
+                    layout.seen = true;
+                }
+                continue;
+            }
             let light = if face.glowing {
                 LightLevels::FULL_BRIGHT
             } else {
                 sign.light
             }
             .lane();
-            for (i, line) in face.lines.iter().enumerate() {
+            let layout = layouts
+                .faces
+                .entry((sign.pos, front))
+                .and_modify(|layout| {
+                    if layout.block != block || layout.lines != face.lines {
+                        *layout = FaceLayout::new(block, &face.lines, glyph_map);
+                    }
+                    layout.seen = true;
+                })
+                .or_insert_with(|| FaceLayout::new(block, &face.lines, glyph_map));
+            for (i, (shown, x1)) in layout.shown.iter().enumerate() {
                 if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
                     return;
                 }
-                let line = font_spans(line);
-                let width = |spans: &[TextSpan]| spans_advance(spans, glyph_map);
-                let shown = crate::ui::chat::wrap_spans(&line, block.max_text_line_width(), &width)
-                    .swap_remove(0);
-                let x1 = -((spans_width(&shown, glyph_map) as i32 / 2) as f32);
+                let (shown, x1) = (shown, *x1);
                 let y = i as f32 * line_height - midpoint;
                 // The outline copies first, then the text over them.
                 let outline = face
@@ -94,11 +163,20 @@ pub fn push_signs(
                     let at =
                         |x: f32, ty: f32| m.transform_point3(Vec3::new(x + dx, y + ty + dy, 0.0));
                     let color = |span: &TextSpan| color.unwrap_or(span.color);
-                    push_spans(verts, glyph_map, &shown, x1, &at, &color, light, false);
+                    push_spans(verts, glyph_map, shown, x1, &at, &color, light, false);
                 }
             }
         }
     }
+}
+
+/// Eternal: whether the camera is in front of the text plane `m` places
+/// (block-local to anchor-relative), a sliver of 5 cm behind it included so
+/// a camera at the board's face still sees the text.
+fn text_faces(m: &Mat4, anchor: DVec3, camera: DVec3) -> bool {
+    let point = anchor + m.transform_point3(Vec3::ZERO).as_dvec3();
+    let normal = m.transform_vector3(Vec3::Z).normalize_or_zero().as_dvec3();
+    crate::app::phases::more_culling::in_front_of(camera, point, normal, -0.05)
 }
 
 /// `StandingSignRenderer.textTransformation` and

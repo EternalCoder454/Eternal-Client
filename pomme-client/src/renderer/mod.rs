@@ -1,14 +1,34 @@
 pub mod block_entity_model;
+pub mod block_entity_model_more;
 pub mod boot;
 pub mod camera;
 pub mod chunk;
+pub mod dynamic_lights;
+// Eternal: OptiFine custom animations.
+pub mod custom_anim;
 pub(crate) mod distant;
+mod held_memo;
+// Eternal: resource reloads build their CPU half on a worker.
+pub(crate) mod async_reload;
 pub mod entity_model;
+// Eternal: random, emissive and custom entity textures and models.
 pub(crate) mod fog;
+pub mod optifine_entity;
 pub(crate) mod packing;
 pub mod pipelines;
+// Eternal: Entity Distance, Weather Radius and Cloud Range.
 pub(crate) mod rhi;
+// Eternal: VSync Off, Mailbox or On.
+pub mod vsync_mode;
+// Eternal: Render Scale.
 mod screenshot;
+pub mod view_options;
+mod world_scale;
+// Eternal: More Culling toggles.
+pub mod cull_options;
+/// Eternal: the size F2 screenshots draw at (4K UHD) when the window is
+/// smaller.
+const BIG_SCREENSHOT: [u32; 2] = [3840, 2160];
 pub(crate) mod shader;
 pub(crate) mod util;
 
@@ -26,6 +46,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+pub(crate) use async_reload::ResourceInputs;
 pub use camera::CloudMode;
 use camera::{Camera, CameraUniform};
 use chunk::atlas::{AtlasUVMap, TextureAtlas};
@@ -34,8 +55,8 @@ use chunk::mesh_source::MeshSource;
 use chunk::mesher::{ChunkMeshData, TerrainFormat};
 use chunk::moving_blocks::{MovingBlockBuffers, MovingBlockRender};
 use glam::{Mat4, Vec3, dvec3};
+pub use pipelines::block_entity::BlockEntityList;
 use pipelines::block_entity::BlockEntityPipeline;
-pub use pipelines::block_entity::{BlockEntityList, BlockEntityRenderInfo};
 use pipelines::block_outline::BlockOutlinePipeline;
 use pipelines::block_overlay::BlockOverlayPipeline;
 use pipelines::book_preview::BookPreviewPipeline;
@@ -286,6 +307,8 @@ enum RenderMode<'a> {
         /// Whether each hand holds a stack, which shows no arm even when it
         /// draws nothing.
         hands_held: [bool; 2],
+        /// Eternal: the map id each hand's stack shows, if it's a map.
+        held_maps: [Option<i32>; 2],
         main_hand_right: bool,
         /// The local player's light, for the first-person arm (vanilla
         /// `renderHandsWithItems`).
@@ -370,6 +393,8 @@ pub struct Renderer {
     hand_pipeline: HandPipeline,
     /// The local player's `PlayerModelPart` mask, for the first-person sleeve.
     skin_parts: u8,
+    /// Eternal: each first-person hand's `inverseArmHeight`, main hand first.
+    inverse_arm_heights: [f32; 2],
     block_overlay_pipeline: BlockOverlayPipeline,
     block_outline_pipeline: BlockOutlinePipeline,
     sky_pipeline: SkyPipeline,
@@ -378,15 +403,33 @@ pub struct Renderer {
     /// The Menu Background Blur option: vanilla's `MenuBlurRadius`.
     menu_blur_radius: u8,
     entity_outline: EntityOutline,
+    // Eternal: Render Scale (percent), its upscaler and Upscale Sharpening.
+    world_scaler: world_scale::WorldScaler,
+    render_scale: u32,
+    upscale_sharpening: bool,
     post_effects: PostEffects,
     skin_preview: SkinPreviewPipeline,
     book_preview: BookPreviewPipeline,
     chunk_border_pipeline: ChunkBorderPipeline,
     item_entity_pipeline: ItemEntityPipeline,
+    /// Eternal: the local player's hand (0 main, 1 off) holding the rod they
+    /// fish with, which draws cast.
+    local_fishing_hand: Option<usize>,
+    /// Eternal: `misc/enchanted_glint_item`, which the item pipelines bind.
+    glint_texture: Option<rhi::backend::Texture>,
     held_item_pipeline: pipelines::held_item::HeldItemPipeline,
     weather_pipeline: WeatherPipeline,
     world_border_pipeline: pipelines::world_border::WorldBorderPipeline,
     custom_geometry_pipeline: pipelines::custom_geometry::CustomGeometryPipeline,
+    /// Eternal: filled maps, framed and held.
+    map_pipeline: pipelines::map::MapPipeline,
+    /// Eternal: the framed maps the next world frame draws.
+    map_quads: Vec<pipelines::map::MapQuad>,
+    /// Eternal: last frame's framed-map quads, emptied, for the next to fill
+    /// (a wall of framed maps is megabytes).
+    map_quads_spare: Vec<pipelines::map::MapQuad>,
+    /// Eternal: this frame's arms holding a map.
+    held_map_arms: Vec<pipelines::held_map::MapArm>,
     /// The next frame's custom geometry and `GameTime`
     /// (`set_custom_geometry`).
     custom_quads: (Vec<pipelines::custom_geometry::CustomQuad>, f32),
@@ -395,6 +438,14 @@ pub struct Renderer {
     particle_pipeline: ParticlePipeline,
     cloud_pipeline: CloudPipeline,
     world_text_pipeline: WorldTextPipeline,
+    /// Eternal: the world text lists, kept for their room between frames.
+    world_text_scratch: WorldTextVertices,
+    /// Eternal: what mobs' held and worn items resolve to.
+    held_memo: held_memo::HeldMemo,
+    /// Eternal: this frame's dynamic lights (`dynamic_lights.rs`).
+    dynamic_lights: dynamic_lights::DynamicLights,
+    /// Eternal: sign text as last laid out.
+    sign_layouts: pipelines::sign_text::SignLayouts,
     gui_item_pipeline: pipelines::gui_item::GuiItemPipeline,
     gui_item_atlas: pipelines::gui_item_atlas::GuiItemAtlas,
     /// Force Unicode Font also evens the Auto GUI scale the item atlas is sized
@@ -408,9 +459,11 @@ pub struct Renderer {
     block_entity_pipeline: BlockEntityPipeline,
     /// The selected shader pack, and its render path once built.
     shader_pack: Option<(
-        crate::shaderpack::ShaderPack,
+        Arc<crate::shaderpack::ShaderPack>,
         Option<pipelines::shaderpack::PackRenderer>,
     )>,
+    /// Eternal: the pack's programs compiling on a worker.
+    pack_compile: Option<async_reload::PackCompile>,
     /// The pack last asked for, loaded or not, so a broken one isn't retried
     /// every frame.
     shader_pack_selected: Option<std::path::PathBuf>,
@@ -430,7 +483,7 @@ pub struct Renderer {
     /// The native window is gone (Android backgrounded the app), and with it
     /// the surface and swapchain; nothing renders until `resume`.
     suspended: bool,
-    vsync: bool,
+    vsync: crate::renderer::vsync_mode::VsyncMode,
     width: u32,
     height: u32,
     last_timings: RenderTimings,
@@ -443,6 +496,9 @@ pub struct Renderer {
         uuid::Uuid,
         std::sync::mpsc::Receiver<Result<SkinData, String>>,
     )>,
+    /// Eternal: skins and heads no longer drawn, freed once no frame in
+    /// flight reads them.
+    retired: util::Retired,
 }
 
 /// The bar's share for the loading thread; `finish`'s steps fill the rest.
@@ -491,6 +547,17 @@ struct PlayerHands<'a> {
     team_color: Option<u32>,
 }
 
+/// Vanilla blocks whose `getVisualShape` is empty (`TransparentBlock`:
+/// glass of every kind and copper grates; `IronBarsBlock`: panes and bars;
+/// powder snow), which the third-person camera passes through.
+fn camera_passes_through(id: &str) -> bool {
+    matches!(id, "glass" | "tinted_glass" | "powder_snow")
+        || id.ends_with("_stained_glass")
+        || id.ends_with("copper_grate")
+        || id.ends_with("glass_pane")
+        || id.ends_with("_bars")
+}
+
 /// A stack in a living entity's hand, seen in third person.
 // TODO: the holder's use.
 fn third_person_context(right_arm: bool) -> ItemContext {
@@ -510,7 +577,7 @@ impl Renderer {
         font_sources: FontSources<'_>,
         use_vanilla_cache: bool,
         cache_dir: &Path,
-        vsync: bool,
+        vsync: vsync_mode::VsyncMode,
     ) -> Result<RendererBoot, RendererError> {
         // The first frame goes up before the resource scans below.
         let mut screen = boot::BootScreen::new(window, resources, font_sources, vsync)?;
@@ -638,6 +705,12 @@ impl Renderer {
             &atlas,
             &lightmap,
         );
+        let map_pipeline = pipelines::map::MapPipeline::new(
+            &ctx.device,
+            swapchain_state.targets(),
+            resources,
+            &lightmap,
+        );
 
         let particle_pipeline =
             ParticlePipeline::new(&ctx.device, swapchain_state.targets(), &atlas, &lightmap);
@@ -666,6 +739,7 @@ impl Renderer {
 
         let entity_outline =
             EntityOutline::new(&ctx.device, swapchain_state.targets(), swapchain_extent);
+        let world_scaler = world_scale::WorldScaler::new(&ctx.device, swapchain_state.targets());
         let post_effects =
             PostEffects::new(&ctx.device, swapchain_state.targets(), swapchain_extent);
         menu_pipeline.set_blur_texture(
@@ -748,6 +822,7 @@ impl Renderer {
             lightmap,
             hand_pipeline,
             skin_parts: 0,
+            inverse_arm_heights: [0.0; 2],
             block_overlay_pipeline,
             block_outline_pipeline,
             sky_pipeline,
@@ -755,6 +830,9 @@ impl Renderer {
             menu_pipeline,
             menu_blur_radius: crate::ui::menu::DEFAULT_MENU_BACKGROUND_BLURRINESS,
             entity_outline,
+            world_scaler,
+            render_scale: 100,
+            upscale_sharpening: false,
             post_effects,
             skin_preview,
             book_preview,
@@ -763,6 +841,7 @@ impl Renderer {
             moving_block_buffers,
             block_entity_pipeline,
             shader_pack: None,
+            pack_compile: None,
             shader_pack_selected: None,
             pack_world: Default::default(),
             chunk_border_pipeline,
@@ -771,11 +850,19 @@ impl Renderer {
             weather_pipeline,
             world_border_pipeline,
             custom_geometry_pipeline,
+            map_pipeline,
+            map_quads: Vec::new(),
+            map_quads_spare: Vec::new(),
+            held_map_arms: Vec::new(),
             custom_quads: (Vec::new(), 0.0),
             text_displays: Vec::new(),
             particle_pipeline,
             cloud_pipeline,
             world_text_pipeline,
+            world_text_scratch: WorldTextVertices::default(),
+            held_memo: Default::default(),
+            dynamic_lights: Default::default(),
+            sign_layouts: Default::default(),
             gui_item_pipeline,
             gui_item_atlas,
             font_options,
@@ -794,7 +881,39 @@ impl Renderer {
             last_timings: RenderTimings::default(),
             default_skin: crate::player::default_skin::STEVE,
             pending_skin: None,
+            retired: util::Retired::default(),
+            glint_texture: None,
+            local_fishing_hand: None,
         })
+        .map(|mut renderer| {
+            renderer.reload_glint(resources);
+            renderer
+        })
+    }
+
+    /// Eternal: the local player's hand holding the rod they fish with.
+    pub fn set_local_fishing_hand(&mut self, hand: Option<usize>) {
+        self.local_fishing_hand = hand;
+    }
+
+    /// Eternal: loads the glint texture from the resource packs and binds
+    /// it for the item pipelines; without one, nothing glints.
+    fn reload_glint(&mut self, resources: &dyn ResourceManager) {
+        let device = &self.ctx.device;
+        let id = crate::assets::AssetId::parse("minecraft:misc/enchanted_glint_item")
+            .resource_id("textures", ".png")
+            .ok();
+        let pixels = id.and_then(|id| util::load_asset_png(resources, &id));
+        let texture = pixels.map(|(pixels, width, height)| {
+            util::create_sampled_texture(device, "enchanted_glint", &pixels, width, height)
+        });
+        let handle = texture.as_ref().map(rhi::backend::Texture::handle);
+        self.item_entity_pipeline.set_glint_texture(device, handle);
+        self.held_item_pipeline.set_glint_texture(device, handle);
+        self.gui_item_pipeline.set_glint_texture(device, handle);
+        if let Some(old) = std::mem::replace(&mut self.glint_texture, texture) {
+            old.destroy(device);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -851,6 +970,8 @@ impl Renderer {
     /// and every other resource.
     pub fn suspend(&mut self) {
         self.ctx.device.wait_idle();
+        // Eternal: an offscreen frame's targets go with the surface.
+        self.swapchain.end_offscreen(&self.ctx.device);
         if !KEEPS_SURFACE_WHEN_SUSPENDED {
             self.swapchain.release_surface(&self.ctx);
             self.ctx.destroy_surface();
@@ -873,7 +994,53 @@ impl Renderer {
         self.recreate_swapchain()
     }
 
-    pub fn set_vsync(&mut self, vsync: bool) {
+    /// Eternal: Render Scale (percent) and Upscale Sharpening, from the
+    /// settings.
+    pub fn set_render_scale(&mut self, percent: u32, sharpen: bool) {
+        self.upscale_sharpening = sharpen;
+        if self.render_scale == percent {
+            return;
+        }
+        self.render_scale = percent;
+        if percent == 100 {
+            // Its image and depth are no longer drawn into.
+            self.swapchain.drop_scaled(&self.ctx.device);
+            if let Some(distant) = &mut self.distant {
+                distant.pipeline.drop_targets(&self.ctx.device);
+            }
+        }
+    }
+
+    /// Eternal: sends the world's drawing into Render Scale's image when it
+    /// is not at 100%; whether it did.
+    fn begin_scaled_world(&mut self, encoder: &rhi::backend::CommandEncoder) -> bool {
+        if self.render_scale == 100 || self.swapchain.is_offscreen() {
+            return false;
+        }
+        let target = world_scale::scaled_extent(self.swapchain.extent, self.render_scale);
+        match self.swapchain.ensure_scaled(&self.ctx.device, target) {
+            Ok(made) => {
+                if made {
+                    if let Some(world) = self.swapchain.scaled_texture() {
+                        self.world_scaler.bind(&self.ctx.device, world);
+                    }
+                    // Its targets read the depth that was swapped.
+                    if let Some(distant) = &mut self.distant {
+                        distant.pipeline.drop_targets(&self.ctx.device);
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::error!("Render Scale image failed: {error}");
+                self.render_scale = 100;
+                return false;
+            }
+        }
+        self.swapchain.scaled_to_attachment(encoder);
+        self.swapchain.enter_scaled()
+    }
+
+    pub fn set_vsync(&mut self, vsync: crate::renderer::vsync_mode::VsyncMode) {
         if self.vsync != vsync {
             self.vsync = vsync;
             self.swapchain_dirty = true;
@@ -968,16 +1135,30 @@ impl Renderer {
             return Ok(());
         }
         self.shader_pack_selected = path.map(std::path::Path::to_path_buf);
+        self.pack_compile = None;
         if let Some((_, Some(mut pack))) = self.shader_pack.take() {
-            self.ctx.device.wait_idle();
-            pack.destroy(&self.ctx.device);
+            // Eternal: retired, not waited out.
+            self.retired.defer(move |device| pack.destroy(device));
         }
         let Some(path) = path else {
             return Ok(());
         };
-        let pack = crate::shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?;
+        let pack = Arc::new(crate::shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?);
+        // Eternal: the overworld's programs compile now, on a worker, so they
+        // are ready by the first world frame.
+        self.pack_compile = Some(async_reload::PackCompile::spawn(
+            Arc::clone(&pack),
+            "minecraft:overworld",
+        ));
         self.shader_pack = Some((pack, None));
         Ok(())
+    }
+
+    /// Eternal: forgets the selected pack so the next `set_shader_pack` opens
+    /// it again, with the settings just saved.
+    pub fn reload_shader_pack(&mut self) {
+        tracing::info!("Shader pack reloading after a settings change");
+        self.shader_pack_selected = None;
     }
 
     /// Sets what the shader pack reads about the player's surroundings.
@@ -1022,16 +1203,35 @@ impl Renderer {
         let Some((files, built)) = &mut self.shader_pack else {
             return false;
         };
-        if built.as_ref().is_some_and(|p| p.dimension() != dimension) {
-            self.ctx.device.wait_idle();
-            if let Some(mut pack) = built.take() {
-                pack.destroy(&self.ctx.device);
-            }
+        if built.as_ref().is_some_and(|p| p.dimension() != dimension)
+            && let Some(mut pack) = built.take()
+        {
+            // Eternal: retired, not waited out.
+            self.retired.defer(move |device| pack.destroy(device));
         }
         if built.is_none() {
-            match PackRenderer::new(
+            // Eternal: the programs compile on a worker; the world draws
+            // without the pack until they are done.
+            let job = match self.pack_compile.take() {
+                Some(job) if job.dimension == dimension => job,
+                _ => async_reload::PackCompile::spawn(Arc::clone(files), dimension),
+            };
+            if !job.is_finished() {
+                self.pack_compile = Some(job);
+                return false;
+            }
+            let programs = match job.join() {
+                Ok(programs) => programs,
+                Err(e) => {
+                    tracing::error!("Shader pack {} failed: {e}", files.name);
+                    self.shader_pack = None;
+                    return false;
+                }
+            };
+            match PackRenderer::with_programs(
                 &self.ctx.device,
                 files,
+                programs,
                 dimension,
                 self.swapchain.extent,
                 self.swapchain.targets(),
@@ -1049,6 +1249,8 @@ impl Renderer {
         let Some(mut pack) = self.shader_pack.as_mut().and_then(|(_, p)| p.take()) else {
             return false;
         };
+        // Eternal: Render Scale draws the pack at the world's image's size.
+        pack.resize(&self.ctx.device, self.swapchain.extent);
 
         let device = &self.ctx.device;
         let (view, projection) = self.camera.pack_matrices();
@@ -1081,6 +1283,7 @@ impl Renderer {
                 screen_brightness: self.lightmap.brightness(),
                 atlas_size: self.atlas.size,
                 world: self.pack_world.clone(),
+                cloud_height: attributes.cloud_height, // Eternal:
             },
         );
         pack.clear(encoder, sky.fog_color);
@@ -1088,8 +1291,10 @@ impl Renderer {
             .upload(device, frame, moving_blocks);
         let shadow_planes = pack.shadow_view_projection().map(|shadow| {
             let planes = Camera::planes_from_view_projection(shadow);
+            let light =
+                chunk::shadow_light::toward_light(shadow).map_or([0.0; 3], |l| l.to_array()); // Eternal:
             self.chunk_buffers
-                .dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye);
+                .dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye, light);
             planes
         });
 
@@ -1161,7 +1366,7 @@ impl Renderer {
                 } else {
                     block_entities.camera()
                 };
-                block_entity_pipeline.draw(&mut pass, frame, anchor, items);
+                block_entity_pipeline.draw(device, &mut pass, frame, anchor, items);
                 block_entity_pipeline.pack_binding = None;
                 pack.end_geometry(encoder, pass, geometry);
             }
@@ -1291,6 +1496,8 @@ impl Renderer {
                 .recreate_pipeline(&self.ctx.device, targets);
             self.entity_outline
                 .recreate_pipeline(&self.ctx.device, targets);
+            self.world_scaler
+                .recreate_pipeline(&self.ctx.device, targets);
             self.post_effects
                 .recreate_pipeline(&self.ctx.device, targets);
             self.entity_shadow_pipeline
@@ -1306,6 +1513,8 @@ impl Renderer {
             self.world_border_pipeline
                 .recreate_pipeline(&self.ctx.device, targets);
             self.custom_geometry_pipeline
+                .recreate_pipeline(&self.ctx.device, targets);
+            self.map_pipeline
                 .recreate_pipeline(&self.ctx.device, targets);
             self.particle_pipeline
                 .recreate_pipeline(&self.ctx.device, targets);
@@ -1377,6 +1586,17 @@ impl Renderer {
             .update_look(input, dt, sensitivity, invert_x, invert_y);
     }
 
+    /// Eternal: the plugins' view changes (zoom), from `PluginHost::view`.
+    pub fn set_plugin_view(&mut self, view: eternal_plugin_api::ViewTweaks) {
+        self.camera.plugin_view = camera::PluginView {
+            fov_scale: view.fov_scale,
+            hand_fov_scale: view.hand_fov_scale,
+            look_scale: view.look_scale,
+            smooth_camera: view.smooth_camera,
+            bob_scale: view.bob_scale,
+        };
+    }
+
     pub fn sync_camera_pos(&mut self, position: Position) {
         self.camera.sync_pos(position);
     }
@@ -1387,6 +1607,8 @@ impl Renderer {
 
     pub fn tick_texture_animations(&mut self) {
         self.atlas.tick_animations();
+        // Eternal: custom animations.
+        custom_anim::tick();
     }
 
     pub fn hold_texture_animations(&mut self) {
@@ -1448,10 +1670,10 @@ impl Renderer {
         if self.camera.mode == camera::CameraMode::FirstPerson || self.camera.top_down().is_some() {
             return;
         }
-        // TODO: vanilla `Camera.getMaxZoom` clips 8 rays offset by 0.1 against
-        // visual shapes with no minimum; this marches 0.2 steps against full
-        // cubes with a 0.4 pad and a 0.5 floor, so a distance of 0 sits 0.5
-        // back.
+        // Vanilla `Camera.getMaxZoom`: 8 rays from the eye's corners 0.1 out,
+        // the camera stopping at the nearest hit, however close, against
+        // visual shapes: collision shapes, but none for glass, panes, bars
+        // and powder snow, which the camera passes through.
         let max = max_distance as f64;
         let fwd = self.camera.render_look_dir().as_vec().as_dvec3();
         let dir = if self.camera.mode == camera::CameraMode::ThirdPersonFront {
@@ -1459,42 +1681,47 @@ impl Renderer {
         } else {
             -fwd
         };
-
+        let eye: glam::DVec3 = eye_pos.into();
+        let world = crate::physics::collision::CollisionWorld::new(
+            chunks,
+            block_render.block_state_table(),
+        );
+        let ctx = crate::physics::block_shape::CollisionContext::EMPTY;
+        let table = block_render.block_state_table();
+        // Eternal: each state's answer is looked up once, and each cell read
+        // once; a ray no longer than the nearest hit so far can't improve on
+        // it.
+        let mut passes: std::collections::HashMap<pomme_block::BlockState, bool> =
+            std::collections::HashMap::new();
         let mut dist = max;
-
-        let m = 0.4;
-        let corners = [
-            dvec3(m, m, m),
-            dvec3(m, m, -m),
-            dvec3(m, -m, m),
-            dvec3(m, -m, -m),
-            dvec3(-m, m, m),
-            dvec3(-m, m, -m),
-            dvec3(-m, -m, m),
-            dvec3(-m, -m, -m),
-        ];
-
-        let step = 0.2;
-        let mut t = step;
-        while t <= max {
-            let p = eye_pos + dir * t;
-            let hit = corners.iter().any(|off| {
-                let check = p + *off;
-                let state = chunks.get_block_state(
-                    check.x.floor() as i32,
-                    check.y.floor() as i32,
-                    check.z.floor() as i32,
-                );
-                block_render.is_opaque_full_cube(state)
+        for i in 0..8 {
+            let corner = |bit: i32| f64::from((i >> bit & 1) * 2 - 1) * 0.1;
+            let from = eye + dvec3(corner(0), corner(1), corner(2));
+            // The corner sits at most 0.1 * sqrt(3) from the eye.
+            let to = from + dir * (dist + 0.2).min(max);
+            let hit = crate::physics::collision::traverse_blocks(from, to, |pos| {
+                let state = chunks.get_block_state(pos.x, pos.y, pos.z);
+                let see_through = *passes
+                    .entry(state)
+                    .or_insert_with(|| camera_passes_through(table.block_state_data(state).id()));
+                if see_through {
+                    return None;
+                }
+                let boxes: Vec<_> = world
+                    .block_boxes_of(state, pos, &ctx)
+                    .iter()
+                    .map(|b| [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])
+                    .collect();
+                crate::player::interaction::clip_shape(from, to, glam::DVec3::ZERO, &boxes)
+                    .map(|(hit, _)| hit)
             });
-            if hit {
-                dist = (t - 0.3).max(0.5);
-                break;
+            if let Some(hit) = hit {
+                dist = dist.min(hit.distance(eye));
             }
-            t += step;
         }
-
-        self.camera.third_person_dist = dist.max(0.5) as f32;
+        // Eternal: in by the 0.05 the near plane sits past vanilla's, so it
+        // stays out of the wall.
+        self.camera.third_person_dist = (dist - 0.05).max(0.0) as f32;
     }
 
     pub fn update_fov_mod(&mut self, modifier: f32) {
@@ -1575,8 +1802,22 @@ impl Renderer {
         self.camera.mode = self.camera.mode.cycle();
     }
 
+    /// Eternal: the pack's random entity texture rules, when on and any.
+    pub fn entity_texture_rules(&self) -> Option<Arc<optifine_entity::KindRules>> {
+        self.entity_renderer.entity_texture_rules().cloned()
+    }
+
     pub fn is_first_person(&self) -> bool {
         self.camera.mode == camera::CameraMode::FirstPerson
+    }
+
+    /// Eternal: whether a detached camera was pulled in so close (backed
+    /// against a wall) that it would sit inside the player's own head, so
+    /// their model is left out rather than drawn from the inside.
+    pub fn camera_in_player_head(&self) -> bool {
+        !self.is_first_person()
+            && self.camera.top_down().is_none()
+            && self.camera.third_person_dist < 0.45
     }
 
     pub fn gpu_name(&self) -> &str {
@@ -1585,6 +1826,52 @@ impl Renderer {
 
     pub fn api_version(&self) -> &str {
         &self.ctx.api_version
+    }
+
+    /// Eternal: the GPU's maker, for the F3 screen.
+    pub fn gpu_vendor(&self) -> &'static str {
+        crate::ui::eternal_debug::vendor_name(self.ctx.vendor_id)
+    }
+
+    /// Eternal: device memory in use and in all, in bytes, for the F3
+    /// screen: the driver's budget where it reports one.
+    /// Eternal: with `ETERNAL_GPU_REPORT` set to a file, writes the live GPU
+    /// allocations by name there every few seconds (test builds).
+    #[cfg(feature = "test-harness")]
+    pub fn write_gpu_report_if_asked(&self) -> bool {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        let Some(path) = std::env::var_os("ETERNAL_GPU_REPORT") else {
+            return false;
+        };
+        let mut last = LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
+            return false;
+        }
+        *last = Some(Instant::now());
+        let (summary, capacity) = self.ctx.device.allocation_summary();
+        let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
+        let mut out = format!(
+            "capacity {:.1} MiB, allocated {:.1} MiB\n",
+            mib(capacity),
+            mib(summary.iter().map(|s| s.1).sum())
+        );
+        for (name, bytes, count) in summary.iter().take(40) {
+            out.push_str(&format!("{:9.2} MiB  {count:5}  {name}\n", mib(*bytes)));
+        }
+        std::fs::write(path, out).ok();
+        true
+    }
+
+    pub fn vram(&self) -> Option<(u64, u64)> {
+        let location = rhi::MemoryLocation::Device;
+        match self.ctx.device.memory_budget(location) {
+            Some(budget) => Some((budget.usage, budget.budget)),
+            None => Some((0, self.ctx.device.memory_bytes(location))).filter(|(_, t)| *t > 0),
+        }
     }
 
     pub fn present_mode(&self) -> Option<rhi::PresentMode> {
@@ -1608,6 +1895,40 @@ impl Renderer {
     }
 
     /// See [`ChunkBufferStore::shows_block_entities`].
+    /// Whether the occlusion walk hides every section `info`'s box touches,
+    /// padded a block for animation; sections below `min_section_y` count as
+    /// hidden only if all others are.
+    pub fn entity_occluded(
+        &self,
+        info: &pipelines::entity_renderer::EntityRenderInfo,
+        min_section_y: i32,
+    ) -> bool {
+        let (lo, hi) = pipelines::entity_renderer::culling_box(info);
+        // A block's pad for animation.
+        self.box_occluded(lo - glam::DVec3::ONE, hi + glam::DVec3::ONE, min_section_y)
+    }
+
+    /// Eternal: whether the occlusion walk reaches none of the sections the
+    /// box `lo..hi` touches, so terrain hides all of it.
+    pub fn box_occluded(&self, lo: glam::DVec3, hi: glam::DVec3, min_section_y: i32) -> bool {
+        let section = |v: f64| (v.floor() as i32) >> 4;
+        for cx in section(lo.x)..=section(hi.x) {
+            for cz in section(lo.z)..=section(hi.z) {
+                let Some(mask) = self.chunk_visibility.get(&ChunkPos::new(cx, cz)) else {
+                    // A column the walk has no mask for counts as visible.
+                    return false;
+                };
+                for sy in section(lo.y)..=section(hi.y) {
+                    let index = sy - min_section_y;
+                    if !(0..32).contains(&index) || mask & (1 << index) != 0 {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub fn chunk_section_shows_block_entities(&self, pos: ChunkPos, section: i32) -> bool {
         self.chunk_buffers.shows_block_entities(pos, section)
     }
@@ -1651,8 +1972,63 @@ impl Renderer {
     }
 
     /// Arm a vanilla F2 screenshot; captured on the next presented frame.
+    ///
+    /// Eternal: drawn at 4K ([`BIG_SCREENSHOT`]) when the window is smaller:
+    /// the frame draws offscreen at that size, from now so the frame's UI is
+    /// laid out for it, and the size comes back once it's submitted.
     pub fn request_screenshot(&mut self) {
         self.screenshot.arm();
+        let [width, height] = BIG_SCREENSHOT;
+        if self.suspended
+            || self.swapchain_dirty
+            || self.swapchain.is_offscreen()
+            || (self.width >= width && self.height >= height)
+        {
+            return;
+        }
+        self.ctx.device.wait_idle();
+        match self
+            .swapchain
+            .begin_offscreen(&self.ctx.device, rhi::Extent { width, height })
+        {
+            Ok(()) => self.adopt_frame_size(),
+            Err(error) => tracing::warn!("4K screenshot fell back to the window's size: {error}"),
+        }
+    }
+
+    /// Eternal: after the offscreen screenshot frame is submitted, draws at
+    /// the window's size again.
+    fn end_big_screenshot(&mut self) {
+        if !self.swapchain.is_offscreen() || self.screenshot.armed() {
+            return;
+        }
+        self.ctx.device.wait_idle();
+        self.swapchain.end_offscreen(&self.ctx.device);
+        self.adopt_frame_size();
+    }
+
+    /// Eternal: the size-bound targets and the camera follow the swapchain's
+    /// extent (the window's, or an offscreen frame's), as
+    /// [`Self::recreate_swapchain`] sets them after a resize.
+    fn adopt_frame_size(&mut self) {
+        let extent = self.swapchain.extent;
+        self.width = extent.width;
+        self.height = extent.height;
+        self.camera
+            .set_aspect_ratio(self.width as f32 / self.height as f32);
+        if let Some(distant) = &mut self.distant {
+            distant.pipeline.drop_targets(&self.ctx.device);
+        }
+        self.entity_outline.resize(&self.ctx.device, extent);
+        self.post_effects.resize(&self.ctx.device, extent);
+        if let Some((_, Some(pack))) = &mut self.shader_pack {
+            pack.resize(&self.ctx.device, extent);
+        }
+        self.menu_pipeline.set_blur_texture(
+            &self.ctx.device,
+            self.post_effects.blurred_texture(),
+            self.post_effects.blurred_sampler(),
+        );
     }
 
     /// [`Renderer::request_screenshot`], saved to `path`.
@@ -1827,6 +2203,12 @@ impl Renderer {
         )
     }
 
+    /// Eternal: whether a shader pack is on, whose shadow pass draws what
+    /// the camera can't see.
+    pub fn shader_pack_on(&self) -> bool {
+        self.shader_pack.is_some()
+    }
+
     /// The block ids to mesh terrain for: the shader pack's while one can
     /// draw the world, else none for vanilla.
     pub fn pack_block_ids(&self) -> Option<Arc<crate::shaderpack::block_ids::BlockIds>> {
@@ -1896,6 +2278,9 @@ impl Renderer {
         // Refresh the far plane before this frame's view/projection and fog.
         self.camera.set_render_distance(render_distance);
         let hands_held = held_items.each_ref().map(Option::is_some);
+        let held_maps = held_items
+            .each_ref()
+            .map(|stack| stack.as_ref().and_then(crate::world::map::map_id));
         let hands = PlayerHands {
             stacks: &held_items,
             uses: item_uses,
@@ -1928,6 +2313,7 @@ impl Renderer {
                 held_items,
                 preview_items,
                 hands_held,
+                held_maps,
                 main_hand_right,
                 hand_light,
                 shown_hands,
@@ -2004,27 +2390,15 @@ impl Renderer {
     pub(crate) fn prepare_resources(
         resources: &dyn ResourceManager,
     ) -> std::io::Result<PreparedResources> {
-        let menu_fonts = PreparedFontAtlas::prepare(resources).map_err(std::io::Error::other)?;
-        let model_inputs = crate::world::block::model::ModelInputs::prepare(resources)
-            .map_err(|error| std::io::Error::other(format!("prepare model resources: {error}")))?;
-        let atlas_inputs = chunk::atlas::AtlasInputs::prepare(resources).map_err(|error| {
-            std::io::Error::other(format!("prepare texture resources: {error}"))
-        })?;
-        let render_assets = BlockRenderAssets::load(&model_inputs, None, false, None);
-        let (texture_names, generated_item_textures) =
-            chunk::atlas::atlas_texture_names(&render_assets);
-        let atlas = TextureAtlas::build_cpu(
-            &atlas_inputs,
-            &texture_names,
-            &generated_item_textures,
-            None,
-        );
-        Ok(PreparedResources {
-            menu_fonts,
-            render_assets,
-            model_inputs,
-            atlas,
-        })
+        Self::prepare_resource_inputs(resources).map(ResourceInputs::build)
+    }
+
+    /// Eternal: the half of [`Self::prepare_resources`] that reads the view
+    /// (fast); [`ResourceInputs::build`] is the rest and may run on a worker.
+    pub(crate) fn prepare_resource_inputs(
+        resources: &dyn ResourceManager,
+    ) -> std::io::Result<ResourceInputs> {
+        async_reload::inputs(resources)
     }
 
     /// Can't fail, so a caller that already retired chunk geometry always gets
@@ -2046,6 +2420,10 @@ impl Renderer {
         self.render_assets = Arc::new(render_assets);
 
         self.item_entity_pipeline.clear_meshes(&self.ctx.device);
+        // Eternal: its meshes and models are gone.
+        self.held_memo.clear();
+        // Eternal: custom animations stop; the new textures start theirs.
+        custom_anim::clear(&self.ctx.device);
         self.atlas.destroy(&self.ctx.device);
         // TODO: a failed reload rolls back to the default packs, as
         // `Minecraft.clearResourcePacksOnError` does, instead of panicking.
@@ -2075,6 +2453,7 @@ impl Renderer {
             .reload_armor_assets(&self.ctx.device, resources);
 
         self.reload_fixed_assets(resources, menu_fonts);
+        self.reload_glint(resources);
 
         self.reload_fonts(font_sources);
 
@@ -2109,13 +2488,17 @@ impl Renderer {
             pipelines::world_border::WorldBorderPipeline::new(device, targets, resources);
         self.custom_geometry_pipeline
             .reload_textures(device, resources);
+        self.map_pipeline.reload_textures(device, resources);
         self.cloud_pipeline.destroy(device);
         self.cloud_pipeline = CloudPipeline::new(device, targets, resources);
         self.block_overlay_pipeline.destroy(device);
         self.block_overlay_pipeline = BlockOverlayPipeline::new(device, targets, resources);
+        // Eternal: placed heads keep the skins that were downloaded.
+        let head_skins = self.block_entity_pipeline.take_head_skins();
         self.block_entity_pipeline.destroy(device);
         self.block_entity_pipeline =
             BlockEntityPipeline::new(device, targets, resources, &self.lightmap);
+        self.block_entity_pipeline.restore_head_skins(head_skins);
         self.entity_shadow_pipeline.destroy(device);
         self.entity_shadow_pipeline = EntityShadowPipeline::new(device, targets, resources);
         self.book_preview.destroy(device);
@@ -2147,23 +2530,31 @@ impl Renderer {
     /// Vanilla `FontManager.updateOptions`: only the font sets change.
     pub fn reload_fonts(&mut self, font_sources: FontSources<'_>) {
         self.font_options = font_sources.options;
-        self.ctx.device.wait_idle();
-        if let Err(error) = self
-            .menu_pipeline
-            .reload_minecraft_fonts(&self.ctx.device, font_sources)
-        {
+        // Eternal: the old font textures are retired, not waited out.
+        if let Err(error) = self.menu_pipeline.reload_minecraft_fonts(
+            &self.ctx.device,
+            font_sources,
+            &mut self.retired,
+        ) {
             tracing::warn!("Keeping previous Minecraft fonts after reload failure: {error}");
         }
-        self.world_text_pipeline.rebind_font(
+        self.world_text_pipeline.rebind_font_retiring(
             &self.ctx.device,
             self.menu_pipeline.mc_font_texture(),
             self.menu_pipeline.mc_font_color_texture(),
             self.menu_pipeline.mc_font_sampler(),
+            &mut self.retired,
         );
     }
 
     pub fn set_skin_parts(&mut self, parts: u8) {
         self.skin_parts = parts;
+    }
+
+    /// Eternal: the first-person hands' `inverseArmHeight`, main hand first
+    /// (`player::hand_height`).
+    pub fn set_inverse_arm_heights(&mut self, heights: [f32; 2]) {
+        self.inverse_arm_heights = heights;
     }
 
     pub fn trigger_skin_swing(&mut self) {
@@ -2186,7 +2577,6 @@ impl Renderer {
     ) {
         self.default_skin = crate::player::default_skin::index(&user.uuid);
         self.pending_skin = None;
-        self.ctx.device.wait_idle();
         self.show_default_skin(resources);
         if !user.has_profile {
             return;
@@ -2200,25 +2590,28 @@ impl Renderer {
         self.pending_skin = Some((uuid, rx));
     }
 
-    /// The caller has made the device idle.
     fn show_default_skin(&mut self, resources: &dyn ResourceManager) {
-        let slim =
-            self.hand_pipeline
-                .reload_default_skin(&self.ctx.device, resources, self.default_skin);
+        let slim = self.hand_pipeline.reload_default_skin(
+            &self.ctx.device,
+            resources,
+            self.default_skin,
+            &mut self.retired,
+        );
         self.rebuild_skin_preview(slim);
     }
 
     /// Points the skin preview at the hand's skin, with its arm model. The
-    /// caller has made the device idle.
+    /// old preview is retired, not waited out.
     fn rebuild_skin_preview(&mut self, slim: bool) {
-        self.skin_preview.destroy(&self.ctx.device);
-        self.skin_preview = SkinPreviewPipeline::new(
+        let preview = SkinPreviewPipeline::new(
             &self.ctx.device,
             self.swapchain.targets(),
             self.hand_pipeline.skin_texture(),
             self.hand_pipeline.skin_sampler(),
             slim,
         );
+        let mut old = std::mem::replace(&mut self.skin_preview, preview);
+        self.retired.defer(move |device| old.destroy(device));
     }
 
     fn apply_fetched_skin(&mut self) {
@@ -2236,10 +2629,10 @@ impl Renderer {
         self.pending_skin = None;
         match skin {
             Ok(skin) => {
-                // In-flight frames may still reference the old skin texture,
-                // hand mesh, and preview pipeline about to be destroyed.
-                self.ctx.device.wait_idle();
-                self.hand_pipeline.reload_skin(&self.ctx.device, &skin);
+                // Eternal: in-flight frames may still read the old skin, hand
+                // mesh and preview; they are retired, not waited out.
+                self.hand_pipeline
+                    .reload_skin(&self.ctx.device, &skin, &mut self.retired);
                 self.rebuild_skin_preview(skin.slim);
                 self.update_player_entity_skin(&uuid, &skin);
             }
@@ -2249,21 +2642,22 @@ impl Renderer {
 
     pub fn update_player_entity_skin(&mut self, uuid: &uuid::Uuid, skin: &SkinData) {
         self.entity_renderer
-            .update_player_skin(&self.ctx.device, uuid, skin);
+            .update_player_skin(&self.ctx.device, uuid, skin, &mut self.retired);
     }
 
     pub fn remove_player_entity_skin(&mut self, uuid: &uuid::Uuid) {
         self.entity_renderer
-            .remove_player_skin(&self.ctx.device, uuid);
+            .remove_player_skin(uuid, &mut self.retired);
     }
 
     pub fn clear_player_entity_skins(&mut self) {
-        self.entity_renderer.clear_player_skins(&self.ctx.device);
+        self.entity_renderer.clear_player_skins(&mut self.retired);
     }
 
     pub fn update_favicon_atlas(&mut self, favicons: &[(String, Vec<u8>, u32)]) {
+        // Eternal: the old atlas is retired, not waited out.
         self.menu_pipeline
-            .update_favicon_atlas(&self.ctx.device, favicons);
+            .update_favicon_atlas(&self.ctx.device, favicons, &mut self.retired);
     }
 
     /// Holds the skins player head items are drawn with, by head key.
@@ -2272,8 +2666,21 @@ impl Renderer {
         heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
         invalidate_cached_items: bool,
     ) {
+        // Eternal: the world's heads draw with the same skins.
+        let heads: Vec<(&str, &[u8])> = heads.into_iter().collect();
+        self.item_entity_pipeline.sync_head_skins(
+            &self.ctx.device,
+            heads.iter().copied(),
+            &mut self.retired,
+        );
+        // Eternal: and so do the heads placed as blocks.
+        self.block_entity_pipeline.sync_head_skins(
+            &self.ctx.device,
+            heads.iter().copied(),
+            &mut self.retired,
+        );
         self.gui_item_pipeline
-            .sync_head_skins(&self.ctx.device, heads);
+            .sync_head_skins(&self.ctx.device, heads, &mut self.retired);
         if invalidate_cached_items {
             self.gui_item_atlas.invalidate_all();
         }
@@ -2317,6 +2724,7 @@ impl Renderer {
                 using: hands.uses[hand],
                 selected: main,
                 right_handed: hands.main_hand_right,
+                fishing: self.local_fishing_hand == Some(hand),
             };
             let display = DisplayContext::hand(first_person, hands.main_hand_right == main);
             let context = ItemContext::new(display, Some(holder));
@@ -2338,6 +2746,8 @@ impl Renderer {
             .render_assets
             .item_tint_palette(&model, Some(stack), team_color);
         let has_3d_model = self.ensure_item_mesh(&model).is_block_model;
+        // Eternal: a player head in the world draws with its owner's skin.
+        let model = self.with_head_skin(stack, model);
         Some(pipelines::held_item::HeldItemInfo {
             display: resolved.display,
             model,
@@ -2345,6 +2755,7 @@ impl Renderer {
             has_3d_model,
             charged_crossbow: crate::player::interaction::is_charged_crossbow(stack),
             shield: stack.kind == pomme_registry::builtin::ItemKind::Shield,
+            glint: pipelines::item_glint::has_foil(stack),
         })
     }
 
@@ -2359,7 +2770,13 @@ impl Renderer {
     ) -> std::borrow::Cow<'a, [pipelines::item_entity::ItemRenderInfo]> {
         let anchor = self.camera_anchor();
         let mut items = std::borrow::Cow::Borrowed(item_entities);
-        for info in entities {
+        // Eternal: the player seen from their own eyes is passed for a shader
+        // pack's shadow only; their body isn't drawn, so neither is what
+        // they hold (the first-person hand draws that).
+        let entities = entities.iter().filter(|info| {
+            info.pack_shadow != pipelines::entity_renderer::PackShadow::FirstPersonPlayer
+        });
+        for info in entities.clone() {
             let Some(block) = info
                 .layer_block
                 .and_then(|state| self.block_model(block_render, state))
@@ -2373,8 +2790,10 @@ impl Renderer {
                     .push(block.submit(pose, info.light, overlay, info.outline_color));
             }
         }
+        // Eternal: each stack resolved once (`held_memo`), not every frame.
+        let mut memo = std::mem::take(&mut self.held_memo);
         let holders = entities
-            .iter()
+            .clone()
             .filter(|info| info.held_items.iter().any(Option::is_some));
         for info in holders {
             let Some(hands) = self.entity_renderer.hand_poses(info, anchor) else {
@@ -2384,24 +2803,73 @@ impl Renderer {
                 let Some(stack) = held else {
                     continue;
                 };
-                let Some(item) = self.held_item(stack, &third_person_context(arm == 0), None)
-                else {
+                let mut context = third_person_context(arm == 0);
+                // Eternal: the rod it fishes with draws cast.
+                if let Some(holder) = &mut context.holder {
+                    holder.fishing = info.fishing_arm == Some(arm);
+                }
+                let Some(item) = self.memo_held(&mut memo, stack, &context) else {
                     continue;
                 };
-                let display = self
-                    .held_item_pipeline
-                    .third_person_display(&item, arm == 0);
                 items.to_mut().push(pipelines::item_entity::ItemRenderInfo {
-                    item_name: item.model.into(),
+                    item_name: item.name,
                     outline_color: info.outline_color,
-                    tints: item.item_tints.into(),
-                    model_matrix: hands[arm] * display.to_matrix(),
+                    tints: item.tints,
+                    model_matrix: hands[arm] * item.display,
                     light: info.light,
                     overlay: pipelines::entity_renderer::NO_OVERLAY,
+                    glint: item.glint,
                 });
             }
         }
+        // Eternal: `CustomHeadLayer`, which Pomme left out: a worn skull, or
+        // an item in its `head` display (Hypixel's minions and pets are
+        // armor stands wearing player heads).
+        for info in entities {
+            let Some(stack) = &info.head_item else {
+                continue;
+            };
+            let context = ItemContext::new(DisplayContext::Head, None);
+            let Some(item) = self.memo_held(&mut memo, stack, &context) else {
+                continue;
+            };
+            let Some(pose) = self
+                .entity_renderer
+                .head_item_pose(info, anchor, item.skull)
+            else {
+                continue;
+            };
+            let model_matrix = if item.skull {
+                pose
+            } else {
+                pose * item.display
+            };
+            items.to_mut().push(pipelines::item_entity::ItemRenderInfo {
+                item_name: item.name,
+                outline_color: info.outline_color,
+                tints: item.tints,
+                model_matrix,
+                light: info.light,
+                overlay: pipelines::entity_renderer::NO_OVERLAY,
+                glint: item.glint,
+            });
+        }
+        self.held_memo = memo;
         items
+    }
+
+    /// Eternal: `model`, or for a profiled player head whose skin has
+    /// arrived, the head mesh drawn with that skin.
+    fn with_head_skin(&self, stack: &pomme_item::ItemStackData, model: String) -> String {
+        crate::ui::common::HeadProfile::of_stack(stack)
+            .and_then(|profile| {
+                profile
+                    .skin_keys()
+                    .find(|key| self.item_entity_pipeline.has_head_skin(key))
+            })
+            .map_or(model, |key| {
+                format!("{}{key}", pipelines::item_entity::HEAD_SKIN_ITEM_PREFIX)
+            })
     }
 
     /// Menu text width in the SGA (`minecraft:alt`) glyphs.
@@ -2411,6 +2879,74 @@ impl Renderer {
 
     pub fn menu_spans_width(&self, spans: &[crate::ui::text::TextSpan], scale: f32) -> f32 {
         self.menu_pipeline.geometry.spans_width(spans, scale)
+    }
+
+    /// Eternal: uploads the maps that are new or changed.
+    pub fn sync_maps(&mut self, maps: &crate::world::map::MapStore) {
+        self.map_pipeline
+            .sync(&self.ctx.device, maps, &mut self.retired);
+    }
+
+    /// Eternal: whether map `id`'s picture is loaded.
+    pub fn has_map(&self, id: i32) -> bool {
+        self.map_pipeline.has_picture(id)
+    }
+
+    /// Eternal: `MapRenderer.submit` for a framed map under `pose`.
+    pub fn push_map(
+        &self,
+        quads: &mut Vec<pipelines::map::MapQuad>,
+        pose: Mat4,
+        id: i32,
+        light: LightLevels,
+    ) {
+        self.map_pipeline.push_map(quads, pose, id, true, light);
+    }
+
+    /// Eternal: what held maps draw this frame, vanilla
+    /// `submitArmWithItem`'s map branch: two-handed when the main hand holds
+    /// it and the offhand nothing, else in its own hand.
+    fn held_map_scene(
+        &self,
+        held_maps: [Option<i32>; 2],
+        hands_held: [bool; 2],
+        swing_progress: [f32; 2],
+        main_hand_right: bool,
+        light: LightLevels,
+        shown: [bool; 2],
+    ) -> pipelines::held_map::HeldMapScene {
+        use pipelines::held_map::{HeldMap, one_handed, two_handed};
+        let mut scene = pipelines::held_map::HeldMapScene::default();
+        let x_rot = self.camera.look_dir.x_rot_deg();
+        for hand in 0..2 {
+            let Some(id) = held_maps[hand].filter(|_| shown[hand]) else {
+                continue;
+            };
+            let map = HeldMap {
+                id,
+                main_hand: hand == 0,
+                right_arm: main_hand_right == (hand == 0),
+                swing: swing_progress[hand],
+                inverse_arm_height: self.inverse_arm_heights[hand],
+            };
+            if map.main_hand && !hands_held[1] {
+                two_handed(&mut scene, &self.map_pipeline, &map, x_rot, light);
+            } else {
+                one_handed(&mut scene, &self.map_pipeline, &map, light);
+            }
+        }
+        scene
+    }
+
+    /// Eternal: the framed maps the next world frame draws.
+    /// Eternal: an empty list that kept last frame's room, to fill with the
+    /// framed maps and hand back to [`Self::set_map_quads`].
+    pub fn take_map_quads_scratch(&mut self) -> Vec<pipelines::map::MapQuad> {
+        std::mem::take(&mut self.map_quads_spare)
+    }
+
+    pub fn set_map_quads(&mut self, quads: Vec<pipelines::map::MapQuad>) {
+        self.map_quads = quads;
     }
 
     /// The custom geometry the next world frame draws, and its
@@ -2442,13 +2978,24 @@ impl Renderer {
         stack: &pomme_item::ItemStackData,
         context: DisplayContext,
     ) -> Option<(std::sync::Arc<str>, std::sync::Arc<[u32]>, glam::Mat4)> {
-        let item = self.held_item(stack, &ItemContext::new(context, None), None)?;
-        let display = self.held_item_pipeline.context_display(&item, context);
-        Some((
-            item.model.into(),
-            item.item_tints.into(),
-            display.to_matrix(),
-        ))
+        // Eternal: resolved once per stack and context (`draw_memo`).
+        if let Some(draw) = self.item_entity_pipeline.draw_memo().item(stack, context) {
+            return draw;
+        }
+        let draw = self
+            .held_item(stack, &ItemContext::new(context, None), None)
+            .map(|item| {
+                let display = self.held_item_pipeline.context_display(&item, context);
+                (
+                    item.model.into(),
+                    item.item_tints.into(),
+                    display.to_matrix(),
+                )
+            });
+        self.item_entity_pipeline
+            .draw_memo()
+            .remember_item(stack, context, &draw);
+        draw
     }
 
     /// Local item-mesh classification and bounds used by dropped-item layout.
@@ -2459,22 +3006,50 @@ impl Renderer {
     /// `BlockModelResolver.update`: `state`'s model as an entity draws it,
     /// picked as from seed 42, or its `BuiltInBlockModels` one; `None` for a
     /// state without one.
-    // TODO: the other built-in models: the trapped, ender and copper chests,
-    // a double chest's halves, shulker boxes, beds, banners, signs, heads,
-    // conduits and decorated pots draw nothing.
+    // TODO: the other built-in models: a double chest's halves, shulker boxes,
+    // beds, banners, signs, heads, conduits and decorated pots draw nothing.
     pub fn block_model(
         &mut self,
         view: BlockRenderView<'_>,
         state: pomme_block::BlockState,
     ) -> Option<pipelines::item_entity::BlockModel> {
         let table = view.block_state_table();
+        // Eternal: resolved once per state (`draw_memo`).
+        let memo_key = (table.version(), u32::from(state.id()));
+        if let Some(model) = self
+            .item_entity_pipeline
+            .draw_memo()
+            .block(memo_key.0, memo_key.1)
+        {
+            return model;
+        }
+        let model = self.block_model_uncached(view, state);
+        self.item_entity_pipeline
+            .draw_memo()
+            .remember_block(memo_key.0, memo_key.1, &model);
+        model
+    }
+
+    fn block_model_uncached(
+        &mut self,
+        view: BlockRenderView<'_>,
+        state: pomme_block::BlockState,
+    ) -> Option<pipelines::item_entity::BlockModel> {
+        let table = view.block_state_table();
         let data = table.block_state_data(state);
-        if data.id() == "chest" && data.properties().get("type") == Some("single") {
-            let y_rot = pipelines::block_entity::yaw_for_block(
-                pomme_registry::builtin::BlockEntityKind::Chest,
-                data.properties(),
-            );
-            return Some(self.chest_model(y_rot));
+        // Eternal: every single chest, in its item's mesh (see
+        // `world::block::chest_items`); upstream drew only the normal one.
+        if let Some(kind) = crate::world::block_entity::rendered_kind(data.id())
+            && matches!(
+                kind,
+                pomme_registry::builtin::BlockEntityKind::Chest
+                    | pomme_registry::builtin::BlockEntityKind::TrappedChest
+                    | pomme_registry::builtin::BlockEntityKind::EnderChest
+            )
+            && matches!(data.properties().get("type"), None | Some("single"))
+        {
+            let y_rot = pipelines::block_entity::yaw_for_block(kind, data.properties());
+            return Some(self.chest_model(data.id(), y_rot));
         }
         let mesh: Arc<str> = format!("block_state/{}/{}", table.version(), state.id()).into();
         let seed = crate::world::block::render_assets::ModelSeed::Fixed(42);
@@ -2502,11 +3077,18 @@ impl Renderer {
     /// `BuiltInBlockModels.createChest` for a single chest facing `y_rot`:
     /// the chest item's mesh (`ChestSpecialRenderer`, latch to the south),
     /// turned by `ChestRenderer.modelTransformation`.
-    fn chest_model(&mut self, y_rot: f32) -> pipelines::item_entity::BlockModel {
-        self.ensure_item_mesh(CHEST_MESH);
+    // Eternal: `block` picks the chest item's mesh, the normal chest's when
+    // it has none.
+    fn chest_model(&mut self, block: &str, y_rot: f32) -> pipelines::item_entity::BlockModel {
+        let mesh = if self.render_assets.get_item_model(block).is_some() {
+            block
+        } else {
+            CHEST_MESH
+        };
+        self.ensure_item_mesh(mesh);
         let center = Vec3::new(0.5, 0.0, 0.5);
         pipelines::item_entity::BlockModel {
-            mesh: CHEST_MESH.into(),
+            mesh: mesh.into(),
             emitted: LightLevels::new(0, 0),
             tints: Arc::from([]),
             transform: Mat4::from_translation(center)
@@ -2518,15 +3100,27 @@ impl Renderer {
     /// `BlockModelResolver.updateForItemFrame`: the frame's model, from its
     /// fake block state's `map=false` variant.
     // TODO: `map=true` once the client keeps maps.
-    pub fn item_frame_model(&mut self, glow: bool) -> pipelines::item_entity::BlockModel {
-        let mesh = crate::world::block::model::item_frame_model_key(glow);
+    pub fn item_frame_model(
+        &mut self,
+        glow: bool,
+        map: bool,
+    ) -> pipelines::item_entity::BlockModel {
+        // Eternal: made once (`draw_memo`).
+        if let Some(model) = self.item_entity_pipeline.draw_memo().frame(glow, map) {
+            return model;
+        }
+        let mesh = crate::world::block::model::item_frame_model_key(glow, map);
         self.ensure_item_mesh(mesh);
-        pipelines::item_entity::BlockModel {
+        let model = pipelines::item_entity::BlockModel {
             mesh: mesh.into(),
             emitted: LightLevels::new(0, 0),
             tints: Arc::from([]),
             transform: Mat4::IDENTITY,
-        }
+        };
+        self.item_entity_pipeline
+            .draw_memo()
+            .remember_frame(glow, map, &model);
+        model
     }
 
     pub fn ensure_item_mesh(&mut self, name: &str) -> pipelines::item_entity::ItemMeshInfo {
@@ -2585,10 +3179,18 @@ impl Renderer {
         }
 
         let frame = self.frames.index();
+        // Eternal: a frame that failed halfway left Render Scale's image in.
+        self.swapchain.leave_scaled();
 
         let t_fence = std::time::Instant::now();
         self.frames.wait(&self.ctx.device)?;
         let fence_ms = t_fence.elapsed().as_secs_f32() * 1000.0;
+
+        // Eternal: the title panorama only takes video memory in the menus.
+        match mode {
+            RenderMode::World { .. } => self.panorama_pipeline.park(&self.ctx.device),
+            RenderMode::MainMenu { .. } => self.panorama_pipeline.unpark(&self.ctx.device),
+        }
         self.last_timings.gpu = self
             .gpu_timer
             .as_ref()
@@ -2599,6 +3201,8 @@ impl Renderer {
         // with, and read back any screenshot copy recorded for this frame
         // index.
         self.chunk_buffers.begin_frame(&self.ctx.device);
+        // Eternal: likewise the skins and heads no longer drawn.
+        self.retired.tick(&self.ctx.device);
         if let Some(distant) = &mut self.distant {
             distant.buffers.begin_frame(&self.ctx.device, frame);
         }
@@ -2626,7 +3230,9 @@ impl Renderer {
         {
             let (fog_distance, haze_scale) = self.distant_fog(render_distance, distant_terrain);
             let uniform =
-                CameraUniform::new(&self.camera, sky, fog_distance, eyes_in_water, haze_scale);
+                CameraUniform::new(&self.camera, sky, fog_distance, eyes_in_water, haze_scale)
+                    // Eternal: Dynamic Lights.
+                    .with_dynamic_lights(&self.dynamic_lights);
             if let Some(distant) = &mut self.distant {
                 distant.pipeline.update_camera(frame, &uniform);
             }
@@ -2641,6 +3247,7 @@ impl Renderer {
             self.weather_pipeline.update_camera(frame, &uniform);
             self.world_border_pipeline.update_camera(frame, &uniform);
             self.custom_geometry_pipeline.update_camera(frame, &uniform);
+            self.map_pipeline.update_camera(frame, &uniform);
             self.particle_pipeline.update_camera(frame, &uniform);
             self.world_text_pipeline.update_camera(frame, &uniform);
             self.cloud_pipeline.update_camera(frame, &uniform);
@@ -2655,6 +3262,8 @@ impl Renderer {
             timer.begin_frame(&encoder, frame);
         }
         self.atlas.record_animation_upload(&encoder, frame);
+        // Eternal: custom animations of entity and other standalone textures.
+        custom_anim::record_standalone(&encoder, frame);
         if let Some(distant) = &mut self.distant {
             distant.buffers.record_model_upload(&encoder, frame);
             distant.buffers.record_uploads(&encoder, frame);
@@ -2662,7 +3271,9 @@ impl Renderer {
         self.lightmap.record(&self.ctx.device, &encoder);
         self.gpu_stamp(&encoder, frame, "uploads");
 
-        let scissor = rhi::Rect::covering(self.swapchain.extent);
+        // Eternal: Render Scale draws the world into an image of its own.
+        let scaled = matches!(&mode, RenderMode::World { .. }) && self.begin_scaled_world(&encoder);
+        let mut scissor = rhi::Rect::covering(self.swapchain.extent);
 
         if matches!(&mode, RenderMode::World { .. }) {
             let frustum = self.camera.frustum_planes();
@@ -2707,20 +3318,39 @@ impl Renderer {
                     ..
                 } => {
                     let owner_team_color = owner.and(player_team_color);
-                    let Some(model) = self.render_assets.model_key(
+                    // Eternal: the selected rod being fished with shows cast.
+                    let owner = owner.map(|mut holder| {
+                        holder.fishing = holder.selected && self.local_fishing_hand == Some(0);
+                        holder
+                    });
+                    // Eternal: resolved once per stack, holder and team.
+                    let assets = &self.render_assets;
+                    let resolved = gui_icon_cache::resolve(
+                        assets,
                         item_name,
                         item_stack.as_ref(),
-                        &ItemContext::new(DisplayContext::Gui, *owner),
-                    ) else {
+                        owner,
+                        owner_team_color,
+                        || {
+                            let model = assets.model_key(
+                                item_name,
+                                item_stack.as_ref(),
+                                &ItemContext::new(DisplayContext::Gui, owner),
+                            )?;
+                            let tints = assets.item_tint_palette(
+                                &model,
+                                item_stack.as_ref(),
+                                owner_team_color,
+                            );
+                            Some((model, tints))
+                        },
+                    );
+                    let Some((model, tints)) = resolved else {
                         item_name.clear();
                         continue;
                     };
                     *item_name = model;
-                    *item_tints = self.render_assets.item_tint_palette(
-                        item_name,
-                        item_stack.as_ref(),
-                        owner_team_color,
-                    );
+                    *item_tints = tints;
                     // A profiled player head bakes with the first of its skins
                     // that has arrived.
                     if let Some(profile) = item_stack
@@ -2731,6 +3361,13 @@ impl Renderer {
                             .find(|key| self.gui_item_pipeline.has_head_skin(key))
                     {
                         *item_name = format!("{HEAD_SKIN_ITEM_PREFIX}{key}");
+                    }
+                    // Eternal: a foil item's icon bakes with the glint.
+                    if item_stack
+                        .as_ref()
+                        .is_some_and(pipelines::item_glint::has_foil)
+                    {
+                        item_name.push_str(pipelines::item_glint::GLINT_SUFFIX);
                     }
                     add_item(item_name, item_tints);
                 }
@@ -2803,10 +3440,14 @@ impl Renderer {
             item_tints: Vec<u32>,
             display: crate::world::block::model::DisplayTransform,
             needs_clear: bool,
+            /// Eternal: baked with the glint over it.
+            glint: bool,
         }
         let mut bake_list: Vec<BakeJob> = Vec::new();
         for (key, (name, item_tints)) in &unique_items {
-            let discard = pipelines::gui_item_atlas::is_animated_item(name);
+            let (name, glint) = pipelines::item_glint::split_glint(name);
+            let name = &name.to_owned();
+            let discard = pipelines::gui_item_atlas::is_animated_item(name) || glint;
             if let Some((slot, state)) = self.gui_item_atlas.get_or_allocate(key, discard) {
                 item_atlas_uvs.insert(key.clone(), self.gui_item_atlas.slot_uv(&slot));
                 if !matches!(state, pipelines::gui_item_atlas::SlotState::Ready) {
@@ -2825,6 +3466,7 @@ impl Renderer {
                             },
                         ),
                         needs_clear: matches!(state, pipelines::gui_item_atlas::SlotState::Stale),
+                        glint,
                     });
                 }
             }
@@ -2838,7 +3480,8 @@ impl Renderer {
                 &self.ctx.device,
                 &mut bake,
                 frame,
-                bake_list.len(),
+                // Eternal: and each glint copy.
+                bake_list.len() + bake_list.iter().filter(|job| job.glint).count(),
                 required_tint_colors,
             );
             for job in &bake_list {
@@ -2871,6 +3514,18 @@ impl Renderer {
                         &job.item_tints,
                     );
                 }
+                if job.glint {
+                    self.gui_item_pipeline.bake_glint_to_slot(
+                        &mut bake,
+                        frame,
+                        &self.item_entity_pipeline,
+                        sx,
+                        sy,
+                        self.gui_item_atlas.slot_px(),
+                        &job.name,
+                        job.display,
+                    );
+                }
             }
             self.gui_item_atlas.end_bake_pass(&encoder, bake);
         }
@@ -2880,11 +3535,53 @@ impl Renderer {
             particles,
             nameplates,
             signs,
+            held_maps,
+            hands_held,
+            swing_progress,
+            main_hand_right,
+            hand_light,
+            shown_hands,
+            render_first_person_hand,
             ..
         } = &mode
         {
-            self.particle_pipeline
-                .prepare(frame, &self.camera, particles);
+            crate::particle_probe::time(crate::particle_probe::Phase::Prepare, || {
+                self.particle_pipeline
+                    .prepare(frame, &self.camera, particles)
+            });
+            // Eternal: framed maps, and a held one's arms, background and
+            // picture.
+            let held_scene = if *render_first_person_hand
+                && self.camera.mode == camera::CameraMode::FirstPerson
+                && self.camera.top_down().is_none()
+            {
+                self.held_map_scene(
+                    *held_maps,
+                    *hands_held,
+                    *swing_progress,
+                    *main_hand_right,
+                    *hand_light,
+                    [shown_hands.main, shown_hands.off],
+                )
+            } else {
+                pipelines::held_map::HeldMapScene::default()
+            };
+            let aspect =
+                self.swapchain.extent.width as f32 / (self.swapchain.extent.height as f32).max(1.0);
+            let hand_view_proj = pipelines::hand::projection(aspect, self.camera.hud_fov_radians())
+                * self.camera.view_effect_matrix();
+            let map_quads = std::mem::take(&mut self.map_quads);
+            self.map_pipeline.prepare(
+                &self.ctx.device,
+                frame,
+                &map_quads,
+                &held_scene.quads,
+                hand_view_proj,
+            );
+            let mut map_quads = map_quads;
+            map_quads.clear();
+            self.map_quads_spare = map_quads;
+            self.held_map_arms = held_scene.arms;
             let camera = (self.camera_render_position() - self.camera.anchor()).as_vec3();
             let (custom, game_time) = std::mem::take(&mut self.custom_quads);
             self.custom_geometry_pipeline.prepare(
@@ -2894,7 +3591,10 @@ impl Renderer {
                 &custom,
                 game_time,
             );
-            let mut text = WorldTextVertices::default();
+            // Eternal: last frame's lists, emptied: rebuilt from nothing they
+            // grew to megabytes, copying themselves over a dozen times.
+            let mut text = std::mem::take(&mut self.world_text_scratch);
+            text.clear();
             if let Some(glyph_map) = self.menu_pipeline.mc_glyph_map() {
                 let anchor = self.camera.anchor();
                 pipelines::nameplate::push_nameplates(
@@ -2905,7 +3605,15 @@ impl Renderer {
                     glyph_map,
                     nameplates,
                 );
-                pipelines::sign_text::push_signs(&mut text, anchor, glyph_map, signs);
+                let camera_position = self.camera_render_position();
+                pipelines::sign_text::push_signs(
+                    &mut text,
+                    &mut self.sign_layouts,
+                    anchor,
+                    camera_position,
+                    glyph_map,
+                    signs,
+                );
                 pipelines::text_display::push_text_displays(
                     &mut text,
                     camera,
@@ -2913,7 +3621,8 @@ impl Renderer {
                     &std::mem::take(&mut self.text_displays),
                 );
             }
-            self.world_text_pipeline.prepare(frame, text);
+            self.world_text_pipeline.prepare(frame, &text);
+            self.world_text_scratch = text;
         }
         let menu_elements: &[MenuElement] = match &mode {
             RenderMode::World { overlay, .. } => overlay,
@@ -2937,6 +3646,17 @@ impl Renderer {
             );
         }
         let pack_drawn = self.render_pack_world(&encoder, frame, &mode);
+        // Eternal: the pack's scene depth, for the text drawn over its final
+        // pass.
+        let pack_depth = pack_drawn
+            && self
+                .shader_pack
+                .as_ref()
+                .and_then(|(_, p)| p.as_ref())
+                .is_some_and(|p| {
+                    p.copy_depth_to(&encoder, self.swapchain.depth.handle());
+                    true
+                });
 
         // Depth kept past the pass: distant terrain draws against it in
         // passes of its own, then the frame goes on.
@@ -2945,12 +3665,16 @@ impl Renderer {
             &self.swapchain.pass_keeping_depth(
                 image_index,
                 rhi::LoadOp::Clear(clear_color),
-                rhi::LoadOp::Clear(1.0),
+                if pack_depth {
+                    rhi::LoadOp::Load
+                } else {
+                    rhi::LoadOp::Clear(1.0)
+                },
             ),
         );
 
-        let sw = self.swapchain.extent.width as f32;
-        let sh = self.swapchain.extent.height as f32;
+        let mut sw = self.swapchain.extent.width as f32;
+        let mut sh = self.swapchain.extent.height as f32;
 
         match &mode {
             RenderMode::World {
@@ -2961,6 +3685,7 @@ impl Renderer {
                 held_items,
                 preview_items,
                 hands_held,
+                held_maps,
                 main_hand_right,
                 hand_light,
                 shown_hands,
@@ -2994,6 +3719,8 @@ impl Renderer {
                     if let Some((_, Some(pack))) = &mut self.shader_pack {
                         pack.draw_final(&self.ctx.device, &mut pass, frame);
                     }
+                    // Eternal: holograms and name tags, over the final image.
+                    self.world_text_pipeline.draw(&mut pass, frame);
                     0.0
                 } else {
                     // Vanilla water fog hides the sky dome and clouds; the
@@ -3108,6 +3835,7 @@ impl Renderer {
                     );
 
                     self.block_entity_pipeline.draw(
+                        &self.ctx.device,
                         &mut pass,
                         frame,
                         anchor,
@@ -3122,6 +3850,7 @@ impl Renderer {
                     );
 
                     self.custom_geometry_pipeline.draw(&mut pass, frame);
+                    self.map_pipeline.draw_world(&mut pass, frame);
 
                     // Break particles draw after entities but before
                     // translucent water: they write depth, and pomme's water
@@ -3134,7 +3863,11 @@ impl Renderer {
                     // `LevelRenderer.submitFeatures` submits it.
                     if let Some((origin, boxes)) = block_outline {
                         let origin = (*origin - anchor).as_vec3();
-                        let screen = [self.screen_width() as f32, self.screen_height() as f32];
+                        // Eternal: in the world's image's pixels.
+                        let screen = [
+                            self.swapchain.extent.width as f32,
+                            self.swapchain.extent.height as f32,
+                        ];
                         self.block_outline_pipeline
                             .draw(&mut pass, frame, boxes, origin, screen);
                     }
@@ -3218,34 +3951,59 @@ impl Renderer {
                     // empty main hand; held items render alone, and an empty
                     // offhand draws nothing. The main arm is the options' one,
                     // which the server echoes back as `getMainArm`.
-                    // TODO: map (`renderOneHandedMap`/`renderTwoHandedMap`)
-                    // and the crossbow loading pose, once crossbow use is
+                    // TODO: the crossbow loading pose, once crossbow use is
                     // tracked.
+                    // `FirstPersonHandsAndItemsRenderer`: the sleeve of the
+                    // arm drawn.
+                    let sleeve = |right: bool| {
+                        if right {
+                            PlayerModelPart::RightSleeve
+                        } else {
+                            PlayerModelPart::LeftSleeve
+                        }
+                        .shown_in(self.skin_parts)
+                    };
+                    let mut arms = Vec::new();
                     if shown_hands.main && !hands_held[0] {
-                        self.hand_pipeline.update_and_draw(
-                            &mut pass,
-                            frame,
-                            aspect,
-                            hud_fov,
-                            swing_progress[0],
-                            *main_hand_right,
-                            // `FirstPersonHandsAndItemsRenderer`: the sleeve of
-                            // the arm drawn.
-                            if *main_hand_right {
-                                PlayerModelPart::RightSleeve
-                            } else {
-                                PlayerModelPart::LeftSleeve
-                            }
-                            .shown_in(self.skin_parts),
-                            view_effect,
-                            hand_pose,
-                            *hand_light,
-                            sky.cardinal_light,
-                        );
+                        arms.push(pipelines::hand::ArmDraw {
+                            model: pipelines::hand::player_arm_model(
+                                swing_progress[0],
+                                // Eternal: the hand's height.
+                                self.inverse_arm_heights[0],
+                                *main_hand_right,
+                            ),
+                            right_arm: *main_hand_right,
+                            sleeve: sleeve(*main_hand_right),
+                        });
                     }
+                    // Eternal: the arms holding a map.
+                    arms.extend(
+                        self.held_map_arms
+                            .iter()
+                            .map(|arm| pipelines::hand::ArmDraw {
+                                model: arm.model,
+                                right_arm: arm.right_arm,
+                                sleeve: sleeve(arm.right_arm),
+                            }),
+                    );
+                    self.hand_pipeline.draw_arms(
+                        &mut pass,
+                        frame,
+                        aspect,
+                        hud_fov,
+                        &arms,
+                        view_effect,
+                        hand_pose,
+                        *hand_light,
+                        sky.cardinal_light,
+                    );
+                    // Eternal: a held map's background and picture.
+                    self.map_pipeline.draw_hand(&mut pass, frame);
                     let shown = [shown_hands.main, shown_hands.off];
                     let hands: Vec<_> = (0..2)
                         .filter(|&i| shown[i])
+                        // Eternal: a map draws as a map, not its item.
+                        .filter(|&i| held_maps[i].is_none())
                         .filter_map(|i| {
                             Some(HeldHand {
                                 item: held_items[i].as_ref()?,
@@ -3253,6 +4011,8 @@ impl Renderer {
                                 right_arm: *main_hand_right == (i == 0),
                                 swing_progress: swing_progress[i],
                                 use_anim: use_anim[i],
+                                // Eternal: the hand's height.
+                                inverse_arm_height: self.inverse_arm_heights[i],
                             })
                         })
                         .collect();
@@ -3274,6 +4034,28 @@ impl Renderer {
                 }
 
                 self.gpu_stamp(&encoder, frame, "hand");
+
+                // Eternal: Render Scale. The world is done: laid over the
+                // window's image, the rest draws at the window's size.
+                if scaled {
+                    let world = self.swapchain.extent;
+                    pass.end();
+                    self.swapchain.scaled_to_sampled(&encoder);
+                    self.swapchain.leave_scaled();
+                    let window = self.swapchain.extent;
+                    pass = encoder.begin_render_pass(
+                        &self.ctx.device,
+                        &self
+                            .swapchain
+                            .pass(image_index, rhi::LoadOp::Clear(clear_color)),
+                    );
+                    self.world_scaler
+                        .draw(&mut pass, window, world, self.upscale_sharpening);
+                    sw = window.width as f32;
+                    sh = window.height as f32;
+                    scissor = rhi::Rect::covering(window);
+                    self.gpu_stamp(&encoder, frame, "upscale");
+                }
 
                 // Vanilla blits the outline after the hand, before the GUI.
                 if self.entity_renderer.has_outlines() || self.item_entity_pipeline.has_outlines() {
@@ -3477,6 +4259,7 @@ impl Renderer {
             &encoder,
             frame,
             self.swapchain.image(image_index),
+            self.swapchain.presented_use(),
             self.swapchain.extent,
             self.swapchain.is_bgra(),
         );
@@ -3487,9 +4270,12 @@ impl Renderer {
         let presented =
             self.frames
                 .submit_and_present(encoder, &self.ctx, &self.swapchain, image_index)?;
+        self.retired.submitted();
         if let Some(timer) = &mut self.gpu_timer {
             timer.submitted(frame);
         }
+        // Eternal: the 4K screenshot frame is on its way; back to the window.
+        self.end_big_screenshot();
         match presented {
             rhi::Presented::Done => {}
             rhi::Presented::OutOfDate => self.swapchain_dirty = true,
@@ -3546,6 +4332,21 @@ fn warm_item_meshes(
     }
 }
 
+/// Eternal: the items `CustomHeadLayer` draws as skulls (`AbstractSkullBlock`
+/// items).
+fn is_skull(kind: pomme_registry::builtin::ItemKind) -> bool {
+    matches!(
+        crate::player::inventory::item_resource_name(kind).as_str(),
+        "skeleton_skull"
+            | "wither_skeleton_skull"
+            | "zombie_head"
+            | "player_head"
+            | "creeper_head"
+            | "dragon_head"
+            | "piglin_head"
+    )
+}
+
 /// The GUI item name a player head with an uploaded skin bakes under,
 /// followed by its head key.
 const HEAD_SKIN_ITEM_PREFIX: &str = "player_head#skin:";
@@ -3553,6 +4354,7 @@ const HEAD_SKIN_ITEM_PREFIX: &str = "player_head#skin:";
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.ctx.device.wait_idle();
+        self.retired.destroy_all(&self.ctx.device);
 
         self.screenshot.destroy(&self.ctx.device);
         if let Some((_, Some(mut pack))) = self.shader_pack.take() {
@@ -3570,6 +4372,7 @@ impl Drop for Renderer {
         self.menu_pipeline.destroy(&self.ctx.device);
 
         self.entity_outline.destroy(&self.ctx.device);
+        self.world_scaler.destroy(&self.ctx.device);
         self.post_effects.destroy(&self.ctx.device);
         self.skin_preview.destroy(&self.ctx.device);
         self.book_preview.destroy(&self.ctx.device);
@@ -3580,9 +4383,13 @@ impl Drop for Renderer {
         self.chunk_border_pipeline.destroy(&self.ctx.device);
         self.item_entity_pipeline.destroy(&self.ctx.device);
         self.held_item_pipeline.destroy(&self.ctx.device);
+        if let Some(glint) = self.glint_texture.take() {
+            glint.destroy(&self.ctx.device);
+        }
         self.weather_pipeline.destroy(&self.ctx.device);
         self.world_border_pipeline.destroy(&self.ctx.device);
         self.custom_geometry_pipeline.destroy(&self.ctx.device);
+        self.map_pipeline.destroy(&self.ctx.device);
         self.particle_pipeline.destroy(&self.ctx.device);
         self.world_text_pipeline.destroy(&self.ctx.device);
         self.cloud_pipeline.destroy(&self.ctx.device);
@@ -3602,7 +4409,8 @@ impl Drop for Renderer {
 /// Entities aren't sent beyond the server's tracking range; a generous
 /// render-distance cap just trims anything stray.
 fn entity_cull_distance(render_distance: u32) -> f32 {
-    (render_distance * 16) as f32 + 16.0
+    // Eternal: scaled by Entity Distance.
+    ((render_distance * 16) as f32 + 16.0) * view_options::entity_distance()
 }
 
 #[cfg(test)]
@@ -3616,5 +4424,88 @@ mod gui_view_proj_tests {
         // Toward the viewer (+z) is nearer: a smaller depth.
         assert_eq!(clip(400.0, 300.0, 1000.0).z, 0.0);
         assert_eq!(clip(400.0, 300.0, -1000.0).z, 1.0);
+    }
+}
+
+/// Eternal: GUI icons' item model and tints by what decides them (the item,
+/// its stack, the holder and the team colour), kept while the render assets
+/// are the same ones. Without it every icon on screen walks its item model
+/// tree and builds its tint palette every frame.
+mod gui_icon_cache {
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+
+    use pomme_item::ItemStackData;
+
+    use crate::world::block::item_model::ItemHolder;
+    use crate::world::block::render_assets::BlockRenderAssets;
+
+    /// Entries past which the cache starts over, as a long session sees
+    /// many stacks once.
+    const MAX_ENTRIES: usize = 4096;
+
+    struct Entry {
+        name: String,
+        stack: Option<ItemStackData>,
+        holder: Option<ItemHolder>,
+        team: Option<u32>,
+        resolved: Option<(String, Vec<u32>)>,
+    }
+
+    #[derive(Default)]
+    struct Cache {
+        assets: usize,
+        len: usize,
+        entries: HashMap<u64, Vec<Entry>>,
+    }
+
+    thread_local! {
+        static CACHE: std::cell::RefCell<Cache> = Default::default();
+    }
+
+    /// The model and tints for an icon, from `resolve` the first time.
+    pub(super) fn resolve(
+        assets: &BlockRenderAssets,
+        name: &str,
+        stack: Option<&ItemStackData>,
+        holder: Option<ItemHolder>,
+        team: Option<u32>,
+        resolve: impl FnOnce() -> Option<(String, Vec<u32>)>,
+    ) -> Option<(String, Vec<u32>)> {
+        let address = std::ptr::from_ref(assets) as usize;
+        let mut hasher = std::hash::DefaultHasher::new();
+        (name, stack, holder, team).hash(&mut hasher);
+        let key = hasher.finish();
+        let matches = |e: &Entry| {
+            e.name == name && e.stack.as_ref() == stack && e.holder == holder && e.team == team
+        };
+        let hit = CACHE.with_borrow_mut(|cache| {
+            if cache.assets != address || cache.len >= MAX_ENTRIES {
+                *cache = Cache {
+                    assets: address,
+                    ..Default::default()
+                };
+            }
+            cache
+                .entries
+                .get(&key)
+                .and_then(|bucket| bucket.iter().find(|e| matches(e)))
+                .map(|e| e.resolved.clone())
+        });
+        if let Some(resolved) = hit {
+            return resolved;
+        }
+        let resolved = resolve();
+        CACHE.with_borrow_mut(|cache| {
+            cache.len += 1;
+            cache.entries.entry(key).or_default().push(Entry {
+                name: name.to_owned(),
+                stack: stack.cloned(),
+                holder,
+                team,
+                resolved: resolved.clone(),
+            });
+        });
+        resolved
     }
 }

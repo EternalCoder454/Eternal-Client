@@ -16,7 +16,26 @@ const SHADER_EXTENSIONS: &[&str] = &[".vsh", ".fsh", ".gsh", ".csh", ".glsl"];
 
 /// Each option's default, from every shader file in `source`.
 pub fn discover(source: &PackSource) -> BTreeMap<String, OptionValue> {
-    let mut found: BTreeMap<String, (u8, OptionValue)> = BTreeMap::new();
+    discover_detailed(source)
+        .into_iter()
+        .filter(|(_, found)| !found.is_const)
+        .map(|(name, found)| (name, found.default))
+        .collect()
+}
+
+/// An option the pack's GLSL declares: its default, the `// [a b c]` list
+/// after it, and whether it's a `const` (which a pack's settings screen
+/// lists but whose name isn't a macro).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub default: OptionValue,
+    pub values: Vec<String>,
+    pub is_const: bool,
+}
+
+/// [`discover`] with each option's value list, and the `const` options.
+pub fn discover_detailed(source: &PackSource) -> BTreeMap<String, Found> {
+    let mut found: BTreeMap<String, (u8, Found)> = BTreeMap::new();
     for path in source.files() {
         if !SHADER_EXTENSIONS.iter().any(|ext| path.ends_with(ext)) {
             continue;
@@ -26,22 +45,22 @@ pub fn discover(source: &PackSource) -> BTreeMap<String, OptionValue> {
         };
         let tested = tested(&text);
         for line in text.lines() {
-            let Some((name, rank, value)) = option(line) else {
+            let Some((name, rank, option)) = option(line) else {
                 continue;
             };
-            if matches!(value, OptionValue::Toggle(_)) && !tested.contains(&name) {
+            if matches!(option.default, OptionValue::Toggle(_)) && !tested.contains(&name) {
                 continue;
             }
             // A define that reads like a setting (commented out, or with a
             // comment) wins over a bare one, which is often an include guard.
             if found.get(&name).is_none_or(|(best, _)| rank > *best) {
-                found.insert(name, (rank, value));
+                found.insert(name, (rank, option));
             }
         }
     }
     found
         .into_iter()
-        .map(|(name, (_, value))| (name, value))
+        .map(|(name, (_, found))| (name, found))
         .collect()
 }
 
@@ -57,24 +76,45 @@ fn tested(text: &str) -> BTreeSet<String> {
 }
 
 /// An option `line` declares, ranked by how sure it is to be a setting.
-fn option(line: &str) -> Option<(String, u8, OptionValue)> {
+fn option(line: &str) -> Option<(String, u8, Found)> {
     static TOGGLE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^\s*(//)?\s*#define\s+(\w+)\s*(//.*)?$").expect("static regex")
     });
     static VALUE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^\s*#define\s+(\w+)\s+([^\s/]+)\s*//.*\[.*\]").expect("static regex")
+        Regex::new(r"^\s*#define\s+(\w+)\s+([^\s/]+)\s*//.*?\[([^\]]*)\]").expect("static regex")
+    });
+    static CONST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^\s*const\s+(?:int|float|bool)\s+(\w+)\s*=\s*([^;\s]+)\s*;\s*//.*?\[([^\]]*)\]",
+        )
+        .expect("static regex")
     });
     if let Some(caps) = TOGGLE.captures(line) {
         let commented = caps.get(1).is_some();
         let rank = u8::from(commented || caps.get(3).is_some());
-        return Some((caps[2].to_owned(), rank, OptionValue::Toggle(!commented)));
+        let found = Found {
+            default: OptionValue::Toggle(!commented),
+            values: Vec::new(),
+            is_const: false,
+        };
+        return Some((caps[2].to_owned(), rank, found));
     }
-    let caps = VALUE.captures(line)?;
-    Some((
-        caps[1].to_owned(),
-        2,
-        OptionValue::Value(caps[2].to_owned()),
-    ))
+    let (caps, is_const) = match VALUE.captures(line) {
+        Some(caps) => (caps, false),
+        None => (CONST.captures(line)?, true),
+    };
+    let default = caps[2].to_owned();
+    let mut values: Vec<String> = caps[3].split_whitespace().map(str::to_owned).collect();
+    // A default that isn't listed still shows, first.
+    if !values.contains(&default) {
+        values.insert(0, default.clone());
+    }
+    let found = Found {
+        default: OptionValue::Value(default),
+        values,
+        is_const,
+    };
+    Some((caps[1].to_owned(), 2, found))
 }
 
 /// The macros the options define, with the player's `overrides` applied: a

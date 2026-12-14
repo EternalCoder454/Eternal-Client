@@ -5,17 +5,99 @@ use glam::DVec3;
 use pomme_block::BlockState;
 
 use super::block::block_registry::BlockRegistry;
+use super::block::{BlockStateData, BlockStateTable};
 use super::chunk::ChunkStore;
+use crate::particle::ServerParticleKind;
 use crate::position::BlockPos;
+
+/// Eternal: what a block's `animateTick` asked for, for the caller to play
+/// and spawn once the pass is done.
+pub enum AnimateEffect {
+    /// `Level.playLocalSound` in the blocks category.
+    Sound {
+        event: &'static str,
+        pos: DVec3,
+        volume: f32,
+        pitch: f32,
+    },
+    /// `Level.addParticle`.
+    Particle {
+        kind: ServerParticleKind,
+        pos: DVec3,
+        vel: DVec3,
+    },
+}
+
+impl AnimateEffect {
+    /// Plays the sound or spawns the particle, as `ClientLevel.addParticle`
+    /// and `playLocalSound` do for a block's own effects.
+    pub fn apply(
+        self,
+        audio: &crate::audio::AudioEngine,
+        particles: &mut crate::particle::ParticleStore,
+        camera: DVec3,
+    ) {
+        match self {
+            Self::Sound {
+                event,
+                pos,
+                volume,
+                pitch,
+            } => audio.play_world_sound(
+                &crate::audio::SoundRef::event(event),
+                crate::audio::CATEGORY_BLOCKS,
+                crate::entity::components::Position::new(pos.x, pos.y, pos.z),
+                volume,
+                pitch,
+                fastrand::u64(..),
+            ),
+            Self::Particle { kind, pos, vel } => {
+                particles.add_server_particle(kind, false, pos, vel, camera)
+            }
+        }
+    }
+}
 
 /// World services for a block callback; never retains a chunk snapshot.
 pub struct LevelContext<'a> {
     chunks: &'a ChunkStore,
+    // Eternal: neighbours' block data, and the effects a callback asks for.
+    table: BlockStateTable,
+    effects: Vec<AnimateEffect>,
 }
 
 impl<'a> LevelContext<'a> {
-    pub(crate) fn new(chunks: &'a ChunkStore) -> Self {
-        Self { chunks }
+    pub(crate) fn new(chunks: &'a ChunkStore, table: BlockStateTable) -> Self {
+        Self {
+            chunks,
+            table,
+            effects: Vec::new(),
+        }
+    }
+
+    /// Eternal: the block data at `pos`.
+    pub fn block_data(&self, pos: BlockPos) -> &'static BlockStateData {
+        self.table.block_state_data(self.get_block_state(pos))
+    }
+
+    /// Eternal: `Level.playLocalSound`.
+    pub fn play_sound(&mut self, event: &'static str, pos: DVec3, volume: f32, pitch: f32) {
+        self.effects.push(AnimateEffect::Sound {
+            event,
+            pos,
+            volume,
+            pitch,
+        });
+    }
+
+    /// Eternal: `Level.addParticle`.
+    pub fn add_particle(&mut self, kind: ServerParticleKind, pos: DVec3, vel: DVec3) {
+        self.effects
+            .push(AnimateEffect::Particle { kind, pos, vel });
+    }
+
+    pub(crate) fn take_effects(&mut self) -> Vec<AnimateEffect> {
+        std::mem::take(&mut self.effects)
     }
 
     /// Missing chunks and positions outside the dimension height read as air.
@@ -46,14 +128,16 @@ impl LevelRuntime {
         block_registry: &BlockRegistry,
         chunks: &ChunkStore,
         player_pos: DVec3,
-    ) {
+    ) -> Vec<AnimateEffect> {
+        let mut level = LevelContext::new(chunks, block_registry.block_state_table());
         animate_tick_with_draw(
             block_registry,
             player_pos,
             |radius| self.animation_rng.i32(0..radius),
-            &mut LevelContext::new(chunks),
+            &mut level,
             fastrand::Rng::new(),
         );
+        level.take_effects()
     }
 }
 

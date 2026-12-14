@@ -1,0 +1,253 @@
+# Eternal: the Modrinth browser against a local stand-in server (the
+# harness's `modrinth_api = "fixture"`; nothing reaches modrinth.com). From
+# the resource pack screen it opens Browse Modrinth, searches, opens a
+# project, installs its newest version, and the downloaded pack then shows in
+# the pack list and can be selected. Shots: the pack screen with its button,
+# the browse list, a search, the project, its versions and the pack list.
+pomme_only = true
+
+[[step]]
+option = { modrinth_api = "fixture", gui_scale = 2 }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Resource Packs..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+expect = { button = "Browse Modrinth" }
+
+[[step]]
+screenshot = "pack_screen"
+
+[[step]]
+cursor_to_button = "Browse Modrinth"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Project: Fixture Pastel" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "browse"
+
+# Typing narrows the list once it rests.
+[[step]]
+text = "gothic"
+
+[[step]]
+expect = { button = "Project: Fixture Gothic" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "search"
+
+[[step]]
+cursor_to_button = "Project: Fixture Gothic"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Install Latest" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "project"
+
+[[step]]
+cursor_to_button = "Versions"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "versions"
+
+[[step]]
+cursor_to_button = "Description"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Gallery"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "gallery"
+
+[[step]]
+cursor_to_button = "Install Latest"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Installed is the disabled button once the download is in and checked.
+[[step]]
+expect = { button = "Installed" }
+timeout_ms = 15000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "installed"
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "browse_installed"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 2500
+
+# The pack is in the catalog now: selecting it by name finds it.
+[[step]]
+option = { resource_pack = "Fixture-Gothic-2.0.zip" }
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+screenshot = "pack_list"
+
+[[step]]
+option = { resource_pack = "-Fixture-Gothic-2.0.zip", gui_scale = 2 }
+
+[[step]]
+wait_ms = 1000
+
+# The shader tab's own entry: the same browser, filtered to shaders.
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Shaders"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+cursor_to_button = "Browse Modrinth Shaders..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Project: Fixture Glow Shaders" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shaders"
+
+[[step]]
+option = { gui_scale = 0, modrinth_api = "" }

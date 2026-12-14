@@ -55,11 +55,19 @@ pub struct AdvancementDisplay {
     pub show_toast: bool,
     /// Bare item resource name for the icon; `None` for an empty icon stack.
     pub icon_item: Option<String>,
+    /// Eternal: for the Advancements screen, the description, whether it's
+    /// hidden until obtained, and where it sits on its tab.
+    pub description: Vec<TextSpan>,
+    pub hidden: bool,
+    pub x: f32,
+    pub y: f32,
 }
 
 pub struct AdvancementData {
     pub display: Option<AdvancementDisplay>,
     pub requirements: Vec<Vec<String>>,
+    /// Eternal: the parent's id, for the Advancements screen's tree.
+    pub parent: Option<String>,
 }
 
 /// Decoded `ClientboundUpdateAdvancements`.
@@ -84,18 +92,69 @@ pub struct RecipeToastEntry {
 /// complete progress map per advancement, so done-ness is evaluated per packet
 /// exactly like vanilla's toast condition.
 #[derive(Default)]
-struct AdvancementStore {
+pub struct AdvancementStore {
     by_id: HashMap<String, AdvancementData>,
+    /// Eternal: each advancement's criteria, for the Advancements screen.
+    progress: HashMap<String, HashMap<String, bool>>,
 }
 
 impl AdvancementStore {
+    /// Eternal: every advancement, by id.
+    pub fn all(&self) -> &HashMap<String, AdvancementData> {
+        &self.by_id
+    }
+
+    /// Eternal: how many of `id`'s requirement groups are met, of how many.
+    pub fn progress(&self, id: &str) -> (usize, usize) {
+        let Some(advancement) = self.by_id.get(id) else {
+            return (0, 0);
+        };
+        let criteria = self.progress.get(id);
+        let met = advancement
+            .requirements
+            .iter()
+            .filter(|group| {
+                group
+                    .iter()
+                    .any(|c| criteria.and_then(|m| m.get(c)).copied().unwrap_or(false))
+            })
+            .count();
+        (met, advancement.requirements.len())
+    }
+
+    /// Eternal: each of `id`'s requirement groups as one criterion's name
+    /// (the met one, where one is) and whether it's met.
+    pub fn criteria(&self, id: &str) -> Vec<(String, bool)> {
+        let Some(advancement) = self.by_id.get(id) else {
+            return Vec::new();
+        };
+        let criteria = self.progress.get(id);
+        let met = |c: &String| criteria.and_then(|m| m.get(c)).copied().unwrap_or(false);
+        advancement
+            .requirements
+            .iter()
+            .filter_map(|group| {
+                let name = group.iter().find(|c| met(c)).or_else(|| group.first())?;
+                Some((name.clone(), met(name)))
+            })
+            .collect()
+    }
+
+    /// Eternal: whether `id` is done.
+    pub fn done(&self, id: &str) -> bool {
+        let (met, of) = self.progress(id);
+        of > 0 && met == of
+    }
+
     /// Vanilla `ClientAdvancements.update`, returning the toasts it would add.
     fn apply(&mut self, update: AdvancementsUpdate) -> Vec<ToastKind> {
         if update.reset {
             self.by_id.clear();
+            self.progress.clear();
         }
         for id in &update.removed {
             self.by_id.remove(id);
+            self.progress.remove(id);
         }
         for (id, data) in update.added {
             self.by_id.insert(id, data);
@@ -111,6 +170,7 @@ impl AdvancementStore {
                     .iter()
                     .any(|c| criteria.get(c).copied().unwrap_or(false))
             });
+            self.progress.insert(id.clone(), criteria.clone());
             // The reset guard keeps the login sync from flooding toasts.
             if update.reset || !is_done || !update.show_advancements {
                 continue;
@@ -157,7 +217,7 @@ pub enum TutorialIcon {
     Tree,
     RecipeBook,
     WoodenPlanks,
-    SocialInteractions,
+    // Eternal: no SocialInteractions; 26.4 has no `toast/social_interactions`.
     RightClick,
 }
 
@@ -169,7 +229,6 @@ impl TutorialIcon {
             Self::Tree => SpriteId::ToastTree,
             Self::RecipeBook => SpriteId::ToastRecipeBook,
             Self::WoodenPlanks => SpriteId::ToastWoodenPlanks,
-            Self::SocialInteractions => SpriteId::ToastSocialInteractions,
             Self::RightClick => SpriteId::ToastRightClick,
         }
     }
@@ -385,6 +444,11 @@ impl ToastState {
     #[cfg(feature = "test-harness")]
     pub fn advancement_ids(&self) -> impl Iterator<Item = &str> {
         self.advancements.by_id.keys().map(String::as_str)
+    }
+
+    /// Eternal: the advancements, for the Advancements screen.
+    pub fn advancements(&self) -> &AdvancementStore {
+        &self.advancements
     }
 
     pub fn apply_advancements(&mut self, update: AdvancementsUpdate) {

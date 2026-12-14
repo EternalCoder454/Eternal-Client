@@ -13,6 +13,12 @@ use super::voxel;
 const MODEL: u64 = 0xFFFF << QUAD_MODEL_SHIFT;
 /// A quad's block light.
 const BLOCK_LIGHT: u64 = 0xF << (QUAD_LIGHT_SHIFT + 4);
+/// Eternal: the height caves are culled below, Distant Horizons' default:
+/// a solid block's face against air the sky never reaches, wholly below
+/// it, isn't drawn. Seen from afar such faces lie inside the ground; they
+/// were most of a mountain's quads. Distant terrain draws only where there's
+/// sky light, so dark air there is shut in.
+const CAVE_Y: i32 = 40;
 
 pub(crate) struct BuiltSection {
     pub key: SectionKey,
@@ -54,6 +60,9 @@ const SIDES: [[i32; 3]; 6] = [
 pub(crate) struct Factory {
     /// The level of the section being meshed.
     level: u8,
+    /// Eternal: the section's rows of voxels below this one lie wholly
+    /// below [`CAVE_Y`].
+    cave_top: i32,
     /// Per voxel, its quad without a position, then its model's metadata;
     /// air keeps only its light.
     section: Box<[u64]>,
@@ -80,6 +89,7 @@ impl Factory {
     pub fn new() -> Self {
         Self {
             level: 0,
+            cave_top: 0,
             section: vec![0; VOLUME * 2].into(),
             gaps: vec![0; VOLUME].into(),
             neighbours: vec![UNSEEN; 6 * 1024].into(),
@@ -105,6 +115,7 @@ impl Factory {
     ) -> BuiltSection {
         self.out.clear();
         self.level = key.level;
+        self.cave_top = (CAVE_Y >> key.level) - key.y * 32;
         let needed = self.prepare(&section.data, models);
         for (side, offset) in SIDES.iter().enumerate() {
             if needed & 1 << side == 0 {
@@ -217,6 +228,18 @@ impl Factory {
 
     fn quad(&self, i: usize) -> u64 {
         self.section[i * 2]
+    }
+
+    /// Eternal: whether `quad`, an air voxel's as [`Self::prepare`] keeps
+    /// it (its light alone), `y` voxels up the section, is a cave's: dark
+    /// to the sky, below [`CAVE_Y`].
+    fn cave(&self, quad: u64, y: i32) -> bool {
+        quad & MODEL == 0 && quad >> QUAD_LIGHT_SHIFT & 0xF == 0 && y < self.cave_top
+    }
+
+    /// Eternal: [`Self::cave`] for a voxel of a neighbouring section.
+    fn cave_voxel(&self, voxel: u64, y: i32) -> bool {
+        voxel::is_air(voxel) && self.cave(neighbour_light(voxel), y)
     }
 
     /// Voxel `i`'s quad and metadata as a fluid, at the voxel's surface; a
@@ -355,7 +378,8 @@ impl Factory {
                     let (own_quad, next_quad, next_meta) =
                         (s.quad(own), s.quad(next), s.meta(next));
                     let culls = (own_quad ^ next_quad) & MODEL == 0 && next_meta.culls_same()
-                        || next_meta.face_occludes(axis << 1 | (1 - forward) as u8);
+                        || next_meta.face_occludes(axis << 1 | (1 - forward) as u8)
+                        || s.cave(next_quad, (next >> 10) as i32);
                     let quad = (!culls).then(|| {
                         apply_light(
                             u64::from(forward) | own_quad & !QUAD_LIGHT | next_quad & QUAD_LIGHT,
@@ -387,7 +411,8 @@ impl Factory {
                         && (meta.is_fully_opaque()
                             || u64::from(model) << QUAD_MODEL_SHIFT == own_quad & MODEL
                                 && meta.culls_same()
-                            || meta.face_occludes(axis << 1 | (1 - side) as u8));
+                            || meta.face_occludes(axis << 1 | (1 - side) as u8))
+                        || s.cave_voxel(voxel, neighbour_y(axis, side, pidx));
                     let quad = (!culls).then(|| {
                         apply_light(
                             side as u64 | own_quad & !QUAD_LIGHT | neighbour_light(voxel),
@@ -603,7 +628,9 @@ impl Factory {
             |s, i, index| {
                 let forward = s.opaque[i] >> index & 1;
                 let (own, next) = Self::pair(index + i * 32, 1, forward);
-                let quad = (!s.meta(next).face_occludes(2 << 1 | (1 - forward) as u8)).then(|| {
+                let culls = s.meta(next).face_occludes(2 << 1 | (1 - forward) as u8)
+                    || s.cave(s.quad(next), (i >> 5) as i32);
+                let quad = (!culls).then(|| {
                     apply_light(
                         u64::from(forward) | s.quad(own) & !QUAD_LIGHT | s.quad(next) & QUAD_LIGHT,
                         s.meta(own),
@@ -721,7 +748,8 @@ impl Factory {
                 let voxel = s.neighbour(side, i);
                 let (model, meta) = Self::neighbour_model(models, voxel);
                 let culls = model != 0
-                    && (meta.is_fully_opaque() || meta.face_occludes(2 << 1 | (1 - side) as u8));
+                    && (meta.is_fully_opaque() || meta.face_occludes(2 << 1 | (1 - side) as u8))
+                    || s.cave_voxel(voxel, (i >> 5) as i32);
                 let idx = i * 32 + side * 31;
                 let quad = (!culls).then(|| {
                     apply_light(
@@ -874,6 +902,18 @@ fn quad_group(meta: Metadata) -> u64 {
 }
 
 /// A neighbouring section's voxel's light, in a quad's field.
+/// Eternal: how many voxels up the section the voxel across row `pidx`'s
+/// face on `side` of `axis` (0 for y, 1 for z) lies: a row below or above
+/// it along y, the row's own along z.
+fn neighbour_y(axis: u8, side: usize, pidx: usize) -> i32 {
+    let y = (pidx >> 5) as i32;
+    if axis == 0 {
+        y + side as i32 * 2 - 1
+    } else {
+        y
+    }
+}
+
 fn neighbour_light(voxel: u64) -> u64 {
     (voxel & voxel::LIGHT_MASK) >> 1
 }
@@ -1335,6 +1375,150 @@ mod tests {
         );
         assert_eq!(built.quads.len(), 5);
         assert!(built.quads.iter().all(|&q| face(q) != 4));
+    }
+
+    #[test]
+    fn faces_into_a_dark_cave_below_the_cave_height_are_culled() {
+        // A stone block with the air around it dark to the sky.
+        let mut cave = with(&[((5, 6, 7), 1)]);
+        for voxel in cave.data.iter_mut().filter(|v| voxel::is_air(**v)) {
+            *voxel = voxel::compose(0x30, voxel::AIR, 0);
+        }
+        assert!(
+            build(&cave).quads.is_empty(),
+            "y 6 lies below the cave height"
+        );
+        // Above it, drawn.
+        let high = SectionKey { y: 2, ..key() };
+        let built = Factory::new().build(high, &cave, |_| None, &mut Stub);
+        assert_eq!(built.quads.len(), 6);
+        // Against air the sky reaches, drawn however deep.
+        let lit = with(&[((5, 6, 7), 1)]);
+        assert_eq!(build(&lit).quads.len(), 6);
+        // At a coarser level the height holds in blocks: level 2's voxel 2
+        // spans blocks 8 to 11, its voxel 10 blocks 40 to 43, the air under
+        // it (voxel 9) 36 to 39.
+        let mut coarse = with(&[((5, 2, 7), 1), ((5, 10, 7), 1)]);
+        for voxel in coarse.data.iter_mut().filter(|v| voxel::is_air(**v)) {
+            *voxel = voxel::compose(0, voxel::AIR, 0);
+        }
+        let level_2 = SectionKey { level: 2, ..key() };
+        let built = Factory::new().build(level_2, &coarse, |_| None, &mut Stub);
+        assert_eq!(built.quads.len(), 5);
+        assert!(
+            built
+                .quads
+                .iter()
+                .all(|&q| position(q).1 == 10 && face(q) != 0)
+        );
+    }
+
+    /// How many quads cave culling saves on a generated world's level-0
+    /// sections (`DISTANT_DIR`, a dimension folder), every block a cube:
+    /// `DISTANT_DIR=… cargo test --release cave_culling_on_a_real_world --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a generated world"]
+    fn cave_culling_on_a_real_world() {
+        struct Cubes;
+        impl Models for Cubes {
+            fn model(&mut self, _: u32) -> u16 {
+                1
+            }
+            fn metadata(&self, model: u16) -> Metadata {
+                Stub.metadata(model)
+            }
+            fn fluid_model(&self, model: u16) -> u16 {
+                model
+            }
+            fn fluid_surface(&mut self, fluid: u16, _: u8, _: u8) -> u16 {
+                fluid
+            }
+        }
+        let dir = std::path::PathBuf::from(std::env::var("DISTANT_DIR").expect("DISTANT_DIR"));
+        let mut world = super::super::world::World::new(Some(dir.clone()));
+        let keys: Vec<SectionKey> = std::fs::read_dir(dir.join("sections-v2"))
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                let mut parts = name.strip_suffix(".bin")?.split('.');
+                let mut next = || parts.next()?.parse::<i32>().ok();
+                let key = SectionKey {
+                    level: next()? as u8,
+                    x: next()?,
+                    y: next()?,
+                    z: next()?,
+                };
+                (key.level == 0).then_some(key)
+            })
+            .step_by(20)
+            .collect();
+        let lit = |section: &WorldSection| {
+            let mut copy = WorldSection::unseen();
+            copy.data.copy_from_slice(&section.data);
+            let mut section = copy;
+            for voxel in section.data.iter_mut().filter(|v| voxel::is_air(**v)) {
+                *voxel = voxel::with_light(*voxel, voxel::light(*voxel) | 1);
+            }
+            section
+        };
+        let (mut culled, mut all) = (0, 0);
+        let mut factory = Factory::new();
+        for &key in &keys {
+            world.load(key);
+            for side in SIDES {
+                world.load(SectionKey {
+                    x: key.x + side[0],
+                    y: key.y + side[1],
+                    z: key.z + side[2],
+                    ..key
+                });
+            }
+            let Some(section) = world.get(key) else {
+                continue;
+            };
+            culled += factory
+                .build(key, section, |k| world.get(k), &mut Cubes)
+                .quads
+                .len();
+            let relit: std::collections::HashMap<_, _> = SIDES
+                .iter()
+                .filter_map(|side| {
+                    let k = SectionKey {
+                        x: key.x + side[0],
+                        y: key.y + side[1],
+                        z: key.z + side[2],
+                        ..key
+                    };
+                    Some((k, lit(world.get(k)?)))
+                })
+                .collect();
+            all += factory
+                .build(key, &lit(section), |k| relit.get(&k), &mut Cubes)
+                .quads
+                .len();
+        }
+        println!(
+            "{} level-0 sections: {all} quads without cave culling, {culled} with ({:.0}% fewer)",
+            keys.len(),
+            100.0 * (1.0 - culled as f64 / all as f64)
+        );
+    }
+
+    #[test]
+    fn a_dark_neighbouring_section_culls_as_a_cave() {
+        let mut dark = WorldSection::unseen();
+        dark.data.fill(voxel::compose(0, voxel::AIR, 0));
+        let edge = with(&[((0, 0, 7), 1)]);
+        let built = Factory::new().build(
+            key(),
+            &edge,
+            |k| (k.x == -1 || k.y == -1).then_some(&dark),
+            &mut Stub,
+        );
+        // -x and -y face dark air; the rest face the section's lit air.
+        assert_eq!(built.quads.len(), 4);
+        assert!(built.quads.iter().all(|&q| face(q) != 4 && face(q) != 0));
     }
 
     #[test]

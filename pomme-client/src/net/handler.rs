@@ -16,13 +16,9 @@ use crate::renderer::pipelines::entity_renderer::{
 };
 use crate::world::block::BlockStateTable;
 
-/// Queues an event the game thread must not lose, blocking while the queue is
-/// full. Blocking stalls this connection's reads and writes until the game
-/// thread drains, so on a multi-thread runtime the worker's other tasks are
-/// handed off first.
-// TODO: a stall past the server's keep-alive timeout (a long window drag on
-// Windows) leaves keep-alives unanswered; vanilla answers them off its main
-// thread even while it is frozen.
+/// Queues an event the game thread must not lose. The connection's queue is
+/// unbounded, so this never waits on the game thread; the block below only
+/// runs for the small bounded queues unit tests use.
 pub(super) fn send_ordered(event_tx: &Sender<NetworkEvent>, event: NetworkEvent) {
     if let Err(TrySendError::Full(event)) = event_tx.try_send(event) {
         let block = || {
@@ -240,6 +236,13 @@ pub(crate) fn decode_raw_game_packet(
             ),
         )
     })
+    // Eternal: statistics, for the Statistics screen.
+    .or_else(|| {
+        claimed(
+            "award_stats",
+            super::stats_wire::handle_raw_stats(packet_id, payload, event_tx),
+        )
+    })
     .or_else(|| {
         claimed(
             "update_advancements",
@@ -289,6 +292,13 @@ pub(crate) fn decode_raw_game_packet(
             super::border_wire::handle_raw_border_packet(packet_id, payload, event_tx),
         )
     })
+    // Eternal: filled maps' pictures.
+    .or_else(|| {
+        claimed(
+            "map",
+            super::map_wire::handle_raw_map_packet(packet_id, payload, event_tx),
+        )
+    })
     .or_else(|| ignored(packet_id).then_some(("ignored", Ok(()))))
     .or_else(|| {
         claimed(
@@ -310,6 +320,10 @@ pub(crate) fn decode_raw_game_packet(
                 sender,
                 batch_size_calculator,
                 event_tx,
+                super::chunk_wire::ChunkParse::new(
+                    super::connection::biome_count(registry_holder),
+                    block_state_table.state_count(),
+                ),
             ),
         )
     })
@@ -338,15 +352,12 @@ pub(crate) fn decode_raw_game_packet(
 }
 
 /// Packets the client doesn't act on yet, skipped by id without decoding.
-// TODO: `cookie_request` expects a `cookie_response`, which pomme never
-// sends; the rest are features pomme lacks (world border, maps,
-// ticking state, transfers, debug renderers and more).
+// TODO: features pomme lacks (world border, maps, ticking state, debug
+// renderers and more).
 const IGNORED_PACKETS: &[&str] = &[
-    "award_stats",
     "block_destruction",
     "bundle_delimiter",
     "change_difficulty",
-    "cookie_request",
     "custom_chat_completions",
     "custom_payload",
     "custom_report_details",
@@ -358,7 +369,6 @@ const IGNORED_PACKETS: &[&str] = &[
     "game_rule_values",
     "game_test_highlight_pos",
     "low_disk_space_warning",
-    "map_item_data",
     "mount_screen_open",
     "open_book",
     "player_combat_end",
@@ -370,10 +380,8 @@ const IGNORED_PACKETS: &[&str] = &[
     "server_data",
     "set_default_spawn_position",
     "set_entity_link",
-    "store_cookie",
     "tag_query",
     "test_instance_block_status",
-    "transfer",
 ];
 
 fn ignored(packet_id: u32) -> bool {

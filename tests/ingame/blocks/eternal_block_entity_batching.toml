@@ -1,0 +1,203 @@
+# Eternal: block entities draw the same batched (`world::block_entity_render`
+# and the pipeline's instanced groups) as one draw per part: single, double,
+# trapped, ender and copper chests, shulker boxes in several colours and
+# facings, plain and patterned banners standing and on a wall, decorated pots
+# with and without sherds, with beds, signs and a skull among them. Each pair
+# of shots is taken 2 ticks apart (banners hold still in the harness; over
+# 100 ticks the horizon's colour moved), one
+# with the `block_entity_batching` option off, and must match. Then a double
+# chest is opened, and its open lid must match too.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { menu_background_blur = 0, block_entity_batching = true }
+
+[[step]]
+chat = "/tp @s 7402.5 -60 7390.5 0 20"
+
+[[step]]
+expect = { player = { position = [7402.5, -60.0, 7390.5] } }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+expect = { block = "grass_block", at = [7402, -61, 7400] }
+timeout_ms = 30000
+
+# The server may still be loading the area (a slow one answers "That position
+# is not loaded"): wait, then clear it again.
+[[step]]
+chat = "/fill 7395 -60 7395 7410 -55 7404 minecraft:air"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/fill 7395 -60 7395 7410 -55 7404 minecraft:air"
+
+# Chests, facing the camera.
+[[step]]
+chat = "/setblock 7396 -60 7396 minecraft:chest[facing=north]"
+
+[[step]]
+chat = "/setblock 7397 -60 7396 minecraft:trapped_chest[facing=north]"
+
+[[step]]
+chat = "/setblock 7398 -60 7396 minecraft:ender_chest[facing=north]"
+
+[[step]]
+chat = "/setblock 7399 -60 7396 minecraft:copper_chest[facing=north]"
+
+[[step]]
+chat = "/setblock 7400 -60 7396 minecraft:waxed_oxidized_copper_chest[facing=east]"
+
+[[step]]
+chat = "/setblock 7402 -60 7396 minecraft:chest[facing=north,type=left]"
+
+[[step]]
+chat = "/setblock 7403 -60 7396 minecraft:chest[facing=north,type=right]"
+
+[[step]]
+chat = "/setblock 7405 -60 7396 minecraft:trapped_chest[facing=north,type=left]"
+
+[[step]]
+chat = "/setblock 7406 -60 7396 minecraft:trapped_chest[facing=north,type=right]"
+
+[[step]]
+chat = "/setblock 7408 -60 7396 minecraft:decorated_pot[facing=north]{sherds:[\"minecraft:arms_up_pottery_sherd\",\"minecraft:brick\",\"minecraft:skull_pottery_sherd\",\"minecraft:heart_pottery_sherd\"]}"
+
+[[step]]
+chat = "/setblock 7409 -60 7396 minecraft:decorated_pot[facing=west]"
+
+# Shulker boxes, a bed, a sign and a skull.
+[[step]]
+chat = "/setblock 7396 -60 7398 minecraft:red_shulker_box"
+
+[[step]]
+chat = "/setblock 7397 -60 7398 minecraft:blue_shulker_box[facing=north]"
+
+[[step]]
+chat = "/setblock 7398 -60 7398 minecraft:shulker_box[facing=east]"
+
+[[step]]
+chat = "/setblock 7399 -59 7398 minecraft:lime_shulker_box[facing=down]"
+
+[[step]]
+chat = "/setblock 7401 -60 7398 minecraft:red_bed[facing=north,part=foot]"
+
+[[step]]
+chat = "/setblock 7401 -60 7397 minecraft:red_bed[facing=north,part=head]"
+
+[[step]]
+chat = "/setblock 7403 -60 7398 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"\",\"Batched\",\"\",\"\"]}}"
+
+[[step]]
+chat = "/setblock 7404 -60 7398 minecraft:skeleton_skull[rotation=8]"
+
+# Banners: standing ones facing the camera, and wall ones on stone.
+[[step]]
+chat = "/fill 7396 -60 7402 7410 -56 7402 minecraft:stone"
+
+[[step]]
+chat = "/setblock 7406 -60 7399 minecraft:white_banner[rotation=8]"
+
+[[step]]
+chat = '/setblock 7408 -60 7399 minecraft:red_banner[rotation=6]{patterns:[{pattern:"minecraft:creeper",color:"black"},{pattern:"minecraft:border",color:"yellow"}]}'
+
+[[step]]
+chat = '/setblock 7398 -58 7401 minecraft:blue_wall_banner[facing=north]{patterns:[{pattern:"minecraft:stripe_center",color:"white"},{pattern:"minecraft:flower",color:"orange"},{pattern:"minecraft:cross",color:"red"}]}'
+
+[[step]]
+chat = "/setblock 7401 -58 7401 minecraft:black_wall_banner[facing=north]"
+
+[[step]]
+expect = { block = "black_wall_banner", at = [7401, -58, 7401] }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "batched"
+
+[[step]]
+option = { block_entity_batching = false }
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+screenshot = "unbatched"
+
+[[step]]
+option = { block_entity_batching = true }
+
+# Distant patterned banners can resolve their coplanar layers apart
+# (`entity.vert` against `block_entity.vert`), a handful of pixels.
+[[step]]
+# The sky at the horizon moves between the two shots: a band of up to
+# about 1,300 px across the screen. The block entities themselves match.
+match_screenshots = ["batched", "unbatched"]
+max_differing_pixels = 2000
+
+# The double chest opened: its lid swings up, drawn as it moves. A small GUI
+# leaves the lid in view around the chest's screen.
+[[step]]
+option = { gui_scale = 1 }
+
+[[step]]
+chat = "/tp @s 7403.0 -60 7394.2 0 30"
+
+[[step]]
+look_at = [7403.0, -59.5, 7396.0]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "generic_9x6" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "open_batched"
+
+[[step]]
+option = { block_entity_batching = false }
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+screenshot = "open_unbatched"
+
+[[step]]
+option = { block_entity_batching = true }
+
+[[step]]
+match_screenshots = ["open_batched", "open_unbatched"]
+
+[[step]]
+chat = "/fill 7395 -60 7395 7410 -55 7404 minecraft:air"
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+option = { gui_scale = 0, menu_background_blur = 5 }

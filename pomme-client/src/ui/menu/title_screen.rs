@@ -88,12 +88,8 @@ impl MainMenu {
             true,
         );
 
-        // Realms is never enabled.
-        let rows: [(&str, bool); 3] = [
-            ("Singleplayer", true),
-            ("Multiplayer", true),
-            ("Minecraft Realms", false),
-        ];
+        // Eternal: no Minecraft Realms row; the rows below move up into it.
+        let rows: [(&str, bool); 2] = [("Singleplayer", true), ("Multiplayer", true)];
         for (i, (label, enabled)) in rows.iter().enumerate() {
             let y = base + i as f32 * ROW_SPACING * gs;
             let hit = push_button_f(
@@ -122,63 +118,10 @@ impl MainMenu {
             }
         }
 
-        // `getHorizontalPosition`.
-        let icon_row_y = base + 3.0 * ROW_SPACING * gs;
         let icon_size = ICON_W * gs;
-        let row_w = 3.0 * ICON_W + 2.0 * ICON_GAP;
-        let icon_x0 = cx - row_w / 2.0 * gs;
-        // Signed out, Friends opens the sign-in screen instead.
-        let signed_in = self.access_token.is_some();
-        let icons: [(SpriteId, bool, &str); 3] = [
-            (
-                SpriteId::IconFriends,
-                true,
-                if signed_in {
-                    "Friends"
-                } else {
-                    "Sign in to use friends"
-                },
-            ),
-            // TODO: no language selection yet.
-            (SpriteId::IconLanguage, false, "Change Language"),
-            (SpriteId::IconAccessibility, true, "Accessibility Settings"),
-        ];
-        for (i, (sprite, enabled, tip)) in icons.iter().enumerate() {
-            let x = icon_x0 + i as f32 * (ICON_W + ICON_GAP) * gs;
-            if push_icon_button(
-                &mut elements,
-                &mut ctx,
-                &mut any_hovered,
-                cursor,
-                clicked,
-                x,
-                icon_row_y,
-                icon_size,
-                gs,
-                IconFace::Sprite {
-                    id: *sprite,
-                    w: ICON_SPRITE,
-                    h: ICON_SPRITE,
-                },
-                *enabled,
-                screen_w,
-                screen_h,
-                tip,
-            ) {
-                any_clicked = true;
-                match sprite {
-                    SpriteId::IconFriends if signed_in => self.open_friends(key_bindings),
-                    SpriteId::IconFriends => self.open_account(key_bindings),
-                    SpriteId::IconAccessibility => {
-                        self.settings_back = Screen::Main;
-                        self.set_screen(Screen::OptionsAccessibility, key_bindings);
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        let bottom_y = base + 4.0 * ROW_SPACING * gs;
+        // Eternal: Options and Quit straight under Multiplayer, the icons
+        // below them.
+        let bottom_y = base + 2.0 * ROW_SPACING * gs;
         let half_w = HALF_W * gs;
         if push_button_f(
             &mut elements,
@@ -213,6 +156,65 @@ impl MainMenu {
         ) {
             any_clicked = true;
             action = MenuAction::Quit;
+        }
+
+        // Eternal: Friends, Language and Accessibility in a row of their own
+        // under Options and Quit.
+        let icon_row_y = base + 3.0 * ROW_SPACING * gs;
+        let row_w = 3.0 * ICON_W + 2.0 * ICON_GAP;
+        let icon_x0 = cx - row_w / 2.0 * gs;
+        // Signed out, Friends opens the sign-in screen instead.
+        let signed_in = self.access_token.is_some();
+        let icons: [(SpriteId, bool, &str); 3] = [
+            (
+                SpriteId::IconFriends,
+                true,
+                if signed_in {
+                    "Friends"
+                } else {
+                    "Sign in to use friends"
+                },
+            ),
+            (SpriteId::IconLanguage, true, "Language"),
+            (SpriteId::IconAccessibility, true, "Accessibility Settings"),
+        ];
+        for (i, (sprite, enabled, tip)) in icons.iter().enumerate() {
+            let x = icon_x0 + i as f32 * (ICON_W + ICON_GAP) * gs;
+            if push_icon_button(
+                &mut elements,
+                &mut ctx,
+                &mut any_hovered,
+                cursor,
+                clicked,
+                x,
+                icon_row_y,
+                icon_size,
+                gs,
+                IconFace::Sprite {
+                    id: *sprite,
+                    w: ICON_SPRITE,
+                    h: ICON_SPRITE,
+                },
+                *enabled,
+                screen_w,
+                screen_h,
+                tip,
+            ) {
+                any_clicked = true;
+                match sprite {
+                    SpriteId::IconFriends if signed_in => self.open_friends(key_bindings),
+                    SpriteId::IconFriends => self.open_account(key_bindings),
+                    SpriteId::IconLanguage => {
+                        self.settings_back = Screen::Main;
+                        self.set_screen(Screen::OptionsLanguage, key_bindings);
+                    }
+                    SpriteId::IconAccessibility => {
+                        self.settings_back = Screen::Main;
+                        self.set_screen(Screen::OptionsAccessibility, key_bindings);
+                    }
+                    _ => {}
+                }
+            }
         }
 
         // Pomme's own entries, which vanilla has no slot for.
@@ -387,6 +389,9 @@ fn push_icon_button(
     screen_h: f32,
     tooltip: &str,
 ) -> bool {
+    // Eternal: scripts find an icon by its tooltip.
+    #[cfg(feature = "test-harness")]
+    crate::harness::buttons::note(tooltip, [x, y, size, size]);
     let button = ctx.button(any_hovered, cursor, clicked, [x, y, size, size], enabled);
     push_icon_widget(
         elements,

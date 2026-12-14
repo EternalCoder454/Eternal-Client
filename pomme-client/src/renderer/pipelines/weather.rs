@@ -175,7 +175,9 @@ impl WeatherPipeline {
         // Vertices are anchor-relative, subtracted in f64 (see Camera::anchor).
         let anchor = camera.anchor();
         let cam = (*camera.position - anchor).as_vec3() + camera.third_person_offset();
-        let radius_sq = (WEATHER_RADIUS as f32) * (WEATHER_RADIUS as f32);
+        // Eternal: Video Settings' Weather Radius.
+        let radius = crate::renderer::view_options::weather_radius() as f32;
+        let radius_sq = radius * radius;
 
         let mut rain_verts: Vec<WeatherVertex> = Vec::new();
         let mut snow_verts: Vec<WeatherVertex> = Vec::new();

@@ -1,0 +1,148 @@
+# Eternal: the same fire checks in the integrated (SteelMC) world.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5"
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+timeout_ms = 10000
+
+[[step]]
+chat = "/fill 0 119 0 20 119 20 minecraft:stone"
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/tp @s 8.5 120 8.5 0 0"
+
+[[step]]
+expect = { player = { position = [8.5, 120.0, 8.5] } }
+
+[[step]]
+chat = "/setblock 8 119 12 minecraft:netherrack"
+
+[[step]]
+chat = "/setblock 8 120 12 minecraft:fire"
+
+[[step]]
+chat = "/setblock 10 119 12 minecraft:soul_sand"
+
+[[step]]
+chat = "/setblock 10 120 12 minecraft:soul_fire"
+
+[[step]]
+chat = "/setblock 6 120 12 minecraft:snow[layers=2]"
+
+[[step]]
+expect = { block = "fire", at = [8, 120, 12] }
+
+[[step]]
+expect = { block = "soul_fire", at = [10, 120, 12] }
+
+[[step]]
+expect = { block = "snow", at = [6, 120, 12] }
+
+[[step]]
+look_at = [8.5, 120.03, 12.5]
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fire"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+expect = { block = "air", at = [8, 120, 12] }
+timeout_ms = 3000
+
+[[step]]
+expect = { sound = "block.fire.extinguish" }
+timeout_ms = 2000
+
+[[step]]
+mouse_up = "left"
+
+# A field of fire crackles, and its large smoke rises (seen in the shot).
+[[step]]
+chat = "/fill 4 119 14 12 119 18 minecraft:netherrack"
+
+[[step]]
+chat = "/fill 4 120 14 12 120 18 minecraft:fire"
+
+[[step]]
+look_at = [8.5, 120.0, 16.0]
+
+[[step]]
+expect = { sound = "block.fire.ambient" }
+timeout_ms = 30000
+
+[[step]]
+wait_ticks = 20
+
+[[step]]
+screenshot = "fire_field"

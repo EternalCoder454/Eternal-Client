@@ -12,14 +12,20 @@
 
 pub(crate) mod block_registry;
 mod block_state_table;
+// Eternal: custom item textures (OptiFine's CIT format).
+pub mod cit;
+// Eternal: chest items' special meshes in their own textures.
+mod chest_items;
 mod condition;
 mod flow;
+// Eternal: shulker box, banner, conduit and statue item meshes.
 pub mod item_model;
 pub mod json_bundle;
 pub mod model;
 pub mod render_assets;
 mod render_props;
 pub mod sound;
+mod special_items;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -305,6 +311,12 @@ impl BlockStateData {
 
     pub(crate) fn is_air(&self) -> bool {
         self.is_air
+    }
+
+    /// Vanilla `BlockState.canBeReplaced()`, which a block placed over it
+    /// replaces (grass, snow layers, water, ...).
+    pub(crate) fn is_replaceable(&self) -> bool {
+        self.replaceable.unwrap_or(false)
     }
 
     /// Vanilla `LeavesBlock`: every leaf block's id ends so.

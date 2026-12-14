@@ -67,6 +67,21 @@ impl ChunkSkyLightSources {
                 top_y = (min_section_y + index as i32) << 4;
                 continue;
             }
+            // Eternal: a section of one block (a sea's water, stone) has the
+            // same edge between each of its layers, so it's decided by its
+            // top edge and that one, not by sixteen palette reads.
+            if let Some(state) = section.single_block_state() {
+                let bottom_y = (min_section_y + index as i32) << 4;
+                if Self::is_edge_occluded(block_state_table, top_state, state) {
+                    return top_y;
+                }
+                if Self::is_edge_occluded(block_state_table, state, state) {
+                    return bottom_y + 15;
+                }
+                top_state = state;
+                top_y = bottom_y;
+                continue;
+            }
             for y in (0..16).rev() {
                 let bottom_state = section.get_block_state(x as u32, y as u32, z as u32);
                 if Self::is_edge_occluded(block_state_table, top_state, bottom_state) {
@@ -214,6 +229,115 @@ mod tests {
 
     fn column(blocks: &HashMap<i32, BlockState>) -> impl Fn(i32) -> BlockState + '_ {
         |y| blocks.get(&y).copied().unwrap_or(BlockState::AIR)
+    }
+
+    /// Pre-Eternal `find_lowest_source_y`: every block of every section.
+    fn lowest_source_y_by_block(
+        sources: &ChunkSkyLightSources,
+        block_state_table: block::BlockStateTable,
+        chunk: &Chunk,
+        top_index: usize,
+        x: i32,
+        z: i32,
+    ) -> i32 {
+        let min_section_y = (sources.min_y + 1) >> 4;
+        let mut top_state = BlockState::AIR;
+        let mut top_y = (min_section_y + top_index as i32 + 1) << 4;
+        for index in (0..=top_index).rev() {
+            let section = &chunk.sections[index];
+            if section.block_count == 0 {
+                top_state = BlockState::AIR;
+                top_y = (min_section_y + index as i32) << 4;
+                continue;
+            }
+            for y in (0..16).rev() {
+                let bottom_state = section.get_block_state(x as u32, y as u32, z as u32);
+                if ChunkSkyLightSources::is_edge_occluded(
+                    block_state_table,
+                    top_state,
+                    bottom_state,
+                ) {
+                    return top_y;
+                }
+                top_state = bottom_state;
+                top_y = ((min_section_y + index as i32) << 4) + y;
+            }
+        }
+        sources.min_y
+    }
+
+    /// Eternal: columns of random sections, some one block throughout
+    /// (water, stone, glass, leaves, slabs), some mixed, find the same
+    /// sources as reading every block did.
+    #[test]
+    fn one_block_sections_find_the_same_sources() {
+        let table = block::BlockStateTable::native();
+        let kinds = [
+            BlockState::AIR,
+            table.find_state("water", &[("level", "0")]),
+            table.find_state("stone", &[]),
+            table.find_state("glass", &[]),
+            table.find_state("oak_leaves", &[]),
+            table.find_state("oak_slab", &[("type", "top"), ("waterlogged", "false")]),
+            table.find_state("oak_slab", &[("type", "bottom"), ("waterlogged", "false")]),
+        ];
+        let mut rng = fastrand::Rng::with_seed(7);
+        for _ in 0..40 {
+            let store = crate::world::chunk::ChunkStore::with_origin_chunk();
+            let min_y = store.min_y();
+            for section in 0..store.section_count() {
+                let base = min_y + section * 16;
+                match rng.u32(0..4) {
+                    0 => {}
+                    1 => {
+                        // As the server sends one: a single-value palette.
+                        let state = kinds[rng.usize(..kinds.len())];
+                        let mut bytes = Vec::new();
+                        let count: u16 = if state == BlockState::AIR { 0 } else { 4096 };
+                        bytes.extend_from_slice(&count.to_be_bytes());
+                        bytes.extend_from_slice(&0u16.to_be_bytes());
+                        bytes.push(0);
+                        pomme_protocol::wire::write_varint(&mut bytes, u32::from(state.id()));
+                        bytes.push(0);
+                        pomme_protocol::wire::write_varint(&mut bytes, 0);
+                        let read = pomme_protocol::section::Section::read(
+                            &mut pomme_protocol::codec::Reader::new(&bytes),
+                            table.state_count(),
+                            64,
+                        )
+                        .unwrap();
+                        assert_eq!(read.states.single_value(), Some(u32::from(state.id())));
+                        let chunk = store
+                            .get_chunk(&crate::position::ChunkPos::new(0, 0))
+                            .unwrap();
+                        chunk.write().sections[section as usize] = read;
+                    }
+                    _ => {
+                        for _ in 0..rng.u32(1..600) {
+                            let state = kinds[rng.usize(..kinds.len())];
+                            let (x, y, z) =
+                                (rng.i32(0..16), rng.i32(base..base + 16), rng.i32(0..16));
+                            store.set_block_state(x, y, z, state, table);
+                        }
+                    }
+                }
+            }
+            let chunk = store
+                .get_chunk(&crate::position::ChunkPos::new(0, 0))
+                .unwrap();
+            let chunk = chunk.read();
+            let sources = ChunkSkyLightSources::fill_from(min_y, &chunk, table);
+            let Some(top_index) = chunk.sections.iter().rposition(|s| s.block_count > 0) else {
+                continue;
+            };
+            for x in 0..16 {
+                for z in 0..16 {
+                    let want = lowest_source_y_by_block(&sources, table, &chunk, top_index, x, z)
+                        .max(sources.min_y);
+                    assert_eq!(sources.heightmap[ChunkSkyLightSources::index(x, z)], want);
+                }
+            }
+        }
     }
 
     #[test]

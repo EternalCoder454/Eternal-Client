@@ -320,7 +320,17 @@ fn open_archive(path: &Path) -> io::Result<Archive> {
         file: Arc::new(Mutex::new(File::open(path)?)),
         position: 0,
     };
-    Ok(ZipArchive::new(cursor)?)
+    match ZipArchive::new(cursor) {
+        Ok(archive) => Ok(archive),
+        // Eternal: vanilla opens packs whose end record lies about disks.
+        Err(error) => match super::zip_repair::repaired_copy(path) {
+            Ok(Some(copy)) => Ok(ZipArchive::new(SharedFileCursor {
+                file: Arc::new(Mutex::new(File::open(copy)?)),
+                position: 0,
+            })?),
+            _ => Err(error.into()),
+        },
+    }
 }
 
 /// Clones share central-directory metadata and the opened file, not cursors.

@@ -1,0 +1,51 @@
+# Eternal: custom entity models (`renderer/optifine_entity/cem.rs`), from
+# the `eternal_entity_features` fixture pack's `creeper.jem`: a creeper
+# with a purple cube head (yellow eyes) and a red antenna, in the jem's own
+# texture, and a thin green body from a `.jpm` part file with per-face UVs.
+# Its legs are vanilla's, and still walk (`model`). With Custom Entity
+# Models off it is vanilla's creeper again (`off`).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+option = { resource_pack = "eternal_entity_features" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 10"
+
+[[step]]
+chat = '/summon minecraft:creeper -1 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[150f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:creeper 2 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[210f,0f]}'
+
+[[step]]
+expect = { entity = "creeper" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "model"
+
+[[step]]
+option = { custom_entity_models = false }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+option = { custom_entity_models = true }

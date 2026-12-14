@@ -111,6 +111,8 @@ pub struct BlockRenderAssets {
     item_trees: HashMap<String, ItemModelTree>,
     item_bundle_selections: std::collections::HashSet<String>,
     default_grass_color: u32,
+    /// Eternal: the pack's custom item texture rules.
+    cit: Arc<super::cit::CitRules>,
 }
 
 /// Lightweight view of CPU assets paired with the session's explicitly selected
@@ -290,6 +292,7 @@ impl BlockRenderAssets {
             item_trees,
             item_bundle_selections,
             default_grass_color,
+            cit: inputs.cit.clone(),
         }
     }
 
@@ -318,6 +321,18 @@ impl BlockRenderAssets {
         stack: &ItemStackData,
         context: &ItemContext,
     ) -> Option<ResolvedItem> {
+        // Eternal: a custom item texture rule's generated definition.
+        if let Some(tree) = self
+            .cit
+            .item_definition(stack, context)
+            .and_then(|name| self.item_trees.get(&name))
+            && let Some(mut resolved) = tree.resolve(stack, context)
+        {
+            if resolved.special && !self.item_models.contains_key(&resolved.model) {
+                resolved.display = None;
+            }
+            return Some(resolved);
+        }
         let definition = item_definition(stack)?;
         let Some(tree) = self.item_trees.get(&definition) else {
             return Some(ResolvedItem::missing());
@@ -970,6 +985,7 @@ mod tint_tests {
             item_trees: HashMap::new(),
             item_bundle_selections: Default::default(),
             default_grass_color: 0,
+            cit: Default::default(),
         };
         for (name, base) in [
             ("trident", "item/trident_in_hand"),

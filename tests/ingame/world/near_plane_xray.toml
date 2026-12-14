@@ -1,0 +1,102 @@
+# Eternal: pressed against a ceiling or a wall at a wide FOV, the corners of
+# the view must not see through the block into what is behind it. Glowstone
+# sits behind a stone ceiling and a stone wall; any bright yellow in the shots
+# is the near plane cutting the stone (vanilla's near plane is 0.05; at 0.5
+# the ceiling shot is full of it).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+option = { fov = 110, brightness = 1.0 }
+
+[[step]]
+chat = "/fill -8 -64 -8 8 -50 8 minecraft:air"
+
+[[step]]
+chat = "/fill -8 -61 -8 8 -61 8 minecraft:grass_block"
+
+# A stone ceiling at y -58, glowstone over it; a stone wall at x 3, red
+# concrete behind it.
+[[step]]
+chat = "/fill -8 -58 -8 8 -58 8 minecraft:stone"
+
+[[step]]
+chat = "/fill -8 -56 -8 8 -55 8 minecraft:glowstone"
+
+[[step]]
+chat = "/fill 3 -60 -8 3 -59 8 minecraft:stone"
+
+[[step]]
+chat = "/fill 4 -60 -8 5 -59 8 minecraft:glowstone"
+
+[[step]]
+wait_ms = 1500
+
+# Double-tap jump for creative flight, then hold it: the player rises until
+# the top of its hitbox meets the ceiling at y -58, which leaves the eye 0.18
+# under it. Looking a little up, the top of the view reaches rays that cross
+# the ceiling closer than the near plane.
+[[step]]
+press = { action = "key.jump" }
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+press = { action = "key.jump" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/tp @s 0.5 -59.9 0.5 0 -25"
+
+[[step]]
+key_down = { action = "key.jump" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { player = { position = [0.5, -59.8, 0.5] } }
+
+[[step]]
+screenshot = "ceiling_up_25"
+
+[[step]]
+chat = "/tp @s 0.5 -59.9 0.5 0 0"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "ceiling_level"
+
+# A hitbox width from the wall at x 3, turned toward it.
+[[step]]
+chat = "/tp @s 2.7 -59.9 0.5 -20 0"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "wall_and_ceiling_level"
+
+[[step]]
+chat = "/tp @s 2.7 -59.9 0.5 -20 -25"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "wall_and_ceiling_up"
+
+[[step]]
+key_up = { action = "key.jump" }
+
+[[step]]
+option = { fov = 70 }

@@ -16,6 +16,8 @@ pub mod hand;
 pub mod held_item;
 pub mod item_display;
 pub mod item_entity;
+// Eternal: the enchantment glint.
+pub mod item_glint;
 pub mod lightmap;
 pub mod menu_overlay;
 pub mod nameplate;
@@ -31,3 +33,7 @@ pub mod text_display;
 pub mod weather;
 pub mod world_border;
 pub mod world_text;
+// Eternal: filled maps.
+pub mod map;
+// Eternal: held filled maps.
+pub mod held_map;

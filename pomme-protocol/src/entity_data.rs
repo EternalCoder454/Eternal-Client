@@ -50,6 +50,9 @@ pub enum Serializer {
     Vector3,
     /// `QUATERNION`: `ByteBufCodecs.QUATERNIONF`.
     Quaternion,
+    /// Eternal: `RESOLVABLE_PROFILE`, a mannequin's profile, kept as its
+    /// wire bytes for the client to read as the `profile` item component.
+    Profile,
     Skip(Shape),
 }
 
@@ -84,6 +87,7 @@ impl Serializer {
                 &Shape::Struct(&[Shape::Float, Shape::Float, Shape::Float, Shape::Float])
             }
             Self::OptionalBlockPos => &Shape::Optional(&Shape::Long),
+            Self::Profile => &RESOLVABLE_PROFILE,
             Self::VillagerData => &Shape::Struct(&[Shape::VarInt, Shape::VarInt, Shape::VarInt]),
             Self::ItemStack => return Ok(false),
             Self::Skip(Shape::Ref(shape) | Shape::List(_, shape))
@@ -109,6 +113,9 @@ pub enum Value {
     /// A text component's NBT bytes.
     OptionalComponent(Option<Box<[u8]>>),
     Component(Box<[u8]>),
+    /// Eternal: a `ResolvableProfile`'s wire bytes, as the `profile` item
+    /// component holds them.
+    Profile(Box<[u8]>),
     Vector3([f32; 3]),
     /// x, y, z, w.
     Quaternion([f32; 4]),
@@ -236,7 +243,7 @@ macro_rules! serializers_26_2 {
     S::Int,
     S::Vector3,
     S::Quaternion,
-    S::Skip(Ref(&RESOLVABLE_PROFILE)),
+    S::Profile,
     // HUMANOID_ARM
     S::Skip(ENUM),
     $($extra),*
@@ -287,6 +294,11 @@ impl ItemCodec {
             S::Component => Value::Component({
                 let start = r.pos();
                 self.skip(r, &TEXT)?;
+                r.since(start).into()
+            }),
+            S::Profile => Value::Profile({
+                let start = r.pos();
+                self.skip(r, &RESOLVABLE_PROFILE)?;
                 r.since(start).into()
             }),
             S::Vector3 => Value::Vector3([r.f32()?, r.f32()?, r.f32()?]),
@@ -452,7 +464,11 @@ mod tests {
                     .map_or(Value::Other, |(_, value)| value.clone()),
             })
             .collect();
-        assert_eq!(vanilla("every_serializer", 42), expected);
+        let mut decoded = vanilla("every_serializer", 42);
+        // Eternal: the profile (41) is kept whole, for the client to read.
+        let profile = std::mem::replace(&mut decoded[41].value, Value::Other);
+        assert!(matches!(profile, Value::Profile(bytes) if !bytes.is_empty()));
+        assert_eq!(decoded, expected);
     }
 
     #[test]
@@ -600,7 +616,9 @@ mod tests {
         let decoded = values(&bytes);
         assert_eq!(decoded[0], Value::OptionalBlockState(None));
         assert_eq!(decoded[1], Value::OptionalUnsignedInt(None));
-        assert_eq!(decoded[2..4], [const { Value::Other }; 2]);
+        assert_eq!(decoded[2], Value::Other);
+        // Eternal: a profile is kept as its bytes.
+        assert_eq!(decoded[3], Value::Profile(Box::from([0u8; 8])));
         assert_eq!(decoded[4], Value::Int(9));
         // The direct painting's title is read past, not kept.
         assert_eq!(

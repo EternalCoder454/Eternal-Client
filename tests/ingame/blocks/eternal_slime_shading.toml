@@ -1,0 +1,71 @@
+# Slime and honey blocks up close: a translucent outer shell around an inner
+# cube. The inner cube shades like any cube: brighter on top, darker on the
+# sides, and darkened in corners by ambient occlusion only from the blocks
+# around it, and never from slime. Alone on the grass, beside a wall, in a
+# row of three, and as a floor.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 2030.5 -59 4.5 180 30"
+
+[[step]]
+expect = { block = "grass_block", at = [2030, -61, 0] }
+
+[[step]]
+chat = "/fill 2026 -60 -1 2035 -56 -1 minecraft:stone"
+
+[[step]]
+chat = "/setblock 2028 -60 0 minecraft:slime_block"
+
+[[step]]
+chat = "/fill 2030 -60 0 2032 -60 0 minecraft:slime_block"
+
+[[step]]
+chat = "/setblock 2031 -59 0 minecraft:slime_block"
+
+[[step]]
+chat = "/setblock 2034 -60 0 minecraft:honey_block"
+
+[[step]]
+chat = "/setblock 2026 -60 2 minecraft:slime_block"
+
+[[step]]
+chat = "/fill 2024 -60 5 2028 -60 9 minecraft:slime_block"
+
+[[step]]
+expect = { block = "slime_block", at = [2026, -60, 2] }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "front"
+
+[[step]]
+chat = "/tp @s 2029.0 -59.5 1.6 135 25"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "close"
+
+[[step]]
+chat = "/tp @s 2027.5 -58.4 10.6 160 45"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "floor"
+
+[[step]]
+chat = "/fill 2024 -60 -1 2035 -56 9 minecraft:air"

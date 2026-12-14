@@ -24,6 +24,9 @@ use crate::world::block::BedDirection;
 
 pub const MAX_OVERLAYS: usize = 5;
 
+// Eternal: random and emissive textures and custom models.
+mod features;
+
 fn flip_degrees(kind: EntityKind) -> f32 {
     match kind {
         EntityKind::Spider
@@ -77,6 +80,11 @@ pub fn armor_render_info(item: Option<&ItemStack>, slot: EquipmentSlot) -> Optio
 pub fn equipment_render_info(item: &ItemStack) -> Option<ArmorRenderInfo> {
     let equippable = item.component::<Equippable>()?;
     let asset_id = equippable.asset_id.as_ref()?.to_string().into();
+    // Eternal: a custom item texture rule's armor or elytra asset.
+    let asset_id = item
+        .as_present()
+        .and_then(crate::world::block::cit::armor_asset_for)
+        .map_or(asset_id, Into::into);
     let dyed_color = item
         .component::<DyedColor>()
         .map(|color| color.rgb as u32 & 0x00ff_ffff);
@@ -212,6 +220,11 @@ pub struct EntityRenderInfo {
     pub armor: [Option<ArmorRenderInfo>; 4],
     /// Vanilla `ArmedEntityRenderState`'s right then left hand items.
     pub held_items: [Option<pomme_item::ItemStackData>; 2],
+    /// Eternal: `LivingEntityRenderState.headItem` or its worn skull, which
+    /// `CustomHeadLayer` draws: a head slot item no armor layer draws.
+    pub head_item: Option<pomme_item::ItemStackData>,
+    /// Eternal: the arm (0 right, 1 left) holding the rod it fishes with.
+    pub fishing_arm: Option<usize>,
     /// The block its block layer draws.
     pub layer_block: Option<pomme_block::BlockState>,
     pub variant_index: u32,
@@ -342,6 +355,13 @@ pub struct EntityRenderInfo {
     /// The glowing outline's colour (vanilla `EntityRenderState.outlineColor`),
     /// when the entity draws one.
     pub outline_color: Option<u32>,
+    /// Eternal: every section its box touches is hidden from the camera
+    /// (Sodium `RenderSectionManager.isBoxVisible`), so the camera's pass
+    /// skips it; shadow passes still draw it.
+    pub occluded: bool,
+    /// Eternal: the network id raytraced culling caches its answer under;
+    /// `None` leaves the entity to the section test alone.
+    pub cull_id: Option<i32>,
     pub visibility: Visibility,
     /// Vanilla `EntityRenderState.lightCoords`.
     pub light: LightLevels,
@@ -349,6 +369,11 @@ pub struct EntityRenderInfo {
     /// flames fit.
     pub flame: Option<crate::entity::dimensions::EntityDimensions>,
     pub pack_shadow: PackShadow,
+    /// Eternal: the random texture it chose for each of its kind's
+    /// randomised textures (`optifine_entity::EntityChoices`).
+    pub etf_choices: Option<Arc<[u8]>>,
+    /// Eternal: what custom model animations read besides the rest.
+    pub cem_live: crate::renderer::optifine_entity::anim::CemLive,
 }
 
 /// Everything inert: mob-family animation inputs zeroed, no overlays, white
@@ -386,6 +411,8 @@ impl Default for EntityRenderInfo {
             player_uuid: None,
             armor: Default::default(),
             held_items: Default::default(),
+            head_item: None,
+            fishing_arm: None,
             layer_block: None,
             variant_index: 0,
             overlay_tints: [None; MAX_OVERLAYS],
@@ -462,11 +489,15 @@ impl Default for EntityRenderInfo {
             attack_time: 0.0,
             skip_cull: false,
             outline_color: None,
+            occluded: false,
+            cull_id: None,
             visibility: Visibility::Visible,
             shadow: Default::default(),
             light: LightLevels::FULL_BRIGHT,
             flame: None,
             pack_shadow: PackShadow::Entity,
+            etf_choices: None,
+            cem_live: Default::default(),
         }
     }
 }
@@ -547,6 +578,12 @@ struct MobVariant {
     /// base model's, so its part transforms can't be shared with the base
     /// (stray/bogged clothing: humanoid ±1.9 legs over skeleton ±2.0).
     own_pivots: bool,
+    /// Eternal: the pack's random and emissive textures for it.
+    etf: Option<Box<features::VariantEtf>>,
+    /// Eternal: the model it isn't drawing, vanilla's or the pack's.
+    cem: Option<Box<features::VariantCem>>,
+    /// Eternal: the animations of the custom model it draws now.
+    cem_anim: Option<std::sync::Arc<crate::renderer::optifine_entity::anim::Animations>>,
 }
 
 struct MobEntry {
@@ -879,6 +916,55 @@ fn armor_layer_defs(layers: &[EquipmentLayerJson], layer_type: &str) -> Vec<Armo
 }
 
 fn load_armor_asset_defs(resources: &dyn ResourceManager) -> HashMap<String, ArmorAssetDef> {
+    let mut defs = load_vanilla_armor_asset_defs(resources);
+    // Eternal: custom item texture rules' armor and elytra assets, which keep
+    // the item's own layers where the rule has none.
+    let specs = crate::world::block::cit::load_armor(resources, |kind| {
+        pomme_item::defaults::component::<Equippable>(kind)
+            .and_then(|e| e.asset_id)
+            .map(|id| id.to_string())
+    });
+    for spec in specs {
+        let layers = |textures: Vec<ResourceId>,
+                      base: fn(&ArmorAssetDef) -> &Vec<ArmorLayerDef>| {
+            if textures.is_empty() {
+                return spec
+                    .base
+                    .as_ref()
+                    .and_then(|b| defs.get(b))
+                    .map(|def| {
+                        base(def)
+                            .iter()
+                            .map(|l| ArmorLayerDef {
+                                texture_key: l.texture_key.clone(),
+                                dye: l.dye,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+            textures
+                .into_iter()
+                .map(|texture_key| ArmorLayerDef {
+                    texture_key,
+                    dye: ArmorDye::None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let asset = ArmorAssetDef {
+            humanoid: layers(spec.humanoid.clone(), |d| &d.humanoid),
+            leggings: layers(spec.leggings.clone(), |d| &d.leggings),
+            wings: layers(spec.wings.clone(), |d| &d.wings),
+            ..Default::default()
+        };
+        defs.insert(spec.id.clone(), asset);
+    }
+    defs
+}
+
+fn load_vanilla_armor_asset_defs(
+    resources: &dyn ResourceManager,
+) -> HashMap<String, ArmorAssetDef> {
     discover_equipment_json(resources)
         .into_iter()
         .filter_map(|(id, path)| {
@@ -1062,6 +1148,10 @@ impl ArmorMeshes {
 }
 
 pub struct EntityRenderer {
+    /// Eternal: the last draw's instance list and part transforms, kept for
+    /// their allocations.
+    scratch_instances: Instances,
+    transform_pool: Vec<Vec<glam::Mat4>>,
     pipeline: rhi::backend::RenderPipeline,
     /// Opaque with backface culling — bat wings.
     culled_pipeline: rhi::backend::RenderPipeline,
@@ -1112,6 +1202,8 @@ pub struct EntityRenderer {
     armor_assets: HashMap<String, ArmorAsset>,
     armor_meshes: ArmorMeshes,
     player_skins: HashMap<uuid::Uuid, PlayerSkinTexture>,
+    /// Eternal: the pack's entity features.
+    features: features::FeatureState,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3068,7 +3160,7 @@ impl EntityRenderer {
             );
         }
 
-        Self {
+        let mut renderer = Self {
             pipeline,
             culled_pipeline,
             translucent_culled_pipeline,
@@ -3080,6 +3172,8 @@ impl EntityRenderer {
             outline_pipelines,
             outline_records: Default::default(),
             pack_layers: Default::default(),
+            scratch_instances: Instances::default(),
+            transform_pool: Vec::new(),
             instance_count: 0,
             pipeline_layout,
             camera_layout,
@@ -3099,7 +3193,11 @@ impl EntityRenderer {
             armor_assets,
             armor_meshes,
             player_skins: HashMap::new(),
-        }
+            features: Default::default(),
+        };
+        // Eternal: the pack's random textures and custom models.
+        renderer.load_entity_features(device, resources);
+        renderer
     }
 
     pub fn reload_armor_assets(
@@ -3119,6 +3217,8 @@ impl EntityRenderer {
         device: &rhi::backend::Device,
         resources: &dyn ResourceManager,
     ) {
+        // Eternal: back to vanilla's models and textures, reloaded below.
+        self.unload_entity_features(device);
         for entry in self.mobs.values_mut() {
             for variant in entry
                 .adult_variants
@@ -3145,6 +3245,7 @@ impl EntityRenderer {
                 std::mem::replace(&mut variant.texture, texture).destroy(device);
             }
         }
+        self.load_entity_features(device, resources);
     }
 
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
@@ -3182,6 +3283,7 @@ impl EntityRenderer {
         device: &rhi::backend::Device,
         uuid: &uuid::Uuid,
         skin: &crate::player::skin::SkinData,
+        retired: &mut util::Retired,
     ) {
         if !self.player_skins.contains_key(uuid) && self.player_skins.len() >= MAX_PLAYER_SKINS {
             tracing::warn!("Player skin cache full; keeping fallback texture for {uuid}");
@@ -3210,7 +3312,7 @@ impl EntityRenderer {
                 slim: skin.slim,
             },
         ) {
-            free_player_skin_texture(device, old);
+            retired.retire(old.texture, old.set);
         }
 
         tracing::debug!(
@@ -3220,15 +3322,17 @@ impl EntityRenderer {
         );
     }
 
-    pub fn remove_player_skin(&mut self, device: &rhi::backend::Device, uuid: &uuid::Uuid) {
+    // Eternal: a frame still in flight may draw with a skin being dropped,
+    // so it's freed once those frames have finished.
+    pub fn remove_player_skin(&mut self, uuid: &uuid::Uuid, retired: &mut util::Retired) {
         if let Some(skin) = self.player_skins.remove(uuid) {
-            free_player_skin_texture(device, skin);
+            retired.retire(skin.texture, skin.set);
         }
     }
 
-    pub fn clear_player_skins(&mut self, device: &rhi::backend::Device) {
+    pub fn clear_player_skins(&mut self, retired: &mut util::Retired) {
         for (_, skin) in self.player_skins.drain() {
-            free_player_skin_texture(device, skin);
+            retired.retire(skin.texture, skin.set);
         }
     }
 
@@ -3293,7 +3397,11 @@ impl EntityRenderer {
         instances: &mut Instances,
     ) -> Vec<DrawRecord> {
         let mut records = Vec::new();
+        // Eternal: equipment posed once per wearer and skeleton, where it was
+        // posed per piece (helmet, chestplate, ...) with fresh allocations.
+        let mut poses = WornPoses::default();
         for (vi, v) in vis.iter().enumerate() {
+            poses.next_wearer();
             // Equipment moves with the wearer's own animation.
             let worn = |model: &BakedEntityModel| self.compute_anim(v.entry.anim, model, v.info);
             if let Some(decor) = &v.info.llama_decor {
@@ -3303,17 +3411,44 @@ impl EntityRenderer {
                     &self.armor_meshes.llama_decor[decor.has_chest as usize]
                 };
                 let layers = self.equipment_layers(&decor.equipment, |asset| &asset.llama_body);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, instances, &mut records);
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    worn,
+                    &mut poses,
+                    instances,
+                    &mut records,
+                );
             }
             if let Some(harness) = &v.info.happy_ghast_harness {
                 let mesh = &self.armor_meshes.happy_ghast_harness[v.info.is_baby as usize];
                 let layers = self.equipment_layers(harness, |asset| &asset.happy_ghast_body);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, instances, &mut records);
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    worn,
+                    &mut poses,
+                    instances,
+                    &mut records,
+                );
             }
             if let Some(saddle) = v.info.saddle.as_ref().filter(|_| !v.info.is_baby) {
                 let mesh = &self.armor_meshes.strider_saddle;
                 let layers = self.equipment_layers(saddle, |asset| &asset.strider_saddle);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, instances, &mut records);
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    worn,
+                    &mut poses,
+                    instances,
+                    &mut records,
+                );
             }
             for slot in ARMOR_SUBMIT_ORDER {
                 let Some(armor) = &v.info.armor[slot] else {
@@ -3326,7 +3461,16 @@ impl EntityRenderer {
                     continue;
                 };
                 let layers = self.armor_layers(armor, slot);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, instances, &mut records);
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    worn,
+                    &mut poses,
+                    instances,
+                    &mut records,
+                );
             }
             // Vanilla `WingsLayer`: the chest item's `wings` layers.
             if wears_wings(v.info.entity_kind)
@@ -3337,7 +3481,18 @@ impl EntityRenderer {
                 let anim = |model: &BakedEntityModel| {
                     entity_model::compute_elytra_anim(model, v.info.elytra_rot, v.info.is_crouching)
                 };
-                self.push_equipment_draws(vi, v, mesh, layers, anim, instances, &mut records);
+                // Its own anim, not the wearer's: posed alone.
+                let mut own = WornPoses::default();
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    anim,
+                    &mut own,
+                    instances,
+                    &mut records,
+                );
             }
         }
         records
@@ -3347,13 +3502,14 @@ impl EntityRenderer {
     // TODO: armor trims and foil (`EquipmentLayerRenderer`) need a trim atlas
     // and an entity glint pass.
     #[allow(clippy::too_many_arguments)]
-    fn push_equipment_draws(
+    fn push_equipment_draws<'m>(
         &self,
         vi: usize,
         v: &VisEntity<'_>,
-        mesh: &ArmorMesh,
+        mesh: &'m ArmorMesh,
         layers: impl Iterator<Item = (rhi::backend::BindGroup, [f32; 4])>,
         anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
+        poses: &mut WornPoses<'m>,
         instances: &mut Instances,
         records: &mut Vec<DrawRecord>,
     ) {
@@ -3361,7 +3517,7 @@ impl EntityRenderer {
         if layers.peek().is_none() {
             return;
         }
-        let part_transforms = mesh.model.compute_part_transforms(&anim(&mesh.model));
+        let part_transforms = poses.pose(v, &mesh.model, anim);
         for (texture_set, tint) in layers {
             for (part, (start, part_count)) in mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
@@ -3939,6 +4095,8 @@ impl EntityRenderer {
                 | EntityKind::Evoker
                 | EntityKind::Illusioner
                 | EntityKind::ArmorStand
+                // `PlayerItemInHandLayer`.
+                | EntityKind::Player
         ) {
             return None;
         }
@@ -3949,6 +4107,56 @@ impl EntityRenderer {
             right * held_item::arm_to_item(true, baby_offset),
             left * held_item::arm_to_item(false, baby_offset),
         ])
+    }
+
+    /// Eternal: vanilla `CustomHeadLayer.submit` up to the item: where a
+    /// worn skull's item mesh (`skull`) or another head item's display
+    /// transform starts, relative to `anchor`, for the kinds whose renderer
+    /// has the layer.
+    // TODO: the piglins' `horizontalScale` (1.002) and a skull's animation.
+    pub fn head_item_pose(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+        skull: bool,
+    ) -> Option<glam::Mat4> {
+        use glam::{Mat4, Vec3};
+        // `CustomHeadLayer.Transforms`: `yOffset` and `skullYOffset`.
+        let (y_offset, skull_y_offset) = match info.entity_kind {
+            EntityKind::Villager | EntityKind::WanderingTrader => (-0.1171875, -0.07421875),
+            EntityKind::ArmorStand
+            | EntityKind::Player
+            | EntityKind::Zombie
+            | EntityKind::Husk
+            | EntityKind::Drowned
+            | EntityKind::ZombieVillager
+            | EntityKind::Skeleton
+            | EntityKind::Stray
+            | EntityKind::Bogged
+            | EntityKind::WitherSkeleton
+            | EntityKind::Piglin
+            | EntityKind::PiglinBrute
+            | EntityKind::ZombifiedPiglin
+            | EntityKind::Giant
+            | EntityKind::Pillager
+            | EntityKind::Vindicator
+            | EntityKind::Evoker
+            | EntityKind::Illusioner => (0.0, 0.0),
+            _ => return None,
+        };
+        let [head] = self.part_frames(info, anchor, ["head"])?;
+        Some(if skull {
+            // `scale(1.1875, -1.1875, -1.1875)`, `translate(-0.5, 0, -0.5)`,
+            // onto the item mesh, which is centred on the block's middle.
+            head * Mat4::from_translation(Vec3::new(0.0, skull_y_offset, 0.0))
+                * Mat4::from_scale(Vec3::new(1.1875, -1.1875, -1.1875))
+                * Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0))
+        } else {
+            // `CustomHeadLayer.translateToHead`.
+            head * Mat4::from_translation(Vec3::new(0.0, -0.25 + y_offset, 0.0))
+                * Mat4::from_rotation_y(std::f32::consts::PI)
+                * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
+        })
     }
 
     /// `ModelPart.translateAndRotate` for each of `names`, posed as `info`
@@ -3962,7 +4170,7 @@ impl EntityRenderer {
     ) -> Option<[glam::Mat4; N]> {
         let entry = self.mobs.get(&info.entity_kind)?;
         let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
-        let mut anim = self.compute_anim(entry.anim, &variant.model, info);
+        let mut anim = self.compute_variant_anim(entry.anim, variant, info);
         // `ArmorStandModel.translateToHand` shows a hidden arm for the item.
         if info.entity_kind == EntityKind::ArmorStand {
             anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
@@ -3980,7 +4188,6 @@ impl EntityRenderer {
                 }
             }
         }
-        let parts = variant.model.compute_part_transforms(&anim);
         let entity = Self::entity_matrix(info, anchor);
         // Part frames are vanilla's with Y negated (the bake negates it), so
         // the layer's steps go through the mirror back to vanilla's frame.
@@ -3988,7 +4195,8 @@ impl EntityRenderer {
         let mut frames = [glam::Mat4::IDENTITY; N];
         for (frame, name) in frames.iter_mut().zip(names) {
             let part = variant.model.parts.iter().position(|p| p.name == name)?;
-            *frame = entity * parts[part] * y_mirror;
+            // Eternal: only the parts asked for, not the whole model.
+            *frame = entity * variant.model.compute_part_transform(&anim, part) * y_mirror;
         }
         Some(frames)
     }
@@ -4089,15 +4297,23 @@ impl EntityRenderer {
         if entities.is_empty() {
             return;
         }
+        // Eternal: Settings' Custom Entity Models.
+        self.sync_entity_features();
+        let emissive_on = self.features.any_emissive()
+            && crate::renderer::optifine_entity::random_textures_enabled();
 
         // Build the per-frame instance buffer + draw records on the CPU
         // (immutable reads of self.mobs), grouped by variant so each (variant,
         // part) becomes a single instanced draw. `vis`/`groups` borrow
         // self.mobs and are dropped at the end of this block, before the buffer
         // write below.
-        let mut instances = Instances::default();
+        // Eternal: last frame's buffers, emptied, instead of fresh ones.
+        let mut instances = std::mem::take(&mut self.scratch_instances);
+        instances.data.clear();
+        instances.owners.clear();
+        let mut pool = std::mem::take(&mut self.transform_pool);
         let (opaque, armor, culled, translucent, body, eyes, swirl, water_mask, outline) = {
-            let mut vis: Vec<VisEntity> = Vec::new();
+            let mut vis: Vec<VisEntity> = Vec::with_capacity(pool.len());
             for info in entities {
                 let Some(entry) = self.mobs.get(&info.entity_kind) else {
                     continue;
@@ -4107,23 +4323,33 @@ impl EntityRenderer {
                     DrawTarget::Camera => info.pack_shadow != PackShadow::FirstPersonPlayer,
                     DrawTarget::Gui => true,
                 };
-                if !drawn || !info.skip_cull && !entity_visible(info, frustum, eye, cull_dist) {
+                if !drawn
+                    || target == DrawTarget::Camera && info.occluded
+                    || !info.skip_cull && !entity_visible(info, frustum, eye, cull_dist)
+                    || draws_nothing(info, entry)
+                {
                     continue;
                 }
                 let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
                 let entity_mat = Self::entity_matrix(info, anchor);
-                let anim = self.compute_anim(entry.anim, &variant.model, info);
+                let anim = self.compute_variant_anim(entry.anim, variant, info);
                 // Shared with every overlay that isn't `own_pivots`.
-                let part_transforms = variant.model.compute_part_transforms(&anim);
+                let mut part_transforms = pool.pop().unwrap_or_default();
+                variant
+                    .model
+                    .compute_part_transforms_into(&anim, &mut part_transforms);
                 vis.push(VisEntity {
                     info,
                     entry,
+                    model: &variant.model,
                     entity_mat,
                     anim,
                     part_transforms,
                 });
             }
             if vis.is_empty() {
+                self.scratch_instances = instances;
+                self.transform_pool = pool;
                 return;
             }
 
@@ -4141,11 +4367,20 @@ impl EntityRenderer {
             let mut outline_only = VariantGroups::default();
             // Translucent bodies, drawn after their translucent layers.
             let mut translucent_bodies = Vec::new();
+            // Eternal: emissive textures, drawn with the eyes.
+            let mut emissive = VariantGroups::default();
             for (vi, v) in vis.iter().enumerate() {
                 let base = v
                     .entry
                     .base_variant(v.info.is_baby, self.effective_variant_index(v.info));
-                let texture_set = self.player_texture_set(v.info, base.texture_set);
+                let texture_set =
+                    self.player_texture_set(v.info, features::texture_set(base, v.info));
+                if emissive_on
+                    && body_route(v.info) == Route::Draw
+                    && let Some(set) = features::emissive_set(base, v.info)
+                {
+                    emissive.add(base, set, (vi, WHITE_TINT, NO_OVERLAY, [0.0, 0.0]));
+                }
                 let overlay = overlay_color(v.info, v.info.white_overlay_progress);
                 let member = (vi, v.info.base_tint, overlay, [0.0, 0.0]);
                 match body_route(v.info) {
@@ -4194,7 +4429,8 @@ impl EntityRenderer {
             for (base, texture_set, member) in translucent_bodies {
                 body.add(base, texture_set, member);
             }
-            let eyes = collect_overlays(&vis, OverlayKind::EyesTranslucent, &mut outline_only);
+            let mut eyes = collect_overlays(&vis, OverlayKind::EyesTranslucent, &mut outline_only);
+            eyes.groups.append(&mut emissive.groups);
             let swirl = collect_overlays(&vis, OverlayKind::SwirlAdditive, &mut outline_only);
             let water_mask = collect_overlays(&vis, OverlayKind::WaterMask, &mut outline_only);
 
@@ -4219,6 +4455,7 @@ impl EntityRenderer {
                 ),
                 outline_records(&[&culled, &translucent], &vis, &mut instances),
             ];
+            pool.extend(vis.into_iter().map(|v| v.part_transforms));
             (
                 opaque,
                 armor,
@@ -4262,6 +4499,8 @@ impl EntityRenderer {
         };
         buffer.write(bytes);
         let buffer = buffer.handle();
+        self.scratch_instances = instances;
+        self.transform_pool = pool;
         let camera = if target == DrawTarget::Gui {
             self.gui_camera_sets[frame]
         } else {
@@ -4445,6 +4684,7 @@ impl EntityRenderer {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         destroy_armor_assets(device, &mut self.armor_assets);
+        self.unload_entity_features(device);
 
         util::destroy_buffers(device, &mut self.camera_buffers);
         util::destroy_buffers(device, &mut self.instance_buffers);
@@ -4538,6 +4778,8 @@ impl PackLayer {
 struct VisEntity<'a> {
     info: &'a EntityRenderInfo,
     entry: &'a MobEntry,
+    /// Eternal: the model `part_transforms` poses.
+    model: &'a BakedEntityModel,
     entity_mat: glam::Mat4,
     anim: entity_model::PartAnim,
     part_transforms: Vec<glam::Mat4>,
@@ -4641,11 +4883,41 @@ impl<'a> VariantGroups<'a> {
     fn emit(&self, vis: &[VisEntity], instances: &mut Instances, unlit: bool) -> Vec<DrawRecord> {
         let mut records = Vec::new();
         for (variant, texture_set, members) in &self.groups {
-            let own: Option<Vec<Vec<glam::Mat4>>> = variant.own_pivots.then(|| {
-                members
-                    .iter()
-                    .map(|(vi, ..)| variant.model.compute_part_transforms(&vis[*vi].anim))
-                    .collect()
+            // Eternal: one buffer for the group, `parts` per member.
+            let parts = variant.model.parts.len();
+            let own: Option<Vec<glam::Mat4>> = variant.own_pivots.then(|| {
+                let mut own = Vec::with_capacity(members.len() * parts);
+                let mut one = Vec::with_capacity(parts);
+                for (vi, ..) in members {
+                    // Eternal: the anim's turns are relative to the base's
+                    // rest rotations, a custom base's among them; this layer
+                    // is vanilla's mesh, so carry them over to its own.
+                    let base = vis[*vi].model;
+                    let adjusted = (!std::ptr::eq(base, &variant.model)
+                        && variant
+                            .model
+                            .parts
+                            .iter()
+                            .zip(&base.parts)
+                            .any(|(a, b)| a.default_rotation != b.default_rotation))
+                    .then(|| {
+                        let mut a = vis[*vi].anim.clone();
+                        for (i, r) in &mut a.rotation {
+                            if let (Some(o), Some(b)) =
+                                (variant.model.parts.get(*i), base.parts.get(*i))
+                            {
+                                *r = o.default_rotation + (*r - b.default_rotation);
+                            }
+                        }
+                        a
+                    });
+                    variant.model.compute_part_transforms_into(
+                        adjusted.as_ref().unwrap_or(&vis[*vi].anim),
+                        &mut one,
+                    );
+                    own.extend_from_slice(&one);
+                }
+                own
             });
             for (p, (start, part_count)) in variant.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
@@ -4654,7 +4926,7 @@ impl<'a> VariantGroups<'a> {
                 let first_instance = instances.len() as u32;
                 for (k, (vi, tint, overlay, uv)) in members.iter().enumerate() {
                     let part = match &own {
-                        Some(own) => own[k][p],
+                        Some(own) => own[k * parts + p],
                         None => vis[*vi].part_transforms[p],
                     };
                     let model = vis[*vi].entity_mat * part;
@@ -4699,6 +4971,22 @@ enum Route {
     Skip,
 }
 
+/// Eternal: an entity every route below would skip, so it needn't be
+/// posed at all: one invisible to the viewer and not glowing (`body_route`
+/// skips its body, `layer_route` every layer bar eyes and swirl), with no
+/// layers at all (so no eyes or swirl), wearing nothing
+/// (`collect_armor_draws`). Servers' floating holograms are such entities:
+/// invisible armor stands, often hundreds.
+fn draws_nothing(info: &EntityRenderInfo, entry: &MobEntry) -> bool {
+    info.visibility == Visibility::Hidden
+        && info.outline_color.is_none()
+        && entry.overlays(info.is_baby).is_empty()
+        && info.armor.iter().all(Option::is_none)
+        && info.llama_decor.is_none()
+        && info.happy_ghast_harness.is_none()
+        && info.saddle.is_none()
+}
+
 /// `LivingEntityRenderer.getRenderType` for the base model.
 fn body_route(info: &EntityRenderInfo) -> Route {
     match info.visibility {
@@ -4736,10 +5024,11 @@ fn add_layer<'a>(
     group: &mut VariantGroups<'a>,
     outline_only: &mut VariantGroups<'a>,
 ) {
+    let texture_set = features::texture_set(layer, info);
     match layer_route(info, layer.overlay_kind, layer.invisible_outline) {
-        Route::OutlineOnly => outline_only.add(layer, layer.texture_set, member),
+        Route::OutlineOnly => outline_only.add(layer, texture_set, member),
         Route::Skip => {}
-        _ => group.add(layer, layer.texture_set, member),
+        _ => group.add(layer, texture_set, member),
     }
 }
 
@@ -4875,6 +5164,18 @@ pub(crate) fn entity_bounds(kind: EntityKind, is_baby: bool) -> (f32, f32) {
 /// Bounding-sphere frustum + distance cull. The frustum planes operate on
 /// camera-relative coords (like chunk cull), so the entity position is
 /// rebased against the eye in f64 first.
+/// Eternal: the world box occlusion culling tests, the hitbox grown by half
+/// a block for limbs and animation (Entity Culling pads the same way).
+pub(crate) fn culling_box(info: &EntityRenderInfo) -> (glam::DVec3, glam::DVec3) {
+    let (w, h) = entity_bounds(info.entity_kind, info.is_baby);
+    let half = 0.5 * f64::from(w) + 0.5;
+    let p = *info.position;
+    (
+        glam::dvec3(p.x - half, p.y - 0.5, p.z - half),
+        glam::dvec3(p.x + half, p.y + f64::from(h) + 0.5, p.z + half),
+    )
+}
+
 fn entity_visible(
     info: &EntityRenderInfo,
     frustum: &[[f32; 4]; 6],
@@ -5013,6 +5314,9 @@ fn build_variants(
                 overlay_kind,
                 invisible_outline,
                 own_pivots: false,
+                etf: None,
+                cem: None,
+                cem_anim: None,
             }
         })
         .collect()
@@ -5024,9 +5328,14 @@ pub(super) fn load_entity_texture(
     asset_keys: &[ResourceId],
     fallback_size: u32,
 ) -> rhi::backend::Texture {
+    let mut loaded_key = None;
     let (pixels, width, height) = asset_keys
         .iter()
-        .find_map(|key| util::load_asset_png(resources, key))
+        .find_map(|key| {
+            let png = util::load_asset_png(resources, key)?;
+            loaded_key = Some(key);
+            Some(png)
+        })
         .unwrap_or_else(|| {
             tracing::warn!(
                 "Failed to load entity texture {:?}, using fallback",
@@ -5035,7 +5344,12 @@ pub(super) fn load_entity_texture(
             fallback_texture(fallback_size)
         });
 
-    util::create_sampled_texture(device, "entity_texture", &pixels, width, height)
+    let texture = util::create_sampled_texture(device, "entity_texture", &pixels, width, height);
+    // Eternal: a pack's custom animation of this texture.
+    if let Some(key) = loaded_key {
+        crate::renderer::custom_anim::attach(device, key, &texture, width, height);
+    }
+    texture
 }
 
 // TODO: frames in flight may still read a replaced, removed or cleared skin;
@@ -5219,6 +5533,76 @@ pub(super) fn create_pipeline(
             )
         },
     )
+}
+
+/// Eternal: the part transforms of a wearer's equipment, computed once per
+/// skeleton. `compute_part_transforms` reads only a model's skeleton (part
+/// order, pivots, rest rotations, parents, scales) and the anim, and the
+/// anims read only the skeleton too, so models whose skeletons match
+/// (`same_part_poses`) pose alike: a piece on the wearer's own skeleton takes
+/// the wearer's transforms, and pieces sharing another skeleton share one
+/// set.
+#[derive(Default)]
+struct WornPoses<'m> {
+    /// Transform sets, kept between wearers for their allocations.
+    sets: Vec<(Option<&'m BakedEntityModel>, Vec<glam::Mat4>)>,
+    /// How many of `sets` belong to this wearer.
+    used: usize,
+    /// `same_part_poses` answers, by model pair.
+    same: Vec<(*const BakedEntityModel, *const BakedEntityModel, bool)>,
+}
+
+impl<'m> WornPoses<'m> {
+    fn next_wearer(&mut self) {
+        self.used = 0;
+    }
+
+    fn same(
+        same: &mut Vec<(*const BakedEntityModel, *const BakedEntityModel, bool)>,
+        a: &BakedEntityModel,
+        b: &BakedEntityModel,
+    ) -> bool {
+        let key = (a as *const _, b as *const _);
+        if std::ptr::eq(a, b) {
+            return true;
+        }
+        if let Some(&(_, _, answer)) = same.iter().find(|s| (s.0, s.1) == key) {
+            return answer;
+        }
+        let answer = a.same_part_poses(b);
+        same.push((key.0, key.1, answer));
+        answer
+    }
+
+    fn pose<'v>(
+        &'v mut self,
+        v: &'v VisEntity<'_>,
+        model: &'m BakedEntityModel,
+        anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
+    ) -> &'v [glam::Mat4] {
+        if Self::same(&mut self.same, model, v.model) {
+            return &v.part_transforms;
+        }
+        let (sets, same) = (&mut self.sets, &mut self.same);
+        let found = sets[..self.used]
+            .iter()
+            .position(|(posed, _)| posed.is_some_and(|posed| Self::same(same, posed, model)));
+        let i = match found {
+            Some(i) => i,
+            None => {
+                if self.used == sets.len() {
+                    sets.push((None, Vec::new()));
+                }
+                let i = self.used;
+                self.used += 1;
+                let (posed, transforms) = &mut sets[i];
+                *posed = Some(model);
+                model.compute_part_transforms_into(&anim(model), transforms);
+                i
+            }
+        };
+        &self.sets[i].1
+    }
 }
 
 #[cfg(test)]

@@ -1,12 +1,15 @@
 //! One dimension's distant world: its sections at every level, the most
-//! recently used in memory and every one seen on disk, a file per section.
+//! recently used in memory and every one seen on disk. Eternal: on disk in
+//! region files ([`super::regions`]); Pomme's file per section is read once
+//! and moved into them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use pomme_protocol::section::Section;
 
-use super::section::{self, LEVELS, SectionKey, VoxelizedSection, WorldSection};
+use super::regions::Regions;
+use super::section::{self, LEVELS, SIDE, SectionKey, UNSEEN, VoxelizedSection, WorldSection};
 use super::voxel::States;
 use crate::position::ChunkPos;
 use crate::world::chunk::ChunkLightData;
@@ -35,7 +38,13 @@ pub(crate) struct World {
     used: BTreeMap<u64, SectionKey>,
     clock: u64,
     capacity: usize,
+    /// The dimension's folder.
     dir: Option<PathBuf>,
+    /// Eternal: where sections are kept, under `dir`.
+    regions: Regions,
+    /// Eternal: sections read from Pomme's files, whose file goes once
+    /// they're in a region.
+    legacy: HashSet<SectionKey>,
     /// Sections changed since they were last written.
     unsaved: HashSet<SectionKey>,
     /// Sections `dir` has no file for.
@@ -57,7 +66,9 @@ impl World {
             used: BTreeMap::new(),
             clock: 0,
             capacity: CACHE_SIZE,
+            regions: Regions::new(regions_dir(dir.as_ref())),
             dir,
+            legacy: HashSet::new(),
             unsaved: HashSet::new(),
             absent: HashSet::new(),
             in_memory: false,
@@ -74,13 +85,21 @@ impl World {
     /// Gives a world kept without a folder its folder: what it holds is
     /// written there as it's evicted or flushed.
     pub fn set_dir(&mut self, dir: Option<PathBuf>) {
+        self.regions.set_dir(regions_dir(dir.as_ref()));
         self.dir = dir;
         self.absent.clear();
+        self.legacy.clear();
     }
 
-    fn path(&self, key: SectionKey) -> Option<PathBuf> {
+    /// Where Pomme kept `key`, a file of its own.
+    fn legacy_path(&self, key: SectionKey) -> Option<PathBuf> {
         let SectionKey { level, x, y, z } = key;
-        Some(self.dir.as_ref()?.join(format!("{level}.{x}.{y}.{z}.bin")))
+        Some(
+            self.dir
+                .as_ref()?
+                .join("sections-v2")
+                .join(format!("{level}.{x}.{y}.{z}.bin")),
+        )
     }
 
     /// Reads `key` from disk unless it's in memory already. Returns whether
@@ -96,12 +115,27 @@ impl World {
         if self.absent.contains(&key) {
             return false;
         }
-        let Some(path) = self.path(key) else {
+        if let Some(stored) = self.regions.get(key) {
+            match section::decode(key, stored) {
+                Some(section) => {
+                    self.insert(key, section);
+                    return true;
+                }
+                None => tracing::warn!("Ignoring unreadable distant terrain {key:?}"),
+            }
+        }
+        let Some(path) = self.legacy_path(key) else {
             return false;
         };
         let read = std::fs::read(&path).ok();
-        match read.as_deref().and_then(|file| section::decode(key, file)) {
+        match read
+            .as_deref()
+            .and_then(|file| section::decode_legacy(key, file))
+        {
             Some(section) => {
+                // Into a region at the next flush, its file then removed.
+                self.legacy.insert(key);
+                self.unsaved.insert(key);
                 self.insert(key, section);
                 true
             }
@@ -224,21 +258,56 @@ impl World {
         changed
     }
 
+    /// Eternal: whether anything was written for chunk `pos`'s column
+    /// between vanilla sections `min_section_y` and `section_count` above:
+    /// any voxel of its level-0 footprint that isn't unseen air. Every
+    /// column seen or generated holds blocks, so only the never-written
+    /// read as unseen.
+    pub fn column_seen(&mut self, pos: ChunkPos, min_section_y: i32, section_count: i32) -> bool {
+        let (ox, oz) = ((pos.x & 1) as usize * 16, (pos.z & 1) as usize * 16);
+        let top = (min_section_y + section_count - 1) >> 1;
+        for y in (min_section_y >> 1)..=top {
+            let key = SectionKey {
+                level: 0,
+                x: pos.x >> 1,
+                y,
+                z: pos.z >> 1,
+            };
+            if !self.load(key) {
+                continue;
+            }
+            let Some(section) = self.get(key) else {
+                continue;
+            };
+            for y in 0..SIDE {
+                for z in oz..oz + 16 {
+                    let row = section::index(ox, y, z);
+                    if section.data[row..row + 16].iter().any(|&v| v != UNSEEN) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Writes `key`'s section, or removes its file once nothing is left in
     /// it: a missing section reads as unseen.
-    fn save(&self, key: SectionKey) {
-        let (Some(path), Some(section)) = (self.path(key), self.get(key)) else {
+    fn save(&mut self, key: SectionKey) {
+        if self.dir.is_none() {
+            return;
+        }
+        let Some((section, _)) = self.sections.get(&key) else {
             return;
         };
-        if section.is_unseen() {
-            let _ = std::fs::remove_file(&path);
-            return;
-        }
-        let written = std::fs::create_dir_all(path.parent().expect("a section file has a folder"))
-            .and_then(|()| crate::util::write_atomic(&path, &section::encode(key, section)));
-        if let Err(error) = written {
-            tracing::warn!("Failed to save distant terrain {}: {error}", path.display());
-        }
+        let bytes = (!section.is_unseen()).then(|| section::encode(key, section));
+        // Pomme's file goes once the region holding it now is written.
+        let retire = self
+            .legacy
+            .remove(&key)
+            .then(|| self.legacy_path(key))
+            .flatten();
+        self.regions.put(key, bytes, retire);
     }
 
     /// Writes every section changed since it was last written; without a
@@ -250,12 +319,19 @@ impl World {
         for key in std::mem::take(&mut self.unsaved) {
             self.save(key);
         }
+        self.regions.flush();
     }
 
     /// Whether dropping the world would lose nothing.
     pub fn is_saved(&self) -> bool {
-        self.in_memory || self.unsaved.is_empty()
+        self.in_memory || self.unsaved.is_empty() && self.regions.is_saved()
     }
+}
+
+/// Eternal: where a dimension's folder keeps its regions, versioned with
+/// the format.
+fn regions_dir(dir: Option<&PathBuf>) -> Option<PathBuf> {
+    Some(dir?.join("regions-v3"))
 }
 
 /// A column's place in a Z-order curve over x and z. Columns taken in in
@@ -391,12 +467,12 @@ pub(crate) mod tests {
         let level0 = SectionKey::of_vanilla(0, 103, 0, 0);
         world.insert_update(&stone(103, 0, 0, 9));
         world.flush();
-        assert!(world.path(level0).unwrap().exists());
+        assert!(World::new(Some(dir.clone())).load(level0));
         let mut cleared = stone(103, 0, 0, voxel::AIR);
         cleared.fill_for_test(voxel::compose(0x0F, voxel::AIR, 0), 0);
         world.insert_update(&cleared);
         world.flush();
-        assert!(!world.path(level0).unwrap().exists());
+        assert!(!World::new(Some(dir.clone())).load(level0));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -421,8 +497,9 @@ pub(crate) mod tests {
         // The first, dropped, was written on the way out.
         let first = SectionKey::of_vanilla(0, 0, 0, 0);
         assert!(world.get(first).is_none());
-        assert!(world.path(first).unwrap().exists());
         assert!(world.load(first));
+        world.flush();
+        assert!(World::new(Some(dir.clone())).load(first), "and on disk");
 
         let missing = |x| SectionKey {
             level: 0,
@@ -490,6 +567,54 @@ pub(crate) mod tests {
             assert!(reread.load(SectionKey::of_vanilla(level, 5, 0, 0)));
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Moves a dimension's Pomme section files (`DISTANT_DIR`) into regions
+    /// and reports what it took: `DISTANT_DIR=… cargo test --release
+    /// migrate_a_real_world -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a generated world"]
+    fn migrate_a_real_world() {
+        let dir = PathBuf::from(std::env::var("DISTANT_DIR").expect("DISTANT_DIR"));
+        let keys: Vec<SectionKey> = std::fs::read_dir(dir.join("sections-v2"))
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                let mut parts = name.strip_suffix(".bin")?.split('.');
+                let mut next = || parts.next()?.parse::<i32>().ok();
+                Some(SectionKey {
+                    level: next()? as u8,
+                    x: next()?,
+                    y: next()?,
+                    z: next()?,
+                })
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let mut world = World::new(Some(dir.clone()));
+        for &key in &keys {
+            assert!(world.load(key));
+        }
+        world.flush();
+        let migrated = start.elapsed();
+        let regions: Vec<_> = std::fs::read_dir(dir.join("regions-v3")).unwrap().collect();
+        let bytes: u64 = regions
+            .iter()
+            .map(|entry| entry.as_ref().unwrap().metadata().unwrap().len())
+            .sum();
+        let start = std::time::Instant::now();
+        let mut world = World::new(Some(dir.clone()));
+        for &key in &keys {
+            assert!(world.load(key), "{key:?} kept");
+        }
+        println!(
+            "{} sections into {} regions, {} MB, in {migrated:?}; read back in {:?}; {} old files left",
+            keys.len(),
+            regions.len(),
+            bytes >> 20,
+            start.elapsed(),
+            std::fs::read_dir(dir.join("sections-v2")).unwrap().count(),
+        );
     }
 
     /// A column of four sections, the lowest stone, lit `light` if any.

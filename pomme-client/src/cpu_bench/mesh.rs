@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use criterion::Criterion;
 
-use super::fixtures::{Assets, Scene, build_world};
+use super::fixtures::{Assets, Scene, build_glass_world, build_world};
 use crate::position::ChunkPos;
 
 pub fn bench(c: &mut Criterion, assets: &Assets) {
@@ -28,5 +28,22 @@ pub fn bench(c: &mut Criterion, assets: &Assets) {
             })
         });
     }
+    // Eternal: glass towers, with Connected Glass on and then off.
+    let store = build_glass_world(assets.block_state_table);
+    let sections = 0..store.section_count();
+    for (name, on) in [("glass", true), ("glass_unconnected", false)] {
+        crate::renderer::chunk::ctm::set_options(true, on);
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                black_box(dispatcher.mesh_sections_now(
+                    &store,
+                    ChunkPos::new(0, 0),
+                    sections.clone(),
+                    0,
+                ))
+            })
+        });
+    }
+    crate::renderer::chunk::ctm::set_options(true, true);
     group.finish();
 }

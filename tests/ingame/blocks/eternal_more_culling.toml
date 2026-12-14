@@ -1,0 +1,149 @@
+# Eternal: More Culling. Sign text, paintings and item frames seen from the front, the
+# back and the side, with the culls off and on: each pair must match.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 0 10"
+
+[[step]]
+expect = { block = "grass_block", at = [500, -61, 499] }
+
+[[step]]
+chat = "/fill 493 -60 500 507 -54 500 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [500, -57, 500] }
+
+[[step]]
+chat = "/summon minecraft:painting 495 -58 499 {facing:2b,variant:\"minecraft:kebab\"}"
+
+[[step]]
+chat = "/summon minecraft:painting 502 -57 499 {facing:2b,variant:\"minecraft:fighters\"}"
+
+[[step]]
+chat = "/summon minecraft:item_frame 499 -59 499 {Facing:2b,Item:{id:\"minecraft:diamond\",count:1}}"
+
+[[step]]
+chat = "/summon minecraft:glow_item_frame 500 -59 499 {Facing:2b,ItemRotation:1b,Item:{id:\"minecraft:oak_log\",count:1}}"
+
+[[step]]
+chat = "/summon minecraft:item_frame 501 -59 499 {Facing:2b,Invisible:1b,Item:{id:\"minecraft:apple\",count:1}}"
+
+[[step]]
+chat = "/setblock 497 -60 494 minecraft:oak_sign[rotation=8]{front_text:{messages:[\"Front side\",\"\",\"\",\"\"]},back_text:{messages:[\"Back side\",\"\",\"\",\"\"]}}"
+
+[[step]]
+chat = "/setblock 503 -60 494 minecraft:oak_hanging_sign[rotation=8]{front_text:{messages:[\"Hanging\",\"front\",\"\",\"\"]},back_text:{messages:[\"Hanging\",\"back\",\"\",\"\"]}}"
+
+[[step]]
+chat = "/setblock 500 -60 494 minecraft:oak_wall_sign[facing=north]{front_text:{messages:[\"Wall\",\"\",\"\",\"\"]}}"
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 500.5 -60 489.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "front_off"
+
+[[step]]
+option = { beam_culling = true, sign_text_culling = true, frame_culling = true, weather_culling = true }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "front_on"
+
+[[step]]
+chat = "/tp @s 500.5 -60 498.2 180 5"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "back_off"
+
+[[step]]
+option = { beam_culling = true, sign_text_culling = true, frame_culling = true, weather_culling = true }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "back_on"
+
+[[step]]
+chat = "/tp @s 491.5 -59 498.6 -90 0"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "side_off"
+
+[[step]]
+option = { beam_culling = true, sign_text_culling = true, frame_culling = true, weather_culling = true }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "side_on"
+
+[[step]]
+chat = "/tp @s 498.5 -59 496.5 0 0"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "close_off"
+
+[[step]]
+option = { beam_culling = true, sign_text_culling = true, frame_culling = true, weather_culling = true }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "close_on"
