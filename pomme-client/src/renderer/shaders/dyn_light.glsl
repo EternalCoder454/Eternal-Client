@@ -5,8 +5,12 @@ float dynamic_block_level(vec3 rel) {
     int count = int(dyn_info.x);
     float best = 0.0;
     for (int i = 0; i < count; i++) {
+        // Positions arrive camera-relative (`CameraUniform::with_dynamic_lights`).
         vec4 l = dyn_lights[i];
-        best = max(best, l.w - distance(l.xyz - camera_pos.xyz, rel));
+        vec3 d = l.xyz - rel;
+        float d2 = dot(d, d);
+        // Outside the radius `l.w - dist` is <= 0 and can't beat `best`.
+        if (d2 < l.w * l.w) best = max(best, l.w - sqrt(d2));
     }
     return best;
 }

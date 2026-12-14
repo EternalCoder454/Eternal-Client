@@ -877,6 +877,15 @@ impl CameraUniform {
     /// Eternal: the dynamic lights this frame's shaders see.
     pub fn with_dynamic_lights(mut self, lights: &super::dynamic_lights::DynamicLights) -> Self {
         self.dynamic = *lights;
+        // Camera-relative on the CPU, once a frame, so the shaders skip a
+        // subtraction per light per vertex. Same f32 subtraction they did.
+        let eye = self.camera_pos;
+        let count = (lights.info[0] as usize).min(lights.lights.len());
+        for l in &mut self.dynamic.lights[..count] {
+            l[0] -= eye[0];
+            l[1] -= eye[1];
+            l[2] -= eye[2];
+        }
         self
     }
 
