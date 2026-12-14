@@ -1,0 +1,6 @@
+{
+  "id": "example-terrain",
+  "name": "Example Terrain",
+  "version": "1.0.0",
+  "description": "Raises mountains: more land where the terrain is already high and inland."
+}

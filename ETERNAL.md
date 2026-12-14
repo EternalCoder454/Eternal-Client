@@ -211,6 +211,47 @@ Things to know:
 - Plugins are code running with your permissions, like Fabric mods. Install
   only ones you trust.
 
+## Server plugins (per-world, singleplayer only)
+
+A server plugin is a native library (`.so` / `.dll`) that reshapes ONE singleplayer world,
+built against `eternal-server-plugin-api` (separate from the client's `eternal-plugin-api`).
+Install: `<game dir>/server_plugins/<id>/plugin.json` + the library
+(`lib<id>.so`, `<id>.dll`; dashes in the id become underscores; `"library"` overrides).
+`plugin.json`: `{ "id", "name", "version", "description" }`.
+
+- Choose them in Create World > More > Plugins (ON/OFF per plugin). The world sidecar stores
+  `server_plugins: [{id, version}]`. Edit World lists them read-only (changing worldgen plugins
+  on an existing world would reshape new chunks against old ones).
+- Only the integrated server of a world that lists them loads them (`PluginSession` in
+  `pomme-singleplayer/src/server_plugins.rs`, dropped after the server stops: hooks cleared, instances
+  destroyed, library unloaded). Multiplayer never loads one; a vanilla server join afterwards is untouched.
+- Opening a world whose plugin is missing is refused with a message (terrain would differ). A different
+  installed version only logs a warning.
+- ABI: `SERVER_ABI_VERSION = 1`, entry `eternal_server_plugin_entry(abi) -> *const ServerPluginVTable`,
+  append-only tables with `size`. A panic is caught; the plugin is turned off for the session.
+- Hooks (SteelMC `steel-worldgen/src/eternal_hooks.rs`, `// Eternal:` call sites in `noise/noise_chunk.rs`,
+  `utils.rs`, `biomes/climate_sampler.rs`, `steel-core` `server/run_loop.rs` + `server/mod.rs`):
+  Steel's density functions are transpiled at build time, so hooks are post-filters on router values.
+  - `FinalDensity` (terrain): per block after interpolation + beardifier, and in the surface-height scans.
+    The air-skip shortcut and the `preliminary_surface + 16` height cap are off while it is hooked.
+    The hook can read vanilla Depth/Continentalness/Erosion/Ridges/Temperature/Vegetation via `Sampler`.
+  - Climate entries (Temperature, Vegetation, Continentalness, Erosion, Depth, Ridges): the overworld biome
+    source only (biomes, not terrain shape).
+  - `world_loaded(dimension, seed)` and `tick(n)`.
+  - Read-only host values: min_y, height, sea_level (compiled constants, not changeable).
+  - Overworld only. Not hookable: the internal spline/offset/factor/jaggedness (baked into the compiled
+    final density), the preliminary surface level, aquifer noise, noise settings.
+- Write one: `[lib] crate-type = ["cdylib"]`, depend on `eternal-server-plugin-api`, implement `ServerPlugin`
+  (`create`, `hooked_entries`, `router`, `world_loaded`, `tick`), `export_server_plugin!(Type)`.
+  Complete example: `plugins/example-terrain` (raises inland land via FinalDensity, reads Erosion and
+  Continentalness). Hooks run on many threads at once: keep state behind locks, keep `router` cheap
+  (it is called per block of new terrain).
+- Tests: `cargo test -p eternal-server-plugin-api --features host`, `cargo test -p pomme-singleplayer server_plugins`,
+  Steel `cargo test -p steel-worldgen eternal_hooks`, client `server_plugins`/`world_list`;
+  in-game `world/server_plugin_terrain`, `world/server_plugin_multiplayer` (the runner copies
+  `tests/ingame/fixtures/server_plugins/` into the game dir; build `example-terrain` and copy its library
+  there first).
+
 ## UI: GPUI inside the game
 
 Menus can be written with GPUI, Zed's UI framework: a declarative tree of

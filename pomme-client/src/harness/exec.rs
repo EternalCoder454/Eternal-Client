@@ -44,12 +44,7 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         Command::Chat { text } => {
             // Eternal: a script can't know the test server's port, so
             // `{server_host}` and `{server_port}` stand for the joined one.
-            let text = match core.joined_address().and_then(|a| a.rsplit_once(':')) {
-                Some((host, port)) => text
-                    .replace("{server_host}", host)
-                    .replace("{server_port}", port),
-                None => text.clone(),
-            };
+            let text = expand_server(text);
             connection.packet_tx.send_chat(text);
             Ok(Value::Null)
         }
@@ -227,7 +222,9 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
                 Value::Null
             }),
         Command::Text { text } => {
-            core.input.type_text(text.clone());
+            // Eternal: the test server's address, remembered across a
+            // singleplayer world, for the Direct Connection field.
+            core.input.type_text(expand_server(text));
             Ok(Value::Null)
         }
         Command::MouseDown { button } | Command::MouseUp { button } => {
@@ -544,4 +541,28 @@ fn gui_scale(core: &AppCore, gfx: &crate::app::phases::Gfx) -> f32 {
     let w = gfx.renderer.screen_width() as f32;
     let h = gfx.renderer.screen_height() as f32;
     core.menu.gui_scale(w, h)
+}
+
+/// Eternal: the address of the first server the client joined, kept for the
+/// rest of the run so a script can come back to it after a singleplayer world.
+static TEST_SERVER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Remembers the first joined server's `host:port`.
+pub(crate) fn remember_server(address: &str) {
+    if let Ok(mut slot) = TEST_SERVER.lock()
+        && slot.is_none()
+    {
+        *slot = Some(address.to_owned());
+    }
+}
+
+/// `text` with `{server_host}` and `{server_port}` filled in.
+fn expand_server(text: &str) -> String {
+    let address = TEST_SERVER.lock().ok().and_then(|s| s.clone());
+    match address.as_deref().and_then(|a| a.rsplit_once(':')) {
+        Some((host, port)) => text
+            .replace("{server_host}", host)
+            .replace("{server_port}", port),
+        None => text.to_owned(),
+    }
 }

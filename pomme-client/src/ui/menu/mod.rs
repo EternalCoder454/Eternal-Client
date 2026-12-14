@@ -36,6 +36,7 @@ mod servers;
 mod splash;
 pub(crate) use splash::java_lines;
 mod title_screen;
+mod world_plugins; // Eternal
 mod worlds;
 
 use std::path::{Path, PathBuf};

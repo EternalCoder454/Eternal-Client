@@ -3,7 +3,7 @@
 //! paths as its UI, for in-game integration tests.
 
 pub(crate) mod buttons;
-mod exec;
+pub(crate) mod exec;
 mod protocol;
 mod script;
 mod socket;

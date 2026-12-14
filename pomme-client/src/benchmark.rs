@@ -239,6 +239,7 @@ pub fn bench_world(game_dir: &Path, version: &str) -> String {
             difficulty: Difficulty::Peaceful,
             seed: "pomme".to_owned(),
             opts: Default::default(),
+            server_plugins: Vec::new(),
             version: version.to_owned(),
             incompatible: false,
             extra: Default::default(),

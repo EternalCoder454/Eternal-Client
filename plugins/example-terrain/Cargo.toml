@@ -1,0 +1,15 @@
+[package]
+name = "example-terrain"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "An Eternal Client server plugin: taller mountains through the final-density hook"
+publish = false
+
+[lib]
+# A server plugin is a C-ABI shared library: libexample_terrain.so on Linux,
+# example_terrain.dll on Windows.
+crate-type = ["cdylib"]
+
+[dependencies]
+eternal-server-plugin-api = { path = "../../eternal-server-plugin-api" }

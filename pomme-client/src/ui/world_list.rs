@@ -158,6 +158,10 @@ pub struct WorldSummary {
     /// Eternal: world type, structures and bonus chest.
     #[serde(default)]
     pub opts: WorldGenOptions,
+    /// Eternal: the server plugins the world was created with, by id and
+    /// version. They shape its terrain, so the world won't open without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub server_plugins: Vec<eternal_server_plugin_api::manifest::PluginRef>,
     pub version: String,
     /// Vanilla `!LevelSummary::isCompatible`, checked on load rather than
     /// stored.
@@ -347,6 +351,7 @@ mod tests {
             folder: folder.to_owned(),
             last_played,
             opts: WorldGenOptions::default(),
+            server_plugins: Vec::new(),
             game_mode: GameMode::Survival,
             hardcore: false,
             allow_commands: false,
@@ -388,6 +393,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn server_plugins_round_trip_and_old_sidecars_have_none() {
+        let mut world = summary("A", "a", 1);
+        // Nothing to store: the key stays out of the sidecar.
+        assert!(!serde_json::to_string(&world).unwrap().contains("server_plugins"));
+        world.server_plugins = vec![eternal_server_plugin_api::manifest::PluginRef {
+            id: "tectonic".into(),
+            version: "0.1.0".into(),
+        }];
+        let json = serde_json::to_string(&world).unwrap();
+        let back: WorldSummary = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.server_plugins, world.server_plugins);
+        // A sidecar from before server plugins reads as none.
+        let old = json.replace(r#","server_plugins":[{"id":"tectonic","version":"0.1.0"}]"#, "");
+        assert!(!old.contains("tectonic"));
+        let old: WorldSummary = serde_json::from_str(&old).unwrap();
+        assert!(old.server_plugins.is_empty());
     }
 
     #[test]

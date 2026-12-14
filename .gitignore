@@ -13,3 +13,8 @@ __pycache__/
 # Eternal: temporary copies of the user's own packs for tests, never committed
 tests/ingame/fixtures/resourcepacks/tmp*
 tests/ingame/fixtures/resourcepacks/*.zip
+
+# Eternal: built server plugin libraries the in-game scripts install.
+tests/ingame/fixtures/server_plugins/*/*.so
+tests/ingame/fixtures/server_plugins/*/*.dll
+tests/ingame/fixtures/server_plugins/*/*.dylib

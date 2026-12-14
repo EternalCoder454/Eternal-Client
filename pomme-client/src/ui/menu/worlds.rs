@@ -546,6 +546,8 @@ pub(super) enum CreateTab {
     Game,
     World,
     More,
+    /// Eternal: the server plugins page, opened from More.
+    Plugins,
 }
 
 /// Vanilla offers three modes here but stores two: hardcore is Survival plus a
@@ -607,6 +609,9 @@ pub(super) struct CreateWorldState {
     pub(super) difficulty: Difficulty,
     /// Eternal: World Type, Generate Structures and Bonus Chest.
     pub(super) opts: crate::ui::world_list::WorldGenOptions,
+    /// Eternal: the server plugins installed, and the ids ticked.
+    pub(super) installed: Vec<eternal_server_plugin_api::manifest::Installed>,
+    pub(super) plugins: Vec<String>,
     /// `None` until the player touches the control, which is when vanilla stops
     /// deriving it from the game mode.
     pub(super) allow_commands: Option<bool>,
@@ -632,7 +637,7 @@ impl CreateWorldState {
         match self.tab {
             CreateTab::Game => Some(TextTarget::WorldName),
             CreateTab::World => Some(TextTarget::WorldSeed),
-            CreateTab::More => None,
+            CreateTab::More | CreateTab::Plugins => None,
         }
     }
 
@@ -668,6 +673,7 @@ impl MainMenu {
         key_bindings: &KeyBindings,
     ) {
         self.create = CreateWorldState::default();
+        self.create.installed = self.scan_server_plugins();
         self.world_name
             .set_value("New World", (NAME_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
         self.world_seed.clear();
@@ -750,7 +756,8 @@ impl MainMenu {
         let tabs_end = bar_x + tabs.len() as f32 * tab_w;
         for (i, (tab, label)) in tabs.into_iter().enumerate() {
             let x = bar_x + tab_w * i as f32;
-            let active = self.create.tab == tab;
+            let active = self.create.tab == tab
+                || (tab == CreateTab::More && self.create.tab == CreateTab::Plugins);
             let hovered = common::hit_test(cursor, [x, 0.0, tab_w, tab_h]);
             any_hovered |= hovered;
             let sprite = match (active, hovered) {
@@ -819,7 +826,7 @@ impl MainMenu {
             CreateTab::World => {
                 btn_h + row_gap + field_block + row_gap + btn_h * 2.0 + LABEL_GAP * gs
             }
-            CreateTab::More => btn_h * 3.0 + row_gap * 2.0,
+            CreateTab::More | CreateTab::Plugins => btn_h * 3.0 + row_gap * 2.0,
         };
         let mut y = tab_h + (screen_h - footer_h - tab_h - stack_h) / 6.0;
         let opt_w = OPTION_W * gs;
@@ -1006,6 +1013,36 @@ impl MainMenu {
                     inert(&mut elements, &mut any_hovered, opt_x, y, opt_w, label);
                     y += btn_h + row_gap;
                 }
+                // Eternal: server plugins, under vanilla's three.
+                let label = match self.create.plugins.len() {
+                    0 => "Plugins".to_owned(),
+                    n => format!("Plugins ({n})"),
+                };
+                if push_button(
+                    &mut elements,
+                    &mut any_hovered,
+                    cursor,
+                    opt_x,
+                    y,
+                    opt_w,
+                    btn_h,
+                    gs,
+                    &label,
+                    true,
+                ) && clicked
+                {
+                    self.create.tab = CreateTab::Plugins;
+                }
+            }
+            CreateTab::Plugins => {
+                self.build_create_plugins_page(
+                    &mut elements,
+                    &mut any_hovered,
+                    input,
+                    cx,
+                    tab_h + 10.0 * gs,
+                    gs,
+                );
             }
         }
 
@@ -1119,6 +1156,7 @@ impl MainMenu {
             difficulty: self.create.difficulty(),
             seed: self.world_seed.value().trim().to_owned(),
             opts: self.create.opts,
+            server_plugins: self.chosen_server_plugins(),
             version: self.version.clone(),
             incompatible: false,
             extra: Default::default(),
@@ -1315,6 +1353,9 @@ impl MainMenu {
         {
             self.set_screen(Screen::WorldList, key_bindings);
         }
+
+        // Eternal: the world's server plugins, read-only.
+        self.push_edit_world_plugins(&mut elements, &folder, cx, y + btn_h + 8.0 * gs, gs);
 
         push_bottom_text(
             &mut elements,

@@ -618,6 +618,12 @@ fn run_script(
         &Path::new(SCRIPT_DIR).join(RESOURCE_PACKS),
         &game_dir.join("resourcepacks"),
     )?;
+    // Eternal: server plugins a script lists under fixtures/server_plugins.
+    let _ = std::fs::remove_dir_all(game_dir.join("server_plugins"));
+    copy_dir(
+        &Path::new(SCRIPT_DIR).join("fixtures/server_plugins"),
+        &game_dir.join("server_plugins"),
+    )?;
     // Options a script saved would otherwise start the next one.
     let _ = std::fs::remove_file(game_dir.join("options.json"));
     // Eternal: or a script's `options_json` starts it, as a restart would.

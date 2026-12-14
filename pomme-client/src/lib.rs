@@ -50,6 +50,7 @@ pub(crate) mod resources;
 // Eternal: shrinks collections left mostly empty by an unload.
 mod shaderpack;
 mod shrink;
+mod server_plugins; // Eternal
 mod singleplayer;
 mod sky_probe; // Eternal
 #[cfg(test)]

@@ -1,0 +1,529 @@
+# Eternal: a world made with the Example Terrain server plugin (chosen in Create
+# World's More > Plugins) generates different terrain than the same seed
+# without it, and the next plain world with that seed is vanilla again (same surface
+# height at the origin), so nothing the plugin hooked outlives its world.
+# Pixels are compared by eye, not matched: Steel's tree and mushroom
+# decoration varies a little between runs of one seed.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " PLAIN"
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "777"
+
+[[step]]
+screenshot = "plain_world_tab"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [320, 30]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "PLAIN"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+expect = { block = "bedrock", at = [0, -64, 0] }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 0 150 0 0 20"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [0.5, 76.0, 0.5] } }
+
+[[step]]
+screenshot = "plain_a"
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Save and Quit to Title"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " TECT"
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "777"
+
+[[step]]
+screenshot = "tect_world_tab"
+
+[[step]]
+cursor = [444, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Plugins"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "plugins_page_off"
+
+[[step]]
+cursor_to_button = "OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "plugins_page_on"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "more_tab_with_plugin"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [320, 30]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "TECT"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 0 150 0 0 20"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position_min = [0.0, 77.0, 0.0], position_max = [1.0, 400.0, 1.0] } }
+
+[[step]]
+screenshot = "plugin"
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Save and Quit to Title"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " AGAIN"
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "777"
+
+[[step]]
+screenshot = "again_world_tab"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [320, 30]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "AGAIN"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/tp @s 0 150 0 0 20"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+chat = "/execute positioned 0 0 0 positioned over world_surface run tp @s ~ ~ ~"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { player = { position = [0.5, 76.0, 0.5] } }
+
+[[step]]
+screenshot = "plain_b"
+

@@ -2555,6 +2555,11 @@ impl AppCore {
             Some(ServerPackStatus::Disabled) => PackPromptStatus::Declined,
             None | Some(ServerPackStatus::Prompt) => PackPromptStatus::Pending,
         };
+        // Eternal: the harness remembers the test server across a world.
+        #[cfg(feature = "test-harness")]
+        if let Some(server) = &server {
+            crate::harness::exec::remember_server(&server.address);
+        }
         self.joined_server = server;
     }
 

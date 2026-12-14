@@ -1683,6 +1683,14 @@ name = "eternal-plugin-api"
 version = "1.0.0"
 
 [[package]]
+name = "eternal-server-plugin-api"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "eternal-ui"
 version = "0.1.0"
 dependencies = [
@@ -1738,6 +1746,13 @@ name = "example-hud"
 version = "1.0.0"
 dependencies = [
  "eternal-plugin-api",
+]
+
+[[package]]
+name = "example-terrain"
+version = "1.0.0"
+dependencies = [
+ "eternal-server-plugin-api",
 ]
 
 [[package]]
@@ -4715,6 +4730,7 @@ dependencies = [
  "crossbeam-channel",
  "discord-rich-presence",
  "eternal-plugin-api",
+ "eternal-server-plugin-api",
  "eternal-ui",
  "eternal-zoom",
  "fastrand",
@@ -4875,12 +4891,15 @@ dependencies = [
 name = "pomme-singleplayer"
 version = "0.1.0"
 dependencies = [
+ "eternal-server-plugin-api",
+ "libloading 0.9.1",
  "pomme-protocol",
  "rayon",
  "steel-core",
  "steel-login",
  "steel-registry",
  "steel-utils",
+ "steel-worldgen",
  "tokio",
  "tokio-util",
  "toml",

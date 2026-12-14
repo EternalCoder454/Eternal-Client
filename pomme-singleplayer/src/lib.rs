@@ -36,7 +36,9 @@ use tokio::runtime::{Builder, Runtime};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+mod server_plugins;
 mod terrain;
+pub use server_plugins::{PluginSession, ServerPluginSpec};
 pub use terrain::{PreviewColumn, TerrainPreviews};
 
 /// The furthest render distance the client offers, which the server's
@@ -71,6 +73,8 @@ pub struct LaunchOptions {
     pub allow_commands: bool,
     /// Eternal: Create World's More tab options.
     pub world: WorldOptions,
+    /// Eternal: the world's server plugins, resolved to their libraries.
+    pub server_plugins: Vec<ServerPluginSpec>,
     pub transport: ServerTransport,
 }
 
@@ -315,6 +319,15 @@ fn drive(
     live: Arc<Live>,
     previews: &OnceLock<Arc<TerrainPreviews>>,
 ) {
+    // Eternal: this world's server plugins. Declared before the runtimes so
+    // it drops after them: the hooks go away only once nothing generates.
+    let _plugins = match report_failure(
+        started,
+        PluginSession::start(&options.server_plugins, &options.save_path),
+    ) {
+        Some(session) => session,
+        None => return,
+    };
     let (main_threads, chunk_threads) = runtime_threads();
     let runtimes = runtime("chunk-worker", chunk_threads).and_then(|chunk| {
         runtime("server-worker", main_threads).map(|main| (Arc::new(chunk), main))
@@ -608,6 +621,7 @@ mod tests {
             difficulty: Difficulty::Peaceful,
             allow_commands: true,
             world: super::WorldOptions::default(),
+            server_plugins: Vec::new(),
             // Nothing joins, so the server reads end of file and writes
             // nowhere.
             transport: ServerTransport {

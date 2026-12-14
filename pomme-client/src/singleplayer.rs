@@ -185,6 +185,28 @@ mod steel {
         }
     }
 
+    /// Eternal: resolves the plugins `world` lists to libraries.
+    fn server_plugin_specs(
+        world: &WorldSummary,
+        dir: &Path,
+    ) -> Result<Vec<pomme_singleplayer::ServerPluginSpec>, String> {
+        if world.server_plugins.is_empty() {
+            return Ok(Vec::new());
+        }
+        let folder = crate::server_plugins::dir_for_save(dir)
+            .ok_or_else(|| "Cannot find the server_plugins folder".to_owned())?;
+        let installed = eternal_server_plugin_api::manifest::discover(&folder);
+        let plan = crate::server_plugins::plan_open(&world.server_plugins, &installed)?;
+        for warning in &plan.warnings {
+            tracing::warn!("{warning}");
+        }
+        Ok(plan
+            .libraries
+            .into_iter()
+            .map(|(id, library)| pomme_singleplayer::ServerPluginSpec { id, library })
+            .collect())
+    }
+
     /// Starts `world` and hands back the client's end of the pipe.
     pub fn open(
         world: &WorldSummary,
@@ -200,6 +222,9 @@ It was last played in version {}.",
                 world.version
             ));
         }
+        // Eternal: the world's server plugins must all be installed, or its
+        // terrain would generate differently.
+        let server_plugins = server_plugin_specs(world, dir)?;
         let lock = SessionLock::take(dir)?;
         let (client, server) = memory_pipes();
 
@@ -229,6 +254,7 @@ It was last played in version {}.",
                 generate_structures: world.opts.generate_structures,
                 bonus_chest: world.opts.bonus_chest,
             },
+            server_plugins,
             transport: ServerTransport {
                 read: Box::new(server.rx),
                 write: Box::new(server.tx),
