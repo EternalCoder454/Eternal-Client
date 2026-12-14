@@ -4963,6 +4963,24 @@ pub fn update_game(
         let cursor = core.input.cursor_pos();
         let raw_left = core.input.left_just_pressed();
         let raw_right = core.input.right_just_pressed();
+        // Eternal: Mouse Tweaks' options for this frame (`ui/mouse_tweaks.rs`).
+        {
+            use crate::ui::mouse_tweaks;
+            let c = &core.menu.controls;
+            let on_hypixel = !game.singleplayer
+                && crate::app::input::inv_move::is_hypixel(&crate::ui::eternal_debug::server());
+            mouse_tweaks::configure(mouse_tweaks::Settings {
+                rmb_drag: c.mt_rmb_drag,
+                lmb_drag: c.mt_lmb_drag,
+                shift_drag: c.mt_shift_drag,
+                wheel: c.mt_wheel,
+                wheel_direction: mouse_tweaks::WheelDirection::from_index(c.mt_wheel_direction),
+                last_first: c.mt_last_first,
+                alt_drop: c.mt_alt_drop,
+                alt_held: core.input.alt_held(),
+                blocked: on_hypixel && !c.mt_hypixel,
+            });
+        }
         let recipe_context = if game.inventory_open {
             Some((
                 crate::ui::recipe_book::RecipeBookScreenSpec::player(0),
@@ -5618,7 +5636,56 @@ pub fn update_game(
                 &game.cursor_item,
                 !ops.is_empty(),
             );
+            let sorting = sort_click.is_some();
             ops.extend(sort_click);
+            // Eternal: Mouse Tweaks' wheel over a slot, with the cursor
+            // empty and no click, sort or bundle scroll in the way.
+            if ops.is_empty()
+                && !sorting
+                && menu_scroll.1 != 0.0
+                && !bundle_scrolls
+                && !item_extras::search_focused()
+                && let Some(slot) = hovered
+            {
+                let slots = game.menu_slots();
+                let n = slots.len() as u16;
+                let storage = matches!(
+                    game.open_container.as_ref().map(|c| c.screen),
+                    Some(
+                        ContainerScreen::Chest { .. }
+                            | ContainerScreen::ShulkerBox
+                            | ContainerScreen::Hopper
+                            | ContainerScreen::Dispenser
+                    )
+                );
+                let sides = match &game.open_container {
+                    None => Some(crate::ui::mouse_tweaks::Sides {
+                        above: 9..36,
+                        below: 36..45,
+                    }),
+                    Some(_) if storage => Some(crate::ui::mouse_tweaks::Sides {
+                        above: 0..n.saturating_sub(36),
+                        below: n.saturating_sub(36)..n,
+                    }),
+                    Some(_) => None,
+                };
+                if let Some(sides) = sides
+                    && !crate::player::is_creative(game.player.game_mode)
+                {
+                    let kind = game
+                        .open_container
+                        .as_ref()
+                        .map_or(ContainerKind::Player, |c| c.click_kind(&game.recipe_book));
+                    ops.extend(crate::ui::mouse_tweaks::wheel(
+                        kind,
+                        slots,
+                        &game.cursor_item,
+                        slot,
+                        menu_scroll.1,
+                        &sides,
+                    ));
+                }
+            }
             (clicked_outside, ops)
         };
         close_inventory = clicked_outside;

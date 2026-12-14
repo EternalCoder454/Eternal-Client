@@ -223,6 +223,61 @@ impl MainMenu {
                      random time between Min and Max, as a player's clicks would.",
                 ),
             ],
+            // Eternal: Mouse Tweaks and More Mouse Tweaks.
+            vec![
+                header("Mouse Tweaks"),
+                setting(
+                    format!("{MT_RMB} {}", on_off(o.mt_rmb_drag)),
+                    "Drag with the right button while carrying an item to put one into each \
+                     slot you pass over, once per slot, including slots already holding it.",
+                ),
+                setting(
+                    format!("{MT_LMB} {}", on_off(o.mt_lmb_drag)),
+                    "Drag with the left button while carrying an item to pick up the matching \
+                     stacks you pass over, when they fit. Replaces vanilla's left-drag spread.",
+                ),
+                setting(
+                    format!("{MT_SHIFT} {}", on_off(o.mt_shift_drag)),
+                    "Hold Shift and drag across slots to shift-click each one.",
+                ),
+                setting(
+                    format!("{MT_WHEEL} {}", on_off(o.mt_wheel)),
+                    "Scroll over a stack to move one item between a chest and your \
+                     inventory (or your main rows and hotbar). Needs an empty cursor.",
+                ),
+                setting(
+                    format!(
+                        "{MT_WHEEL_DIRECTION} {}",
+                        crate::ui::mouse_tweaks::WheelDirection::from_index(o.mt_wheel_direction)
+                            .label()
+                    ),
+                    "Normal: down moves an item out of the slot, up pulls one in. Inverted \
+                     swaps them. Position-Aware: up moves toward the other inventory when \
+                     it is above the slot, and pulls from it when it is below.",
+                ),
+                setting(
+                    format!(
+                        "{MT_SEARCH} {}",
+                        if o.mt_last_first {
+                            "Last to First"
+                        } else {
+                            "First to Last"
+                        }
+                    ),
+                    "Which end of the other inventory the wheel looks at first.",
+                ),
+                setting(
+                    format!("{MT_ALT} {}", on_off(o.mt_alt_drop)),
+                    "More Mouse Tweaks: Alt + left-click drops a stack, and dragging with Alt \
+                     held drops each stack you pass over.",
+                ),
+                setting(
+                    format!("{MT_HYPIXEL} {}", on_off(o.mt_hypixel)),
+                    "The tweaks work on Hypixel too. Off by default: Hypixel does not list \
+                     Mouse Tweaks as allowed, and it sends several clicks for one mouse \
+                     action. Turn it on at your own risk.",
+                ),
+            ],
             // Eternal: InvMove (`app/input/inv_move.rs`).
             vec![
                 header("Inventory Movement"),

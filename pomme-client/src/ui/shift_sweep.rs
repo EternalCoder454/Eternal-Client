@@ -18,6 +18,9 @@ thread_local! {
 
 /// A shift-click on `slot` with `kind`'s button starts a sweep.
 pub fn start(kind: QuickCraftKind, slot: u16) {
+    if !super::mouse_tweaks::shift_drag_enabled() {
+        return;
+    }
     SWEEP.with_borrow_mut(|sweep| *sweep = Some((kind, vec![slot])));
 }
 
@@ -30,6 +33,9 @@ pub fn step(
     slots: &[ItemStack],
 ) -> Option<ClickOperation> {
     SWEEP.with_borrow_mut(|sweep| {
+        if !super::mouse_tweaks::shift_drag_enabled() {
+            *sweep = None;
+        }
         let (kind, moved) = sweep.as_mut()?;
         let held = match kind {
             QuickCraftKind::Left => input.left_held,

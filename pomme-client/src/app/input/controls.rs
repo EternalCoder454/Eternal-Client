@@ -37,6 +37,23 @@ pub struct ControlOptions {
     pub inv_move_sneak: bool,
     /// Eternal: InvMove works on Hypixel too.
     pub inv_move_hypixel: bool,
+    /// Eternal: Mouse Tweaks (`ui/mouse_tweaks.rs`): right-drag one item per
+    /// slot.
+    pub mt_rmb_drag: bool,
+    /// Left-drag with an item picks up matching stacks.
+    pub mt_lmb_drag: bool,
+    /// Shift-drag shift-clicks each slot dragged over.
+    pub mt_shift_drag: bool,
+    /// The wheel moves items between inventories.
+    pub mt_wheel: bool,
+    /// 0 Normal, 1 Inverted, 2 Position-Aware.
+    pub mt_wheel_direction: u8,
+    /// The wheel searches the other inventory last slot first.
+    pub mt_last_first: bool,
+    /// More Mouse Tweaks: Alt-click and Alt-drag drop stacks.
+    pub mt_alt_drop: bool,
+    /// The tweaks work on Hypixel too.
+    pub mt_hypixel: bool,
 }
 
 /// Eternal: Sort Click Delay's range and step, in milliseconds.
@@ -62,6 +79,14 @@ impl Default for ControlOptions {
             inv_move: true,
             inv_move_sneak: false,
             inv_move_hypixel: false,
+            mt_rmb_drag: true,
+            mt_lmb_drag: true,
+            mt_shift_drag: true,
+            mt_wheel: true,
+            mt_wheel_direction: 0,
+            mt_last_first: false,
+            mt_alt_drop: true,
+            mt_hypixel: false,
         }
     }
 }
@@ -81,6 +106,7 @@ impl ControlOptions {
     /// The saved options with `sprint_window` brought into its range.
     pub fn sanitized(mut self) -> Self {
         self.sprint_window = self.sprint_window.min(MAX_SPRINT_WINDOW);
+        self.mt_wheel_direction = self.mt_wheel_direction.min(2);
         self.sort_delay_ms = self.sort_delay_ms.clamp(SORT_DELAY_MIN, SORT_DELAY_MAX);
         self.sort_delay_max_ms = self
             .sort_delay_max_ms

@@ -26,6 +26,7 @@ pub mod debug_entries;
 pub mod effects_in_inventory;
 pub mod enchantment;
 pub mod item_extras;
+pub mod mouse_tweaks;
 pub mod sort_plan; // Eternal: fewest-click inventory sort
 // Eternal: the F3 screen as cards.
 pub mod eternal_debug;

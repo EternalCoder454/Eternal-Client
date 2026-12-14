@@ -585,6 +585,13 @@ pub fn resolve_gesture(
     let mut ops = resolve_key_ops(input, hovered, slots, cursor_item);
     // Eternal: a shift-drag moves each slot it passes over.
     ops.extend(super::shift_sweep::step(input, hovered, slots));
+    // Eternal: a Mouse Tweaks drag under way (`mouse_tweaks.rs`).
+    if let Some(tweak) =
+        super::mouse_tweaks::step(input, hovered, kind, slots, cursor_item, outside)
+    {
+        ops.extend(tweak);
+        return (ops, false);
+    }
 
     if let Some(active) = drag {
         if extend_drag(active, input, hovered, kind, slots, cursor_item) {
@@ -664,6 +671,18 @@ pub fn resolve_gesture(
             ops.push(pickup(&click_kind, Some(slot)));
         }
         ops.push(ClickOperation::PickupAll(PickupAllClick { slot }));
+    } else if carrying
+        && let Some(tweak) =
+            super::mouse_tweaks::start_carrying(click_kind, slot, kind, slots, cursor_item)
+    {
+        // Eternal: Mouse Tweaks takes the press instead of a vanilla drag.
+        ops.extend(tweak);
+    } else if !carrying
+        && input.left_pressed
+        && let Some(tweak) = super::mouse_tweaks::start_empty(slot, kind, slots)
+    {
+        // Eternal: More Mouse Tweaks' Alt-click drop.
+        ops.extend(tweak);
     } else if carrying {
         // Vanilla `mouseClicked` starts the drag with no slots; its
         // `mouseDragged` runs later in the same frame, so a press while the

@@ -1244,6 +1244,11 @@ impl InputState {
         self.harness_shift = held;
     }
 
+    /// Eternal: Alt is held (More Mouse Tweaks' drops).
+    pub fn alt_held(&self) -> bool {
+        self.modifiers.state().alt_key()
+    }
+
     pub fn ctrl_held(&self) -> bool {
         #[cfg(feature = "test-harness")]
         if self.harness_ctrl {

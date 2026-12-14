@@ -1,0 +1,331 @@
+# Eternal: Mouse Tweaks and More Mouse Tweaks in a chest (`ui/mouse_tweaks.rs`).
+# A right drag puts one item in each slot it crosses, a left drag from a stack
+# collects the matching stacks, a shift drag shift-clicks each slot, and the
+# wheel moves one item between the chest and the inventory. Every gesture is
+# plain vanilla clicks, checked here against the slots they leave.
+
+
+[[step]]
+option = { gui_scale = 2 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+chat = "/clear"
+
+[[step]]
+chat = "/tp @s 1100.5 -60 0.5 0 0"
+
+[[step]]
+expect = { player = { position = [1100.5, -60.0, 0.5] } }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/setblock 1100 -60 3 minecraft:chest[facing=north]"
+
+[[step]]
+expect = { block = "chest", at = [1100, -60, 3] }
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:cobblestone 10"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:stone 4"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.12 with minecraft:cobblestone 5"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.0 with minecraft:stone 20"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.1 with minecraft:stone 30"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.2 with minecraft:dirt 5"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.3 with minecraft:stone 10"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.18 with minecraft:sand 5"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.19 with minecraft:sand 5"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.20 with minecraft:sand 5"
+
+[[step]]
+chat = "/item replace block 1100 -60 3 container.22 with minecraft:stone 8"
+
+[[step]]
+expect = { slot = 37, item = "stone", count = 4 }
+
+[[step]]
+look_at = [1100.5, -59.5, 3.0]
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+expect = { menu = "generic_9x3" }
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "chest"
+
+[[step]]
+click = { slot = 54, op = "pickup_left" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [248, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+mouse_down = "right"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+cursor = [266, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [284, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [266, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [302, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [320, 131]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "right_drag"
+
+[[step]]
+mouse_up = "right"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { slot = 9, item = "cobblestone", count = 1 }
+
+[[step]]
+expect = { slot = 10, item = "cobblestone", count = 1 }
+
+[[step]]
+expect = { slot = 11, item = "cobblestone", count = 1 }
+
+[[step]]
+expect = { slot = 12, item = "cobblestone", count = 6 }
+
+[[step]]
+expect = { slot = 13, item = "cobblestone", count = 1 }
+
+[[step]]
+click = { slot = 54, op = "pickup_left" }
+
+[[step]]
+expect = { slot = 54, item = "cobblestone", count = 5 }
+
+[[step]]
+click = { slot = 55, op = "pickup_left" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [248, 113]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+cursor = [266, 113]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [284, 113]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [302, 113]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+screenshot = "left_drag"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { slot = 0, item = "air" }
+
+[[step]]
+expect = { slot = 1, item = "air" }
+
+[[step]]
+expect = { slot = 2, item = "dirt", count = 5 }
+
+[[step]]
+expect = { slot = 3, item = "air" }
+
+[[step]]
+click = { slot = 55, op = "pickup_left" }
+
+[[step]]
+expect = { slot = 55, item = "stone", count = 64 }
+
+[[step]]
+modifiers = { shift = true }
+
+[[step]]
+cursor = [248, 149]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 150
+
+[[step]]
+cursor = [266, 149]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+cursor = [284, 149]
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+modifiers = { shift = false }
+
+[[step]]
+screenshot = "shift_drag"
+
+[[step]]
+expect = { slot = 18, item = "air" }
+
+[[step]]
+expect = { slot = 19, item = "air" }
+
+[[step]]
+expect = { slot = 20, item = "air" }
+
+[[step]]
+# Each shift-click merges into the stack the first one started.
+expect = { slot = 62, item = "sand", count = 15 }
+
+[[step]]
+cursor = [320, 149]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+scroll = -1
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "wheel_down"
+
+[[step]]
+expect = { slot = 22, item = "stone", count = 7 }
+
+[[step]]
+expect = { slot = 27, item = "stone", count = 1 }
+
+[[step]]
+cursor = [248, 180]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+scroll = 1
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+expect = { slot = 22, item = "stone", count = 6 }
+
+[[step]]
+expect = { slot = 27, item = "stone", count = 2 }
+
+[[step]]
+screenshot = "wheel_up"
+
+[[step]]
+close_menu = true
+
+[[step]]
+chat = "/clear"

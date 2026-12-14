@@ -270,6 +270,15 @@ const ALWAYS_SPRINT: &str = "Always Sprint:";
 const INV_MOVE: &str = "Move in Inventories:";
 const INV_MOVE_SNEAK: &str = "Sneak in Inventories:";
 const INV_MOVE_HYPIXEL: &str = "Move on Hypixel:";
+// Eternal: Mouse Tweaks (`ui/mouse_tweaks.rs`).
+pub(super) const MT_RMB: &str = "Right-Drag Tweak:";
+pub(super) const MT_LMB: &str = "Left-Drag Tweak:";
+pub(super) const MT_SHIFT: &str = "Shift-Drag Tweak:";
+pub(super) const MT_WHEEL: &str = "Wheel Tweak:";
+pub(super) const MT_WHEEL_DIRECTION: &str = "Wheel Direction:";
+pub(super) const MT_SEARCH: &str = "Wheel Search Order:";
+pub(super) const MT_ALT: &str = "Alt Drop:";
+pub(super) const MT_HYPIXEL: &str = "Tweaks on Hypixel:";
 const ENTITY_CULLING: &str = "Entity Culling:";
 const DYNAMIC_LIGHTS: &str = "Dynamic Lights:";
 const DYNAMIC_LIGHT_ENTITIES: &str = "Entity Dynamic Lights:";
@@ -1707,11 +1716,22 @@ impl MainMenu {
             (INV_MOVE, &mut controls.inv_move),
             (INV_MOVE_SNEAK, &mut controls.inv_move_sneak),
             (INV_MOVE_HYPIXEL, &mut controls.inv_move_hypixel),
+            (MT_RMB, &mut controls.mt_rmb_drag),
+            (MT_LMB, &mut controls.mt_lmb_drag),
+            (MT_SHIFT, &mut controls.mt_shift_drag),
+            (MT_WHEEL, &mut controls.mt_wheel),
+            (MT_SEARCH, &mut controls.mt_last_first),
+            (MT_ALT, &mut controls.mt_alt_drop),
+            (MT_HYPIXEL, &mut controls.mt_hypixel),
         ]
         .into_iter()
         .find(|(prefix, _)| label.starts_with(prefix));
         if let Some((_, value)) = control {
             *value = !*value;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(MT_WHEEL_DIRECTION) {
+            self.controls.mt_wheel_direction = (self.controls.mt_wheel_direction + 1) % 3;
             self.save_settings(key_bindings);
         }
         if label.starts_with(INVERT_MOUSE_Y) {

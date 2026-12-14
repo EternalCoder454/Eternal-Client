@@ -330,6 +330,16 @@ pub fn search_frame(elements: &mut Vec<MenuElement>, input: SearchInput<'_>) -> 
 
 // --- Locks ---
 
+/// Whether menu slot `num` is a locked hotbar slot (Mouse Tweaks asks, so it
+/// never starts a gesture that a lock would cut short).
+pub fn slot_locked(num: u16) -> bool {
+    STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        let mask = locked_mask(&mut state);
+        hotbar_col(&state, num).is_some_and(|c| mask & (1 << c) != 0)
+    })
+}
+
 /// Drops the clicks that would move a locked hotbar slot's stack.
 pub fn filter_locked(ops: &mut Vec<ClickOperation>) {
     STATE.with(|state| {
