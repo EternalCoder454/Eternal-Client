@@ -8,6 +8,8 @@ license = "AGPL-3.0-or-later"
 
 [dependencies]
 pomme-protocol = { path = "../pomme-protocol" }
+# Eternal: the integrated server's voice chat host.
+pomme-voice = { path = "../pomme-voice" }
 steel-core = { path = "../third_party/SteelMC/steel-core" }
 steel-login = { path = "../third_party/SteelMC/steel-login" }
 steel-registry = { path = "../third_party/SteelMC/steel-registry" }

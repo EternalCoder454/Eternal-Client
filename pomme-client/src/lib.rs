@@ -63,6 +63,7 @@ mod update;
 mod user;
 mod util;
 mod version;
+mod voice; // Eternal
 mod world;
 
 use std::path::PathBuf;

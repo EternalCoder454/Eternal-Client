@@ -636,6 +636,41 @@ actions! {
         listed: true,
         defaults: [],
     },
+    // Eternal: voice chat, with Simple Voice Chat's defaults (Caps Lock
+    // pushes to talk, whisper is unbound; M mutes the microphone, N turns
+    // voice chat off).
+    VoicePushToTalk => {
+        id: "key.push_to_talk",
+        translation_id: None,
+        fallback: "Push-To-Talk",
+        category: Multiplayer,
+        listed: true,
+        defaults: [Keyboard(KeyCode::CapsLock)],
+    },
+    VoiceWhisper => {
+        id: "key.whisper",
+        translation_id: None,
+        fallback: "Whisper",
+        category: Multiplayer,
+        listed: true,
+        defaults: [],
+    },
+    VoiceMute => {
+        id: "key.mute_microphone",
+        translation_id: None,
+        fallback: "Mute/Unmute Microphone",
+        category: Multiplayer,
+        listed: true,
+        defaults: [Keyboard(KeyCode::KeyM)],
+    },
+    VoiceDeafen => {
+        id: "key.disable_voice_chat",
+        translation_id: None,
+        fallback: "Disable/Enable Voice Chat",
+        category: Multiplayer,
+        listed: true,
+        defaults: [Keyboard(KeyCode::KeyN)],
+    },
     SpectatorOutlines => {
         id: "key.spectatorOutlines",
         translation_id: Some(StringId::new("key.spectatorOutlines")),

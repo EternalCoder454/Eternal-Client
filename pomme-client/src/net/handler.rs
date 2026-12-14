@@ -306,6 +306,13 @@ pub(crate) fn decode_raw_game_packet(
             super::misc_wire::handle_raw_misc_packet(packet_id, payload, event_tx),
         )
     })
+    // Eternal: Simple Voice Chat's plugin messages.
+    .or_else(|| {
+        claimed(
+            "voice",
+            super::voice_wire::handle_raw_voice_packet(packet_id, payload),
+        )
+    })
     .or_else(|| ignored(packet_id).then_some(("ignored", Ok(()))))
     .or_else(|| {
         claimed(

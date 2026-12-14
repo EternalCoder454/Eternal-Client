@@ -49,6 +49,7 @@ mod sound_wire;
 pub mod stats_wire;
 pub mod stream;
 pub mod translate;
+mod voice_wire; // Eternal
 mod waypoint_wire;
 #[cfg(test)]
 mod wire_corpus;

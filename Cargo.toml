@@ -15,6 +15,7 @@ members = [
     "pomme-dirs",
     "pomme-protocol",
     "pomme-singleplayer",
+    "pomme-voice",
     "eternal-plugin-api",
     "eternal-server-plugin-api",
     "eternal-ui",

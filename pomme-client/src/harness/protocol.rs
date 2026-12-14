@@ -249,6 +249,8 @@ pub struct OptionSet {
     pub modrinth_api: Option<String>,
     /// Eternal: Hotbar Height in GUI pixels, 0 to 40.
     pub hotbar_height: Option<u8>,
+    /// Eternal: voice chat's fake microphone (`voice::Voice::apply_harness_option`).
+    pub voice: Option<String>,
 }
 
 impl OptionSet {

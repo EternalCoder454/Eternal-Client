@@ -1,0 +1,165 @@
+# Eternal: proximity voice chat on the integrated (SteelMC) server. The client
+# joins the world's voice server over UDP (secret request, AES-GCM session),
+# the fake microphone (a tone, never a device) feeds it, and the HUD icon and
+# the Voice Chat tab show it. Silent: the harness runs OpenAL with the null
+# driver.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+option = { voice = "fake_mic_silent" }
+
+[[step]]
+expect = { voice = "status=connected" }
+timeout_ms = 30000
+
+[[step]]
+expect = { voice = "captured=true" }
+timeout_ms = 10000
+
+[[step]]
+option = { voice = "fake_mic" }
+
+[[step]]
+expect = { voice = "talking=true" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "hud_talking"
+
+[[step]]
+option = { voice = "mute" }
+
+[[step]]
+expect = { voice = "muted=true" }
+
+[[step]]
+expect = { voice = "talking=false" }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "hud_muted"
+
+# The microphone test plays the tone back to the player.
+[[step]]
+option = { voice = "test_mic" }
+
+[[step]]
+expect = { voice = "test_mic=true" }
+
+# The Voice Chat tab of Settings.
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Voice Chat"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Mute Microphone: ON"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "options"

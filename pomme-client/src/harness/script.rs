@@ -121,6 +121,8 @@ enum Expect {
     Player(PlayerExpect),
     Hud(HudExpect),
     Sound(SoundExpect),
+    // Eternal: voice chat state.
+    Voice(VoiceExpect),
     Corrections(CorrectionsExpect),
     PositionCorrections(PositionCorrectionsExpect),
     PositionMark(PositionMarkExpect),
@@ -202,6 +204,13 @@ struct RidingExpect {
 #[serde(deny_unknown_fields)]
 struct PlayerExpect {
     player: PlayerFields,
+}
+
+/// Eternal: voice chat's state line contains this, e.g. `status=connected`.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VoiceExpect {
+    voice: String,
 }
 
 /// A sound event the client played recently, e.g. `block.note_block.harp`.
@@ -1120,6 +1129,12 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                 format!("{sound} not played; recent: {recent:?}")
             })
         }
+        Expect::Voice(VoiceExpect { voice }) => {
+            let report = crate::voice::with(|v| v.harness_report());
+            ensure(report.contains(voice.as_str()), || {
+                format!("voice is {report}, wanted {voice}")
+            })
+        }
         Expect::Corrections(CorrectionsExpect {
             container_corrections,
         }) => {
@@ -1480,6 +1495,7 @@ wait_ms = 1"
                 fake_friends: None,
                 modrinth_api: None,
                 hotbar_height: None,
+                voice: None,
             }))
         );
         assert_eq!(

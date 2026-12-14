@@ -397,6 +397,10 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
             crate::modrinth::fixture::remove_stale_packs(&core.menu.shader_packs_dir);
         }
     }
+    // Eternal: voice chat's fake microphone.
+    if let Some(what) = &options.voice {
+        crate::voice::with(|v| v.apply_harness_option(what))?;
+    }
     // Eternal: the Friends screen's made-up lists.
     if let Some(kind) = &options.fake_friends {
         core.menu.set_fake_friends(kind)?;

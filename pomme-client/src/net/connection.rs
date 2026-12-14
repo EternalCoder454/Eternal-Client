@@ -118,6 +118,8 @@ pub fn spawn_connection(rt: &tokio::runtime::Runtime, args: ConnectArgs) -> Conn
     if let Transport::Remote { server, .. } = &args.transport {
         crate::ui::eternal_debug::set_server(server);
     }
+    // Eternal: voice chat forgets the last session and notes where this one goes.
+    crate::voice::on_connect(&args.transport);
     // Eternal: one unbounded FIFO, so the network task never waits on the game
     // thread (a stall there would leave keep-alives unanswered). Chunk flow is
     // paced by counting queued columns (`level_shape`), not by blocking.

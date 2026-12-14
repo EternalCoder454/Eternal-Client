@@ -39,6 +39,7 @@ use tokio_util::task::TaskTracker;
 mod lan;
 mod server_plugins;
 mod terrain;
+mod voice_host; // Eternal
 pub use lan::{MULTICAST as LAN_MULTICAST, beacon_packet, parse_beacon};
 pub use server_plugins::{PluginSession, ServerPluginSpec};
 pub use steel_login::GuestLogin;
@@ -431,6 +432,8 @@ async fn serve(
         return;
     };
     let _ = previews.set(Arc::new(TerrainPreviews::new(&server)));
+    // Eternal: voice chat for the people in this world.
+    let voice = voice_host::start(Arc::clone(&server));
 
     let tasks = TaskTracker::new();
     // Follows the client's render distance, checked a few times a second.
@@ -487,6 +490,9 @@ async fn serve(
     // save_and_shutdown requires packet processing to have stopped.
     tasks.close();
     tasks.wait().await;
+    if let Some(voice) = &voice {
+        voice_host::stop(voice);
+    }
     server.save_and_shutdown().await;
 }
 

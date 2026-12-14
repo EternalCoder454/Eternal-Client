@@ -3777,6 +3777,29 @@ pub fn update_game(
         .update_entity_sound_position(game.player.entity_id, game.player.position);
     core.audio.set_volumes(core.menu.category_volumes());
     core.audio.set_subtitles_enabled(core.menu.show_subtitles);
+    // Eternal: proximity voice chat (Simple Voice Chat servers, the integrated
+    // server): plugin messages, the UDP session and the microphone.
+    {
+        let keys = crate::voice::poll_keys(&core.input, game.input_live());
+        let settings_open = core.menu.voice_tab_open();
+        crate::voice::with(|voice| {
+            if keys.mute_pressed {
+                voice.toggle_mute();
+            }
+            if keys.deafen_pressed {
+                voice.toggle_deafen();
+            }
+            voice.frame(&crate::voice::FrameCtx {
+                audio: &core.audio,
+                sender: &connection.packet_tx,
+                entities: &game.entity_store,
+                listener: *listener_pos,
+                ptt_held: keys.ptt,
+                whisper: keys.whisper,
+                settings_open,
+            });
+        });
+    }
 
     gfx.renderer.set_vsync(core.menu.vsync);
     // Eternal: Render Scale and Upscale Sharpening.
@@ -5946,6 +5969,24 @@ pub fn update_game(
                 gfx.renderer.menu_text_width(t, s)
             });
         }
+    }
+
+    // Eternal: the voice chat icon and the speaking marks over heads.
+    if !benchmark_running && !game.hide_gui && game.input_live() {
+        let store = &game.entity_store;
+        crate::voice::build_hud(
+            &mut elements,
+            sw,
+            sh,
+            gs,
+            Some((gfx.renderer.locator_projection(), gfx.renderer.camera_render_position())),
+            &|id| {
+                store.player_by_uuid(id).map(|e| {
+                    glam::DVec3::new(e.position.x, e.position.y + 2.45, e.position.z)
+                })
+            },
+            &|t, s| gfx.renderer.menu_text_width(t, s),
+        );
     }
 
     // Vanilla Gui.update() runs the toast manager every frame regardless of

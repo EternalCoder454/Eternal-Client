@@ -10,6 +10,8 @@
 use super::*;
 
 mod settings_tabs;
+// Eternal: the Voice Chat tab.
+mod voice_tab;
 
 /// Video Settings' tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub(crate) enum VideoTab {
     Chat,
     Accessibility,
     Plugins,
+    /// Eternal: proximity voice chat (`crate::voice`).
+    Voice,
 }
 
 impl VideoTab {
@@ -44,6 +48,7 @@ impl VideoTab {
                 Self::Chat,
                 Self::Accessibility,
                 Self::Plugins,
+                Self::Voice,
                 Self::Profiles,
             ]
         } else {
@@ -56,6 +61,7 @@ impl VideoTab {
                 Self::Chat,
                 Self::Accessibility,
                 Self::Plugins,
+                Self::Voice,
                 Self::Profiles,
                 Self::Updates,
             ]
@@ -85,6 +91,7 @@ impl VideoTab {
             Self::Chat => "Chat",
             Self::Accessibility => "Accessibility",
             Self::Plugins => "Plugins",
+            Self::Voice => "Voice Chat",
         }
     }
 }
@@ -718,6 +725,7 @@ impl MainMenu {
             VideoTab::Chat => self.chat_groups(),
             VideoTab::Accessibility => self.accessibility_groups(),
             VideoTab::Plugins => self.plugin_groups(),
+            VideoTab::Voice => self.voice_groups(),
             VideoTab::Updates => {
                 let (value, tooltip) = client_updates_text(self.update_channel());
                 let mut updates = button(format!("{CLIENT_UPDATES} {value}"), tooltip, "Low");
@@ -1048,9 +1056,12 @@ impl MainMenu {
 
         // Eternal: the Plugins tab's rows have handlers of their own.
         let plugins = self.video_tab == VideoTab::Plugins;
+        let voice = self.video_tab == VideoTab::Voice;
         if let Some((prefix, v)) = slid {
             if plugins {
                 self.apply_plugin_slider(prefix, v);
+            } else if voice {
+                self.apply_voice_slider(prefix, v);
             } else {
                 self.apply_slider(prefix, v);
             }
@@ -1059,6 +1070,8 @@ impl MainMenu {
             any_clicked = true;
             if plugins {
                 self.apply_plugin_click(&label, key_bindings);
+            } else if voice {
+                self.apply_voice_click(&label);
             } else if label == settings_tabs::KEY_BINDS {
                 self.set_screen(Screen::OptionsKeybinds, key_bindings);
             } else {

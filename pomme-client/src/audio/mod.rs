@@ -6,6 +6,9 @@ mod openal;
 // Eternal: the byte-budgeted LRU of decoded sounds.
 mod pcm_cache;
 mod sounds;
+// Eternal: proximity voice chat.
+pub mod voice_capture;
+pub mod voice_out;
 
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -184,6 +187,9 @@ enum AudioCommand {
     StopEntity(i32),
     StopAll,
     ReloadAssets,
+    // Eternal: a voice-chat frame for one speaker.
+    Voice(voice_out::VoiceChunk),
+    VoiceClear,
     Shutdown,
 }
 
@@ -778,6 +784,17 @@ impl AudioEngine {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Eternal: plays a voice-chat frame; the category volumes (Master and
+    /// Voice/Speech) scale it on top of the chunk's own gain.
+    pub fn play_voice(&self, mut chunk: voice_out::VoiceChunk) {
+        chunk.gain *= category_gain(&self.volumes, SoundCategory::Voice);
+        self.send(AudioCommand::Voice(chunk));
+    }
+
+    pub fn clear_voice(&self) {
+        self.send(AudioCommand::VoiceClear);
+    }
+
     fn send(&self, command: AudioCommand) {
         if let Some(tx) = self.command_tx.as_ref()
             && tx.send(command).is_err()
@@ -833,6 +850,8 @@ struct AudioWorker {
     // Eternal: an LRU under a byte budget (`pcm_cache`), not unbounded.
     static_buffers: pcm_cache::PcmCache<ResourceId, Buffer>,
     active: HashMap<u64, ActiveSound>,
+    // Eternal: voice-chat speakers.
+    voice: voice_out::VoiceOut,
 }
 
 struct ActiveSound {
@@ -887,6 +906,7 @@ impl AudioWorker {
             events,
             static_buffers: pcm_cache::PcmCache::new(pcm_cache::BUDGET_BYTES),
             active: HashMap::new(),
+            voice: Default::default(),
         }
     }
 
@@ -945,6 +965,9 @@ impl AudioWorker {
             AudioCommand::Stop(id) => {
                 self.stop_sound(id);
             }
+            // Eternal: voice chat.
+            AudioCommand::Voice(chunk) => self.voice.play(&self.context, chunk),
+            AudioCommand::VoiceClear => self.voice.clear(),
             AudioCommand::StopMatching { sound_id, category } => {
                 let ids: Vec<u64> = self
                     .active
@@ -1212,6 +1235,7 @@ impl AudioWorker {
     }
 
     fn tick(&mut self) {
+        self.voice.tick();
         let ids: Vec<u64> = self.active.keys().copied().collect();
         let mut finished = Vec::new();
         for id in ids {

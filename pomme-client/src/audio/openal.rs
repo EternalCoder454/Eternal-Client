@@ -278,6 +278,30 @@ fn library_names() -> &'static [&'static str] {
     }
 }
 
+/// Eternal: the OpenAL library `Api::load` finds, for microphone capture
+/// (`voice_capture`), which needs the same copy.
+pub(super) fn open_library() -> Result<Library, String> {
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        candidates.extend(library_names().iter().map(|name| directory.join(name)));
+    }
+    if let Some(Ok(path)) = super::embedded_openal::unpack() {
+        candidates.push(path);
+    }
+    candidates.extend(library_names().iter().map(std::path::PathBuf::from));
+    let mut errors = Vec::new();
+    for path in candidates {
+        // SAFETY: loading OpenAL, as `Api::load` does.
+        match unsafe { Library::new(&path) } {
+            Ok(library) => return Ok(library),
+            Err(e) => errors.push(format!("{}: {e}", path.display())),
+        }
+    }
+    Err(format!("failed to load OpenAL ({})", errors.join("; ")))
+}
+
 struct ContextInner {
     api: Api,
     device: *mut AlcDevice,
@@ -310,7 +334,15 @@ impl Context {
     pub fn open_default(use_hrtf: bool) -> Result<Self, String> {
         let api = Api::load()?;
         // SAFETY: A null name requests OpenAL's default playback device.
-        let device = unsafe { (api.alc_open_device)(std::ptr::null()) };
+        let preferred = super::voice_out::preferred_output();
+        let mut device = unsafe {
+            (api.alc_open_device)(preferred.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()))
+        };
+        // Eternal: a chosen voice-chat output device that is gone falls back.
+        if device.is_null() && preferred.is_some() {
+            // SAFETY: as above.
+            device = unsafe { (api.alc_open_device)(std::ptr::null()) };
+        }
         if device.is_null() {
             return Err("alcOpenDevice returned null".to_string());
         }

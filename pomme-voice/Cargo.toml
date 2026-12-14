@@ -1,0 +1,14 @@
+[package]
+name = "pomme-voice"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Eternal: Simple Voice Chat (compatibility version 20) protocol, Opus, a UDP client and a routing server core."
+
+[dependencies]
+aes-gcm = "0.10"
+libopus_sys = { version = "0.4", features = ["bundled", "static"] }
+crossbeam-channel = "0.5"
+rand = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+thiserror = { workspace = true }
