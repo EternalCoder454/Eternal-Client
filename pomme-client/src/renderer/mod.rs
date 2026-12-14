@@ -33,6 +33,7 @@ const BIG_SCREENSHOT: [u32; 2] = [3840, 2160];
 pub(crate) mod shader;
 pub(crate) mod util;
 
+// Eternal: 2 was measured and lost 1% lows; see ETERNAL.md, "Frames in flight".
 pub(crate) const MAX_FRAMES_IN_FLIGHT: usize = 3;
 
 /// The overworld's ambient haze end (`fog_end_distance`), which distant
@@ -3291,7 +3292,9 @@ impl Renderer {
         custom_anim::record_standalone(&encoder, frame);
         if let Some(distant) = &mut self.distant {
             distant.buffers.record_model_upload(&encoder, frame);
-            distant.buffers.record_uploads(&encoder, frame);
+            distant
+                .buffers
+                .record_uploads(&self.ctx.device, &encoder, frame);
         }
         self.lightmap.record(&self.ctx.device, &encoder);
         self.gpu_stamp(&encoder, frame, "uploads");

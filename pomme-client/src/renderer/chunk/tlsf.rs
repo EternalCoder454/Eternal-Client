@@ -81,6 +81,25 @@ impl Tlsf {
         }
     }
 
+    /// Eternal: `capacity` elements in all, the new ones free at the end;
+    /// everything allocated stays where it is.
+    pub fn grow(&mut self, capacity: u32) {
+        if capacity <= self.capacity {
+            return;
+        }
+        let old = self.capacity;
+        self.capacity = capacity;
+        let (mut start, mut len) = (old, capacity - old);
+        if let Some((&prev, &(prev_len, true))) = self.blocks.range(..old).next_back()
+            && prev + prev_len == old
+        {
+            self.remove_free(prev, prev_len);
+            start = prev;
+            len += prev_len;
+        }
+        self.insert_free(start, len);
+    }
+
     pub fn capacity(&self) -> u32 {
         self.capacity
     }
@@ -235,6 +254,26 @@ mod tests {
         tlsf.free(c);
         assert_eq!(tlsf.free_blocks().collect::<Vec<_>>(), [(0, 100)]);
         assert_eq!(tlsf.used(), 0);
+    }
+
+    #[test]
+    fn growing_keeps_blocks_and_merges_the_free_tail() {
+        let mut tlsf = Tlsf::new(100);
+        let a = tlsf.alloc(60).unwrap();
+        tlsf.grow(300);
+        assert_eq!(tlsf.capacity(), 300);
+        assert_eq!(tlsf.free_blocks().collect::<Vec<_>>(), [(60, 240)]);
+        let b = tlsf.alloc(150).unwrap();
+        assert_eq!(b, 60);
+        tlsf.free(a);
+        tlsf.free(b);
+        assert_eq!(tlsf.free_blocks().collect::<Vec<_>>(), [(0, 300)]);
+        assert_eq!(tlsf.used(), 0);
+        // A full allocator grows a block of its own.
+        let mut full = Tlsf::new(10);
+        full.alloc(10).unwrap();
+        full.grow(25);
+        assert_eq!(full.free_blocks().collect::<Vec<_>>(), [(10, 15)]);
     }
 
     #[test]

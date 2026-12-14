@@ -45,6 +45,8 @@ pub(crate) const TRAVERSAL_GROUP: u32 = 1 << consts::TRAVERSAL_GROUP_BITS;
 /// The arena's size: an eighth of the device's memory, within these bounds.
 const MAX_ARENA_BYTES: u64 = 512 << 20;
 const MIN_ARENA_BYTES: u64 = 64 << 20;
+/// Eternal: the arena as first made.
+const START_ARENA_BYTES: u64 = MIN_ARENA_BYTES;
 /// Sections the metadata buffer holds.
 const MAX_SECTIONS: u32 = 1 << 20;
 /// Quads a frame's staging holds for the arena.
@@ -196,6 +198,12 @@ pub(crate) struct DistantBuffers {
     /// Every section's quads.
     arena: rhi::backend::Buffer,
     quads: Tlsf,
+    /// Eternal: the arena's size now, and the most it grows to.
+    arena_bytes: u64,
+    max_arena_bytes: u64,
+    /// Eternal: outgrown arenas and their groups, freed at the frame from
+    /// which none in flight can draw from them.
+    retired_arenas: VecDeque<(u64, rhi::backend::Buffer, rhi::backend::BindGroup)>,
     /// Every section's record, by id.
     sections: rhi::backend::Buffer,
     ids: Tlsf,
@@ -293,6 +301,28 @@ const LAYOUT: &[rhi::BindGroupLayoutEntry] = &[
     rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::FRAGMENT),
 ];
 
+/// Set 1's group over `arena` (and its size in bytes).
+fn make_group(
+    device: &rhi::backend::Device,
+    layout: rhi::backend::BindGroupLayout,
+    arena: (&rhi::backend::Buffer, u64),
+    models: &rhi::backend::Buffer,
+    tints: &rhi::backend::Buffer,
+    atlas: rhi::backend::TextureHandle,
+    sampler: rhi::backend::Sampler,
+) -> rhi::backend::BindGroup {
+    device.create_bind_group(
+        layout,
+        &[
+            util::storage_binding(0, arena.0, arena.1),
+            util::storage_binding(1, models, MODELS_BYTES),
+            util::storage_binding(2, tints, TINTS_BYTES),
+            (3, rhi::backend::BindingResource::Texture(atlas)),
+            (4, rhi::backend::BindingResource::Sampler(sampler)),
+        ],
+    )
+}
+
 /// `distant_scatter.comp`'s set: the frame's list, the records and the
 /// nodes.
 const SCATTER_LAYOUT: &[rhi::BindGroupLayoutEntry] =
@@ -328,12 +358,20 @@ impl DistantBuffers {
             )
         };
         let storage = rhi::BufferUsages::STORAGE;
-        let arena_bytes = MAX_ARENA_BYTES
+        let max_arena_bytes = MAX_ARENA_BYTES
             .min(device.memory_bytes(rhi::MemoryLocation::Device) / 8)
             .max(MIN_ARENA_BYTES)
             / 8
             * 8;
-        let arena = device_buffer("distant_quads", arena_bytes, storage);
+        // Eternal: starts small and grows by doubling toward the old size as
+        // sections fill it (`grow_arena`), so a short distance holds no
+        // more video memory than it uses.
+        let arena_bytes = START_ARENA_BYTES.min(max_arena_bytes);
+        let arena = device_buffer(
+            "distant_quads",
+            arena_bytes,
+            storage | rhi::BufferUsages::COPY_SRC,
+        );
         let sections = device_buffer("distant_sections", SECTIONS_BYTES, storage);
         let nodes = device_buffer("distant_nodes", NODE_BYTES, storage);
         let requests = device_buffer(
@@ -405,15 +443,14 @@ impl DistantBuffers {
             },
         );
         let layout = rhi::backend::create_bind_group_layout(device, LAYOUT);
-        let group = device.create_bind_group(
+        let group = make_group(
+            device,
             layout,
-            &[
-                util::storage_binding(0, &arena, arena_bytes),
-                util::storage_binding(1, &models, MODELS_BYTES),
-                util::storage_binding(2, &tints, TINTS_BYTES),
-                (3, rhi::backend::BindingResource::Texture(atlas)),
-                (4, rhi::backend::BindingResource::Sampler(model_sampler)),
-            ],
+            (&arena, arena_bytes),
+            &models,
+            &tints,
+            atlas,
+            model_sampler,
         );
         let per_frame =
             |bytes, usage, name| util::create_per_frame_host_buffers(device, bytes, usage, name);
@@ -455,6 +492,9 @@ impl DistantBuffers {
             group,
             quads: Tlsf::new((arena_bytes / 8) as u32),
             arena,
+            arena_bytes,
+            max_arena_bytes,
+            retired_arenas: VecDeque::new(),
             sections,
             ids: Tlsf::new(MAX_SECTIONS),
             meshes: HashMap::new(),
@@ -679,8 +719,14 @@ impl DistantBuffers {
     /// list, but those naming a section still pending, which wait with it;
     /// then the sections no node record names any more are freed. Call once
     /// a recorded frame.
-    pub fn record_uploads(&mut self, encoder: &rhi::backend::CommandEncoder, frame: usize) {
+    pub fn record_uploads(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+    ) {
         self.recorded_frames += 1;
+        self.grow_arena(device, encoder);
         let mut copies = Vec::new();
         let mut records: Vec<(u32, [u32; 4])> = Vec::new();
         let mut used = 0;
@@ -822,6 +868,65 @@ impl DistantBuffers {
         ids.len() as u32
     }
 
+    /// Eternal: doubles the arena (to its cap) when it is half full or a
+    /// section waits for room, copying what it holds across on `encoder`.
+    /// The old arena and its group retire; the waiting sections are placed.
+    fn grow_arena(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+    ) {
+        if self.arena_bytes >= self.max_arena_bytes {
+            return;
+        }
+        let capacity = self.quads.capacity();
+        let half_full = self.quads.used() >= capacity / 2;
+        if !half_full && self.waiting.is_empty() {
+            return;
+        }
+        let bytes = (self.arena_bytes * 2).min(self.max_arena_bytes);
+        let grown = rhi::backend::Buffer::new(
+            device,
+            "distant_quads",
+            bytes,
+            rhi::BufferUsages::STORAGE | rhi::BufferUsages::COPY_SRC | rhi::BufferUsages::COPY_DST,
+            rhi::MemoryLocation::Device,
+        );
+        encoder.transition_buffers(rhi::BufferUse::ShaderRead, rhi::BufferUse::CopySrc);
+        encoder.copy_buffer(
+            self.arena.handle(),
+            grown.handle(),
+            &[rhi::BufferCopy {
+                src_offset: 0,
+                dst_offset: 0,
+                size: self.arena_bytes,
+            }],
+        );
+        // The uploads after it write into the copied range too.
+        encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::CopyDst);
+        let group = make_group(
+            device,
+            self.layout,
+            (&grown, bytes),
+            &self.models,
+            &self.tints,
+            self.model_atlas.handle(),
+            self.model_sampler,
+        );
+        let old_group = std::mem::replace(&mut self.group, group);
+        let old_arena = std::mem::replace(&mut self.arena, grown);
+        // The frames in flight are the ones that read the old arena.
+        self.retired_arenas.push_back((
+            self.frame_seq + MAX_FRAMES_IN_FLIGHT as u64,
+            old_arena,
+            old_group,
+        ));
+        tracing::info!("Grew the distant quad arena to {} MiB", bytes >> 20);
+        self.arena_bytes = bytes;
+        self.quads.grow((bytes / 8) as u32);
+        self.place_waiting();
+    }
+
     /// Before the cleaner's sort, when it should run (less than an eighth of
     /// the arena free, a fraction rather than a fixed amount since the arena
     /// is sized to the device): its output reset to the sentinel, an id no
@@ -912,6 +1017,13 @@ impl DistantBuffers {
     pub fn begin_frame(&mut self, device: &rhi::backend::Device, frame: usize) {
         self.frame_seq += 1;
         self.bounds.free_retired(device, self.frame_seq);
+        while let Some(&(at, ..)) = self.retired_arenas.front()
+            && at <= self.frame_seq
+        {
+            let (_, arena, group) = self.retired_arenas.pop_front().expect("peeked");
+            group.destroy(device);
+            arena.destroy(device);
+        }
         while let Some(&(at, section)) = self.pending_free.front()
             && at <= self.frame_seq
         {
@@ -1184,6 +1296,10 @@ impl DistantBuffers {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         self.group.destroy(device);
+        for (_, arena, group) in self.retired_arenas.drain(..) {
+            group.destroy(device);
+            arena.destroy(device);
+        }
         let [scratch_a, scratch_b] = &mut self.scratch;
         for buffer in [
             &mut self.arena,
