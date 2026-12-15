@@ -12,7 +12,6 @@
 #include "fog.glsl"
 
 layout(location = 0) in vec2 v_sprite_uv;
-layout(location = 1) flat in uint v_sprite;
 layout(location = 2) in vec3 v_tint;
 layout(location = 3) in vec2 v_light;
 layout(location = 4) flat in uint v_face;
@@ -29,7 +28,7 @@ layout(location = 0) out vec4 out_color;
 // shadowed sun glint. Glass and ice keep vanilla's texture and gain a light
 // Fresnel and glint.
 void main() {
-    vec4 tex = sample_atlas_sprite(v_sprite_uv, v_sprite);
+    vec4 tex = sample_atlas(v_sprite_uv);
     if (tex.a < 0.1) discard;
     uint cls = material_of(v_entity) & 0xffu;
     vec3 albedo = pow(tex.rgb * v_tint, vec3(2.2));

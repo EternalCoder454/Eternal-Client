@@ -4,7 +4,6 @@
 #include "native/native_common.glsl"
 
 layout(location = 0) in vec2 v_sprite_uv;
-layout(location = 1) flat in uint v_sprite;
 layout(location = 2) in vec3 v_tint;
 layout(location = 3) in vec2 v_light;
 layout(location = 4) flat in uint v_face;
@@ -23,7 +22,7 @@ const vec3 FACE_NORMALS[7] = vec3[7](
     vec3(1.0, 0.0, 0.0));
 
 void main() {
-    vec4 tex = sample_atlas_sprite(v_sprite_uv, v_sprite);
+    vec4 tex = sample_atlas(v_sprite_uv);
 #ifdef CUTOUT
     if (tex.a < 0.5) discard;
 #endif

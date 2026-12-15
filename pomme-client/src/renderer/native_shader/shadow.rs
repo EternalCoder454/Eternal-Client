@@ -164,9 +164,9 @@ impl NativeShadow {
         let atlas_layout = rhi::backend::create_bind_group_layout(
             device,
             &[
-                util::FRAGMENT_TEXTURE[0],
-                util::FRAGMENT_TEXTURE[1],
-                E::storage(S::FRAGMENT),
+                E::texture(S::VERTEX_FRAGMENT), // Eternal: atlas UVs per vertex
+                E::sampler(S::VERTEX_FRAGMENT),
+                E::storage(S::VERTEX),
             ],
         );
         let pipeline_layout =

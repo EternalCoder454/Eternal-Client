@@ -5,8 +5,7 @@
 #include "atlas_sprite.glsl"
 
 layout(location = 0) in vec2 v_sprite_uv;
-layout(location = 1) flat in uint v_sprite;
 
 void main() {
-    if (sample_atlas_sprite(v_sprite_uv, v_sprite).a < 0.5) discard;
+    if (sample_atlas(v_sprite_uv).a < 0.5) discard;
 }

@@ -90,9 +90,9 @@ impl NativeShaderRenderer {
             E::uniform(S::VERTEX_FRAGMENT),
         ]);
         let atlas_layout = layout(&[
-            util::FRAGMENT_TEXTURE[0],
-            util::FRAGMENT_TEXTURE[1],
-            E::storage(S::FRAGMENT),
+            E::texture(S::VERTEX_FRAGMENT), // Eternal: atlas UVs per vertex
+            E::sampler(S::VERTEX_FRAGMENT),
+            E::storage(S::VERTEX),
         ]);
         let deferred_layout = layout(&[
             E::texture(S::FRAGMENT),

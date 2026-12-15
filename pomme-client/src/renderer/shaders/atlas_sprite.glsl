@@ -6,9 +6,14 @@ layout(set = 1, binding = 2) readonly buffer SpriteRects {
     uvec4 sprite_rects[];
 };
 
-vec4 sample_atlas_sprite(vec2 sprite_uv, uint sprite) {
+// Eternal: the sprite-local UV mapped into the atlas. Vertex stage only (it is
+// affine, so the interpolated result equals the per-fragment one).
+vec2 atlas_sprite_uv(vec2 sprite_uv, uint sprite) {
     uvec4 atlas_rect = sprite_rects[sprite];
     vec2 atlas_size = vec2(textureSize(sampler2D(atlas_texture, atlas_sampler), 0));
-    vec2 atlas_uv = (vec2(atlas_rect.xy) + sprite_uv * vec2(atlas_rect.zw)) / atlas_size;
+    return (vec2(atlas_rect.xy) + sprite_uv * vec2(atlas_rect.zw)) / atlas_size;
+}
+
+vec4 sample_atlas(vec2 atlas_uv) {
     return texture(sampler2D(atlas_texture, atlas_sampler), atlas_uv);
 }

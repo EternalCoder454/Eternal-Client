@@ -4,6 +4,7 @@
 
 #include "packing.glsl"
 #include "native/native_wind.glsl"
+#include "atlas_sprite.glsl"
 
 // A prefix of the camera uniform's layout (view_proj, camera_pos, fog colour
 // unused, camera_block), `view_proj` being the light's matrix.
@@ -25,7 +26,6 @@ layout(location = 7) in vec4 in_shade;
 layout(location = 8) in uint in_entity;
 
 layout(location = 0) out vec2 v_sprite_uv;
-layout(location = 1) flat out uint v_sprite;
 
 void main() {
     vec3 local = vec3(in_pos_xy, in_pos_z) * POS_RANGE - POS_BIAS;
@@ -34,6 +34,5 @@ void main() {
     }
     vec3 rel = vec3(in_origin - camera_block.xyz) - camera_pos.xyz + local;
     gl_Position = view_proj * vec4(rel, 1.0);
-    v_sprite_uv = unpack_sprite_uv(in_uv);
-    v_sprite = in_sprite & ((1u << SPRITE_BITS) - 1u);
+    v_sprite_uv = atlas_sprite_uv(unpack_sprite_uv(in_uv), in_sprite & ((1u << SPRITE_BITS) - 1u)); // Eternal: per vertex
 }

@@ -5,6 +5,7 @@
 #include "packing.glsl"
 #include "lightmap.glsl"
 #include "dyn_light.glsl"
+#include "atlas_sprite.glsl"
 
 // Binding 0: packed section-local terrain vertex.
 layout(location = 0) in vec2 in_pos_xy;
@@ -19,15 +20,14 @@ layout(location = 6) in float in_visibility;
 layout(location = 0) out vec2 v_sprite_uv;
 layout(location = 1) out vec3 v_color;
 layout(location = 3) out float v_visibility;
-layout(location = 4) out vec3 v_fog_color;
 layout(location = 5) out float v_fog;
-layout(location = 6) flat out uint v_sprite;
 
 void main() {
     vec3 local = vec3(in_pos_xy, in_pos_z) * POS_RANGE - POS_BIAS;
     vec3 rel = vec3(in_origin - camera_block.xyz) - camera_pos.xyz + local;
     gl_Position = view_proj * vec4(rel, 1.0);
-    v_sprite_uv = unpack_sprite_uv(in_uv);
+    // Eternal: atlas UV per vertex, not per fragment.
+    v_sprite_uv = atlas_sprite_uv(unpack_sprite_uv(in_uv), in_sprite & ((1u << SPRITE_BITS) - 1u));
     // Eternal: dynamic lights raise the block light.
     vec2 light = vec2(round(in_light_tint.r * 255.0), float(in_uv >> 24));
     if (dyn_info.x > 0.5) light.x = max(light.x, dynamic_block_level(rel) * 16.0);
@@ -40,7 +40,5 @@ void main() {
         in_visibility,
         clamp((length(rel) - FULLY_VISIBLE_RANGE) / FULLY_VISIBLE_RANGE, 0.0, 1.0)
     );
-    v_fog_color = fog_color.rgb;
     v_fog = total_fog_value(rel, fog_env, camera_pos.w, fog_color.w);
-    v_sprite = in_sprite & ((1u << SPRITE_BITS) - 1u);
 }

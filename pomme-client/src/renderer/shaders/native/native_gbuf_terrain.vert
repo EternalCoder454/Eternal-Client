@@ -3,6 +3,7 @@
 #include "packing.glsl"
 #include "native/native_common.glsl"
 #include "native/native_wind.glsl"
+#include "atlas_sprite.glsl"
 
 layout(location = 0) in vec2 in_pos_xy;
 layout(location = 1) in float in_pos_z;
@@ -15,7 +16,6 @@ layout(location = 7) in vec4 in_shade;
 layout(location = 8) in uint in_entity;
 
 layout(location = 0) out vec2 v_sprite_uv;
-layout(location = 1) flat out uint v_sprite;
 layout(location = 2) out vec3 v_tint;
 layout(location = 3) out vec2 v_light;   // block, sky: 0..1
 layout(location = 4) flat out uint v_face;
@@ -32,8 +32,7 @@ void main() {
     vec3 rel = vec3(in_origin - camera_block.xyz) - camera_pos.xyz + local;
     gl_Position = view_proj * vec4(rel, 1.0);
     v_rel = rel;
-    v_sprite_uv = unpack_sprite_uv(in_uv);
-    v_sprite = in_sprite & ((1u << SPRITE_BITS) - 1u);
+    v_sprite_uv = atlas_sprite_uv(unpack_sprite_uv(in_uv), in_sprite & ((1u << SPRITE_BITS) - 1u)); // Eternal: per vertex
     v_face = in_sprite >> SPRITE_BITS;
     v_tint = in_light_tint.gba;
     v_light = vec2(round(in_light_tint.r * 255.0), float(in_uv >> 24)) / 240.0;
