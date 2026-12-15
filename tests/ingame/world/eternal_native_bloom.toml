@@ -1,0 +1,355 @@
+# Bloom and light shafts: sunset through trees, noon near the sun, night lights. Edit both files together.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -3"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 48 -60 44 48 -55 44 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 46 -57 42 50 -54 46 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 46 -60 52 46 -55 52 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 44 -57 50 48 -54 54 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 40 -60 48 40 -55 48 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 38 -57 46 42 -54 50 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 38 -60 56 38 -55 56 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 36 -57 54 40 -54 58 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 34 -60 42 34 -55 42 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 32 -57 40 36 -54 44 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 32 -60 52 32 -55 52 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 30 -57 50 34 -54 54 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 28 -60 48 28 -55 48 minecraft:oak_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 26 -57 46 30 -54 50 minecraft:oak_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 54 -60 72 54 -58 72 minecraft:glowstone"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 58 -60 72 minecraft:oak_fence"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 58 -59 72 minecraft:torch"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 62 -61 70 65 -61 73 minecraft:lava"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 68 -60 72 minecraft:sea_lantern"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 50 -60 72 minecraft:shroomlight"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 52 -60 66 52 -58 66 minecraft:stone_bricks"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 52 -57 66 minecraft:lantern"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+option = { render_distance = 10 }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 12400"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -2"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_sunset_trees"
+
+[[step]]
+chat = "/time set 12700"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -1"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_sunset_low"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -55"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_noon_sun"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 -40 -25"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_noon_side"
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 56.5 0 -4"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_night_lights"
+
+[[step]]
+chat = "/tp @s 63.5 -60 62.5 0 -20"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_night_lava"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 12400"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -2"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_sunset_trees"
+
+[[step]]
+chat = "/time set 12700"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -1"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_sunset_low"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -55"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_noon_sun"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 -40 -25"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_noon_side"
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 56.5 0 -4"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_night_lights"
+
+[[step]]
+chat = "/tp @s 63.5 -60 62.5 0 -20"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_night_lava"

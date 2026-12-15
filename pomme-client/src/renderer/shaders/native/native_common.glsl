@@ -148,7 +148,8 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     // Walls out of the sun still catch bounced light.
     vec3 fill = light_color.rgb * 0.08 * (1.0 - abs(n.y)) * sky_gate * sky;
     float occlusion = ao_sun;
-    vec3 lit = sun * ao_sun + (sky_amb + fill) * mix(0.25, 1.0, ao_sky) + block_light * ao_sun + vec3(ambient.w);
+    vec3 lit = sun * ao_sun + (sky_amb + fill) * mix(0.25, 1.0, ao_sky) + block_light * ao_sun
+        + ambient.w * (world.x < 0.5 ? vec3(1.0) : world.x < 1.5 ? vec3(1.0, 0.72, 0.58) : vec3(0.50, 0.40, 1.0)); // Eternal: the Nether's floor glow is warm, the End's violet
     vec3 diffuse_albedo = cls == MAT_METAL ? albedo * 0.6 : albedo;
     vec3 result = diffuse_albedo * (foliage ? 0.85 : 1.0) * lit;
 

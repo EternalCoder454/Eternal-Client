@@ -132,6 +132,8 @@ pub struct NativeShaderSettings {
     pub reflections: bool,
     pub volumetric_fog: bool,
     pub bloom: bool,
+    /// Eternal: screen-space light shafts towards the sun or moon.
+    pub light_shafts: bool,
     pub glowing_ores: bool,
     pub integrated_pbr: bool,
     pub waving_foliage: bool,
@@ -161,6 +163,7 @@ impl NativeShaderSettings {
             reflections: vivid,
             volumetric_fog: vivid,
             bloom: true,
+            light_shafts: true,
             glowing_ores: true,
             integrated_pbr: true,
             waving_foliage: true,

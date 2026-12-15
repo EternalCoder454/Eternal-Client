@@ -8,6 +8,7 @@
 //! the result. GPL-3.0-or-later.
 
 pub mod atmosphere; // Eternal: sky, fog and clouds
+pub mod bloom; // Eternal: bloom and light shafts
 pub mod distant; // Eternal: distant terrain lit like the chunks
 pub mod gbuffer;
 pub mod lighting;
@@ -69,6 +70,10 @@ pub struct NativeShaderRenderer {
     /// Eternal: distant terrain's native blit, made on first use.
     distant_blit: Option<distant::NativeDistantBlit>,
     swapchain_targets: rhi::backend::PipelineTargets,
+    /// Eternal: bloom and light shafts.
+    bloom: bloom::BloomPipelines,
+    bloom_targets: Option<bloom::BloomTargets>,
+    bloom_frame: bloom::BloomFrame,
 }
 
 impl NativeShaderRenderer {
@@ -102,6 +107,8 @@ impl NativeShaderRenderer {
             util::FRAGMENT_TEXTURE[0],
             util::FRAGMENT_TEXTURE[1],
             E::uniform(S::FRAGMENT),
+            E::texture(S::FRAGMENT), // Eternal: the bloom
+            E::texture(S::FRAGMENT), // Eternal: the light shafts
         ]);
         let water_layout = layout(&[
             E::texture(S::FRAGMENT), // the lit scene
@@ -177,6 +184,7 @@ impl NativeShaderRenderer {
                 ),
             ],
         );
+        let bloom = bloom::BloomPipelines::new(device, frame_layout);
         let shadow = shadow::NativeShadow::new(device, atlas, settings.quality.shadow_resolution());
         Self {
             settings,
@@ -208,6 +216,14 @@ impl NativeShaderRenderer {
             drew: false,
             distant_blit: None,
             swapchain_targets: swapchain,
+            bloom,
+            bloom_targets: None,
+            bloom_frame: bloom::BloomFrame {
+                bloom: false,
+                shafts: false,
+                glow: false,
+                style: self::settings::Style::Classic,
+            },
         }
     }
 
@@ -215,14 +231,24 @@ impl NativeShaderRenderer {
     pub fn prepare(&mut self, frame: usize, camera: &CameraUniform, inputs: &FrameInputs) {
         self.camera_buffers[frame].write(bytemuck::bytes_of(camera));
         let mut native = NativeFrame::new(inputs);
+        // Eternal: bloom and shafts draw in the overworld above water only.
+        let clear_air = inputs.dimension < 0.5 && !inputs.eyes_in_water;
+        self.bloom_frame = bloom::BloomFrame {
+            bloom: inputs.settings.bloom,
+            shafts: inputs.settings.light_shafts && clear_air,
+            glow: inputs.settings.bloom && clear_air,
+            style: inputs.settings.style,
+        };
         self.shadow.wind = [
             inputs.seconds,
             f32::from(u8::from(inputs.settings.waving_foliage)),
         ];
         // The light's matrix is made here, from the size the map will have,
         // so the map's pass and the lighting read the same one.
+        // Eternal: no sun or moon casts shadows in the Nether or the End.
         self.shadow_frame =
             uniforms::shadow_light(inputs.settings, inputs.sun_angle, inputs.moon_angle)
+                .filter(|_| inputs.dimension < 0.5)
                 .map(|light| (light, inputs.eye, inputs.anchor));
         if let Some((light, eye, _)) = self.shadow_frame {
             let quality = inputs.settings.quality;
@@ -256,7 +282,11 @@ impl NativeShaderRenderer {
         let old_groups = std::mem::take(&mut self.deferred_groups);
         let old_tonemap = std::mem::take(&mut self.tonemap_groups);
         let old_water = std::mem::take(&mut self.water_groups);
+        let old_bloom = self.bloom_targets.take();
         retired.defer(move |device| {
+            if let Some(b) = old_bloom {
+                b.destroy(device);
+            }
             if let Some(t) = old_targets {
                 t.destroy(device);
             }
@@ -265,6 +295,16 @@ impl NativeShaderRenderer {
             util::destroy_bind_groups(device, old_water);
         });
         let targets = Targets::new(device, extent);
+        let bloom_targets = bloom::BloomTargets::new(
+            device,
+            &self.bloom,
+            extent,
+            targets.hdr.handle(),
+            self.linear,
+            self.nearest,
+        );
+        let [bloom_image, shafts_image] = bloom_targets.outputs();
+        self.bloom_targets = Some(bloom_targets);
         let sky_size = size_of::<atmosphere::SkyParams>() as u64;
         self.tonemap_groups = (0..MAX_FRAMES_IN_FLIGHT)
             .map(|f| {
@@ -275,6 +315,8 @@ impl NativeShaderRenderer {
                         texture,
                         sampler,
                         util::uniform_binding(2, &self.sky_buffers[f], sky_size),
+                        (3, rhi::backend::BindingResource::Texture(bloom_image)),
+                        (4, rhi::backend::BindingResource::Texture(shafts_image)),
                     ],
                 )
             })
@@ -447,6 +489,17 @@ impl NativeShaderRenderer {
             TextureTransition::color(hdr, TextureUse::ColorAttachment, TextureUse::ShaderRead),
             TextureTransition::color(depth, TextureUse::DepthRead, TextureUse::DepthAttachment),
         ]);
+        // Eternal: bloom and light shafts from the lit image.
+        if let Some(bloom) = &self.bloom_targets {
+            bloom.record(
+                device,
+                encoder,
+                &self.bloom,
+                self.frame_groups[frame],
+                self.bloom_frame,
+                stamp,
+            );
+        }
         self.drew = true;
     }
 
@@ -521,6 +574,10 @@ impl NativeShaderRenderer {
             blit.destroy(device);
         }
         self.shadow.destroy(device);
+        self.bloom.destroy(device);
+        if let Some(b) = self.bloom_targets.take() {
+            b.destroy(device);
+        }
         for l in self.layouts {
             l.destroy(device);
         }

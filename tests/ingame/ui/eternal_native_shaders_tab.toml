@@ -1,0 +1,90 @@
+# Eternal: the Shaders tab with a built-in style selected: its own buttons
+# (Quality, Shadows, Waving Foliage, Bloom, Light Shafts) lay out cleanly.
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 60 -60 56 61 -59 57 minecraft:stone_bricks"
+
+[[step]]
+option = { shader_pack = "Eternal Classic", gui_scale = 2 }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+screenshot = "classic_world"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Shaders"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Shader Settings..." }
+
+[[step]]
+screenshot = "classic_shaders_tab"

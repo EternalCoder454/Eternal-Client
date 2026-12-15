@@ -1670,6 +1670,14 @@ impl MainMenu {
             self.native_shader.waving_foliage = !self.native_shader.waving_foliage;
             self.save_settings(key_bindings);
         }
+        if label.starts_with(super::native_shader_options::BLOOM) {
+            self.native_shader.bloom = !self.native_shader.bloom;
+            self.save_settings(key_bindings);
+        }
+        if label.starts_with(super::native_shader_options::SHAFTS) {
+            self.native_shader.light_shafts = !self.native_shader.light_shafts;
+            self.save_settings(key_bindings);
+        }
         if label.starts_with(SHADER_PACK) {
             self.shader_pack =
                 next_shader_pack(&self.shader_packs_dir, self.shader_pack.as_deref());

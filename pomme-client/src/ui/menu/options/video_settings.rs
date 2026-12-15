@@ -728,6 +728,42 @@ impl MainMenu {
                     waving.enabled = self.native_shader_selected();
                     waving
                 },
+                {
+                    let mut bloom = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::BLOOM,
+                            if self.native_shader.bloom {
+                                "On"
+                            } else {
+                                "Off"
+                            }
+                        ),
+                        "A soft glow around bright lights such as torches, lava, glowstone and the sun in \
+                         the built-in shaders.",
+                        "Medium",
+                    );
+                    bloom.enabled = self.native_shader_selected();
+                    bloom
+                },
+                {
+                    let mut shafts = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::SHAFTS,
+                            if self.native_shader.light_shafts {
+                                "On"
+                            } else {
+                                "Off"
+                            }
+                        ),
+                        "Beams of light that stream past trees and hills towards the sun or moon in the \
+                         built-in shaders.",
+                        "Medium",
+                    );
+                    shafts.enabled = self.native_shader_selected();
+                    shafts
+                },
                 // Eternal: the pack's own settings, once one is on.
                 {
                     let mut settings = button(

@@ -81,6 +81,12 @@ float fbm2_cheap(vec2 p) {
 
 float sun_height() { return sun_dir.w; }
 
+// The moon's phase as the angle between the sun and the moon seen from the
+// earth: 0 full, pi new (the frame carries vanilla's 0..7 in sky_horizon.w).
+float moon_phase_angle() { return sky_horizon.w * (PI * 0.25); }
+// How much of the moon's face is lit, 0 (new) to 1 (full).
+float moon_lit_fraction() { return 0.5 + 0.5 * cos(moon_phase_angle()); }
+
 // The sky's colour with no sun, moon, stars or clouds: the gradient from the
 // horizon colour to the zenith, a warm band at sunset and a deep blue night.
 vec3 native_sky_base(vec3 dir) {
@@ -126,7 +132,9 @@ vec3 native_celestial_glow(vec3 dir) {
     // Classic's sun is a hard square, so it gets a broader soft halo.
     g += warm * (pow(s, 14.0) * 0.14 + pow(s, 120.0) * 0.55 + pow(s, 1500.0) * 1.6) * vis * (1.0 - style.x);
     float m = max(dot(dir, moon_dir.xyz), 0.0);
-    float mvis = smoothstep(-0.12, 0.06, moon_dir.w) * (1.0 - light_color.w) * (1.0 - time_rain.y);
+    float lit_frac = moon_lit_fraction();
+    float mvis = smoothstep(-0.12, 0.06, moon_dir.w) * (1.0 - light_color.w) * (1.0 - time_rain.y)
+               * smoothstep(0.0, 0.06, lit_frac) * (0.15 + 0.85 * lit_frac);
     g += vec3(0.45, 0.58, 1.0) * (pow(m, 30.0) * 0.07 + pow(m, 400.0) * 0.25) * mvis;
     // Vivid's moon carries a wider, brighter halo.
     g += vec3(0.50, 0.62, 1.0) * (pow(m, 10.0) * 0.03 + pow(m, 90.0) * 0.16 + pow(m, 1200.0) * 0.5) * mvis * style.x;
@@ -162,7 +170,20 @@ vec3 native_sun_moon(vec3 dir) {
         float m = body_mask(uv, round_style);
         float crater = vnoise2(uv * 4.5 + 3.1) * 0.6 + vnoise2(uv * 11.0) * 0.4;
         vec3 tint = vec3(0.86, 0.92, 1.0) * (0.55 + 0.7 * smoothstep(0.25, 0.8, crater));
-        col += tint * 3.4 * m * (1.0 - time_rain.y);
+        // The phase: the face is a ball lit from one side; the unlit part
+        // keeps a hint of earthshine, and a new moon has no disc at all.
+        // Classic's square moon is blocky, so its terminator is too.
+        float a = moon_phase_angle();
+        float frac = moon_lit_fraction();
+        vec2 q = round_style > 0.5 ? uv : (floor(uv * 4.0) + 0.5) * 0.25;
+        q /= max(length(q), 1.0);
+        float nz = sqrt(max(1.0 - dot(q, q), 0.0));
+        // The lit side is the one the moon is travelling towards when it
+        // waxes, as in the sky: the terminator runs across its path.
+        float facing = dot(vec3(-q.y, q.x, nz), vec3(sin(a), 0.0, cos(a)));
+        float lit = round_style > 0.5 ? smoothstep(-0.02, 0.07, facing) : step(0.0, facing - 0.02);
+        float earth = 0.05 * smoothstep(0.02, 0.3, frac);
+        col += tint * 3.4 * m * mix(earth, 1.0, lit) * smoothstep(0.0, 0.04, frac) * (1.0 - time_rain.y);
     }
     return col;
 }
@@ -197,6 +218,74 @@ vec3 native_sky_clear(vec3 dir) {
 vec3 native_fog_color(vec3 dir) {
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 0.01, 0.0));
     return native_sky_base(d) + native_celestial_glow(d) * 0.6;
+}
+
+// ---- the Nether and the End -------------------------------------------------
+
+// The Nether's haze colour: the biome's own fog colour (crimson red, warped
+// teal-violet, soul sand blue-green, basalt grey, wastes brick red), lifted
+// out of vanilla's near black and warmed, since there is no sky to fade into.
+vec3 native_nether_haze() {
+    // Work in display values: lift the dark biome colour until its strongest
+    // channel is about 0.58, keeping its hue, then add a warm floor.
+    vec3 d = pow(max(sky_horizon.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+    float gain = clamp(0.58 / max(max(d.r, max(d.g, d.b)), 0.04), 1.0, 4.2);
+    d = d * gain + vec3(0.060, 0.016, 0.006) * (1.0 - clamp(gain - 1.0, 0.0, 1.0) * 0.5);
+    return pow(clamp(d, 0.0, 1.0), vec3(2.2)) * 0.62;
+}
+
+// How much haze covers something `dist` blocks away: dense and close, as a
+// cavern's is, reaching almost full at the render distance.
+float native_nether_fog(float dist) {
+    float rd = max(fog_color.w, 96.0);
+    float d = dist / (rd * 0.75);
+    return min(1.0 - exp(-pow(d, 1.5)), 0.97);
+}
+
+// The End's sky: a dark purple-black dome, a few nebula veils in violet and
+// teal, and a scatter of fixed stars.
+vec3 native_end_sky(vec3 dir) {
+    float up = dir.y;
+    vec3 col = mix(vec3(0.0300, 0.0170, 0.0520), vec3(0.0060, 0.0040, 0.0150), smoothstep(-0.25, 0.9, up));
+    vec3 p = dir * 2.3 + vec3(0.0, time_rain.x * 0.002, 0.0);
+    float n1 = vnoise3(p * 1.3 + 4.0);
+    float n2 = vnoise3(p * 2.9 + 11.0);
+    float veil = smoothstep(0.45, 0.85, n1 * 0.7 + n2 * 0.4);
+    float band = exp(-pow(abs(dir.y * 1.6 + 0.35 * (n2 - 0.5)), 2.0) * 3.0);
+    col += veil * band * vec3(0.045, 0.016, 0.085) + veil * vec3(0.006, 0.018, 0.034) * (1.0 - band);
+    // Stars: a grid of cells on the sphere, one in about twelve holds one.
+    vec3 sp = dir * 95.0;
+    ivec3 cell = ivec3(floor(sp));
+    vec3 h = hash3v(cell);
+    if (h.x > 0.915) {
+        vec3 centre = vec3(cell) + 0.25 + 0.5 * hash3v(cell + ivec3(31, 7, 19));
+        float d = length(sp - centre);
+        float size = 0.10 + 0.14 * h.y;
+        float tw = 0.75 + 0.25 * sin(time_rain.x * (1.0 + 2.5 * h.z) + h.y * 40.0);
+        vec3 tint = mix(vec3(0.80, 0.70, 1.0), vec3(0.65, 0.95, 1.0), h.z);
+        col += tint * (1.0 - smoothstep(0.0, size, d)) * tw * (0.8 + 2.4 * h.y * h.y);
+    }
+    // Dark gradients band in 8 bits: dither them in linear light.
+    col += (ign(gl_FragCoord.xy) - 0.5) * 0.0010;
+    return max(col, vec3(0.0));
+}
+
+// What a ray that hits no terrain sees in the Nether (haze) or the End.
+vec3 native_dim_sky(vec3 dir) {
+    return world.x < 1.5 ? native_nether_haze() : native_end_sky(dir);
+}
+
+// The colour terrain fades into, by dimension.
+vec3 native_dim_fog_color(vec3 dir) {
+    if (world.x < 1.5) return native_nether_haze();
+    vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 0.01, 0.0));
+    return mix(vec3(0.0300, 0.0170, 0.0520), vec3(0.0090, 0.0060, 0.0200), smoothstep(0.0, 0.5, d.y));
+}
+
+float native_dim_fog(float dist) {
+    if (world.x < 1.5) return native_nether_fog(dist);
+    float rd = max(fog_color.w, 96.0);
+    return min(1.0 - exp(-pow(dist / (rd * 0.95), 1.5)), 0.95);
 }
 
 // ---- clouds ------------------------------------------------------------

@@ -25,7 +25,8 @@ pub struct NativeFrame {
     pub light_color: [f32; 4],
     /// rgb: the sky's colour overhead (linear); w: 1 under the Vivid style.
     pub sky_zenith: [f32; 4],
-    /// rgb: the sky's colour at the horizon (linear); w: unused.
+    /// rgb: the sky's colour at the horizon (linear); w: the moon's phase,
+    /// 0 full, 4 new (vanilla's numbering).
     pub sky_horizon: [f32; 4],
     /// rgb: ambient light from the sky; w: the least any surface gets.
     pub ambient: [f32; 4],
@@ -63,6 +64,8 @@ pub struct FrameInputs<'a> {
     pub fog_color: Vec3,
     pub sunset: Vec4,
     pub dimension: f32,
+    /// Vanilla's moon phase, 0 (full) to 7.
+    pub moon_phase: u8,
     pub eyes_in_water: bool,
     pub seconds: f32,
     pub frame: u32,
@@ -115,7 +118,10 @@ impl NativeFrame {
         let moon = celestial_direction(i.moon_angle);
         let sun_up = sun.y > -0.05;
         let light = if sun_up { sun } else { moon };
-        let shadows = shadow_light(i.settings, i.sun_angle, i.moon_angle).is_some();
+        // Eternal: the Nether and the End have no sun or moon to light or
+        // shadow anything; a dim ambient and block light carry the scene.
+        let overworld = i.dimension < 0.5;
+        let shadows = overworld && shadow_light(i.settings, i.sun_angle, i.moon_angle).is_some();
 
         let day = smoothstep(-0.10, 0.20, sun.y);
         let sun_strength = smoothstep(-0.08, 0.12, sun.y);
@@ -124,9 +130,20 @@ impl NativeFrame {
         let sun_color = Vec3::new(1.0, 0.94, 0.84).lerp(Vec3::new(1.0, 0.50, 0.20), warm)
             * (1.85 - 0.5 * warm)
             * sun_strength;
-        let moon_color = Vec3::new(0.55, 0.68, 1.0) * 0.07 * smoothstep(-0.05, 0.15, moon.y);
+        // The moon lights less the less of it is lit: a new moon is dark.
+        let phase_angle = f32::from(i.moon_phase % 8) * std::f32::consts::FRAC_PI_4;
+        let moon_lit = 0.5 + 0.5 * phase_angle.cos();
+        let moon_color = Vec3::new(0.55, 0.68, 1.0)
+            * 0.07
+            * (0.3 + 0.7 * moon_lit)
+            * smoothstep(-0.05, 0.15, moon.y);
         let storm = 1.0 - 0.75 * i.rain - 0.1 * i.thunder;
         let light_color = if sun_up { sun_color } else { moon_color } * storm.max(0.1);
+        let (light_color, day) = if overworld {
+            (light_color, day)
+        } else {
+            (Vec3::ZERO, 0.0)
+        };
 
         let zenith = linear(i.sky_color);
         let horizon = linear(i.fog_color);
@@ -135,6 +152,14 @@ impl NativeFrame {
         let day_ambient = (zenith * 0.85 + horizon * 0.15) * 0.95;
         let night_ambient = Vec3::new(0.020, 0.030, 0.066);
         let ambient = night_ambient.lerp(day_ambient, day) + Vec3::splat(0.004);
+        // Eternal: ambient and floor light per dimension. The Nether's is a
+        // warm dull glow (it has no sky light, so the floor is what shows);
+        // the End's a dim purple.
+        let (ambient, floor) = match i.dimension.round() as u32 {
+            0 => (ambient, 0.006),
+            1 => (Vec3::new(0.05, 0.03, 0.025), 0.120),
+            _ => (Vec3::new(0.055, 0.042, 0.125), 0.085),
+        };
         let vivid = i.settings.style == Style::Vivid;
         let (w, h) = (i.extent.0.max(1) as f32, i.extent.1.max(1) as f32);
         let distance = i.settings.quality.shadow_distance();
@@ -150,8 +175,8 @@ impl NativeFrame {
             light_dir: light.extend(f32::from(u8::from(shadows))).to_array(),
             light_color: light_color.extend(day).to_array(),
             sky_zenith: zenith.extend(f32::from(u8::from(vivid))).to_array(),
-            sky_horizon: sky_horizon.extend(0.0).to_array(),
-            ambient: ambient.extend(0.006).to_array(),
+            sky_horizon: sky_horizon.extend(f32::from(i.moon_phase % 8)).to_array(),
+            ambient: ambient.extend(floor).to_array(),
             block_tint: Vec3::new(1.0, 0.60, 0.28)
                 .extend(f32::from(u8::from(i.settings.glowing_ores)))
                 .to_array(),
@@ -197,6 +222,7 @@ mod tests {
             fog_color: Vec3::new(0.75, 0.85, 1.0),
             sunset: Vec4::ZERO,
             dimension: 0.0,
+            moon_phase: 0,
             eyes_in_water: false,
             seconds: 0.0,
             frame: 0,
@@ -224,6 +250,23 @@ mod tests {
         let sunset = NativeFrame::new(&inputs(&s, 82.0, 262.0));
         let ratio = |f: &NativeFrame| f.light_color[2] / f.light_color[0];
         assert!(ratio(&sunset) < ratio(&noon));
+    }
+
+    #[test]
+    fn the_nether_and_the_end_have_no_sun_and_a_new_moon_is_dark() {
+        let s = NativeShaderSettings::default();
+        let mut i = inputs(&s, 0.0, 180.0);
+        i.dimension = 1.0;
+        let nether = NativeFrame::new(&i);
+        assert_eq!(nether.light_color, [0.0; 4]);
+        assert_eq!(nether.light_dir[3], 0.0);
+        let mut i = inputs(&s, 180.0, 0.0);
+        i.moon_phase = 0;
+        let full = NativeFrame::new(&i);
+        i.moon_phase = 4;
+        let new = NativeFrame::new(&i);
+        assert_eq!(new.sky_horizon[3], 4.0);
+        assert!(new.light_color[2] < full.light_color[2] * 0.5);
     }
 
     #[test]

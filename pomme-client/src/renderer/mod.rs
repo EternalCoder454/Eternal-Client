@@ -832,7 +832,7 @@ impl Renderer {
             &atlas.uv_map,
             &render_assets,
         );
-        let gpu_timer = rhi::backend::GpuTimer::new(&ctx, 16);
+        let gpu_timer = rhi::backend::GpuTimer::new(&ctx, 24);
 
         Ok(Self {
             ctx,
@@ -1250,6 +1250,7 @@ impl Renderer {
                 crate::world::environment::Skybox::None => 1.0,
                 crate::world::environment::Skybox::End => 2.0,
             },
+            moon_phase: attributes.moon_phase,
             eyes_in_water: *eyes_in_water,
             seconds: sky.game_time as f32 / 20.0,
             frame: 0,
