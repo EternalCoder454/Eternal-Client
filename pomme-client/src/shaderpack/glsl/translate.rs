@@ -372,6 +372,7 @@ pub fn translate(
     for tu in [&mut vertex, &mut fragment] {
         hoist_global_initializers(tu);
         drop_unreachable(tu);
+        define_before_use(tu);
     }
 
     let (uniforms, uniform_size) = layout_uniforms(&vertex_globals, &fragment_globals);
@@ -897,6 +898,104 @@ fn hoist_global_initializers(tu: &mut ast::TranslationUnit) {
     }
 }
 
+/// Moves each function definition below the definitions of the functions it
+/// calls, then drops the prototypes that are left with nothing to do. GLSL
+/// lets a prototype stand in for a function defined further down; naga's
+/// front end mishandles prototypes, and its validator then rejects the
+/// program ("Function [89] depends on [104] not processed yet": Ethereal's
+/// water, deferred and composite passes). A function only ever moves down,
+/// past declarations, so every global it uses is still declared above it;
+/// GLSL has no recursion, so the calls form no cycle.
+fn define_before_use(tu: &mut ast::TranslationUnit) {
+    struct Calls(BTreeSet<String>);
+    impl glsl_lang::visitor::Visitor for Calls {
+        fn visit_expr(&mut self, expr: &ast::Expr) -> Visit {
+            if let ExprData::FunCall(callee, _) = &expr.content {
+                match &callee.content {
+                    FunIdentifierData::Expr(e) => {
+                        if let ExprData::Variable(name) = &e.content {
+                            self.0.insert(name.as_str().to_owned());
+                        }
+                    }
+                    FunIdentifierData::TypeSpecifier(t) => {
+                        if let ast::TypeSpecifierNonArrayData::TypeName(name) = &t.ty.content {
+                            self.0.insert(name.as_str().to_owned());
+                        }
+                    }
+                }
+            }
+            Visit::Children
+        }
+    }
+
+    let name_of = |decl: &ast::ExternalDeclaration| match &decl.content {
+        ExternalDeclarationData::FunctionDefinition(f) => Some(f.prototype.name.as_str().to_owned()),
+        _ => None,
+    };
+    // How many definitions (overloads count apart) each name has left.
+    let mut pending_defs: BTreeMap<String, usize> = BTreeMap::new();
+    for decl in &tu.0 {
+        if let Some(name) = name_of(decl) {
+            *pending_defs.entry(name).or_default() += 1;
+        }
+    }
+    let callees = |decl: &ast::ExternalDeclaration, own: &str| -> BTreeSet<String> {
+        let mut calls = Calls(BTreeSet::new());
+        if let ExternalDeclarationData::FunctionDefinition(f) = &decl.content {
+            glsl_lang::visitor::Host::visit(&f.statement, &mut calls);
+        }
+        calls.0.remove(own);
+        calls.0
+    };
+    // In source order, holding back a definition until all its callees are
+    // out; each one placed may release some held back.
+    let ready = |calls: &BTreeSet<String>, left: &BTreeMap<String, usize>| {
+        calls.iter().all(|c| left.get(c).is_none_or(|&n| n == 0))
+    };
+    let mut out = Vec::with_capacity(tu.0.len());
+    let mut held: Vec<(ast::ExternalDeclaration, String, BTreeSet<String>)> = Vec::new();
+    let mut moved = false;
+    for decl in std::mem::take(&mut tu.0) {
+        let Some(name) = name_of(&decl) else {
+            out.push(decl);
+            continue;
+        };
+        let calls = callees(&decl, &name);
+        if !ready(&calls, &pending_defs) {
+            moved = true;
+            held.push((decl, name, calls));
+            continue;
+        }
+        *pending_defs.get_mut(&name).expect("counted") -= 1;
+        out.push(decl);
+        while let Some(i) = held.iter().position(|(_, _, c)| ready(c, &pending_defs)) {
+            let (decl, name, _) = held.remove(i);
+            *pending_defs.get_mut(&name).expect("counted") -= 1;
+            out.push(decl);
+        }
+    }
+    // With every definition above its callers, a prototype of a defined
+    // function says nothing more, and naga mishandles them: a prototype
+    // alone, with no call ahead of the definition, still fails validation
+    // the same way. A call to a function never defined is the compiler's to
+    // report, so those prototypes, and any definition still held, stay.
+    if held.is_empty() {
+        let defined: BTreeSet<String> = out.iter().filter_map(name_of).collect();
+        out.retain(|decl| match &decl.content {
+            ExternalDeclarationData::Declaration(d) => match &d.content {
+                ast::DeclarationData::FunctionPrototype(p) => !defined.contains(p.name.as_str()),
+                _ => true,
+            },
+            _ => true,
+        });
+    }
+    out.extend(held.into_iter().map(|(decl, ..)| decl));
+    if moved {
+        tracing::debug!("Shader pack: moved functions below the ones they call");
+    }
+    tu.0 = out;
+}
+
 /// Drops what follows a `discard`, `return`, `break` or `continue` in its
 /// block, which never runs. naga's GLSL front end leaves a function call
 /// there half-built, and its validator then rejects the program, as with
@@ -1343,6 +1442,25 @@ mod tests {
         let t = translated(vs, fs);
         assert_eq!(t.samplers.len(), 1);
         assert_eq!(t.samplers[0].kind, SamplerKind::UTex3D);
+    }
+
+    #[test]
+    fn a_function_called_before_its_definition_compiles() {
+        // Ethereal's water: a prototype, a caller, then the definition.
+        let vs = "void main() { gl_Position = vec4(float(gl_VertexID % 4)); }";
+        let fs = "float wave(vec2 p);\n\
+                  float shade(vec2 p);\n\
+                  vec3 tint(vec2 p) { return vec3(wave(p) * shade(p)); }\n\
+                  uniform float frameTimeCounter;\n\
+                  float wave(vec2 p) { return sin(p.x + frameTimeCounter); }\n\
+                  float shade(vec2 p) { return wave(p.yx) * 0.5; }\n\
+                  void main() { gl_FragData[0] = vec4(tint(gl_FragCoord.xy), 1.0); }";
+        let t = translated(vs, fs);
+        // The last mention of each is its definition.
+        let at = |name: &str| t.fragment.rfind(name).unwrap();
+        assert!(at("float wave(") < at("vec3 tint("));
+        assert!(at("float shade(") < at("vec3 tint("));
+        assert!(at("float wave(") < at("float shade("));
     }
 
     fn translated(vs: &str, fs: &str) -> Translated {
