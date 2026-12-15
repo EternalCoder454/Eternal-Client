@@ -423,6 +423,13 @@ impl InputState {
                     }
                     self.recent_actions.remove(&Action::Friends);
                 }
+                // Eternal: the Social Interactions key (P).
+                if self.action_just_pressed(Action::SocialInteractions) {
+                    if game.input_live() {
+                        crate::ui::social::request_open();
+                    }
+                    self.recent_actions.remove(&Action::SocialInteractions);
+                }
                 if self.action_just_pressed(Action::OpenChat) {
                     if game.recipe_book_ui.focus_search_from_chat_key(
                         &game.recipe_book,
@@ -562,6 +569,7 @@ impl InputState {
                 | Action::ChangePerspective
                 | Action::OpenChat
                 | Action::Friends
+                | Action::SocialInteractions
                 | Action::Close => {
                     self.recent_actions.insert(action, pressed);
                 }
@@ -1076,7 +1084,8 @@ impl InputState {
                 Action::ChangePerspective
                 | Action::OpenChat
                 | Action::OpenCommands
-                | Action::Friends => {
+                | Action::Friends
+                | Action::SocialInteractions => {
                     self.recent_actions.insert(action, true);
                 }
                 Action::SpectatorHotbar if !self.text_capture => {

@@ -251,6 +251,9 @@ pub struct OptionSet {
     /// Eternal: signs the menu in to made-up friends lists
     /// (`ui::friends::fake::KINDS`), so the Friends screen opens offline.
     pub fake_friends: Option<String>,
+    /// Eternal: made-up players the Social Interactions screen lists besides
+    /// the tab list's, since the harness has no second client.
+    pub fake_social_players: Option<u8>,
     /// Eternal: the Modrinth browser's API: `fixture` for a local stand-in
     /// server, `""` for the real one, or a base URL.
     pub modrinth_api: Option<String>,

@@ -1504,6 +1504,7 @@ wait_ms = 1"
                 max_framerate: None,
                 fov: None,
                 fake_friends: None,
+                fake_social_players: None,
                 modrinth_api: None,
                 hotbar_height: None,
                 voice: None,

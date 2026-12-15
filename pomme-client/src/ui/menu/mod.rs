@@ -13,6 +13,7 @@ pub(crate) mod disk_writer;
 mod eternal;
 mod friends_layout;
 mod friends_screen;
+mod social_screen; // Eternal: the Social Interactions screen
 pub(crate) mod helpers;
 mod main_screen;
 mod presence; // Eternal
@@ -950,6 +951,8 @@ enum Screen {
     EditWorld(String),
     ConfirmDeleteWorld(String),
     Friends,
+    /// Eternal: vanilla's Social Interactions screen.
+    Social,
     ConfirmDelete(usize),
     DirectConnect,
     AddServer,
@@ -991,6 +994,7 @@ impl Screen {
         match self {
             Self::Main => Self::Main,
             Self::Friends => Self::Friends,
+            Self::Social => Self::Social,
             Self::Account => Self::Account,
             Self::Options => Self::Options,
             Self::OptionsOnline => Self::OptionsOnline,
@@ -1171,6 +1175,8 @@ pub struct MainMenu {
     add_friend_name: TextFieldState,
     // Eternal: the Friends screen's search and sent-request note.
     friends_ui: friends_screen::FriendsUi,
+    // Eternal: the Social Interactions screen's state.
+    social_ui: social_screen::SocialUi,
     action_error: ActionError,
     pending_remove: Option<(String, String)>,
     account_store: Arc<dyn pomme_auth::SecretStore>,
@@ -1507,6 +1513,7 @@ impl MainMenu {
             friend_tab: FriendTab::Friends,
             add_friend_name: TextFieldState::new(MAX_FRIEND),
             friends_ui: friends_screen::FriendsUi::new(MAX_SEARCH),
+            social_ui: social_screen::SocialUi::new(MAX_SEARCH),
             action_error: Default::default(),
             pending_remove: None,
             account_store: Arc::from(crate::account::store(game_dir)),
@@ -2183,6 +2190,7 @@ impl MainMenu {
                 | Screen::CreditsRoll
                 | Screen::DebugOptions
                 | Screen::Friends // Eternal: opened from the pause menu
+                | Screen::Social // Eternal: opened by its key
         )
     }
 
@@ -2491,6 +2499,9 @@ impl MainMenu {
             Screen::Friends => {
                 self.build_friends(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
+            Screen::Social => {
+                self.build_social(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
             Screen::Account => self.build_account(screen_w, screen_h, input, key_bindings),
             Screen::ConfirmDelete(_) => {
                 self.build_confirm_delete(screen_w, screen_h, input, &text_width_fn, key_bindings)
@@ -2602,6 +2613,7 @@ impl MainMenu {
             Screen::DirectConnect => "direct_connect",
             Screen::WorldList => "world_list",
             Screen::CreateWorld => "create_world",
+            Screen::Social => "social", // Eternal
             _ => "other",
         }
     }

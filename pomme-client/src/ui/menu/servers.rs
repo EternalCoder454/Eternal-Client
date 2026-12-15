@@ -1023,6 +1023,7 @@ impl MainMenu {
             TextTarget::DebugSearch => &mut self.debug_search,
             TextTarget::AddFriend => &mut self.add_friend_name,
             TextTarget::FriendSearch => &mut self.friends_ui.search, // Eternal
+            TextTarget::SocialSearch => &mut self.social_ui.search, // Eternal
             TextTarget::WorldSearch => &mut self.world_search,
             TextTarget::ServerSearch => &mut self.server_search, // Eternal
             TextTarget::WorldName => &mut self.world_name,
@@ -1041,6 +1042,7 @@ impl MainMenu {
             TextTarget::DebugSearch => &self.debug_search,
             TextTarget::AddFriend => &self.add_friend_name,
             TextTarget::FriendSearch => &self.friends_ui.search, // Eternal
+            TextTarget::SocialSearch => &self.social_ui.search, // Eternal
             TextTarget::WorldSearch => &self.world_search,
             TextTarget::ServerSearch => &self.server_search, // Eternal
             TextTarget::WorldName => &self.world_name,
@@ -1061,6 +1063,7 @@ impl MainMenu {
             (Screen::DebugOptions, 0) => Some(TextTarget::DebugSearch),
             (Screen::Friends, 0) => Some(TextTarget::AddFriend),
             (Screen::Friends, 1) => Some(TextTarget::FriendSearch), // Eternal
+            (Screen::Social, 0) => Some(TextTarget::SocialSearch),  // Eternal
             (Screen::WorldList, 0) => Some(TextTarget::WorldSearch),
             (Screen::ServerList, 0) => Some(TextTarget::ServerSearch), // Eternal
             (Screen::OptionsKeybinds, 0) => Some(TextTarget::KeybindSearch),
@@ -1402,6 +1405,8 @@ pub(super) enum TextTarget {
     AddFriend,
     /// Eternal: the Friends tab's search.
     FriendSearch,
+    /// Eternal: the Social Interactions screen's search.
+    SocialSearch,
     WorldSearch,
     /// Eternal: the Multiplayer list's search.
     ServerSearch,

@@ -414,6 +414,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     if let Some(kind) = &options.fake_friends {
         core.menu.set_fake_friends(kind)?;
     }
+    if let Some(count) = options.fake_social_players {
+        crate::ui::social::set_fake_players(count);
+    }
     if let Some(status) = options.particles {
         core.menu.particles = status.min(2);
         crate::particle::set_status(core.menu.particles);

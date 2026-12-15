@@ -57,6 +57,7 @@ pub mod server_pins; // Eternal: pinned servers and the list filter
 pub mod mount; // Eternal: horse, donkey, llama, camel and nautilus inventories
 pub mod shift_sweep;
 pub mod smithing;
+pub mod social; // Eternal: the Social Interactions screen
 pub mod spectator_menu;
 pub mod workstation; // Eternal: grindstone, loom, cartography table and beacon
 // Eternal: the Statistics screen's layout.

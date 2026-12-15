@@ -636,6 +636,15 @@ actions! {
         listed: true,
         defaults: [],
     },
+    // Eternal: vanilla's Social Interactions screen (`ui::social`).
+    SocialInteractions => {
+        id: "key.socialInteractions",
+        translation_id: Some(StringId::new("key.socialInteractions")),
+        fallback: "Social Interactions Screen",
+        category: Multiplayer,
+        listed: true,
+        defaults: [Keyboard(KeyCode::KeyP)],
+    },
     // Eternal: voice chat, with Simple Voice Chat's defaults (Caps Lock
     // pushes to talk, whisper is unbound; M mutes the microphone, N turns
     // voice chat off).

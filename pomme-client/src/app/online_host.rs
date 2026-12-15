@@ -59,6 +59,12 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
         core.menu.open_friends_in_game(&core.input.key_bindings);
         game.options_from_game = true;
     }
+    // Eternal: the Social Interactions key, the same way.
+    if crate::ui::social::take_open_request() && !game.options_from_game && !game.paused {
+        game.paused = true;
+        core.menu.open_social_in_game(&core.input.key_bindings);
+        game.options_from_game = true;
+    }
     core.menu.tick_presence(Activity {
         singleplayer: world.is_some(),
         lan_open: online::lan_port() != 0,

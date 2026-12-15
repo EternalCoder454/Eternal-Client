@@ -1,0 +1,96 @@
+# Eternal: the Social Interactions screen (P). The harness has no second
+# client, so `fake_social_players` adds made-up names to the list beside the
+# tab list's own Tester. The script opens the screen, hides one, looks at the
+# Hidden tab, searches, and shows them again.
+
+pomme_only = true
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+press = { action = "key.socialInteractions" }
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "all_empty"
+
+[[step]]
+option = { fake_social_players = 3 }
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "all"
+
+[[step]]
+cursor_to_button = "Hide Fake2"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "hidden_one"
+
+[[step]]
+cursor_to_button = "Hidden"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "hidden_tab"
+
+[[step]]
+cursor_to_button = "Blocked"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "blocked_tab"
+
+[[step]]
+cursor_to_button = "All"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "fake3"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "search"
