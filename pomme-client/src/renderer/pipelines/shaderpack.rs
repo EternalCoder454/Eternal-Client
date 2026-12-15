@@ -356,6 +356,9 @@ enum Clear {
 }
 
 pub struct PackRenderer {
+    /// Eternal: the renderer's GPU timer, lent for the pack's frame so its
+    /// stages show in the `gpu` breakdown (`None` when not lent).
+    pub gpu_timer: Option<rhi::backend::GpuTimer>,
     dimension: String,
     extent: rhi::Extent,
     swapchain_targets: rhi::backend::PipelineTargets,
@@ -646,6 +649,7 @@ impl PackRenderer {
         let frame_buffers = create_frame_buffers(device);
 
         let mut this = Self {
+            gpu_timer: None, // Eternal:
             dimension: dimension.to_owned(),
             extent,
             swapchain_targets,
@@ -1491,6 +1495,29 @@ impl PackRenderer {
 
     /// Runs `stage`'s passes.
     pub fn run_full_screen(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+        stage: Stage,
+    ) {
+        // Eternal: what ran since the last stamp is named by the stage it
+        // led up to; the stage's own passes by its name.
+        let (before, after) = match stage {
+            Stage::Prepare => ("pack shadow", "pack prepare"),
+            Stage::Deferred => ("pack gbuffers", "pack deferred"),
+            Stage::Composite => ("pack water", "pack composite"),
+        };
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.stamp(encoder, frame, before);
+        }
+        self.run_stage_passes(device, encoder, frame, stage);
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.stamp(encoder, frame, after);
+        }
+    }
+
+    fn run_stage_passes(
         &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,

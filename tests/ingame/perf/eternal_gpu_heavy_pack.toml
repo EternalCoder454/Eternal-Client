@@ -1,0 +1,133 @@
+# Eternal: a GPU-bound timing run, not a check. A shader pack (Complementary
+# Reimagined, the user's, git-ignored in fixtures/shaderpacks) at Render
+# Scale 150% (the highest the option allows), render distance 32 with Distant
+# Terrain on, over forest and hills with water and clouds, VSync and the frame
+# limit off. The `frame_times` line should show `gpu` near the frame interval
+# and `encode` well below it. Three views: along the land, down a slope, and through stacked glass.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 32, "simulation-distance" = 6 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 32, distant_terrain = 64, render_scale = 150, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set 4000"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s -120 100 160 45 25"
+
+[[step]]
+wait_ms = 90000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+screenshot = "view_a"
+
+[[step]]
+frame_times = { ms = 8000 }
+
+[[step]]
+chat = "/tp @s -120 100 160 200 20"
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "view_b"
+
+[[step]]
+frame_times = { ms = 8000 }
+
+# Translucent overdraw: twenty panes of stained glass stacked over the land,
+# looked at from above, so most pixels blend many layers.
+[[step]]
+chat = "/tp @s -120 140 160 0 90"
+
+[[step]]
+chat = "/fill -152 100 128 -88 100 192 minecraft:light_blue_stained_glass"
+
+[[step]]
+chat = "/fill -152 102 128 -88 102 192 minecraft:cyan_stained_glass"
+
+[[step]]
+chat = "/fill -152 104 128 -88 104 192 minecraft:lime_stained_glass"
+
+[[step]]
+chat = "/fill -152 106 128 -88 106 192 minecraft:pink_stained_glass"
+
+[[step]]
+chat = "/fill -152 108 128 -88 108 192 minecraft:white_stained_glass"
+
+[[step]]
+chat = "/fill -152 110 128 -88 110 192 minecraft:light_blue_stained_glass"
+
+[[step]]
+chat = "/fill -152 112 128 -88 112 192 minecraft:cyan_stained_glass"
+
+[[step]]
+chat = "/fill -152 114 128 -88 114 192 minecraft:lime_stained_glass"
+
+[[step]]
+chat = "/fill -152 116 128 -88 116 192 minecraft:pink_stained_glass"
+
+[[step]]
+chat = "/fill -152 118 128 -88 118 192 minecraft:white_stained_glass"
+
+[[step]]
+chat = "/fill -152 120 128 -88 120 192 minecraft:light_blue_stained_glass"
+
+[[step]]
+chat = "/fill -152 122 128 -88 122 192 minecraft:cyan_stained_glass"
+
+[[step]]
+chat = "/fill -152 124 128 -88 124 192 minecraft:lime_stained_glass"
+
+[[step]]
+chat = "/fill -152 126 128 -88 126 192 minecraft:pink_stained_glass"
+
+[[step]]
+chat = "/fill -152 128 128 -88 128 192 minecraft:white_stained_glass"
+
+[[step]]
+chat = "/fill -152 130 128 -88 130 192 minecraft:light_blue_stained_glass"
+
+[[step]]
+chat = "/fill -152 132 128 -88 132 192 minecraft:cyan_stained_glass"
+
+[[step]]
+chat = "/fill -152 134 128 -88 134 192 minecraft:lime_stained_glass"
+
+[[step]]
+chat = "/fill -152 136 128 -88 136 192 minecraft:pink_stained_glass"
+
+[[step]]
+chat = "/fill -152 138 128 -88 138 192 minecraft:white_stained_glass"
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+screenshot = "view_c"
+
+[[step]]
+frame_times = { ms = 8000 }
