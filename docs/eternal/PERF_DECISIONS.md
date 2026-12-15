@@ -102,6 +102,23 @@ maths (about 2.5 ms) in both, the gap is in terrain, shadow and sky.
 - *Shadow pass:* the same variant there made shadow terrain 0.67 to 0.87 ms,
   so it isn't used there.
 
+**Step 3: near-to-far draw order, again, now with early-Z.** Dropped: no gain.
+- *Why retry:* audit 7 item 2 measured it while pack terrain had no early
+  depth test (its alpha-test discard), so order couldn't matter then. With
+  step 2's early-Z, nearer sections first might reject more hidden fragments.
+- *Tried:* audit 7's change (4 distance buckets per arena, drawn bucket by
+  bucket across arenas), reapplied on the step 2 tree.
+- *Result (two runs each, views a and b):* terrain 1.41/1.49 and 1.40/1.43 ms
+  base vs 1.41/1.44 and 1.43/1.46 ms head; shadow terrain, sky and water
+  unchanged; GPU 5.45/5.84 and 5.44/5.77 vs 5.47/5.79 and 5.51/5.83 ms. All
+  noise: the remaining terrain cost is the pack's shading of visible
+  fragments, not overdraw.
+- *Code:* `reverted/a9_cull_order_early_z.diff` (base 402f9b6a).
+
+**Ethereal (compatibility, 2026-12-15):** its water, deferred and composite
+passes failed naga validation; the translator now drops function prototypes
+(commit 402f9b6a). Not a speed change.
+
 ### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
 
 Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`
