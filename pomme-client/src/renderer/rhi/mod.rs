@@ -321,6 +321,8 @@ pub enum TextureViewDimension {
     D2Array,
     /// Six layers, one per face.
     Cube,
+    /// Eternal: a volume; `layers` is its depth.
+    D3,
 }
 
 pub struct TextureDesc<'a> {

@@ -374,6 +374,9 @@ pub struct PackRenderer {
     linear_repeat: rhi::backend::Sampler,
     /// 1×1 stand-ins: white color, and depth at the far plane for shadow maps.
     white: rhi::backend::Texture,
+    /// Eternal: a 1x1x1 zero volume, what 3D samplers (a pack's custom
+    /// images, which have no storage yet) read.
+    zero_volume: rhi::backend::Texture,
     far_depth: rhi::backend::Texture,
     nearest: rhi::backend::Sampler,
     linear: rhi::backend::Sampler,
@@ -673,6 +676,7 @@ impl PackRenderer {
                 .collect(),
             linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
             white: create_white(device),
+            zero_volume: create_zero_volume(device),
             far_depth: create_far_depth(device),
             nearest,
             linear,
@@ -1042,6 +1046,14 @@ impl PackRenderer {
                     }
                     "lightmap" => self.lightmap,
                     "noisetex" => (self.noise.handle(), self.linear_repeat),
+                    // Eternal: custom images read zero.
+                    _ if matches!(
+                        s.kind,
+                        SamplerKind::Tex3D | SamplerKind::ITex3D | SamplerKind::UTex3D
+                    ) =>
+                    {
+                        (self.zero_volume.handle(), self.nearest)
+                    }
                     _ if s.kind == SamplerKind::Tex2DShadow => {
                         (self.far_depth.handle(), self.shadow)
                     }
@@ -1652,6 +1664,7 @@ impl PackRenderer {
             &mut self.depth_opaque,
             &mut self.noise,
             &mut self.white,
+            &mut self.zero_volume,
             &mut self.far_depth,
         ] {
             std::mem::take(texture).destroy(device);
@@ -1862,6 +1875,22 @@ fn create_far_depth(device: &rhi::backend::Device) -> rhi::backend::Texture {
             TextureUse::DepthRead,
         )]);
     });
+    texture
+}
+
+/// Eternal: see [`PackRenderer::zero_volume`].
+fn create_zero_volume(device: &rhi::backend::Device) -> rhi::backend::Texture {
+    let mut desc = util::sampled_texture_desc("pack_zero_volume", 1, 1);
+    desc.dimension = rhi::TextureViewDimension::D3;
+    let texture = rhi::backend::Texture::new(device, &desc);
+    util::upload_image(
+        device,
+        texture.handle(),
+        &[0; 4],
+        1,
+        1,
+        "pack_zero_volume_staging",
+    );
     texture
 }
 

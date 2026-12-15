@@ -598,16 +598,22 @@ impl Texture {
     ) -> Result<Self, String> {
         let label = desc.label;
         let cube = desc.dimension == TextureViewDimension::Cube;
+        // Eternal: a volume's depth is `layers`.
+        let volume = desc.dimension == TextureViewDimension::D3;
         let info = vk::ImageCreateInfo {
-            image_type: vk::ImageType::Type2D,
+            image_type: if volume {
+                vk::ImageType::Type3D
+            } else {
+                vk::ImageType::Type2D
+            },
             format,
             extent: vk::Extent3D {
                 width: desc.width,
                 height: desc.height,
-                depth: 1,
+                depth: if volume { desc.layers } else { 1 },
             },
             mip_levels: desc.mip_levels,
-            array_layers: desc.layers,
+            array_layers: if volume { 1 } else { desc.layers },
             samples: vk::SampleCountFlags::Type1,
             tiling: vk::ImageTiling::Optimal,
             usage,
@@ -659,12 +665,13 @@ impl Texture {
                     TextureViewDimension::D2 => vk::ImageViewType::Type2D,
                     TextureViewDimension::D2Array => vk::ImageViewType::Type2DArray,
                     TextureViewDimension::Cube => vk::ImageViewType::Cube,
+                    TextureViewDimension::D3 => vk::ImageViewType::Type3D,
                 },
                 format,
                 subresource_range: vk::ImageSubresourceRange {
                     base_mip_level: first_mip,
                     level_count: mips,
-                    layer_count: desc.layers,
+                    layer_count: if volume { 1 } else { desc.layers },
                     ..subresource_range(desc.format)
                 },
                 ..Default::default()

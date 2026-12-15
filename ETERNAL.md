@@ -1349,3 +1349,33 @@ already sharp once the contrast was there).
 - Nether: floor glow tint more orange (1, 0.70, 0.46), floor 0.195, warm haze term stronger. A last tweak (haze green pulled toward red for warm biomes, End zenith 20% darker) was added after the final test run and is only compile-checked; re-render `dims` to confirm. Wastes and basalt are still a bit darker and redder than the references.
 - Sunset: the horizon turns gold (`gold_w` in `native_sky_base`, only when the sun is within about 0.42 of the horizon; noon and night untouched) and the band is 15% stronger. Closer to the references; the upper sky is still a little more lilac than their rose.
 
+
+## Shader packs: Solas loads (custom images stubbed)
+
+`Solas Shader V3.9.zip` (git-ignored fixture) used to fail at load with
+`shadow: uniform of type uimage3D` and fall back to no shaders. It now runs
+with shadows, its sky and its clouds (`world/eternal_native_look_solas`).
+
+What Solas uses: `image.*` custom images (a `uimage3D` voxel volume written
+from the shadow vertex shader, plus two `rgba16f` floodfill volumes) read back
+through `usampler3D` / `sampler3D` names; one compute program,
+`shadowcomp.csh` (`local_size 8x8x8`, `workGroups` const) that floods block
+light. No `indirect` dispatch, no SSBOs / `bufferObject`, no `work_groups`
+property.
+
+Built (first slice): `shaderpack/images.rs` parses `image.<name> = ...`
+(format, size absolute or screen-relative, 2D or 3D, clear flag; tests).
+In the translator an image uniform becomes a constant of its element type,
+`imageLoad` reads zero, `imageStore` is dropped; `usampler3D` / `isampler3D`
+are sampler kinds; the pack's name for an image reads a 1x1x1 zero volume
+(`TextureViewDimension::D3` is new in the RHI). Also fixed for Solas:
+unsized `const T[] = T[](...)` arrays, `gl_VertexID` (to `gl_VertexIndex`),
+and a memory qualifier after `uniform` (`uniform writeonly ...`).
+
+Not built (what is left): real image storage. Needs storage-image bindings
+in the RHI (`STORAGE` texture usage, `GENERAL` layout, a storage-image
+binding type), the vertex-stage store feature, a compute stage in
+`glsl::compile` and a `shadowcomp` pass between the shadow and the
+deferred passes, per-frame clears, the screen-relative sizes, and the
+floodfill copy ping-pong. Until then Solas has no voxel/floodfill coloured
+block light (the voxel volume reads zero); everything else renders.

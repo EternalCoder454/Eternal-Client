@@ -145,6 +145,9 @@ pub enum SamplerKind {
     Cube,
     ITex2D,
     UTex2D,
+    // Eternal: 3D integer samplers, for Iris custom images read by name.
+    ITex3D,
+    UTex3D,
 }
 
 impl SamplerKind {
@@ -158,6 +161,8 @@ impl SamplerKind {
             T::SamplerCube => Self::Cube,
             T::ISampler2D => Self::ITex2D,
             T::USampler2D => Self::UTex2D,
+            T::ISampler3D => Self::ITex3D,
+            T::USampler3D => Self::UTex3D,
             _ => return None,
         })
     }
@@ -172,7 +177,71 @@ impl SamplerKind {
             Self::Cube => ("textureCube", "sampler", "samplerCube"),
             Self::ITex2D => ("itexture2D", "sampler", "isampler2D"),
             Self::UTex2D => ("utexture2D", "sampler", "usampler2D"),
+            Self::ITex3D => ("itexture3D", "sampler", "isampler3D"),
+            Self::UTex3D => ("utexture3D", "sampler", "usampler3D"),
         }
+    }
+}
+
+/// Eternal: the element type of an Iris custom image uniform. Images aren't
+/// backed by storage yet (see ETERNAL.md, "Custom images"): each one becomes
+/// a constant of its element type, `imageLoad` reads zero from it and
+/// `imageStore` does nothing, so a pack that only uses them as an optional
+/// extra (voxel lighting) still runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ImageKind {
+    Float,
+    Int,
+    UInt,
+}
+
+impl ImageKind {
+    fn of(ty: &TypeSpecifierNonArrayData) -> Option<Self> {
+        use TypeSpecifierNonArrayData as T;
+        Some(match ty {
+            T::Image2D | T::Image3D => Self::Float,
+            T::IImage2D | T::IImage3D => Self::Int,
+            T::UImage2D | T::UImage3D => Self::UInt,
+            _ => return None,
+        })
+    }
+
+    /// The scalar type standing in for the image.
+    fn stand_in(self) -> &'static str {
+        match self {
+            Self::Float => "float",
+            Self::Int => "int",
+            Self::UInt => "uint",
+        }
+    }
+
+    /// The stand-in's declaration and the `imageLoad` / `imageStore`
+    /// overloads taking it.
+    fn stubs(self, names: &[&str]) -> String {
+        let (scalar, vec4) = (
+            self.stand_in(),
+            match self {
+                Self::Float => "vec4",
+                Self::Int => "ivec4",
+                Self::UInt => "uvec4",
+            },
+        );
+        let zero = match self {
+            Self::Float => "0.0",
+            Self::Int => "0",
+            Self::UInt => "0u",
+        };
+        let mut out = String::new();
+        for name in names {
+            out.push_str(&format!("const {scalar} {name} = {zero};\n"));
+        }
+        for coord in ["ivec2", "ivec3"] {
+            out.push_str(&format!(
+                "{vec4} imageLoad({scalar} i, {coord} p) {{ return {vec4}(0); }}\n\
+                 void imageStore({scalar} i, {coord} p, {vec4} v) {{}}\n"
+            ));
+        }
+        out
     }
 }
 
@@ -264,6 +333,8 @@ struct Globals {
     varyings: Vec<Decl>,
     uniforms: Vec<Decl>,
     samplers: Vec<(String, SamplerKind)>,
+    /// Eternal: Iris custom image uniforms (`image3D`, `uimage2D`, ...).
+    images: Vec<(String, ImageKind)>,
     /// Fragment `out`s, with their explicit location if any.
     outputs: Vec<(Decl, Option<u32>)>,
 }
@@ -329,7 +400,8 @@ pub fn translate(
 
     // Fragment-only varyings go after every slot the vertex ones take.
     let (locations, mut next) = varying_locations(&vertex_globals.varyings);
-    let shared = shared_decls(&uniforms, uniform_size, &samplers, albedo);
+    let mut shared = shared_decls(&uniforms, uniform_size, &samplers, albedo);
+    shared.push_str(&image_stubs(&vertex_globals, &fragment_globals));
 
     let mut vs = header(vertex_prelude.decls, &shared);
     // The prelude's `main` calls `pomme_attributes` before the pack's.
@@ -515,6 +587,18 @@ fn sampler_bindings(vertex: &Globals, fragment: &Globals, geometry: bool) -> (Ve
     (samplers, albedo)
 }
 
+/// Eternal: the stand-ins for both stages' image uniforms, by element type.
+fn image_stubs(vertex: &Globals, fragment: &Globals) -> String {
+    let mut by_kind: BTreeMap<ImageKind, BTreeSet<&str>> = BTreeMap::new();
+    for (name, kind) in vertex.images.iter().chain(&fragment.images) {
+        by_kind.entry(*kind).or_default().insert(name);
+    }
+    by_kind
+        .into_iter()
+        .map(|(kind, names)| kind.stubs(&names.into_iter().collect::<Vec<_>>()))
+        .collect()
+}
+
 /// The uniforms block and sampler bindings, identical in both stages.
 fn shared_decls(uniforms: &[Uniform], size: u32, samplers: &[Sampler], albedo: bool) -> String {
     let mut out = String::new();
@@ -624,7 +708,18 @@ fn lift_list(
             }
             _ => {}
         }
-        if let Some(s) = storage(&spec.content) {
+        // Eternal: memory qualifiers (`writeonly`, ...) after `uniform` aren't
+        // the storage class.
+        if let Some(s) = storage(&spec.content)
+            && !matches!(
+                s,
+                StorageQualifierData::Coherent
+                    | StorageQualifierData::Volatile
+                    | StorageQualifierData::Restrict
+                    | StorageQualifierData::ReadOnly
+                    | StorageQualifierData::WriteOnly
+            )
+        {
             kind = Some(s.clone());
         }
     }
@@ -702,7 +797,11 @@ fn lift_list(
             }
         }
         (StorageQualifierData::Uniform, _) => {
-            if let Some(kind) = SamplerKind::of(&ty.ty.content) {
+            if let Some(kind) = ImageKind::of(&ty.ty.content) {
+                for (n, _) in names {
+                    globals.images.push((n, kind));
+                }
+            } else if let Some(kind) = SamplerKind::of(&ty.ty.content) {
                 for (n, _) in names {
                     globals.samplers.push((n, kind));
                 }
@@ -740,6 +839,23 @@ fn hoist_global_initializers(tu: &mut ast::TranslationUnit) {
                 .any(|s| storage(&s.content) == Some(&StorageQualifierData::Const))
         });
         if is_const {
+            // Eternal: a `const T[] = T[](...)` is sized in place.
+            let head = &mut list.head.content;
+            if let Some(ast::InitializerData::Simple(init)) =
+                head.initializer.as_ref().map(|i| &i.content)
+            {
+                let init = (**init).clone();
+                size_unsized(&mut head.ty.ty.array_specifier, &init);
+                size_unsized(&mut head.array_specifier, &init);
+            }
+            for tail in &mut list.tail {
+                if let Some(ast::InitializerData::Simple(init)) =
+                    tail.initializer.as_ref().map(|i| &i.content)
+                {
+                    let init = (**init).clone();
+                    size_unsized(&mut tail.ident.array_spec, &init);
+                }
+            }
             continue;
         }
         let head = &mut list.head.content;
@@ -1125,6 +1241,10 @@ impl VisitorMut for Rewriter<'_> {
                         args.splice(position..=position, parts);
                     }
                 }
+            } else if name == "imageStore" {
+                // Eternal: custom images have no storage yet (see
+                // `ImageKind`), so a store is dropped, its operands with it.
+                *expr = ExprData::IntConst(0).into();
             } else if name.starts_with("shadow2D") {
                 // `shadow2D` returned a vec4; `texture` on a shadow sampler
                 // returns the comparison.
@@ -1161,6 +1281,9 @@ impl VisitorMut for Rewriter<'_> {
                     // The fragment stage's `gl_Color` is the interpolated
                     // `gl_FrontColor`.
                     Some(variable("pomme_FrontColor"))
+                } else if name == "gl_VertexID" && self.stage == ShaderStage::Vertex {
+                    // Eternal: Vulkan's name for it.
+                    Some(variable("gl_VertexIndex"))
                 } else if name == "gl_FragColor" {
                     self.frag_data.insert(0);
                     Some(variable("pomme_FragData0"))
@@ -1207,6 +1330,20 @@ mod tests {
         main: "void main() { pack_main(); pomme_alpha_test(); }\n",
         attributes: &[],
     };
+
+    #[test]
+    fn custom_images_stub_out_and_unsized_const_arrays_size() {
+        let vs = "uniform writeonly uimage3D voxel_img;\n\
+                  void main() { imageStore(voxel_img, ivec3(1), uvec4(max(2u - 1, 1), uvec3(0u))); \
+                  gl_Position = vec4(float(gl_VertexID % 4)); }";
+        let fs = "uniform uimage3D voxel_img; uniform usampler3D voxelSampler;\n\
+                  const vec3[] tints = vec3[](vec3(1.0), vec3(0.5));\n\
+                  void main() { uint v = imageLoad(voxel_img, ivec3(0)).r + texelFetch(voxelSampler, ivec3(0), 0).r; \
+                  gl_FragData[0] = vec4(tints[1] * float(v), 1.0); }";
+        let t = translated(vs, fs);
+        assert_eq!(t.samplers.len(), 1);
+        assert_eq!(t.samplers[0].kind, SamplerKind::UTex3D);
+    }
 
     fn translated(vs: &str, fs: &str) -> Translated {
         alpha_tested(vs, fs, AlphaTest::OFF)

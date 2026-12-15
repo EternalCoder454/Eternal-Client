@@ -8,6 +8,7 @@ pub mod custom_textures; // Eternal: `texture.*` in shaders.properties
 pub mod directives;
 pub mod expr;
 pub mod glsl;
+pub mod images; // Eternal: `image.*` in shaders.properties
 pub mod include;
 pub mod options;
 pub mod prelude;
@@ -43,6 +44,9 @@ pub struct ShaderPack {
     pub custom_uniforms: CustomUniforms,
     /// `block.properties`, for terrain's `mc_Entity`.
     pub block_ids: Arc<block_ids::BlockIds>,
+    /// Eternal: the `image.*` declarations; no storage behind them yet.
+    #[allow(dead_code)] // read once images have storage
+    pub images: Vec<images::ImageDecl>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -122,9 +126,17 @@ impl ShaderPack {
             .map_or_else(block_ids::BlockIds::legacy, |text| {
                 block_ids::BlockIds::parse(&properties::preprocess(&text, &macros))
             });
+        let images = images::parse(&ordered);
+        if !images.is_empty() {
+            tracing::info!(
+                "Shader pack {name}: {} custom images, read as zero and never written",
+                images.len()
+            );
+        }
         Ok(Self {
             name,
             source,
+            images,
             properties: ordered.into_iter().collect(),
             dimensions,
             overrides,
@@ -420,6 +432,7 @@ impl ShaderPack {
         let empty = b"#version 120\nvoid main() {}\n";
         Self {
             name: "test".into(),
+            images: Vec::new(),
             source: PackSource::Zip(
                 files
                     .iter()
