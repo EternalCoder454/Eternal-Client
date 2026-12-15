@@ -76,6 +76,8 @@ Done on 2026-12-15 (see `ETERNAL.md` sections of that date):
   `at_midBlock.w`, `shadowDistanceRenderMul` / `entityShadowDistanceMul`;
 - shadow culling by the camera frustum's planes that face the light
   (see the last section of `PERF_DECISIONS.md` audit 9 for its numbers);
+- pack SPIR-V and source text freed once pipelines exist (~7 MB for
+  Complementary);
 - settings apply while the options screen is open; Zoom is built in.
 
 Measured and dropped (details in `PERF_DECISIONS.md`): optimizing SPIR-V
@@ -92,7 +94,6 @@ without anisotropic filtering.
      silhouette-edge planes (the full "extruded view frustum").
    - Composite #1 (0.61 ms) and deferred: profile with RGP/RADV to see
      whether it's ALU or bandwidth; check buffer formats it touches.
-   - Drop pack SPIR-V from RAM after pipelines are made (memory, not fps).
 2. **Pack compatibility (Iris parity):** real `image.*` storage images and a
    `shadowcomp`/compute stage (Solas's coloured light, Complementary's
    COLORED_LIGHTING), `IRIS_FEATURE_FADE_VARIABLE` (chunk fade), LabPBR

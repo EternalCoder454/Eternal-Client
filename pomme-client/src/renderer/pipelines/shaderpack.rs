@@ -887,6 +887,10 @@ impl PackRenderer {
 
         match this.build_programs(device, gbuffers, full_screen, final_pass) {
             Ok(()) => {
+                tracing::info!(
+                    "Shader pack programs built; {} KB of SPIR-V and source freed",
+                    FREED_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed) / 1024
+                );
                 // Eternal: `scale.<program>` for the full-screen programs.
                 for program in this.full_screen.iter_mut().flatten() {
                     let name = program.compiled.path.rsplit('/').next().unwrap_or_default();
@@ -1203,7 +1207,22 @@ impl PackRenderer {
             sampler_sets: Vec::new(),
             scale: None,
             mipmapped: mipmapped_buffers(&compiled.text),
-            compiled,
+            // Eternal: the pipelines are made, so the SPIR-V and the source
+            // text (hundreds of KB a program) aren't needed again.
+            compiled: CompiledProgram {
+                path: {
+                    FREED_BYTES.fetch_add(
+                        compiled.text.capacity()
+                            + 4 * (compiled.vertex.capacity() + compiled.fragment.capacity()),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    compiled.path.clone()
+                },
+                vertex: Vec::new(),
+                fragment: Vec::new(),
+                text: String::new(),
+                ..compiled
+            },
             draw_buffers,
         })
     }
@@ -1212,16 +1231,12 @@ impl PackRenderer {
     fn sampler_bindings(
         &self,
         compiled: &CompiledProgram,
+        mipmapped: &[u8],
         full_screen: bool,
         stage: &str,
     ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
-        let mipmapped = if full_screen {
-            mipmapped_buffers(&compiled.text)
-        } else {
-            Vec::new()
-        };
         let watershadow = compiled
             .interface
             .samplers
@@ -1429,8 +1444,9 @@ impl PackRenderer {
             ProgramRef::FullScreen(Stage::Composite, _) => "composite",
             ProgramRef::Final => "final",
         };
-        let bindings =
-            self.sampler_bindings(&self.program_ref(program)?.compiled, full_screen, stage);
+        let p = self.program_ref(program)?;
+        let mipmapped: &[u8] = if full_screen { &p.mipmapped } else { &[] };
+        let bindings = self.sampler_bindings(&p.compiled, mipmapped, full_screen, stage);
         let program = self.program_mut(program)?;
         let layout = program.sampler_layout;
         Some(cached_set(
@@ -2208,6 +2224,9 @@ fn make_mips(
     }
     encoder.transition_textures(&[levels(0, mips, TextureUse::CopySrc, TextureUse::ShaderRead)]);
 }
+
+/// Eternal: program SPIR-V and source freed since the last pack build.
+static FREED_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Eternal: a full mip chain's levels for `extent`.
 fn mip_count(extent: rhi::Extent) -> u32 {
