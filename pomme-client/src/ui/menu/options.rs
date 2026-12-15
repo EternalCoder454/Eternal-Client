@@ -1666,6 +1666,10 @@ impl MainMenu {
             self.inactivity_fps_limit = self.inactivity_fps_limit.cycle();
             self.save_settings(key_bindings);
         }
+        if label.starts_with(super::unfocused_fps::LABEL) {
+            self.unfocused_fps = self.unfocused_fps.cycle();
+            self.save_settings(key_bindings);
+        }
         if label.starts_with("Attack Indicator:") {
             self.attack_indicator = self.attack_indicator.cycle();
             self.save_settings(key_bindings);

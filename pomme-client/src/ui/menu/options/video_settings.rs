@@ -319,6 +319,16 @@ impl MainMenu {
                             self.inactivity_fps_limit.tooltip(),
                             "Low",
                         ),
+                        // Eternal: see `unfocused_fps`.
+                        button(
+                            format!(
+                                "{} {}",
+                                super::super::unfocused_fps::LABEL,
+                                self.unfocused_fps.label()
+                            ),
+                            self.unfocused_fps.tooltip(),
+                            "Low",
+                        ),
                     ],
                     vec![
                         // Eternal: `ui::raised`.

@@ -187,6 +187,8 @@ pub struct OptionSet {
     pub chunk_fade: Option<f32>,
     /// Reduce fps when: `minimized` or `afk`.
     pub inactivity_fps_limit: Option<crate::ui::menu::InactivityFpsLimit>,
+    /// Eternal: Unfocused FPS: `off`, `15`, `30` or `60`.
+    pub unfocused_fps: Option<crate::ui::menu::UnfocusedFps>,
     /// Skin Customization toggles to set, shown or not, by part.
     pub skin_parts: Option<std::collections::BTreeMap<crate::player::PlayerModelPart, bool>>,
     /// GUI Scale: a scale, or 0 for Auto.

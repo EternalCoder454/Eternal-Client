@@ -1,0 +1,132 @@
+# Video Settings' "Unfocused FPS" row: Off by default with its description
+# when hovered, 15 once clicked, saved to the options. Ends back on Off.
+# The throttle itself isn't reached here; a script's window is never throttled.
+
+pomme_only = true
+
+[[step]]
+option = { unfocused_fps = "off" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Unfocused FPS: Off"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "off"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+cursor_to_button = "Unfocused FPS: 15"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "fps15"
+
+# Back to Off: three more clicks (30, 60, Off).
+[[step]]
+cursor_to_button = "Unfocused FPS: 15"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Unfocused FPS: 30"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Unfocused FPS: 60"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+cursor_to_button = "Unfocused FPS: Off"
+
+[[step]]
+screenshot = "off_again"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "none" }

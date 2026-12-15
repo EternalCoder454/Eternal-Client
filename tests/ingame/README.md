@@ -220,6 +220,8 @@ option = { main_hand = "left" }               # sets client options, as the
                                               # (seconds),
                                               # inactivity_fps_limit
                                               # (minimized or afk),
+                                              # unfocused_fps (off, 15, 30
+                                              # or 60),
                                               # skin_parts (shown or not, by
                                               # model part id, e.g.
                                               # { jacket = false }), gui_scale

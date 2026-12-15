@@ -377,6 +377,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     if let Some(limit) = options.inactivity_fps_limit {
         core.menu.inactivity_fps_limit = limit;
     }
+    if let Some(limit) = options.unfocused_fps {
+        core.menu.unfocused_fps = limit;
+    }
     for (&part, &shown) in options.skin_parts.iter().flatten() {
         core.menu.set_model_part(part, shown);
     }

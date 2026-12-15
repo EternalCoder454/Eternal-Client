@@ -651,12 +651,19 @@ impl App {
             .gfx_mut()
             .and_then(|gfx| crate::ui::eternal_debug::refresh_rate_hz(&gfx.window));
         let max_framerate = self.core.menu.max_framerate;
-        frame_pacing::adjust(
+        let paced = frame_pacing::adjust(
             limit,
             menu,
             self.core.menu.vsync.paces_frames(),
             refresh_hz,
             (max_framerate < crate::ui::menu::MAX_FRAMERATE_UNLIMITED).then_some(max_framerate),
+        );
+        // Eternal: the Unfocused FPS cap, for a window without focus. Never in
+        // a script or benchmark (`attended`), which run without focus.
+        crate::ui::menu::unfocused_fps::apply(
+            paced,
+            unfocused && attended,
+            self.core.menu.unfocused_fps,
         )
     }
 }

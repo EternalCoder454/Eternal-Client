@@ -37,6 +37,7 @@ mod servers;
 mod splash;
 pub(crate) use splash::java_lines;
 mod title_screen;
+pub(crate) mod unfocused_fps; // Eternal
 mod world_plugins; // Eternal
 mod worlds;
 
@@ -211,6 +212,9 @@ struct Settings {
     max_framerate: u32,
     #[serde(default)]
     inactivity_fps_limit: InactivityFpsLimit,
+    // Eternal: see `unfocused_fps`.
+    #[serde(default)]
+    unfocused_fps: UnfocusedFps,
     #[serde(default = "default_true")]
     show_online_status: bool,
     /// Eternal: Online Options > Visibility.
@@ -331,6 +335,8 @@ impl InactivityFpsLimit {
         }
     }
 }
+
+pub use unfocused_fps::UnfocusedFps; // Eternal
 
 const CHUNK_DETAIL_MIN: u32 = 8;
 /// Top of the Chunk Detail slider, where every column meshes at full detail.
@@ -551,6 +557,7 @@ impl Default for Settings {
             upscale_sharpening: false,
             max_framerate: 120,
             inactivity_fps_limit: InactivityFpsLimit::default(),
+            unfocused_fps: UnfocusedFps::default(),
             show_online_status: true,
             presence_sharing: crate::online::PresenceSharing::default(),
             show_current_server: true,
@@ -1338,6 +1345,8 @@ pub struct MainMenu {
     pub upscale_sharpening: bool,
     pub max_framerate: u32,
     pub inactivity_fps_limit: InactivityFpsLimit,
+    /// Eternal: see `unfocused_fps`.
+    pub unfocused_fps: UnfocusedFps,
     pub debug_entries: crate::ui::debug_entries::DebugEntries,
     pub show_online_status: bool,
     /// Eternal: what friends may see; see `presence.rs`.
@@ -1610,6 +1619,7 @@ impl MainMenu {
             upscale_sharpening: settings.upscale_sharpening,
             max_framerate: settings.max_framerate,
             inactivity_fps_limit: settings.inactivity_fps_limit,
+            unfocused_fps: settings.unfocused_fps,
             debug_entries: crate::ui::debug_entries::DebugEntries::load(game_dir),
             show_online_status: settings.show_online_status,
             presence_sharing: settings.presence_sharing,
@@ -1960,6 +1970,7 @@ impl MainMenu {
                 upscale_sharpening: self.upscale_sharpening,
                 max_framerate: self.max_framerate,
                 inactivity_fps_limit: self.inactivity_fps_limit,
+                unfocused_fps: self.unfocused_fps,
                 show_online_status: self.show_online_status,
                 presence_sharing: self.presence_sharing,
                 show_current_server: self.show_current_server,
@@ -2877,6 +2888,23 @@ mod tests {
         assert!(json.contains(r#""inactivity_fps_limit":"minimized""#));
         let loaded: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.inactivity_fps_limit, InactivityFpsLimit::Minimized);
+    }
+
+    #[test]
+    fn unfocused_fps_defaults_to_off_and_is_saved() {
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("unfocused_fps");
+        let loaded: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(loaded.unfocused_fps, UnfocusedFps::Off);
+
+        let settings = Settings {
+            unfocused_fps: UnfocusedFps::Off.cycle(),
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains(r#""unfocused_fps":"15""#));
+        let loaded: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.unfocused_fps, UnfocusedFps::Fps15);
     }
 
     #[test]
