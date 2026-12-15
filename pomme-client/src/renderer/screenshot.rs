@@ -168,7 +168,19 @@ impl ScreenshotCapture {
         let dir = self.game_dir.join("screenshots");
         let target = cap.target;
         std::thread::spawn(move || {
-            let _ = tx.send(encode_and_write(&pixels, w, h, bgra, &dir, target));
+            // Eternal: "Saved screenshot" as soon as the file is written; the
+            // clipboard copy (a second PNG encode on Linux) comes after.
+            match encode_and_write(&pixels, w, h, bgra, &dir, target) {
+                Ok((name, clipboard)) => {
+                    let _ = tx.send(Ok(name));
+                    if let Some(rgb) = clipboard {
+                        copy_to_clipboard(&rgb, w, h);
+                    }
+                }
+                Err(error) => {
+                    let _ = tx.send(Err(error));
+                }
+            }
         });
     }
 
@@ -188,7 +200,7 @@ fn encode_and_write(
     bgra: bool,
     dir: &Path,
     target: Option<PathBuf>,
-) -> Result<String, String> {
+) -> Result<(String, Option<Vec<u8>>), String> {
     // Vanilla screenshots are opaque RGB; drop alpha and reorder BGRA if
     // needed.
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
@@ -211,11 +223,9 @@ fn encode_and_write(
         }
     };
     write_png(&path, &rgb, width, height)?;
-    // Eternal: an F2 screenshot lands on the clipboard too.
-    if by_hand {
-        copy_to_clipboard(&rgb, width, height);
-    }
-    Ok(name)
+    // Eternal: an F2 screenshot lands on the clipboard too (by the caller,
+    // after the save is announced).
+    Ok((name, by_hand.then_some(rgb)))
 }
 
 /// Eternal: puts the screenshot on the system clipboard as an image. The
@@ -287,8 +297,9 @@ fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), Str
     let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
-    // Eternal: as small as a lossless PNG gets here; it encodes off-thread.
-    encoder.set_compression(png::Compression::Best);
+    // Eternal: still lossless. `Best` took 4.7 s for a 4K screenshot and
+    // `Fast` (fdeflate) 43 ms, for files about a third bigger.
+    encoder.set_compression(png::Compression::Fast);
     encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer.write_image_data(rgb).map_err(|e| e.to_string())?;
