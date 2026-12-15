@@ -1,0 +1,46 @@
+# Fresh Animations with FA+Player on the local player, seen from the front
+# (third person), standing and walking. Needs the git-ignored
+# `FreshAnimations_test` and `FAPlayer_test` fixtures (the user's own packs,
+# unzipped).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+option = { resource_pack = "FAPlayer_test" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_player_standing"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ticks = 12
+
+[[step]]
+screenshot = "fa_player_walking"
+
+[[step]]
+key_up = { action = "key.forward" }

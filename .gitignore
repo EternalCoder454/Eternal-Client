@@ -19,3 +19,5 @@ tests/ingame/fixtures/resourcepacks/*.zip
 tests/ingame/fixtures/server_plugins/*/*.so
 tests/ingame/fixtures/server_plugins/*/*.dll
 tests/ingame/fixtures/server_plugins/*/*.dylib
+/tests/ingame/fixtures/resourcepacks/FreshAnimations*
+/tests/ingame/fixtures/resourcepacks/FAPlayer*

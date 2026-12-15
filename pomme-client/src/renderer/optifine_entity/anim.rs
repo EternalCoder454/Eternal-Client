@@ -851,10 +851,54 @@ struct Store {
     map: HashMap<i32, (Vec<f32>, Instant)>,
 }
 
+/// Eternal: part `i`'s pivot from the model's origin.
+fn absolute_pivot(parts: &[crate::renderer::entity_model::EntityPart], mut i: usize) -> Vec3 {
+    let mut p = Vec3::ZERO;
+    loop {
+        p += parts[i].offset;
+        match parts[i].parent {
+            Some(parent) => i = parent,
+            None => return p,
+        }
+    }
+}
+
+/// Eternal: vanilla part `i`'s pivot as the jem measures it: before
+/// `bake_scaled` scaled the root parts about the feet.
+fn unscaled_pivot(model: &BakedEntityModel, mut i: usize) -> Vec3 {
+    let mut p = Vec3::ZERO;
+    loop {
+        let part = &model.parts[i];
+        match part.parent {
+            Some(parent) => {
+                p += part.offset;
+                i = parent;
+            }
+            None => {
+                let k = model.part_scales.get(i).copied().unwrap_or(1.0);
+                let rebase = Vec3::new(
+                    0.0,
+                    crate::renderer::entity_model::MODEL_REBASE_Y * (1.0 - k),
+                    0.0,
+                );
+                let offset = if k == 0.0 {
+                    part.offset
+                } else {
+                    (part.offset - rebase) / k
+                };
+                return p + offset;
+            }
+        }
+    }
+}
+
 /// The space a part's `tx ty tz` are in, as Fresh Animations writes them:
 /// a jem-level entry's is its pivot measured from the model's origin, a
 /// direct submodel's the same with 24 taken off y (its `translate` read from
-/// the feet), a deeper one's the offset from its parent.
+/// the feet) while its parent is at rest, and it rides on the parent as that
+/// moves (Fresh Animations' iron golem lifts `right_leg` 24 and puts its
+/// legs back with `right_leg2.ty = 24`); a deeper one's the offset from its
+/// parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Frame {
     Top,
@@ -867,6 +911,13 @@ pub struct Animations {
     steps: Vec<Step>,
     /// The model parts any step reads or writes, by slot.
     touched: Vec<usize>,
+    /// Eternal: jem entries no step moves, under another entry that steps
+    /// do move (by its slot), with how far the jem put that parent from
+    /// where vanilla has it. Steps place the parent from vanilla's frame, so
+    /// the child is taken back by that much and rides on it: Fresh
+    /// Animations' villager hat under the `head` the jem puts at the feet
+    /// and its steps lift to the neck.
+    keep_place: Vec<(usize, usize, Vec3)>,
     /// How each touched part's `tx ty tz` are read, as [`Frame`].
     frames: Vec<Frame>,
     vars: usize,
@@ -896,7 +947,17 @@ const D_SCALE: u8 = 4;
 
 /// Compiles the animations of `jem`, whose parts are now in `model`. `None`
 /// when there are none, or none that compile.
+#[cfg(test)] // Eternal: the renderer uses `compile_over`.
 pub fn compile(jem: &JemModel, model: &BakedEntityModel) -> Option<std::sync::Arc<Animations>> {
+    compile_over(jem, model, None)
+}
+
+/// Eternal: [`compile`] for `model`, made from `vanilla` by the jem.
+pub fn compile_over(
+    jem: &JemModel,
+    model: &BakedEntityModel,
+    vanilla: Option<&BakedEntityModel>,
+) -> Option<std::sync::Arc<Animations>> {
     if jem.animations.is_empty() {
         return None;
     }
@@ -1004,9 +1065,32 @@ pub fn compile(jem: &JemModel, model: &BakedEntityModel) -> Option<std::sync::Ar
             _ => Frame::Deep,
         })
         .collect();
+    let moves = |i: usize| {
+        steps.iter().any(|s| {
+            matches!(s.target, Target::Part(slot, Prop::Tx | Prop::Ty | Prop::Tz)
+                if touched[slot] == i)
+        })
+    };
+    let keep_place = vanilla.map_or_else(Vec::new, |vanilla| {
+        top.iter()
+            .filter(|&&i| !moves(i))
+            .filter_map(|&i| {
+                let p = model.parts[i].parent?;
+                let slot = touched.iter().position(|&t| t == p)?;
+                // A `root` carries the whole model; what hangs from it follows.
+                let root = model.parts[p].parent.is_none() && model.parts[p].name == "root";
+                if !top.contains(&p) || root || !moves(p) || p >= vanilla.parts.len() {
+                    return None;
+                }
+                let shift = absolute_pivot(&model.parts, p) - unscaled_pivot(vanilla, p);
+                (shift.length() > 1e-3).then_some((i, slot, shift))
+            })
+            .collect()
+    });
     Some(std::sync::Arc::new(Animations {
         steps,
         touched,
+        keep_place,
         frames,
         vars: vars.len(),
         store: Mutex::new(Store::default()),
@@ -1034,7 +1118,11 @@ impl Animations {
             let w = state[slot].pos;
             return match self.frames[slot] {
                 Frame::Top => w,
-                Frame::Child => w + Vec3::new(0.0, 24.0, 0.0),
+                // Eternal: from where its parent rests, riding on the parent.
+                Frame::Child => {
+                    let p = part.parent.unwrap_or(i);
+                    parent(self) - absolute_pivot(&model.parts, p) + w + Vec3::new(0.0, 24.0, 0.0)
+                }
                 Frame::Deep => parent(self) + w,
             };
         }
@@ -1075,7 +1163,12 @@ impl Animations {
                     .map_or(Vec3::ZERO, |t| t.1);
             let pos = match self.frames[slot] {
                 Frame::Top => self.abs_of(model, anim, state, i),
-                Frame::Child => self.abs_of(model, anim, state, i) - Vec3::new(0.0, 24.0, 0.0),
+                Frame::Child => {
+                    let p = part.parent.unwrap_or(i);
+                    self.abs_of(model, anim, state, i) - self.abs_of(model, anim, state, p)
+                        + absolute_pivot(&model.parts, p)
+                        - Vec3::new(0.0, 24.0, 0.0)
+                }
                 Frame::Deep => rel,
             };
             let s = &mut state[slot];
@@ -1176,6 +1269,16 @@ impl Animations {
                     Some(x) => x.1 = sc,
                     None => anim.scale.push((i, sc)),
                 }
+            }
+        }
+        for &(child, slot, shift) in &self.keep_place {
+            if state[slot].dirty & D_POS == 0 {
+                continue;
+            }
+            // In the parent's own frame, where the child's offset is.
+            match anim.translation.iter_mut().find(|t| t.0 == child) {
+                Some(t) => t.1 += shift,
+                None => anim.translation.push((child, shift)),
             }
         }
     }
@@ -1544,8 +1647,8 @@ mod tests {
     }
 
     /// Fresh Animations' `tx ty tz`: a jem entry's are its pivot from the
-    /// origin, a direct submodel's the same less 24 on y, a deeper one's
-    /// relative to its parent.
+    /// origin, a direct submodel's the same less 24 on y (from its parent at
+    /// rest, riding on it), a deeper one's relative to its parent.
     #[test]
     fn translations_are_read_in_the_frame_of_their_depth() {
         let vanilla = bake_pig_model();
@@ -1566,10 +1669,10 @@ mod tests {
         let t = |i: usize| anim.translation.iter().find(|t| t.0 == i).map(|t| t.1);
         // The head, a pivot at x = 1 rather than 0.
         assert_eq!(t(head), Some(Vec3::new(1.0, 0.0, 0.0)));
-        // `a` at y_down 14 from the origin (-10 + 24), x still the origin's:
-        // relative to the head's moved pivot (1, 12), where it rested at
-        // (0, -2), that is 4 lower and 1 to the side.
-        assert_eq!(t(a), Some(Vec3::new(-1.0, 4.0, 0.0)));
+        // `a` at y_down 14 from the origin (-10 + 24) while the head rests at
+        // y_down 12; it rode at (0, -2) from the head, so 4 lower. It moves
+        // with the head, so the head's step to the side is its own too.
+        assert_eq!(t(a), Some(Vec3::new(0.0, 4.0, 0.0)));
         // `b` stays relative to `a`; reading its own tz saw the rest (-4).
         assert_eq!(t(b), Some(Vec3::new(0.0, 0.0, 1.0)));
     }
@@ -1647,5 +1750,38 @@ mod tests {
         .unwrap();
         let model = cem::apply(&jem, &vanilla).unwrap();
         assert!(compile(&jem, &model).is_none());
+    }
+
+    /// Eternal: Fresh Animations' villager puts `head` at the feet and its
+    /// steps lift it to the neck; the hat it never moves rides on the head,
+    /// where vanilla has it, instead of 24 pixels above.
+    #[test]
+    fn an_unmoved_entry_rides_on_a_parent_the_steps_lift() {
+        const VILLAGER: &str = r#"{"textureSize": [64, 64], "models": [
+            {"part": "head", "id": "head", "invertAxis": "xy", "translate": [0, 0, 0],
+             "animations": [{"head.ty": "0.25", "nose.ty": "0"}]},
+            {"part": "headwear", "id": "headwear", "invertAxis": "xy", "translate": [0, -24, 0],
+             "boxes": [{"coordinates": [-4, 24, -4, 8, 10, 8], "textureOffset": [32, 0]}]},
+            {"part": "nose", "id": "nose", "invertAxis": "xy", "translate": [0, -24, 0],
+             "boxes": [{"coordinates": [-4, 24, -4, 8, 10, 8], "textureOffset": [0, 0]}]}
+        ]}"#;
+        let jem = super::super::cem::parse_jem(VILLAGER, &|_| None).unwrap();
+        let vanilla = crate::renderer::entity_model::bake_villager_model(false);
+        let model = super::super::cem::apply(&jem, &vanilla).unwrap();
+        let anims = compile_over(&jem, &model, Some(&vanilla)).unwrap();
+        let mut anim = PartAnim::default();
+        anims.apply(&model, &mut anim, &Inputs::default());
+        let transforms = model.compute_part_transforms(&anim);
+        let at = |name: &str| {
+            let i = model.parts.iter().position(|p| p.name == name).unwrap();
+            transforms[i].transform_point3(Vec3::ZERO) * 16.0
+        };
+        assert!(
+            (at("hat") - at("head")).length() < 1e-3,
+            "{} {}",
+            at("hat"),
+            at("head")
+        );
+        assert!((at("nose") - at("head")).length() < 1e-3);
     }
 }

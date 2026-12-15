@@ -150,6 +150,9 @@ impl EntityRenderer {
             let adult_jem = files.jem_for(resources, name);
             let baby_jem = files.jem_for(resources, &format!("{name}_baby"));
             let base_count = entry_base_count(entry);
+            // Eternal: the layers drawn on the body's own mesh (see
+            // `body_mesh_layer`), in `variants_mut`'s order after the bases.
+            let layer_plans = body_mesh_layers(entry);
             for (i, (variant, baby)) in variants_mut(entry).enumerate() {
                 if variant.overlay_kind == OverlayKind::SwirlAdditive
                     || variant.overlay_kind == OverlayKind::WaterMask
@@ -174,11 +177,19 @@ impl EntityRenderer {
                 };
                 variant.etf = etf_for(&key, self).map(Box::new);
 
-                // Custom models replace base bodies only; layers follow
-                // their poses.
-                let jem = if !base {
+                // Custom models replace base bodies, and the layers vanilla
+                // draws on the body's own mesh; other layers follow their
+                // poses.
+                let layer = if base {
                     None
-                } else if baby {
+                } else {
+                    match layer_plans.get(i - base_count) {
+                        Some(Some(plan)) => Some(plan),
+                        _ => continue,
+                    }
+                };
+                let baby = layer.map_or(baby, |plan| plan.baby);
+                let jem = if baby {
                     baby_jem.as_ref()
                 } else {
                     adult_jem.as_ref()
@@ -186,9 +197,15 @@ impl EntityRenderer {
                 let Some((jem, jem_texture)) = jem else {
                     continue;
                 };
-                let Some(model) = features::cem::apply(jem, &variant.model) else {
+                let vanilla = layer.map_or(&variant.model, |plan| &plan.body);
+                let Some(mut model) = features::cem::apply(jem, vanilla) else {
                     continue;
                 };
+                // A layer keeps its own texture and the body's animation.
+                let jem_texture = if layer.is_some() { &None } else { jem_texture };
+                if let Some(plan) = layer {
+                    hide_parts(&mut model, &plan.hidden);
+                }
                 models += 1;
                 let vertex_buffer = rhi::backend::Buffer::with_data(
                     device,
@@ -204,7 +221,12 @@ impl EntityRenderer {
                     (Some(_), Some(t)) => etf_for(t, self).map(Box::new),
                     _ => None,
                 };
-                let anim = features::anim::compile(jem, &model);
+                let anim = if layer.is_some() {
+                    None
+                } else {
+                    // Eternal: `variant.model` is still vanilla's here.
+                    features::anim::compile_over(jem, &model, Some(&variant.model))
+                };
                 variant.cem = Some(Box::new(VariantCem {
                     anim,
                     model,
@@ -224,7 +246,9 @@ impl EntityRenderer {
                     .flatten()
                     .chain(entry.baby_overlays.iter_mut().flatten())
                 {
-                    v.own_pivots = true;
+                    // Eternal: a layer with the custom model shares the body's
+                    // poses as it is.
+                    v.own_pivots = v.cem.is_none();
                 }
             }
         }
@@ -343,6 +367,95 @@ impl EntityRenderer {
 }
 
 /// How many of `variants_mut`'s first entries are base bodies.
+/// Eternal: a layer vanilla draws on the body's own mesh, as the villager's
+/// outfit, profession and badge (`VillagerProfessionLayer` uses the parent
+/// model), so a custom body model must carry it too, as OptiFine does.
+struct BodyMeshLayer {
+    baby: bool,
+    /// The body's vanilla model, which the custom model is applied to.
+    body: BakedEntityModel,
+    /// Vanilla parts the layer leaves out (the no-hat outfit's hat).
+    hidden: Vec<String>,
+}
+
+/// One entry per overlay variant, adult then baby, as `variants_mut` lists
+/// them.
+fn body_mesh_layers(entry: &super::MobEntry) -> Vec<Option<BodyMeshLayer>> {
+    let plan = |body: Option<&MobVariant>, layer: &MobVariant, baby: bool| {
+        let body = body?;
+        let hidden = body_mesh_layer(&body.model, &layer.model)?;
+        Some(BodyMeshLayer {
+            baby,
+            body: body.model.clone(),
+            hidden,
+        })
+    };
+    let adult = entry.adult_variants.first();
+    let baby = entry.baby_variants.as_ref().and_then(|v| v.first());
+    entry
+        .adult_overlays
+        .iter()
+        .flatten()
+        .map(|v| plan(adult, v, false))
+        .chain(
+            entry
+                .baby_overlays
+                .iter()
+                .flatten()
+                .map(|v| plan(baby, v, true)),
+        )
+        .collect()
+}
+
+/// `Some(hidden)` when `layer` is `body`'s mesh, part for part, save for
+/// parts it leaves empty (named in `hidden`).
+fn body_mesh_layer(body: &BakedEntityModel, layer: &BakedEntityModel) -> Option<Vec<String>> {
+    if !body.same_part_poses(layer) || body.part_ranges.len() != layer.part_ranges.len() {
+        return None;
+    }
+    fn verts(m: &BakedEntityModel, (start, count): (u32, u32)) -> Option<&[u8]> {
+        let range = m.vertices.get(start as usize..(start + count) as usize)?;
+        Some(bytemuck::cast_slice(range))
+    }
+    let mut hidden = Vec::new();
+    let mut shared = false;
+    for (i, (&b, &l)) in body.part_ranges.iter().zip(&layer.part_ranges).enumerate() {
+        if l.1 == 0 {
+            if b.1 != 0 {
+                hidden.push(body.parts[i].name.clone());
+            }
+            continue;
+        }
+        if verts(body, b)? != verts(layer, l)? {
+            return None;
+        }
+        shared = true;
+    }
+    shared.then_some(hidden)
+}
+
+/// Stops drawing the parts named in `names` and everything under them.
+fn hide_parts(model: &mut BakedEntityModel, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    let hidden_root = |mut i: usize| loop {
+        if names.contains(&model.parts[i].name) {
+            return true;
+        }
+        match model.parts[i].parent {
+            Some(p) => i = p,
+            None => return false,
+        }
+    };
+    let hide: Vec<bool> = (0..model.parts.len()).map(hidden_root).collect();
+    for (range, hide) in model.part_ranges.iter_mut().zip(hide) {
+        if hide {
+            range.1 = 0;
+        }
+    }
+}
+
 fn entry_base_count(entry: &super::MobEntry) -> usize {
     entry.adult_variants.len() + entry.baby_variants.as_ref().map_or(0, Vec::len)
 }

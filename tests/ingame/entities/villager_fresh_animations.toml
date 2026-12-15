@@ -1,0 +1,46 @@
+# Fresh Animations' villager with its outfit layers: the biome outfit,
+# profession and badge draw on the pack's model (as OptiFine draws them on
+# the parent model), so hats and robes sit on the animated body. Needs the
+# git-ignored `FreshAnimations_test` fixture (the user's own pack, unzipped).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = '/summon minecraft:villager ~-1.5 ~ ~3 {VillagerData:{type:"minecraft:snow",profession:"minecraft:librarian",level:2},NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:villager ~0.5 ~ ~3 {VillagerData:{type:"minecraft:plains",profession:"minecraft:cleric",level:3},NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:villager ~2.5 ~ ~3 {VillagerData:{type:"minecraft:taiga",profession:"minecraft:farmer",level:1},NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+expect = { entity = "villager", villager_type = "snow", profession = "librarian" }
+
+[[step]]
+wait_ticks = 60
+
+[[step]]
+screenshot = "villager_fa"
+
+[[step]]
+option = { resource_pack = "-FreshAnimations_test" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+screenshot = "villager_vanilla"

@@ -346,6 +346,8 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
     // it and its parent the jem moves.
     let mut place: Vec<Vec3> = (0..n).map(|i| absolute_pivot(&vanilla.parts, i)).collect();
     let mut attached: Vec<(usize, usize, Vec3)> = Vec::new();
+    // Eternal: parts replaced by an entry with nothing in it.
+    let mut emptied: Vec<usize> = Vec::new();
 
     for jp in &jem.parts {
         let Some(target) = resolve_part(&parts[..n], &jp.part) else {
@@ -394,6 +396,9 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
             parts.len() - 1
         } else {
             keep[target] = false;
+            if node.boxes.is_empty() && node.children.is_empty() {
+                emptied.push(target);
+            }
             let part = &mut parts[target];
             part.cubes.clear();
             part.default_rotation = node.rotate;
@@ -417,6 +422,19 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
     }
     if !applied {
         return None;
+    }
+    // Eternal: an empty entry hides the whole part, the vanilla parts under
+    // it the jem doesn't name too: Fresh Animations' witch empties
+    // `headwear` to hide vanilla's hat, tiers and all, and builds its own.
+    for i in 0..n {
+        let mut up = vanilla.parts[i].parent;
+        while let Some(p) = up {
+            if emptied.contains(&p) && keep[i] {
+                keep[i] = false;
+                break;
+            }
+            up = vanilla.parts[p].parent;
+        }
     }
     for i in 0..n {
         parts[i].offset = match parts[i].parent {
@@ -784,5 +802,23 @@ mod tests {
             .map(|e| e.0.as_str())
             .collect();
         assert_eq!(keys, ["var.z", "head.ty", "body.ty", "arms.ty"]);
+    }
+
+    /// Eternal: an empty entry hides its part's vanilla children too (Fresh
+    /// Animations' witch hides vanilla's hat tiers by emptying `headwear`).
+    #[test]
+    fn an_empty_entry_hides_the_parts_under_it() {
+        const WITCH: &str = r#"{"textureSize": [64, 128], "models": [
+            {"part": "headwear", "id": "headwear", "invertAxis": "xy", "translate": [0, 0, 0]}
+        ]}"#;
+        let jem = parse_jem(WITCH, &|_| None).unwrap();
+        let vanilla = crate::renderer::entity_model::bake_witch_model();
+        let m = apply(&jem, &vanilla).unwrap();
+        for name in ["hat", "hat2", "hat3", "hat4"] {
+            let i = m.parts.iter().position(|p| p.name == name).unwrap();
+            assert_eq!(m.part_ranges[i].1, 0, "{name} still drawn");
+        }
+        let head = m.parts.iter().position(|p| p.name == "head").unwrap();
+        assert!(m.part_ranges[head].1 > 0);
     }
 }

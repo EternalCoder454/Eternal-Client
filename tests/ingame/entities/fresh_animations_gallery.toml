@@ -1,0 +1,91 @@
+# Fresh Animations on mobs whose custom parts sit under other parts (heads
+# with hats and noses, horses' heads, a golem, illagers, a witch): a before
+# and after gallery for CEM placement changes. Needs the git-ignored
+# `FreshAnimations_test` fixture (the user's own pack, unzipped).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = '/summon minecraft:witch ~-4 ~ ~5 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pillager ~-2 ~ ~5 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:zombie_villager ~0 ~ ~5 {NoAI:1b,Rotation:[180f,0f],VillagerData:{type:"minecraft:snow",profession:"minecraft:librarian",level:1}}'
+
+[[step]]
+chat = '/summon minecraft:wandering_trader ~2 ~ ~5 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:villager ~4 ~ ~5 {NoAI:1b,Rotation:[180f,0f],VillagerData:{type:"minecraft:savanna",profession:"minecraft:fisherman",level:1}}'
+
+[[step]]
+wait_ticks = 60
+
+[[step]]
+screenshot = "fa_people"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+chat = '/summon minecraft:horse ~-1 ~ ~9 {NoAI:1b,Rotation:[90f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:iron_golem ~0 ~ ~7 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:llama ~4 ~ ~7 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig ~-2 ~ ~4 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sheep ~2 ~ ~4 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+wait_ticks = 60
+
+[[step]]
+screenshot = "fa_animals"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+chat = '/summon minecraft:zombie ~-3 ~ ~4 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:skeleton ~-1 ~ ~4 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:creeper ~1 ~ ~4 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:enderman ~3 ~ ~5 {NoAI:1b,Rotation:[180f,0f]}'
+
+[[step]]
+chat = "/effect give @e[type=!player] minecraft:fire_resistance infinite 0 true"
+
+[[step]]
+chat = "/execute as @e[type=!player] run data merge entity @s {Fire:0s}"
+
+[[step]]
+wait_ticks = 60
+
+[[step]]
+screenshot = "fa_monsters"

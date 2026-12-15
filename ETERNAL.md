@@ -1383,3 +1383,53 @@ binding type), the vertex-stage store feature, a compute stage in
 deferred passes, per-frame clears, the screen-relative sizes, and the
 floodfill copy ping-pong. Until then Solas has no voxel/floodfill coloured
 block light (the voxel volume reads zero); everything else renders.
+
+## GPU profile: small BAR, Reflex, Anti-Lag
+
+`renderer/rhi/vulkan/gpu_profile.rs` reads the GPU at startup (vendor,
+discrete or integrated, CPU-visible VRAM, a transfer-only queue, the
+low-latency extensions) and logs one line, also in F3's GPU card. On a
+small BAR window (256 MB, no Resizable BAR) uploads of 4 MB and up go to
+system memory (`Allocator::set_large_host_outside_bar` in
+`pomme-gpu-allocator`). NVIDIA Reflex (`VK_NV_low_latency2`) or AMD
+Anti-Lag (`VK_AMD_anti_lag`) pace frames when the driver offers them.
+`ETERNAL_GPU_PROFILE=generic`, `ETERNAL_LOW_LATENCY=0` and
+`ETERNAL_FORCE_SMALL_BAR=1` override. See PERF_DECISIONS, audit 8.
+
+## Clouds at the server's height
+
+The built-in shader's clouds follow the dimension's `cloud_height`
+(`native_shader::atmosphere::set_cloud_height`), as vanilla's do, so a
+server that raises them (a hub built around y 192) no longer has them cut
+through its builds. Classic's clouds drawn over terrain stop at the
+terrain each pixel shows (`tmax` in `native_clouds_blocky`), so nearer
+blocks stay in front.
+
+## Fresh Animations: villager outfits, hats, witch hat, golem legs
+
+- Layers vanilla draws on the body's own mesh (villager biome outfit,
+  profession, level badge; `VillagerProfessionLayer` uses the parent
+  model) get the custom model too and share its pose
+  (`body_mesh_layer` in `entity_renderer/features.rs`); the no-hat outfit
+  hides its hat parts.
+- A jem entry no animation moves, under one the animation lifts from where
+  the jem put it, rides on that parent (`keep_place` in
+  `optifine_entity/anim.rs`): FA's villager hat under the `head` that sits
+  at the feet until its animation lifts it to the neck.
+- A direct submodel's `ty` is read from its parent at rest and the
+  submodel moves with the parent: FA's iron golem lifts `right_leg` by 24
+  and sets its legs back with `right_leg2.ty = 24`.
+- An empty jem entry hides the vanilla parts under it (FA's witch hides
+  vanilla's hat tiers by emptying `headwear`).
+
+Tests: `entities/villager_fresh_animations`,
+`entities/fresh_animations_gallery`, `player/fresh_animations_player`; they
+need the user's packs unzipped as the git-ignored fixtures
+`FreshAnimations_test` and `FAPlayer_test`.
+
+## Server resource packs: vanilla's download headers
+
+Pack downloads send vanilla's `User-Agent: Minecraft Java/<version>` and
+`X-Minecraft-Username`, `-UUID`, `-Version`, `-Version-ID` and
+`-Pack-Format` (`PackHeaders` in `resources/packs/download.rs`). Without
+them Wynncraft's pack host answered 403 Forbidden.
