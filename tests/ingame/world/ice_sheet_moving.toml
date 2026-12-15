@@ -1,0 +1,904 @@
+# Eternal: flat 100x100 ice-over-water sheet, shot back to back while fing (moving-only ice holes).
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+chat = "/tp @s 60.5 -56.5 8.5 0 25"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+chat = "/fill 10 -64 10 109 -62 109 minecraft:water"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/fill 10 -61 10 109 -61 109 minecraft:ice"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+chat = "/fill 10 -60 10 109 -56 109 minecraft:air"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "still"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+screenshot = "f000"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f001"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f002"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f003"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f004"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f005"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f006"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f007"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f008"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f009"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f010"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f011"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f012"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f013"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f014"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f015"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f016"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f017"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f018"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f019"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f020"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+chat = "/tp @s ~ ~ ~ 20 50"
+
+[[step]]
+screenshot = "f021"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f022"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f023"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f024"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f025"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f026"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f027"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f028"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f029"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f030"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f031"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f032"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f033"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f034"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f035"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f036"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f037"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f038"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f039"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f040"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f041"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f042"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f043"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f044"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f045"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f046"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f047"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f048"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f049"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f050"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f051"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f052"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f053"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f054"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f055"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+chat = "/tp @s ~ ~ ~ 40 50"
+
+[[step]]
+screenshot = "f056"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f057"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f058"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f059"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f060"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f061"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f062"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f063"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f064"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f065"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f066"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f067"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f068"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f069"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f070"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f071"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f072"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f073"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f074"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f075"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f076"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f077"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f078"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f079"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f080"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f081"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f082"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f083"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f084"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f085"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f086"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f087"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f088"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f089"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f090"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+chat = "/tp @s ~ ~ ~ 60 50"
+
+[[step]]
+screenshot = "f091"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f092"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f093"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f094"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f095"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f096"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f097"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f098"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f099"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f100"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f101"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f102"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f103"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f104"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f105"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f106"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f107"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f108"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f109"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f110"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f111"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f112"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f113"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f114"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f115"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f116"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f117"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f118"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f119"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f120"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f121"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f122"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f123"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f124"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f125"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+chat = "/tp @s ~ ~ ~ 80 50"
+
+[[step]]
+screenshot = "f126"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f127"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f128"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f129"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f130"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f131"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f132"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f133"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f134"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f135"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f136"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f137"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f138"
+
+[[step]]
+wait_ms = 40
+
+[[step]]
+screenshot = "f139"
+
+[[step]]
+wait_ms = 40
+

@@ -1,0 +1,275 @@
+# Ice in chunks still arriving: jump into ungenerated frozen ocean (user's seed)
+# and shoot before the terrain settles, then fly on (2026-12-15 report).
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "5614210778174695465"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+chat = "/tp @s -650.5 78 -600.5 180 40"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive0"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive1"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive2"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive3"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive4"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+screenshot = "arrive5"
+
+[[step]]
+key_down = { action = "key.sprint" }
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly0"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly1"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly2"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly3"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly4"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly5"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly6"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly7"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly8"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+screenshot = "fly9"
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+key_up = { action = "key.sprint" }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 120000
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "settled"
+
+[[step]]
+chat = "/tp @s -650.5 78 -600.5 180 40"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 120000
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "arrive_settled"
