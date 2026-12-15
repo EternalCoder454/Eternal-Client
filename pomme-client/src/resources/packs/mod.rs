@@ -14,7 +14,9 @@ mod pack_url;
 mod repository;
 mod sources;
 
-pub(crate) use download::{PackDownloadError, ServerPackRequest, download_server_pack};
+pub(crate) use download::{
+    PackDownloadError, PackHeaders, ServerPackRequest, download_server_pack,
+};
 pub(crate) use id::PackId;
 pub(crate) use location::PackLocationInfo;
 pub(crate) use pack::{Pack, PackEnablementConfig, PackMetadata, PackPosition, ResourcesSupplier};

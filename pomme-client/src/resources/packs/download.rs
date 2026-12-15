@@ -10,6 +10,35 @@ pub(crate) struct ServerPackRequest {
     pub hash: String,
 }
 
+/// Eternal: vanilla `DownloadedPackSource.createDownloadHeaders`: who is
+/// asking, sent with every pack download. Some hosts (Wynncraft's) refuse a
+/// request without them with 403 Forbidden.
+#[derive(Clone, Debug)]
+pub(crate) struct PackHeaders {
+    pub username: String,
+    pub uuid: uuid::Uuid,
+    /// The game version, e.g. `26.4`.
+    pub version: String,
+    /// The client's resource pack format, when the installation names one.
+    pub pack_format: Option<String>,
+}
+
+impl PackHeaders {
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        let mut pairs = vec![
+            ("X-Minecraft-Username", self.username.clone()),
+            ("X-Minecraft-UUID", self.uuid.simple().to_string()),
+            ("X-Minecraft-Version", self.version.clone()),
+            ("X-Minecraft-Version-ID", self.version.clone()),
+            ("User-Agent", format!("Minecraft Java/{}", self.version)),
+        ];
+        if let Some(format) = &self.pack_format {
+            pairs.push(("X-Minecraft-Pack-Format", format.clone()));
+        }
+        pairs
+    }
+}
+
 /// Vanilla `DownloadedPackSource.MAX_PACK_SIZE_BYTES`.
 const MAX_DOWNLOAD_BYTES: u64 = 250 * 1024 * 1024;
 
@@ -25,6 +54,7 @@ pub(crate) fn download_server_pack(
     cache_dir: &Path,
     url: &str,
     hash: &str,
+    headers: &PackHeaders,
 ) -> Result<PathBuf, PackDownloadError> {
     let hash = parse_sha1(hash);
     if let Some(hash) = &hash {
@@ -41,7 +71,7 @@ pub(crate) fn download_server_pack(
         .suffix(".tmp")
         .tempfile_in(cache_dir)
         .map_err(PackDownloadError::Write)?;
-    let actual = fetch_into(url, download.as_file_mut())?;
+    let actual = fetch_into(url, headers, download.as_file_mut())?;
     if let Some(expected) = hash
         && actual != expected
     {
@@ -58,10 +88,20 @@ pub(crate) fn download_server_pack(
 
 /// Streams a response into `out`, failing past vanilla's size cap whether or
 /// not the server sent a Content-Length. Returns the bytes' SHA-1.
-fn fetch_into(url: &str, out: &mut File) -> Result<String, PackDownloadError> {
+fn fetch_into(
+    url: &str,
+    headers: &PackHeaders,
+    out: &mut File,
+) -> Result<String, PackDownloadError> {
     let mut response = crate::net::http::blocking_builder()
         .build()
-        .and_then(|client| client.get(url).send())
+        .and_then(|client| {
+            let mut request = client.get(url);
+            for (name, value) in headers.pairs() {
+                request = request.header(name, value);
+            }
+            request.send()
+        })
         .map_err(|error| PackDownloadError::Download(error.without_url()))?;
     // `HttpURLConnection.getInputStream` throws on an error status.
     let status = response.status();
@@ -147,6 +187,32 @@ pub(crate) enum PackDownloadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Eternal: vanilla's download headers, the UUID without dashes.
+    #[test]
+    fn pack_downloads_say_who_is_asking() {
+        let headers = PackHeaders {
+            username: "Tester".into(),
+            uuid: uuid::Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef),
+            version: "26.4".into(),
+            pack_format: Some("84.0".into()),
+        };
+        let pairs = headers.pairs();
+        let get = |name| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("User-Agent"), Some("Minecraft Java/26.4"));
+        assert_eq!(get("X-Minecraft-Username"), Some("Tester"));
+        assert_eq!(
+            get("X-Minecraft-UUID"),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(get("X-Minecraft-Version-ID"), Some("26.4"));
+        assert_eq!(get("X-Minecraft-Pack-Format"), Some("84.0"));
+    }
 
     /// Only a valid SHA-1 can select an existing cache file.
     #[test]

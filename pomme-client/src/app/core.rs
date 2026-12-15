@@ -2676,12 +2676,22 @@ impl AppCore {
             .join("downloads")
             .join(id.to_string());
         let download_hash = hash.clone();
+        // Eternal: vanilla's download headers.
+        let headers = crate::resources::packs::PackHeaders {
+            username: self.user.username.clone(),
+            uuid: self.user.uuid,
+            version: pomme_protocol::version::LATEST.name.to_owned(),
+            pack_format: self
+                .builtin_resources
+                .target_format()
+                .map(|format| format.to_string()),
+        };
         self.pending_pack_download = Some(PendingPackDownload {
             id,
             hash,
             cancelled: false,
             handle: std::thread::spawn(move || {
-                download_server_pack(&cache_dir, &url, &download_hash)
+                download_server_pack(&cache_dir, &url, &download_hash, &headers)
             }),
         });
     }
