@@ -3,12 +3,12 @@
 //! names, which the mesher's per-block and per-face loops can't afford.
 
 use super::BlockStateData;
-use super::model::Direction;
-use crate::physics::block_shape::is_collision_shape_full_block;
+use super::direction::Direction;
+use crate::block_shape::is_collision_shape_full_block;
 
 /// How the chunk mesher draws a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MeshKind {
+pub enum MeshKind {
     /// Nothing to mesh: air, the invisible blocks, and blocks the block-entity
     /// pipeline draws.
     Air,
@@ -21,16 +21,16 @@ pub(crate) enum MeshKind {
 /// `BlockStateBase.getFaceOcclusionShape`); a partial cover has its mask in
 /// `LightProps::face_occlusion`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FaceCover {
+pub enum FaceCover {
     Full,
     Empty,
     Partial,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RenderProps {
-    pub(crate) mesh_kind: MeshKind,
-    pub(crate) emissive_rendering: bool,
+pub struct RenderProps {
+    pub mesh_kind: MeshKind,
+    pub emissive_rendering: bool,
     /// Whether vanilla `getShadeBrightness` gives 0.2 rather than 1.0.
     shades: bool,
     /// One bit per `Direction` ordinal.
@@ -41,7 +41,7 @@ pub(crate) struct RenderProps {
 
 impl RenderProps {
     /// A table entry's value until [`Self::of`] has read the rest of it.
-    pub(super) const UNSET: Self = Self {
+    pub const UNSET: Self = Self {
         mesh_kind: MeshKind::Air,
         emissive_rendering: false,
         shades: false,
@@ -49,7 +49,7 @@ impl RenderProps {
         face_cover: [FaceCover::Empty; 6],
     };
 
-    pub(super) fn of(data: &BlockStateData) -> Self {
+    pub fn of(data: &BlockStateData) -> Self {
         Self {
             mesh_kind: mesh_kind(data),
             emissive_rendering: emissive_rendering(data),
@@ -62,17 +62,17 @@ impl RenderProps {
         }
     }
 
-    pub(crate) fn shade_brightness(self) -> f32 {
+    pub fn shade_brightness(self) -> f32 {
         if self.shades { 0.2 } else { 1.0 }
     }
 
     /// Vanilla `skipRendering` against a neighbour of its own kind across
     /// `direction`.
-    pub(crate) fn culls_same(self, direction: Direction) -> bool {
+    pub fn culls_same(self, direction: Direction) -> bool {
         self.culls_same & 1 << direction as u8 != 0
     }
 
-    pub(crate) fn face_cover(self, direction: Direction) -> FaceCover {
+    pub fn face_cover(self, direction: Direction) -> FaceCover {
         self.face_cover[direction as usize]
     }
 }
@@ -88,9 +88,9 @@ fn mesh_kind(data: &BlockStateData) -> MeshKind {
         "water" | "bubble_column" => MeshKind::Water,
         "lava" => MeshKind::Lava,
         // Drawn by the block-entity pipeline; nothing to mesh.
-        id if crate::world::block_entity::rendered_kind(id).is_some() => MeshKind::Air,
+        id if crate::block::entity_kinds::rendered_kind(id).is_some() => MeshKind::Air,
         // Eternal: skulls and conduits, drawn since `block_entity_client`.
-        id if crate::world::block_entity_client::hides_block_model(id) => MeshKind::Air,
+        id if crate::block::entity_kinds::hides_block_model(id) => MeshKind::Air,
         _ => MeshKind::Solid,
     }
 }

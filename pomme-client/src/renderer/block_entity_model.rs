@@ -343,53 +343,7 @@ pub fn bake_chest_models() -> Vec<BakedEntityModel> {
     ]
 }
 
-/// The skull and head kinds, vanilla `SkullBlock.Types`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SkullKind {
-    Skeleton,
-    WitherSkeleton,
-    Player,
-    Zombie,
-    Creeper,
-    Piglin,
-    Dragon,
-}
-
-impl SkullKind {
-    pub const ALL: [Self; 7] = [
-        Self::Skeleton,
-        Self::WitherSkeleton,
-        Self::Player,
-        Self::Zombie,
-        Self::Creeper,
-        Self::Piglin,
-        Self::Dragon,
-    ];
-
-    /// The item and its default texture (`SkullBlockRenderer.SKIN_BY_TYPE`;
-    /// the player's is `DefaultPlayerSkin`'s wide Steve).
-    pub fn item_and_texture(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Skeleton => ("skeleton_skull", "entity/skeleton/skeleton"),
-            Self::WitherSkeleton => ("wither_skeleton_skull", "entity/skeleton/wither_skeleton"),
-            Self::Player => ("player_head", "entity/player/wide/steve"),
-            Self::Zombie => ("zombie_head", "entity/zombie/zombie"),
-            Self::Creeper => ("creeper_head", "entity/creeper/creeper"),
-            Self::Piglin => ("piglin_head", "entity/piglin/piglin"),
-            Self::Dragon => ("dragon_head", "entity/enderdragon/dragon"),
-        }
-    }
-
-    /// The model layer's texture size.
-    pub fn texture_size(self) -> (u32, u32) {
-        match self {
-            // `createMobHeadLayer`.
-            Self::Skeleton | Self::WitherSkeleton | Self::Creeper => (64, 32),
-            Self::Player | Self::Zombie | Self::Piglin => (64, 64),
-            Self::Dragon => (256, 256),
-        }
-    }
-}
+pub use eternal_world::block::entity_kinds::SkullKind; // Eternal: in eternal-world
 
 /// Vanilla `ShieldModel.createLayer`: the plate and its handle, on a 64x64
 /// texture, in the skull's literal y-up model space.

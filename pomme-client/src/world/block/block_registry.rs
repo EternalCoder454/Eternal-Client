@@ -26,13 +26,7 @@ pub trait Block {
     }
 }
 
-/// Immutable definition data shared by all states of one registered block.
-/// Distinct from the state's key/value properties in [`super::PropMap`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct BlockData {
-    pub destroy_time: f32,
-    pub requires_correct_tool_for_drops: bool,
-}
+pub use super::BlockData; // Eternal: in eternal-world
 
 struct DefaultBlock {
     block_data: BlockData,
@@ -211,11 +205,11 @@ impl BlockBindings {
     fn new(definitions: &BlockDefinitions, block_state_table: BlockStateTable) -> Self {
         let table = block_state_table.table();
         let mut state_definitions = Vec::with_capacity(table.len());
-        for states in table.chunk_by(|a, b| a.id == b.id) {
+        for states in table.chunk_by(|a, b| a.id() == b.id()) {
             // Sorted by name in `BlockDefinitions::new`; a miss is the default.
             let index = definitions
                 .definitions
-                .binary_search_by_key(&states[0].id, |(name, _)| *name)
+                .binary_search_by_key(&states[0].id(), |(name, _)| *name)
                 .unwrap_or(0);
             state_definitions.extend(std::iter::repeat_n(index, states.len()));
         }

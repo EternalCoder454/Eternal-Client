@@ -36,35 +36,7 @@ pub fn client_drawn_kind(name: &str) -> Option<BlockEntityKind> {
     }
 }
 
-/// Whether the chunk mesher leaves a block out because its block model is
-/// particle-only, which would draw a cube: a skull or a conduit.
-pub fn hides_block_model(name: &str) -> bool {
-    name == "conduit" || skull_kind(name).is_some()
-}
-
-/// The skull or head kind of a block name, and whether it is the wall
-/// block.
-pub fn skull_kind(name: &str) -> Option<(crate::renderer::block_entity_model::SkullKind, bool)> {
-    use crate::renderer::block_entity_model::SkullKind;
-    let (base, wall) = match name.strip_suffix("_wall_skull") {
-        Some(base) => (format!("{base}_skull"), true),
-        None => match name.strip_suffix("_wall_head") {
-            Some(base) => (format!("{base}_head"), true),
-            None => (name.to_owned(), false),
-        },
-    };
-    let kind = match base.as_str() {
-        "skeleton_skull" => SkullKind::Skeleton,
-        "wither_skeleton_skull" => SkullKind::WitherSkeleton,
-        "player_head" => SkullKind::Player,
-        "zombie_head" => SkullKind::Zombie,
-        "creeper_head" => SkullKind::Creeper,
-        "piglin_head" => SkullKind::Piglin,
-        "dragon_head" => SkullKind::Dragon,
-        _ => return None,
-    };
-    Some((kind, wall))
-}
+pub use eternal_world::block::entity_kinds::skull_kind; // Eternal: in eternal-world
 
 /// A placed skull's: whose head it is, and `SkullBlockEntity`'s animation.
 #[derive(Clone, Debug, Default)]

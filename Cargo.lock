@@ -1870,6 +1870,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-world"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "glam",
+ "pomme-block",
+ "pomme-protocol",
+ "pomme-registry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tracing",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4945,6 +4961,7 @@ dependencies = [
  "eternal-server-plugin-api",
  "eternal-shaderpack",
  "eternal-ui",
+ "eternal-world",
  "fastrand",
  "fdeflate",
  "flate2",

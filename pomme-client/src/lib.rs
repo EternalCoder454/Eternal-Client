@@ -44,7 +44,7 @@ mod particle_probe;
 mod physics;
 mod player;
 mod plugins;
-mod position;
+use eternal_world::position; // Eternal: in eternal-world (2026-12-15)
 mod recipe;
 mod renderer;
 pub(crate) use eternal_resources as resources; // Eternal: its own crate (2026-12-15)

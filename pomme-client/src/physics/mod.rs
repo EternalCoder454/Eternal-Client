@@ -1,5 +1,5 @@
 pub mod aabb;
-pub mod block_shape;
+pub use eternal_world::block_shape; // Eternal: in eternal-world (2026-12-15)
 pub mod collision;
 pub mod corrections;
 pub mod movement;

@@ -1324,5 +1324,19 @@ their old paths so callers don't change:
   unit tests. The client's `test_util` (temp dirs, fixture resource
   managers) now lives in `eternal-resources::test_util`.
 
+- **`eternal-world`**: the world core: `position.rs`,
+  `physics/block_shape.rs` (`crate::physics::block_shape`) and the block
+  state core of `world/block` (`mod.rs` with `BlockStateData`,
+  `block_state_table.rs`, `condition.rs`, `sound.rs`, `chest_items.rs`,
+  `render_props.rs`, `data/`, `block_sounds.json`). `Direction` and
+  `CardinalLighting` moved out of `model.rs` (re-exported there), and the
+  block-entity name checks (`rendered_kind`, `skull_kind`, `SkullKind`,
+  `hides_block_model`) into `block::entity_kinds`, so render properties
+  need no renderer. The block-data deflate step moved from the client's
+  `build.rs` to its own. `BlockStateData`'s fields are public now (the
+  client's block files read them as a child module did). Model baking,
+  item models, CIT, the session registry and fluid flow stay in the
+  client's `world/block`, which glob re-exports the core.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

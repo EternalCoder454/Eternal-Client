@@ -17,7 +17,7 @@ use super::item_model::{ItemContext, ItemModelTree, ResolvedItem};
 
 const BLOCK_CACHE_FILE: &str = "block_cache_v4.json";
 
-use super::block_state_table::BlockStateTable;
+use super::BlockStateTable;
 use super::json_bundle::JsonBundle;
 use super::model::{BakedModel, WeightedModels};
 use super::{BlockTags, model};

@@ -15,7 +15,7 @@ use super::{
 /// A cheap, immutable handle to one cached version-selected state-ID table.
 /// Aliases share data; unsupported protocols use the native table.
 #[derive(Clone, Copy)]
-pub(crate) struct BlockStateTable {
+pub struct BlockStateTable {
     slot: usize,
     table: &'static [BlockStateData],
 }
@@ -23,28 +23,28 @@ pub(crate) struct BlockStateTable {
 impl BlockStateTable {
     /// Builds only the explicitly selected table, without reading or changing
     /// the active protocol. The cache owns the data for the process lifetime.
-    pub(crate) fn for_protocol(protocol: i32) -> Self {
+    pub fn for_protocol(protocol: i32) -> Self {
         let slot = block_data_slot(protocol).unwrap_or(NATIVE_SLOT);
         let table = BLOCK_TABLES[slot].get_or_init(|| build_table(&BLOCK_DATA[slot]));
         Self { slot, table }
     }
 
-    #[cfg(test)]
-    pub(crate) fn native() -> Self {
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn native() -> Self {
         Self::for_protocol(pomme_protocol::version::NATIVE.protocol)
     }
 
-    pub(crate) fn table_slot(self) -> usize {
+    pub fn table_slot(self) -> usize {
         self.slot
     }
 
     /// The version whose data files this table was built from.
-    pub(crate) fn version(self) -> &'static str {
+    pub fn version(self) -> &'static str {
         BLOCK_DATA[self.slot].version
     }
 
     /// Validates a wire-side state id in this selected table.
-    pub(crate) fn try_state(self, id: u32) -> Option<BlockState> {
+    pub fn try_state(self, id: u32) -> Option<BlockState> {
         if (id as usize) < self.table.len() {
             BlockState::try_from(id).ok()
         } else {
@@ -52,11 +52,11 @@ impl BlockStateTable {
         }
     }
 
-    pub(crate) fn registry_name(self, registry_id: u32) -> Option<&'static str> {
+    pub fn registry_name(self, registry_id: u32) -> Option<&'static str> {
         super::registry_names(self.table).nth(registry_id as usize)
     }
 
-    pub(crate) fn first_state_of(self, name: &str) -> Option<BlockState> {
+    pub fn first_state_of(self, name: &str) -> Option<BlockState> {
         let map = FIRST_STATES[self.slot].get_or_init(|| {
             let mut first = HashMap::new();
             for (id, data) in self.table.iter().enumerate() {
@@ -69,19 +69,14 @@ impl BlockStateTable {
 
     /// How many block states the table holds (vanilla
     /// `Block.BLOCK_STATE_REGISTRY.size()`).
-    pub(crate) fn state_count(self) -> usize {
+    pub fn state_count(self) -> usize {
         self.table.len()
     }
 
     /// Vanilla `setValue`: `state` with property `key` set to `value`, searched
     /// within the block's own states. `None` when the block has no such
     /// property or value.
-    pub(crate) fn with_property(
-        self,
-        state: BlockState,
-        key: &str,
-        value: &str,
-    ) -> Option<BlockState> {
+    pub fn with_property(self, state: BlockState, key: &str, value: &str) -> Option<BlockState> {
         let table = self.table;
         let id = u32::from(state) as usize;
         let data = table.get(id)?;
@@ -112,7 +107,7 @@ impl BlockStateTable {
     }
 
     /// The first state of block `name` with the given property values set.
-    pub(crate) fn state_with(self, name: &str, props: &[(&str, &str)]) -> Option<BlockState> {
+    pub fn state_with(self, name: &str, props: &[(&str, &str)]) -> Option<BlockState> {
         props
             .iter()
             .try_fold(self.first_state_of(name)?, |s, &(k, v)| {
@@ -122,14 +117,14 @@ impl BlockStateTable {
 
     /// The block's state matching the given property values (unlisted
     /// properties take the block's first state's values).
-    #[cfg(any(test, feature = "cpu-bench"))]
-    pub(crate) fn find_state(self, name: &str, props: &[(&str, &str)]) -> BlockState {
+    #[cfg(any(test, feature = "cpu-bench", feature = "test-util"))]
+    pub fn find_state(self, name: &str, props: &[(&str, &str)]) -> BlockState {
         self.state_with(name, props)
             .unwrap_or_else(|| panic!("no state {name} {props:?}"))
     }
 
     /// Vanilla `FluidState.createLegacyBlock`: the block a lone fluid is.
-    pub(crate) fn fluid_block(self, fluid: Fluid) -> BlockState {
+    pub fn fluid_block(self, fluid: Fluid) -> BlockState {
         let name = match fluid.kind {
             FluidKind::Empty => return BlockState::AIR,
             FluidKind::Water => "water",
@@ -146,13 +141,13 @@ impl BlockStateTable {
     }
 
     /// State metadata in wire-id order for binding the selected definitions.
-    pub(super) fn table(self) -> &'static [BlockStateData] {
+    pub fn table(self) -> &'static [BlockStateData] {
         self.table
     }
 
     /// Only single-state blocks support placement prediction by item name.
     /// Names are unprefixed, matching the item registry.
-    pub(crate) fn placeable_block_for_item(self, item_name: &str) -> Option<BlockState> {
+    pub fn placeable_block_for_item(self, item_name: &str) -> Option<BlockState> {
         let map = PLACEABLE_BLOCKS[self.slot].get_or_init(|| {
             let mut seen: HashMap<&'static str, Option<BlockState>> = HashMap::new();
             for (id, data) in self.table.iter().enumerate() {
@@ -168,7 +163,7 @@ impl BlockStateTable {
     }
 
     /// Unknown state ids use a solid, unlit fallback.
-    pub(crate) fn block_state_data(self, state: BlockState) -> &'static BlockStateData {
+    pub fn block_state_data(self, state: BlockState) -> &'static BlockStateData {
         static UNKNOWN: std::sync::LazyLock<BlockStateData> = std::sync::LazyLock::new(|| {
             BlockStateData {
                 id: "unknown",

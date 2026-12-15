@@ -1,6 +1,6 @@
 //! Block and chunk coordinates (vanilla `BlockPos` and `ChunkPos`).
 
-use crate::world::block::model::Direction;
+use crate::block::direction::Direction;
 
 /// A block's integer world position.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]

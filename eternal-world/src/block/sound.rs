@@ -32,13 +32,13 @@ pub struct BlockSounds {
 /// The distinct sound types, each block id (no namespace)'s index into them,
 /// and per version the blocks whose type differs there.
 #[derive(Deserialize)]
-pub(super) struct SoundTable {
+pub struct SoundTable {
     types: Vec<BlockSounds>,
-    pub(super) blocks: HashMap<String, usize>,
+    pub blocks: HashMap<String, usize>,
     versions: HashMap<String, HashMap<String, usize>>,
 }
 
-pub(super) static BLOCK_SOUNDS: LazyLock<SoundTable> = LazyLock::new(|| {
+pub static BLOCK_SOUNDS: LazyLock<SoundTable> = LazyLock::new(|| {
     serde_json::from_str(include_str!("block_sounds.json"))
         .expect("embedded block_sounds.json must be valid")
 });
@@ -46,7 +46,7 @@ pub(super) static BLOCK_SOUNDS: LazyLock<SoundTable> = LazyLock::new(|| {
 /// The vanilla `SoundType` for a name resolved from `table`'s block data, as
 /// `table`'s version has it. Unknown ids fall back to the vanilla
 /// `SoundType.STONE` default.
-pub(crate) fn block_sounds_for_id(table: BlockStateTable, id: &str) -> &'static BlockSounds {
+pub fn block_sounds_for_id(table: BlockStateTable, id: &str) -> &'static BlockSounds {
     let key = id.strip_prefix("minecraft:").unwrap_or(id);
     let index = BLOCK_SOUNDS
         .versions
@@ -107,7 +107,7 @@ mod tests {
     fn every_version_override_names_an_embedded_table() {
         for version in BLOCK_SOUNDS.versions.keys() {
             assert!(
-                crate::world::block::BLOCK_DATA
+                crate::block::BLOCK_DATA
                     .iter()
                     .any(|d| d.version == version),
                 "{version}"

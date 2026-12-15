@@ -243,26 +243,7 @@ impl GatewayBeam {
     }
 }
 
-/// Blocks the block-entity pipeline draws in place of chunk geometry. The
-/// chunk mesher skips these (their block models are particle-texture-only,
-/// which would otherwise fall back to a full cube of that texture); other
-/// block-entity blocks either have real block models or placeholder cubes.
-pub fn rendered_kind(name: &str) -> Option<BlockEntityKind> {
-    match name {
-        "chest" => Some(BlockEntityKind::Chest),
-        "trapped_chest" => Some(BlockEntityKind::TrappedChest),
-        "ender_chest" => Some(BlockEntityKind::EnderChest),
-        // Copper chests share vanilla's `chest` block entity type; the
-        // weathering stage only picks the texture.
-        s if s.ends_with("copper_chest") => Some(BlockEntityKind::Chest),
-        s if s == "shulker_box" || s.ends_with("_shulker_box") => Some(BlockEntityKind::ShulkerBox),
-        s if s.ends_with("_banner") => Some(BlockEntityKind::Banner),
-        "decorated_pot" => Some(BlockEntityKind::DecoratedPot),
-        "end_portal" => Some(BlockEntityKind::EndPortal),
-        "end_gateway" => Some(BlockEntityKind::EndGateway),
-        _ => None,
-    }
-}
+pub use eternal_world::block::entity_kinds::rendered_kind; // Eternal: in eternal-world
 
 /// Whether the block-entity pipeline draws a block of `kind`. A sign is its
 /// to draw only without a block model (assets from before 26.2): the old

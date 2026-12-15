@@ -123,7 +123,7 @@ fn parse_terms(value: &serde_json::Value) -> Option<Box<[Term]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::block::BlockStateTable;
+    use crate::block::BlockStateTable;
 
     /// Checks `when` against every native state of `block`.
     fn assert_states(block: &str, when: serde_json::Value, expected: impl Fn(&PropMap) -> bool) {

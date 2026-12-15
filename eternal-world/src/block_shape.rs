@@ -8,7 +8,7 @@
 //! `LightBlock` on top. TODO: `LiquidBlock.getCollisionShape`'s
 //! `canStandOnFluid` branch.
 
-use crate::world::block::{BlockStateData, SpecialCollision};
+use crate::block::{BlockStateData, SpecialCollision};
 
 /// A block-local axis-aligned box: `[min_x, min_y, min_z, max_x, max_y,
 /// max_z]`.
@@ -142,7 +142,7 @@ pub fn outline_shape(block_state_data: &BlockStateData) -> &'static [LocalBox] {
 /// [`outline_shape`] under a player's context: `LightBlock` and
 /// `ScaffoldingBlock.getShape` fill the cell while their own item is held.
 /// Uses already resolved session metadata.
-pub(crate) fn outline_shape_holding_data(
+pub fn outline_shape_holding_data(
     block_state_data: &BlockStateData,
     held_item: Option<&str>,
 ) -> &'static [LocalBox] {
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn held_item_fills_light_and_scaffolding_outlines() {
-        let block_state_table = crate::world::block::BlockStateTable::native();
+        let block_state_table = crate::block::BlockStateTable::native();
         let outline_shape_holding = |state, held_item| {
             outline_shape_holding_data(block_state_table.block_state_data(state), held_item)
         };
