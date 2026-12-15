@@ -1,0 +1,1018 @@
+# Fresh Animations mobs side by side, vanilla first and then with the pack,
+# in rows seen from the side (the small ones up close). Needs the
+# git-ignored `FreshAnimations_test` fixture (the user's own pack, unzipped).
+# Written by a script; edit the groups there.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:donkey 2007 -60 -4.5 {ChestedHorse:1b,Tame:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:llama 2007 -60 -1.5 {ChestedHorse:1b,Strength:3,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:mule 2007 -60 1.5 {ChestedHorse:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:horse 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_chests"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:donkey 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:llama 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:mule 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:trader_llama 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_plain"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:allay 2007 -60 -1.8 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:parrot 2007 -60 -0.6 {Variant:0,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:bee 2007 -60 0.6 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:tadpole 2007 -60 1.8 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_fliers"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:mooshroom 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sniffer 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sheep 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cow 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_farm"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:mooshroom 2007 -60 -2.2 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sheep 2007 -60 0.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cow 2007 -60 2.2 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_farm_close"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:cat 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:fox 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:wolf 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:chicken 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_pets"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:axolotl 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:frog 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:goat 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:camel 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_misc"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:armadillo 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:rabbit 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:turtle 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:panda 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_misc2"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:polar_bear 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:ocelot 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:strider 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_misc3"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:spider 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cave_spider 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:guardian 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:slime 2007 -60 4.5 {Size:1,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_hostile"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:blaze 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:magma_cube 2007 -60 -1.5 {Size:1,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:silverfish 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:endermite 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_hostile2"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:snow_golem 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:piglin 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:zombified_piglin 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:piglin_brute 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_hostile3"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:turtle 2007 -60 -1.5 {HasEgg:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:elder_guardian 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "vanilla_turtle"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:donkey 2007 -60 -4.5 {ChestedHorse:1b,Tame:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:llama 2007 -60 -1.5 {ChestedHorse:1b,Strength:3,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:mule 2007 -60 1.5 {ChestedHorse:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:horse 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_chests"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:donkey 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:llama 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:mule 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:trader_llama 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_plain"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:allay 2007 -60 -1.8 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:parrot 2007 -60 -0.6 {Variant:0,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:bee 2007 -60 0.6 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:tadpole 2007 -60 1.8 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_fliers"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:mooshroom 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sniffer 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sheep 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cow 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_farm"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:mooshroom 2007 -60 -2.2 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:sheep 2007 -60 0.0 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cow 2007 -60 2.2 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_farm_close"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:cat 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:fox 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:wolf 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:chicken 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_pets"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:axolotl 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:frog 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:goat 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:camel 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_misc"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:armadillo 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:rabbit 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:turtle 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:panda 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_misc2"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:polar_bear 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:pig 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:ocelot 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:strider 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_misc3"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:spider 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:cave_spider 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:guardian 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:slime 2007 -60 4.5 {Size:1,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_hostile"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:blaze 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:magma_cube 2007 -60 -1.5 {Size:1,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:silverfish 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:endermite 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_hostile2"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2000.5 -58 0.5 -90 15"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:snow_golem 2007 -60 -4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:piglin 2007 -60 -1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:zombified_piglin 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:piglin_brute 2007 -60 4.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_hostile3"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2
+
+[[step]]
+chat = "/tp @s 2004.0 -59 0.0 -90 35"
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+chat = '/summon minecraft:turtle 2007 -60 -1.5 {HasEgg:1b,NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+chat = '/summon minecraft:elder_guardian 2007 -60 1.5 {NoAI:1b,Silent:1b,Rotation:[0f,0f]}'
+
+[[step]]
+wait_ticks = 40
+
+[[step]]
+screenshot = "fa_turtle"
+
+[[step]]
+chat = "/kill @e[type=!player]"
+
+[[step]]
+wait_ticks = 5
+
+[[step]]
+chat = "/kill @e[type=item]"
+
+[[step]]
+chat = "/fill 2005 -60 -7 2009 -59 7 air replace minecraft:snow"
+
+[[step]]
+wait_ticks = 2

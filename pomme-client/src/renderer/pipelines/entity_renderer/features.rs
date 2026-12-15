@@ -198,6 +198,8 @@ impl EntityRenderer {
                     continue;
                 };
                 let vanilla = layer.map_or(&variant.model, |plan| &plan.body);
+                // Eternal: warnings name the model.
+                let _model = tracing::warn_span!("cem", model = %name, baby).entered();
                 let Some(mut model) = features::cem::apply(jem, vanilla) else {
                     continue;
                 };
@@ -342,6 +344,7 @@ impl EntityRenderer {
             Some(cem) if self.features.cem_shown => {
                 let vanilla = &cem.model;
                 let mut anim = self.compute_anim(anim_type, vanilla, info);
+                hide_missing_chests(vanilla, &mut anim);
                 for (i, r) in &mut anim.rotation {
                     if let (Some(v), Some(c)) = (vanilla.parts.get(*i), variant.model.parts.get(*i))
                     {
@@ -363,6 +366,24 @@ impl EntityRenderer {
     pub fn entity_texture_rules(&self) -> Option<&Arc<KindRules>> {
         (!self.features.rules.is_empty() && features::random_textures_enabled())
             .then_some(&self.features.rules)
+    }
+}
+
+/// Eternal: vanilla hides a donkey's, mule's or llama's chests when it has
+/// none (`leftChest.visible = false`); ours are baked empty instead, so a
+/// pack reading `left_chest.visible` (Fresh Animations draws its own chests
+/// by it) would see them shown. Hide the empty ones.
+fn hide_missing_chests(
+    vanilla: &crate::renderer::entity_model::BakedEntityModel,
+    anim: &mut crate::renderer::entity_model::PartAnim,
+) {
+    for (i, part) in vanilla.parts.iter().enumerate() {
+        if matches!(part.name.as_str(), "left_chest" | "right_chest")
+            && vanilla.part_ranges.get(i).is_some_and(|r| r.1 == 0)
+            && !anim.scale.iter().any(|s| s.0 == i)
+        {
+            anim.scale.push((i, glam::Vec3::ZERO));
+        }
     }
 }
 

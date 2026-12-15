@@ -1117,11 +1117,15 @@ impl Animations {
         {
             let w = state[slot].pos;
             return match self.frames[slot] {
-                Frame::Top => w,
+                Frame::Top => w + top_base(model, i),
                 // Eternal: from where its parent rests, riding on the parent.
                 Frame::Child => {
                     let p = part.parent.unwrap_or(i);
-                    parent(self) - absolute_pivot(&model.parts, p) + w + Vec3::new(0.0, 24.0, 0.0)
+                    // Eternal: in the space of a scaled vanilla `root`.
+                    parent(self) - absolute_pivot(&model.parts, p)
+                        + w
+                        + Vec3::new(0.0, 24.0, 0.0)
+                        + top_base(model, p)
                 }
                 Frame::Deep => parent(self) + w,
             };
@@ -1162,12 +1166,13 @@ impl Animations {
                     .find(|t| t.0 == i)
                     .map_or(Vec3::ZERO, |t| t.1);
             let pos = match self.frames[slot] {
-                Frame::Top => self.abs_of(model, anim, state, i),
+                Frame::Top => self.abs_of(model, anim, state, i) - top_base(model, i),
                 Frame::Child => {
                     let p = part.parent.unwrap_or(i);
                     self.abs_of(model, anim, state, i) - self.abs_of(model, anim, state, p)
                         + absolute_pivot(&model.parts, p)
                         - Vec3::new(0.0, 24.0, 0.0)
+                        - top_base(model, p)
                 }
                 Frame::Deep => rel,
             };
@@ -1246,10 +1251,12 @@ impl Animations {
                 let abs = self.abs_of(model, anim, state, i);
                 // Eternal: a top-level part's translation is from the model
                 // origin, whether or not a `root` carries it.
-                let parent = part
-                    .parent
-                    .filter(|_| self.frames[slot] != Frame::Top)
-                    .map_or(Vec3::ZERO, |p| self.abs_of(model, anim, state, p));
+                let parent = if self.frames[slot] == Frame::Top {
+                    top_base(model, i)
+                } else {
+                    part.parent
+                        .map_or(Vec3::ZERO, |p| self.abs_of(model, anim, state, p))
+                };
                 let mut extra = abs - parent - part.offset;
                 if part.parent.is_none() {
                     // The model scales a root's translation by its scale.
@@ -1282,6 +1289,19 @@ impl Animations {
             }
         }
     }
+}
+
+/// Eternal: where a top-level part's `tx ty tz` are measured from: the
+/// model origin, or the place of the `root` it hangs from. A horse's,
+/// donkey's or mule's vanilla `root` sits off the origin to scale the model
+/// about the feet, and vanilla's `neck.ty` (4 at rest, which Fresh Animations
+/// compares against to tell grazing) is from there.
+fn top_base(model: &BakedEntityModel, i: usize) -> Vec3 {
+    model.parts[i]
+        .parent
+        .map(|p| &model.parts[p])
+        .filter(|root| root.parent.is_none() && root.name == "root")
+        .map_or(Vec3::ZERO, |root| root.offset)
 }
 
 fn write(s: &mut PartState, p: Prop, v: f32) {

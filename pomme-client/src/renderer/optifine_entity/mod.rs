@@ -15,6 +15,8 @@ pub mod properties;
 pub mod random;
 // Eternal: radians, continuous `rot_y`.
 pub mod rot;
+// Eternal: OptiFine's part names that depend on the mob.
+mod part_names;
 // Eternal: a pseudo `root` part that parents the whole model.
 mod root;
 // Eternal: variables settled before a model's first frame.

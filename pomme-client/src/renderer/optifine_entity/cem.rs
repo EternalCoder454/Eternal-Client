@@ -250,6 +250,8 @@ fn alias(name: &str) -> Option<&'static [&'static str]> {
         "back_left_leg" => &["left_hind_leg"],
         "chest_right" => &["right_chest"],
         "chest_left" => &["left_chest"],
+        "middle_left_leg" => &["left_mid_leg"],
+        "middle_right_leg" => &["right_mid_leg"],
         "leg1" => &["right_hind_leg"],
         "leg2" => &["left_hind_leg"],
         "leg3" => &["right_front_leg"],
@@ -269,7 +271,21 @@ fn alias(name: &str) -> Option<&'static [&'static str]> {
 /// The vanilla part an entry names, by its own name or OptiFine's.
 pub fn resolve_part(parts: &[EntityPart], name: &str) -> Option<usize> {
     let find = |n: &str| parts.iter().position(|p| p.name == n);
+    if let Some(i) = super::part_names::by_mob(parts, name) {
+        return Some(i);
+    }
     find(name).or_else(|| alias(name)?.iter().find_map(|a| find(a)))
+}
+
+/// Eternal: whether part `i` hangs, at any depth, from part `root`.
+fn is_under(parts: &[EntityPart], mut i: usize, root: usize) -> bool {
+    while let Some(p) = parts[i].parent {
+        if p == root {
+            return true;
+        }
+        i = p;
+    }
+    false
 }
 
 /// A part's rest pivot measured from the model's origin, through its
@@ -296,7 +312,19 @@ fn split_hat(vanilla: &BakedEntityModel) -> Option<BakedEntityModel> {
     let (start, count) = vanilla.part_ranges[head];
     let cubes = &vanilla.parts[head].cubes;
     if cubes.len() != 2 || count % 2 != 0 || cubes[1].deformation <= 0.0 {
-        return None;
+        // Eternal: a head with no hat drawn (a piglin's) still has vanilla's
+        // empty one, where Fresh Animations builds the piglin's head.
+        let mut m = vanilla.clone();
+        m.parts.push(EntityPart {
+            name: "hat".into(),
+            offset: Vec3::ZERO,
+            default_rotation: Vec3::ZERO,
+            cubes: Vec::new(),
+            parent: Some(head),
+        });
+        m.part_ranges.push((0, 0));
+        m.part_scales.push(1.0);
+        return Some(m);
     }
     let half = count / 2;
     let mut m = vanilla.clone();
@@ -345,13 +373,32 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
     // settled from these at the end, so a part keeps its place whichever of
     // it and its parent the jem moves.
     let mut place: Vec<Vec3> = (0..n).map(|i| absolute_pivot(&vanilla.parts, i)).collect();
+    // Eternal: a vanilla `root` that scales the model about the feet (a cave
+    // spider's, a donkey's) sits off the origin, and its parts are placed in
+    // its own space, as an entry's pivot is: measure places from it, so the
+    // pack's parts don't sink by its offset.
+    let scaled_root = (0..n)
+        .find(|&i| vanilla.parts[i].name == "root" && vanilla.parts[i].parent.is_none())
+        .map(|r| (r, place[r]));
+    if let Some((r, base)) = scaled_root {
+        for (i, p) in place.iter_mut().enumerate() {
+            if i == r || is_under(&vanilla.parts, i, r) {
+                *p -= base;
+            }
+        }
+    }
     let mut attached: Vec<(usize, usize, Vec3)> = Vec::new();
     // Eternal: parts replaced by an entry with nothing in it.
     let mut emptied: Vec<usize> = Vec::new();
 
     for jp in &jem.parts {
         let Some(target) = resolve_part(&parts[..n], &jp.part) else {
-            tracing::debug!("CEM: no part {} to replace", jp.part);
+            // Eternal: an entry with a model in it is a lost part of the mob.
+            if jp.node.boxes.is_empty() && jp.node.children.is_empty() {
+                tracing::debug!("CEM: no part {} to replace", jp.part);
+            } else {
+                tracing::warn!("CEM: no vanilla part {} for its model", jp.part);
+            }
             // A part holding only animation state (Fresh Animations' `root`):
             // keep it so expressions can read and write it.
             if let (Some(id), true) = (
@@ -399,10 +446,20 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
             if node.boxes.is_empty() && node.children.is_empty() {
                 emptied.push(target);
             }
+            // Eternal: an empty entry only stands for the vanilla part, to
+            // hide it or to hold animation state, so the part keeps
+            // vanilla's pivot. A horse's `root` stays at the origin (where a
+            // pack's own `root` sits, `root::adopt_into_root`) instead of
+            // dropping the horse 24 pixels into the ground, and Fresh
+            // Animations, which reads `neck.ty` above vanilla's 4 as
+            // grazing, keeps the head up.
+            let bare = node.boxes.is_empty() && node.children.is_empty();
             let part = &mut parts[target];
             part.cubes.clear();
             part.default_rotation = node.rotate;
-            place[target] = pivot;
+            if !bare {
+                place[target] = pivot;
+            }
             scales[target] = node.scale;
             target
         };
@@ -444,6 +501,9 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
     }
     for (i, target, pivot) in attached {
         parts[i].offset = pivot - place[target];
+    }
+    if let Some((r, base)) = scaled_root {
+        parts[r].offset += base;
     }
     // Eternal: a Fresh Animations `root` moves the whole model.
     super::root::adopt_into_root(&mut parts, n);
@@ -706,9 +766,10 @@ mod tests {
     #[test]
     fn children_of_a_moved_part_keep_their_place() {
         let vanilla = bake_pig_model();
-        // Replace the body with a dummy at the origin: the legs stay put.
+        // Replace the body with a box at the origin: the legs stay put.
         let moved = parse_jem(
-            r#"{"models": [{"part": "body", "invertAxis": "xy", "translate": [0, 0, 0]}]}"#,
+            r#"{"models": [{"part": "body", "invertAxis": "xy", "translate": [0, 0, 0],
+                "boxes": [{"coordinates": [-1, 0, -1, 2, 2, 2], "textureOffset": [0, 0]}]}]}"#,
             &|_| None,
         )
         .unwrap();
@@ -729,6 +790,26 @@ mod tests {
             } else {
                 assert_eq!(abs(&m, i), abs(&vanilla, i), "{}", m.parts[i].name);
             }
+        }
+    }
+
+    /// Eternal: an empty entry keeps vanilla's pivot: Fresh Animations
+    /// empties the horse's `root` and `neck` and reads `neck.ty` as vanilla
+    /// sets it.
+    #[test]
+    fn an_empty_entry_keeps_the_vanilla_pivot() {
+        let vanilla = crate::renderer::entity_model::bake_donkey_model(1.0, false);
+        let jem = parse_jem(
+            r#"{"models": [
+                {"part": "root", "id": "root", "invertAxis": "xy", "translate": [0, 0, 0]},
+                {"part": "neck", "id": "neck", "invertAxis": "xy", "translate": [0, 0, 0]}]}"#,
+            &|_| None,
+        )
+        .unwrap();
+        let m = apply(&jem, &vanilla).unwrap();
+        for name in ["root", "head_parts", "body"] {
+            let i = m.parts.iter().position(|p| p.name == name).unwrap();
+            assert_eq!(m.parts[i].offset, vanilla.parts[i].offset, "{name}");
         }
     }
 
