@@ -1,0 +1,200 @@
+# Ice over water: block-sized dark holes in a grid (user report 2026-12-15)
+# from several close positions, vanilla and both native styles.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/tp @s 60.5 -38 50.5 0 35"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+expect = { player = { position = [60.5, -38.0, 50.5] } }
+
+[[step]]
+chat = "/fill 40 -64 52 79 -62 91 minecraft:water"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+chat = "/fill 40 -61 52 79 -61 91 minecraft:ice"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+chat = "/fill 50 -61 60 52 -61 61 minecraft:water"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+chat = "/fill 66 -61 70 66 -61 80 minecraft:water"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+chat = "/fill 44 -61 84 47 -61 86 minecraft:packed_ice"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+chat = "/fill 40 -60 52 79 -56 91 minecraft:air"
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -38 50.5 0 35"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vanilla_ice_0"
+
+[[step]]
+chat = "/tp @s 61.3 -38 55.2 10 40"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vanilla_ice_1"
+
+[[step]]
+chat = "/tp @s 62.1 -38 60.7 -15 45"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vanilla_ice_2"
+
+[[step]]
+chat = "/tp @s 58.4 -38 66.9 30 50"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vanilla_ice_3"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -38 50.5 0 35"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "classic_ice_0"
+
+[[step]]
+chat = "/tp @s 61.3 -38 55.2 10 40"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "classic_ice_1"
+
+[[step]]
+chat = "/tp @s 62.1 -38 60.7 -15 45"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "classic_ice_2"
+
+[[step]]
+chat = "/tp @s 58.4 -38 66.9 30 50"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "classic_ice_3"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -38 50.5 0 35"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vivid_ice_0"
+
+[[step]]
+chat = "/tp @s 61.3 -38 55.2 10 40"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vivid_ice_1"
+
+[[step]]
+chat = "/tp @s 62.1 -38 60.7 -15 45"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vivid_ice_2"
+
+[[step]]
+chat = "/tp @s 58.4 -38 66.9 30 50"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+screenshot = "vivid_ice_3"

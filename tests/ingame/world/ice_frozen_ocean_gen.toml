@@ -1,0 +1,338 @@
+# Frozen ocean ice sheet (seed 5614210778174695465, the user's) in the integrated SteelMC world:
+# is the ice missing from the world or just not drawn? (user report 2026-12-15)
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "5614210778174695465"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/tp @s -330.5 80 -185.5 -90 55"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 120000
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "van_0"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_1"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_2"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_3"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_4"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_5"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s -330.5 80 -185.5 -90 55"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "cls_0"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_1"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_2"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_3"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_4"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_5"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
