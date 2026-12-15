@@ -12,6 +12,8 @@ pub mod camera_overlays; // Eternal: powder snow and spyglass overlays
 pub mod chat;
 // Eternal: chat stacking, timestamps, faces, copy, search and history.
 pub mod chat_extras;
+// Eternal: chat mention highlight and ping.
+pub mod chat_mention;
 // Eternal: tooltip extras, container search, sorting and hotbar locks.
 pub mod chest;
 pub mod common;

@@ -230,6 +230,31 @@ Things to know:
   `ui/menu/servers.rs` and `ui/menu/mod.rs` marked `// Eternal:`. In-game test:
   `ui/server_list_search`.
 
+## Settings search (Options)
+
+- A search box at the top of Options (left of the title) filters every option of every
+  settings screen: Video Settings (General, Quality, Performance, Shaders, Updates, Profiles),
+  Controls, Chat, Accessibility, Plugins and Voice Chat (the Settings tabs), plus Options'
+  own FOV, Music & Sounds, Skin Customization, Online, Mouse and Font Settings. Language and
+  Resource Packs are lists, not options, so they show as buttons that open those screens.
+- Matches are the real, working controls in one scrollable list, each under a small grey line
+  naming its screen ("Video > Performance"). A word matches the option's name, its screen or
+  its description, any case; several words all have to match. A click flips or cycles the
+  option, a drag on a slider's track moves it, and the hover tooltip carries the description,
+  all through the handlers the option's own screen uses (`apply_option_click`,
+  `apply_slider`, and the Plugins/Voice handlers), so nothing is per-option. Options inert in
+  this client (disabled on their own screen) are left out of the grid screens' results.
+- Clearing the box (its cross, or Esc) brings the normal Options screen back. Leaving Options
+  empties the search.
+- How: Video Settings' tabs already build their options as rows (`video_groups`); the
+  vanilla-style grid screens are read by a capture hook in `build_options_grid` (the
+  screen's builder hands over its rows instead of drawing). This is the real-controls
+  version, not the navigate-and-highlight fallback.
+- Code: `ui/menu/options/video_settings/settings_search.rs` (collection, filter, results
+  screen, unit tests); hooks marked `// Eternal:` in `ui/menu/options.rs`, `mod.rs`,
+  `servers.rs` (the text field target) and `video_settings.rs`. In-game test:
+  `ui/settings_search`.
+
 ## Tooltips: scrolling and shulker box contents
 
 - A tooltip taller than the screen (a book, a heavily enchanted or modded item, long
@@ -464,6 +489,18 @@ Gameplay additions, each saved with the other options:
   Ctrl+F searches the chat; the chat and what you sent outlive a
   reconnect. When you die, a line in chat gives where ("You died at X, Y,
   Z in the Overworld"). Test: `ui/eternal_chat`.
+- **Chat mentions** (`ui/chat_mention.rs`): a chat line that names you
+  (case-insensitive, whole word: "@steve," matches Steve, "Steven" doesn't)
+  gets a soft gold tint behind it, in the open chat and the fading HUD
+  chat, and plays a quiet `entity.experience_orb.pickup` ping at 25%
+  volume, at most once a second. Never for lines you sent (the sender for
+  player chat, the `<name>` prefix for system echoes), lines the client
+  wrote, action-bar messages, or anything in the first three seconds after
+  joining (a server's chat history replay: tinted, silent). Chat Settings
+  has Mention Highlight and Mention Sound toggles (on by default). Extra
+  keywords are supported by the matcher but have no options field yet:
+  `ChatOptions` is `Copy` and Options has no text-field row. Test:
+  `ui/chat_mention`.
 - **Inventory extras** (`ui/item_extras.rs`): tooltips show durability left
   and food values without advanced tooltips; container screens get a
   search box that dims what doesn't match; middle-clicking a slot outside

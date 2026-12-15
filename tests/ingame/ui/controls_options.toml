@@ -108,6 +108,14 @@ mouse_up = "left"
 [[step]]
 cursor_to_button = "Auto-Jump: ON"
 
+# Eternal: Operator Items Tab sits below the fold since Always Sprint joined
+# Movement; scroll it into view first.
+[[step]]
+scroll = -5
+
+[[step]]
+wait_ms = 150
+
 [[step]]
 cursor_to_button = "Operator Items Tab: OFF"
 
@@ -119,6 +127,12 @@ mouse_up = "left"
 
 [[step]]
 cursor_to_button = "Operator Items Tab: ON"
+
+[[step]]
+scroll = 5
+
+[[step]]
+wait_ms = 150
 
 # Over the Sprint Window slider, for its tooltip.
 [[step]]
@@ -190,6 +204,14 @@ mouse_up = "left"
 [[step]]
 cursor_to_button = "Auto-Jump: OFF"
 
+# Eternal: Operator Items Tab sits below the fold since Always Sprint joined
+# Movement; scroll it into view first.
+[[step]]
+scroll = -5
+
+[[step]]
+wait_ms = 150
+
 [[step]]
 cursor_to_button = "Operator Items Tab: ON"
 
@@ -201,6 +223,12 @@ mouse_up = "left"
 
 [[step]]
 cursor_to_button = "Operator Items Tab: OFF"
+
+[[step]]
+scroll = 5
+
+[[step]]
+wait_ms = 150
 
 [[step]]
 cursor_to_button = "Done"

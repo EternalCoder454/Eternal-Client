@@ -376,6 +376,8 @@ const ANISOTROPY: &str = "Anisotropic Filtering:";
 const STACK_REPEATS: &str = "Stack Repeats:";
 const TIMESTAMPS: &str = "Timestamps:";
 const CHAT_HEADS: &str = "Player Heads:";
+const MENTION_HIGHLIGHT: &str = "Mention Highlight:";
+const MENTION_SOUND: &str = "Mention Sound:";
 const FORCE_UNICODE_FONT: &str = "Force Unicode Font:";
 const JAPANESE_GLYPH_VARIANTS: &str = "Japanese Glyph Variants:";
 const INVERT_MOUSE_X: &str = "Invert Mouse X:";
@@ -480,6 +482,16 @@ impl MainMenu {
         text_width_fn: common::TextWidthFn,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
+        // Eternal: a typed search lists matching options in place of the
+        // screen; Esc empties it first.
+        if self.clear_settings_search_on_escape(input) {
+            return empty_result();
+        }
+        if !video_settings::settings_search::capturing()
+            && !self.settings_search.field.value().trim().is_empty()
+        {
+            return self.build_settings_search(sw, sh, input, text_width_fn, key_bindings);
+        }
         // Sub-screens reached from here (Language/Accessibility/Chat) return
         // to Options.
         self.settings_back = Screen::Options;
@@ -518,7 +530,7 @@ impl MainMenu {
         // Nav rows are disabled only where the target is a `build_options_stub`
         // page; screens with real (if inert) controls stay reachable.
         let disabled = &[];
-        self.build_options_grid(
+        let mut result = self.build_options_grid(
             sw,
             sh,
             input,
@@ -532,7 +544,10 @@ impl MainMenu {
             &[],
             text_width_fn,
             key_bindings,
-        )
+        );
+        // Eternal: the search box, left of the title.
+        self.push_settings_search_box(&mut result.elements, sw, sh, input, text_width_fn);
+        result
     }
 
     fn view_bobbing_label(&self) -> &'static str {
@@ -1234,6 +1249,8 @@ impl MainMenu {
         let stack = format!("{STACK_REPEATS} {}", on_off(o.stack_repeats));
         let times = format!("{TIMESTAMPS} {}", on_off(o.timestamps));
         let heads = format!("{CHAT_HEADS} {}", on_off(o.heads));
+        let mention_hl = format!("{MENTION_HIGHLIGHT} {}", on_off(o.mention_highlight));
+        let mention_snd = format!("{MENTION_SOUND} {}", on_off(o.mention_sound));
         let rows: Vec<OptRow> = vec![
             OptRow::Pair(&chat, &colors),
             OptRow::Pair(&links, &prompt),
@@ -1247,6 +1264,7 @@ impl MainMenu {
             // Eternal: with the chat extras beside and below it.
             OptRow::Pair(&drafts, &stack),
             OptRow::Pair(&times, &heads),
+            OptRow::Pair(&mention_hl, &mention_snd),
         ];
         let sliders: &[(&str, f32)] = &[
             (CHAT_OPACITY, o.opacity),
@@ -1929,6 +1947,8 @@ impl MainMenu {
             (STACK_REPEATS, &mut self.chat_options.stack_repeats),
             (TIMESTAMPS, &mut self.chat_options.timestamps),
             (CHAT_HEADS, &mut self.chat_options.heads),
+            (MENTION_HIGHLIGHT, &mut self.chat_options.mention_highlight),
+            (MENTION_SOUND, &mut self.chat_options.mention_sound),
         ] {
             if label.starts_with(prefix) {
                 *flag = !*flag;
@@ -2062,6 +2082,11 @@ impl MainMenu {
         text_width_fn: common::TextWidthFn,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
+        // Eternal: the settings search reads this screen's options instead
+        // of drawing it.
+        if video_settings::settings_search::capture_grid(title, rows, sliders, disabled, tooltips) {
+            return empty_result();
+        }
         if input.escape {
             self.set_screen(back.clone_screen(), key_bindings);
             return empty_result();

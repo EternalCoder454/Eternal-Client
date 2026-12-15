@@ -12,6 +12,8 @@ use super::*;
 mod settings_tabs;
 // Eternal: the Voice Chat tab.
 mod voice_tab;
+// Eternal: the search over every settings screen, on Options.
+pub(in crate::ui::menu) mod settings_search;
 
 /// Video Settings' tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

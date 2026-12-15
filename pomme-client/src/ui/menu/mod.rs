@@ -1439,6 +1439,8 @@ pub struct MainMenu {
     /// Eternal: the Key Binds search last drawn, to scroll back to the top
     /// when it changes.
     keybind_seen: String,
+    /// Eternal: Options' search over every settings screen.
+    settings_search: options::video_settings::settings_search::Ui,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1698,6 +1700,7 @@ impl MainMenu {
             keybind_search: TextFieldState::new(MAX_SEARCH),
             shader_keys: Default::default(), // Eternal
             keybind_seen: String::new(),     // Eternal
+            settings_search: options::video_settings::settings_search::Ui::new(), // Eternal
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.
@@ -1766,6 +1769,10 @@ impl MainMenu {
             )
         {
             self.server_search.clear();
+        }
+        // Eternal: leaving Options empties its search.
+        if !matches!(screen, Screen::Options) {
+            self.settings_search.field.clear();
         }
         self.scrollbar_drag = None;
         self.glide.clear();

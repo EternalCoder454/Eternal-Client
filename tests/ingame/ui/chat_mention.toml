@@ -1,0 +1,39 @@
+# Eternal: chat mention highlight. A line naming the local player ("Tester")
+# sits on a soft gold tint, in the open chat and in the fading HUD chat; one
+# that doesn't, and one naming "Testers", stay plain. The ping is a UI sound
+# at low volume, rate limited and never played for the join's first seconds.
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = '/tellraw @s "Plain line with nobody named"'
+
+[[step]]
+chat = '/tellraw @s "Hey @tester, are you there?"'
+
+[[step]]
+chat = '/tellraw @s "Testers is another word"'
+
+[[step]]
+chat = '/tellraw @s "Another one for TESTER here"'
+
+[[step]]
+wait_ms = 400
+
+[[step]]
+expect = { sound = "entity.experience_orb.pickup" }
+
+[[step]]
+screenshot = "hud"
+keep_chat = true
+
+[[step]]
+press = { action = "key.chat" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "open"
+keep_chat = true

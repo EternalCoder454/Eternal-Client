@@ -3571,6 +3571,10 @@ impl AppCore {
                 } => {
                     use crate::ui::text::format_component_spans_with_bindings;
 
+                    // Eternal: mention highlight and ping (`ui::chat_mention`).
+                    game.chat.set_mention_name(&self.user.username);
+                    game.chat
+                        .mark_next_own(sender_uuid.as_ref() == Some(&self.user.uuid));
                     let only_secure = game.chat.only_secure();
                     let component = if only_secure {
                         secure_component.unwrap_or(component)
@@ -3661,6 +3665,11 @@ impl AppCore {
                     } else {
                         game.chat
                             .push_message_with_source(spans, signature, source, tag);
+                    }
+                    // Eternal: a mention owes a quiet ping.
+                    game.chat.mark_next_own(false);
+                    if game.chat.take_mention_ping() {
+                        crate::ui::chat_mention::ping(&self.audio);
                     }
                 }
                 NetworkEvent::DeleteChatMessage { signature } => {

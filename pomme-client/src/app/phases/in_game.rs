@@ -3883,6 +3883,10 @@ pub fn update_game(
     }
 
     game.chat.tick();
+    // Eternal: a delayed mention's ping (`ui::chat_mention`).
+    if game.chat.take_mention_ping() {
+        crate::ui::chat_mention::ping(&core.audio);
+    }
     for mark in game.chat.take_chat_marks() {
         connection.packet_tx.mark_chat(mark);
     }

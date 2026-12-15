@@ -9,7 +9,7 @@ use pomme_registry::builtin::ItemKind;
 use simdnbt::owned::{NbtCompound, NbtTag};
 
 use super::confirm_screen::{CONFIRM_BUTTON_WIDTH, ConfirmScreen};
-use super::{chat_extras, common};
+use super::{chat_extras, chat_mention, common};
 use crate::app::input::KeyBindings;
 use crate::chat_component::{
     Argument, ClickEvent, Component, HoverEvent, ResolvedStyle, list_elements, normalize_identifier,
@@ -123,6 +123,10 @@ pub struct ChatOptions {
     pub timestamps: bool,
     /// Eternal: a line from a listed player starts with their face.
     pub heads: bool,
+    /// Eternal: a line naming you gets a tinted background (`chat_mention`).
+    pub mention_highlight: bool,
+    /// Eternal: and a quiet ping.
+    pub mention_sound: bool,
 }
 
 impl Default for ChatOptions {
@@ -146,6 +150,8 @@ impl Default for ChatOptions {
             stack_repeats: true,
             timestamps: false,
             heads: true,
+            mention_highlight: true,
+            mention_sound: true,
         }
     }
 }
@@ -405,9 +411,13 @@ struct ChatLine {
     time: String,
     repeats: u32,
     head: chat_extras::Head,
+    /// Eternal: it names the local player.
+    mention: bool,
 }
 
 struct PendingChatLine {
+    /// Eternal: it names the local player.
+    mention: bool,
     spans: Vec<TextSpan>,
     /// The shown line's signature; vanilla's validation-error markers have
     /// none.
@@ -626,6 +636,10 @@ pub struct ChatState {
     /// Eternal: while Ctrl+F searches the backlog, the draft the search
     /// replaced in the input.
     search_draft: Option<String>,
+    /// Eternal: who counts as a mention, and the ping owed.
+    mentions: chat_mention::Mentions,
+    /// Eternal: the next pushed line is one the local player sent.
+    next_own: bool,
     /// Eternal: when and where a right-click last copied a line.
     copied: Option<(Instant, (f32, f32))>,
 }
@@ -699,6 +713,8 @@ impl ChatState {
             is_restored_draft: false,
             settings_parent: None,
             search_draft: None,
+            mentions: chat_mention::Mentions::new(),
+            next_own: false,
             copied: None,
         }
     }
@@ -719,6 +735,7 @@ impl ChatState {
                 time: line.time,
                 repeats: line.repeats,
                 head: line.head,
+                mention: false,
             })
             .collect();
         chat.history_pos = sent.len();
@@ -743,6 +760,7 @@ impl ChatState {
                 time: line.time,
                 repeats: line.repeats,
                 head: line.head,
+                mention: false,
             });
         }
     }
@@ -782,6 +800,21 @@ impl ChatState {
             };
             line.invalidate_wrap();
         }
+    }
+
+    /// Eternal: the local player's name, which a line mentions.
+    pub fn set_mention_name(&mut self, name: &str) {
+        self.mentions.set_name(name);
+    }
+
+    /// Eternal: the next pushed line is one the local player sent.
+    pub fn mark_next_own(&mut self, own: bool) {
+        self.next_own = own;
+    }
+
+    /// Eternal: whether a mention owes a ping, once.
+    pub fn take_mention_ping(&mut self) -> bool {
+        self.mentions.take_ping()
     }
 
     pub fn set_options(&mut self, options: ChatOptions) {
@@ -872,6 +905,7 @@ impl ChatState {
             && source == ChatMessageSource::Player
             && matches!(tag, Some(ChatMessageTag::NotSecure));
         self.enqueue_or_accept(PendingChatLine {
+            mention: false,
             spans,
             signature,
             ack_signature: signature,
@@ -891,6 +925,7 @@ impl ChatState {
         tag: Option<ChatMessageTag>,
     ) {
         self.enqueue_or_accept(PendingChatLine {
+            mention: false,
             spans: Vec::new(),
             signature,
             ack_signature: signature,
@@ -907,6 +942,7 @@ impl ChatState {
         invalid_signature: Option<[u8; 256]>,
     ) {
         self.enqueue_or_accept(PendingChatLine {
+            mention: false,
             spans,
             signature: None,
             ack_signature: invalid_signature,
@@ -919,6 +955,7 @@ impl ChatState {
 
     pub fn push_fully_filtered(&mut self, signature: Option<[u8; 256]>) {
         self.enqueue_or_accept(PendingChatLine {
+            mention: false,
             spans: Vec::new(),
             signature: None,
             ack_signature: signature,
@@ -932,6 +969,14 @@ impl ChatState {
     /// Vanilla `ChatListener.handleMessage`: player chat waits in the delay
     /// queue while the chat delay is running; system messages never do.
     fn enqueue_or_accept(&mut self, pending: PendingChatLine) {
+        let mut pending = pending;
+        // Eternal: whether the line names us, judged as it arrives.
+        let own = std::mem::take(&mut self.next_own);
+        pending.mention = pending.source != ChatMessageSource::SystemClient
+            && !pending.suppress_display
+            && self
+                .mentions
+                .matches(&chat_extras::plain(&pending.spans), own);
         let now = Instant::now();
         if pending.source == ChatMessageSource::Player && self.will_delay_messages(now) {
             self.delayed_messages.push_back(pending);
@@ -971,6 +1016,7 @@ impl ChatState {
             force_hidden_ack,
             source,
             tag,
+            mention,
             ..
         } = pending;
         // Eternal: an unsigned line repeating the last one stacks onto it.
@@ -999,9 +1045,13 @@ impl ChatState {
             time: chat_extras::clock(),
             repeats: 0,
             head: chat_extras::Head::Unresolved,
+            mention,
         });
         if self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
+        }
+        if mention {
+            self.mentions.note(now, self.options.mention_sound);
         }
         // A new line while scrolled keeps the view anchored (vanilla
         // ChatComponent.addMessage shifts the scrollbar by one).
@@ -2048,6 +2098,19 @@ impl ChatState {
             let bg_a = alpha * self.options.text_background_opacity.clamp(0.0, 1.0);
             if bg_a > 1e-5 {
                 push_fill(elements, [0.0, entry_top, bg_w, lh], black(bg_a));
+            }
+            // Eternal: a line naming you sits on a soft gold tint.
+            if self.options.mention_highlight
+                && self
+                    .messages
+                    .iter()
+                    .rev()
+                    .nth(*message_id)
+                    .is_some_and(|line| line.mention)
+            {
+                let mut tint = chat_mention::HIGHLIGHT;
+                tint[3] *= alpha;
+                push_fill(elements, [0.0, entry_top, bg_w, lh], tint);
             }
             let text_a = alpha * text_opacity;
             let text_top = entry_bottom - text_baseline_offset * unit;
@@ -3890,6 +3953,7 @@ mod tests {
     fn expand_chat_queue_click_is_handled_locally() {
         let mut chat = open_chat(ChatMethod::Message, None);
         chat.delayed_messages.push_back(PendingChatLine {
+            mention: false,
             spans: vec![span("queued", common::WHITE)],
             signature: None,
             ack_signature: None,

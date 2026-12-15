@@ -1,0 +1,150 @@
+# Eternal: Options' search over every settings screen. "fov" lists the FOV
+# slider, which a click on its track moves in place; the box's cross empties the search
+# and brings Options back; "shadow" lists Entity Shadows (from Video
+# Settings) among the built-in shaders' shadow options, and a click flips it.
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "options"
+
+[[step]]
+cursor_to_button = "Search Settings"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+text = "fov"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { button = "FOV: Normal" }
+
+[[step]]
+screenshot = "fov"
+
+# The slider moves in place.
+[[step]]
+cursor_to_button = "FOV: min"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { button = "FOV: 30" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "fov_moved"
+
+# Clearing the search brings Options back.
+[[step]]
+cursor_to_button = "Clear Search"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { button = "Skin Customization..." }
+
+[[step]]
+screenshot = "cleared"
+
+[[step]]
+cursor_to_button = "Search Settings"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+text = "shadow"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { button = "Entity Shadows: ON" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "shadow"
+
+[[step]]
+cursor_to_button = "Entity Shadows: ON"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+expect = { button = "Entity Shadows: OFF" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "shadow_toggled"

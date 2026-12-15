@@ -414,6 +414,14 @@ impl MainMenu {
                     format!("{CHAT_HEADS} {}", on_off(o.heads)),
                     "Shows the sender's face beside their messages.",
                 ),
+                setting(
+                    format!("{MENTION_HIGHLIGHT} {}", on_off(o.mention_highlight)),
+                    "Tints the background of a message that names you.",
+                ),
+                setting(
+                    format!("{MENTION_SOUND} {}", on_off(o.mention_sound)),
+                    "Plays a quiet ping when a message names you.",
+                ),
             ],
         ]
     }
