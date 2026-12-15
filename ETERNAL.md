@@ -381,10 +381,15 @@ Gameplay additions, each saved with the other options:
   ("zoom", "inventory", "left shift").
 - **Zoom** and **Settings > Plugins**: see [Plugins](#plugins).
 - **Settings, Sodium-style** (`ui/menu/options/video_settings.rs`; Video
-  Settings until 2026-12-13): tabs across the top (General, Quality,
-  Performance, Shaders, Controls, Chat, Accessibility, Plugins, Profiles,
-  Updates), wrapping to a second row in a narrow window,
-  each option a dark row with its name on the left and its value on the
+  Settings until 2026-12-13): categories down the left side
+  (`video_settings/sidebar.rs`, since 2026-12-15; tabs across the top
+  before), in groups (Video: General, Quality, Performance, Shaders; Game:
+  Controls, Chat, Accessibility, Voice Chat; Client: Plugins, Profiles,
+  Updates) and Experimental apart at the bottom. Each category has one of
+  vanilla's formatting colours, a strip beside its name, its name in that
+  colour while open, and the open category's name over its options;
+  Experimental is always red. Experimental holds Generate Distant Terrain.
+  Each option a dark row with its name on the left and its value on the
   right, in groups, and the hovered option's description and performance
   impact in a panel beside it. Sliders show their track when hovered.
   Pomme Settings is gone: its Performance, Shaders and Updates pages are

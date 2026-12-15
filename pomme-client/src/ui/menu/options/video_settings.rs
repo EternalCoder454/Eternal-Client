@@ -1,6 +1,6 @@
-//! Eternal: Video Settings, laid out as Sodium's options screen: tabs across
-//! the top (General, Quality, Performance, Shaders and Updates; the last
-//! three were Pomme Settings' pages), each option a dark row with its name
+//! Eternal: Video Settings, laid out as Sodium's options screen: categories
+//! down the left side, colour-coded (`sidebar`; they were tabs across the
+//! top), each option a dark row with its name
 //! on the left and its value on the right, grouped in blocks, and the
 //! hovered option's description and performance impact in a panel beside
 //! them. Every row drives the handlers the vanilla-style grid did
@@ -10,6 +10,8 @@
 use super::*;
 
 mod settings_tabs;
+// Eternal: the categories down the left.
+mod sidebar;
 // Eternal: the Voice Chat tab.
 mod voice_tab;
 // Eternal: the search over every settings screen, on Options.
@@ -35,6 +37,8 @@ pub(crate) enum VideoTab {
     Plugins,
     /// Eternal: proximity voice chat (`crate::voice`).
     Voice,
+    /// Eternal: options still being tried out, in red.
+    Experimental,
 }
 
 impl VideoTab {
@@ -52,6 +56,7 @@ impl VideoTab {
                 Self::Plugins,
                 Self::Voice,
                 Self::Profiles,
+                Self::Experimental,
             ]
         } else {
             &[
@@ -66,6 +71,7 @@ impl VideoTab {
                 Self::Voice,
                 Self::Profiles,
                 Self::Updates,
+                Self::Experimental,
             ]
         }
     }
@@ -94,6 +100,7 @@ impl VideoTab {
             Self::Accessibility => "Accessibility",
             Self::Plugins => "Plugins",
             Self::Voice => "Voice Chat",
+            Self::Experimental => "Experimental",
         }
     }
 }
@@ -217,6 +224,8 @@ const HEADER: [f32; 4] = common::rgb(0xFFFF55);
 /// Sizes in GUI pixels.
 const MARGIN: f32 = 10.0;
 const TAB_H: f32 = 18.0;
+/// Eternal: the open category's title over the options.
+const SECTION_TITLE_H: f32 = 12.0;
 const ROW_W: f32 = 210.0;
 const ROW_H: f32 = 18.0;
 const GROUP_GAP: f32 = 4.0;
@@ -607,13 +616,6 @@ impl MainMenu {
                              the horizon shows land instead of fog.",
                             "Medium",
                         ),
-                        button(
-                            self.generate_distant_label(),
-                            "In singleplayer, generates the land past what you've explored \
-                             from the world's seed, so Distant Terrain shows it before you go \
-                             there.",
-                            "Medium",
-                        ),
                     ],
                     vec![
                         button(
@@ -839,6 +841,15 @@ impl MainMenu {
             VideoTab::Accessibility => self.accessibility_groups(),
             VideoTab::Plugins => self.plugin_groups(),
             VideoTab::Voice => self.voice_groups(),
+            // Eternal: options still being tried out.
+            VideoTab::Experimental => vec![vec![button(
+                self.generate_distant_label(),
+                "In singleplayer, generates the land past what you've explored from the \
+                 world's seed, so Distant Terrain shows it before you go there. \
+                 Experimental: it runs the world generator ahead of you, which costs CPU \
+                 time and disk space.",
+                "Medium",
+            )]],
             VideoTab::Updates => {
                 let (value, tooltip) = client_updates_text(self.update_channel());
                 let mut updates = button(format!("{CLIENT_UPDATES} {value}"), tooltip, "Low");
@@ -895,58 +906,48 @@ impl MainMenu {
         };
         let text_y = |y: f32, h: f32| y + (h - fs) / 2.0 + px(1.0);
 
-        // Tabs, Sodium's flat buttons: the open one underlined.
-        let mut tab_x = px(MARGIN);
-        let mut tab_y = px(6.0);
-        for &tab in VideoTab::all() {
-            let name = tab.name();
-            let w = text_w(name) + px(16.0);
-            // Eternal: tabs that don't fit wrap to a second row.
-            if tab_x > px(MARGIN) && tab_x + w > sw - px(MARGIN) {
-                tab_x = px(MARGIN);
-                tab_y += px(TAB_H + 2.0);
-            }
-            let area = [tab_x, tab_y, w, px(TAB_H)];
-            #[cfg(feature = "test-harness")]
-            crate::harness::buttons::note(name, area);
-            let hovered = common::hit_test(cursor, area);
-            any_hovered |= hovered;
-            rect(&mut elements, area, if hovered { ROW_HOVERED } else { ROW });
-            let open = self.video_tab == tab;
-            text(
-                &mut elements,
-                tab_x + px(8.0),
-                text_y(tab_y, px(TAB_H)),
-                name,
-                if open || hovered { WHITE } else { DIM },
-            );
-            if open {
-                rect(
-                    &mut elements,
-                    [tab_x, tab_y + px(TAB_H) - px(1.0), w, px(1.0)],
-                    WHITE,
-                );
-            }
-            if hovered && input.clicked && !open {
-                self.video_tab = tab;
-                self.scroll_offset = 0.0;
-                self.active_slider = None;
-                any_clicked = true;
-            }
-            tab_x += w + px(2.0);
+        // Eternal: the categories down the left, colour-coded.
+        let bottom = sh - px(6.0 + TAB_H + 6.0);
+        let sidebar = sidebar::push_sidebar(
+            &mut elements,
+            self.video_tab,
+            cursor,
+            input.clicked,
+            gs,
+            px(6.0),
+            bottom,
+        );
+        any_hovered |= sidebar.hovered;
+        if let Some(tab) = sidebar.clicked {
+            self.video_tab = tab;
+            self.scroll_offset = 0.0;
+            self.active_slider = None;
+            any_clicked = true;
         }
+        let col_x = sidebar.right + px(8.0);
+        // The open category's name over its options, in its colour.
+        text(
+            &mut elements,
+            col_x + px(2.0),
+            px(6.0) + px(SECTION_TITLE_H) - fs - px(1.0),
+            self.video_tab.name(),
+            self.video_tab.color(),
+        );
+        rect(
+            &mut elements,
+            [col_x, px(6.0 + SECTION_TITLE_H), px(ROW_W), px(1.0)],
+            self.video_tab.color(),
+        );
 
         // The options, in groups, scrolled when they overflow.
         let groups = self.video_groups(self.video_tab, sw, sh);
-        let top = tab_y + px(TAB_H) + px(8.0);
-        let bottom = sh - px(6.0 + TAB_H + 6.0);
+        let top = px(6.0 + SECTION_TITLE_H + 4.0);
         let content_h: f32 = groups
             .iter()
             .map(|group| px(ROW_H) * group.len() as f32)
             .sum::<f32>()
             + px(GROUP_GAP) * groups.len().saturating_sub(1) as f32;
         let max_scroll = (content_h - (bottom - top)).max(0.0);
-        let col_x = px(MARGIN);
         let row_w = px(ROW_W);
         self.glide_list(
             common::hit_test(cursor, [col_x, top, row_w, bottom - top]),
