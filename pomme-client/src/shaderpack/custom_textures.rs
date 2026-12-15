@@ -48,7 +48,7 @@ impl ShaderPack {
     fn decode(&self, path: &str) -> Option<PackImage> {
         let path = path.trim_start_matches('/');
         let bytes = self.source.read_bytes(path)?;
-        let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let image = crate::assets::load_image_bytes(&bytes).ok()?.to_rgba8(); // Eternal
         Some(PackImage {
             width: image.width(),
             height: image.height(),

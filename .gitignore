@@ -21,3 +21,5 @@ tests/ingame/fixtures/server_plugins/*/*.dll
 tests/ingame/fixtures/server_plugins/*/*.dylib
 /tests/ingame/fixtures/resourcepacks/FreshAnimations*
 /tests/ingame/fixtures/resourcepacks/FAPlayer*
+/tests/ingame/fixtures/resourcepacks/WynnServerPack*
+/tests/ingame/fixtures/resourcepacks/MinehutServerPack*

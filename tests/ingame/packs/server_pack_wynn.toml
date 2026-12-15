@@ -1,0 +1,43 @@
+# A server resource pack heavy with core shaders and version overlays
+# (Wynncraft's, as the user's client downloaded it), loaded as a local pack:
+# blocks, items and the inventory must keep their textures. Needs the
+# git-ignored `WynnServerPack_test` fixture.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/give @s minecraft:diamond_sword"
+
+[[step]]
+chat = "/give @s minecraft:oak_log 16"
+
+[[step]]
+chat = "/give @s minecraft:apple 5"
+
+[[step]]
+screenshot = "vanilla_world"
+
+[[step]]
+option = { resource_pack = "WynnServerPack_test" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+screenshot = "pack_world"
+
+[[step]]
+open_inventory = true
+
+[[step]]
+wait_ticks = 10
+
+[[step]]
+screenshot = "pack_inventory"

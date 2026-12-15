@@ -359,6 +359,9 @@ fn load_png_reader(
     max_size: u32,
 ) -> Option<(Vec<u8>, u32, u32)> {
     let mut decoder = png::Decoder::new(reader);
+    // Eternal: vanilla (stb_image) never checks PNG checksums; server packs
+    // break them on purpose.
+    decoder.ignore_checksums(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let (width, height) = reader.info().size();

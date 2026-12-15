@@ -291,12 +291,16 @@ fn load_bitmap_image_bounded(path: &ResourceContent) -> Result<image::DynamicIma
     let reader = image::ImageReader::new(Cursor::new(bytes.as_slice()))
         .with_guessed_format()
         .map_err(|error| format!("failed to identify bitmap font {}: {error}", path.id()))?;
-    let (width, height) = reader.into_dimensions().map_err(|error| {
-        format!(
-            "failed to read bitmap font dimensions {}: {error}",
-            path.id()
-        )
-    })?;
+    let (width, height) = match reader.into_dimensions() {
+        Ok(size) => size,
+        // Eternal: broken PNG checksums, which vanilla never checks.
+        Err(error) => crate::assets::png_size_ignoring_checksums(&bytes).ok_or_else(|| {
+            format!(
+                "failed to read bitmap font dimensions {}: {error}",
+                path.id()
+            )
+        })?,
+    };
     let decoded_bytes = decoded_rgba_bytes(width, height)
         .ok_or_else(|| format!("bitmap font {} dimensions overflow", path.id()))?;
     if decoded_bytes > MAX_BITMAP_DECODED_BYTES {
