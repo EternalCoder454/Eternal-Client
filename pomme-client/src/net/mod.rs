@@ -516,6 +516,14 @@ pub enum NetworkEvent {
         /// (the GameEvent packet carries no previous mode).
         previous: Option<Option<u8>>,
     },
+    /// Eternal: what login and respawn say apart from the dimension's shape,
+    /// for telling the worlds behind one address apart.
+    WorldIdentity {
+        seed: i64,
+        dimension_type: String,
+        flat: bool,
+        sea_level: i32,
+    },
     DimensionName {
         name: String,
         /// From a login rather than a respawn.

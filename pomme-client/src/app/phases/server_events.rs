@@ -13,6 +13,14 @@ use crate::world::server_state::look_at_angles;
 pub fn apply(game: &mut GameState, renderer: &mut Renderer, event: ServerEvent) {
     let ServerEvent::LookAt { from_eyes, target } = &event else {
         let tick = game.tick_count;
+        // Eternal: the default spawn names the world for the distant cache.
+        if let ServerEvent::DefaultSpawn(spawn) = &event
+            && game
+                .world_key
+                .note_spawn(&spawn.dimension, [spawn.pos.x, spawn.pos.y, spawn.pos.z])
+        {
+            game.set_distant_cache_key();
+        }
         game.server.apply(&event, tick);
         if matches!(event, ServerEvent::CustomCompletions { .. }) {
             game.chat

@@ -214,6 +214,23 @@ fn spawn_events(
     registry_holder: &RegistryHolder,
     event_tx: &Sender<NetworkEvent>,
 ) {
+    // Eternal: first, so the cache key is reset before the level is.
+    let type_name = registry_holder
+        .name(
+            &super::environment_wire::DIMENSION_TYPE_REGISTRY.into(),
+            spawn.dimension_type,
+        )
+        .map(ToString::to_string)
+        .unwrap_or_else(|| spawn.dimension_type.to_string());
+    send_ordered(
+        event_tx,
+        NetworkEvent::WorldIdentity {
+            seed: spawn.seed,
+            dimension_type: type_name,
+            flat: spawn.is_flat,
+            sea_level: spawn.sea_level,
+        },
+    );
     match registry_holder.entry(
         &super::environment_wire::DIMENSION_TYPE_REGISTRY.into(),
         spawn.dimension_type,

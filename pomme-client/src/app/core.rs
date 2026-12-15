@@ -626,11 +626,12 @@ impl GameState {
 
     /// Distant terrain stores block states and biomes by id, so it keeps
     /// them apart per block table and biome registry.
-    fn set_distant_cache_key(&mut self) {
+    pub(crate) fn set_distant_cache_key(&mut self) {
         if let Some(biomes) = crate::net::connection::biome_registry(&self.registries) {
             self.distant.set_cache_key(
                 self.block_registry.block_state_table().table_slot(),
                 biomes.map.keys(),
+                &self.world_key.scope(),
             );
         }
     }
@@ -2965,6 +2966,23 @@ impl AppCore {
                     renderer.clear_chunk_meshes();
                     renderer.reset_distant();
                 }
+                // Eternal: a new world until its spawn says which.
+                NetworkEvent::WorldIdentity {
+                    seed,
+                    dimension_type,
+                    flat,
+                    sea_level,
+                } => {
+                    game.world_key
+                        .begin(crate::renderer::distant::world_key::WorldIdentity {
+                            seed,
+                            dimension_type,
+                            flat,
+                            sea_level,
+                            ..Default::default()
+                        });
+                    game.set_distant_cache_key();
+                }
                 NetworkEvent::DimensionName { name, login } => {
                     if starts_new_level(login, &game.dimension, &name) {
                         game.clear_entities();
@@ -2972,6 +2990,10 @@ impl AppCore {
                     game.dimension = name;
                 }
                 NetworkEvent::ChunkLoaded { pos, chunk, light } => {
+                    // Eternal: a server that sent no spawn is named by now.
+                    if game.world_key.note_chunk() {
+                        game.set_distant_cache_key();
+                    }
                     crate::net::level_shape::column_taken();
                     game.load_chunk(pos, *chunk, &light);
                 }
@@ -3612,6 +3634,9 @@ impl AppCore {
                             &mut env,
                         )
                     };
+                    // Eternal: a hidden player's chat is dropped (`ui::social`).
+                    let plugin_hidden = plugin_hidden
+                        || crate::ui::social::hides_message(sender_uuid, self.user.uuid);
                     if let (Some(sender_uuid), Some(body)) = (sender_uuid, signed_body) {
                         let now_ms = crate::net::chat_security::now_ms();
                         let validation =
@@ -4100,7 +4125,12 @@ impl AppCore {
                         Weather::ThunderLevel(level) => game.sky_state.thunder_level = level,
                     }
                 }
-                NetworkEvent::InitializeBorder(init) => game.world_border.initialize(init),
+                NetworkEvent::InitializeBorder(init) => {
+                    // Eternal: the border tells lobbies and maps apart.
+                    game.world_key
+                        .note_border(init.center_x, init.center_z, init.new_size);
+                    game.world_border.initialize(init)
+                }
                 // Eternal: filled maps.
                 NetworkEvent::MapItemData(update) => game.maps.apply(update),
                 NetworkEvent::SetBorderCenter { center_x, center_z } => {

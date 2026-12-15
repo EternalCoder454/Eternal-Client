@@ -236,6 +236,9 @@ impl DistantTerrain {
         &mut self,
         slot: usize,
         biomes: impl IntoIterator<Item = impl std::fmt::Display>,
+        // Eternal: which world of the server, so backends behind one address
+        // keep apart.
+        scope: &super::world_key::Scope,
     ) {
         let mut hash = sha1_smol::Sha1::new();
         for biome in biomes {
@@ -243,10 +246,16 @@ impl DistantTerrain {
             hash.update(&[0]);
         }
         let digest = hash.digest().to_string();
-        let cache = self
-            .cache_root
-            .as_ref()
-            .map(|root| root.join(format!("{slot}-{}", &digest[..16])));
+        let cache = self.cache_root.as_ref().and_then(|root| {
+            use super::world_key::Scope;
+            let versioned = format!("{slot}-{}", &digest[..16]);
+            match scope {
+                Scope::Whole => Some(root.join(versioned)),
+                Scope::World(world) => Some(root.join(format!("{versioned}-{world}"))),
+                // Eternal: not told apart yet, so kept in memory only.
+                Scope::Pending => None,
+            }
+        });
         if cache == self.cache {
             return;
         }
@@ -516,8 +525,10 @@ impl Store {
     /// Keeps sections in `dir` from now on. Returns whether the sections
     /// held were another folder's, written there and let go.
     fn set_cache(&mut self, dir: Option<PathBuf>, generation: u32) -> bool {
-        let switched = self.cache.is_some();
-        if switched {
+        // Eternal: a world named after its terrain was kept in memory also
+        // starts over, from the folder it now has.
+        let switched = self.cache.is_some() || (dir.is_some() && !self.worlds.is_empty());
+        if self.cache.is_some() {
             self.save();
             self.worlds.clear();
         } else {

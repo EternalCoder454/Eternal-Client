@@ -19,3 +19,5 @@ pub(crate) mod section;
 pub(crate) mod voxel;
 pub(crate) mod worker;
 pub(crate) mod world;
+// Eternal: which world of a server a distant cache belongs to.
+pub(crate) mod world_key;

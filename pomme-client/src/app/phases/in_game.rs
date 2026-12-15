@@ -266,6 +266,8 @@ pub struct GameState {
     pub mesh_dispatcher: MeshDispatcher,
     /// Every chunk seen, kept to draw past the loaded ones.
     pub(crate) distant: crate::renderer::distant::worker::DistantTerrain,
+    /// Eternal: which world of the server `distant` keeps its terrain for.
+    pub(crate) world_key: crate::renderer::distant::world_key::WorldTracker,
     /// Columns with blocks changed since `distant` took them, taken again
     /// on the way out.
     pub edited_columns: HashSet<ChunkPos>,
@@ -688,6 +690,7 @@ impl GameState {
             player_prev_walk_speed: 0.0,
             mesh_dispatcher,
             distant,
+            world_key: crate::renderer::distant::world_key::WorldTracker::new(!singleplayer),
             edited_columns: HashSet::new(),
             singleplayer,
             paused: false,
@@ -3953,7 +3956,7 @@ pub fn update_game(
         core.apply_cursor_grab(&gfx.window, Some(game));
     }
     // TODO: remaining vanilla keybinds with no backing feature yet:
-    // L advancements, P social interactions, O friends overlay (in-game),
+    // L advancements, O friends overlay (in-game),
     // G quick actions, C/X creative saved hotbars, spectator hotbar select.
 
     announce_screenshots(gfx, game);
@@ -4072,7 +4075,9 @@ pub fn update_game(
     game.player.sprint_window = u32::from(core.menu.controls.sprint_window);
     core.input.spectator = crate::player::is_spectator(game.player.game_mode);
     let faces_shown = (core.input.spectator && game.spectator.is_menu_active())
-        || (game.online_mode && core.input.performing_action(input::Action::ViewPlayerList));
+        || (game.online_mode && core.input.performing_action(input::Action::ViewPlayerList))
+        // Eternal: the Social Interactions screen's rows have faces too.
+        || core.menu.is_social_screen();
     core.sync_game_dynamic_atlas(game, &mut gfx.renderer, faces_shown);
 
     // The F3+F4 switcher shows the mouse cursor while open.
@@ -4846,6 +4851,13 @@ pub fn update_game(
     let dialog_open = game.dialog_open();
     if game.options_from_game && !dialog_open {
         core.menu.server_render_distance = game.server_render_distance;
+        // Eternal: the Social Interactions screen lists the tab list's players.
+        if core.menu.is_social_screen() {
+            core.menu.set_social_players(
+                crate::ui::social::online_players(&game.tab_list),
+                core.user.uuid,
+            );
+        }
         let mut menu_input = core.build_menu_input(dt);
         // Chat consumed the enter/tab latches earlier this frame; hand them on.
         if !menu_input.binding_capture {
