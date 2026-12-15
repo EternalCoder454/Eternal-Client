@@ -107,10 +107,13 @@ without anisotropic filtering.
    crate split, data-driven multi-version protocol, retained UI engine,
    data-driven entity rigs (vanilla + CEM), sandboxed plugins,
    out-of-process singleplayer, native audio mixer.
-5. **Backlog:** hosting a world for friends without a paid server (UPnP
-   first, playit.gg fallback); Windows RAM (1.8 GB vs 600 MB on Linux:
-   compare working set vs private bytes first); Fresh Animations parrot,
-   allay, mooshroom and sheep; tadpole model; chat separator per server;
-   Raised / Packet Fixer / Scholar / Mouse Tweaks equivalents; per-world
-   singleplayer plugins (the owner's own "Tectonic" worldgen); faster
-   Client Sort; voice chat (Simple Voice Chat protocol, own code).
+5. **Backlog (still open):** hosting a world for friends without a paid
+   server (UPnP first, playit.gg fallback; the owner rejected a paid VPS);
+   Windows RAM (1.8 GB vs 600 MB on Linux: compare working set with private
+   bytes first); Fresh Animations parrot, allay, mooshroom and sheep;
+   per-world singleplayer plugins in Create World (the owner's own
+   "Tectonic" worldgen, via the native plugin API).
+   Already built (don't redo): chat separator per server, Packet Fixer
+   limits, Hotbar Height (Raised), book tools (Scholar), Mouse Tweaks
+   gestures, Client Sort planning, voice chat (Simple Voice Chat protocol),
+   tadpole model, Friends/LAN with `EC-` invite codes.
