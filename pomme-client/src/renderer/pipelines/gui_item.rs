@@ -286,6 +286,31 @@ impl GuiItemPipeline {
     }
 }
 
+/// Eternal: how many slots per side the item's GUI icon covers, centered on
+/// its own: 1 unless its GUI transform draws the model past the slot (a
+/// server's 2x2 button made of one item scaled up and shifted, Minehut's).
+/// Vanilla draws GUI items unclipped, so it spills onto the slots around.
+/// Measured on the model's `[-0.5, 0.5]` cube; half a pixel of overhang
+/// still counts as inside.
+pub fn icon_span(display: DisplayTransform) -> u32 {
+    let matrix = display.to_matrix();
+    let mut reach = 0.0f32;
+    for i in 0..8 {
+        let corner = Vec3::new(
+            if i & 1 == 0 { -0.5 } else { 0.5 },
+            if i & 2 == 0 { -0.5 } else { 0.5 },
+            if i & 4 == 0 { -0.5 } else { 0.5 },
+        );
+        let p = matrix.transform_point3(corner);
+        reach = reach.max(p.x.abs()).max(p.y.abs());
+    }
+    if !reach.is_finite() || reach <= 0.5 + 1.0 / 32.0 {
+        return 1;
+    }
+    let beyond = (reach - 0.5).ceil() as u32;
+    (2 * beyond + 1).min(super::gui_item_atlas::MAX_SPAN)
+}
+
 fn slot_model_matrix(x: f32, y: f32, w: f32, h: f32, display: DisplayTransform) -> Mat4 {
     let depth_scale = w.max(h);
     // Vertices are pre-centered to `[-0.5, +0.5]` by `build_item_mesh`, so no

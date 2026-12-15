@@ -768,12 +768,14 @@ impl MenuGeometry {
                 } => {
                     let atlas_key = item_icon_atlas_key(item_name, item_tints);
                     if let Some(uv) = item_atlas_uvs.get(&atlas_key) {
+                        // Eternal: an icon baked over the slots around its own.
+                        let (x, y, w, h) = spread_icon(uv, *x, *y, *w, *h);
                         push_quad(
                             &mut vertices,
-                            *x,
-                            *y,
-                            *w,
-                            *h,
+                            x,
+                            y,
+                            w,
+                            h,
                             uv[0],
                             uv[1],
                             uv[2],
@@ -1743,12 +1745,13 @@ impl MenuGeometry {
         if let Some(uv) =
             icon.and_then(|(model, tints)| item_atlas_uvs.get(&item_icon_atlas_key(model, tints)))
         {
+            let (x, y, w, h) = spread_icon(uv, x, y, 16.0 * px, 16.0 * px); // Eternal
             push_quad(
                 vertices,
                 x,
                 y,
-                16.0 * px,
-                16.0 * px,
+                w,
+                h,
                 uv[0],
                 uv[1],
                 uv[2],
@@ -2608,6 +2611,14 @@ impl TooltipLine {
 
 /// An item's model key and tint palette, which together pick its GUI icon.
 pub type ItemIcon = (String, Vec<u32>);
+
+/// Eternal: the quad for an icon whose UVs cover more than its own slot
+/// (`gui_item_atlas::icon_span_of_uv`): grown evenly around the slot.
+fn spread_icon(uv: &[f32; 4], x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let span = crate::renderer::pipelines::gui_item_atlas::icon_span_of_uv(uv);
+    let around = (span - 1) as f32 / 2.0;
+    (x - w * around, y - h * around, w * span as f32, h * span as f32)
+}
 
 pub fn item_icon_atlas_key(item_name: &str, item_tints: &[u32]) -> String {
     use std::fmt::Write as _;

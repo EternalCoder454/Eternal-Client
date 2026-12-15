@@ -3650,7 +3650,15 @@ impl Renderer {
         for (key, (name, item_tints)) in unique_items.iter() {
             let (name, glint) = pipelines::item_glint::split_glint(name);
             let discard = pipelines::gui_item_atlas::is_animated_item(name) || glint;
-            if let Some((slot, state)) = self.gui_item_atlas.get_or_allocate(key, discard) {
+            // Eternal: a model drawn past its slot gets the cells around it.
+            let span = pipelines::gui_item::icon_span(self.render_assets.get_item_gui_transform(
+                if name.starts_with(HEAD_SKIN_ITEM_PREFIX) {
+                    "player_head"
+                } else {
+                    name
+                },
+            ));
+            if let Some((slot, state)) = self.gui_item_atlas.get_or_allocate(key, discard, span) {
                 let uv = self.gui_item_atlas.slot_uv(&slot);
                 match atlas_uvs.get_mut(key) {
                     Some(old) => *old = uv,

@@ -42,10 +42,32 @@ pub enum SlotState {
     Ready,
 }
 
+/// Eternal: the most cells per side an icon may take (see [`Slot::span`]).
+pub const MAX_SPAN: u32 = 5;
+
+/// Eternal: one cell's width in UV, so a drawn icon can tell how many cells
+/// its UVs cover (f32 bits).
+static CELL_UV: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Eternal: how many slots per side an icon with UVs `uv` covers: 1 for a
+/// plain item; more for a model its GUI transform draws past its slot,
+/// centered on the slot, as vanilla draws items unclipped.
+pub fn icon_span_of_uv(uv: &[f32; 4]) -> u32 {
+    let cell = f32::from_bits(CELL_UV.load(std::sync::atomic::Ordering::Relaxed));
+    if cell <= 0.0 {
+        return 1;
+    }
+    ((uv[2] - uv[0]).abs() / cell)
+        .round()
+        .clamp(1.0, MAX_SPAN as f32) as u32
+}
+
 #[derive(Clone, Copy)]
 pub struct Slot {
     x: u32,
     y: u32,
+    /// Eternal: cells per side, odd; the item's own slot is the middle one.
+    span: u32,
 }
 
 struct SlotInternal {
@@ -53,12 +75,15 @@ struct SlotInternal {
     y: u32,
     fresh: bool,
     discard_after_frame: bool,
+    /// Eternal: on the block's top-left cell, the cells per side it holds.
+    span: u32,
 }
 
 struct DynamicAtlasAllocator {
     slots: Vec<SlotInternal>,
     used_by_key: HashMap<String, usize>,
     free: Vec<bool>,
+    width: u32,
 }
 
 impl DynamicAtlasAllocator {
@@ -72,6 +97,7 @@ impl DynamicAtlasAllocator {
                     y,
                     fresh: true,
                     discard_after_frame: false,
+                    span: 1,
                 });
             }
         }
@@ -79,32 +105,77 @@ impl DynamicAtlasAllocator {
             slots,
             used_by_key: HashMap::new(),
             free: vec![true; total],
+            width,
         }
+    }
+
+    /// Eternal: the cells of the `span`-wide block whose top-left is `idx`.
+    fn block(&self, idx: usize, span: u32) -> impl Iterator<Item = usize> + use<> {
+        let width = self.width as usize;
+        let span = span as usize;
+        (0..span).flat_map(move |dy| (0..span).map(move |dx| idx + dy * width + dx))
     }
 
     fn get_or_allocate(
         &mut self,
         key: &str,
         discard_after_frame: bool,
+        span: u32,
     ) -> Option<(Slot, SlotState)> {
         if let Some(&idx) = self.used_by_key.get(key) {
             let s = &mut self.slots[idx];
-            s.discard_after_frame |= discard_after_frame;
-            return Some((Slot { x: s.x, y: s.y }, SlotState::Ready));
+            if s.span == span {
+                s.discard_after_frame |= discard_after_frame;
+                return Some((
+                    Slot {
+                        x: s.x,
+                        y: s.y,
+                        span,
+                    },
+                    SlotState::Ready,
+                ));
+            }
+            // Eternal: the same key wants another size now.
+            self.release(key);
         }
-        let idx = self.free.iter().position(|f| *f)?;
-        self.free[idx] = false;
+        let height = self.slots.len() as u32 / self.width.max(1);
+        let idx = (0..self.slots.len()).find(|&idx| {
+            let s = &self.slots[idx];
+            s.x + span <= self.width
+                && s.y + span <= height
+                && self.block(idx, span).all(|cell| self.free[cell])
+        })?;
+        let fresh = self.block(idx, span).all(|cell| self.slots[cell].fresh);
+        for cell in self.block(idx, span) {
+            self.free[cell] = false;
+            self.slots[cell].fresh = false;
+        }
         let s = &mut self.slots[idx];
-        let state = if s.fresh {
+        let state = if fresh {
             SlotState::Empty
         } else {
             SlotState::Stale
         };
-        s.fresh = false;
         s.discard_after_frame = discard_after_frame;
-        let slot = Slot { x: s.x, y: s.y };
+        s.span = span;
+        let slot = Slot {
+            x: s.x,
+            y: s.y,
+            span,
+        };
         self.used_by_key.insert(key.to_string(), idx);
         Some((slot, state))
+    }
+
+    /// Eternal: frees `key`'s block, every cell of it.
+    fn release(&mut self, key: &str) {
+        if let Some(idx) = self.used_by_key.remove(key) {
+            let span = self.slots[idx].span;
+            for cell in self.block(idx, span) {
+                self.free[cell] = true;
+            }
+            self.slots[idx].discard_after_frame = false;
+        }
     }
 
     fn has_space_for_all<V>(&self, keys: &HashMap<String, V>) -> bool {
@@ -170,10 +241,7 @@ impl DynamicAtlasAllocator {
             })
             .collect();
         for key in to_remove {
-            if let Some(idx) = self.used_by_key.remove(&key) {
-                self.free[idx] = true;
-                self.slots[idx].discard_after_frame = false;
-            }
+            self.release(&key);
         }
     }
 }
@@ -201,6 +269,7 @@ impl GuiItemAtlas {
     ) -> Self {
         let atlas_px = atlas_px_for_slot(slot_px);
         let slots_per_side = atlas_px / slot_px;
+        set_cell_uv(slot_px, atlas_px); // Eternal
 
         let color = rhi::backend::Texture::new(
             device,
@@ -252,6 +321,7 @@ impl GuiItemAtlas {
         }
         let per_side = self.atlas_px / slot_px;
         self.slot_px = slot_px;
+        set_cell_uv(slot_px, self.atlas_px); // Eternal
         self.allocator = DynamicAtlasAllocator::new(per_side, per_side);
         self.allocator.mark_all_stale();
         false
@@ -269,13 +339,15 @@ impl GuiItemAtlas {
         rhi::backend::PipelineTargets::new(rhi::backend::texture_format(COLOR_FORMAT), true)
     }
 
+    /// Eternal: `span` cells per side (1 for a plain item).
     pub fn get_or_allocate(
         &mut self,
         item_name: &str,
         discard_after_frame: bool,
+        span: u32,
     ) -> Option<(Slot, SlotState)> {
         self.allocator
-            .get_or_allocate(item_name, discard_after_frame)
+            .get_or_allocate(item_name, discard_after_frame, span)
     }
 
     pub fn has_space_for_all<V>(&self, keys: &HashMap<String, V>) -> bool {
@@ -297,16 +369,22 @@ impl GuiItemAtlas {
     /// Top-origin pixel coordinates of the slot's upper-left corner; pair with
     /// `slot_px()` for the size.
     pub fn slot_origin_pixels(&self, slot: &Slot) -> (u32, u32) {
-        (slot.x * self.slot_px, slot.y * self.slot_px)
+        // Eternal: the item's own slot, the middle of its block.
+        let middle = slot.span / 2;
+        (
+            (slot.x + middle) * self.slot_px,
+            (slot.y + middle) * self.slot_px,
+        )
     }
 
     /// Bottom-origin framebuffer rect for the bake-pass scissor and slot clear.
     pub fn scissor_rect(&self, slot: &Slot) -> rhi::Rect {
+        // Eternal: the whole block.
         rhi::Rect {
             x: slot.x * self.slot_px,
-            y: self.atlas_px - (slot.y + 1) * self.slot_px,
-            width: self.slot_px,
-            height: self.slot_px,
+            y: self.atlas_px - (slot.y + slot.span) * self.slot_px,
+            width: self.slot_px * slot.span,
+            height: self.slot_px * slot.span,
         }
     }
 
@@ -316,7 +394,8 @@ impl GuiItemAtlas {
         let step = self.slot_px as f32 / self.atlas_px as f32;
         let u0 = slot.x as f32 * step;
         let v0 = 1.0 - slot.y as f32 * step;
-        [u0, v0, u0 + step, v0 - step]
+        let size = step * slot.span as f32; // Eternal: the whole block
+        [u0, v0, u0 + size, v0 - size]
     }
 
     /// Draws into the atlas over a cleared depth buffer, keeping the slots
@@ -393,6 +472,11 @@ impl GuiItemAtlas {
     }
 }
 
+fn set_cell_uv(slot_px: u32, atlas_px: u32) {
+    let cell = slot_px as f32 / atlas_px as f32;
+    CELL_UV.store(cell.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 fn init_color_clear_and_transition(
     device: &rhi::backend::Device,
     image: rhi::backend::TextureHandle,
@@ -424,14 +508,32 @@ mod tests {
     #[test]
     fn invalidate_all_releases_cached_slots_as_stale() {
         let mut atlas = DynamicAtlasAllocator::new(2, 1);
-        let (_, first_state) = atlas.get_or_allocate("cocoa_beans", false).unwrap();
+        let (_, first_state) = atlas.get_or_allocate("cocoa_beans", false, 1).unwrap();
         assert!(matches!(first_state, SlotState::Empty));
-        let (_, ready_state) = atlas.get_or_allocate("cocoa_beans", false).unwrap();
+        let (_, ready_state) = atlas.get_or_allocate("cocoa_beans", false, 1).unwrap();
         assert!(matches!(ready_state, SlotState::Ready));
 
         atlas.invalidate_all();
 
-        let (_, rebake_state) = atlas.get_or_allocate("cocoa_beans", false).unwrap();
+        let (_, rebake_state) = atlas.get_or_allocate("cocoa_beans", false, 1).unwrap();
         assert!(matches!(rebake_state, SlotState::Stale));
+    }
+
+    #[test]
+    fn a_wide_icon_takes_a_block_and_frees_it_whole() {
+        let mut atlas = DynamicAtlasAllocator::new(4, 4);
+        let (wide, _) = atlas.get_or_allocate("button", false, 3).unwrap();
+        assert_eq!((wide.x, wide.y, wide.span), (0, 0, 3));
+        // Only the cells outside the 3x3 block are left: the next lands past
+        // it.
+        let (plain, _) = atlas.get_or_allocate("apple", false, 1).unwrap();
+        assert_eq!((plain.x, plain.y), (3, 0));
+        // No second 3x3 block fits.
+        assert!(atlas.get_or_allocate("other_button", false, 3).is_none());
+        atlas.free_slot_if(|key, _| key == "button");
+        assert_eq!(atlas.free.iter().filter(|free| **free).count(), 15);
+        let (again, state) = atlas.get_or_allocate("other_button", false, 3).unwrap();
+        assert_eq!((again.x, again.y), (0, 0));
+        assert!(matches!(state, SlotState::Stale));
     }
 }
