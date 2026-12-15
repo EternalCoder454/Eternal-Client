@@ -50,6 +50,7 @@ pub mod progress;
 pub mod recipe_book;
 pub mod server_dialog;
 pub mod server_list;
+pub mod server_pins; // Eternal: pinned servers and the list filter
 // Eternal: shift-drag across slots.
 pub mod mount; // Eternal: horse, donkey, llama, camel and nautilus inventories
 pub mod shift_sweep;
@@ -62,10 +63,12 @@ pub mod stonecutter;
 pub mod subtitles;
 // Eternal: chat lines for the log, with their colours.
 pub mod chat_log;
+pub mod shulker; // Eternal: shulker box contents in the tooltip
 pub mod text;
 pub mod text_edit;
 pub mod title;
 pub mod toast;
+pub mod tooltip_scroll; // Eternal: scrolling a tooltip taller than the screen
 pub mod touch_controls;
 pub mod win_screen;
 pub mod world_list;

@@ -842,7 +842,6 @@ const ROW_W: f32 = 305.0;
 const FORM_W: f32 = 200.0;
 const BTN_GAP: f32 = 4.0;
 const TOP_BTN_W: f32 = 100.0;
-const BOT_BTN_W: f32 = 74.0;
 const SEP_H: f32 = 2.0;
 const FIELD_H: f32 = 20.0;
 /// Text a field can show: its width less the 4-unit padding on each side.
@@ -1139,6 +1138,9 @@ pub struct MainMenu {
     /// frame, so an index would follow the filter rather than the world.
     selected_world: Option<String>,
     world_search: TextFieldState,
+    // Eternal: Multiplayer search and pinned servers.
+    server_search: TextFieldState,
+    server_pins: crate::ui::server_pins::ServerPins,
     world_name: TextFieldState,
     world_seed: TextFieldState,
     create: worlds::CreateWorldState,
@@ -1482,6 +1484,8 @@ impl MainMenu {
             world_scan: None,
             selected_world: None,
             world_search: TextFieldState::new(MAX_SEARCH),
+            server_search: TextFieldState::new(MAX_SEARCH), // Eternal
+            server_pins: crate::ui::server_pins::ServerPins::load(game_dir), // Eternal
             world_name: TextFieldState::new(MAX_NAME),
             world_seed: TextFieldState::new(MAX_NAME),
             create: worlds::CreateWorldState::default(),
@@ -1748,6 +1752,20 @@ impl MainMenu {
             self.keybind_search.clear();
             // Eternal: Settings, Options or wherever opened it.
             self.keybinds_back = self.screen.clone_screen();
+        }
+        // Eternal: each visit to Multiplayer starts with an empty search; its
+        // own forms (Add, Edit, Delete, Direct Connection) keep it.
+        if matches!(screen, Screen::ServerList)
+            && !matches!(
+                self.screen,
+                Screen::ServerList
+                    | Screen::AddServer
+                    | Screen::EditServer(_)
+                    | Screen::ConfirmDelete(_)
+                    | Screen::DirectConnect
+            )
+        {
+            self.server_search.clear();
         }
         self.scrollbar_drag = None;
         self.glide.clear();

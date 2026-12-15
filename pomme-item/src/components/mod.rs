@@ -6,6 +6,8 @@ mod books;
 mod codec;
 mod combat;
 mod consume;
+// Eternal: the shulker box contents.
+mod container;
 mod equipment;
 mod forms;
 mod misc;
@@ -16,6 +18,7 @@ pub use codec::{CustomSound, Nbt, Sound, Text, nbt_int};
 pub(crate) use codec::{nbt_elements, parse_identifier};
 pub use combat::*;
 pub use consume::*;
+pub use container::ContainerContents;
 pub use equipment::*;
 pub use misc::*;
 use pomme_protocol::codec::{DecodeResult, Reader};

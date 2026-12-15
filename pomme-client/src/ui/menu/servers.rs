@@ -35,7 +35,8 @@ impl MainMenu {
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
         let gs = self.gui_scale(screen_w, screen_h);
-        let header_h = HEADER_FOOTER_H * gs;
+        // Eternal: room for the search field under the title, as Select World.
+        let header_h = SERVER_HEADER_H * gs;
         let sep_h = SEP_H * gs;
         let entry_h = ENTRY_H * gs;
         let row_w = ROW_W * gs;
@@ -43,7 +44,6 @@ impl MainMenu {
         let fs = common::FONT_SIZE * gs;
         let btn_h = common::BTN_H * gs;
         let top_w = TOP_BTN_W * gs;
-        let bot_w = BOT_BTN_W * gs;
         let cursor = input.cursor;
         let clicked = input.clicked;
 
@@ -71,12 +71,43 @@ impl MainMenu {
 
         elements.push(MenuElement::Text {
             x: common::gui_half_width(screen_w, gs),
-            y: (header_h - fs) / 2.0,
+            y: 8.0 * gs,
             text: "Play Multiplayer".into(),
             scale: fs,
             color: WHITE,
             centered: true,
         });
+
+        // Eternal: search by name or address, live; clicking elsewhere keeps
+        // the text, so the list stays filtered while a row is picked.
+        let search_w = SERVER_SEARCH_W * gs;
+        let search_x = common::gui_centered(screen_w, SERVER_SEARCH_W, gs);
+        let search_y = 21.0 * gs;
+        let field_h = FIELD_H * gs;
+        self.text_field(
+            &mut elements,
+            TextTarget::ServerSearch,
+            0,
+            input,
+            search_x,
+            search_y,
+            search_w,
+            field_h,
+            fs,
+            gs,
+            text_width_fn,
+        );
+        push_field_hint(
+            &mut elements,
+            &self.server_search,
+            self.focused_field == Some(0),
+            search_x,
+            search_y,
+            field_h,
+            fs,
+            gs,
+            "Search...",
+        );
 
         push_menu_backdrop(&mut elements, 0.0, list_top, screen_w, list_h, gs);
 
@@ -84,7 +115,21 @@ impl MainMenu {
         push_separator(&mut elements, 0.0, list_bottom, screen_w, sep_h);
 
         let list_pad = 4.0 * gs;
-        let entries_h = self.server_list.servers.len() as f32 * entry_h;
+        // Eternal: rows are indices into the real list, pinned ones first.
+        // Selection, join, edit, delete and moving all use the real index.
+        let visible = self
+            .server_pins
+            .display_order(&self.server_list.servers, self.server_search.value());
+        if let Some(sel) = self.selected_server
+            && !visible.contains(&sel)
+        {
+            self.selected_server = None;
+        }
+        let pinned_rows: Vec<bool> = visible
+            .iter()
+            .map(|&i| self.server_pins.is_pinned(&self.server_list.servers[i]))
+            .collect();
+        let entries_h = visible.len() as f32 * entry_h;
         let total_content = list_pad + entries_h + list_pad + fs * 3.0;
         let max_scroll = (total_content - list_h).max(0.0);
         self.glide_list(
@@ -121,12 +166,23 @@ impl MainMenu {
         });
 
         let mut pending_swap: Option<(usize, usize)> = None;
+        let mut pending_pin_swap: Option<(usize, usize)> = None;
         // Ping each entry the first frame its row is visible (absent =
         // INITIAL), deferred past the loop to keep the `servers` borrow off
         // `self.rt`.
         let mut to_ping: Vec<ServerEntry> = Vec::new();
-        for (i, server) in self.server_list.servers.iter().enumerate() {
-            let ey = list_top + list_pad + i as f32 * entry_h - self.scroll_offset;
+        for (row, &i) in visible.iter().enumerate() {
+            let server = &self.server_list.servers[i];
+            // Eternal: moving works inside a group; pinned stay on top.
+            let prev = row
+                .checked_sub(1)
+                .filter(|&r| pinned_rows[r] == pinned_rows[row])
+                .map(|r| visible[r]);
+            let next = visible
+                .get(row + 1)
+                .copied()
+                .filter(|_| pinned_rows[row + 1] == pinned_rows[row]);
+            let ey = list_top + list_pad + row as f32 * entry_h - self.scroll_offset;
             if ey + entry_h < list_top || ey > list_bottom {
                 continue;
             }
@@ -206,14 +262,14 @@ impl MainMenu {
                     } else {
                         SpriteId::ServerJoin
                     });
-                    if i > 0 {
+                    if prev.is_some() {
                         push_icon(if top_left {
                             SpriteId::ServerMoveUpHighlighted
                         } else {
                             SpriteId::ServerMoveUp
                         });
                     }
-                    if i < self.server_list.servers.len() - 1 {
+                    if next.is_some() {
                         push_icon(if bottom_left {
                             SpriteId::ServerMoveDownHighlighted
                         } else {
@@ -230,6 +286,14 @@ impl MainMenu {
                 color: WHITE,
                 centered: false,
             });
+            if pinned_rows[row] {
+                push_pin_mark(
+                    &mut elements,
+                    text_x + text_width_fn(&server.name, fs) + 4.0 * gs,
+                    name_y,
+                    gs,
+                );
+            }
 
             let motd_y = icon_y + 12.0 * gs;
             push_server_status(
@@ -254,10 +318,24 @@ impl MainMenu {
                         username: self.username.clone(),
                         protocol: join_protocol(&ping_results, &server.address, server.protocol),
                     };
-                } else if on_icon && top_left && i > 0 {
-                    pending_swap = Some((i, i - 1));
-                } else if on_icon && bottom_left && i < self.server_list.servers.len() - 1 {
-                    pending_swap = Some((i, i + 1));
+                } else if on_icon
+                    && top_left
+                    && let Some(p) = prev
+                {
+                    if pinned_rows[row] {
+                        pending_pin_swap = Some((i, p));
+                    } else {
+                        pending_swap = Some((i, p));
+                    }
+                } else if on_icon
+                    && bottom_left
+                    && let Some(n) = next
+                {
+                    if pinned_rows[row] {
+                        pending_pin_swap = Some((i, n));
+                    } else {
+                        pending_swap = Some((i, n));
+                    }
                 } else {
                     let now = Instant::now();
                     let is_double = self.last_click_index == Some(i)
@@ -296,14 +374,26 @@ impl MainMenu {
             self.server_list.swap(a, b);
             self.selected_server = Some(b);
         }
+        // Eternal: the entries stay put; only their pinned order changes, so
+        // the selection keeps following the moved server.
+        if let Some((a, b)) = pending_pin_swap {
+            let servers = &self.server_list.servers;
+            self.server_pins.swap(&servers[a], &servers[b]);
+            self.selected_server = Some(a);
+        }
         let ping_results = ping_lock.read();
         let mut refresh_requested = false;
 
-        if self.server_list.servers.is_empty() {
+        if visible.is_empty() {
             elements.push(MenuElement::Text {
                 x: common::gui_half_width(screen_w, gs),
                 y: list_top + 40.0 * gs,
-                text: "No servers added".into(),
+                // Eternal: told apart from an empty list while searching.
+                text: if self.server_list.servers.is_empty() {
+                    "No servers added".into()
+                } else {
+                    "No matching servers".into()
+                },
                 scale: fs,
                 color: COL_DIM,
                 centered: true,
@@ -446,8 +536,9 @@ impl MainMenu {
         }
 
         let row2_y = footer_y + btn_h + gap;
-        let row2_w = bot_w * 4.0 + gap * 3.0;
-        let row2_x = common::gui_centered(screen_w, row2_w / gs, gs);
+        // Eternal: five buttons across the width of the row above, to fit Pin.
+        let bot_w = (row1_w - gap * 4.0) / 5.0;
+        let row2_x = row1_x;
 
         if push_button_f(
             &mut elements,
@@ -473,6 +564,15 @@ impl MainMenu {
             self.focused_field = Some(0);
             self.edit_name.set_focused(true);
         }
+        // Eternal: pins the selected server to the top of the list, or lets it
+        // go.
+        let pin_label = match self
+            .selected_server
+            .and_then(|i| self.server_list.servers.get(i))
+        {
+            Some(server) if self.server_pins.is_pinned(server) => "Unpin",
+            _ => "Pin",
+        };
         if push_button_f(
             &mut elements,
             &mut ctx,
@@ -480,6 +580,24 @@ impl MainMenu {
             cursor,
             clicked,
             row2_x + bot_w + gap,
+            row2_y,
+            bot_w,
+            btn_h,
+            gs,
+            pin_label,
+            has_sel,
+        ) && let Some(idx) = self.selected_server
+            && let Some(server) = self.server_list.servers.get(idx)
+        {
+            self.server_pins.toggle(server);
+        }
+        if push_button_f(
+            &mut elements,
+            &mut ctx,
+            &mut any_hovered,
+            cursor,
+            clicked,
+            row2_x + (bot_w + gap) * 2.0,
             row2_y,
             bot_w,
             btn_h,
@@ -496,7 +614,7 @@ impl MainMenu {
             &mut any_hovered,
             cursor,
             clicked,
-            row2_x + (bot_w + gap) * 2.0,
+            row2_x + (bot_w + gap) * 3.0,
             row2_y,
             bot_w,
             btn_h,
@@ -514,7 +632,7 @@ impl MainMenu {
             &mut any_hovered,
             cursor,
             clicked,
-            row2_x + (bot_w + gap) * 3.0,
+            row2_x + (bot_w + gap) * 4.0,
             row2_y,
             bot_w,
             btn_h,
@@ -574,6 +692,10 @@ impl MainMenu {
             "Delete",
         );
         if choice == Some(true) {
+            // Eternal: a deleted server loses its pin.
+            if let Some(gone) = self.server_list.servers.get(idx) {
+                self.server_pins.remove(gone);
+            }
             self.server_list.remove(idx);
             self.selected_server = None;
         }
@@ -845,6 +967,8 @@ impl MainMenu {
                 if let Some(old) = self.server_list.servers.get(idx) {
                     entry.extra = old.extra.clone();
                     entry.accepted_code_of_conduct = old.accepted_code_of_conduct;
+                    // Eternal: an edited server keeps its pin.
+                    self.server_pins.rename(old, &entry);
                     // The pinged protocol stays valid while the address does.
                     if old.address == entry.address {
                         entry.protocol = old.protocol;
@@ -900,6 +1024,7 @@ impl MainMenu {
             TextTarget::AddFriend => &mut self.add_friend_name,
             TextTarget::FriendSearch => &mut self.friends_ui.search, // Eternal
             TextTarget::WorldSearch => &mut self.world_search,
+            TextTarget::ServerSearch => &mut self.server_search, // Eternal
             TextTarget::WorldName => &mut self.world_name,
             TextTarget::WorldSeed => &mut self.world_seed,
             TextTarget::KeybindSearch => &mut self.keybind_search,
@@ -916,6 +1041,7 @@ impl MainMenu {
             TextTarget::AddFriend => &self.add_friend_name,
             TextTarget::FriendSearch => &self.friends_ui.search, // Eternal
             TextTarget::WorldSearch => &self.world_search,
+            TextTarget::ServerSearch => &self.server_search, // Eternal
             TextTarget::WorldName => &self.world_name,
             TextTarget::WorldSeed => &self.world_seed,
             TextTarget::KeybindSearch => &self.keybind_search,
@@ -934,6 +1060,7 @@ impl MainMenu {
             (Screen::Friends, 0) => Some(TextTarget::AddFriend),
             (Screen::Friends, 1) => Some(TextTarget::FriendSearch), // Eternal
             (Screen::WorldList, 0) => Some(TextTarget::WorldSearch),
+            (Screen::ServerList, 0) => Some(TextTarget::ServerSearch), // Eternal
             (Screen::OptionsKeybinds, 0) => Some(TextTarget::KeybindSearch),
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
@@ -1273,6 +1400,8 @@ pub(super) enum TextTarget {
     /// Eternal: the Friends tab's search.
     FriendSearch,
     WorldSearch,
+    /// Eternal: the Multiplayer list's search.
+    ServerSearch,
     WorldName,
     WorldSeed,
     KeybindSearch,
@@ -1284,6 +1413,28 @@ fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {
     }
     stack.push((field_idx, prev));
 }
+
+/// Eternal: the pinned mark, a small gold tack drawn in GUI pixels.
+fn push_pin_mark(elements: &mut Vec<MenuElement>, x: f32, y: f32, gs: f32) {
+    let color = [1.0, 0.82, 0.25, 0.9];
+    let mut rect = |dx: f32, dy: f32, w: f32, h: f32| {
+        elements.push(MenuElement::Rect {
+            x: x + dx * gs,
+            y: y + dy * gs,
+            w: w * gs,
+            h: h * gs,
+            corner_radius: 0.0,
+            color,
+        });
+    };
+    rect(0.0, 0.0, 5.0, 1.0);
+    rect(1.0, 1.0, 3.0, 4.0);
+    rect(2.0, 5.0, 1.0, 3.0);
+}
+
+/// Eternal: the Multiplayer search sits under the title, as Select World's.
+const SERVER_HEADER_H: f32 = 49.0;
+const SERVER_SEARCH_W: f32 = 200.0;
 
 pub(super) fn write_clipboard(text: &str) -> bool {
     crate::ui::common::set_clipboard(text)

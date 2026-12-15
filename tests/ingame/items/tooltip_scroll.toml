@@ -1,0 +1,91 @@
+# A tooltip taller (or wider) than the screen scrolls with the wheel while
+# hovered: the wheel moves the tooltip, not the hotbar, and Shift + wheel moves
+# it sideways. Look at the shots: scroll_top, scroll_down, scroll_bottom,
+# scroll_wide_left and scroll_wide_right.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:diamond_sword[custom_name={text:"Tome of Endless Lore",color:"light_purple"},lore=[{text:"Lore line 1: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 2: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 3: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 4: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 5: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 6: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 7: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 8: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 9: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 10: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 11: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 12: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 13: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 14: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 15: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 16: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 17: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 18: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 19: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 20: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 21: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 22: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 23: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 24: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 25: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 26: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 27: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 28: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 29: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 30: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 31: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 32: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 33: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 34: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 35: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 36: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"Lore line 37: the quick brown fox jumps over the lazy dog",color:"aqua"},{text:"Lore line 38: the quick brown fox jumps over the lazy dog",color:"gold"},{text:"Lore line 39: the quick brown fox jumps over the lazy dog",color:"green"},{text:"Lore line 40: the quick brown fox jumps over the lazy dog",color:"gray"},{text:"WIDE: abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij end of the very wide line",color:"yellow"}]]'
+
+[[step]]
+expect = { slot = 36, item = "diamond_sword" }
+
+[[step]]
+open_inventory = true
+
+[[step]]
+expect = { menu = "creative" }
+
+[[step]]
+hover = { slot = 36 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_top"
+
+# Three notches down: the tooltip moves, the held slot does not.
+[[step]]
+scroll = -3.0
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_down"
+
+[[step]]
+scroll = -30.0
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_bottom"
+
+# Shift + wheel scrolls it sideways.
+[[step]]
+modifiers = { shift = true }
+
+[[step]]
+scroll = -4.0
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_wide_right"
+
+[[step]]
+scroll = 30.0
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_wide_left"
+
+[[step]]
+modifiers = { shift = false }
+
+# Moving to another item resets it.
+[[step]]
+hover = { tab = "inventory" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "scroll_reset"

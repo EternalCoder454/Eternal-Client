@@ -202,6 +202,10 @@ pub fn push_stack_tooltip(
     let mut lines = super::chat::stack_tooltip_lines(stack, registries, advanced);
     // Eternal: durability and food values.
     super::item_extras::tooltip_lines(&mut lines, stack, advanced);
+    // Eternal: a shulker box shows what it holds.
+    if super::shulker::push_tooltip(elements, stack, &lines, (cursor, screen_w, screen_h, gs)) {
+        return;
+    }
     if !lines.is_empty() {
         push_tooltip_lines(elements, cursor, screen_w, screen_h, gs, lines);
     }

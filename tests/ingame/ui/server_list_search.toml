@@ -1,0 +1,348 @@
+# Multiplayer search and pins (Eternal). Four servers are added through the
+# Add Server screen; typing in the search box filters the list by name or
+# address while the selection, Pin and Join keep acting on the real entries;
+# a pinned server moves to the top and shows a tack.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Add Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Server Resource Packs: Prompt" }
+
+[[step]]
+text = "Survival Realm"
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+text = "survival.example.invalid"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Add Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Server Resource Packs: Prompt" }
+
+[[step]]
+text = "Creative Plots"
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+text = "plots.example.invalid"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Add Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Server Resource Packs: Prompt" }
+
+[[step]]
+text = "Mini Games"
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+text = "games.testnet.invalid"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Add Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Server Resource Packs: Prompt" }
+
+[[step]]
+text = "Skyblock Hub"
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+text = "sky.example.invalid"
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+screenshot = "all"
+
+[[step]]
+cursor = [240, 31]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+text = "SURV"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "filtered_name"
+
+[[step]]
+cursor = [240, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Pin" }
+
+[[step]]
+cursor = [240, 31]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+press = { key = "key.keyboard.a", ctrl = true }
+
+[[step]]
+text = "testnet"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "filtered_address"
+
+[[step]]
+cursor = [240, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+cursor_to_button = "Pin"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { button = "Unpin" }
+
+[[step]]
+cursor = [240, 31]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+press = { key = "key.keyboard.a", ctrl = true }
+
+[[step]]
+press = { key = "key.keyboard.backspace" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "pinned"
+
+[[step]]
+cursor = [240, 179]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+cursor_to_button = "Pin"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "two_pinned"
+
+[[step]]
+expect = { screen = "server_list" }

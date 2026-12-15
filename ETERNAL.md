@@ -211,6 +211,47 @@ Things to know:
 - Plugins are code running with your permissions, like Fabric mods. Install
   only ones you trust.
 
+## Multiplayer search and pinned servers
+
+- A search box under the title of Play Multiplayer (same look and size as Select World's)
+  filters the list live by name or address, any case. Rows map back to the real list, so
+  Join, Edit, Delete, Pin and the move arrows act on the server you see. A selection the
+  filter hides is dropped. Each visit from the title or main menu starts with an empty
+  search; Add, Edit, Delete and Direct Connection keep it.
+- Pin / Unpin sits in the second button row (five buttons now, spanning the width of the
+  row above). Pinned servers sit at the top in pin order (a pin goes to the end of the
+  pinned group) and show a small gold tack after the name. The hover move-up/down arrows
+  work inside a group: pinned servers reorder their pins, the others swap in the list, so
+  pinned stay on top.
+- Pins are stored in `eternal_server_pins.json` in the game dir (`[{name, address}]`),
+  never in the server list file, so vanilla and other launchers read that file unchanged.
+  Editing a server keeps its pin; deleting it drops the pin.
+- Code: `ui/server_pins.rs` (pins, filter and ordering, unit tests); hooks in
+  `ui/menu/servers.rs` and `ui/menu/mod.rs` marked `// Eternal:`. In-game test:
+  `ui/server_list_search`.
+
+## Tooltips: scrolling and shulker box contents
+
+- A tooltip taller than the screen (a book, a heavily enchanted or modded item, long
+  lore) scrolls with the mouse wheel while you hover it, two lines a notch. Shift + wheel
+  scrolls one wider than the screen sideways. The wheel is only taken while the tooltip
+  on screen actually overflows, so every other tooltip, the container and the hotbar
+  behave as before. Hovering another item starts at the top again. The scroll is clamped
+  to the tooltip's ends, so it can't leave the screen, and a tooltip that fits is laid
+  out exactly as vanilla does.
+- Hovering a shulker box (any colour) that carries the `container` component draws its
+  contents above its name's remaining lines as a 9x3 grid of item icons with counts, in
+  the vanilla tooltip frame. The grid sits on a faint panel in the box's colour. An empty
+  box, or one whose `tooltip_display` hides `container`, shows the plain tooltip. The
+  grid replaces vanilla's list of the first few item names ("... and N more"), which it
+  makes redundant; any other lines (lore, durability) stay below it. Display only: the
+  server's own component data is shown as sent, so it works on Hypixel and other servers.
+- Code: `ui/tooltip_scroll.rs` (scroll state, wheel hook and tests), `ui/shulker.rs`
+  (tint table, slot padding, element), `pomme-item` `ContainerContents` component;
+  `scrolled_tooltip_box` and `push_shulker_tooltip` in `menu_overlay.rs`. Hooks marked
+  `// Eternal:` in `app/input/mod.rs` (wheel), `ui/common.rs`, `ui/creative_inventory.rs`
+  and `renderer/mod.rs`. In-game tests: `items/shulker_preview`, `items/tooltip_scroll`.
+
 ## Server plugins (per-world, singleplayer only)
 
 A server plugin is a native library (`.so` / `.dll`) that reshapes ONE singleplayer world,
@@ -453,7 +494,7 @@ Gameplay additions, each saved with the other options:
 Performance and fixes:
 - **Greedy meshing (audit 7 item 5): measured, not built** (2026-12-14). A temporary counting pass over the mesher's quads (4 x 16-byte vertices = 64 B a quad; indices are shared) merged coplanar full-sprite quads of equal face, sprite and size, one 16x16-column per scene (bench plains, caves, foliage, ocean plus synthetic mountains, desert, village; no real worldgen, no biome tint, flat sky light, so real light and tint blocks more). Strict equality (all four corners' light, AO and tint identical, same UV orientation) removes only 24% of quads (plains 30, caves 6, foliage 31, ocean 63, mountains 10, desert 18, village 28). Ignoring light, AO and tint it would remove 48%; also ignoring UV orientation (random block rotation of grass, dirt, stone, sand and so on) 72%, so AO/light/tint blocks about 24 points and random rotation about 24 points, 28% never merges. At about 1.25M quads (2.5M triangles) at render distance 32 that is 80 MB of vertices, so strict merging saves roughly 20 MB (about 1.4% of the 1.38 GB peak) and upload bandwidth, with terrain at 0.22 ms on the GPU. Building it: a merge pass in `mesher.rs` plus a tile count per vertex (the 16-byte vertex has no spare bits, so a tile attribute or a wider vertex), `fract()` tiling in the terrain fragment shader (breaking bac75ece's per-vertex `atlas_sprite_uv` resolve), shader-pack vertex and CTM/translucent sort paths, `--mesh-hash` redefined; about 2-3 days for under 2% VRAM: not worth it.
 - **Entity animation LOD (audit 7 item 8): measured, not built.** Timed `compute_variant_anim` + `compute_part_transforms_into` per entity (temporary env-gated timer, removed). `eternal_lobby_heavy`: ~0.055 ms per frame (about 5% of a 1.08 ms frame at 923 fps), `_nocull` the same, and every posed entity is within ~15 blocks (0 beyond 32 or 64). `entity_features_mobs`: 0 beyond 32. `terrain_and_entities`: far entities cost 8 ms per 5 s (about 0.002 ms per frame). Far-entity posing is far under the 0.3 ms / 10% bar, so no Entity Animation Detail option.
-- **Shadow Updates (audit 7 item 7), kept, default Every Frame.** Shaders tab option for Eternal Classic/Vivid: Every Frame, Smart (keep the shadow map while the snapped light-space cell, sun direction, terrain mesh revision, moving blocks and foliage tick are unchanged; the cached matrix is translated to the new eye) and Half Rate (also reuse every other frame while the eye drifts under 2 blocks). `native_shader/shadow_cache.rs`; hooks in `shadow.rs`, `native_shader/mod.rs`, `chunk/buffer.rs`. The native map holds terrain only, so entities need no care. Static GPU-heavy views: native shadow 0.30 to 0.01 ms, GPU 1.60 to 1.30 ms, 616 to 751 fps; shader packs not covered (their shadow pass draws entities and has its own matrix). `ETERNAL_SHADOW_STATS=1` logs redraws/reuses. Harness `native_shadow_updates`, script `world/shadow_updates`.
+- **Shadow Updates (audit 7 item 7), kept, default Smart (the user chose it).** Shaders tab option for Eternal Classic/Vivid: Every Frame, Smart (keep the shadow map while the snapped light-space cell, sun direction, terrain mesh revision, moving blocks and foliage tick are unchanged; the cached matrix is translated to the new eye) and Half Rate (also reuse every other frame while the eye drifts under 2 blocks). `native_shader/shadow_cache.rs`; hooks in `shadow.rs`, `native_shader/mod.rs`, `chunk/buffer.rs`. The native map holds terrain only, so entities need no care. Static GPU-heavy views: native shadow 0.30 to 0.01 ms, GPU 1.60 to 1.30 ms, 616 to 751 fps; shader packs not covered (their shadow pass draws entities and has its own matrix). `ETERNAL_SHADOW_STATS=1` logs redraws/reuses. Harness `native_shadow_updates`, script `world/shadow_updates`.
 - **Shader-pack shadow culling (audit 7 item 3): tried and dropped.** Honoured `shadowDistanceRenderMul` (terrain reach in `cull.comp`) and `entityShadowDistanceMul` (entity shadow distance), and frustum-culled shadow block entities with the shadow frustum. Complementary Reimagined sets `shadowDistance` 192 and neither multiplier (`shadowDistanceRenderMul` -1, `entityShadowDistanceMul` 1), so the first piece changes nothing for it, and the scenes have few block entities: `perf/eternal_gpu_heavy_pack` pack shadow 0.78 ms and `perf/eternal_shadow_pack` 0.64 ms identical base and head (two runs each), screenshot diffs within base-vs-base noise. Diff kept in `~/.cache/eternal-dev/reverted/shadow_cull.diff`; worth re-applying if a pack that sets the multiplier matters. The terrain shadow cull already skips faces turned from the light and the shadow frustum, so a camera-extruded cull was not attempted.
 - **Distant terrain AO, cheaper maths (audit 7 item 6 part A): tried and dropped.** Per-pixel rotation of a constant Vogel disc instead of per-sample `cos`/`sin`/`sqrt`, position rebuilt with one scalar `w` instead of the full mat4, `inversesqrt` for the reach, shared by both blits through a new include. Pixels matched (diffs within base-vs-base noise on `distant_terrain`, `distant_crossfade`, `eternal_native_distant`) but `perf/eternal_gpu_heavy` and `_classic` showed no change (distant 0.20/0.23-0.24 ms and total gpu 0.48/1.61 ms identical, two runs each): the blit is bound by its 20 depth fetches, not ALU. Diff kept in `~/.cache/eternal-dev/reverted/distant_ao.diff`. The half-res "Distant Terrain AO" option (part B) was not started.
 - **Front-to-back draw order after the GPU cull (audit 7 item 2): tried and dropped.** Split each arena segment into 4 near-to-far buckets (`cull.comp` appended per bucket, `draw_indirect` drew bucket by bucket across arenas). On `perf/eternal_gpu_heavy*` (perf profile, one run each) the terrain stamp went 0.24 to 0.23 and 0.24 to 0.21 ms, the native G-buffer 0.72 to 0.73 and 0.62 to 0.65 ms, the pack G-buffers 1.40 to 1.38 and 1.29 to 1.29 ms: within noise, so the draw order is not what early-Z is waiting on here. Diff in `~/.cache/eternal-dev/reverted/cull_order.diff`.

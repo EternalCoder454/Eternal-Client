@@ -1,0 +1,66 @@
+# A shulker box's tooltip draws what it holds as a 9x3 grid in its colour.
+# An empty box shows no grid. Look at the shots: shulker_red (full of mixed
+# items), shulker_lime (one slot, in its colour), shulker_empty (no grid).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:red_shulker_box[container=[{slot:0,item:{id:"minecraft:diamond",count:5}},{slot:1,item:{id:"minecraft:iron_ingot",count:64}},{slot:2,item:{id:"minecraft:gold_ingot",count:32}},{slot:3,item:{id:"minecraft:emerald",count:12}},{slot:4,item:{id:"minecraft:netherite_sword",count:1}},{slot:9,item:{id:"minecraft:torch",count:64}},{slot:10,item:{id:"minecraft:apple",count:7}},{slot:13,item:{id:"minecraft:oak_planks",count:64}},{slot:17,item:{id:"minecraft:ender_pearl",count:16}},{slot:18,item:{id:"minecraft:cooked_beef",count:64}},{slot:22,item:{id:"minecraft:tnt",count:3}},{slot:26,item:{id:"minecraft:blue_shulker_box",count:1}}]]'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:lime_shulker_box[container=[{slot:13,item:{id:"minecraft:golden_apple",count:2}}]]'
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = '/give @s minecraft:blue_shulker_box'
+
+[[step]]
+expect = { slot = 38, item = "blue_shulker_box" }
+
+[[step]]
+open_inventory = true
+
+[[step]]
+expect = { menu = "creative" }
+
+[[step]]
+hover = { slot = 36 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "shulker_red"
+
+[[step]]
+hover = { slot = 37 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "shulker_lime"
+
+[[step]]
+hover = { slot = 38 }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "shulker_empty"

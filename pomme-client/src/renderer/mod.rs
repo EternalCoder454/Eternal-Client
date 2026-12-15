@@ -3554,7 +3554,11 @@ impl Renderer {
                 }
                 // Vanilla `ClientBundleTooltip` draws its contents with the
                 // player as owner.
+                // Eternal: and the shulker box's contents likewise.
                 MenuElement::BundleTooltip {
+                    items, item_icons, ..
+                }
+                | MenuElement::ShulkerTooltip {
                     items, item_icons, ..
                 } => {
                     *item_icons = items

@@ -105,9 +105,10 @@ impl Quality {
 #[serde(rename_all = "snake_case")]
 pub enum ShadowUpdates {
     /// Every frame.
-    #[default]
     EveryFrame,
-    /// Only when the view, the sun, the terrain or the wind changed.
+    /// Only when the view, the sun, the terrain or the wind changed (the
+    /// default: same pixels when still, far less shadow work).
+    #[default]
     Smart,
     /// Smart, and at most every other frame while the eye drifts.
     HalfRate,
@@ -189,7 +190,7 @@ impl NativeShaderSettings {
             quality: Quality::Medium,
             cloud_style: if vivid { CloudStyle::B } else { CloudStyle::A },
             water_style: if vivid { WaterStyle::B } else { WaterStyle::A },
-            shadow_updates: ShadowUpdates::EveryFrame,
+            shadow_updates: ShadowUpdates::Smart,
             shadows: true,
             reflections: vivid,
             volumetric_fog: vivid,

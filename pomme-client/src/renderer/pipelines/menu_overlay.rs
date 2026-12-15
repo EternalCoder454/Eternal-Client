@@ -515,6 +515,7 @@ impl MenuGeometry {
                 MenuElement::Tooltip { .. }
                     | MenuElement::TooltipLines { .. }
                     | MenuElement::BundleTooltip { .. }
+                    | MenuElement::ShulkerTooltip { .. }
             ) {
                 deferred_tooltips.push(elem);
                 continue;
@@ -1057,6 +1058,7 @@ impl MenuGeometry {
                     screen_w: *screen_w,
                     screen_h: *screen_h,
                     widget: None,
+                    scrollable: true,
                 };
                 self.push_bundle_tooltip(
                     &mut vertices,
@@ -1070,6 +1072,45 @@ impl MenuGeometry {
                         item_icons,
                         selected: *selected,
                         weight: *weight,
+                        footer,
+                    },
+                );
+                continue;
+            }
+            // Eternal: the shulker box's contents.
+            if let MenuElement::ShulkerTooltip {
+                x,
+                y,
+                title,
+                items,
+                item_icons,
+                tint,
+                footer,
+                scale,
+                screen_w,
+                screen_h,
+            } = elem
+            {
+                let draw = McTooltipDraw {
+                    x: *x,
+                    y: *y,
+                    scale: *scale,
+                    screen_w: *screen_w,
+                    screen_h: *screen_h,
+                    widget: None,
+                    scrollable: true,
+                };
+                self.push_shulker_tooltip(
+                    &mut vertices,
+                    &mut drawn_objects,
+                    &mut obfuscation_rng,
+                    item_atlas_uvs,
+                    draw,
+                    ShulkerImage {
+                        title,
+                        items,
+                        item_icons,
+                        tint: *tint,
                         footer,
                     },
                 );
@@ -1104,6 +1145,7 @@ impl MenuGeometry {
                     MenuElement::Tooltip { widget, .. } => *widget,
                     _ => None,
                 },
+                scrollable: true,
             };
             // A plain-text tooltip wraps to its own lines first.
             let wrapped;
@@ -1248,7 +1290,13 @@ impl MenuGeometry {
         } else {
             lines.len() as f32 * line_h
         };
-        let layout = tooltip_box(draw, px, content_w, content_h);
+        // Eternal: scrollable when taller than the screen.
+        let sig = crate::ui::tooltip_scroll::signature(
+            lines
+                .iter()
+                .flat_map(|line| line.spans.iter().map(|span| span.text.as_str())),
+        );
+        let layout = scrolled_tooltip_box(draw, px, (content_w, content_h), sig);
         self.push_tooltip_frame(vertices, layout.bg, px);
 
         for (i, (line, line_w)) in lines.iter().zip(&line_widths).enumerate() {
@@ -1349,7 +1397,14 @@ impl MenuGeometry {
             .max(96);
         let image_h = body_h + 21;
         let h = 10 + image_h + 10 * image.footer.len() as i32;
-        let layout = tooltip_box(draw, px, w as f32 * px, h as f32 * px);
+        let sig = crate::ui::tooltip_scroll::signature(
+            image
+                .title
+                .iter()
+                .chain(image.footer.iter().flat_map(|line| line.spans.iter()))
+                .map(|span| span.text.as_str()),
+        );
+        let layout = scrolled_tooltip_box(draw, px, (w as f32 * px, h as f32 * px), sig);
         self.push_tooltip_frame(vertices, layout.bg, px);
         text(
             vertices,
@@ -1473,6 +1528,7 @@ impl MenuGeometry {
                     McTooltipDraw {
                         x: anchor as f32 * px,
                         y: top - 15.0 * px,
+                        scrollable: false,
                         ..draw
                     },
                     &[TooltipLine::from_spans(name)],
@@ -1546,6 +1602,125 @@ impl MenuGeometry {
                 &line.spans,
                 layout.text_x,
                 y,
+            );
+        }
+    }
+
+    /// Eternal: a shulker box's name over its 9x3 grid, then the rest of its
+    /// lines. The grid sits on a panel in the box's colour, subtle enough to
+    /// leave the vanilla tooltip look alone.
+    #[allow(clippy::too_many_arguments)]
+    fn push_shulker_tooltip(
+        &self,
+        vertices: &mut Vec<Vertex>,
+        drawn_objects: &mut std::collections::HashMap<String, InlineObject>,
+        obfuscation_rng: &mut ObfuscationRng,
+        item_atlas_uvs: &HashMap<String, [f32; 4]>,
+        draw: McTooltipDraw,
+        image: ShulkerImage<'_>,
+    ) {
+        use crate::ui::shulker::{COLUMNS, ROWS};
+        let Some(gm) = &self.mc_glyph_map else {
+            return;
+        };
+        let scale = draw.scale;
+        let px = scale / gm.cell_h as f32;
+        let gui_width = |width: f32| (width / px).round() as i32;
+        let grid_w = COLUMNS as i32 * 18;
+        let grid_h = ROWS as i32 * 18;
+        let footer_w = image
+            .footer
+            .iter()
+            .map(|line| gui_width(self.spans_width(&line.spans, scale)));
+        let w = footer_w
+            .fold(gui_width(self.spans_width(image.title, scale)), i32::max)
+            .max(grid_w);
+        // The name is 10 tall, a 2px gap, the grid, then 4px before any
+        // further line.
+        let footer_h = if image.footer.is_empty() {
+            0
+        } else {
+            4 + 10 * image.footer.len() as i32
+        };
+        let h = 12 + grid_h + footer_h;
+        let sig = crate::ui::tooltip_scroll::signature(
+            image
+                .title
+                .iter()
+                .chain(image.footer.iter().flat_map(|line| line.spans.iter()))
+                .map(|span| span.text.as_str()),
+        ) ^ image
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| (i as u64 + 1) * (item.count() as u64 + 7))
+            .sum::<u64>();
+        let layout = scrolled_tooltip_box(draw, px, (w as f32 * px, h as f32 * px), sig);
+        self.push_tooltip_frame(vertices, layout.bg, px);
+        self.push_text_into(
+            drawn_objects,
+            vertices,
+            image.title,
+            McTextDraw {
+                x: layout.text_x,
+                y: layout.text_y,
+                scale,
+                drop_shadow: true,
+            },
+            obfuscation_rng,
+        );
+
+        let left = layout.text_x + ((w - grid_w) / 2) as f32 * px;
+        let top = layout.text_y + 12.0 * px;
+        let [r, g, b] = image.tint;
+        // The panel, then each slot as a darker well with vanilla's inset
+        // edges, all faintly the box's colour.
+        push_rect(
+            vertices,
+            left,
+            top,
+            grid_w as f32 * px,
+            grid_h as f32 * px,
+            0.0,
+            [r, g, b, 0.22],
+        );
+        for (index, item) in image.items.iter().enumerate() {
+            let col = (index % COLUMNS) as f32;
+            let row = (index / COLUMNS) as f32;
+            let x = left + col * 18.0 * px;
+            let y = top + row * 18.0 * px;
+            let size = 18.0 * px;
+            push_rect(vertices, x, y, size, size, 0.0, [0.0, 0.0, 0.0, 0.38]);
+            push_rect(vertices, x, y, size, px, 0.0, [0.0, 0.0, 0.0, 0.30]);
+            push_rect(vertices, x, y, px, size, 0.0, [0.0, 0.0, 0.0, 0.30]);
+            push_rect(vertices, x, y + size - px, size, px, 0.0, [r, g, b, 0.20]);
+            push_rect(vertices, x + size - px, y, px, size, 0.0, [r, g, b, 0.20]);
+            if let pomme_item::ItemStack::Present(data) = item {
+                self.push_tooltip_item(
+                    vertices,
+                    drawn_objects,
+                    obfuscation_rng,
+                    item_atlas_uvs,
+                    data,
+                    image.item_icons.get(index),
+                    (x + px, y + px),
+                    scale,
+                    px,
+                );
+            }
+        }
+        for (i, line) in image.footer.iter().enumerate() {
+            self.push_text_into(
+                drawn_objects,
+                vertices,
+                &line.spans,
+                McTextDraw {
+                    x: layout.text_x,
+                    y: top + (grid_h + 4 + 10 * i as i32) as f32 * px,
+                    scale,
+                    drop_shadow: true,
+                },
+                obfuscation_rng,
             );
         }
     }
@@ -2609,6 +2784,21 @@ pub enum MenuElement {
         selected: i32,
         weight: crate::ui::bundle::Frac,
         /// The tooltip's lines after its name, which follow the image.
+        footer: Vec<TooltipLine>,
+        scale: f32,
+        screen_w: f32,
+        screen_h: f32,
+    },
+    /// Eternal: a shulker box's name over its 9x3 contents, in its colour.
+    ShulkerTooltip {
+        x: f32,
+        y: f32,
+        title: Vec<TextSpan>,
+        /// All 27 slots, in place.
+        items: Vec<pomme_item::ItemStack>,
+        /// Per-slot icons, parallel to `items`; filled by the renderer.
+        item_icons: Vec<ItemIcon>,
+        tint: [f32; 3],
         footer: Vec<TooltipLine>,
         scale: f32,
         screen_w: f32,
@@ -6084,6 +6274,9 @@ struct McTooltipDraw {
     screen_w: f32,
     screen_h: f32,
     widget: Option<(f32, f32)>,
+    /// Eternal: the wheel scrolls it when it is taller or wider than the
+    /// screen; false for a tooltip drawn inside another.
+    scrollable: bool,
 }
 
 /// A laid-out tooltip, in framebuffer pixels.
@@ -6092,6 +6285,15 @@ struct TooltipBox {
     text_y: f32,
     /// Background and frame rect, `[x, y, w, h]`.
     bg: [f32; 4],
+}
+
+/// Eternal: the shulker half of a `ShulkerTooltip` element.
+struct ShulkerImage<'a> {
+    title: &'a [TextSpan],
+    items: &'a [pomme_item::ItemStack],
+    item_icons: &'a [ItemIcon],
+    tint: [f32; 3],
+    footer: &'a [TooltipLine],
 }
 
 /// The bundle half of a `BundleTooltip` element.
@@ -6152,6 +6354,41 @@ fn menu_tooltip_position(
 /// The tooltip's positioner then `TooltipRenderUtil.extractTooltipBackground`
 /// (PADDING 3, MARGIN 9) around a `content_w` x `content_h` box. Positioning
 /// runs in whole gui units of `px` framebuffer pixels, as vanilla's does.
+/// Eternal: [`tooltip_box`], scrolled by the wheel when it is taller or wider
+/// than the screen. A tooltip that fits is laid out as it always was; one that
+/// doesn't starts at the screen's top left edge and moves with the scroll,
+/// which can't go past either end. `sig` tells this tooltip's item from
+/// another's, which starts at the top again.
+fn scrolled_tooltip_box(
+    draw: McTooltipDraw,
+    px: f32,
+    (content_w, content_h): (f32, f32),
+    sig: u64,
+) -> TooltipBox {
+    let mut layout = tooltip_box(draw, px, content_w, content_h);
+    if !draw.scrollable {
+        return layout;
+    }
+    let over = (
+        (layout.bg[2] - draw.screen_w).max(0.0),
+        (layout.bg[3] - draw.screen_h).max(0.0),
+    );
+    if over == (0.0, 0.0) {
+        return layout;
+    }
+    let (scroll_x, scroll_y) = crate::ui::tooltip_scroll::layout(sig, over, px);
+    let inset = layout.text_x - layout.bg[0];
+    if over.0 > 0.0 {
+        layout.bg[0] = -scroll_x;
+        layout.text_x = layout.bg[0] + inset;
+    }
+    if over.1 > 0.0 {
+        layout.bg[1] = -scroll_y;
+        layout.text_y = layout.bg[1] + inset;
+    }
+    layout
+}
+
 fn tooltip_box(draw: McTooltipDraw, px: f32, content_w: f32, content_h: f32) -> TooltipBox {
     let gui = |v: f32| (v / px).round() as i32;
     // `Window.guiScaledWidth` rounds up; the cursor's gui position truncates.
@@ -6547,6 +6784,7 @@ mod tests {
             screen_w: 1000.0,
             screen_h: 1000.0,
             widget: None,
+            scrollable: false,
         }
     }
 

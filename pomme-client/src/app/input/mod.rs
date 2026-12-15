@@ -1227,6 +1227,8 @@ impl InputState {
     }
 
     pub fn on_menu_scroll_xy(&mut self, x: f32, y: f32) {
+        // Eternal: a tooltip bigger than the screen takes the wheel to scroll.
+        let (x, y) = crate::ui::tooltip_scroll::take_wheel(x, y, self.shift_held());
         self.menu_scroll_x += x;
         self.menu_scroll += y;
     }

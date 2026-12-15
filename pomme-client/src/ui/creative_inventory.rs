@@ -1212,16 +1212,17 @@ fn push_item_tooltip(
         return;
     }
     if let ItemStack::Present(data) = item {
+        let lines =
+            build_item_tooltip_lines(data, tt.registries, tt.advanced, tab_names, tt.operator_tab);
+        // Eternal: a shulker box shows what it holds.
+        let screen = (tt.cursor, tt.screen_w, tt.screen_h, tt.gs);
+        if crate::ui::shulker::push_tooltip(elements, data, &lines, screen) {
+            return;
+        }
         elements.push(MenuElement::TooltipLines {
             x: tt.cursor.0,
             y: tt.cursor.1,
-            lines: build_item_tooltip_lines(
-                data,
-                tt.registries,
-                tt.advanced,
-                tab_names,
-                tt.operator_tab,
-            ),
+            lines,
             scale: FONT_SIZE * tt.gs,
             screen_w: tt.screen_w,
             screen_h: tt.screen_h,
