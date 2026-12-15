@@ -46,7 +46,9 @@ pub fn with_early_fragment_tests(words: &[u32]) -> Option<Vec<u32>> {
             {
                 return Some(words.to_vec()); // already marked
             }
-            OP_DECORATE if operands.get(1..3) == Some(&[DECORATION_BUILT_IN, BUILT_IN_FRAG_DEPTH]) => {
+            OP_DECORATE
+                if operands.get(1..3) == Some(&[DECORATION_BUILT_IN, BUILT_IN_FRAG_DEPTH]) =>
+            {
                 return None;
             }
             _ => {}
@@ -65,7 +67,11 @@ pub fn with_early_fragment_tests(words: &[u32]) -> Option<Vec<u32>> {
     let (entry, at) = (entry?, insert_at?);
     let mut out = Vec::with_capacity(words.len() + 3);
     out.extend_from_slice(&words[..at]);
-    out.extend_from_slice(&[(3 << 16) | OP_EXECUTION_MODE, entry, MODE_EARLY_FRAGMENT_TESTS]);
+    out.extend_from_slice(&[
+        (3 << 16) | OP_EXECUTION_MODE,
+        entry,
+        MODE_EARLY_FRAGMENT_TESTS,
+    ]);
     out.extend_from_slice(&words[at..]);
     Some(out)
 }
@@ -73,7 +79,7 @@ pub fn with_early_fragment_tests(words: &[u32]) -> Option<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shaderpack::glsl::compile::{ShaderStage, compile};
+    use crate::glsl::compile::{ShaderStage, compile};
 
     fn modes(words: &[u32]) -> Vec<u32> {
         let mut found = Vec::new();
@@ -117,6 +123,9 @@ mod tests {
 
     #[test]
     fn malformed_words_are_refused() {
-        assert_eq!(with_early_fragment_tests(&[0x0723_0203, 0, 0, 0, 0, 0]), None);
+        assert_eq!(
+            with_early_fragment_tests(&[0x0723_0203, 0, 0, 0, 0, 0]),
+            None
+        );
     }
 }

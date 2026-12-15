@@ -9,9 +9,13 @@
 
 use super::glsl::translate::Prelude;
 use super::preprocess::render_stage;
-use crate::renderer::chunk::mesher::{
-    POS_BIAS, POS_RANGE, SPRITE_BITS, TERRAIN_UV_BITS, TERRAIN_UV_FIXED_SCALE,
-};
+// Eternal: the client's terrain vertex layout, from the one file its mesher
+// and build script also include.
+mod packing {
+    #![allow(dead_code)]
+    include!("../../pomme-client/src/renderer/chunk/packing_consts.rs");
+}
+use packing::{POS_BIAS, POS_RANGE, SPRITE_BITS, TERRAIN_UV_BITS, TERRAIN_UV_FIXED_SCALE};
 
 /// How a pack wants terrain's `gl_Color`, from `shaders.properties`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,0 +1,9 @@
+[package]
+name = "eternal-image"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+image = "0.25"
+png = "0.17"

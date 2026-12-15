@@ -19,6 +19,8 @@ members = [
     "eternal-plugin-api",
     "eternal-server-plugin-api",
     "eternal-ui",
+    "eternal-image",
+    "eternal-shaderpack",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

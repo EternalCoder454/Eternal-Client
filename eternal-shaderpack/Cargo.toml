@@ -1,0 +1,23 @@
+[package]
+name = "eternal-shaderpack"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "OptiFine/Iris shader packs: loading, options, directives and GLSL translation to Vulkan SPIR-V"
+
+[dependencies]
+eternal-image = { path = "../eternal-image" }
+fastrand = "2"
+glam = { workspace = true }
+# GLSL parsed and rewritten in Rust, then compiled to SPIR-V.
+# naga 30's `glsl-in` doesn't build without `wgsl-in`.
+glsl-lang = { version = "0.8.1", features = ["lexer-full"] }
+naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in", "spv-out"] }
+regex = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+zip = { workspace = true }
+
+[features]
+# `ShaderPack::for_test`, for the client's unit tests.
+test-util = []

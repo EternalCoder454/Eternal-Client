@@ -1734,6 +1734,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-image"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "png 0.17.16",
+]
+
+[[package]]
 name = "eternal-plugin-api"
 version = "1.0.0"
 
@@ -1743,6 +1751,21 @@ version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "eternal-shaderpack"
+version = "0.1.0"
+dependencies = [
+ "eternal-image",
+ "fastrand",
+ "glam",
+ "glsl-lang",
+ "naga",
+ "regex",
+ "thiserror 2.0.21",
+ "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -4823,8 +4846,10 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "discord-rich-presence",
+ "eternal-image",
  "eternal-plugin-api",
  "eternal-server-plugin-api",
+ "eternal-shaderpack",
  "eternal-ui",
  "fastrand",
  "fdeflate",
@@ -4832,7 +4857,6 @@ dependencies = [
  "fontdue",
  "gilrs",
  "glam",
- "glsl-lang",
  "hickory-resolver",
  "hkdf",
  "hmac",
@@ -4843,7 +4867,6 @@ dependencies = [
  "libmimalloc-sys",
  "md-5",
  "mimalloc",
- "naga",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",

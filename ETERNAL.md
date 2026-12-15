@@ -1260,3 +1260,27 @@ GPU time because the desktop shares the GPU): 8-bit buffers 5.47/5.83 to
 0.28 to 0.13 ms); mipmaps 5.19/5.46 to 5.05/5.40 ms (Composite #2, the
 blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
 `perf/user_settings_pack_af4` run at the owner's 4x anisotropic filtering.
+
+## Crate split (2026-12-15)
+
+`pomme-client` was one ~350k-line crate, so any edit recompiled all of it.
+Self-contained parts move into their own workspace crates, re-exported at
+their old paths so callers don't change:
+
+- **`eternal-shaderpack`**: was `pomme-client/src/shaderpack/` (loading,
+  options, directives, `block.properties` parsing, the GLSL translation and
+  SPIR-V compile). `crate::shaderpack::*` re-exports it; only
+  `shaderpack/block_ids.rs` (ids applied to this client's block states via
+  `BlockIds::matcher`) stays in the client. Test helper
+  `ShaderPack::for_test` is behind its `test-util` feature (a
+  dev-dependency of the client). `just shaderpack-corpus` now runs in it.
+  The pack prelude `include!`s the client's
+  `renderer/chunk/packing_consts.rs`, still the one copy of the vertex
+  layout.
+- **`eternal-image`**: image decoding that loads PNGs with broken
+  checksums as vanilla does (`load_image_bytes`,
+  `png_size_ignoring_checksums`), shared by the client (`assets.rs`
+  re-exports it) and shader packs.
+
+Paths in older sections that name `src/shaderpack/...` now mean
+`eternal-shaderpack/src/...`.
