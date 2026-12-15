@@ -3605,6 +3605,8 @@ pub fn is_living_mob(kind: &EntityKind) -> bool {
                 | EntityKind::CaveSpider
                 | EntityKind::Silverfish
                 | EntityKind::Endermite
+                // Eternal: tadpoles are living mobs too.
+                | EntityKind::Tadpole
                 | EntityKind::Villager
                 | EntityKind::Enderman
                 | EntityKind::Slime
