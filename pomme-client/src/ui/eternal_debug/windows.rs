@@ -54,15 +54,25 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-/// The game's working set, in bytes (what Task Manager shows).
-pub fn game_memory() -> Option<u64> {
+fn counters() -> Option<ProcessMemoryCounters> {
     let size = std::mem::size_of::<ProcessMemoryCounters>() as u32;
     // SAFETY: zeroed is a valid value of the plain-data struct, `cb` names
     // its size, and the pseudo handle needs no closing.
     let mut counters: ProcessMemoryCounters = unsafe { std::mem::zeroed() };
     counters.cb = size;
     let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
-    (ok != 0).then_some(counters.working_set_size as u64)
+    (ok != 0).then_some(counters)
+}
+
+/// The game's working set, in bytes: everything mapped in and resident,
+/// the graphics driver's shared memory too.
+pub fn game_memory() -> Option<u64> {
+    counters().map(|c| c.working_set_size as u64)
+}
+
+/// What the game committed for itself (private bytes), in bytes.
+pub fn game_private_memory() -> Option<u64> {
+    counters().map(|c| c.pagefile_usage as u64)
 }
 
 /// The system's memory in use and in all, in bytes.

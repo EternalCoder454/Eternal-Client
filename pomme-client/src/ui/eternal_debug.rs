@@ -381,7 +381,18 @@ impl Painter<'_, '_> {
         let h = PAD * 2.0 + LINE * 3.0 + 2.0 + BAR_H + 2.0;
         let mut ry = self.card(x, y, h, "MEMORY", ACCENT_RAM);
         match system.game_bytes {
-            Some(bytes) => self.row(x, ry, "Game", &mib(bytes), VALUE),
+            // Eternal: Windows also counts what the game alone committed,
+            // which its working set (driver memory mapped in) hides.
+            Some(bytes) => match system.game_private {
+                Some(private) => self.row(
+                    x,
+                    ry,
+                    "Game",
+                    &format!("{} ({} own)", mib(bytes), mib(private)),
+                    VALUE,
+                ),
+                None => self.row(x, ry, "Game", &mib(bytes), VALUE),
+            },
             None => self.row(x, ry, "Game", "unknown", LABEL),
         }
         ry += LINE;
@@ -607,6 +618,9 @@ fn facing(y_rot: f32, x_rot: f32) -> String {
 struct SystemStats {
     /// The game's resident memory.
     game_bytes: Option<u64>,
+    /// Eternal: memory the game committed for itself (Windows' private
+    /// bytes), where the system says.
+    game_private: Option<u64>,
     /// The machine's memory in use and in all.
     system: Option<(u64, u64)>,
     /// The processor's name and thread count.
@@ -629,6 +643,7 @@ fn system_stats() -> SystemStats {
         .or_else(cpu_name);
     let stats = SystemStats {
         game_bytes: game_memory(),
+        game_private: game_private_memory(),
         system: system_memory(),
         cpu,
     };
@@ -670,6 +685,16 @@ mod windows;
 #[cfg(windows)]
 fn game_memory() -> Option<u64> {
     windows::game_memory()
+}
+
+#[cfg(windows)]
+fn game_private_memory() -> Option<u64> {
+    windows::game_private_memory()
+}
+
+#[cfg(not(windows))]
+fn game_private_memory() -> Option<u64> {
+    None
 }
 
 #[cfg(windows)]
