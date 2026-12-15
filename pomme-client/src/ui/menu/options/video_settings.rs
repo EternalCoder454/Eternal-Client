@@ -711,6 +711,21 @@ impl MainMenu {
                     shadows
                 },
                 {
+                    let mut updates = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::SHADOW_UPDATES,
+                            self.native_shader.shadow_updates.label()
+                        ),
+                        "How often the built-in shaders redraw the shadow map. Smart keeps it while \
+                         the view, sun and terrain are unchanged; Half Rate also redraws at most \
+                         every other frame while you move.",
+                        "Low",
+                    );
+                    updates.enabled = self.native_shader_selected();
+                    updates
+                },
+                {
                     let mut waving = button(
                         format!(
                             "{} {}",

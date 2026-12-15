@@ -100,6 +100,37 @@ impl Quality {
     }
 }
 
+/// Eternal: when the shadow map is redrawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShadowUpdates {
+    /// Every frame.
+    #[default]
+    EveryFrame,
+    /// Only when the view, the sun, the terrain or the wind changed.
+    Smart,
+    /// Smart, and at most every other frame while the eye drifts.
+    HalfRate,
+}
+
+impl ShadowUpdates {
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::EveryFrame => Self::Smart,
+            Self::Smart => Self::HalfRate,
+            Self::HalfRate => Self::EveryFrame,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EveryFrame => "Every Frame",
+            Self::Smart => "Smart",
+            Self::HalfRate => "Half Rate",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CloudStyle {
@@ -126,8 +157,8 @@ pub struct NativeShaderSettings {
     pub quality: Quality,
     pub cloud_style: CloudStyle,
     pub water_style: WaterStyle,
-    /// Shadow update rate: 1 every frame, 2 every other.
-    pub shadow_update_rate: u8,
+    /// Eternal: how often the shadow map is redrawn.
+    pub shadow_updates: ShadowUpdates,
     pub shadows: bool,
     pub reflections: bool,
     pub volumetric_fog: bool,
@@ -158,7 +189,7 @@ impl NativeShaderSettings {
             quality: Quality::Medium,
             cloud_style: if vivid { CloudStyle::B } else { CloudStyle::A },
             water_style: if vivid { WaterStyle::B } else { WaterStyle::A },
-            shadow_update_rate: 1,
+            shadow_updates: ShadowUpdates::EveryFrame,
             shadows: true,
             reflections: vivid,
             volumetric_fog: vivid,
@@ -183,7 +214,7 @@ impl NativeShaderSettings {
         Self {
             quality: self.quality,
             shadows: self.shadows,
-            shadow_update_rate: self.shadow_update_rate,
+            shadow_updates: self.shadow_updates,
             ..Self::for_style(style)
         }
     }

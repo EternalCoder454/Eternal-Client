@@ -1,0 +1,272 @@
+# The native shader's sun shadows: tree, pillar and blocks at noon, morning
+# and sunset; two shots 0.25 blocks apart (edges must hold still); Shadows off.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 64 -60 56 64 -54 56 minecraft:stone"
+
+[[step]]
+chat = "/fill 62 -57 54 66 -57 58 minecraft:stone_bricks"
+
+[[step]]
+chat = "/fill 54 -60 60 70 -60 60 minecraft:cobblestone"
+
+[[step]]
+chat = "/fill 61 -60 53 61 -59 53 minecraft:oak_planks"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+option = { native_shadow_updates = "every_frame" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ef_a"
+
+[[step]]
+screenshot = "ef_b"
+
+[[step]]
+option = { native_shadow_updates = "smart" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "smart_a"
+
+[[step]]
+screenshot = "smart_b"
+
+[[step]]
+chat = "/fill 62 -59 61 63 -48 62 minecraft:stone"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "smart_block"
+
+[[step]]
+option = { native_shadow_updates = "every_frame" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ef_block"
+
+[[step]]
+option = { native_shadow_updates = "smart" }
+
+[[step]]
+chat = "/time set 2500"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "smart_time"
+
+[[step]]
+option = { native_shadow_updates = "every_frame" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ef_time"
+
+[[step]]
+option = { native_shadow_updates = "smart" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 20.5 0 10"
+
+[[step]]
+wait_ms = 2500
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "smart_tp"
+
+[[step]]
+option = { native_shadow_updates = "every_frame" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ef_tp"
+
+[[step]]
+option = { native_shadow_updates = "half_rate" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "half_a"
+
+
+# Walking: half-block steps, a shot right after the last one (Half Rate may
+# be sampling the previous frame's map through the translated matrix).
+[[step]]
+option = { native_shadow_updates = "every_frame" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 46.5 0 10"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+chat = "/tp @s 60.5 -60 47.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 47.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 48.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 48.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 49.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 49.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+screenshot = "walk_ef"
+
+[[step]]
+option = { native_shadow_updates = "half_rate" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 46.5 0 10"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+chat = "/tp @s 60.5 -60 47.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 47.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 48.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 48.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 49.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 49.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.0 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+wait_ms = 30
+
+[[step]]
+screenshot = "walk_half"

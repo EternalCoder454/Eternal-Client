@@ -1666,6 +1666,10 @@ impl MainMenu {
             self.native_shader.shadows = !self.native_shader.shadows;
             self.save_settings(key_bindings);
         }
+        if label.starts_with(super::native_shader_options::SHADOW_UPDATES) {
+            self.native_shader.shadow_updates = self.native_shader.shadow_updates.cycle();
+            self.save_settings(key_bindings);
+        }
         if label.starts_with(super::native_shader_options::WAVING) {
             self.native_shader.waving_foliage = !self.native_shader.waving_foliage;
             self.save_settings(key_bindings);

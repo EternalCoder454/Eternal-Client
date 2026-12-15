@@ -380,6 +380,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     if let Some(on) = options.native_shadows {
         core.menu.native_shader.shadows = on; // Eternal
     }
+    if let Some(mode) = options.native_shadow_updates {
+        core.menu.native_shader.shadow_updates = mode; // Eternal
+    }
     if let Some(limit) = options.unfocused_fps {
         core.menu.unfocused_fps = limit;
     }

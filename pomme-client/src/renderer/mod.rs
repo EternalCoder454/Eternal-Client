@@ -1261,6 +1261,9 @@ impl Renderer {
             return false;
         };
         native.settings = settings;
+        // Eternal: what decides whether the shadow map can be kept.
+        native.world_revision = native_shader::shadow_cache::revision();
+        native.moving_active = !moving_blocks.is_empty();
         native.prepare(frame, &camera, &inputs);
         self.moving_block_buffers
             .upload(device, frame, moving_blocks);

@@ -16,6 +16,7 @@ pub mod materials;
 pub mod post;
 pub mod settings;
 pub mod shadow;
+pub mod shadow_cache; // Eternal: reuse the map when unchanged
 pub mod targets;
 pub mod uniforms;
 pub mod water; // Eternal: water, glass and ice
@@ -65,6 +66,13 @@ pub struct NativeShaderRenderer {
     shadow: shadow::NativeShadow,
     /// This frame's shadow light, eye and anchor, from `prepare`.
     shadow_frame: Option<(glam::Vec3, glam::DVec3, glam::DVec3)>,
+    /// Eternal: reuses the shadow map when nothing changed.
+    shadow_cache: shadow_cache::ShadowCache,
+    shadow_plan: Option<shadow_cache::Plan>,
+    /// Eternal: set by the renderer each frame before `prepare`: the terrain
+    /// meshes' revision and whether moving blocks are drawn.
+    pub world_revision: u64,
+    pub moving_active: bool,
     /// Whether this frame's passes ran, so the swapchain pass draws.
     pub drew: bool,
     /// Eternal: distant terrain's native blit, made on first use.
@@ -213,6 +221,10 @@ impl NativeShaderRenderer {
             bound_shadow: [None; MAX_FRAMES_IN_FLIGHT],
             shadow,
             shadow_frame: None,
+            shadow_cache: shadow_cache::ShadowCache::default(),
+            shadow_plan: None,
+            world_revision: 0,
+            moving_active: false,
             drew: false,
             distant_blit: None,
             swapchain_targets: swapchain,
@@ -258,7 +270,36 @@ impl NativeShaderRenderer {
                 quality.shadow_resolution(),
                 quality.shadow_distance(),
             );
-            native.shadow_view_proj = matrices.view_proj.to_cols_array();
+            // Eternal: a frame whose map is unchanged samples the cached one.
+            let plan = self.shadow_cache.plan(
+                &shadow_cache::Facts {
+                    mode: inputs.settings.shadow_updates,
+                    light,
+                    eye,
+                    size: quality.shadow_resolution(),
+                    distance: quality.shadow_distance(),
+                    revision: self.world_revision,
+                    moving: self.moving_active,
+                    seconds: inputs.seconds,
+                    waving: inputs.settings.waving_foliage,
+                },
+                &matrices,
+            );
+            native.shadow_view_proj = plan.sample.to_cols_array();
+            self.shadow_plan = Some(plan);
+            if std::env::var_os("ETERNAL_SHADOW_STATS").is_some() {
+                let n = self.shadow_cache.redraws + self.shadow_cache.reuses;
+                if n % 200 == 0 {
+                    tracing::info!(
+                        "shadow map: {} redraws, {} reuses",
+                        self.shadow_cache.redraws,
+                        self.shadow_cache.reuses
+                    );
+                }
+            }
+        } else {
+            self.shadow_cache.invalidate();
+            self.shadow_plan = None;
         }
         self.frame_buffers[frame].write(bytemuck::bytes_of(&native));
         self.sky_buffers[frame].write(bytemuck::bytes_of(&atmosphere::SkyParams::new(
@@ -355,6 +396,8 @@ impl NativeShaderRenderer {
                 eye,
                 anchor,
                 self.settings.quality.shadow_distance(),
+                self.shadow_plan
+                    .and_then(|plan| plan.reuse.map(|_| plan.sample)),
             ),
             None => self.shadow.idle_frame(),
         };

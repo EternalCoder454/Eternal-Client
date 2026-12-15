@@ -49,6 +49,9 @@ pub struct LightMatrices {
     pub view_proj_gl: Mat4,
     /// One texel's width in blocks.
     pub texel: f32,
+    /// Eternal: which whole texel of the light-space grid the box is
+    /// centred on, for [`super::shadow_cache`].
+    pub cell: (i64, i64),
 }
 
 /// The orthographic box `distance` blocks out each way from `eye` (the
@@ -70,6 +73,7 @@ pub fn light_matrices(toward_light: Vec3, eye: DVec3, size: u32, distance: f32) 
 
     let half = f64::from(distance);
     let texel = 2.0 * half / f64::from(size.max(1));
+    let cell_of = |axis: DVec3| (axis.dot(eye) / texel).round() as i64; // Eternal:
     let snap = |axis: DVec3| {
         let at = axis.dot(eye);
         // The snapped centre less where the eye is: the box's offset from
@@ -92,6 +96,7 @@ pub fn light_matrices(toward_light: Vec3, eye: DVec3, size: u32, distance: f32) 
         view_proj: from_rows(x, y, z_vk, w),
         view_proj_gl: from_rows(x, y, z_gl, w),
         texel: texel as f32,
+        cell: (cell_of(right), cell_of(up)),
     }
 }
 
@@ -311,7 +316,14 @@ impl NativeShadow {
         eye: DVec3,
         anchor: DVec3,
         distance: f32,
+        reuse: Option<Mat4>, // Eternal: the map as it is, sampled with this matrix
     ) -> ShadowFrame {
+        if let Some(sample) = reuse {
+            return ShadowFrame {
+                light_view_proj: sample.to_cols_array_2d(),
+                ..self.idle_frame()
+            };
+        }
         let matrices = light_matrices(toward_light, eye, self.map.size, distance);
         let uniform = ShadowCamera {
             view_proj: matrices.view_proj.to_cols_array_2d(),

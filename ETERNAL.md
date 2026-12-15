@@ -451,6 +451,10 @@ Gameplay additions, each saved with the other options:
   descriptions, over a darker background.
 
 Performance and fixes:
+- **Shadow Updates (audit 7 item 7), kept, default Every Frame.** Shaders tab option for Eternal Classic/Vivid: Every Frame, Smart (keep the shadow map while the snapped light-space cell, sun direction, terrain mesh revision, moving blocks and foliage tick are unchanged; the cached matrix is translated to the new eye) and Half Rate (also reuse every other frame while the eye drifts under 2 blocks). `native_shader/shadow_cache.rs`; hooks in `shadow.rs`, `native_shader/mod.rs`, `chunk/buffer.rs`. The native map holds terrain only, so entities need no care. Static GPU-heavy views: native shadow 0.30 to 0.01 ms, GPU 1.60 to 1.30 ms, 616 to 751 fps; shader packs not covered (their shadow pass draws entities and has its own matrix). `ETERNAL_SHADOW_STATS=1` logs redraws/reuses. Harness `native_shadow_updates`, script `world/shadow_updates`.
+- **Shader-pack shadow culling (audit 7 item 3): tried and dropped.** Honoured `shadowDistanceRenderMul` (terrain reach in `cull.comp`) and `entityShadowDistanceMul` (entity shadow distance), and frustum-culled shadow block entities with the shadow frustum. Complementary Reimagined sets `shadowDistance` 192 and neither multiplier (`shadowDistanceRenderMul` -1, `entityShadowDistanceMul` 1), so the first piece changes nothing for it, and the scenes have few block entities: `perf/eternal_gpu_heavy_pack` pack shadow 0.78 ms and `perf/eternal_shadow_pack` 0.64 ms identical base and head (two runs each), screenshot diffs within base-vs-base noise. Diff kept in `~/.cache/eternal-dev/reverted/shadow_cull.diff`; worth re-applying if a pack that sets the multiplier matters. The terrain shadow cull already skips faces turned from the light and the shadow frustum, so a camera-extruded cull was not attempted.
+- **Distant terrain AO, cheaper maths (audit 7 item 6 part A): tried and dropped.** Per-pixel rotation of a constant Vogel disc instead of per-sample `cos`/`sin`/`sqrt`, position rebuilt with one scalar `w` instead of the full mat4, `inversesqrt` for the reach, shared by both blits through a new include. Pixels matched (diffs within base-vs-base noise on `distant_terrain`, `distant_crossfade`, `eternal_native_distant`) but `perf/eternal_gpu_heavy` and `_classic` showed no change (distant 0.20/0.23-0.24 ms and total gpu 0.48/1.61 ms identical, two runs each): the blit is bound by its 20 depth fetches, not ALU. Diff kept in `~/.cache/eternal-dev/reverted/distant_ao.diff`. The half-res "Distant Terrain AO" option (part B) was not started.
+- **Front-to-back draw order after the GPU cull (audit 7 item 2): tried and dropped.** Split each arena segment into 4 near-to-far buckets (`cull.comp` appended per bucket, `draw_indirect` drew bucket by bucket across arenas). On `perf/eternal_gpu_heavy*` (perf profile, one run each) the terrain stamp went 0.24 to 0.23 and 0.24 to 0.21 ms, the native G-buffer 0.72 to 0.73 and 0.62 to 0.65 ms, the pack G-buffers 1.40 to 1.38 and 1.29 to 1.29 ms: within noise, so the draw order is not what early-Z is waiting on here. Diff in `~/.cache/eternal-dev/reverted/cull_order.diff`.
 - **Atlas UV in the vertex shader** (audit 7 item 1, `atlas_sprite.glsl`
   `atlas_sprite_uv` / `sample_atlas`): terrain vertex shaders (vanilla
   `chunk.vert`, native G-buffer and shadow) resolve each sprite's atlas rect
@@ -483,6 +487,12 @@ Performance and fixes:
   6.9k/5.4k fps on the first window, encode 0.16 to 0.04 ms; the later
   windows go from 1.0-2.6k to 2.9-4.7k fps. With them all in view
   (`perf/eternal_particles`) it is a wash (within run noise).
+- **Distant Terrain AO option (audit 7 item 6 part B): tried and dropped.**
+  A Video setting with High / Low (8 of 16 samples) / Off for the distant
+  blit's AO. With distant terrain filling the view, High to Off saved only
+  0.04 ms (vanilla) and 0.05 ms (Classic), Low 0.01-0.02 ms: the AO is a
+  small part of the 0.20 ms `distant` stamp, which is mostly the terrain
+  draw. Not worth a setting. Diff kept outside the repo.
 - **Unfocused FPS** (Video Settings, `ui/menu/unfocused_fps.rs`): Off, 15,
   30 or 60. A windowed or borderless window without focus draws at most that
   many frames (never raising a lower limit); focus returns it to Max
