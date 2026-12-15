@@ -296,6 +296,8 @@ pub enum NetworkEvent {
         container_id: i32,
         menu_type: pomme_registry::builtin::MenuKind,
         title: String,
+        /// Eternal: the title's styled runs (fonts, colours, objects).
+        title_spans: Vec<crate::ui::text::TextSpan>,
     },
     // Eternal: `ClientboundMountScreenOpenPacket`.
     MountScreenOpen {

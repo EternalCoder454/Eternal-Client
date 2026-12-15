@@ -104,6 +104,17 @@ impl Panel {
     /// A dark, unshadowed menu label at GUI-unit position.
     pub fn label(&self, elements: &mut Vec<MenuElement>, x: f32, y: f32, text: &str) {
         let [x, y, _, _] = self.rect([x, y, 0.0, 0.0]);
+        // Eternal: the open screen's title in its own fonts and colours.
+        if let Some(spans) = styled_title(text) {
+            elements.push(MenuElement::TextSpans {
+                x,
+                y,
+                spans,
+                scale: FONT_SIZE * self.scale,
+                centered: false,
+            });
+            return;
+        }
         elements.push(MenuElement::TextFlat {
             x,
             y,
@@ -1006,4 +1017,43 @@ mod tests {
         ));
         assert!(drag.is_none());
     }
+}
+
+thread_local! {
+    /// Eternal: the open screen's title, plain and styled, when its styling
+    /// matters (see [`set_styled_title`]).
+    static STYLED_TITLE: std::cell::RefCell<Option<(String, Vec<crate::ui::text::TextSpan>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Eternal: keeps a screen title's styled runs when they draw differently
+/// from the plain grey label: a font of its own (servers draw whole menu
+/// backgrounds with a pack font's glyphs in the title), a colour, or an
+/// inline object. Vanilla draws the title component as sent.
+pub fn set_styled_title(plain: &str, spans: Vec<crate::ui::text::TextSpan>) {
+    let styled = spans.iter().any(|span| {
+        span.font.is_some()
+            || span.inline_object.is_some()
+            || span.color != super::common::SLOT_LABEL_COLOR
+            || span.bold
+            || span.italic
+            || span.underline
+            || span.strikethrough
+            || span.obfuscated
+    });
+    STYLED_TITLE.with(|title| {
+        *title.borrow_mut() = styled.then(|| (plain.to_owned(), spans));
+    });
+}
+
+/// Eternal: the styled runs for a label reading `plain`, when it is the open
+/// screen's styled title.
+fn styled_title(plain: &str) -> Option<Vec<crate::ui::text::TextSpan>> {
+    STYLED_TITLE.with(|title| {
+        title
+            .borrow()
+            .as_ref()
+            .filter(|(text, _)| !text.is_empty() && text == plain)
+            .map(|(_, spans)| spans.clone())
+    })
 }

@@ -3355,7 +3355,9 @@ impl AppCore {
                     container_id,
                     menu_type,
                     title,
+                    title_spans,
                 } => {
+                    crate::ui::container::set_styled_title(&title, title_spans); // Eternal
                     use pomme_item::ItemStack;
                     use pomme_registry::builtin::MenuKind;
 
