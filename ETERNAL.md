@@ -451,6 +451,34 @@ Gameplay additions, each saved with the other options:
   descriptions, over a darker background.
 
 Performance and fixes:
+- **Audit 6, tried and dropped** (2026-12-14): skipping the shader-pack
+  opaque-depth copy (the only pack fixture, Complementary, reads
+  `depthtex1`, so nothing was skipped), `Discard` stores on pack depth (every
+  pack depth is read later), drawing the sky after terrain, 4-vertex entity
+  shadows, a shared camera uniform (18 writes of ~1 KB, under 0.02 ms),
+  skipping animate-tick lookups in sections without such blocks (~1300
+  lookups a tick, no measurable gain), uploading only visible animated
+  sprites (uploads already read 0.00 ms) and network scratch buffers
+  (inbound packets already allocate once; the rest is test code). The perf
+  scenes are CPU-bound at 1280x685 (GPU 0.26-1.5 ms), so fill-rate savings
+  can't show there.
+- **Particles out of view build no quad** (`particle/cull.rs`): each frame a
+  particle's billboard sphere is tested against the camera frustum (widened
+  by about 7 degrees for view bobbing and hurt tilt) before its light is read
+  and its quad built, in both the serial and the Async Particles paths.
+  Vanilla 26.4 culls quad particles by their centre point
+  (`QuadParticleGroup`), so the sphere keeps everything vanilla draws; the
+  nautilus particle is never culled. With 16k particles
+  all behind the camera (`perf/eternal_particles_behind`): 3.6k/3.3k to
+  6.9k/5.4k fps on the first window, encode 0.16 to 0.04 ms; the later
+  windows go from 1.0-2.6k to 2.9-4.7k fps. With them all in view
+  (`perf/eternal_particles`) it is a wash (within run noise).
+- **Unfocused FPS** (Video Settings, `ui/menu/unfocused_fps.rs`): Off, 15,
+  30 or 60. A windowed or borderless window without focus draws at most that
+  many frames (never raising a lower limit); focus returns it to Max
+  Framerate at the next frame. Scripts and benchmarks are never throttled
+  (`attended`). Test: `ui/unfocused_fps` plus unit tests for the settings
+  round trip.
 - **No GPU idle-waits for skins and heads** (`renderer/util.rs`
   `Retired`): when a player leaves, a skin is replaced, or a menu's player
   heads change, the old textures used to be freed by waiting for the GPU to
