@@ -55,6 +55,7 @@ eternal-rhi = { path = "../eternal-rhi" }
 eternal-http = { path = "../eternal-http" }
 eternal-modrinth = { path = "../eternal-modrinth" }
 eternal-resources = { path = "../eternal-resources" }
+eternal-core = { path = "../eternal-core" }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and
 # stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).

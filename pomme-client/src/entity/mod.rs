@@ -1,6 +1,6 @@
 pub mod boat;
 pub mod body_rotation;
-pub mod components;
+pub use eternal_core::components; // Eternal: its own crate (2026-12-15)
 pub mod creaking;
 pub mod dimensions;
 pub mod display;

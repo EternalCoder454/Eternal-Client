@@ -19,7 +19,7 @@ const MIN_CAPACITY: usize = 256;
 const SLACK: usize = 6;
 
 /// Whether a collection of `len` entries in room for `cap` should shrink.
-pub(crate) fn is_sparse(len: usize, cap: usize) -> bool {
+pub fn is_sparse(len: usize, cap: usize) -> bool {
     cap >= MIN_CAPACITY && cap / SLACK > len
 }
 
@@ -28,7 +28,7 @@ fn target(len: usize) -> usize {
     len * 2
 }
 
-pub(crate) trait ShrinkSparse {
+pub trait ShrinkSparse {
     /// Shrinks if the collection is mostly empty; whether it did.
     fn shrink_sparse(&mut self) -> bool;
 }

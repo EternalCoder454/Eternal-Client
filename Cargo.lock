@@ -1734,6 +1734,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-core"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "glam",
+]
+
+[[package]]
 name = "eternal-http"
 version = "0.1.0"
 dependencies = [
@@ -4905,6 +4913,7 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "discord-rich-presence",
+ "eternal-core",
  "eternal-http",
  "eternal-image",
  "eternal-modrinth",

@@ -1,0 +1,10 @@
+[package]
+name = "eternal-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's dependency-free basics: entity components, sparse-collection shrinking, small helpers"
+
+[dependencies]
+crossbeam-channel = "0.5"
+glam = { workspace = true }

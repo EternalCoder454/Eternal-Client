@@ -54,7 +54,7 @@ mod zoom;
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
 mod server_plugins;
 mod shaderpack;
-mod shrink;
+use eternal_core::shrink; // Eternal: its own crate (2026-12-15)
 mod singleplayer;
 mod sky_probe; // Eternal
 #[cfg(test)]

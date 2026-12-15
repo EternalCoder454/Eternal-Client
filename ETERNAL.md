@@ -1307,5 +1307,12 @@ their old paths so callers don't change:
   `pomme-client/src/renderer/fonts`. Test helpers (`test_dir`, `test_pack`,
   `::test` constructors) are behind its `test-util` feature.
 
+- **`eternal-core`**: dependency-free basics: `entity/components.rs`
+  (`Position` and friends; `crate::entity::components` re-exports it),
+  `shrink.rs` and the platform-free half of `util.rs` (Java maths,
+  `JavaRandom`, `parallel_map`, `write_atomic`, `try_recv_live`,
+  `slowest_mean`); the client's `util.rs` keeps `open_url`, the Android app
+  handle and `exclude_from_backup`, and re-exports the rest.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.
