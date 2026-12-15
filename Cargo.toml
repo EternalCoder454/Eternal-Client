@@ -21,7 +21,6 @@ members = [
     "eternal-ui",
     "plugins/example-hud",
     "plugins/example-terrain",
-    "plugins/zoom",
     "tools/blockgen",
     "tools/ingame-test",
     "tools/protogen",

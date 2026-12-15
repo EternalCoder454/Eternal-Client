@@ -1167,6 +1167,8 @@ pub struct AppCore {
     pub user: UserData,
     /// Native plugins (Eternal Client).
     pub plugins: crate::plugins::PluginHost,
+    /// Eternal: Zoom (`crate::zoom`), built in.
+    pub zoom: crate::zoom::Zoom,
     pub presence: Option<DiscordPresence>,
     pub display_mode: DisplayMode,
     display_mode_override: Option<DisplayMode>,
@@ -1365,6 +1367,7 @@ impl AppCore {
 
         let mut core = Self {
             plugins: crate::plugins::PluginHost::default(),
+            zoom: crate::zoom::Zoom::load(&data_dirs.game_dir),
             user,
             presence,
             display_mode,
@@ -3646,7 +3649,8 @@ impl AppCore {
                             &mut env,
                         )
                     };
-                    // Eternal: a hidden player's chat is dropped (`ui::social`).
+                    // Eternal: a hidden player's chat is dropped
+                    // (`ui::social`).
                     let plugin_hidden = plugin_hidden
                         || crate::ui::social::hides_message(sender_uuid, self.user.uuid);
                     if let (Some(sender_uuid), Some(body)) = (sender_uuid, signed_body) {

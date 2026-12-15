@@ -95,7 +95,7 @@ action_categories! {
         fallback: "Eternal Client",
         ui_order: 8,
     },
-    // Eternal: the built-in Zoom plugin's keys.
+    // Eternal: Zoom's keys (`crate::zoom`).
     Zoom => {
         translation_id: None,
         fallback: "Zoom",
@@ -226,7 +226,7 @@ actions! {
         listed: true,
         defaults: [],
     },
-    // Eternal: the Zoom plugin reads these by id (plugins/zoom).
+    // Eternal: Zoom's keys (`crate::zoom`).
     Zoom => {
         id: "key.eternal.zoom",
         translation_id: None,

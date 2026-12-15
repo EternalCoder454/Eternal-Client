@@ -26,10 +26,19 @@ pub fn plugins_dir(game_dir: &Path) -> PathBuf {
 }
 
 /// The plugins that ship inside the game, as if installed: each runs
-/// through the same table a library's does, and can be turned off.
-fn builtins() -> [&'static PluginVTable; 1] {
-    static ZOOM: PluginVTable = api::vtable::<eternal_zoom::Zoom>();
-    [&ZOOM]
+/// through the same table a library's does, and can be turned off. None
+/// now: Zoom, the one there was, is part of the game (`crate::zoom`) since
+/// 2026-12-15. Tests run a probe through it.
+fn builtins() -> Vec<&'static PluginVTable> {
+    #[cfg(test)]
+    {
+        static PROBE: PluginVTable = api::vtable::<tests::Probe>();
+        vec![&PROBE]
+    }
+    #[cfg(not(test))]
+    {
+        Vec::new()
+    }
 }
 
 /// The plugins the player turned off, by key, in `config/plugins.json`.
@@ -802,6 +811,18 @@ unsafe extern "C" fn host_config_dir(raw: *mut HostCtx) -> RStr {
 mod tests {
     use super::*;
 
+    /// A built-in plugin that does nothing, for the host's tests.
+    pub(super) struct Probe;
+
+    impl api::Plugin for Probe {
+        const NAME: &'static str = "Probe";
+        const VERSION: &'static str = "0";
+
+        fn load(_ctx: &mut api::Ctx) -> Self {
+            Probe
+        }
+    }
+
     #[test]
     fn argb_unpacks_to_rgba() {
         assert_eq!(argb_to_rgba(0x80FF0000), [1.0, 0.0, 0.0, 128.0 / 255.0]);
@@ -815,7 +836,7 @@ mod tests {
             .into_iter()
             .map(|e| (e.name, e.builtin, e.enabled))
             .collect();
-        assert_eq!(names, [("Zoom".to_owned(), true, true)]);
+        assert_eq!(names, [("Probe".to_owned(), true, true)]);
     }
 
     #[test]
@@ -836,15 +857,15 @@ mod tests {
         let mut host = PluginHost::load(&dir);
         host.plugins[0].view.fov_scale = 0.25;
         assert_eq!(host.view().fov_scale, 0.25);
-        host.set_enabled("Zoom", false);
+        host.set_enabled("Probe", false);
         assert!(host.is_empty());
         assert_eq!(host.view(), ViewTweaks::default());
         let saved = std::fs::read_to_string(dir.join("config/plugins.json")).expect("saved");
-        assert!(saved.contains("\"Zoom\""));
+        assert!(saved.contains("\"Probe\""));
         let again = PluginHost::load(&dir);
         assert!(!again.entries()[0].enabled);
         drop(again);
-        host.set_enabled("Zoom", true);
+        host.set_enabled("Probe", true);
         assert!(!host.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -3750,6 +3750,7 @@ fn run_ticks(
             core.plugins
                 .dispatch(eternal_plugin_api::event::TICK, "", &mut env);
         }
+        core.zoom.tick();
     }
     gfx.renderer.tick_lightmap(lightmap_info(
         game,
@@ -3822,6 +3823,18 @@ pub fn update_game(
 
     // Eternal Client plugins: JOIN on the first frame in a world, then this
     // frame's key presses, before the game acts on them.
+    // Eternal: a middle click resets a zoom (and then does nothing else).
+    if game.input_live()
+        && core
+            .input
+            .just_pressed_mouse()
+            .contains(&winit::event::MouseButton::Middle)
+        && core.zoom.middle_click()
+    {
+        core.input.swallow_input(crate::app::input::InputKey::Mouse(
+            winit::event::MouseButton::Middle,
+        ));
+    }
     if !core.plugins.is_empty() {
         let mut env = crate::plugins::Env {
             player: Some(crate::plugins::player_info(game)),
@@ -3995,7 +4008,17 @@ pub fn update_game(
             &mut env,
         );
     }
-    gfx.renderer.set_plugin_view(core.plugins.view());
+    // Eternal: Zoom, built in, after the plugins; settings changed on the
+    // Zoom tab apply at once.
+    if let Some(settings) = core.menu.take_zoom_settings() {
+        core.zoom.set_settings(settings);
+    }
+    core.zoom.frame(
+        game.input_live().then_some(&core.input),
+        partial_tick.clamp(0.0, 1.0),
+    );
+    gfx.renderer
+        .set_plugin_view(crate::zoom::combine(core.plugins.view(), core.zoom.view()));
 
     let enter = core.input.enter_pressed();
     let tab = core.input.tab_pressed();
@@ -4477,8 +4500,10 @@ pub fn update_game(
             &game.boss_bars,
             game.show_debug,
             // Eternal: "first person" here only gates the crosshair,
-            // which a plugin (zoom) may hide.
-            gfx.renderer.is_first_person() && !core.plugins.view().hide_crosshair,
+            // which Zoom or a plugin may hide.
+            gfx.renderer.is_first_person()
+                && !core.plugins.view().hide_crosshair
+                && !core.zoom.view().hide_crosshair,
             gs,
             &attack,
             &|t, s| gfx.renderer.menu_text_width(t, s),
@@ -4501,8 +4526,11 @@ pub fn update_game(
         }
     }
 
-    // Eternal Client plugins draw over the HUD, under the sleep fade, titles
-    // and chat.
+    // Eternal: Zoom's vignette, then plugins, over the HUD, under the sleep
+    // fade, titles and chat.
+    if !benchmark_running && !game.hide_gui {
+        core.zoom.hud(&mut elements, sw, sh);
+    }
     if !core.plugins.is_empty() && !benchmark_running && !game.hide_gui {
         let mut env = crate::plugins::Env {
             player: Some(crate::plugins::player_info(game)),

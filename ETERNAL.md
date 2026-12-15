@@ -121,8 +121,10 @@ the game with `--no-plugins` to skip them all.
 
 ### Zoom
 
-Zoom is a plugin built into the game, after the Ok Zoomer mod's options,
-with the Zume mod's defaults (since 2026-12-13, at the user's request):
+Zoom is part of the game, after the Ok Zoomer mod's options, with the Zume
+mod's defaults (since 2026-12-13, at the user's request). It was a built-in
+plugin until 2026-12-15, when the user asked for it to be a native feature:
+it now runs in the game itself and can't be turned off like a plugin.
 
 - Hold **C** to zoom in 4x. The view eases out over 150 ms (3 ticks, a
   quartic ease-out), the cinematic camera smooths mouse look, and look
@@ -137,19 +139,20 @@ with the Zume mod's defaults (since 2026-12-13, at the user's request):
   since are kept.
 - Zoom, Zoom In, Zoom Out and Reset Zoom are in Key Binds under
   Zoom. The last three start unbound.
-- **Zoom's settings** (Settings > Plugins, below the plugin list) have Ok Zoomer's
+- **Zoom's settings** (Settings > Zoom, under Client) have Ok Zoomer's
   options: hold, toggle or persistent zoom; the zoom-in, zoom-out and scroll
   curves (instant, linear, smooth, sine, balanced, spring, ease out) and
   times; reduced sensitivity, its scale and its floor; the cinematic camera and its speed;
   hiding the crosshair, shrinking view bobbing, zooming the hands, a
   vignette overlay; and scrolling: on or off, middle-click reset, forgetting
   the zoom level, the default and maximum zoom and steps per doubling. Each
-  change is saved to `config/zoom.json` at once and applies on the next
-  zoom, in game too.
+  change is saved to `config/zoom.json` and applies at once, even with the
+  settings still open.
 
-Its source is [`plugins/zoom`](plugins/zoom/src/lib.rs). It runs through the
-same plugin table an installed library does, and can be turned off in Options
-> Plugins.
+Its source is [`pomme-client/src/zoom.rs`](pomme-client/src/zoom.rs). The game
+calls it each tick and frame, for the mouse wheel and a middle click, and for
+its vignette over the HUD; its view changes combine with any plugins' before
+they reach the camera.
 
 ### Writing one
 
@@ -379,7 +382,7 @@ Gameplay additions, each saved with the other options:
 - **Key Binds search**: Key Binds opens with its search box focused. Typing
   keeps the binds whose name, category or key holds every word typed
   ("zoom", "inventory", "left shift").
-- **Zoom** and **Settings > Plugins**: see [Plugins](#plugins).
+- **Settings > Zoom** and **Settings > Plugins**: see [Plugins](#plugins).
 - **Settings, Sodium-style** (`ui/menu/options/video_settings.rs`; Video
   Settings until 2026-12-13): categories down the left side
   (`video_settings/sidebar.rs`, since 2026-12-15; tabs across the top

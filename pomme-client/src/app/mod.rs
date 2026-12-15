@@ -1614,6 +1614,7 @@ impl ApplicationHandler for App {
                         };
                         if !matches!(update_result, GameUpdateResult::None) {
                             core.plugins.leave_world();
+                            core.zoom.leave();
                         }
 
                         match update_result {

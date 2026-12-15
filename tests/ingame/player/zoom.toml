@@ -1,7 +1,7 @@
-# Eternal's built-in Zoom plugin (after Ok Zoomer): holding C eases the view
-# in to 4x, the wheel zooms further while held, and letting go eases back.
-# Then Options > Plugins turns it off (C no longer zooms) and on again, and
-# the Key Binds search finds its keys.
+# Eternal's Zoom (after Ok Zoomer, built into the game): holding C eases the
+# view in to 4x, the wheel zooms further while held, and letting go eases
+# back. Then Settings' Zoom tab switches Zoom Mode to Toggle (it applies at
+# once), the Key Binds search finds its keys, and one press zooms and stays.
 
 [[step]]
 wait_ms = 2000
@@ -51,114 +51,7 @@ wait_ms = 1000
 [[step]]
 screenshot = "released"
 
-# Options > Settings > Plugins: turn Zoom off.
-[[step]]
-press = { action = "key.menu" }
-
-[[step]]
-cursor_to_button = "Options..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-# Settings' Plugins tab.
-[[step]]
-cursor_to_button = "Settings..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-cursor_to_button = "Plugins"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 500
-
-[[step]]
-screenshot = "plugins"
-
-[[step]]
-cursor_to_button = "Zoom: ON"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "plugins_off"
-
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-cursor_to_button = "Return to Game"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 500
-
-[[step]]
-key_down = { action = "key.eternal.zoom" }
-
-[[step]]
-wait_ms = 1000
-
-[[step]]
-screenshot = "zoom_off"
-
-[[step]]
-key_up = { action = "key.eternal.zoom" }
-
-# Back on, and the Key Binds search for its keys.
+# Options > Settings > Zoom.
 [[step]]
 press = { action = "key.menu" }
 
@@ -187,7 +80,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor_to_button = "Plugins"
+cursor_to_button = "Zoom"
 
 [[step]]
 mouse_down = "left"
@@ -196,25 +89,12 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-wait_ms = 300
+wait_ms = 500
 
 [[step]]
-cursor_to_button = "Zoom: OFF"
+screenshot = "zoom_tab"
 
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
-screenshot = "plugins_on"
-
-# Zoom's settings, further down the tab: Zoom Mode from Hold to Toggle,
-# saved at once.
+# Zoom Mode from Hold to Toggle, saved at once.
 [[step]]
 cursor_to_button = "Zoom Mode: Hold"
 
@@ -225,7 +105,7 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-wait_ms = 300
+expect = { button = "Zoom Mode: Toggle" }
 
 [[step]]
 screenshot = "zoom_settings"

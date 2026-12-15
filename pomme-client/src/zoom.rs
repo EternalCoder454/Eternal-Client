@@ -1,12 +1,13 @@
-//! Zoom, Eternal Client's take on the Ok Zoomer mod, as a plugin.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Eternal: Zoom, Eternal Client's take on the Ok Zoomer mod, built in.
 //!
 //! Hold the Zoom key (C) to zoom in 4x. While zoomed, scroll to zoom further
 //! or back, and middle-click to return to 4x. The zoom eases in and out over
 //! a few ticks, mouse look slows with it, and the crosshair hides. The
-//! settings are on the game's Zoom Settings screen (Options > Plugins >
-//! Zoom), which keeps them in `config/zoom.json` in the game folder; the
-//! plugin picks a change up within a second. The key binds are in Controls >
-//! Key Binds under Zoom.
+//! settings are on Settings' Zoom tab, which keeps them in `config/zoom.json`
+//! in the game folder and hands a change to the game at once. The key binds
+//! are in Controls > Key Binds under Zoom. (It was a built-in plugin until
+//! 2026-12-15; it runs in the game itself now.)
 //!
 //! The scroll and transition rules follow Ok Zoomer's: scroll step `s` zooms
 //! by `scroll_base ^ (s / scroll_resolution)`, and a transition eases the
@@ -19,15 +20,12 @@
 
 use std::path::{Path, PathBuf};
 
-use eternal_plugin_api::{Ctx, Flow, Plugin, ViewTweaks, argb};
+use eternal_plugin_api::ViewTweaks;
 use serde::{Deserialize, Serialize};
 
-/// The key binds, by their `options.txt` ids (see the game's action catalog).
-const ZOOM: &str = "key.eternal.zoom";
-const ZOOM_IN: &str = "key.eternal.zoomIn";
-const ZOOM_OUT: &str = "key.eternal.zoomOut";
-const ZOOM_RESET: &str = "key.eternal.zoomReset";
-const MIDDLE_MOUSE: &str = "key.mouse.middle";
+use crate::app::input::InputState;
+use crate::app::input::action::Action;
+use crate::renderer::pipelines::menu_overlay::MenuElement;
 
 /// How the Zoom key works.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -469,98 +467,62 @@ fn lerp(t: f32, from: f32, to: f32) -> f32 {
     from + (to - from) * t
 }
 
-/// The plugin: the zoom state plus the keys' last positions, to see presses.
+/// Zoom in a world: the zoom state plus the keys' last positions, to see
+/// presses, and the view it asked for this frame.
 pub struct Zoom {
     state: ZoomState,
-    settings_path: Option<PathBuf>,
-    /// The settings file's last change, and frames since it was checked.
-    settings_changed: Option<std::time::SystemTime>,
-    frames_since_check: u32,
     zoom_held: bool,
     in_held: bool,
     out_held: bool,
     reset_held: bool,
     partial_tick: f32,
+    view: ViewTweaks,
 }
 
 impl Zoom {
-    fn modified(&self) -> Option<std::time::SystemTime> {
-        let path = self.settings_path.as_ref()?;
-        std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    /// Zoom with the settings in `config/zoom.json` under `game_dir`.
+    pub fn load(game_dir: &Path) -> Self {
+        Self::new(Settings::load(&settings_path(game_dir)))
     }
 
-    /// Takes the settings file's values, keeping a zoom in progress.
-    fn reload(&mut self) {
-        self.settings_changed = self.modified();
-        if let Some(path) = &self.settings_path {
-            let settings = Settings::load(path);
-            if settings != self.state.settings {
-                self.state.step = self.state.step.min(settings.scroll_step_limit);
-                self.state.settings = settings;
-            }
-        }
-    }
-
-    /// About once a second, reloads the settings if the Zoom Settings
-    /// screen (or anyone) changed the file.
-    fn watch_settings(&mut self) {
-        self.frames_since_check += 1;
-        if self.frames_since_check < 30 {
-            return;
-        }
-        self.frames_since_check = 0;
-        if self.modified() != self.settings_changed {
-            self.reload();
-        }
-    }
-}
-
-impl Plugin for Zoom {
-    const NAME: &'static str = "Zoom";
-    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-
-    fn load(ctx: &mut Ctx) -> Self {
-        let settings_path = ctx.config_dir().map(|dir| dir.join(SETTINGS_FILE));
-        let settings = settings_path
-            .as_deref()
-            .map(Settings::load)
-            .unwrap_or_default();
-        let settings_changed = settings_path
-            .as_ref()
-            .and_then(|path| std::fs::metadata(path).and_then(|m| m.modified()).ok());
-        Zoom {
+    pub fn new(settings: Settings) -> Self {
+        Self {
             state: ZoomState::new(settings),
-            settings_path,
-            settings_changed,
-            frames_since_check: 0,
             zoom_held: false,
             in_held: false,
             out_held: false,
             reset_held: false,
             partial_tick: 0.0,
+            view: ViewTweaks::default(),
         }
     }
 
-    fn join(&mut self, _ctx: &mut Ctx) {
-        // Picks up edits to zoom.json made since the last world.
-        self.reload();
+    /// Takes changed settings, keeping a zoom in progress.
+    pub fn set_settings(&mut self, settings: Settings) {
+        if settings != self.state.settings {
+            self.state.step = self.state.step.min(settings.scroll_step_limit);
+            self.state.settings = settings;
+        }
     }
 
-    fn leave(&mut self, _ctx: &mut Ctx) {
+    /// Leaving a world: unzoomed, the keys forgotten.
+    pub fn leave(&mut self) {
         let settings = self.state.settings.clone();
-        self.state = ZoomState::new(settings);
-        self.zoom_held = false;
+        *self = Self::new(settings);
     }
 
-    fn tick(&mut self, _ctx: &mut Ctx) {
+    pub fn tick(&mut self) {
         self.state.tick();
     }
 
-    fn frame(&mut self, ctx: &mut Ctx, partial_tick: f32) {
+    /// Reads the keys (`None` while a screen has the input, so they read as
+    /// up) and works out this frame's view.
+    pub fn frame(&mut self, input: Option<&InputState>, partial_tick: f32) {
         self.partial_tick = partial_tick;
-        self.watch_settings();
-        let held = ctx.action_down(ZOOM);
-        let pressed = ctx.action_pressed(ZOOM) || held && !self.zoom_held;
+        let down = |action: Action| input.is_some_and(|i| i.action_held(action));
+        let just = |action: Action| input.is_some_and(|i| i.action_input_just_pressed(action));
+        let held = down(Action::Zoom);
+        let pressed = just(Action::Zoom) || held && !self.zoom_held;
         self.zoom_held = held;
         match self.state.settings.zoom_mode {
             ZoomMode::Hold => self.state.set_active(held),
@@ -572,16 +534,16 @@ impl Plugin for Zoom {
             }
             ZoomMode::Persistent => self.state.set_active(true),
         }
-        let mut edge = |id: &str, last: &mut bool| {
-            let now = ctx.action_down(id);
-            let pressed = ctx.action_pressed(id) || now && !*last;
+        let edge = |action: Action, last: &mut bool| {
+            let now = down(action);
+            let pressed = just(action) || now && !*last;
             *last = now;
             pressed
         };
         let (zoom_in, zoom_out, reset) = (
-            edge(ZOOM_IN, &mut self.in_held),
-            edge(ZOOM_OUT, &mut self.out_held),
-            edge(ZOOM_RESET, &mut self.reset_held),
+            edge(Action::ZoomIn, &mut self.in_held),
+            edge(Action::ZoomOut, &mut self.out_held),
+            edge(Action::ZoomReset, &mut self.reset_held),
         );
         if self.state.active {
             if zoom_in {
@@ -594,33 +556,42 @@ impl Plugin for Zoom {
                 self.state.reset();
             }
         }
-        ctx.set_view(&self.state.view(partial_tick));
+        self.view = self.state.view(partial_tick);
     }
 
-    fn scroll(&mut self, _ctx: &mut Ctx, delta: f64) -> Flow {
+    /// The view asked for at the last frame.
+    pub fn view(&self) -> ViewTweaks {
+        self.view
+    }
+
+    /// The mouse wheel in a world: true if zoom took it.
+    pub fn scroll(&mut self, delta: f64) -> bool {
         let s = &self.state.settings;
         let scrollable = s.zoom_scrolling
             && self.state.active
             && (s.zoom_mode != ZoomMode::Persistent || self.zoom_held);
         if !scrollable || delta == 0.0 {
-            return Flow::Continue;
+            return false;
         }
         // A wheel line is a step, as one notch is.
         for _ in 0..(delta.abs().round() as u32).clamp(1, 100) {
             self.state.scroll(delta > 0.0);
         }
-        Flow::Cancel
+        true
     }
 
-    fn key_pressed(&mut self, _ctx: &mut Ctx, key: &str) -> Flow {
-        if key == MIDDLE_MOUSE && self.state.settings.reset_zoom_with_mouse && self.state.active {
+    /// A middle click in a world: true if it reset the zoom (and so does
+    /// nothing else).
+    pub fn middle_click(&mut self) -> bool {
+        if self.state.settings.reset_zoom_with_mouse && self.state.active {
             self.state.reset();
-            return Flow::Cancel;
+            return true;
         }
-        Flow::Continue
+        false
     }
 
-    fn hud(&mut self, ctx: &mut Ctx) {
+    /// The vignette overlay, over the HUD; `sw`/`sh` in window pixels.
+    pub fn hud(&self, elements: &mut Vec<MenuElement>, sw: f32, sh: f32) {
         if self.state.settings.zoom_overlay != Overlay::Vignette {
             return;
         }
@@ -629,29 +600,52 @@ impl Plugin for Zoom {
             return;
         }
         // Bands from the edge in, darkest outside: a soft vignette.
-        let screen = ctx.screen();
-        let (w, h) = (
-            screen.width / screen.gui_scale,
-            screen.height / screen.gui_scale,
-        );
         const BANDS: u32 = 16;
-        let depth = w.min(h) * 0.3;
+        let depth = sw.min(sh) * 0.3;
         let band = depth / BANDS as f32;
+        let mut rect = |x: f32, y: f32, w: f32, h: f32, alpha: f32| {
+            elements.push(MenuElement::Rect {
+                x,
+                y,
+                w,
+                h,
+                corner_radius: 0.0,
+                color: [0.0, 0.0, 0.0, alpha],
+            });
+        };
         for i in 0..BANDS {
             let inset = i as f32 * band;
             let alpha = (1.0 - i as f32 / BANDS as f32).powi(2) * 0.55 * fade;
-            let color = argb((alpha * 255.0) as u8, 0, 0, 0);
-            ctx.draw_rect(inset, inset, w - 2.0 * inset, band, color);
-            ctx.draw_rect(inset, h - inset - band, w - 2.0 * inset, band, color);
-            ctx.draw_rect(inset, inset + band, band, h - 2.0 * (inset + band), color);
-            ctx.draw_rect(
-                w - inset - band,
+            rect(inset, inset, sw - 2.0 * inset, band, alpha);
+            rect(inset, sh - inset - band, sw - 2.0 * inset, band, alpha);
+            rect(inset, inset + band, band, sh - 2.0 * (inset + band), alpha);
+            rect(
+                sw - inset - band,
                 inset + band,
                 band,
-                h - 2.0 * (inset + band),
-                color,
+                sh - 2.0 * (inset + band),
+                alpha,
             );
         }
+    }
+}
+
+/// `config/zoom.json` in the game folder.
+pub fn settings_path(game_dir: &Path) -> PathBuf {
+    game_dir.join("config").join(SETTINGS_FILE)
+}
+
+/// Two sets of view changes together, as the plugin host folds its
+/// plugins'.
+pub fn combine(a: ViewTweaks, b: ViewTweaks) -> ViewTweaks {
+    ViewTweaks {
+        fov_scale: a.fov_scale * b.fov_scale,
+        hand_fov_scale: a.hand_fov_scale * b.hand_fov_scale,
+        look_scale: a.look_scale * b.look_scale,
+        smooth_camera: a.smooth_camera.max(b.smooth_camera),
+        bob_scale: a.bob_scale * b.bob_scale,
+        hide_crosshair: a.hide_crosshair || b.hide_crosshair,
+        ..a
     }
 }
 

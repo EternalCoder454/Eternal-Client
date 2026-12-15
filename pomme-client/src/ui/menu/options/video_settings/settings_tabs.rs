@@ -9,9 +9,8 @@
 //! The options those screens drew but never did anything (High Contrast,
 //! Glint Speed and the like) are left out.
 
-use eternal_zoom::{Overlay, Settings, Transition, ZoomMode};
-
 use super::*;
+use crate::zoom::{Overlay, Settings, Transition, ZoomMode};
 
 /// Opens Key Binds from a row.
 pub(super) const KEY_BINDS: &str = "Key Binds...";
@@ -502,11 +501,11 @@ impl MainMenu {
             .parent()
             .unwrap_or(&self.plugins_dir)
             .join("config")
-            .join(eternal_zoom::SETTINGS_FILE)
+            .join(crate::zoom::SETTINGS_FILE)
     }
 
-    /// Saves `changed` if it differs from what's loaded. The plugin picks
-    /// the file up within a second.
+    /// Saves `changed` if it differs from what's loaded, and hands it to
+    /// the game (`take_zoom_settings`), so it applies at once.
     fn store_zoom_settings(&mut self, changed: Settings) {
         if self.zoom_settings.as_ref() == Some(&changed) {
             return;
@@ -514,6 +513,7 @@ impl MainMenu {
         if let Err(error) = changed.save(&self.zoom_settings_path()) {
             tracing::warn!("Couldn't save the zoom settings: {error}");
         }
+        self.zoom_settings_changed = Some(changed.clone());
         self.zoom_settings = Some(changed);
     }
 
@@ -564,6 +564,11 @@ impl MainMenu {
              starts.",
         ));
 
+        vec![plugins]
+    }
+
+    /// The Zoom tab: Zoom's settings (`crate::zoom`).
+    pub(super) fn zoom_groups(&mut self) -> Vec<Vec<Opt>> {
         let s = self.zoom_settings_now();
         let zoom = vec![
             header("Zoom"),
@@ -684,7 +689,7 @@ impl MainMenu {
         ];
         let mut reset = setting(RESET_ZOOM, "Puts every Zoom setting back to its default.");
         reset.enabled = s != Settings::default();
-        vec![plugins, zoom, look, appearance, scrolling, vec![reset]]
+        vec![zoom, look, appearance, scrolling, vec![reset]]
     }
 
     /// A click on the Plugins tab.

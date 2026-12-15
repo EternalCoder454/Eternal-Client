@@ -13,10 +13,10 @@ pub(crate) mod disk_writer;
 mod eternal;
 mod friends_layout;
 mod friends_screen;
-mod social_screen; // Eternal: the Social Interactions screen
 pub(crate) mod helpers;
 mod main_screen;
-mod presence; // Eternal
+mod presence;
+mod social_screen; // Eternal: the Social Interactions screen // Eternal
 // Eternal: the Modrinth pack browser's screens.
 pub(crate) mod modrinth;
 // Eternal: a shader pack's settings screen.
@@ -978,7 +978,7 @@ enum Screen {
     OptionsCredits,
     /// Eternal: turning plugins on and off.
     OptionsPlugins,
-    /// Eternal: the built-in Zoom plugin's settings.
+    /// Eternal: Zoom's settings (`crate::zoom`), a tab of Settings.
     OptionsZoom,
     CreditsRoll,
     DebugOptions,
@@ -1151,7 +1151,9 @@ pub struct MainMenu {
     pub plugin_entries: Vec<crate::plugins::PluginEntry>,
     pub plugin_toggles: Vec<(String, bool)>,
     /// The Zoom settings screen's copy of `config/zoom.json`.
-    zoom_settings: Option<eternal_zoom::Settings>,
+    zoom_settings: Option<crate::zoom::Settings>,
+    /// Zoom settings changed on the Zoom tab, for the game to take.
+    zoom_settings_changed: Option<crate::zoom::Settings>,
     edit_name: TextFieldState,
     edit_address: TextFieldState,
     /// The add or edit server screen's `CycleButton`.
@@ -1477,6 +1479,7 @@ impl MainMenu {
             plugin_entries: Vec::new(),
             plugin_toggles: Vec::new(),
             zoom_settings: None,
+            zoom_settings_changed: None,
             // Eternal: scanned when the list opens, off the main thread.
             world_list: crate::ui::world_list::WorldList::empty(&saves_dir),
             world_scan: None,
@@ -1909,6 +1912,11 @@ impl MainMenu {
         } else {
             self.flush_settings(key_bindings);
         }
+    }
+
+    /// Eternal: Zoom settings changed on the Zoom tab since the last call.
+    pub fn take_zoom_settings(&mut self) -> Option<crate::zoom::Settings> {
+        self.zoom_settings_changed.take()
     }
 
     pub fn take_options_saved(&mut self) -> bool {

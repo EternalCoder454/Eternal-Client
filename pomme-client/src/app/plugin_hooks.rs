@@ -3,9 +3,12 @@
 
 use super::core::AppCore;
 
-/// The mouse wheel in a world with no screen: a plugin (zoom) may take it,
-/// else it moves the hotbar.
+/// The mouse wheel in a world with no screen: Zoom, then a plugin, may take
+/// it, else it moves the hotbar.
 pub(crate) fn scroll_world(core: &mut AppCore, scroll: f32) {
+    if core.zoom.scroll(f64::from(scroll)) {
+        return;
+    }
     let taken = !core.plugins.is_empty() && scroll != 0.0 && {
         let mut env = crate::plugins::Env {
             input: Some(&core.input),

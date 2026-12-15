@@ -42,7 +42,12 @@ fn sections() -> Vec<(&'static str, Vec<VideoTab>)> {
         ),
         (
             "Client",
-            pick(&[VideoTab::Plugins, VideoTab::Profiles, VideoTab::Updates]),
+            pick(&[
+                VideoTab::Zoom,
+                VideoTab::Plugins,
+                VideoTab::Profiles,
+                VideoTab::Updates,
+            ]),
         ),
         ("", pick(&[VideoTab::Experimental])),
     ]
@@ -60,6 +65,7 @@ impl VideoTab {
             Self::Chat => 0xFFFF55,          // yellow
             Self::Accessibility => 0x00AAAA, // dark aqua
             Self::Voice => 0x00AA00,         // dark green
+            Self::Zoom => 0xAA0000,          // dark red
             Self::Plugins => 0xAA00AA,       // purple
             Self::Profiles => 0xAAAAAA,      // grey
             Self::Updates => 0xFFFFFF,       // white

@@ -48,6 +48,7 @@ mod position;
 mod recipe;
 mod renderer;
 pub(crate) mod resources;
+mod zoom;
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]

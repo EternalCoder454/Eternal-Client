@@ -35,6 +35,8 @@ pub(crate) enum VideoTab {
     Chat,
     Accessibility,
     Plugins,
+    /// Eternal: Zoom's settings (`crate::zoom`).
+    Zoom,
     /// Eternal: proximity voice chat (`crate::voice`).
     Voice,
     /// Eternal: options still being tried out, in red.
@@ -53,6 +55,7 @@ impl VideoTab {
                 Self::Controls,
                 Self::Chat,
                 Self::Accessibility,
+                Self::Zoom,
                 Self::Plugins,
                 Self::Voice,
                 Self::Profiles,
@@ -67,6 +70,7 @@ impl VideoTab {
                 Self::Controls,
                 Self::Chat,
                 Self::Accessibility,
+                Self::Zoom,
                 Self::Plugins,
                 Self::Voice,
                 Self::Profiles,
@@ -82,7 +86,8 @@ impl VideoTab {
             Screen::OptionsControls | Screen::OptionsMouse => Self::Controls,
             Screen::OptionsChatSettings => Self::Chat,
             Screen::OptionsAccessibility => Self::Accessibility,
-            Screen::OptionsPlugins | Screen::OptionsZoom => Self::Plugins,
+            Screen::OptionsPlugins => Self::Plugins,
+            Screen::OptionsZoom => Self::Zoom,
             _ => return None,
         })
     }
@@ -99,6 +104,7 @@ impl VideoTab {
             Self::Chat => "Chat",
             Self::Accessibility => "Accessibility",
             Self::Plugins => "Plugins",
+            Self::Zoom => "Zoom",
             Self::Voice => "Voice Chat",
             Self::Experimental => "Experimental",
         }
@@ -738,6 +744,7 @@ impl MainMenu {
             VideoTab::Chat => self.chat_groups(),
             VideoTab::Accessibility => self.accessibility_groups(),
             VideoTab::Plugins => self.plugin_groups(),
+            VideoTab::Zoom => self.zoom_groups(),
             VideoTab::Voice => self.voice_groups(),
             // Eternal: options still being tried out.
             VideoTab::Experimental => vec![vec![button(
@@ -1066,8 +1073,8 @@ impl MainMenu {
             WHITE,
         );
 
-        // Eternal: the Plugins tab's rows have handlers of their own.
-        let plugins = self.video_tab == VideoTab::Plugins;
+        // Eternal: the Plugins and Zoom tabs' rows have handlers of their own.
+        let plugins = matches!(self.video_tab, VideoTab::Plugins | VideoTab::Zoom);
         let voice = self.video_tab == VideoTab::Voice;
         if let Some((prefix, v)) = slid {
             if plugins {

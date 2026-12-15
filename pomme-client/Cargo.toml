@@ -106,7 +106,6 @@ simdnbt = "0.10"
 scopeguard = "1.2"
 libloading = "0.9"
 eternal-plugin-api = { path = "../eternal-plugin-api" }
-eternal-zoom = { path = "../plugins/zoom" }
 # Eternal: Simple Voice Chat protocol, Opus and the UDP session (proximity voice).
 pomme-voice = { path = "../pomme-voice" }
 # Eternal: GPUI is large and no screen uses it yet; see the `eternal-ui` feature.

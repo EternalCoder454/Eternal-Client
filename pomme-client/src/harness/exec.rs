@@ -130,7 +130,7 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
             if game.gui_open() || game.options_from_game || game.progress_open() {
                 core.input.on_menu_scroll_xy(0.0, *y);
             } else {
-                // Eternal: the world's wheel, plugins first (zoom).
+                // Eternal: the world's wheel, Zoom and plugins first.
                 crate::app::scroll_world(core, *y);
             }
             Ok(Value::Null)
