@@ -663,17 +663,38 @@ fn cpu_name() -> Option<String> {
     Some(with_threads(name))
 }
 
-#[cfg(not(target_os = "linux"))]
+// Eternal: Windows reads them from the system too.
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+fn game_memory() -> Option<u64> {
+    windows::game_memory()
+}
+
+#[cfg(windows)]
+fn system_memory() -> Option<(u64, u64)> {
+    windows::system_memory()
+}
+
+#[cfg(windows)]
+fn cpu_name() -> Option<String> {
+    Some(with_threads(
+        windows::cpu_name().unwrap_or_else(|| std::env::consts::ARCH.to_owned()),
+    ))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn game_memory() -> Option<u64> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn system_memory() -> Option<(u64, u64)> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn cpu_name() -> Option<String> {
     Some(with_threads(std::env::consts::ARCH.to_owned()))
 }
