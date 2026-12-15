@@ -127,6 +127,11 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     bool foliage = cls == MAT_LEAVES || cls == MAT_PLANT;
     float wrap = foliage ? 0.2 : 0.0;
     float ndl = clamp((dot(n, l) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    // Eternal: a low sun (sunrise, sunset) is still a strong light: surfaces it
+    // reaches get a floor on their cosine so lit ground reads bright and
+    // golden, and the shadow edge, not the cosine, makes the contrast.
+    float low_sun = (1.0 - smoothstep(0.04, 0.40, l.y)) * step(-0.05, sun_dir.w);
+    if (ndl > 0.0) ndl = mix(ndl, max(ndl, 0.25 + 0.20 * vivid), low_sun * smoothstep(0.0, 0.08, ndl));
     float sky = light.y;
     float sky_gate = smoothstep(0.30, 0.85, sky);
     vec3 sun = light_color.rgb * ndl * sky_gate * shade;
@@ -136,6 +141,7 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     // the sky fill is held down (Vivid further) so cast shadows and faces
     // out of the sun read dark, like the references.
     float day_fill = mix(1.0, mix(0.62, 0.50, vivid), light_color.w);
+    day_fill *= 1.0 - 0.40 * low_sun; // Eternal: dark, crisp shadows at a low sun
     vec3 sky_amb = mix(vec3(luma(ambient.rgb)), ambient.rgb, mix(0.8, 0.55, light_color.w)) * 1.25 * hemi * (sky * sky) * day_fill;
     float block = light.x;
     if (dyn_info.x > 0.5) block = max(block, native_dynamic_level(rel) / 15.0);
@@ -149,7 +155,7 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     vec3 fill = light_color.rgb * 0.08 * (1.0 - abs(n.y)) * sky_gate * sky;
     float occlusion = ao_sun;
     vec3 lit = sun * ao_sun + (sky_amb + fill) * mix(0.25, 1.0, ao_sky) + block_light * ao_sun
-        + ambient.w * (world.x < 0.5 ? vec3(1.0) : world.x < 1.5 ? vec3(1.0, 0.72, 0.58) : vec3(0.50, 0.40, 1.0)); // Eternal: the Nether's floor glow is warm, the End's violet
+        + ambient.w * (world.x < 0.5 ? vec3(1.0) : world.x < 1.5 ? vec3(1.0, 0.70, 0.46) : vec3(0.42, 0.26, 1.0)); // Eternal: the Nether's floor glow is warm, the End's violet
     vec3 diffuse_albedo = cls == MAT_METAL ? albedo * 0.6 : albedo;
     vec3 result = diffuse_albedo * (foliage ? 0.85 : 1.0) * lit;
 
@@ -157,6 +163,8 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     if (foliage) {
         float toward = clamp(dot(view, l), 0.0, 1.0);
         float through = (0.04 + 0.96 * pow(toward, 2.0)) * sky_gate * mix(1.0, shade, 0.7);
+        // Eternal: leaves seen against a low sun are dark silhouettes with a faint rim.
+        through *= 1.0 - 0.88 * low_sun;
         vec3 glow = albedo * mix(vec3(1.0), vec3(1.15, 1.3, 0.55), 0.6);
         result += glow * light_color.rgb * through * (1.0 + 0.3 * vivid) * occlusion;
     }

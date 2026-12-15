@@ -124,11 +124,11 @@ impl NativeFrame {
         let shadows = overworld && shadow_light(i.settings, i.sun_angle, i.moon_angle).is_some();
 
         let day = smoothstep(-0.10, 0.20, sun.y);
-        let sun_strength = smoothstep(-0.08, 0.12, sun.y);
+        let sun_strength = smoothstep(-0.07, 0.05, sun.y);
         // Low sun is warm; high sun nearly white with a hint of cream.
         let warm = 1.0 - smoothstep(0.05, 0.50, sun.y);
-        let sun_color = Vec3::new(1.0, 0.94, 0.84).lerp(Vec3::new(1.0, 0.50, 0.20), warm)
-            * (1.85 - 0.5 * warm)
+        let sun_color = Vec3::new(1.0, 0.94, 0.84).lerp(Vec3::new(1.0, 0.54, 0.20), warm)
+            * (1.85 + 0.40 * warm)
             * sun_strength;
         // The moon lights less the less of it is lit: a new moon is dark.
         let phase_angle = f32::from(i.moon_phase % 8) * std::f32::consts::FRAC_PI_4;
@@ -157,8 +157,8 @@ impl NativeFrame {
         // the End's a dim purple.
         let (ambient, floor) = match i.dimension.round() as u32 {
             0 => (ambient, 0.006),
-            1 => (Vec3::new(0.05, 0.03, 0.025), 0.120),
-            _ => (Vec3::new(0.055, 0.042, 0.125), 0.085),
+            1 => (Vec3::new(0.05, 0.03, 0.025), 0.195),
+            _ => (Vec3::new(0.110, 0.055, 0.340), 0.200),
         };
         let vivid = i.settings.style == Style::Vivid;
         let (w, h) = (i.extent.0.max(1) as f32, i.extent.1.max(1) as f32);

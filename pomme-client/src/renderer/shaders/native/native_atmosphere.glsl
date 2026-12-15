@@ -113,7 +113,10 @@ vec3 native_sky_base(vec3 dir) {
     vec2 daz = normalize(vec2(dir.x, dir.z) + vec2(1e-4, 0.0));
     float az = max(dot(saz, daz), 0.0);
     float band = exp(-max(dir.y, 0.0) * 5.5);
-    col += strength * band * (0.30 + 0.70 * pow(az, 3.0)) * vec3(1.0, 0.52, 0.2) * 1.0;
+    // Eternal: the pale horizon turns gold towards the sun before the band is added.
+    float gold_w = clamp(k, 0.0, 1.0) * (0.35 + 0.65 * pow(az, 2.0)) * exp(-up * 1.9) * (1.0 - 0.8 * time_rain.y);
+    col = mix(col, vec3(1.0, 0.60, 0.27) * max(luma(col), 0.30) * 1.55, gold_w * 0.72);
+    col += strength * band * (0.30 + 0.70 * pow(az, 3.0)) * vec3(1.0, 0.52, 0.2) * 1.15;
     float wash = smoothstep(0.02, 0.35, dir.y) * (1.0 - smoothstep(0.4, 0.95, dir.y));
     col += strength * wash * pow(az, 2.0) * vec3(0.40, 0.20, 0.22) * 0.22;
 
@@ -230,7 +233,10 @@ vec3 native_nether_haze() {
     // channel is about 0.58, keeping its hue, then add a warm floor.
     vec3 d = pow(max(sky_horizon.rgb, vec3(0.0)), vec3(1.0 / 2.2));
     float gain = clamp(0.58 / max(max(d.r, max(d.g, d.b)), 0.04), 1.0, 4.2);
-    d = d * gain + vec3(0.060, 0.016, 0.006) * (1.0 - clamp(gain - 1.0, 0.0, 1.0) * 0.5);
+    // the warm floor only where the hue is already warm, so warped stays violet
+    float warm = clamp((d.r - d.b) * 4.0 + 0.35, 0.0, 1.0);
+    d.g = mix(d.g, d.r * 0.50, 0.30 * warm); // Eternal: wastes and basalt lean orange-brown, not brick red
+    d = d * gain + vec3(0.085, 0.034, 0.011) * warm * (1.0 - clamp(gain - 1.0, 0.0, 1.0) * 0.5);
     return pow(clamp(d, 0.0, 1.0), vec3(2.2)) * 0.62;
 }
 
@@ -239,20 +245,28 @@ vec3 native_nether_haze() {
 float native_nether_fog(float dist) {
     float rd = max(fog_color.w, 96.0);
     float d = dist / (rd * 0.75);
-    return min(1.0 - exp(-pow(d, 1.5)), 0.97);
+    return min(1.0 - exp(-pow(d, 1.5)), 0.92);
 }
 
 // The End's sky: a dark purple-black dome, a few nebula veils in violet and
 // teal, and a scatter of fixed stars.
 vec3 native_end_sky(vec3 dir) {
     float up = dir.y;
-    vec3 col = mix(vec3(0.0300, 0.0170, 0.0520), vec3(0.0060, 0.0040, 0.0150), smoothstep(-0.25, 0.9, up));
+    // Eternal: a violet dome, lighter and pinker at the horizon, with soft
+    // wavering bands of nebula.
+    vec3 col = mix(vec3(0.200, 0.085, 0.400), vec3(0.024, 0.011, 0.080), smoothstep(-0.10, 0.60, up));
     vec3 p = dir * 2.3 + vec3(0.0, time_rain.x * 0.002, 0.0);
     float n1 = vnoise3(p * 1.3 + 4.0);
     float n2 = vnoise3(p * 2.9 + 11.0);
-    float veil = smoothstep(0.45, 0.85, n1 * 0.7 + n2 * 0.4);
-    float band = exp(-pow(abs(dir.y * 1.6 + 0.35 * (n2 - 0.5)), 2.0) * 3.0);
-    col += veil * band * vec3(0.045, 0.016, 0.085) + veil * vec3(0.006, 0.018, 0.034) * (1.0 - band);
+    float wob = (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.22;
+    float ph = (up + wob) * 5.5;
+    float bands = 0.5 + 0.5 * sin(ph);
+    bands = smoothstep(0.15, 0.85, bands);
+    float lowband = exp(-max(up + wob * 0.6, 0.0) * 2.2);
+    col *= 0.80 + 0.40 * bands;
+    col += lowband * vec3(0.17, 0.06, 0.26) * (0.45 + 0.55 * bands);
+    float veil = smoothstep(0.5, 0.9, n1 * 0.7 + n2 * 0.4);
+    col += veil * vec3(0.040, 0.014, 0.090) + veil * vec3(0.004, 0.016, 0.030) * (1.0 - lowband);
     // Stars: a grid of cells on the sphere, one in about twelve holds one.
     vec3 sp = dir * 95.0;
     ivec3 cell = ivec3(floor(sp));
@@ -272,14 +286,14 @@ vec3 native_end_sky(vec3 dir) {
 
 // What a ray that hits no terrain sees in the Nether (haze) or the End.
 vec3 native_dim_sky(vec3 dir) {
-    return world.x < 1.5 ? native_nether_haze() : native_end_sky(dir);
+    return world.x < 1.5 ? native_nether_haze() * mix(1.0, 0.78, smoothstep(0.0, 0.8, dir.y)) : native_end_sky(dir);
 }
 
 // The colour terrain fades into, by dimension.
 vec3 native_dim_fog_color(vec3 dir) {
     if (world.x < 1.5) return native_nether_haze();
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 0.01, 0.0));
-    return mix(vec3(0.0300, 0.0170, 0.0520), vec3(0.0090, 0.0060, 0.0200), smoothstep(0.0, 0.5, d.y));
+    return mix(vec3(0.200, 0.085, 0.400), vec3(0.110, 0.050, 0.260), smoothstep(0.0, 0.5, d.y)); // Eternal: the violet haze
 }
 
 float native_dim_fog(float dist) {
@@ -467,6 +481,11 @@ vec4 native_clouds_volume(vec3 dir, vec3 eye) {
 // back to display gamma with a hair of dither against banding in the sky.
 vec3 look_tonemap(vec3 c, vec2 frag) {
     c *= style.y * 0.88;
+    // Eternal: very bright emissives (lava, fire, magma) roll off towards a hot
+    // cream-white, keeping a little of their hue, instead of staying orange.
+    float peak = max(c.r, max(c.g, c.b));
+    float hot = smoothstep(1.8, 6.0, peak);
+    c = mix(c, vec3(peak) * mix(vec3(1.0), c / max(peak, 1e-4), 0.55), hot * 0.6);
     float l = luma(c);
     // Vibrance: strongly coloured surfaces (concrete, wool, ores) gain a
     // little more than already-muted ones (grass, stone).

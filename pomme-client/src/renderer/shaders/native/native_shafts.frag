@@ -61,7 +61,7 @@ void main() {
     // Air in front of the pixel: nothing right at the camera, all of it in
     // the sky.
     float depth = texelFetch(sampler2D(g_hdr, s_near), ivec2(clamp(uv, vec2(0.0), vec2(0.9999)) * screen.xy), 0).a;
-    float air = depth <= 0.0 ? 0.45 : 1.0 - exp(-depth * 0.02);
+    float air = depth <= 0.0 ? 0.45 : 0.55 * (1.0 - exp(-depth * 0.02)); // Eternal: less haze veil over lit ground
 
     float warm = 1.0 - smoothstep(0.05, 0.5, l.y);
     vec3 tint = light_color.rgb / max(max(light_color.r, light_color.g), max(light_color.b, 1e-3));

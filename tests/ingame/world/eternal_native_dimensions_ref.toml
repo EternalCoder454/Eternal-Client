@@ -1,10 +1,12 @@
-# Native shader: Nether biomes, the End and moon phases. Edit with the _ref twin.
+# Native shader: real Nether biomes (seed 8675309), the real End island and moon phases. Edit with the _ref twin.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
 
 [[step]]
 wait_ms = 2000
 
 [[step]]
-chat = "/gamemode creative"
+chat = "/gamemode spectator"
 
 [[step]]
 wait_ms = 700
@@ -14,84 +16,6 @@ chat = "/time set 6000"
 
 [[step]]
 wait_ms = 700
-
-[[step]]
-chat = "/tp @s 60.5 -60 50.5 0 -3"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run forceload add 984 -16 1015 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run forceload add 1484 -16 1515 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run forceload add 1984 -16 2015 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run forceload add 2484 -16 2515 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run forceload add 2984 -16 3015 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 3000
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fillbiome 984 100 -16 1015 131 15 minecraft:crimson_forest"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fillbiome 1484 100 -16 1515 131 15 minecraft:warped_forest"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fillbiome 1984 100 -16 2015 131 15 minecraft:soul_sand_valley"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fillbiome 2484 100 -16 2515 131 15 minecraft:basalt_deltas"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fillbiome 2984 100 -16 3015 131 15 minecraft:nether_wastes"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_end run forceload add -16 -16 15 15"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 2000
 
 [[step]]
 press = { action = "key.toggleGui" }
@@ -100,22 +24,10 @@ press = { action = "key.toggleGui" }
 wait_ms = 1000
 
 [[step]]
-option = { render_distance = 10 }
+option = { render_distance = 12 }
 
 [[step]]
-wait_ms = 3000
-
-[[step]]
-chat = "/time set 6000"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/tp @s 60.5 -60 50.5 0 -3"
-
-[[step]]
-wait_ms = 700
+wait_ms = 1000
 
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
@@ -127,49 +39,25 @@ wait_ms = 12000
 expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 986 127 -10 1014 127 12 minecraft:crimson_nylium"
+chat = "/execute in minecraft:the_nether run tp @s 0.5 75 0.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1003 127 2 1009 127 8 minecraft:lava"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 991 128 4 991 133 4 minecraft:glowstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 995 128 10 995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1008 128 -2 1008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 18000
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_nether_crimson"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1000.5 140 -14.5 0 10"
+chat = "/execute in minecraft:the_nether run tp @s 0.5 75 0.5 120 5"
 
 [[step]]
 wait_ms = 700
@@ -181,181 +69,139 @@ wait_ms = 1500
 screenshot = "reimagined_nether_crimson_b"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1486 127 -10 1514 127 12 minecraft:warped_nylium"
+chat = "/execute in minecraft:the_nether run tp @s 480.5 75 224.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1503 127 2 1509 127 8 minecraft:lava"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1491 128 4 1491 133 4 minecraft:glowstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1495 128 10 1495 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1508 128 -2 1508 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1500.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_nether_warped"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1986 127 -10 2014 127 12 minecraft:soul_sand"
+chat = "/execute in minecraft:the_nether run tp @s 480.5 75 224.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2003 127 2 2009 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_nether_warped_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s 288.5 75 288.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1991 128 4 1991 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1995 128 10 1995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 2008 128 -2 2008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 2000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_nether_soul"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2486 127 -10 2514 127 12 minecraft:basalt"
+chat = "/execute in minecraft:the_nether run tp @s 288.5 75 288.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2503 127 2 2509 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_nether_soul_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s -64.5 75 256.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2491 128 4 2491 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2495 128 10 2495 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 2508 128 -2 2508 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 2500.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_nether_basalt"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2986 127 -10 3014 127 12 minecraft:netherrack"
+chat = "/execute in minecraft:the_nether run tp @s -64.5 75 256.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 3003 127 2 3009 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_nether_basalt_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s 32.5 75 32.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2991 128 4 2991 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2995 128 10 2995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 3008 128 -2 3008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 3000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_nether_wastes"
 
 [[step]]
-chat = "/execute in minecraft:the_end run tp @s 0.5 90 -70.5 0 8"
+chat = "/execute in minecraft:the_nether run tp @s 32.5 75 32.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-wait_ms = 10000
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_nether_wastes_b"
+
+[[step]]
+chat = "/execute in minecraft:the_end run tp @s 0.5 80 -70.5 0 8"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 25000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 3000
 
 [[step]]
 screenshot = "reimagined_end_island"
@@ -373,7 +219,7 @@ wait_ms = 2000
 screenshot = "reimagined_end_sky"
 
 [[step]]
-chat = "/execute in minecraft:overworld run tp @s 60.5 -60 50.5 0 -66"
+chat = "/execute in minecraft:overworld run tp @s 60.5 150 50.5 0 -66"
 
 [[step]]
 wait_ms = 700
@@ -427,36 +273,6 @@ wait_ms = 4000
 screenshot = "reimagined_moon_crescent"
 
 [[step]]
-chat = "/time set 18000"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/tp @s 60.5 -60 50.5 0 -3"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 3000
-
-[[step]]
-screenshot = "reimagined_night_land"
-
-[[step]]
-chat = "/time set 6000"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/tp @s 60.5 -60 50.5 0 -3"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
 option = { shader_pack = "ComplementaryUnbound_r5.10.1.zip" }
 
 [[step]]
@@ -466,49 +282,25 @@ wait_ms = 12000
 expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 986 127 -10 1014 127 12 minecraft:crimson_nylium"
+chat = "/execute in minecraft:the_nether run tp @s 0.5 75 0.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1003 127 2 1009 127 8 minecraft:lava"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 991 128 4 991 133 4 minecraft:glowstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 995 128 10 995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1008 128 -2 1008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 18000
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_nether_crimson"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1000.5 140 -14.5 0 10"
+chat = "/execute in minecraft:the_nether run tp @s 0.5 75 0.5 120 5"
 
 [[step]]
 wait_ms = 700
@@ -520,181 +312,139 @@ wait_ms = 1500
 screenshot = "unbound_nether_crimson_b"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1486 127 -10 1514 127 12 minecraft:warped_nylium"
+chat = "/execute in minecraft:the_nether run tp @s 480.5 75 224.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1503 127 2 1509 127 8 minecraft:lava"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1491 128 4 1491 133 4 minecraft:glowstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1495 128 10 1495 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 1508 128 -2 1508 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 1500.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_nether_warped"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1986 127 -10 2014 127 12 minecraft:soul_sand"
+chat = "/execute in minecraft:the_nether run tp @s 480.5 75 224.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2003 127 2 2009 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "unbound_nether_warped_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s 288.5 75 288.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1991 128 4 1991 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 1995 128 10 1995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 2008 128 -2 2008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 2000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_nether_soul"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2486 127 -10 2514 127 12 minecraft:basalt"
+chat = "/execute in minecraft:the_nether run tp @s 288.5 75 288.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2503 127 2 2509 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "unbound_nether_soul_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s -64.5 75 256.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2491 128 4 2491 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2495 128 10 2495 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 2508 128 -2 2508 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 2500.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_nether_basalt"
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2986 127 -10 3014 127 12 minecraft:netherrack"
+chat = "/execute in minecraft:the_nether run tp @s -64.5 75 256.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 3003 127 2 3009 127 8 minecraft:lava"
+wait_ms = 1500
+
+[[step]]
+screenshot = "unbound_nether_basalt_b"
+
+[[step]]
+chat = "/execute in minecraft:the_nether run tp @s 32.5 75 32.5 0 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2991 128 4 2991 133 4 minecraft:glowstone"
+wait_ms = 25000
 
 [[step]]
-wait_ms = 700
+expect = { terrain = "settled" }
 
 [[step]]
-chat = "/execute in minecraft:the_nether run fill 2995 128 10 2995 140 10 minecraft:blackstone"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run fill 3008 128 -2 3008 134 -2 minecraft:netherrack"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/execute in minecraft:the_nether run tp @s 3000.5 128 -14.5 0 -2"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 15000
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_nether_wastes"
 
 [[step]]
-chat = "/execute in minecraft:the_end run tp @s 0.5 90 -70.5 0 8"
+chat = "/execute in minecraft:the_nether run tp @s 32.5 75 32.5 120 5"
 
 [[step]]
 wait_ms = 700
 
 [[step]]
-wait_ms = 10000
+wait_ms = 1500
+
+[[step]]
+screenshot = "unbound_nether_wastes_b"
+
+[[step]]
+chat = "/execute in minecraft:the_end run tp @s 0.5 80 -70.5 0 8"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+wait_ms = 25000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+wait_ms = 3000
 
 [[step]]
 screenshot = "unbound_end_island"
@@ -712,7 +462,7 @@ wait_ms = 2000
 screenshot = "unbound_end_sky"
 
 [[step]]
-chat = "/execute in minecraft:overworld run tp @s 60.5 -60 50.5 0 -66"
+chat = "/execute in minecraft:overworld run tp @s 60.5 150 50.5 0 -66"
 
 [[step]]
 wait_ms = 700
@@ -764,22 +514,4 @@ wait_ms = 4000
 
 [[step]]
 screenshot = "unbound_moon_crescent"
-
-[[step]]
-chat = "/time set 18000"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-chat = "/tp @s 60.5 -60 50.5 0 -3"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-wait_ms = 3000
-
-[[step]]
-screenshot = "unbound_night_land"
 
