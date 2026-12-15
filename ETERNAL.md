@@ -1290,6 +1290,10 @@ pass, from the lit HDR image.
   corners plus top and bottom, 3.6-block falloff). The slab is 8 blocks thick
   at 192.33. Lit with a darker grey-blue base rising to a white top, sun
   transmission and an HG-phase rim that turns warm orange at low sun. Style B
+  Classic's clouds are also drawn over terrain (`native_clouds_over_terrain`,
+  hooked in `native_tonemap.frag` and `native_distant_blit.frag`, marked
+  `// Eternal:`), limited to the terrain's distance: before, only sky pixels
+  got clouds, so from above the slab the ground hid them (flat grey).
   untouched. Test pair `world/eternal_native_clouds` / `_ref` (below, inside
   and above the slab, with position `expect`s). Cost: `native tonemap` on the
   looking-up `noon_up` view 0.16 ms before this pass, 0.08 ms after.

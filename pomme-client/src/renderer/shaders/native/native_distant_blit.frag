@@ -143,7 +143,9 @@ void main() {
         float hd = min(dist / rd, 2.5);
         float haze = 0.55 * pow(hd, 2.1) * (1.0 + 1.2 * time_rain.y);
         fog = max(linear_fog_value(max(length(rel.xz), abs(rel.y)), camera_pos.w, fog_color.w), haze);
-        color.rgb = look_tonemap(mix(hdr, native_fog_color(ray), clamp(fog, 0.0, 1.0)), gl_FragCoord.xy);
+        vec3 hazed = mix(hdr, native_fog_color(ray), clamp(fog, 0.0, 1.0));
+        hazed = native_clouds_over_terrain(hazed, ray, dist); // Eternal: Classic's clouds in front of distant terrain
+        color.rgb = look_tonemap(hazed, gl_FragCoord.xy);
     }
     color.a *= 1.0 - clamp(length(rel.xz) * fade.y + fade.x, 0.0, 1.0);
     out_color = color;

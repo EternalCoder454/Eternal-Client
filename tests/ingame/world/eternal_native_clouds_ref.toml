@@ -244,6 +244,54 @@ expect = { player = { position = [-40.5, 192.0, 10.5] } }
 screenshot = "reimagined_inside_p3"
 
 [[step]]
+chat = "/tp @s 100.5 215 50.5 60 45"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { player = { position = [100.5, 215.0, 50.5] } }
+
+[[step]]
+screenshot = "reimagined_above_p0"
+
+[[step]]
+chat = "/tp @s 140.5 215 90.5 60 45"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { player = { position = [140.5, 215.0, 90.5] } }
+
+[[step]]
+screenshot = "reimagined_above_p1"
+
+[[step]]
+chat = "/tp @s 20.5 215 130.5 60 45"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { player = { position = [20.5, 215.0, 130.5] } }
+
+[[step]]
+screenshot = "reimagined_above_p2"
+
+[[step]]
+chat = "/tp @s -40.5 215 10.5 60 45"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+expect = { player = { position = [-40.5, 215.0, 10.5] } }
+
+[[step]]
+screenshot = "reimagined_above_p3"
+
+[[step]]
 chat = "/time set 12400"
 
 [[step]]

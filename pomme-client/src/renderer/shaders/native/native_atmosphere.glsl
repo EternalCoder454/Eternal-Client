@@ -394,7 +394,7 @@ int cloud_mask(ivec2 c) {
 // density from a rounded-box distance (soft falloff at the sides, corners
 // and the top and bottom faces), lit white on top with a grey-blue base and
 // a bright rim where the sun is behind.
-vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
+vec4 native_clouds_blocky(vec3 dir, vec3 eye, float tmax) {
     float yb = cloud.z;
     float yt = yb + cloud.w;
     if (abs(dir.y) < 0.004) return vec4(0.0);
@@ -426,7 +426,7 @@ vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
     float sy = max(sun_dir.y, 0.0);
     float cs = dot(dir, sun_dir.xyz);
     float phase = 0.55 + 1.6 * hg(cs, 0.62) + 0.5 * hg(cs, -0.25);
-    vec3 under = cloud_ambient(0.0) * vec3(0.74, 0.86, 1.15) * 0.38;
+    vec3 under = cloud_ambient(0.0) * vec3(0.74, 0.86, 1.15) * mix(0.38, 0.20, smoothstep(0.25, 0.6, sun_dir.w));
     vec3 topamb = cloud_ambient(1.0);
     float T = 1.0;
     vec3 acc = vec3(0.0);
@@ -454,7 +454,7 @@ vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
                 float rim = (1.0 - smoothstep(0.0, R * 1.2, dxz)) * phase;
                 vec3 amb = mix(under, topamb, smoothstep(0.0, 1.0, h));
                 vec3 lit = amb * (1.0 + 0.6 * h * h)
-                         + sunl * (0.25 + 0.95 * h) * (tr * (0.55 + 0.45 * h) + mix(vec3(0.5), vec3(1.7, 0.95, 0.45), 1.0 - smoothstep(0.05, 0.4, sun_dir.w)) * rim * (1.0 - 0.4 * h));
+                         + sunl * (0.25 + 1.4 * h) * (tr * (0.55 + 0.45 * h) + mix(vec3(0.5), vec3(1.7, 0.95, 0.45), 1.0 - smoothstep(0.05, 0.4, sun_dir.w)) * rim * (1.0 - 0.4 * h));
                 float a = 1.0 - exp(-dens * dt * 2.2);
                 acc += T * a * lit;
                 T *= 1.0 - a;
@@ -568,10 +568,19 @@ vec3 native_sky(vec3 dir) {
     vec3 col = native_sky_clear(dir);
     if (cloud.x > 0.5) {
         vec3 eye = world_eye();
-        vec4 c = cloud.x > 1.5 ? native_clouds_volume(dir, eye) : native_clouds_blocky(dir, eye);
+        vec4 c = cloud.x > 1.5 ? native_clouds_volume(dir, eye) : native_clouds_blocky(dir, eye, 1e9);
         col = col * (1.0 - c.a) + c.rgb;
     }
     return col;
 }
 
+// Eternal: Classic's clouds in front of terrain `dist` blocks away (seen from
+// above the slab or across the horizon); blend over an already hazed colour.
+vec3 native_clouds_over_terrain(vec3 col, vec3 dir, float dist) {
+    if (cloud.x < 0.5 || cloud.x > 1.5) return col;
+    vec4 c = native_clouds_blocky(dir, world_eye(), dist);
+    return col * (1.0 - c.a) + c.rgb;
+}
+
 #endif
+

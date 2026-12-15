@@ -63,5 +63,6 @@ void main() {
     float haze = 0.55 * pow(hd, 2.1) * (1.0 + 1.2 * time_rain.y);
     fog = max(linear_fog_value(max(length(rel.xz), abs(rel.y)), camera_pos.w, fog_color.w), haze);
     vec3 color = mix(h.rgb, native_fog_color(ray), clamp(fog, 0.0, 1.0));
+    color = native_clouds_over_terrain(color, ray, h.a); // Eternal: Classic's clouds in front of terrain
     out_color = vec4(look_tonemap(native_glow(color, gl_FragCoord.xy * screen.zw, false, true), gl_FragCoord.xy), 1.0); // Eternal: bloom and shafts
 }
