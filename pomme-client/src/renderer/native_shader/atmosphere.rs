@@ -27,6 +27,28 @@ pub const GRID_VEC4S: usize = 512;
 
 static CLOUD_GRID: std::sync::Mutex<Option<(u32, u32, Vec<u32>)>> = std::sync::Mutex::new(None);
 
+/// Vanilla's cloud height, where no dimension or server sets another.
+const DEFAULT_CLOUD_HEIGHT: f32 = 192.33;
+static CLOUD_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Eternal: the dimension's `cloud_height` (servers move it, e.g. above a
+/// hub built near y 192), so our clouds sit where vanilla's do.
+pub fn set_cloud_height(height: f32) {
+    let height = if height.is_finite() {
+        height
+    } else {
+        DEFAULT_CLOUD_HEIGHT
+    };
+    CLOUD_HEIGHT.store(height.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn cloud_height() -> f32 {
+    match CLOUD_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => DEFAULT_CLOUD_HEIGHT,
+        bits => f32::from_bits(bits),
+    }
+}
+
 /// Eternal: the vanilla cloud renderer hands over `clouds.png`'s filled cells
 /// (`filled(x, y)`) so Classic's clouds share the vanilla footprint.
 pub fn set_cloud_grid(width: u32, height: u32, filled: impl Fn(u32, u32) -> bool) {
@@ -53,10 +75,11 @@ impl SkyParams {
             CloudStyle::A => 1.0,
             CloudStyle::B => 2.0,
         };
-        // Vivid's fluffy clouds sit a little lower and thicker.
+        // Vivid's fluffy clouds start a little lower and are thicker.
+        let height = cloud_height();
         let (base, thickness, bias) = match settings.style {
-            Style::Classic => (192.33, 8.0, 0.0),
-            Style::Vivid => (176.0, 60.0, 0.13),
+            Style::Classic => (height, 8.0, 0.0),
+            Style::Vivid => (height - 16.33, 60.0, 0.13),
         };
         let mut out = Self {
             cloud: [mode, march_steps(settings.quality) as f32, base, thickness],
@@ -100,6 +123,18 @@ mod tests {
         assert_eq!(p.cloud[1], 24.0);
         s.cloud_style = CloudStyle::Off;
         assert_eq!(SkyParams::new(&s).cloud[0], 0.0);
+    }
+
+    #[test]
+    fn clouds_follow_the_dimension_height() {
+        let s = NativeShaderSettings::default();
+        set_cloud_height(320.0);
+        let classic = SkyParams::new(&NativeShaderSettings {
+            style: Style::Classic,
+            ..s.clone()
+        });
+        assert_eq!(classic.cloud[2], 320.0);
+        set_cloud_height(DEFAULT_CLOUD_HEIGHT);
     }
 
     #[test]

@@ -404,8 +404,11 @@ vec4 native_clouds_blocky(vec3 dir, vec3 eye, float tmax) {
     if (t_out <= 0.0) return vec4(0.0);
     float t = max(min(ta, tb), 0.0);
     const float T_MAX = 3000.0;
-    if (t > T_MAX) return vec4(0.0);
-    t_out = min(t_out, T_MAX);
+    // Eternal: stop at the terrain this pixel shows (`tmax`), so blocks
+    // nearer than the clouds stay in front of them.
+    float t_end = min(T_MAX, tmax);
+    if (t >= t_end) return vec4(0.0);
+    t_out = min(t_out, t_end);
     // Vanilla scrolls the map 0.6 blocks a second towards -X, 3.96 off in Z.
     vec2 wind = grid.x > 0.5 ? vec2(time_rain.x * 0.6, 3.96) : cloud_wind();
     vec2 o = (eye.xz + wind) / CLOUD_CELL;
