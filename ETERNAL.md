@@ -1313,6 +1313,8 @@ their old paths so callers don't change:
   `JavaRandom`, `parallel_map`, `write_atomic`, `try_recv_live`,
   `slowest_mean`); the client's `util.rs` keeps `open_url`, the Android app
   handle and `exclude_from_backup`, and re-exports the rest.
+  Also `attribute.rs`, `mob_effect.rs` and `version.rs` (its `test-harness`
+  feature, for effect names, follows the client's).
 
 - **`eternal-audio`**: was `pomme-client/src/audio/` (OpenAL output,
   decoding, the sound index, PCM cache, voice playback and capture);

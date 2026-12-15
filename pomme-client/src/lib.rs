@@ -15,7 +15,7 @@ mod account;
 mod app;
 mod args;
 mod assets;
-mod attribute;
+use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
 use eternal_audio as audio; // Eternal: its own crate (2026-12-15)
 mod benchmark;
 mod chat_component;
@@ -34,7 +34,7 @@ mod lang_names;
 mod crash_report;
 mod logging;
 // Eternal: the Modrinth pack browser's data side (API, installs, markdown).
-mod mob_effect;
+use eternal_core::mob_effect; // Eternal: in eternal-core (2026-12-15)
 use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
 mod net;
 mod online; // Eternal
@@ -65,7 +65,7 @@ mod ui;
 mod update;
 mod user;
 mod util;
-mod version;
+use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
 mod voice; // Eternal
 mod world;
 

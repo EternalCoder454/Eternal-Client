@@ -1759,6 +1759,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "glam",
+ "pomme-protocol",
 ]
 
 [[package]]

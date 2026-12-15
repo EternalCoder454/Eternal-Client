@@ -8,3 +8,8 @@ description = "The client's dependency-free basics: entity components, sparse-co
 [dependencies]
 crossbeam-channel = "0.5"
 glam = { workspace = true }
+pomme-protocol = { path = "../pomme-protocol" }
+
+[features]
+# Names for the client's test harness.
+test-harness = []
