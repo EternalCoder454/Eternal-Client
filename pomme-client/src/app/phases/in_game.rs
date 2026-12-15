@@ -466,6 +466,9 @@ pub struct GameState {
     /// Whether this connection has sent `ClientInformation` in the game
     /// phase: vanilla's `remoteClientInformation`, null until it has.
     client_information_sent: bool,
+    /// Eternal: when options changed in an open options screen were last
+    /// sent, so a dragged slider tells the server a few times a second.
+    client_information_live_at: Option<std::time::Instant>,
     pub server_render_distance: u32,
     pub server_simulation_distance: u32,
     pub tick_rate: TickRateManager,
@@ -664,6 +667,7 @@ impl GameState {
             last_chat_colors: chat_options.colors,
             last_skin_options: skin_options,
             client_information_sent: false,
+            client_information_live_at: None,
             server_render_distance: 0,
             server_simulation_distance: 0,
             tick_rate: TickRateManager::default(),
@@ -7368,9 +7372,16 @@ pub fn update_game(
 
     // Vanilla `Options.broadcastOptions`.
     let (chat_options, skin_options) = (core.menu.chat_options, core.menu.skin_options());
-    if core.menu.take_options_saved()
+    // Eternal: also while an options screen is open, so the server sees a
+    // change at once, not when the screen closes.
+    let live = core.menu.is_options_screen()
+        && game
+            .client_information_live_at
+            .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(250));
+    if (core.menu.take_options_saved() || live)
         && game.client_information_outdated(core.menu.render_distance, chat_options, skin_options)
     {
+        game.client_information_live_at = Some(std::time::Instant::now());
         game.sync_client_information(
             connection,
             core.menu.render_distance,

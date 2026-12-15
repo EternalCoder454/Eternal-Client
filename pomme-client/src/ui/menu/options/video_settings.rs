@@ -464,7 +464,7 @@ impl MainMenu {
                         button(
                             format!("{ANISOTROPY} {}", anisotropy_name(self.anisotropy)),
                             "Keeps textures sharp when seen at a slant, such as the ground \
-                             ahead. Needs Mipmap Levels; applies when Video Settings closes.",
+                             ahead. Needs Mipmap Levels.",
                             "Low",
                         ),
                     ],
@@ -495,8 +495,7 @@ impl MainMenu {
                             MIPMAP_LEVELS,
                             mipmap_label(self.mipmap_levels),
                             mipmap_frac,
-                            "Smooths textures seen from far away or at a slant. The block \
-                             textures are rebuilt when Video Settings closes.",
+                            "Smooths textures seen from far away or at a slant.",
                             "Low",
                         ),
                         slider(
@@ -687,7 +686,7 @@ impl MainMenu {
                     let mut settings = button(
                         super::super::shader_settings::SHADER_SETTINGS,
                         "The selected shader pack's own options, with its pages, \
-                         profiles and tooltips. Changes apply when you press Apply or Done.",
+                         profiles and tooltips. Changes apply at once.",
                         "Low",
                     );
                     settings.impact = None;

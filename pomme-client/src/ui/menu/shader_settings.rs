@@ -1,10 +1,10 @@
 // Eternal: the shader pack settings screen, as OptiFine and Iris have one.
 // The pack's own layout (`shaders.properties`), names and tooltips
 // (`lang/en_US.lang`) come from `shaderpack::settings`; this draws its pages
-// with the menu's buttons and sliders. A click changes a value on the
-// screen; Apply (and Done) saves `shaderpacks/<pack>.txt` and asks the
-// renderer to rebuild the pack with the new defines, so a burst of changes
-// compiles once. Right click resets one option. GPL-3.0-or-later.
+// with the menu's buttons and sliders. A change applies at once: it saves
+// `shaderpacks/<pack>.txt` and asks the renderer to rebuild the pack with the
+// new defines (a slider waits for its release, so a drag compiles once).
+// Right click resets one option. GPL-3.0-or-later.
 
 use std::path::PathBuf;
 
@@ -41,7 +41,7 @@ pub(super) struct ShaderSettingsUi {
     stack: Vec<String>,
     error: Option<String>,
     active_slider: Option<String>,
-    /// Set by Apply; the renderer takes it to rebuild the pack.
+    /// Set when changes are saved; the renderer takes it to rebuild the pack.
     reload: bool,
 }
 
@@ -133,6 +133,11 @@ impl MainMenu {
                 }
                 Err(e) => self.shader_settings.error = Some(e),
             }
+        }
+        // Eternal: a changed option applies at once, behind the menu; a
+        // slider once it's let go, so a drag rebuilds the pack once.
+        if self.shader_settings.active_slider.is_none() {
+            self.shader_settings.apply();
         }
         // Escape steps back a page, and off the first one is Done.
         if input.escape {

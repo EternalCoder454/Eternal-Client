@@ -1235,6 +1235,18 @@ impl AudioWorker {
     }
 
     fn tick(&mut self) {
+        // Eternal: a newly chosen output device, without a restart.
+        if voice_out::take_output_changed() {
+            let name = voice_out::preferred_output();
+            match self.context.reopen(name.as_deref()) {
+                Ok(()) => tracing::info!(
+                    "Audio moved to {}",
+                    name.as_deref()
+                        .map_or("the default device".into(), |n| n.to_string_lossy())
+                ),
+                Err(e) => tracing::warn!("Audio device not switched until restart: {e}"),
+            }
+        }
         self.voice.tick();
         let ids: Vec<u64> = self.active.keys().copied().collect();
         let mut finished = Vec::new();

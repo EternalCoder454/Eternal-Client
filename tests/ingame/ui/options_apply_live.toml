@@ -1,0 +1,111 @@
+# Eternal: settings take effect while the options screen is still open (user
+# request 2026-12-15). With the world behind Video Settings > Quality, a click
+# on Anisotropic Filtering and on the Mipmap Levels slider (to off) each rebuild the
+# block atlas at once: the client log shows "Atlas built: ... mip level" lines
+# before the screen closes (read from client.log; the screen stays open until
+# the final steps). Shots: the world behind the menu before and after.
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { mipmap_levels = 4 }
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 30"
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Options..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+cursor_to_button = "Quality"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Anisotropic Filtering: Off" }
+
+[[step]]
+screenshot = "before"
+
+# A click: 1x to 2x, applied with the screen open.
+[[step]]
+cursor_to_button = "Anisotropic Filtering: Off"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Anisotropic Filtering: 2x" }
+
+[[step]]
+wait_ms = 3000
+
+# The slider's left end: 4 levels to off.
+[[step]]
+cursor_to_button = "Mipmap Levels: min"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+expect = { button = "Mipmap Levels: OFF" }
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "after_open"
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+wait_ms = 500

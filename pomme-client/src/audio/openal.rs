@@ -96,6 +96,8 @@ struct Api {
     alc_get_error: unsafe extern "C" fn(*mut AlcDevice) -> AlcEnum,
     alc_is_extension_present: unsafe extern "C" fn(*mut AlcDevice, *const c_char) -> AlcBoolean,
     alc_get_integerv: unsafe extern "C" fn(*mut AlcDevice, AlcEnum, AlSize, *mut AlcInt),
+    /// Eternal: for `alcReopenDeviceSOFT`, an extension function.
+    alc_get_proc_address: unsafe extern "C" fn(*mut AlcDevice, *const c_char) -> *mut c_void,
 }
 
 impl Api {
@@ -225,6 +227,10 @@ impl Api {
                 "alcIsExtensionPresent",
                 unsafe extern "C" fn(*mut AlcDevice, *const c_char) -> AlcBoolean
             ),
+            alc_get_proc_address: symbol!(
+                "alcGetProcAddress",
+                unsafe extern "C" fn(*mut AlcDevice, *const c_char) -> *mut c_void
+            ),
             alc_get_integerv: symbol!(
                 "alcGetIntegerv",
                 unsafe extern "C" fn(*mut AlcDevice, AlcEnum, AlSize, *mut AlcInt)
@@ -306,6 +312,8 @@ struct ContextInner {
     api: Api,
     device: *mut AlcDevice,
     context: *mut AlcContext,
+    /// Eternal: the context's attributes, which a reopened device keeps.
+    attributes: Vec<AlcInt>,
 }
 
 impl Drop for ContextInner {
@@ -346,6 +354,8 @@ impl Context {
         if device.is_null() {
             return Err("alcOpenDevice returned null".to_string());
         }
+        // Eternal: this device is the chosen one; nothing to move to.
+        super::voice_out::take_output_changed();
         if let Err(e) = api.alc_error(device, "open device") {
             // SAFETY: device was successfully opened above and no context
             // depends on it yet.
@@ -484,12 +494,55 @@ impl Context {
             api,
             device,
             context,
+            attributes,
         });
         Ok(Self {
             inner,
             static_source_limit: static_sources,
             streaming_source_limit: streaming,
         })
+    }
+
+    /// Eternal: moves playback to `name` (`None`: the system default)
+    /// without a restart, through `ALC_SOFT_reopen_device`; an error where
+    /// the library lacks it.
+    pub fn reopen(&self, name: Option<&std::ffi::CStr>) -> Result<(), String> {
+        type Reopen =
+            unsafe extern "C" fn(*mut AlcDevice, *const c_char, *const AlcInt) -> AlcBoolean;
+        let inner = &self.inner;
+        let extension = c"ALC_SOFT_reopen_device";
+        // SAFETY: device is live; the name is NUL-terminated.
+        if unsafe { (inner.api.alc_is_extension_present)(inner.device, extension.as_ptr()) }
+            == ALC_FALSE
+        {
+            return Err("ALC_SOFT_reopen_device is unavailable".to_string());
+        }
+        // SAFETY: device is live; the name is NUL-terminated.
+        let address = unsafe {
+            (inner.api.alc_get_proc_address)(inner.device, c"alcReopenDeviceSOFT".as_ptr())
+        };
+        if address.is_null() {
+            return Err("alcReopenDeviceSOFT is missing".to_string());
+        }
+        // SAFETY: the extension defines this signature for the function.
+        let reopen: Reopen = unsafe { std::mem::transmute::<*mut c_void, Reopen>(address) };
+        // SAFETY: device is live, the name is NUL-terminated or null, and the
+        // attribute list is the context's own, ending in 0.
+        let ok = unsafe {
+            reopen(
+                inner.device,
+                name.map_or(std::ptr::null(), std::ffi::CStr::as_ptr),
+                inner.attributes.as_ptr(),
+            )
+        };
+        if ok == ALC_FALSE {
+            return Err(inner
+                .api
+                .alc_error(inner.device, "reopen device")
+                .err()
+                .unwrap_or_else(|| "alcReopenDeviceSOFT failed".to_string()));
+        }
+        Ok(())
     }
 
     pub fn version(&self) -> Option<String> {

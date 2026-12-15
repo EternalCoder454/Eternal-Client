@@ -113,11 +113,24 @@ impl VoiceOut {
 }
 
 static OUTPUT_DEVICE: Mutex<Option<String>> = Mutex::new(None);
+/// Eternal: set when the chosen device changes, for the sound thread to move
+/// playback to it.
+static OUTPUT_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The playback device voice settings chose, which the next OpenAL context
-/// opens; `None` is the system default.
+/// The playback device voice settings chose; `None` is the system default.
+/// The sound thread moves playback to it at once where OpenAL can.
 pub fn set_preferred_output(name: Option<String>) {
-    *OUTPUT_DEVICE.lock().expect("voice output device") = name.filter(|n| !n.is_empty());
+    let name = name.filter(|n| !n.is_empty());
+    let mut device = OUTPUT_DEVICE.lock().expect("voice output device");
+    if *device != name {
+        *device = name;
+        OUTPUT_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the chosen device changed since the last call.
+pub(super) fn take_output_changed() -> bool {
+    OUTPUT_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(super) fn preferred_output() -> Option<CString> {

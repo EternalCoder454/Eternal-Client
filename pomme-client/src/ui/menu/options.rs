@@ -1916,6 +1916,10 @@ impl MainMenu {
                 _ => 1,
             };
             self.settings_dirty = true;
+            // Eternal: applied at once, behind the menu.
+            if crate::renderer::chunk::atlas::set_anisotropy(u32::from(self.anisotropy)) {
+                self.reload_assets = true;
+            }
         }
         // Eternal: chat extras.
         for (prefix, flag) in [
@@ -1981,9 +1985,12 @@ impl MainMenu {
             MIPMAP_LEVELS => {
                 let levels = (v * span).round() as u8;
                 if levels != self.mipmap_levels {
-                    self.mipmap_built.get_or_insert(self.mipmap_levels);
                     self.mipmap_levels = levels;
                     self.settings_dirty = true;
+                    // Eternal: rebuilt at once, behind the menu, not when
+                    // Video Settings closes.
+                    crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(levels));
+                    self.reload_assets = true;
                 }
             }
             SPRINT_WINDOW => self.controls.sprint_window = (v * span).round() as u8,

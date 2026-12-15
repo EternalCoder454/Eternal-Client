@@ -1273,9 +1273,6 @@ pub struct MainMenu {
     chunk_fade: u8,
     /// Vanilla `Options.mipmapLevels`, 0 to 4.
     pub mipmap_levels: u8,
-    /// The Mipmap Levels the block atlas was last built with, while a
-    /// change waits for Video Settings to close.
-    mipmap_built: Option<u8>,
     /// Vanilla `ParticleStatus`: 0 All, 1 Decreased, 2 Minimal.
     pub particles: u8,
 
@@ -1573,7 +1570,6 @@ impl MainMenu {
                 crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(levels));
                 levels
             },
-            mipmap_built: None,
             particles: {
                 let status = settings.particles.min(2);
                 crate::particle::set_status(status);
@@ -1908,21 +1904,6 @@ impl MainMenu {
     /// The closing screen's `removed()`: an options screen saves
     /// ([`Self::save_options`]), any other writes what's pending.
     pub fn screen_removed(&mut self, options_screen: bool, key_bindings: &KeyBindings) {
-        // A new Mipmap Levels rebuilds the block atlas once Video Settings
-        // closes, as vanilla's does.
-        if matches!(self.screen, Screen::OptionsVideo)
-            && let Some(built) = self.mipmap_built.take()
-            && built != self.mipmap_levels
-        {
-            crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(self.mipmap_levels));
-            self.reload_assets = true;
-        }
-        // Eternal: so does a new Anisotropic Filtering.
-        if matches!(self.screen, Screen::OptionsVideo)
-            && crate::renderer::chunk::atlas::set_anisotropy(u32::from(self.anisotropy))
-        {
-            self.reload_assets = true;
-        }
         if options_screen {
             self.save_options(key_bindings);
         } else {

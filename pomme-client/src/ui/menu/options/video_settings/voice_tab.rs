@@ -185,7 +185,7 @@ impl MainMenu {
             ),
             row(
                 format!("{OUTPUT} {}", device_name(&s.output_device)),
-                "The playback device for all game audio. Takes effect when the game restarts.",
+                "The playback device for all game audio.",
             ),
             row(
                 format!("{DEAFEN} {}", on_off(s.deafened)),
