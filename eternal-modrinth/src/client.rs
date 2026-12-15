@@ -15,12 +15,12 @@ use super::api::{
     Version, game_versions_param, update_body,
 };
 
-pub(crate) type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, String>;
 
 /// Every request gives up this soon.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
+pub const TIMEOUT: Duration = Duration::from_secs(15);
 /// The only host files and images come from.
-pub(crate) const CDN_HOST: &str = "cdn.modrinth.com";
+pub const CDN_HOST: &str = "cdn.modrinth.com";
 /// Modrinth allows 300 requests a minute; stay under it.
 const RATE_PER_MINUTE: usize = 240;
 const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -31,13 +31,13 @@ static OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Points the browser at `base` (a fixture server) for the rest of the run.
 #[cfg(any(test, feature = "test-harness"))]
-pub(crate) fn set_api_base(base: Option<String>) {
+pub fn set_api_base(base: Option<String>) {
     *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) =
         base.map(|b| b.trim_end_matches('/').to_owned());
 }
 
 /// The API's base URL, without a trailing slash.
-pub(crate) fn api_base() -> String {
+pub fn api_base() -> String {
     if let Some(base) = OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return base;
     }
@@ -48,7 +48,7 @@ pub(crate) fn api_base() -> String {
 }
 
 /// `EternalClient/<version> (eternal-client)`: no name, no account.
-pub(crate) fn user_agent() -> String {
+pub fn user_agent() -> String {
     format!(
         "EternalClient/{} (eternal-client)",
         env!("CARGO_PKG_VERSION")
@@ -66,7 +66,7 @@ fn loopback_origin() -> Option<(String, u16)> {
 }
 
 /// Whether `url` may be fetched: https on the CDN, or the loopback fixture.
-pub(crate) fn host_allowed(url: &Url) -> bool {
+pub fn host_allowed(url: &Url) -> bool {
     if url.scheme() == "https" && url.host_str() == Some(CDN_HOST) && url.port().is_none() {
         return true;
     }
@@ -79,7 +79,7 @@ pub(crate) fn host_allowed(url: &Url) -> bool {
 }
 
 /// `url` parsed and checked against [`host_allowed`].
-pub(crate) fn checked_url(url: &str) -> Result<Url> {
+pub fn checked_url(url: &str) -> Result<Url> {
     let parsed = Url::parse(url).map_err(|e| format!("bad address: {e}"))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("refusing an address with credentials".into());
@@ -97,7 +97,7 @@ pub(crate) fn checked_url(url: &str) -> Result<Url> {
 fn http() -> &'static reqwest::blocking::Client {
     static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        crate::net::http::blocking_builder()
+        eternal_http::blocking_builder()
             .user_agent(user_agent())
             .connect_timeout(TIMEOUT)
             .timeout(TIMEOUT)
@@ -117,10 +117,10 @@ fn http() -> &'static reqwest::blocking::Client {
 }
 
 /// A client for big downloads: no total timeout, only a stall one.
-pub(crate) fn download_client() -> &'static reqwest::blocking::Client {
+pub fn download_client() -> &'static reqwest::blocking::Client {
     static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        crate::net::http::blocking_builder()
+        eternal_http::blocking_builder()
             .user_agent(user_agent())
             .connect_timeout(TIMEOUT)
             // No read timeout on the blocking client: a long total one instead.
@@ -167,7 +167,7 @@ fn throttle() {
 
 /// How long to wait after a 429: its `Retry-After` seconds, else a doubling
 /// guess, never more than 20 s.
-pub(crate) fn backoff(retry_after: Option<&str>, attempt: u32) -> Duration {
+pub fn backoff(retry_after: Option<&str>, attempt: u32) -> Duration {
     let secs = retry_after
         .and_then(|v| v.trim().parse::<u64>().ok())
         .unwrap_or(2u64 << attempt.min(4));
@@ -214,7 +214,7 @@ fn describe(e: &reqwest::Error) -> String {
 }
 
 /// Reads at most `max` bytes of a body.
-pub(crate) fn read_capped(mut response: reqwest::blocking::Response, max: u64) -> Result<Vec<u8>> {
+pub fn read_capped(mut response: reqwest::blocking::Response, max: u64) -> Result<Vec<u8>> {
     use std::io::Read;
     if response.content_length().is_some_and(|n| n > max) {
         return Err("the response is too large".into());
@@ -238,16 +238,16 @@ fn get_json<T: DeserializeOwned>(path: &str, params: &[(&str, String)]) -> Resul
     serde_json::from_slice(&body).map_err(|e| format!("Unexpected answer from Modrinth: {e}"))
 }
 
-pub(crate) fn search(query: &SearchQuery) -> Result<SearchResponse> {
+pub fn search(query: &SearchQuery) -> Result<SearchResponse> {
     get_json("/v2/search", &query.params())
 }
 
-pub(crate) fn project(id: &str) -> Result<Project> {
+pub fn project(id: &str) -> Result<Project> {
     get_json(&format!("/v2/project/{}", path_segment(id)), &[])
 }
 
 /// A project's versions, newest first; `game_version` limits them to one.
-pub(crate) fn versions(id: &str, game_version: Option<&str>) -> Result<Vec<Version>> {
+pub fn versions(id: &str, game_version: Option<&str>) -> Result<Vec<Version>> {
     let mut params = Vec::new();
     if let Some(v) = game_version {
         params.push(("game_versions", game_versions_param(v)));
@@ -258,7 +258,7 @@ pub(crate) fn versions(id: &str, game_version: Option<&str>) -> Result<Vec<Versi
     )
 }
 
-pub(crate) fn categories(kind: Kind) -> Result<Vec<Category>> {
+pub fn categories(kind: Kind) -> Result<Vec<Category>> {
     let all: Vec<Category> = get_json("/v2/tag/category", &[])?;
     Ok(all
         .into_iter()
@@ -268,7 +268,7 @@ pub(crate) fn categories(kind: Kind) -> Result<Vec<Category>> {
 
 /// For each of `hashes` (sha1) Modrinth knows, the newest version for
 /// `game_version`, keyed by hash.
-pub(crate) fn check_updates(
+pub fn check_updates(
     hashes: &[String],
     kind: Kind,
     game_version: &str,
@@ -286,7 +286,7 @@ pub(crate) fn check_updates(
 }
 
 /// An image's bytes from the CDN.
-pub(crate) fn fetch_image(url: &str) -> Result<Vec<u8>> {
+pub fn fetch_image(url: &str) -> Result<Vec<u8>> {
     let url = checked_url(url)?;
     let response = send(|| http().get(url.clone()))?;
     read_capped(response, MAX_IMAGE_BYTES)
@@ -301,7 +301,7 @@ fn path_segment(id: &str) -> String {
 
 /// An image decoded and scaled to fit a `cell`-pixel square, centred on a
 /// transparent square: RGBA with its side.
-pub(crate) fn decode_thumbnail(bytes: &[u8], cell: u32) -> Result<(Vec<u8>, u32)> {
+pub fn decode_thumbnail(bytes: &[u8], cell: u32) -> Result<(Vec<u8>, u32)> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -322,8 +322,8 @@ pub(crate) fn decode_thumbnail(bytes: &[u8], cell: u32) -> Result<(Vec<u8>, u32)
 }
 
 /// The API override is process-wide, so tests that set it share a lock.
-#[cfg(test)]
-pub(crate) static BASE_LOCK: Mutex<()> = Mutex::new(());
+#[cfg(any(test, feature = "test-util"))]
+pub static BASE_LOCK: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {
@@ -414,7 +414,7 @@ mod tests {
         let query = SearchQuery {
             kind: Kind::ResourcePack,
             text: "faithful".into(),
-            sort: crate::modrinth::api::Sort::Downloads,
+            sort: crate::api::Sort::Downloads,
             categories: Vec::new(),
             game_version: None,
             offset: 0,

@@ -111,7 +111,7 @@ fn proj(id: &str) -> Option<&'static Proj> {
 }
 
 /// The zip a version's file holds: a `pack.mcmeta` and a tinted `pack.png`.
-pub(crate) fn pack_zip(p: &Proj2, version: &str) -> Vec<u8> {
+pub fn pack_zip(p: &Proj2, version: &str) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default();
     zip.start_file("pack.mcmeta", opts).unwrap();
@@ -123,7 +123,7 @@ pub(crate) fn pack_zip(p: &Proj2, version: &str) -> Vec<u8> {
 }
 
 /// What `pack_zip` needs of a project.
-pub(crate) struct Proj2 {
+pub struct Proj2 {
     pub title: &'static str,
     pub color: [u8; 3],
 }
@@ -180,7 +180,7 @@ fn file_name(p: &Proj, number: &str) -> String {
 }
 
 /// The sha1 a fixture version's file has, for tests that place one locally.
-pub(crate) fn sha1_of_version(project: &str, number: &str) -> String {
+pub fn sha1_of_version(project: &str, number: &str) -> String {
     let p = proj(project).expect("a fixture project");
     hex(&sha1::Sha1::digest(pack_zip(
         &Proj2 {
@@ -191,8 +191,8 @@ pub(crate) fn sha1_of_version(project: &str, number: &str) -> String {
     )))
 }
 
-#[cfg(test)]
-pub(crate) fn zip_bytes(project: &str, number: &str) -> Vec<u8> {
+#[cfg(any(test, feature = "test-util"))]
+pub fn zip_bytes(project: &str, number: &str) -> Vec<u8> {
     let p = proj(project).expect("a fixture project");
     pack_zip(
         &Proj2 {
@@ -204,7 +204,7 @@ pub(crate) fn zip_bytes(project: &str, number: &str) -> Vec<u8> {
 }
 
 /// A running fixture. Dropping it stops the server.
-pub(crate) struct Fixture {
+pub struct Fixture {
     pub base: String,
     stop: Arc<AtomicBool>,
     /// Downloads of pack files served so far.
@@ -213,7 +213,7 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("the fixture binds");
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -254,7 +254,7 @@ impl Drop for Fixture {
 /// Deletes the packs an earlier run of the fixture installed from `dir`, so a
 /// script that installs one starts from not having it.
 #[cfg(feature = "test-harness")]
-pub(crate) fn remove_stale_packs(dir: &std::path::Path) {
+pub fn remove_stale_packs(dir: &std::path::Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with("Fixture-") && (name.ends_with(".zip") || name.ends_with(".zip.part")) {
@@ -271,7 +271,7 @@ static GLOBAL: std::sync::Mutex<Option<Fixture>> = std::sync::Mutex::new(None);
 /// and points the browser at it, `""` goes back to the real API, anything
 /// else is an API base to use as is.
 #[cfg(feature = "test-harness")]
-pub(crate) fn set_api_for_harness(value: &str) {
+pub fn set_api_for_harness(value: &str) {
     let mut global = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
     match value {
         "" => {
@@ -528,9 +528,9 @@ fn route(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modrinth::api::{Kind, SearchQuery, Sort};
-    use crate::modrinth::client::{self, BASE_LOCK};
-    use crate::modrinth::install::{self, Progress};
+    use crate::api::{Kind, SearchQuery, Sort};
+    use crate::client::{self, BASE_LOCK};
+    use crate::install::{self, Progress};
 
     fn query(kind: Kind, text: &str, categories: &[&str]) -> SearchQuery {
         SearchQuery {
@@ -585,7 +585,7 @@ mod tests {
         .unwrap();
         assert!(dest.exists());
         assert_eq!(fixture.downloads.load(Ordering::Relaxed), 1);
-        let hashes = crate::modrinth::hashes::hash_folder(&dir);
+        let hashes = crate::hashes::hash_folder(&dir);
         assert_eq!(hashes.len(), 1);
         let updates =
             client::check_updates(&[hashes[0].1.clone()], Kind::ResourcePack, "26.4").unwrap();

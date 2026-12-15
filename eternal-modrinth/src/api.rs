@@ -5,28 +5,28 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 /// Where the API is unless [`API_ENV`] or the harness says otherwise.
-pub(crate) const DEFAULT_API: &str = "https://api.modrinth.com";
+pub const DEFAULT_API: &str = "https://api.modrinth.com";
 /// Points the browser at another API, such as a local fixture server.
-pub(crate) const API_ENV: &str = "ETERNAL_MODRINTH_API";
+pub const API_ENV: &str = "ETERNAL_MODRINTH_API";
 /// Search results per page.
-pub(crate) const PAGE_SIZE: u32 = 20;
+pub const PAGE_SIZE: u32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Kind {
+pub enum Kind {
     ResourcePack,
     Shader,
 }
 
 impl Kind {
     /// Modrinth's `project_type`.
-    pub(crate) fn project_type(self) -> &'static str {
+    pub fn project_type(self) -> &'static str {
         match self {
             Self::ResourcePack => "resourcepack",
             Self::Shader => "shader",
         }
     }
 
-    pub(crate) fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Self::ResourcePack => "Resource Packs",
             Self::Shader => "Shader Packs",
@@ -34,7 +34,7 @@ impl Kind {
     }
 
     /// The loaders a version of this kind lists, for the update check.
-    pub(crate) fn loaders(self) -> &'static [&'static str] {
+    pub fn loaders(self) -> &'static [&'static str] {
         match self {
             Self::ResourcePack => &["minecraft"],
             Self::Shader => &["optifine", "iris", "canvas", "vanilla"],
@@ -43,7 +43,7 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Sort {
+pub enum Sort {
     Relevance,
     Downloads,
     Follows,
@@ -52,7 +52,7 @@ pub(crate) enum Sort {
 }
 
 impl Sort {
-    pub(crate) const ALL: [Self; 5] = [
+    pub const ALL: [Self; 5] = [
         Self::Relevance,
         Self::Downloads,
         Self::Follows,
@@ -61,7 +61,7 @@ impl Sort {
     ];
 
     /// Modrinth's `index` value.
-    pub(crate) fn index(self) -> &'static str {
+    pub fn index(self) -> &'static str {
         match self {
             Self::Relevance => "relevance",
             Self::Downloads => "downloads",
@@ -71,7 +71,7 @@ impl Sort {
         }
     }
 
-    pub(crate) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Relevance => "Relevance",
             Self::Downloads => "Downloads",
@@ -81,7 +81,7 @@ impl Sort {
         }
     }
 
-    pub(crate) fn next(self) -> Self {
+    pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
         Self::ALL[(i + 1) % Self::ALL.len()]
     }
@@ -89,7 +89,7 @@ impl Sort {
 
 /// What one search asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct SearchQuery {
+pub struct SearchQuery {
     pub kind: Kind,
     pub text: String,
     pub sort: Sort,
@@ -102,7 +102,7 @@ pub(crate) struct SearchQuery {
 impl SearchQuery {
     /// The `facets` parameter: groups are ANDed, entries within one ORed.
     /// Each chosen category is its own group, so chips narrow the result.
-    pub(crate) fn facets(&self) -> String {
+    pub fn facets(&self) -> String {
         let mut groups: Vec<Vec<String>> =
             vec![vec![format!("project_type:{}", self.kind.project_type())]];
         if let Some(version) = &self.game_version {
@@ -115,7 +115,7 @@ impl SearchQuery {
     }
 
     /// The query string pairs, before percent-encoding.
-    pub(crate) fn params(&self) -> Vec<(&'static str, String)> {
+    pub fn params(&self) -> Vec<(&'static str, String)> {
         let mut params = vec![
             ("facets", self.facets()),
             ("index", self.sort.index().to_owned()),
@@ -131,14 +131,14 @@ impl SearchQuery {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct SearchResponse {
+pub struct SearchResponse {
     pub hits: Vec<Hit>,
     #[serde(default)]
     pub total_hits: u32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Hit {
+pub struct Hit {
     pub project_id: String,
     pub title: String,
     #[serde(default)]
@@ -156,14 +156,14 @@ pub(crate) struct Hit {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct GalleryImage {
+pub struct GalleryImage {
     pub url: String,
     #[serde(default)]
     pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Project {
+pub struct Project {
     pub id: String,
     #[serde(default)]
     pub slug: String,
@@ -177,7 +177,7 @@ pub(crate) struct Project {
 
 impl Project {
     /// The project's page on modrinth.com.
-    pub(crate) fn page_url(&self, kind: Kind) -> String {
+    pub fn page_url(&self, kind: Kind) -> String {
         let slug = if self.slug.is_empty() {
             &self.id
         } else {
@@ -188,7 +188,7 @@ impl Project {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct Hashes {
+pub struct Hashes {
     #[serde(default)]
     pub sha1: Option<String>,
     #[serde(default)]
@@ -196,7 +196,7 @@ pub(crate) struct Hashes {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct VersionFile {
+pub struct VersionFile {
     pub hashes: Hashes,
     pub url: String,
     pub filename: String,
@@ -207,7 +207,7 @@ pub(crate) struct VersionFile {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub(crate) struct Version {
+pub struct Version {
     pub id: String,
     #[serde(default)]
     pub project_id: String,
@@ -231,7 +231,7 @@ pub(crate) struct Version {
 
 impl Version {
     /// The file marked primary, else the first.
-    pub(crate) fn primary_file(&self) -> Option<&VersionFile> {
+    pub fn primary_file(&self) -> Option<&VersionFile> {
         self.files
             .iter()
             .find(|f| f.primary)
@@ -239,7 +239,7 @@ impl Version {
     }
 
     /// Whether some file of this version has this sha1.
-    pub(crate) fn has_sha1(&self, sha1: &str) -> bool {
+    pub fn has_sha1(&self, sha1: &str) -> bool {
         self.files.iter().any(|f| {
             f.hashes
                 .sha1
@@ -250,17 +250,17 @@ impl Version {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Category {
+pub struct Category {
     pub name: String,
     pub project_type: String,
 }
 
 /// `POST /v2/version_files/update` answers with the newest version for each
 /// hash it knows, keyed by that hash.
-pub(crate) type UpdateResponse = HashMap<String, Version>;
+pub type UpdateResponse = HashMap<String, Version>;
 
 /// The body of `POST /v2/version_files/update`.
-pub(crate) fn update_body(hashes: &[String], kind: Kind, game_version: &str) -> serde_json::Value {
+pub fn update_body(hashes: &[String], kind: Kind, game_version: &str) -> serde_json::Value {
     serde_json::json!({
         "hashes": hashes,
         "algorithm": "sha1",
@@ -270,12 +270,12 @@ pub(crate) fn update_body(hashes: &[String], kind: Kind, game_version: &str) -> 
 }
 
 /// The `game_versions` parameter of the version list: a JSON array.
-pub(crate) fn game_versions_param(game_version: &str) -> String {
+pub fn game_versions_param(game_version: &str) -> String {
     serde_json::to_string(&[game_version]).unwrap_or_default()
 }
 
 /// A count as 1.2K or 3.4M.
-pub(crate) fn short_count(n: u64) -> String {
+pub fn short_count(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
         1_000..=999_999 => format!("{:.1}K", n as f64 / 1e3),
@@ -285,7 +285,7 @@ pub(crate) fn short_count(n: u64) -> String {
 
 /// What a local pack file is on Modrinth.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Installed {
+pub struct Installed {
     pub project_id: String,
     /// The pack file's name in its folder.
     pub file_name: String,
@@ -294,12 +294,12 @@ pub(crate) struct Installed {
 }
 
 #[cfg(test)]
-pub(crate) mod samples {
-    pub(crate) const SEARCH: &str = r#"{"hits":[{"project_id":"AANobbMI","project_type":"resourcepack","slug":"faithful-32x","author":"Faithful","title":"Faithful 32x","description":"The classic look, doubled.","categories":["16x","vanilla-like"],"display_categories":["vanilla-like"],"versions":["1.20.4","26.4"],"downloads":1234567,"follows":4321,"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.png","date_created":"2022-01-01T00:00:00Z","date_modified":"2026-02-02T00:00:00Z","latest_version":"26.4","license":"mit","client_side":"required","server_side":"unsupported","gallery":[],"featured_gallery":null,"color":123},{"project_id":"zzz","slug":"x","title":"No Icon","description":"d","author":"a","downloads":5,"follows":0,"icon_url":null,"categories":[]}],"offset":0,"limit":20,"total_hits":2}"#;
-    pub(crate) const PROJECT: &str = r##"{"id":"AANobbMI","slug":"faithful-32x","project_type":"resourcepack","team":"t","title":"Faithful 32x","description":"The classic look, doubled.","body":"# Faithful\n\nSome **bold** text.","icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.png","downloads":1234567,"followers":4321,"categories":["vanilla-like"],"gallery":[{"url":"https://cdn.modrinth.com/data/AANobbMI/images/a.png","featured":true,"title":"Spawn","description":null,"created":"2022-01-01T00:00:00Z","ordering":0}],"license":{"id":"MIT","name":"MIT","url":null}}"##;
-    pub(crate) const VERSIONS: &str = r#"[{"id":"v2","project_id":"AANobbMI","name":"26.4 build","version_number":"2.0","game_versions":["26.4"],"loaders":["minecraft"],"version_type":"release","date_published":"2026-02-02T00:00:00Z","downloads":10,"files":[{"hashes":{"sha1":"aa","sha512":"bb"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/v2/Faithful.zip","filename":"Faithful.zip","primary":true,"size":1024,"file_type":null}],"dependencies":[],"changelog":null,"featured":true,"status":"listed"}]"#;
-    pub(crate) const UPDATE: &str = r#"{"deadbeef":{"id":"v2","project_id":"AANobbMI","name":"26.4 build","version_number":"2.0","game_versions":["26.4"],"loaders":["minecraft"],"version_type":"release","date_published":"2026-02-02T00:00:00Z","downloads":10,"files":[{"hashes":{"sha1":"aa","sha512":"bb"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/v2/Faithful.zip","filename":"Faithful.zip","primary":true,"size":1024}]}}"#;
-    pub(crate) const CATEGORIES: &str = r#"[{"icon":"<svg/>","name":"vanilla-like","project_type":"resourcepack","header":"categories"},{"icon":"<svg/>","name":"fantasy","project_type":"shader","header":"categories"}]"#;
+pub mod samples {
+    pub const SEARCH: &str = r#"{"hits":[{"project_id":"AANobbMI","project_type":"resourcepack","slug":"faithful-32x","author":"Faithful","title":"Faithful 32x","description":"The classic look, doubled.","categories":["16x","vanilla-like"],"display_categories":["vanilla-like"],"versions":["1.20.4","26.4"],"downloads":1234567,"follows":4321,"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.png","date_created":"2022-01-01T00:00:00Z","date_modified":"2026-02-02T00:00:00Z","latest_version":"26.4","license":"mit","client_side":"required","server_side":"unsupported","gallery":[],"featured_gallery":null,"color":123},{"project_id":"zzz","slug":"x","title":"No Icon","description":"d","author":"a","downloads":5,"follows":0,"icon_url":null,"categories":[]}],"offset":0,"limit":20,"total_hits":2}"#;
+    pub const PROJECT: &str = r##"{"id":"AANobbMI","slug":"faithful-32x","project_type":"resourcepack","team":"t","title":"Faithful 32x","description":"The classic look, doubled.","body":"# Faithful\n\nSome **bold** text.","icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.png","downloads":1234567,"followers":4321,"categories":["vanilla-like"],"gallery":[{"url":"https://cdn.modrinth.com/data/AANobbMI/images/a.png","featured":true,"title":"Spawn","description":null,"created":"2022-01-01T00:00:00Z","ordering":0}],"license":{"id":"MIT","name":"MIT","url":null}}"##;
+    pub const VERSIONS: &str = r#"[{"id":"v2","project_id":"AANobbMI","name":"26.4 build","version_number":"2.0","game_versions":["26.4"],"loaders":["minecraft"],"version_type":"release","date_published":"2026-02-02T00:00:00Z","downloads":10,"files":[{"hashes":{"sha1":"aa","sha512":"bb"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/v2/Faithful.zip","filename":"Faithful.zip","primary":true,"size":1024,"file_type":null}],"dependencies":[],"changelog":null,"featured":true,"status":"listed"}]"#;
+    pub const UPDATE: &str = r#"{"deadbeef":{"id":"v2","project_id":"AANobbMI","name":"26.4 build","version_number":"2.0","game_versions":["26.4"],"loaders":["minecraft"],"version_type":"release","date_published":"2026-02-02T00:00:00Z","downloads":10,"files":[{"hashes":{"sha1":"aa","sha512":"bb"},"url":"https://cdn.modrinth.com/data/AANobbMI/versions/v2/Faithful.zip","filename":"Faithful.zip","primary":true,"size":1024}]}}"#;
+    pub const CATEGORIES: &str = r#"[{"icon":"<svg/>","name":"vanilla-like","project_type":"resourcepack","header":"categories"},{"icon":"<svg/>","name":"fantasy","project_type":"shader","header":"categories"}]"#;
 }
 
 #[cfg(test)]

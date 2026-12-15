@@ -35,7 +35,7 @@ mod crash_report;
 mod logging;
 // Eternal: the Modrinth pack browser's data side (API, installs, markdown).
 mod mob_effect;
-mod modrinth;
+use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
 mod net;
 mod online; // Eternal
 mod particle;

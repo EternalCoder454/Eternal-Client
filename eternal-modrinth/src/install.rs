@@ -14,11 +14,11 @@ use super::api::VersionFile;
 use super::client::{self, Result};
 
 /// The most a pack download may be.
-pub(crate) const MAX_BYTES: u64 = 500 * 1024 * 1024;
+pub const MAX_BYTES: u64 = 500 * 1024 * 1024;
 
 /// How far a download has got, shared with the screen drawing it.
 #[derive(Default)]
-pub(crate) struct Progress {
+pub struct Progress {
     pub done: AtomicU64,
     pub total: AtomicU64,
     pub cancel: AtomicBool,
@@ -26,7 +26,7 @@ pub(crate) struct Progress {
 
 impl Progress {
     /// Done as a fraction, 0 while the size is unknown.
-    pub(crate) fn fraction(&self) -> f32 {
+    pub fn fraction(&self) -> f32 {
         let total = self.total.load(Ordering::Relaxed);
         if total == 0 {
             return 0.0;
@@ -38,13 +38,13 @@ impl Progress {
 /// The digest a download must match: sha512 when Modrinth lists one, else
 /// sha1. A file with neither is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Expected {
+pub enum Expected {
     Sha512(String),
     Sha1(String),
 }
 
 impl Expected {
-    pub(crate) fn of(file: &VersionFile) -> Result<Self> {
+    pub fn of(file: &VersionFile) -> Result<Self> {
         let clean = |h: &Option<String>| {
             h.as_ref()
                 .map(|h| h.trim().to_ascii_lowercase())
@@ -61,7 +61,7 @@ impl Expected {
 }
 
 /// A file name that stays in the folder: no path, nothing hidden, `.zip`.
-pub(crate) fn safe_file_name(name: &str) -> Result<String> {
+pub fn safe_file_name(name: &str) -> Result<String> {
     let name = name.trim();
     let bad = name.is_empty()
         || name.starts_with('.')
@@ -82,7 +82,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Reads `source` into `part`, hashing as it goes, then renames `part` to
 /// `dest` if the hash is `expected`. A bad file is deleted.
-pub(crate) fn stream_to_file(
+pub fn stream_to_file(
     mut source: impl Read,
     part: &Path,
     dest: &Path,
@@ -164,18 +164,14 @@ fn replace_file(part: &Path, dest: &Path) -> std::io::Result<()> {
 }
 
 /// The `.part` path for `dest`.
-pub(crate) fn part_path(dest: &Path) -> PathBuf {
+pub fn part_path(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().unwrap_or_default().to_os_string();
     name.push(".part");
     dest.with_file_name(name)
 }
 
 /// Downloads `file` into `folder`, returning where it ended up.
-pub(crate) fn download(
-    file: &VersionFile,
-    folder: &Path,
-    progress: &Arc<Progress>,
-) -> Result<PathBuf> {
+pub fn download(file: &VersionFile, folder: &Path, progress: &Arc<Progress>) -> Result<PathBuf> {
     let name = safe_file_name(&file.filename)?;
     let expected = Expected::of(file)?;
     if file.size > MAX_BYTES {
@@ -210,7 +206,7 @@ pub(crate) fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modrinth::api::Hashes;
+    use crate::api::Hashes;
 
     fn digest1(data: &[u8]) -> String {
         hex(&sha1::Sha1::digest(data))

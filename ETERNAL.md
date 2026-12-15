@@ -1291,5 +1291,13 @@ their old paths so callers don't change:
   and the client's `test-harness` feature turns on its `test-harness`
   (allocation reports).
 
+- **`eternal-http`**: was `net/http.rs` (every HTTP client; Android's own
+  CA store); `crate::net::http` re-exports it.
+- **`eternal-modrinth`**: was `pomme-client/src/modrinth/` (search,
+  versions, downloads, installs, the local fixture server);
+  `crate::modrinth` re-exports it. Its `test-harness` feature (the fixture
+  server) follows the client's; `test-util` (`zip_bytes`, `BASE_LOCK`) is
+  for the client's unit tests.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

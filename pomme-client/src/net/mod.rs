@@ -24,7 +24,7 @@ mod entity_wire;
 mod environment_wire;
 pub mod frame;
 pub mod handler;
-pub(crate) mod http;
+pub(crate) use eternal_http as http; // Eternal: its own crate (2026-12-15)
 mod hud_wire;
 pub mod item_codec;
 pub mod known_packs;

@@ -3,13 +3,13 @@
 // screens are in `ui/menu/modrinth/`. Written against Modrinth's public API v2
 // docs (docs.modrinth.com). GPL-3.0-or-later.
 
-pub(crate) mod api;
-pub(crate) mod client;
-#[cfg(any(test, feature = "test-harness"))]
-pub(crate) mod fixture;
-pub(crate) mod hashes;
-pub(crate) mod install;
-pub(crate) mod markdown;
+pub mod api;
+pub mod client;
+#[cfg(any(test, feature = "test-harness", feature = "test-util"))]
+pub mod fixture;
+pub mod hashes;
+pub mod install;
+pub mod markdown;
 
 /// The game version the browser filters to until its toggle shows them all.
-pub(crate) const DEFAULT_GAME_VERSION: &str = "26.4";
+pub const DEFAULT_GAME_VERSION: &str = "26.4";

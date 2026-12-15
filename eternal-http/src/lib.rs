@@ -84,7 +84,14 @@ mod tests {
     use std::path::Path;
 
     use super::read_roots;
-    use crate::test_util::test_temp_dir;
+
+    fn test_temp_dir(label: &str) -> std::path::PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("pomme_{label}_{}_{}", std::process::id(), nonce))
+    }
 
     #[test]
     fn reads_the_first_existing_dir_and_skips_junk() {

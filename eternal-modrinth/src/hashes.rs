@@ -21,7 +21,7 @@ static CACHE: Mutex<Option<HashMap<PathBuf, Stamp>>> = Mutex::new(None);
 
 /// The sha1 of the file at `path`, from the cache when its size and mtime
 /// are as they were.
-pub(crate) fn sha1_of(path: &Path) -> Option<String> {
+pub fn sha1_of(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
@@ -67,7 +67,7 @@ pub(crate) fn sha1_of(path: &Path) -> Option<String> {
 }
 
 /// Every `.zip` file directly in `dir` with its sha1: `(file name, sha1)`.
-pub(crate) fn hash_folder(dir: &Path) -> Vec<(String, String)> {
+pub fn hash_folder(dir: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();

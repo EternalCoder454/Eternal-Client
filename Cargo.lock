@@ -1734,11 +1734,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-http"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "tracing",
+]
+
+[[package]]
 name = "eternal-image"
 version = "0.1.0"
 dependencies = [
  "image",
  "png 0.17.16",
+]
+
+[[package]]
+name = "eternal-modrinth"
+version = "0.1.0"
+dependencies = [
+ "eternal-http",
+ "image",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2",
+ "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -4861,7 +4884,9 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "discord-rich-presence",
+ "eternal-http",
  "eternal-image",
+ "eternal-modrinth",
  "eternal-plugin-api",
  "eternal-rhi",
  "eternal-server-plugin-api",

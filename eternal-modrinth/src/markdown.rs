@@ -5,7 +5,7 @@
 // GPL-3.0-or-later.
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Span {
+pub struct Span {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
@@ -14,7 +14,7 @@ pub(crate) struct Span {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Block {
+pub enum Block {
     Heading(u8, Vec<Span>),
     Paragraph(Vec<Span>),
     /// A list item at `depth` (0 is top), numbered when `number` is set.
@@ -30,7 +30,7 @@ pub(crate) enum Block {
 
 /// The blocks of `src`. Long inputs are cut: a description is never
 /// megabytes of anything worth drawing.
-pub(crate) fn parse(src: &str) -> Vec<Block> {
+pub fn parse(src: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut para: Vec<String> = Vec::new();
     let mut code: Option<String> = None;
@@ -136,7 +136,7 @@ fn list_item(line: &str) -> Option<(Option<u32>, &str)> {
 }
 
 /// Styled runs of one block's text.
-pub(crate) fn inline(src: &str) -> Vec<Span> {
+pub fn inline(src: &str) -> Vec<Span> {
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Span> = Vec::new();
     let (mut bold, mut italic) = (false, false);
@@ -388,7 +388,7 @@ fn strip_inline_marks(s: &str) -> String {
 }
 
 /// Only http(s) links ever open.
-pub(crate) fn openable(url: &str) -> bool {
+pub fn openable(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     (lower.starts_with("https://") || lower.starts_with("http://"))
         && !url.chars().any(char::is_control)
@@ -396,7 +396,7 @@ pub(crate) fn openable(url: &str) -> bool {
 
 /// One word of a wrapped line.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Run {
+pub struct Run {
     pub x: f32,
     pub text: String,
     pub bold: bool,
@@ -406,7 +406,7 @@ pub(crate) struct Run {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Line {
+pub struct Line {
     /// 0 for body text, 1 to 3 for heading sizes.
     pub heading: u8,
     pub rule: bool,
@@ -418,7 +418,7 @@ pub(crate) struct Line {
 
 /// The lines of `blocks` wrapped to `width`; `measure` gives a text's width,
 /// and a bold glyph is `bold_extra` wider than a plain one.
-pub(crate) fn layout(
+pub fn layout(
     blocks: &[Block],
     width: f32,
     bold_extra: f32,

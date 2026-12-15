@@ -1,0 +1,23 @@
+[package]
+name = "eternal-modrinth"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Modrinth search, versions, downloads and installs for the client's pack screens"
+
+[dependencies]
+eternal-http = { path = "../eternal-http" }
+image = "0.25"
+reqwest = { workspace = true, features = ["blocking"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+zip = { workspace = true }
+
+[features]
+# The local Modrinth fixture server, for the client's test harness.
+test-harness = []
+# Fixture helpers for the client's unit tests.
+test-util = []

@@ -22,6 +22,8 @@ members = [
     "eternal-image",
     "eternal-shaderpack",
     "eternal-rhi",
+    "eternal-http",
+    "eternal-modrinth",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",
