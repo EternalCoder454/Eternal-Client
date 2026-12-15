@@ -111,7 +111,11 @@ pub(super) fn bring_up(
     let size = window.inner_size();
     let swapchain =
         rhi::backend::Swapchain::new(&ctx, size.width.max(1), size.height.max(1), vsync)?;
-    let frames = rhi::backend::Frames::new(&ctx.device, swapchain.image_count())?;
+    let frames = rhi::backend::Frames::new(
+        &ctx.device,
+        swapchain.image_count(),
+        ctx.gpu_profile.low_latency, // Eternal
+    )?;
     let font_layer_limit = ctx.device.max_texture_array_layers;
     let menu = MenuOverlayPipeline::new(
         &ctx.device,

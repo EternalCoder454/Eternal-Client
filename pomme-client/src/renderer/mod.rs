@@ -1086,6 +1086,11 @@ impl Renderer {
         const PACE_TIMEOUT_NS: u64 = 100_000_000;
 
         self.last_timings.pace_ms = 0.0;
+        // Eternal: Reflex or Anti-Lag, in every present mode.
+        if !self.suspended && !self.swapchain_dirty && !self.swapchain.is_offscreen() {
+            self.frames
+                .low_latency_input(&self.ctx.device, &self.swapchain);
+        }
         if self.suspended || self.swapchain_dirty || !self.swapchain.is_fifo() {
             return;
         }
@@ -1965,9 +1970,10 @@ impl Renderer {
         &self.ctx.api_version
     }
 
-    /// Eternal: the GPU's maker, for the F3 screen.
-    pub fn gpu_vendor(&self) -> &'static str {
-        crate::ui::eternal_debug::vendor_name(self.ctx.vendor_id)
+    /// Eternal: the GPU's maker, for the F3 screen, with the GPU profile's
+    /// paths (`AMD · SAM · Anti-Lag`).
+    pub fn gpu_vendor(&self) -> &str {
+        &self.ctx.gpu_vendor_line
     }
 
     /// Eternal: device memory in use and in all, in bytes, for the F3

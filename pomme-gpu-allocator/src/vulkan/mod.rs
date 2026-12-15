@@ -747,6 +747,10 @@ pub struct Allocator {
     pub(crate) buffer_image_granularity: u64,
     pub(crate) debug_settings: AllocatorDebugSettings,
     allocation_sizes: AllocationSizes,
+    /// Eternal: `CpuToGpu` allocations at least this big go to host memory
+    /// that isn't device-local, keeping a small BAR window (256 MB on a
+    /// GPU without Resizable BAR) for the small per-frame buffers.
+    large_host_outside_bar: Option<u64>,
 }
 
 impl fmt::Debug for Allocator {
@@ -812,6 +816,7 @@ impl Allocator {
             buffer_image_granularity: granularity,
             debug_settings: desc.debug_settings,
             allocation_sizes: desc.allocation_sizes,
+            large_host_outside_bar: None,
         })
     }
 
@@ -854,8 +859,13 @@ impl Allocator {
             }
             MemoryLocation::Unknown => vk::MemoryPropertyFlags::empty(),
         };
-        let mut memory_type_index_opt =
-            self.find_memorytype_index(&desc.requirements, mem_loc_preferred_bits);
+        // Eternal: big uploads (staging) stay out of a small BAR window.
+        let outside_bar = (desc.location == MemoryLocation::CpuToGpu
+            && self.large_host_outside_bar.is_some_and(|min| size >= min))
+        .then(|| self.find_host_outside_bar(&desc.requirements))
+        .flatten();
+        let mut memory_type_index_opt = outside_bar
+            .or_else(|| self.find_memorytype_index(&desc.requirements, mem_loc_preferred_bits));
 
         if memory_type_index_opt.is_none() {
             let mem_loc_required_bits = match desc.location {
@@ -978,6 +988,28 @@ impl Allocator {
             .find(|memory_type| {
                 (1 << memory_type.memory_type_index) & memory_req.memory_type_bits != 0
                     && memory_type.memory_properties.contains(flags)
+            })
+            .map(|memory_type| memory_type.memory_type_index as _)
+    }
+
+    /// Eternal: see `large_host_outside_bar`; `None` (the default) places
+    /// every `CpuToGpu` allocation as upstream does.
+    pub const fn set_large_host_outside_bar(&mut self, threshold: Option<u64>) {
+        self.large_host_outside_bar = threshold;
+    }
+
+    /// Eternal: the first host-visible, coherent memory type `memory_req`
+    /// allows that is not device-local.
+    fn find_host_outside_bar(&self, memory_req: &vk::MemoryRequirements) -> Option<u32> {
+        let host = vk::MemoryPropertyFlags::HostVisible | vk::MemoryPropertyFlags::HostCoherent;
+        self.memory_types
+            .iter()
+            .find(|memory_type| {
+                (1 << memory_type.memory_type_index) & memory_req.memory_type_bits != 0
+                    && memory_type.memory_properties.contains(host)
+                    && !memory_type
+                        .memory_properties
+                        .contains(vk::MemoryPropertyFlags::DeviceLocal)
             })
             .map(|memory_type| memory_type.memory_type_index as _)
     }

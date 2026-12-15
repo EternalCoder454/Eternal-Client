@@ -183,7 +183,14 @@ impl Swapchain {
             ..Default::default()
         };
 
+        // Eternal: Reflex needs its swapchains made for it.
+        let mut latency = super::gpu_profile::swapchain_latency_info(&ctx.gpu_profile);
+        let swapchain_info = match latency.as_mut() {
+            Some(latency) => swapchain_info.next(latency),
+            None => swapchain_info,
+        };
         let swapchain = ctx.device.raw.create_swapchain(&swapchain_info, None)?;
+        super::gpu_profile::on_swapchain(&ctx.gpu_profile, &ctx.device.raw, swapchain);
         let images = ctx.device.raw.get_swapchain_images(swapchain)?;
 
         let image_views = images

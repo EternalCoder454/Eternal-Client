@@ -49,6 +49,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 mod context;
+// Eternal: vendor-aware memory placement and low-latency pacing.
+pub mod gpu_profile;
 // Eternal: pipelines cached on disk between runs.
 pub mod pipeline_cache;
 mod swapchain;
@@ -2105,10 +2107,16 @@ pub struct Frames {
     index: usize,
     /// The last present's `VK_KHR_present_id`, counted per swapchain.
     present_id: u64,
+    /// Eternal: Reflex or Anti-Lag pacing, if the GPU has one.
+    low_latency: gpu_profile::LowLatency,
 }
 
 impl Frames {
-    pub fn new(device: &Device, image_count: usize) -> Result<Self, vk::Error> {
+    pub fn new(
+        device: &Device,
+        image_count: usize,
+        low_latency: gpu_profile::LowLatencyMode,
+    ) -> Result<Self, vk::Error> {
         let alloc_info = vk::CommandBufferAllocateInfo {
             command_pool: device.command_pool,
             level: vk::CommandBufferLevel::Primary,
@@ -2139,7 +2147,15 @@ impl Frames {
             render_finished: create_semaphores(&device.raw, image_count)?,
             index: 0,
             present_id: 0,
+            low_latency: gpu_profile::LowLatency::new(&device.raw, low_latency),
         })
+    }
+
+    /// Eternal: before the next frame samples input (Reflex sleeps here,
+    /// Anti-Lag starts its frame).
+    pub fn low_latency_input(&mut self, device: &Device, swapchain: &Swapchain) {
+        let next = self.present_id + 1;
+        self.low_latency.input(&device.raw, swapchain.handle, next);
     }
 
     /// The frame being recorded; per-frame resources are indexed by it.
@@ -2198,6 +2214,10 @@ impl Frames {
     ) -> Result<Presented, vk::Error> {
         let queues = ctx.queues();
         encoder.cmd.end()?;
+        // Eternal: low-latency markers around the submit and present.
+        let next_id = self.present_id + 1;
+        let raw = &ctx.device.raw;
+        self.low_latency.submit(raw, swapchain.handle, next_id, false);
         let render_finished = self.render_finished[image as usize];
         let submit_info = vk::SubmitInfo {
             wait_semaphore_count: 1,
@@ -2212,6 +2232,7 @@ impl Frames {
         queues
             .graphics
             .submit(&[submit_info], self.in_flight[self.index])?;
+        self.low_latency.submit(raw, swapchain.handle, next_id, true);
 
         let mut present_info = vk::PresentInfoKHR {
             wait_semaphore_count: 1,
@@ -2230,7 +2251,10 @@ impl Frames {
         if ctx.present_wait {
             present_info = present_info.next(&mut present_id);
         }
-        let presented = match queues.present.present(&present_info) {
+        self.low_latency.present(raw, swapchain.handle, next_id, false);
+        let presented = queues.present.present(&present_info);
+        self.low_latency.present(raw, swapchain.handle, next_id, true);
+        let presented = match presented {
             Ok(()) => Presented::Done,
             Err(vk::Error::OutOfDateKHR) => Presented::OutOfDate,
             Err(vk::Error::SuboptimalKHR) => Presented::Suboptimal,
@@ -2281,6 +2305,7 @@ impl Frames {
         }
         destroy_semaphores(&device.raw, self.image_available);
         destroy_semaphores(&device.raw, self.render_finished.drain(..));
+        self.low_latency.destroy(&device.raw);
     }
 }
 

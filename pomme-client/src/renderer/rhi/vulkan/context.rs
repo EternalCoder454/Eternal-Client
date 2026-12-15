@@ -76,8 +76,10 @@ pub struct Context {
 
     pub gpu_name: String,
     pub api_version: String,
-    /// Eternal: the device's `vendorID`.
-    pub vendor_id: u32,
+    /// Eternal: the vendor paths this GPU takes ([`super::gpu_profile`]).
+    pub gpu_profile: super::gpu_profile::GpuProfile,
+    /// Eternal: F3's vendor row: the vendor and the profile's paths.
+    pub gpu_vendor_line: String,
 }
 
 impl Context {
@@ -251,7 +253,7 @@ impl Context {
             ..Default::default()
         };
         let mut vk12_features = vk::PhysicalDeviceVulkan12Features {
-            draw_indirect_count: vk::TRUE,
+            draw_indirect_count: indirect_draw.count.into(),
             ..Default::default()
         };
 
@@ -268,10 +270,27 @@ impl Context {
         let memory_budget = physical_device.get_properties().api_version >= vk::API_VERSION_1_1
             && supports_extensions(&physical_device, &[pyronyx::ext::memory_budget::NAME]);
         tracing::info!("VK_EXT_memory_budget: {memory_budget}");
+        // Eternal: the GPU's profile picks the vendor paths.
+        let gpu_profile = {
+            let available = physical_device
+                .enumerate_device_extension_properties(None)
+                .unwrap_or_default();
+            let names: Vec<&CStr> = available
+                .iter()
+                .map(|ext| unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) })
+                .collect();
+            super::gpu_profile::GpuProfile::detect(&physical_device, &names, present_wait)
+        };
+        tracing::info!("GPU profile: {}", gpu_profile.summary());
+        let low_latency_reflex =
+            gpu_profile.low_latency == super::gpu_profile::LowLatencyMode::Reflex;
+        let low_latency_anti_lag =
+            gpu_profile.low_latency == super::gpu_profile::LowLatencyMode::AntiLag;
         let device_extension_names: Vec<*const c_char> = DEVICE_EXTENSIONS
             .iter()
             .chain(optional_extensions)
             .chain(memory_budget.then_some(&pyronyx::ext::memory_budget::NAME))
+            .chain(super::gpu_profile::extensions(&gpu_profile))
             .map(|ext| ext.as_ptr())
             .collect();
 
@@ -294,8 +313,19 @@ impl Context {
         };
         // Only a 1.2 device takes the struct, so it's chained only with the
         // count.
-        if indirect_draw.count {
+        // Eternal: Reflex's sleep waits on a timeline semaphore.
+        if low_latency_reflex {
+            vk12_features.timeline_semaphore = vk::TRUE;
+        }
+        if indirect_draw.count || low_latency_reflex {
             device_info = device_info.next(&mut vk12_features);
+        }
+        let mut anti_lag_features = vk::PhysicalDeviceAntiLagFeaturesAMD {
+            anti_lag: vk::TRUE,
+            ..Default::default()
+        };
+        if low_latency_anti_lag {
+            device_info = device_info.next(&mut anti_lag_features);
         }
         if present_wait {
             device_info = device_info
@@ -308,7 +338,7 @@ impl Context {
         let graphics_queue = unsafe { device.get_device_queue(graphics_family, 0) };
         let present_queue = unsafe { device.get_device_queue(present_family, 0) };
 
-        let allocator = Allocator::new(&AllocatorCreateDesc {
+        let mut allocator = Allocator::new(&AllocatorCreateDesc {
             instance: instance.clone(),
             device: device.clone(),
             physical_device,
@@ -325,6 +355,11 @@ impl Context {
                     .with_max_host_memblock_size(64 * MB)
             },
         })?;
+        // Eternal: on a small BAR window, staging-sized uploads live in
+        // system memory.
+        if gpu_profile.small_bar {
+            allocator.set_large_host_outside_bar(Some(super::gpu_profile::LARGE_UPLOAD));
+        }
 
         let pool_info = vk::CommandPoolCreateInfo {
             flags: vk::CommandPoolCreateFlags::ResetCommandBuffer,
@@ -353,7 +388,12 @@ impl Context {
             #[cfg(debug_assertions)]
             debug_messenger,
             gpu_name,
-            vendor_id,
+            gpu_vendor_line: format!(
+                "{} · {}",
+                crate::ui::eternal_debug::vendor_name(vendor_id),
+                gpu_profile.short()
+            ),
+            gpu_profile,
             api_version,
         })
     }
