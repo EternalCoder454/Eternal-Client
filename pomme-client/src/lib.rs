@@ -16,7 +16,7 @@ mod app;
 mod args;
 mod assets;
 mod attribute;
-mod audio;
+use eternal_audio as audio; // Eternal: its own crate (2026-12-15)
 mod benchmark;
 mod chat_component;
 #[cfg(feature = "cpu-bench")]

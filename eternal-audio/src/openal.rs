@@ -59,7 +59,7 @@ const ALC_HRTF_ID_SOFT: AlcInt = 0x1996;
 const ALC_OUTPUT_LIMITER_SOFT: AlcInt = 0x199a;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SourceState {
+pub enum SourceState {
     Initial,
     Playing,
     Paused,
@@ -286,7 +286,7 @@ fn library_names() -> &'static [&'static str] {
 
 /// Eternal: the OpenAL library `Api::load` finds, for microphone capture
 /// (`voice_capture`), which needs the same copy.
-pub(super) fn open_library() -> Result<Library, String> {
+pub fn open_library() -> Result<Library, String> {
     let mut candidates = Vec::new();
     if let Ok(executable) = std::env::current_exe()
         && let Some(directory) = executable.parent()
@@ -330,7 +330,7 @@ impl Drop for ContextInner {
     }
 }
 
-pub(super) struct Context {
+pub struct Context {
     inner: Rc<ContextInner>,
     pub static_source_limit: usize,
     pub streaming_source_limit: usize,
@@ -688,7 +688,7 @@ fn query_source_count(api: &Api, device: *mut AlcDevice) -> Option<usize> {
     None
 }
 
-pub(super) struct Buffer {
+pub struct Buffer {
     context: Rc<ContextInner>,
     id: AlUint,
 }
@@ -704,7 +704,7 @@ impl Drop for Buffer {
     }
 }
 
-pub(super) struct Source {
+pub struct Source {
     context: Rc<ContextInner>,
     id: AlUint,
 }

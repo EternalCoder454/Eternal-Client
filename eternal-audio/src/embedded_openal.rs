@@ -13,16 +13,16 @@ const FOLDER_PREFIX: &str = "openal-";
 const NOTICES: [(&str, &str); 2] = [
     (
         "OpenAL-Soft-LICENSE.txt",
-        include_str!("../../third-party/OpenAL-Soft-LICENSE.txt"),
+        include_str!("../../pomme-client/third-party/OpenAL-Soft-LICENSE.txt"),
     ),
     (
         "OpenAL-Soft-NOTICE.txt",
-        include_str!("../../third-party/OpenAL-Soft-NOTICE.txt"),
+        include_str!("../../pomme-client/third-party/OpenAL-Soft-NOTICE.txt"),
     ),
 ];
 
 /// The unpacked library.
-pub(super) fn unpack() -> Option<Result<PathBuf, String>> {
+pub fn unpack() -> Option<Result<PathBuf, String>> {
     if LIBRARY.is_empty() {
         return None;
     }
@@ -56,9 +56,9 @@ fn unpack_to(natives: &Path, folder: &str, name: &str, library: &[u8]) -> std::i
     let write = || -> std::io::Result<()> {
         fs::create_dir_all(&dir)?;
         for (notice, text) in NOTICES {
-            crate::util::write_atomic(&dir.join(notice), text.as_bytes())?;
+            eternal_core::util::write_atomic(&dir.join(notice), text.as_bytes())?;
         }
-        crate::util::write_atomic(&path, library)
+        eternal_core::util::write_atomic(&path, library)
     };
     // Another Pomme unpacking the same build at once can win the write.
     if !unpacked()
@@ -89,8 +89,9 @@ fn remove_copy(dir: &Path, name: &str, library: &[u8]) {
 
 #[cfg(test)]
 mod tests {
+    use eternal_resources::test_util::test_temp_dir;
+
     use super::*;
-    use crate::test_util::test_temp_dir;
 
     #[test]
     fn unpacks_the_library_with_its_notices_once() {

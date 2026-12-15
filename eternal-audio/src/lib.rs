@@ -17,12 +17,12 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use eternal_core::components::Position;
+use eternal_resources::{ResourceContent, ResourceId, ResourceManager};
 
 use self::decoder::{StreamDecoder, decode_all};
 use self::openal::{Buffer, Context, Source, SourceState};
 use self::sounds::SoundsIndex;
-use crate::entity::components::Position;
-use crate::resources::{ResourceContent, ResourceId, ResourceManager};
 
 const MENU_MUSIC_EVENT: &str = "music.menu";
 const UI_CLICK_EVENT: &str = "ui.button.click";
@@ -113,7 +113,7 @@ impl SoundRef {
         }
     }
 
-    pub(crate) fn event_name(&self) -> &str {
+    pub fn event_name(&self) -> &str {
         &self.0
     }
 }
@@ -336,7 +336,7 @@ impl AudioEngine {
 
     /// An engine wired to plain channels instead of a worker thread, so a test
     /// can feed it worker reports and read back the commands it emits.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     fn for_test() -> (Self, Sender<AudioEvent>, Receiver<AudioCommand>) {
         let (command_tx, command_rx) = crossbeam_channel::unbounded();
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
@@ -351,8 +351,8 @@ impl AudioEngine {
     }
 
     /// An engine with no worker and nothing to play, for tests outside audio.
-    #[cfg(test)]
-    pub(crate) fn silent() -> Self {
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn silent() -> Self {
         Self::for_test().0
     }
 

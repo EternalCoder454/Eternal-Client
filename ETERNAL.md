@@ -1314,5 +1314,13 @@ their old paths so callers don't change:
   `slowest_mean`); the client's `util.rs` keeps `open_url`, the Android app
   handle and `exclude_from_backup`, and re-exports the rest.
 
+- **`eternal-audio`**: was `pomme-client/src/audio/` (OpenAL output,
+  decoding, the sound index, PCM cache, voice playback and capture);
+  `crate::audio` re-exports it. The OpenAL embedding (`POMME_EMBED_OPENAL`)
+  moved from the client's `build.rs` to its own. `test-harness` follows
+  the client's; `test-util` (`AudioEngine::silent`) is for the client's
+  unit tests. The client's `test_util` (temp dirs, fixture resource
+  managers) now lives in `eternal-resources::test_util`.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

@@ -1,8 +1,9 @@
 //! Vanilla `MinecartSoundInstance`, the rumble of a minecart on its rails,
 //! and `RidingMinecartSoundInstance`, what its rider hears inside it.
 
+use eternal_core::components::Position;
+
 use super::{Attenuation, AudioEngine, CATEGORY_NEUTRAL, PlayingSound, SoundRef};
-use crate::entity::components::Position;
 
 /// `MinecartSoundInstance.VOLUME_MAX`.
 const VOLUME_MAX: f32 = 0.7;
@@ -107,7 +108,7 @@ impl RidingMinecartSound {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::{AudioCommand, SoundsIndex};
+    use crate::{AudioCommand, SoundsIndex};
 
     #[test]
     fn a_still_cart_is_silent_and_a_rolling_one_rumbles_with_its_speed() {

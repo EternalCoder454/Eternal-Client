@@ -32,7 +32,7 @@ struct Speaker {
 }
 
 #[derive(Default)]
-pub(super) struct VoiceOut {
+pub struct VoiceOut {
     speakers: HashMap<Uuid, Speaker>,
 }
 
@@ -47,7 +47,7 @@ const FORMAT: PcmFormat = PcmFormat {
 };
 
 impl VoiceOut {
-    pub(super) fn play(&mut self, context: &Context, chunk: VoiceChunk) {
+    pub fn play(&mut self, context: &Context, chunk: VoiceChunk) {
         if chunk.pcm.is_empty() {
             return;
         }
@@ -100,14 +100,14 @@ impl VoiceOut {
     }
 
     /// Frees buffers OpenAL has played and sources whose speaker went quiet.
-    pub(super) fn tick(&mut self) {
+    pub fn tick(&mut self) {
         self.speakers.retain(|_, speaker| {
             let _ = speaker.source.remove_processed(&mut speaker.queued);
             !(speaker.queued.is_empty() && speaker.last_chunk.elapsed() > IDLE_DROP)
         });
     }
 
-    pub(super) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.speakers.clear();
     }
 }
@@ -129,11 +129,11 @@ pub fn set_preferred_output(name: Option<String>) {
 }
 
 /// Whether the chosen device changed since the last call.
-pub(super) fn take_output_changed() -> bool {
+pub fn take_output_changed() -> bool {
     OUTPUT_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-pub(super) fn preferred_output() -> Option<CString> {
+pub fn preferred_output() -> Option<CString> {
     OUTPUT_DEVICE
         .lock()
         .expect("voice output device")

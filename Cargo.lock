@@ -1734,6 +1734,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-audio"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "eternal-core",
+ "eternal-resources",
+ "fastrand",
+ "glam",
+ "libloading 0.9.1",
+ "pomme-dirs",
+ "pomme-item",
+ "pomme-registry",
+ "pomme-voice",
+ "serde_json",
+ "symphonia",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "eternal-core"
 version = "0.1.0"
 dependencies = [
@@ -4913,6 +4933,7 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "discord-rich-presence",
+ "eternal-audio",
  "eternal-core",
  "eternal-http",
  "eternal-image",

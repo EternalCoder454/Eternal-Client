@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::io::BufReader;
 
-use crate::resources::{ResourceContent, ResourceId, ResourceManager};
-use crate::util::JavaRandom;
+use eternal_core::util::JavaRandom;
+use eternal_resources::{ResourceContent, ResourceId, ResourceManager};
 
 /// Vanilla `SoundEventRegistrationSerializer`'s `attenuation_distance` default.
 const DEFAULT_ATTENUATION_DISTANCE: i32 = 16;
@@ -119,7 +119,7 @@ impl SoundsIndex {
     #[cfg(test)]
     pub fn for_test_event(event: &str) -> Self {
         let variant = SoundVariant {
-            content: ResourceContent::test(crate::resources::pack_resources::POMME_ICON),
+            content: ResourceContent::test(eternal_resources::pack_resources::POMME_ICON),
             weight: 1,
             volume: 1.0,
             pitch: 1.0,
@@ -809,7 +809,7 @@ mod tests {
     /// itself.
     #[test]
     fn load_selects_files_and_skips_only_missing_ones() {
-        use crate::resources::test_dir::TempDir;
+        use eternal_resources::test_dir::TempDir;
         let [base, pack] = [(); 2].map(|()| TempDir::new().unwrap());
         for (dir, bytes) in [(&base, b"base"), (&pack, b"pack")] {
             let sounds = dir.0.join("assets/minecraft/sounds");
@@ -822,7 +822,7 @@ mod tests {
         )
         .unwrap();
         let roots = [&base, &pack].map(|dir| dir.0.clone());
-        let index = SoundsIndex::load(&crate::test_util::test_resources(&roots));
+        let index = SoundsIndex::load(&eternal_resources::test_util::test_resources(&roots));
         let chosen = index.choose("test", Some(0)).unwrap();
         let bytes = chosen.content.read_all().unwrap();
         assert_eq!(

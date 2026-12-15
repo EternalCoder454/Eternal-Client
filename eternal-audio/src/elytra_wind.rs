@@ -2,10 +2,10 @@
 //! glide, silent for its first second, then as loud and high as the player
 //! is fast.
 
+use eternal_core::components::Position;
 use glam::DVec3;
 
 use super::{Attenuation, AudioEngine, CATEGORY_PLAYERS, PlayingSound, SoundRef};
-use crate::entity::components::Position;
 
 /// `ElytraOnPlayerSoundInstance.DELAY`.
 const DELAY: u32 = 20;
@@ -77,7 +77,7 @@ fn volume_and_pitch(time: u32, velocity: DVec3) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::{AudioCommand, SoundsIndex};
+    use crate::{AudioCommand, SoundsIndex};
 
     #[test]
     fn the_wind_loops_until_the_glide_has_ended_past_the_delay() {

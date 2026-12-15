@@ -1,6 +1,7 @@
 use std::io::{self, Read};
 use std::sync::Mutex;
 
+use eternal_resources::{ReadStream, ResourceContent};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{CODEC_TYPE_NULL, Decoder, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
@@ -8,8 +9,6 @@ use symphonia::core::formats::{FormatOptions, FormatReader};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
-
-use crate::resources::{ReadStream, ResourceContent};
 
 // Symphonia requires Sync even though reads use exclusive access.
 struct AudioReader(Mutex<ReadStream>);
@@ -24,18 +23,18 @@ impl Read for AudioReader {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct PcmFormat {
+pub struct PcmFormat {
     pub channels: u16,
     pub sample_rate: u32,
 }
 
 #[derive(Debug)]
-pub(super) struct DecodedSound {
+pub struct DecodedSound {
     pub format: PcmFormat,
     pub samples: Vec<i16>,
 }
 
-pub(super) struct StreamDecoder {
+pub struct StreamDecoder {
     label: String,
     format_reader: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
@@ -178,7 +177,7 @@ impl StreamDecoder {
     }
 }
 
-pub(super) fn decode_all(content: &ResourceContent) -> Result<DecodedSound, String> {
+pub fn decode_all(content: &ResourceContent) -> Result<DecodedSound, String> {
     let mut decoder = StreamDecoder::open(content)?;
     let format = decoder.format();
     let chunk_samples = usize::try_from(format.sample_rate)
@@ -195,7 +194,7 @@ pub(super) fn decode_all(content: &ResourceContent) -> Result<DecodedSound, Stri
     Ok(DecodedSound { format, samples })
 }
 
-pub(super) fn vanilla_pcm_i16(sample: f32) -> i16 {
+pub fn vanilla_pcm_i16(sample: f32) -> i16 {
     let value = (sample * 32767.5 - 0.5) as i32;
     value.clamp(i16::MIN as i32, i16::MAX as i32) as i16
 }

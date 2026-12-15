@@ -1,0 +1,31 @@
+[package]
+name = "eternal-audio"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's sound engine: OpenAL output, decoding, the sound index, voice playback and capture"
+
+[dependencies]
+crossbeam-channel = "0.5"
+eternal-core = { path = "../eternal-core" }
+eternal-resources = { path = "../eternal-resources" }
+fastrand = "2"
+glam = { workspace = true }
+libloading = "0.9"
+pomme-dirs = { path = "../pomme-dirs" }
+pomme-item = { path = "../pomme-item" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-voice = { path = "../pomme-voice" }
+serde_json = { workspace = true }
+symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+
+[features]
+# Sound logs and fakes for the client's test harness.
+test-harness = []
+# `AudioEngine::silent` and friends, for the client's unit tests.
+test-util = []

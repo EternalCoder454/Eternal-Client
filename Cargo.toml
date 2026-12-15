@@ -26,6 +26,7 @@ members = [
     "eternal-modrinth",
     "eternal-resources",
     "eternal-core",
+    "eternal-audio",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

@@ -50,6 +50,9 @@ pub use resource::{
 /// a process: Windows refuses to create a directory whose deletion is still
 /// pending, which a reused name hits when tests run in parallel.
 #[cfg(any(test, feature = "test-util"))]
+pub mod test_util;
+
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_dir {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
