@@ -117,6 +117,8 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     unsafe { libmimalloc_sys::mi_option_set(15, 10) };
     #[cfg(target_os = "macos")]
     use_bundled_moltenvk();
+    #[cfg(target_os = "linux")]
+    renderer::rhi::vulkan::gpu_profile::opt_into_mesa_anti_lag(); // Eternal
     if let Some(root) = platform.data_root {
         pomme_dirs::set_root(root);
     }

@@ -219,6 +219,10 @@ pub struct LowLatency {
     mode: LowLatencyMode,
     /// Anti-Lag's frame index, shared by a frame's input and present stages.
     frame: u64,
+    /// Anti-Lag: this frame's input stage was sent. Mesa's layer crashes in
+    /// `vkQueuePresentKHR` on a present it saw no input stage for (the
+    /// splash screen presents before the game paces a frame).
+    armed: bool,
     /// Reflex's sleep semaphore (timeline) and the value it waits for.
     semaphore: vk::Semaphore,
     value: u64,
@@ -249,6 +253,7 @@ impl LowLatency {
         Self {
             mode,
             frame: 0,
+            armed: false,
             semaphore,
             value: 0,
         }
@@ -261,6 +266,7 @@ impl LowLatency {
             LowLatencyMode::Off => {}
             LowLatencyMode::AntiLag => {
                 self.frame += 1;
+                self.armed = true;
                 anti_lag(device, vk::AntiLagStageAMD::Input, self.frame);
             }
             LowLatencyMode::Reflex => {
@@ -337,7 +343,7 @@ impl LowLatency {
 
     /// Around the frame's present.
     pub fn present(
-        &self,
+        &mut self,
         device: &vk::Device,
         swapchain: vk::SwapchainKHR,
         present_id: u64,
@@ -347,7 +353,12 @@ impl LowLatency {
             LowLatencyMode::Off => {}
             LowLatencyMode::AntiLag => {
                 if !end {
+                    if !self.armed {
+                        self.frame += 1;
+                        anti_lag(device, vk::AntiLagStageAMD::Input, self.frame);
+                    }
                     anti_lag(device, vk::AntiLagStageAMD::Present, self.frame);
+                    self.armed = false;
                 }
             }
             LowLatencyMode::Reflex => {
@@ -423,6 +434,24 @@ fn marker(
         ..Default::default()
     };
     device.set_latency_marker(swapchain, &info);
+}
+
+
+/// Mesa ships AMD Anti-Lag as an implicit Vulkan layer that only loads when
+/// `ENABLE_LAYER_MESA_ANTI_LAG=1` is set, so without this RADV never lists
+/// `VK_AMD_anti_lag`. Opted into here, before the Vulkan loader starts,
+/// unless low latency is turned off (`ETERNAL_LOW_LATENCY=0`, the generic
+/// profile) or the user already chose either way.
+#[cfg(target_os = "linux")]
+pub fn opt_into_mesa_anti_lag() {
+    let set = |key: &str| std::env::var_os(key).is_some();
+    let off = std::env::var("ETERNAL_LOW_LATENCY").is_ok_and(|v| v == "0")
+        || std::env::var("ETERNAL_GPU_PROFILE").is_ok_and(|v| v == "generic");
+    if off || set("ENABLE_LAYER_MESA_ANTI_LAG") || set("DISABLE_LAYER_MESA_ANTI_LAG") {
+        return;
+    }
+    // SAFETY: called first thing in `run`, before any thread starts.
+    unsafe { std::env::set_var("ENABLE_LAYER_MESA_ANTI_LAG", "1") };
 }
 
 #[cfg(test)]
