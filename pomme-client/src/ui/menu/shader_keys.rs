@@ -26,6 +26,13 @@ impl MainMenu {
         (self.shader_keys.paused.as_ref() != Some(pack)).then_some(pack)
     }
 
+    /// Eternal: whether the selected entry is one of the built-in shaders.
+    pub fn native_shader_selected(&self) -> bool {
+        self.shader_pack.as_deref().is_some_and(|n| {
+            crate::renderer::native_shader::settings::Style::from_entry(n).is_some()
+        })
+    }
+
     /// Opens Video Settings on its Shaders tab, where the pack is chosen.
     pub fn open_shader_packs(&mut self, key_bindings: &KeyBindings) {
         self.settings_back = Screen::Main;

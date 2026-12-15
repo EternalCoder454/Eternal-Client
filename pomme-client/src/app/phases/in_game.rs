@@ -7130,9 +7130,17 @@ pub fn update_game(
     let hide_cursor = game.input_live() && !game.dead && core.input.is_cursor_captured();
     // Eternal: the shader keys (reload, toggle, pack list).
     crate::app::phases::shader_keys::update(core, gfx, game);
+    // Eternal: the built-in native shader entries.
+    let native_style = core
+        .menu
+        .active_shader_pack()
+        .and_then(|name| crate::renderer::native_shader::settings::Style::from_entry(name));
+    gfx.renderer
+        .set_native_shader(native_style.map(|style| core.menu.native_shader.with_style(style)));
     let shader_pack = core
         .menu
         .active_shader_pack()
+        .filter(|_| native_style.is_none())
         .map(|name| core.menu.shader_packs_dir.join(name));
     if shader_pack.is_some() {
         gfx.renderer.set_pack_world(pack_world(game));

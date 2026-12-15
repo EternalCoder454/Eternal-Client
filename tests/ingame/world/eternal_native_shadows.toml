@@ -1,0 +1,98 @@
+# The native shader's sun shadows: tree, pillar and blocks at noon, morning
+# and sunset; two shots 0.25 blocks apart (edges must hold still); Shadows off.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 64 -60 56 64 -54 56 minecraft:stone"
+
+[[step]]
+chat = "/fill 62 -57 54 66 -57 58 minecraft:stone_bricks"
+
+[[step]]
+chat = "/fill 54 -60 60 70 -60 60 minecraft:cobblestone"
+
+[[step]]
+chat = "/fill 61 -60 53 61 -59 53 minecraft:oak_planks"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shadow_noon"
+
+[[step]]
+chat = "/time set 2500"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shadow_morning_a"
+
+[[step]]
+chat = "/tp @s 60.75 -60 50.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shadow_morning_b"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 10"
+
+[[step]]
+chat = "/time set 11500"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shadow_sunset"
+
+[[step]]
+chat = "/time set 2500"
+
+[[step]]
+option = { native_shadows = false }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "shadow_off_morning"

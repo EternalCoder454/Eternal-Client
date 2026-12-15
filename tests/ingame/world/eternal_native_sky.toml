@@ -1,0 +1,160 @@
+# The built-in native shader's sky, atmospheric fog and clouds: noon, sunset
+# and night views in Eternal Classic and Eternal Vivid, one look up at the
+# clouds each, then OFF. Vanilla clouds still draw over the native ones until
+# the Renderer hook skips them.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -3"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 64 -60 56 64 -57 56 minecraft:birch_log"
+
+[[step]]
+chat = "/fill 62 -56 54 66 -54 58 minecraft:birch_leaves"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -3"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_noon_horizon"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -50"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "classic_clouds_up"
+
+[[step]]
+chat = "/time set 12600"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -3"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_sunset"
+
+[[step]]
+chat = "/time set 16000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 270 -50"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "classic_night"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -3"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_noon_horizon"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -50"
+
+[[step]]
+wait_ms = 800
+
+[[step]]
+screenshot = "vivid_clouds_up"
+
+[[step]]
+chat = "/time set 12600"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 90 -3"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_sunset"
+
+[[step]]
+chat = "/time set 16000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 270 -50"
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vivid_night"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -3"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+screenshot = "off_noon"

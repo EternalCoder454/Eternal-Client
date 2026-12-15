@@ -773,6 +773,7 @@ Performance and fixes:
 - **Key Binds search and shader keys** (`ui/menu/keybind_filter.rs`, `ui/menu/shader_keys.rs`, `app/phases/shader_keys.rs`, `renderer/pack_status.rs`, small `// Eternal:` hooks in `catalog.rs`, `options.rs`, `ui/menu/mod.rs`, `renderer/mod.rs`, `in_game.rs`): a search field under the Key Binds title filters live by binding or key name (case-insensitive; headers only with a match; the header is 22 px taller than vanilla). A "Shaders" category, as Iris has: R reloads the pack from disk ("[Shaders] Reloaded shaders" or the compile error in chat), K toggles shaders keeping the pack selected, O opens Video Settings on the Shaders tab; active only with no screen or text field open. Tests: `ui/eternal_keybind_search`, `world/eternal_shader_keys`, 5 filter unit tests.
 - **Fresh Animations + FA+Player fixes** (`renderer/optifine_entity/rot.rs`, `root.rs`, hooks in `features.rs`, `cem.rs`, a forward-parent guard in `entity_model.rs` `compute_part_transforms_into`, `anim.rs`): `rot_x`/`rot_y` were passed in degrees and wrapped at ±180, so FA's `yaw_speed`/`pitch_speed` clamps saturated and a turn across the wrap was a full revolution in one frame (the "seizure" when turning); they're radians now and `rot_y` is continuous across the wrap. FA+Player's `root` part (tilt and lift of the whole player while walking and sprinting) was an orphan, so none of it applied; parentless parts now hang from `root` when a model has one, and top-level translations keep the model origin. Not reproduced: the floating hat layer (the harness skin has no hat) and "two cubes in the chest". Tests: `optifine_entity` unit tests (35), `entities/cem_model`, `entities/etf_emissive`.
 - **Shader packs: late-pass depth right way up, and break cracks** (`copy_depth_flipped` in `renderer/rhi/vulkan/mod.rs`, used by `shaderpack.rs` `copy_depth_to`; a `block_overlay_pipeline.draw_all` call in the late pack branch of `renderer/mod.rs`): packs render bottom-up as OpenGL does (only the final pass flips Y), but `depthtex0` was copied into the swapchain depth as-is, so text, name tags, `text_display`s and item entities drawn after `draw_final` were depth-tested against a vertically mirrored scene. Holograms were cut in the shape of the grass and trees below them, worst at the edges and up close (reported on MineKeep). The copy now reverses the rows (one mirrored `vkCmdBlitImage`, nearest filter, where the device can blit D32 depth, checked once at device creation as `DEPTH_BLIT` in `rhi/vulkan/context.rs`; otherwise one `vkCmdCopyImage` region per row. The per-row copy alone had doubled the shader-pack frame's encode time, 0.39 → 0.78 ms, and cost about 8% fps in `perf/eternal_shadow_pack`; the blit brings it back to 0.45 ms). The block-break crack overlay, never drawn with a pack, now draws in the late pass. Tests: `world/shaderpack_holo_mirror` (text high on screen over leaves close below; a block in front still hides it), `world/shaderpack_crack`.
+- **GPU-bound benchmark scenes** (`perf/eternal_gpu_heavy`, `perf/eternal_gpu_heavy_pack`): render distance 32, Distant Terrain 64, Render Scale 150% (the option's top), forest, hills, river and clouds, VSync and frame limit off; three 8 s windows (along the land, down a slope, and straight down through 20 stacked stained-glass panes). Base (df09cc2c) numbers on a 7900 XTX: vanilla 1940/1790/2430 fps, 1% low ~415 fps, encode 0.11 ms, gpu 0.49/0.54/0.40 ms (terrain 0.23 + distant 0.20; the glass view is mostly translucent 0.17) so the GPU is the bottleneck but only at ~0.5 ms, since vanilla is cheap on this card; with Complementary 320/315/83 fps, 1% low 157/156/65, encode 0.84-0.98 ms, gpu 3.1/3.2/12.0 ms (gpu wait 1.7-9.7 ms), clearly GPU-bound. `PackRenderer.gpu_timer` and `run_full_screen` stamps (`pack shadow/prepare/gbuffers/deferred/water/composite`) exist in `shaderpack.rs`; `render_pack_world` lends the renderer's timer to the pack, so the `gpu` breakdown lists them. Complementary in view A: shadow 0.78, gbuffers 1.41, deferred 0.13, water 0.28, composite 0.46 ms; in the glass view the water stage is 9.4 ms.
 - **Enabled resource packs survive restarts** (`ui/menu/pack_memory.rs`; `restore_resource_packs`/`remember_resource_packs` in `app/core.rs`, hooked in `configure_resources` and `complete_resource_selection`; a `resource_packs` field in the options): upstream kept the selection only as process-local `PackId`s, so every launch started with all packs disabled. The enabled packs (not server packs) are saved by location id (`file/<name>`), low to high, as vanilla's `resourcePacks` option does, and enabled again at startup at their default edge; a missing one is logged and skipped (and dropped at the next save). The in-game harness takes a script-level `options_json`, the options file a script starts with. Tests: `ui/eternal_pack_memory`, 2 unit tests.
 - **Custom-model variables settle on first sight** (`renderer/optifine_entity/settle.rs`, a hook in `anim.rs` `apply`): Fresh Animations snaps its smoothed `var.*` copies of height, speed and turn to the entity only while `age < 9`; ours started at 0, so a model first drawn later (the local player on the first F5, a mob back in view after 2 s or more) played a landing squash and wrong jump amplitude for about a second. Before such a model's first frame its steps run 12 quiet frames of 0.1 s with the same inputs (few and long, since a crowd coming into view settles at once). FA+Player's other inputs were logged per frame for sprint, jump, sprint-jump and a fall, and match OptiFine's units and signs; the user's running and jumping report is not yet reproduced beyond this. Tests: 2 unit tests, `entities/cem_model`, `entities/etf_emissive`, `blocks/eternal_custom_anim`.
 - **Client Sort, fewest clicks** (`ui/sort_plan.rs`, called from `item_extras.rs` `sort_clicks`): the sort plans the final layout first (same order as before), merges part stacks by pouring one picked-up stack over the others, then permutes with the cursor as the temporary: a cycle of k stacks costs k+1 clicks; stacks already in place are skipped, identical stacks are matched so the fewest move, and where vanilla would merge instead of swap the cycle is reordered (the shortest of 18 merge orderings that ends sorted). Same Sort Delay pacing, 40–65% fewer clicks: a messy chest 48 → 28, a full chest 114 → 42, a full player inventory 86 → 51; 400 random chests 13166 → 7062, all sorted; seven small cases match a brute-force minimum. Not done: re-planning after a server resync (the sort still stops when the inventory changes, you click or the screen closes). Tests: 11 `sort_plan` unit tests, `items/eternal_sort`, `items/eternal_items`.
@@ -938,3 +939,92 @@ JetBrains Mono Regular and Bold. All three are under the SIL Open Font License
 gear is Lucide's `settings` icon (ISC License), as
 `eternal-launcher/assets/icons/gear.svg`. All four are listed in
 `THIRD_PARTY_LICENSES.md`.
+
+## Native shader (Eternal Classic, Eternal Vivid)
+
+A built-in deferred shader, written clean-room: no shader pack, Iris or
+OptiFine code was read. The two styles are tuned by eye against renders of
+Complementary Reimagined (Classic) and Complementary Unbound (Vivid). Those
+references are the user's own zip, run through the zip pack renderer: the
+git-ignored `tests/ingame/fixtures/shaderpacks/ComplementaryReimagined_r5.10.1.zip`,
+plus a copy named `ComplementaryUnbound_r5.10.1.zip` with a
+`ComplementaryUnbound_r5.10.1.zip.txt` holding `SHADER_STYLE=4`. The `_ref`
+scripts need both.
+
+**Selecting.** "Eternal Classic" and "Eternal Vivid" lead the Shaders tab's
+pack cycle, ahead of the zips. They are stored in `shader_pack` by name; the
+native options are saved as `native_shader`. The Shaders tab gains Quality,
+Shadows and Waving Foliage buttons while a built-in style is picked, and
+"Shader Settings..." is disabled for them.
+- Turning the shader on or off re-meshes chunks in the PackVertex format,
+  with a built-in block-class table (`materials.rs`), the same way a zip
+  pack does.
+- Switching between Classic and Vivid only changes uniforms.
+- Nothing waits for the GPU to go idle: old targets go through
+  `util::Retired`.
+- With the shader off, nothing changes: base vs head screenshots differ no
+  more than base vs base.
+
+**Frame** (`renderer/native_shader/`, `renderer/shaders/native/`; the hooks
+are `render_native_world` and `native_drawn` in `renderer/mod.rs`):
+1. A sun or moon shadow map (`shadow.rs`). It is D32, sized by quality
+   (default 2048), covers about 160 blocks, and snaps to whole texels in
+   light space so it doesn't crawl. Casters are solid and cutout terrain plus
+   moving blocks, culled with the shadow face groups. It is skipped when
+   Shadows is off or the light is below the horizon.
+2. A G-buffer pass for solid and cutout terrain, over the swapchain depth:
+   albedo+AO, normal/material, light. Foliage sways in the vertex shader
+   (`native_wind.glsl`), and the shadow caster applies the same offset.
+3. A deferred pass (`native_deferred.frag`, `native_light` in
+   `native_common.glsl`) that writes HDR with the distance in alpha:
+   - sun light with a rotated Vogel-disk PCF shadow;
+   - sky ambient, a cool blue-black at night (the environment's sky colour is
+     the daytime one at every hour, so night has its own);
+   - warm block light, `pow(level, 5) * 3.6`, and the dynamic lights;
+   - leaf back-light, a metal, glass and ice sheen, self-lit emissives, and
+     ore veins gated by Glowing Ores.
+4. A tonemap pass inside the swapchain pass (`native_tonemap.frag`,
+   `native_atmosphere.glsl`, `atmosphere.rs`). In the overworld it draws the
+   sky where alpha is 0: gradient, sunset bands, a procedural sun and moon
+   (square in Classic, round in Vivid), stars. It also draws the clouds:
+   - Classic: blocky vanilla-shaped cells, 12-block grid, 6 thick at y 192,
+     found by a cell walk.
+   - Vivid: a raymarched 60-block slab, 8 to 24 steps by quality.
+
+   Then it applies haze `0.55 * (distance / render distance)^2.1` plus
+   vanilla's last-blocks band, and our own ACES-like grade (`look_tonemap`).
+   The Nether, the End and underwater keep vanilla's sky and fog; underwater
+   gets a blue absorption tint. Vanilla clouds are skipped while the native
+   shader draws.
+5. Forward passes, as in vanilla: entities, block entities, particles, text,
+   nametags, the hand and the HUD. Then translucent terrain through
+   `native_water.frag` and `native_water.glsl`, with its own set 2 (the lit
+   HDR scene, sky, shadow map, `WaterParams`). The water has:
+   - a biome-tinted body colour, with absorption from the distance to the
+     scene behind;
+   - Fresnel, and normal-only waves (calm in Classic, stronger in Vivid);
+   - sky reflection, plus 16+5-step screen-space reflections (Vivid, and
+     Classic at Medium and above);
+   - a shadowed sun glint.
+
+   Glass and ice keep vanilla's colour, with a light Fresnel and glint.
+   Distant terrain draws forward over the result, vanilla-lit.
+
+A bug found along the way: terrain light is stored 0..240, and the native
+path first divided by 15.
+
+**Tests:**
+- `world/eternal_native_core`, `_shadows`, `_sky`, `_water`, `_materials`,
+  `_lighting` and `_look`;
+- the `_ref` twins render the reference packs;
+- montages are built with `~/.cache/eternal-dev/cmp/mk.sh <view>`;
+- wait 4 s after `/time set`, because the lighting follows the time smoothly.
+
+**Not done yet:**
+- grass at noon is yellower and cast shadows lighter than the references;
+- distant terrain isn't lit natively;
+- no refraction, bloom, ambient occlusion pass or volumetric light;
+- the moon has no phases;
+- the Nether and the End use vanilla skies;
+- chunks pop in (no section fade);
+- `shadow_update_rate` is ignored.

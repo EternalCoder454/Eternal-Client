@@ -1,0 +1,399 @@
+// Eternal native shader: the overworld sky, the atmospheric fog and the
+// clouds, all in linear HDR. Include after native_common.glsl; the including
+// pass's set 1 must carry the SkyParams buffer at binding 2 (`atmosphere.rs`
+// mirrors it). Clean-room: a gradient from the frame's sky colours with
+// sunset bands, a procedural sun, moon and stars, soft layered clouds
+// (cloud style A) and a short raymarch through a cloud slab (cloud style B).
+#ifndef NATIVE_ATMOSPHERE_GLSL
+#define NATIVE_ATMOSPHERE_GLSL
+
+// Eternal: a pass whose set 1 is taken (the water pass) moves it here.
+#ifndef NATIVE_SKY_SET
+#define NATIVE_SKY_SET 1
+#endif
+layout(set = NATIVE_SKY_SET, binding = 2) uniform SkyParams {
+    vec4 cloud;  // x style (0 off, 1 blocky, 2 volumetric), y march steps, z base height, w thickness
+    vec4 sky;    // x coverage bias, y wind speed (blocks per second), zw unused
+};
+
+const float PI = 3.14159265;
+
+// ---- noise -------------------------------------------------------------
+
+uint pcg(uint v) {
+    uint s = v * 747796405u + 2891336289u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+float hash2(ivec2 p) {
+    return float(pcg(uint(p.x) ^ pcg(uint(p.y) + 0x9e3779b9u))) * (1.0 / 4294967295.0);
+}
+
+float hash3(ivec3 p) {
+    return float(pcg(uint(p.x) ^ pcg(uint(p.y) ^ pcg(uint(p.z) + 0x85ebca6bu)))) * (1.0 / 4294967295.0);
+}
+
+vec3 hash3v(ivec3 p) {
+    uint h = pcg(uint(p.x) ^ pcg(uint(p.y) ^ pcg(uint(p.z) + 0x27d4eb2fu)));
+    uint h2 = pcg(h);
+    uint h3 = pcg(h2);
+    return vec3(h, h2, h3) * (1.0 / 4294967295.0);
+}
+
+float vnoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    ivec2 c = ivec2(i);
+    return mix(mix(hash2(c), hash2(c + ivec2(1, 0)), u.x),
+               mix(hash2(c + ivec2(0, 1)), hash2(c + ivec2(1, 1)), u.x), u.y);
+}
+
+float vnoise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    ivec3 c = ivec3(i);
+    float a = mix(mix(hash3(c), hash3(c + ivec3(1, 0, 0)), u.x),
+                  mix(hash3(c + ivec3(0, 1, 0)), hash3(c + ivec3(1, 1, 0)), u.x), u.y);
+    float b = mix(mix(hash3(c + ivec3(0, 0, 1)), hash3(c + ivec3(1, 0, 1)), u.x),
+                  mix(hash3(c + ivec3(0, 1, 1)), hash3(c + ivec3(1, 1, 1)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+// Three octaves, 0..~0.9.
+float fbm2(vec2 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 3; i++) {
+        s += a * vnoise2(p);
+        p = p * 2.03 + vec2(17.1, 9.2);
+        a *= 0.5;
+    }
+    return s;
+}
+
+float fbm2_cheap(vec2 p) {
+    return 0.6 * vnoise2(p) + 0.4 * vnoise2(p * 2.1 + vec2(5.3, 1.7));
+}
+
+// ---- the sky -----------------------------------------------------------
+
+float sun_height() { return sun_dir.w; }
+
+// The sky's colour with no sun, moon, stars or clouds: the gradient from the
+// horizon colour to the zenith, a warm band at sunset and a deep blue night.
+vec3 native_sky_base(vec3 dir) {
+    float day = light_color.w;
+    float up = clamp(dir.y, 0.0, 1.0);
+    float sh = sun_dir.w;
+    // Deeper, bluer overhead and a pale, slightly warm haze at the horizon.
+    vec3 zen = sky_zenith.rgb * vec3(0.46, 0.62, 0.95);
+    float hl = luma(sky_horizon.rgb);
+    vec3 hor = mix(sky_horizon.rgb, vec3(hl) * vec3(1.06, 1.02, 1.0) * 1.12, 0.50 * smoothstep(0.0, 0.35, sh));
+    // Low sun: the dome above darkens and loses its blue.
+    float low = 1.0 - smoothstep(0.0, 0.45, sh);
+    zen = mix(zen, vec3(luma(zen)) * vec3(0.98, 0.92, 1.0), 0.5 * low) * mix(1.0, 0.55, low);
+    vec3 col = mix(hor, zen, pow(up, 0.42));
+    col *= 1.0 - 0.3 * clamp(-dir.y * 4.0, 0.0, 1.0);
+    // Night: vanilla's sky goes black; give it a faint deep blue.
+    col += (1.0 - day) * mix(vec3(0.0070, 0.0098, 0.0210), vec3(0.0012, 0.0022, 0.0065), pow(up, 0.5));
+
+    // Sunrise and sunset: a broad orange-gold band around the sun's azimuth
+    // at the horizon, and a muted rose wash higher up.
+    float k = (1.0 - smoothstep(0.0, 0.42, abs(sh))) * smoothstep(-0.28, -0.02, sh);
+    float strength = k * (1.0 + 0.4 * style.x) * (1.0 - 0.8 * time_rain.y);
+    vec2 saz = normalize(vec2(sun_dir.x, sun_dir.z) + vec2(1e-4, 0.0));
+    vec2 daz = normalize(vec2(dir.x, dir.z) + vec2(1e-4, 0.0));
+    float az = max(dot(saz, daz), 0.0);
+    float band = exp(-max(dir.y, 0.0) * 5.5);
+    col += strength * band * (0.30 + 0.70 * pow(az, 3.0)) * vec3(1.0, 0.52, 0.2) * 1.0;
+    float wash = smoothstep(0.02, 0.35, dir.y) * (1.0 - smoothstep(0.4, 0.95, dir.y));
+    col += strength * wash * pow(az, 2.0) * vec3(0.40, 0.20, 0.22) * 0.22;
+
+    // Weather greys the sky.
+    float grey = clamp(time_rain.y * 0.75 + time_rain.z * 0.2, 0.0, 0.9);
+    col = mix(col, vec3(luma(col)) * mix(1.0, 0.7, time_rain.z), grey);
+    return col;
+}
+
+// The glow of the sun or the moon around its disc.
+vec3 native_celestial_glow(vec3 dir) {
+    float s = max(dot(dir, sun_dir.xyz), 0.0);
+    float vis = smoothstep(-0.12, 0.06, sun_dir.w) * (1.0 - 0.7 * time_rain.y);
+    vec3 warm = mix(vec3(1.0, 0.86, 0.62), vec3(1.0, 0.45, 0.16), 1.0 - smoothstep(0.05, 0.5, sun_dir.w));
+    vec3 g = warm * (pow(s, 6.0) * 0.16 + pow(s, 48.0) * 0.45 + pow(s, 600.0) * 1.2) * vis;
+    float m = max(dot(dir, moon_dir.xyz), 0.0);
+    float mvis = smoothstep(-0.12, 0.06, moon_dir.w) * (1.0 - light_color.w) * (1.0 - time_rain.y);
+    g += vec3(0.45, 0.58, 1.0) * (pow(m, 30.0) * 0.07 + pow(m, 400.0) * 0.25) * mvis;
+    return g;
+}
+
+// The position on a celestial body's face, in units of its half size.
+vec2 body_uv(vec3 dir, vec3 axis, float half_size) {
+    vec3 p = dir / dot(dir, axis) - axis;
+    vec3 across = vec3(0.0, 0.0, 1.0);
+    vec3 along = cross(across, axis);
+    return vec2(dot(p, across), dot(p, along)) / half_size;
+}
+
+float body_mask(vec2 uv, float round_style) {
+    float square = 1.0 - smoothstep(0.88, 1.0, max(abs(uv.x), abs(uv.y)));
+    float disc = 1.0 - smoothstep(0.86, 1.0, length(uv));
+    return mix(square, disc, round_style);
+}
+
+vec3 native_sun_moon(vec3 dir) {
+    vec3 col = vec3(0.0);
+    float round_style = style.x;
+    if (sun_dir.w > -0.16 && dot(dir, sun_dir.xyz) > 0.0) {
+        vec2 uv = body_uv(dir, sun_dir.xyz, 0.115);
+        float m = body_mask(uv, round_style);
+        vec3 warm = mix(vec3(1.0, 0.93, 0.75), vec3(1.0, 0.55, 0.22), 1.0 - smoothstep(0.03, 0.4, sun_dir.w));
+        float limb = 1.0 - 0.18 * dot(uv, uv);
+        col += warm * 14.0 * m * limb * (1.0 - 0.6 * time_rain.y);
+    }
+    if (moon_dir.w > -0.16 && dot(dir, moon_dir.xyz) > 0.0) {
+        vec2 uv = body_uv(dir, moon_dir.xyz, 0.085);
+        float m = body_mask(uv, round_style);
+        float crater = vnoise2(uv * 4.5 + 3.1) * 0.6 + vnoise2(uv * 11.0) * 0.4;
+        vec3 tint = vec3(0.86, 0.92, 1.0) * (0.55 + 0.7 * smoothstep(0.25, 0.8, crater));
+        col += tint * 3.4 * m * (1.0 - time_rain.y);
+    }
+    return col;
+}
+
+// Stars over the whole night sky, turning with the celestial sphere.
+vec3 native_stars(vec3 dir) {
+    float night = 1.0 - smoothstep(-0.20, 0.02, sun_dir.w);
+    float vis = night * smoothstep(0.0, 0.18, dir.y) * (1.0 - time_rain.y);
+    if (vis <= 0.0) return vec3(0.0);
+    float c = sun_dir.y;
+    float s = -sun_dir.x;
+    vec3 p = vec3(c * dir.x + s * dir.y, -s * dir.x + c * dir.y, dir.z) * 110.0;
+    ivec3 cell = ivec3(floor(p));
+    vec3 h = hash3v(cell);
+    if (h.x < 0.90) return vec3(0.0);
+    vec3 centre = vec3(cell) + 0.25 + 0.5 * hash3v(cell + ivec3(31, 7, 19));
+    float d = length(p - centre);
+    float size = 0.10 + 0.14 * h.y;
+    float bright = (1.0 - smoothstep(0.0, size, d));
+    float twinkle = 0.8 + 0.2 * sin(time_rain.x * (1.5 + 3.0 * h.z) + h.y * 40.0);
+    vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.7), h.z);
+    return tint * bright * twinkle * (1.2 + 3.0 * h.y * h.y) * vis;
+}
+
+// Everything but the clouds.
+vec3 native_sky_clear(vec3 dir) {
+    return native_sky_base(dir) + native_celestial_glow(dir) + native_sun_moon(dir) + native_stars(dir);
+}
+
+// The colour the terrain fades into: the sky at the horizon below this
+// direction, with the sun's glow, so fog and sky meet without a seam.
+vec3 native_fog_color(vec3 dir) {
+    vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 0.01, 0.0));
+    return native_sky_base(d) + native_celestial_glow(d) * 0.6;
+}
+
+// ---- clouds ------------------------------------------------------------
+
+vec3 world_eye() {
+    return vec3(camera_block.xyz) + camera_pos.xyz;
+}
+
+vec2 cloud_wind() {
+    return vec2(time_rain.x * sky.y, time_rain.x * sky.y * 0.35);
+}
+
+float cloud_threshold() {
+    return 0.50 - sky.x - 0.14 * time_rain.y - 0.05 * time_rain.z;
+}
+
+// Sunlight on cloud tops grows warmer and stronger as the sun gets low, and
+// the clouds' own sky light dims at night so they don't outshine the stars.
+vec3 cloud_sun_light() {
+    return light_color.rgb * 0.5 * (1.0 + 0.7 * (1.0 - smoothstep(0.05, 0.35, sun_dir.w)));
+}
+vec3 cloud_ambient(float h) {
+    float night = mix(0.06, 1.0, light_color.w);
+    return (ambient.rgb * (1.15 + 0.5 * h) + vec3(0.004)) * night;
+}
+
+float hg(float c, float g) {
+    float d = 1.0 + g * g - 2.0 * g * c;
+    return (1.0 - g * g) / (4.0 * PI * d * sqrt(d));
+}
+
+// ---- Classic's blocky clouds -------------------------------------------
+// Vanilla-shaped: a grid of 12-block cells, each filled or empty, extruded
+// into slabs `cloud.w` thick at `cloud.z`. Which cells are filled comes from
+// a low-frequency value noise (vanilla reads a texture; this is ours). The
+// view ray walks the grid cell by cell and shades the first filled box face
+// it meets: lit tops, dim undersides, bevelled edges, a fade into the haze.
+
+const float CLOUD_CELL = 12.0;
+
+bool cloud_filled(ivec2 c) {
+    vec2 p = vec2(c);
+    float n = 0.58 * vnoise2(p * 0.13 + 3.1) + 0.30 * vnoise2(p * 0.34 + 11.7)
+            + 0.12 * hash2(c);
+    return n > 0.575 - sky.x * 2.0 - 0.10 * time_rain.y - 0.04 * time_rain.z;
+}
+
+vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
+    float yb = cloud.z;
+    float yt = yb + cloud.w;
+    if (abs(dir.y) < 0.004) return vec4(0.0);
+    float ta = (yb - eye.y) / dir.y;
+    float tb = (yt - eye.y) / dir.y;
+    float t_out = max(ta, tb);
+    if (t_out <= 0.0) return vec4(0.0);
+    float t = max(min(ta, tb), 0.0);
+    const float T_MAX = 3000.0;
+    if (t > T_MAX) return vec4(0.0);
+    vec2 o = (eye.xz + cloud_wind()) / CLOUD_CELL;
+    vec2 d = dir.xz / CLOUD_CELL;
+    vec2 s = o + d * t;
+    ivec2 cell = ivec2(floor(s));
+    ivec2 stp = ivec2(d.x >= 0.0 ? 1 : -1, d.y >= 0.0 ? 1 : -1);
+    vec2 inv = vec2(abs(d.x) > 1e-7 ? 1.0 / d.x : 1e7, abs(d.y) > 1e-7 ? 1.0 / d.y : 1e7);
+    vec2 edge = vec2(stp.x > 0 ? float(cell.x + 1) : float(cell.x),
+                     stp.y > 0 ? float(cell.y + 1) : float(cell.y));
+    vec2 tn = t + (edge - s) * inv;
+    vec2 td = abs(inv);
+    int axis = 2; // 2: the slab's flat face, 0/1: a cell wall
+    bool hit = false;
+    for (int i = 0; i < 40; i++) {
+        if (t >= t_out || t > T_MAX) break;
+        if (cloud_filled(cell)) { hit = true; break; }
+        if (tn.x < tn.y) { t = tn.x; tn.x += td.x; cell.x += stp.x; axis = 0; }
+        else { t = tn.y; tn.y += td.y; cell.y += stp.y; axis = 1; }
+    }
+    if (!hit) return vec4(0.0);
+
+    vec3 hp = eye + dir * t;
+    vec3 n = axis == 2 ? vec3(0.0, -sign(dir.y), 0.0)
+           : axis == 0 ? vec3(-float(stp.x), 0.0, 0.0) : vec3(0.0, 0.0, -float(stp.y));
+    vec2 f = fract(o + d * t);
+    // Distance to the nearest open edge of this cell, in blocks (rounds the box).
+    float e = 1e3;
+    if (axis == 2) {
+        if (!cloud_filled(cell + ivec2(-1, 0))) e = min(e, f.x);
+        if (!cloud_filled(cell + ivec2(1, 0))) e = min(e, 1.0 - f.x);
+        if (!cloud_filled(cell + ivec2(0, -1))) e = min(e, f.y);
+        if (!cloud_filled(cell + ivec2(0, 1))) e = min(e, 1.0 - f.y);
+        e *= CLOUD_CELL;
+    } else {
+        e = min(hp.y - yb, yt - hp.y);
+    }
+    float bev = 1.0 - smoothstep(0.0, 2.2, e);
+
+    float ndl = max(dot(n, sun_dir.xyz), 0.0);
+    vec3 sunl = cloud_sun_light();
+    float up = n.y * 0.5 + 0.5;
+    vec3 col = sunl * (0.10 + 1.0 * ndl) * mix(1.0, 0.55, time_rain.y)
+             + cloud_ambient(up) * mix(0.85, 1.35, up);
+    col *= 1.0 + 0.30 * bev;
+    float a = 0.90 * (1.0 - 0.40 * bev);
+    // Fade into the horizon haze with distance.
+    float hz = 1.0 - exp(-t * 0.00085);
+    vec3 hcol = native_fog_color(normalize(vec3(dir.x, 0.0, dir.z) + vec3(0.0, 0.02, 0.0)));
+    col = mix(col, hcol, hz * 0.55);
+    a *= 1.0 - smoothstep(1100.0, 2900.0, t);
+    return vec4(col * a, a);
+}
+
+// The density of the volumetric slab at `p`, 0 to 1, and the height in it.
+float slab_density(vec3 p, float yb, float th, float thr, vec2 wind, bool detail) {
+    float h = (p.y - yb) / th;
+    float prof = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.5, 1.0, h));
+    if (prof <= 0.0) return 0.0;
+    float cov = fbm2((p.xz + wind) * 0.0042);
+    float d = clamp((cov - thr) / 0.30, 0.0, 1.0) * prof;
+    if (detail && d > 0.0) {
+        float e = vnoise3(vec3(p.x + wind.x, p.y * 1.7, p.z + wind.y) * 0.05);
+        d = max(d - (1.0 - e) * 0.55 * (1.0 - 0.6 * d), 0.0);
+    }
+    return d;
+}
+
+// Volumetric clouds: a short march through one slab, one light tap towards
+// the sun per sample, a forward-scattering phase and the powder darkening.
+vec4 native_clouds_volume(vec3 dir, vec3 eye) {
+    float yb = cloud.z;
+    float th = cloud.w;
+    float top = yb + th;
+    float dy = dir.y;
+    if (abs(dy) < 0.004) return vec4(0.0);
+    float t0 = (yb - eye.y) / dy;
+    float t1 = (top - eye.y) / dy;
+    float tn = max(min(t0, t1), 0.0);
+    float tf = max(t0, t1);
+    if (tf <= tn || dy < 0.0 && eye.y < yb) return vec4(0.0);
+    tf = min(tf, tn + 1800.0);
+    if (tn > 9000.0) return vec4(0.0);
+    int steps = int(cloud.y);
+    float dt = (tf - tn) / float(steps);
+    float t = tn + dt * ign(gl_FragCoord.xy);
+    float thr = cloud_threshold();
+    vec2 wind = cloud_wind();
+    vec3 sunl = cloud_sun_light();
+    vec3 sdir = sun_dir.xyz;
+    float cosv = dot(dir, sdir);
+    float phase = 0.72 + 0.5 * (4.0 * PI * hg(cosv, 0.55)) * 0.32;
+    float sigma = 0.085;
+    vec3 col = vec3(0.0);
+    float trans = 1.0;
+    for (int i = 0; i < steps; i++) {
+        vec3 p = eye + dir * t;
+        float d = slab_density(p, yb, th, thr, wind, true);
+        if (d > 0.01) {
+            vec3 lp = p + sdir * (th * 0.55);
+            float dl = slab_density(lp, yb, th, thr, wind, false);
+            float dl2 = slab_density(p + sdir * (th * 1.5), yb, th, thr, wind, false);
+            float tau = (dl * 0.55 + dl2 * 1.0) * th * sigma;
+            float h = (p.y - yb) / th;
+            float powder = 1.0 - 0.55 * exp(-d * 5.0);
+            vec3 s = sunl * (exp(-tau) * 0.8 + exp(-tau * 0.25) * 0.2) * phase * powder
+                   + cloud_ambient(h) * mix(0.30, 1.0, h);
+            float step_t = exp(-d * sigma * dt);
+            col += trans * s * (1.0 - step_t);
+            trans *= step_t;
+            if (trans < 0.03) break;
+        }
+        t += dt;
+    }
+    float fade = exp(-tn * 0.00030);
+    float a = (1.0 - trans) * fade;
+    return vec4(col * fade, a);
+}
+
+
+// ---- the grade -----------------------------------------------------------
+// Exposure, saturation and a contrasty filmic curve (an ACES-like fit), then
+// back to display gamma with a hair of dither against banding in the sky.
+vec3 look_tonemap(vec3 c, vec2 frag) {
+    c *= style.y * 0.88;
+    float l = luma(c);
+    // Vibrance: strongly coloured surfaces (concrete, wool, ores) gain a
+    // little more than already-muted ones (grass, stone).
+    float vib = 1.0 + 0.30 * smoothstep(0.55, 1.0, saturation_of(c));
+    c = mix(vec3(l), c, mix(0.95, 1.02, style.x) * style.z * vib);
+    c = max(c, vec3(0.0));
+    vec3 t = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+    t = clamp(t, 0.0, 1.0);
+    t = pow(t, vec3(1.0 / 2.2));
+    return clamp(t + (ign(frag) - 0.5) * (1.5 / 255.0), 0.0, 1.0);
+}
+
+vec3 native_sky(vec3 dir) {
+    vec3 col = native_sky_clear(dir);
+    if (cloud.x > 0.5) {
+        vec3 eye = world_eye();
+        vec4 c = cloud.x > 1.5 ? native_clouds_volume(dir, eye) : native_clouds_blocky(dir, eye);
+        col = col * (1.0 - c.a) + c.rgb;
+    }
+    return col;
+}
+
+#endif

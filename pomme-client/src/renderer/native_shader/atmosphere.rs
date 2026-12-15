@@ -1,0 +1,78 @@
+//! Eternal: the native shader's sky and clouds. The sky is drawn by the
+//! tonemap pass where nothing else is (`native_tonemap.frag`, with
+//! `native_atmosphere.glsl`); this file builds the one small uniform that
+//! pass reads: the cloud style, the march's step count (scaled by quality)
+//! and the cloud layer's height. Clean-room: our own design.
+//! GPL-3.0-or-later.
+
+use super::settings::{CloudStyle, NativeShaderSettings, Quality, Style};
+
+/// Mirrors `SkyParams` in `native_atmosphere.glsl` (std140).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct SkyParams {
+    /// x: 0 no clouds, 1 blocky (Classic), 2 volumetric; y: march steps; z: the
+    /// layer's lowest height in blocks; w: its thickness.
+    pub cloud: [f32; 4],
+    /// x: coverage bias (more is cloudier); y: wind in blocks per second.
+    pub sky: [f32; 4],
+}
+
+impl SkyParams {
+    pub fn new(settings: &NativeShaderSettings) -> Self {
+        let mode = match settings.cloud_style {
+            CloudStyle::Off => 0.0,
+            CloudStyle::A => 1.0,
+            CloudStyle::B => 2.0,
+        };
+        // Vivid's fluffy clouds sit a little lower and thicker.
+        let (base, thickness, bias) = match settings.style {
+            Style::Classic => (192.0, 6.0, 0.0),
+            Style::Vivid => (176.0, 60.0, 0.13),
+        };
+        Self {
+            cloud: [mode, march_steps(settings.quality) as f32, base, thickness],
+            sky: [bias, 1.6, 0.0, 0.0],
+        }
+    }
+}
+
+/// How many samples the volumetric march takes.
+pub fn march_steps(quality: Quality) -> u32 {
+    match quality {
+        Quality::Low => 8,
+        Quality::Medium => 12,
+        Quality::High => 16,
+        Quality::Ultra => 24,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cloud_style_picks_the_mode_and_quality_the_steps() {
+        let mut s = NativeShaderSettings {
+            cloud_style: CloudStyle::B,
+            quality: Quality::Ultra,
+            ..Default::default()
+        };
+        let p = SkyParams::new(&s);
+        assert_eq!(p.cloud[0], 2.0);
+        assert_eq!(p.cloud[1], 24.0);
+        s.cloud_style = CloudStyle::Off;
+        assert_eq!(SkyParams::new(&s).cloud[0], 0.0);
+    }
+
+    #[test]
+    fn steps_grow_with_quality() {
+        assert!(march_steps(Quality::Low) < march_steps(Quality::Medium));
+        assert!(march_steps(Quality::High) < march_steps(Quality::Ultra));
+    }
+
+    #[test]
+    fn the_uniform_is_two_vec4s() {
+        assert_eq!(size_of::<SkyParams>(), 32);
+    }
+}

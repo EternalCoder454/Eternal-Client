@@ -1472,6 +1472,7 @@ wait_ms = 1"
                 chunk_fade: None,
                 inactivity_fps_limit: None,
                 unfocused_fps: None,
+                native_shadows: None,
                 skin_parts: None,
                 gui_scale: None,
                 mipmap_levels: None,

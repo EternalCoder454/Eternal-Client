@@ -83,6 +83,13 @@ fn main() {
         .map(|entry| entry.expect("failed to read a shader dir entry").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "glsl"))
         .collect();
+    // Eternal: and the native shader's.
+    includes.extend(
+        fs::read_dir(shader_dir.join("native"))
+            .expect("failed to read the native shader dir")
+            .map(|entry| entry.expect("native shader dir entry").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "glsl")),
+    );
     includes.sort();
     for include in includes {
         println!("cargo:rerun-if-changed={}", include.display());
@@ -187,6 +194,29 @@ fn main() {
         ("map.frag", shaderc::ShaderKind::Fragment),
         ("world_border.vert", shaderc::ShaderKind::Vertex),
         ("world_border.frag", shaderc::ShaderKind::Fragment),
+        // Eternal: the native shader.
+        ("native/native_fullscreen.vert", shaderc::ShaderKind::Vertex),
+        (
+            "native/native_gbuf_terrain.vert",
+            shaderc::ShaderKind::Vertex,
+        ),
+        (
+            "native/native_gbuf_terrain.frag",
+            shaderc::ShaderKind::Fragment,
+        ),
+        (
+            "native/native_gbuf_terrain_solid.frag",
+            shaderc::ShaderKind::Fragment,
+        ),
+        ("native/native_deferred.frag", shaderc::ShaderKind::Fragment),
+        ("native/native_tonemap.frag", shaderc::ShaderKind::Fragment),
+        ("native/native_water.frag", shaderc::ShaderKind::Fragment),
+        ("native/native_shadow.vert", shaderc::ShaderKind::Vertex),
+        ("native/native_shadow.frag", shaderc::ShaderKind::Fragment),
+        (
+            "native/native_shadow_solid.frag",
+            shaderc::ShaderKind::Fragment,
+        ),
     ];
 
     // Eternal: compiled across threads (at most 8, the memory budget's job
@@ -213,6 +243,7 @@ fn main() {
 
                     let out_name = format!("{file}.spv");
                     let out_path = Path::new(out_dir).join(&out_name);
+                    fs::create_dir_all(out_path.parent().unwrap()).ok(); // Eternal: native/
                     fs::write(&out_path, artifact.as_binary_u8())
                         .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
                 }

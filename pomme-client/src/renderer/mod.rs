@@ -12,7 +12,8 @@ mod held_memo; // Eternal
 // Eternal: resource reloads build their CPU half on a worker.
 pub(crate) mod async_reload;
 pub mod entity_model;
-pub mod pack_status; // Eternal
+pub mod native_shader;
+pub mod pack_status; // Eternal // Eternal
 // Eternal: random, emissive and custom entity textures and models.
 pub(crate) mod fog;
 pub mod optifine_entity;
@@ -469,6 +470,11 @@ pub struct Renderer {
         Arc<crate::shaderpack::ShaderPack>,
         Option<pipelines::shaderpack::PackRenderer>,
     )>,
+    /// Eternal: the built-in native shader, while one is selected.
+    native: Option<native_shader::NativeShaderRenderer>,
+    native_settings: Option<native_shader::settings::NativeShaderSettings>,
+    /// Eternal: what the native pass needs once the frame's uniform is built.
+    native_camera: Option<CameraUniform>,
     /// Eternal: the pack's programs compiling on a worker.
     pack_compile: Option<async_reload::PackCompile>,
     /// The pack last asked for, loaded or not, so a broken one isn't retried
@@ -857,6 +863,9 @@ impl Renderer {
             moving_block_buffers,
             block_entity_pipeline,
             shader_pack: None,
+            native: None,
+            native_settings: None,
+            native_camera: None,
             pack_compile: None,
             shader_pack_selected: None,
             pack_error: None, // Eternal
@@ -1189,6 +1198,84 @@ impl Renderer {
         self.pack_world = world;
     }
 
+    /// Eternal: records the native shader's passes for a world frame;
+    /// `false` when it doesn't draw this one.
+    fn render_native_world(
+        &mut self,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+        mode: &RenderMode,
+    ) -> bool {
+        let RenderMode::World {
+            sky,
+            moving_blocks,
+            eyes_in_water,
+            ..
+        } = mode
+        else {
+            return false;
+        };
+        let (Some(settings), true, Some(camera)) = (
+            self.native_settings,
+            self.native_terrain(),
+            self.native_camera,
+        ) else {
+            return false;
+        };
+        let device = &self.ctx.device;
+        if self.native.is_none() {
+            self.native = Some(native_shader::NativeShaderRenderer::new(
+                device,
+                self.swapchain.targets(),
+                &self.atlas,
+                settings,
+            ));
+        }
+        let attributes = &sky.attributes;
+        let extent = self.swapchain.extent;
+        let inputs = native_shader::FrameInputs {
+            inv_view_proj: self.camera.view_projection().inverse(),
+            shadow_view_proj: Mat4::IDENTITY, // Eternal: set in `prepare`
+            eye: self.camera.anchor() + self.camera.eye_from_anchor().as_dvec3(),
+            anchor: self.camera.anchor(),
+            sun_angle: attributes.sun_angle,
+            moon_angle: attributes.moon_angle,
+            rain: sky.rain(),
+            thunder: sky.thunder_level,
+            sky_color: attributes.sky_color,
+            fog_color: sky.fog_color,
+            sunset: attributes.sunrise_sunset_color,
+            dimension: match sky.skybox {
+                crate::world::environment::Skybox::Overworld => 0.0,
+                crate::world::environment::Skybox::None => 1.0,
+                crate::world::environment::Skybox::End => 2.0,
+            },
+            eyes_in_water: *eyes_in_water,
+            seconds: sky.game_time as f32 / 20.0,
+            frame: 0,
+            extent: (extent.width, extent.height),
+            settings: &settings,
+        };
+        let Some(native) = self.native.as_mut() else {
+            return false;
+        };
+        native.settings = settings;
+        native.prepare(frame, &camera, &inputs);
+        self.moving_block_buffers
+            .upload(device, frame, moving_blocks);
+        native.record(
+            device,
+            encoder,
+            frame,
+            extent,
+            self.swapchain.depth.handle(),
+            &mut self.chunk_buffers,
+            &self.moving_block_buffers,
+            &mut self.retired,
+        );
+        true
+    }
+
     /// Draws a world frame's geometry and full-screen passes through the
     /// selected shader pack, before the swapchain pass draws its `final`;
     /// `false` when no pack draws this frame.
@@ -1276,6 +1363,7 @@ impl Renderer {
         };
         // Eternal: Render Scale draws the pack at the world's image's size.
         pack.resize(&self.ctx.device, self.swapchain.extent);
+        pack.gpu_timer = self.gpu_timer.take(); // Eternal: per-stage pack stamps
 
         let device = &self.ctx.device;
         let (view, projection) = self.camera.pack_matrices();
@@ -1460,6 +1548,7 @@ impl Renderer {
         // block outline and chunk borders over the pack's depth; name tags
         // and sign text through `gbuffers_entities_translucent` (Iris's `TEXT`
         // and `TEXT_BG`), which needs the glyph atlas as an RGBA 2D texture.
+        self.gpu_timer = pack.gpu_timer.take(); // Eternal
         if let Some((_, slot)) = &mut self.shader_pack {
             *slot = Some(pack);
         }
@@ -1494,6 +1583,9 @@ impl Renderer {
         // Pipelines name only their targets' formats, which a resize keeps.
         let targets = self.swapchain.targets();
         if targets != old_targets {
+            if let Some(native) = self.native.take() {
+                native.destroy(&self.ctx.device); // Eternal: idle above
+            }
             self.chunk_pipeline.destroy(&self.ctx.device);
             self.chunk_pipeline =
                 ChunkPipeline::new(&self.ctx.device, targets, &self.atlas, &self.lightmap);
@@ -2204,7 +2296,37 @@ impl Renderer {
     /// Whether the vanilla terrain path draws, not a shader pack's: distant
     /// terrain's GPU state is only worth holding while it does.
     pub fn distant_terrain_path(&self) -> bool {
-        self.shader_pack.is_none() && self.chunk_buffers.format() == TerrainFormat::Vanilla
+        // Eternal: the native shader draws distant terrain forward too.
+        (self.shader_pack.is_none() && self.chunk_buffers.format() == TerrainFormat::Vanilla)
+            || self.native_terrain()
+    }
+
+    /// Eternal: whether the native shader draws the terrain this frame.
+    fn native_terrain(&self) -> bool {
+        self.native_settings.is_some()
+            && self.chunk_buffers.format() == TerrainFormat::ShaderPack
+            && self.camera.top_down().is_none()
+    }
+
+    /// Eternal: selects the built-in native shader, or turns it off with
+    /// `None`. Changing style or quality only changes uniforms.
+    pub fn set_native_shader(
+        &mut self,
+        settings: Option<native_shader::settings::NativeShaderSettings>,
+    ) {
+        self.native_settings = settings;
+        match settings {
+            Some(settings) => {
+                if let Some(native) = &mut self.native {
+                    native.settings = settings;
+                }
+            }
+            None => {
+                if let Some(native) = self.native.take() {
+                    self.retired.defer(move |device| native.destroy(device));
+                }
+            }
+        }
     }
 
     /// Whether distant terrain out to `chunks` draws this frame: on, the
@@ -2233,12 +2355,16 @@ impl Renderer {
     /// Eternal: whether a shader pack is on, whose shadow pass draws what
     /// the camera can't see.
     pub fn shader_pack_on(&self) -> bool {
-        self.shader_pack.is_some()
+        self.shader_pack.is_some() || self.native_settings.is_some()
     }
 
     /// The block ids to mesh terrain for: the shader pack's while one can
     /// draw the world, else none for vanilla.
     pub fn pack_block_ids(&self) -> Option<Arc<crate::shaderpack::block_ids::BlockIds>> {
+        if self.native_settings.is_some() && self.camera.top_down().is_none() {
+            // Eternal: the native shader's built-in table.
+            return Some(native_shader::materials::block_ids());
+        }
         self.shader_pack
             .as_ref()
             .filter(|_| self.camera.top_down().is_none())
@@ -2476,6 +2602,10 @@ impl Renderer {
             .rebind_atlas(&self.ctx.device, &self.atlas);
         self.custom_geometry_pipeline
             .rebind_atlas(&self.ctx.device, &self.atlas);
+        // Eternal: the native shader binds the old atlas too.
+        if let Some(native) = self.native.take() {
+            native.destroy(&self.ctx.device);
+        }
         // The pack binds the old atlas; it rebuilds on the next frame.
         if let Some((_, pack)) = &mut self.shader_pack
             && let Some(mut pack) = pack.take()
@@ -3266,6 +3396,7 @@ impl Renderer {
                 CameraUniform::new(&self.camera, sky, fog_distance, eyes_in_water, haze_scale)
                     // Eternal: Dynamic Lights.
                     .with_dynamic_lights(&self.dynamic_lights);
+            self.native_camera = Some(uniform); // Eternal
             if let Some(distant) = &mut self.distant {
                 distant.pipeline.update_camera(frame, &uniform);
             }
@@ -3706,6 +3837,8 @@ impl Renderer {
             );
         }
         let pack_drawn = self.render_pack_world(&encoder, frame, &mode);
+        // Eternal: the native shader's G-buffer and lighting passes.
+        let native_drawn = !pack_drawn && self.render_native_world(&encoder, frame, &mode);
         // Eternal: the pack's scene depth, for the text drawn over its final
         // pass.
         let pack_depth = pack_drawn
@@ -3725,7 +3858,7 @@ impl Renderer {
             &self.swapchain.pass_keeping_depth(
                 image_index,
                 rhi::LoadOp::Clear(clear_color),
-                if pack_depth {
+                if pack_depth || native_drawn {
                     rhi::LoadOp::Load
                 } else {
                     rhi::LoadOp::Clear(1.0)
@@ -3816,11 +3949,16 @@ impl Renderer {
                             fog_distance,
                         );
                     }
+                    // Eternal: the native shader's lit scene over the sky.
+                    if native_drawn && let Some(native) = &self.native {
+                        native.draw_scene(&mut pass, frame);
+                    }
                     self.gpu_stamp(&encoder, frame, "sky");
                     let t_cull = std::time::Instant::now();
                     // A pack that failed to build leaves its vertex format
                     // until the next frame remeshes; skip those.
-                    let vanilla_terrain = self.chunk_buffers.format() == TerrainFormat::Vanilla;
+                    let vanilla_terrain =
+                        self.chunk_buffers.format() == TerrainFormat::Vanilla && !native_drawn;
                     if vanilla_terrain {
                         // Solid (no discard) first so it lays down depth and
                         // early-Z lets the front-to-back order reject occluded
@@ -3958,6 +4096,14 @@ impl Renderer {
                     // by geometry in front) but doesn't write depth.
                     // TODO: vanilla writes depth here and sorts its translucent
                     // quads back to front.
+                    if native_drawn && let Some(native) = &self.native {
+                        native.draw_translucent(
+                            &mut pass,
+                            frame,
+                            &self.chunk_buffers,
+                            &self.moving_block_buffers,
+                        );
+                    }
                     if vanilla_terrain {
                         self.chunk_pipeline.bind_translucent(&mut pass, frame);
                         self.chunk_buffers.draw_indirect(
@@ -3974,7 +4120,8 @@ impl Renderer {
                     // Clouds draw after opaque world geometry (so terrain
                     // occludes them) and before weather, depth-tested against
                     // the scene.
-                    if !*eyes_in_water {
+                    // Eternal: the native shader draws its own clouds.
+                    if !*eyes_in_water && !native_drawn {
                         self.cloud_pipeline.update_and_draw(
                             &mut pass,
                             frame,
@@ -4435,6 +4582,9 @@ impl Drop for Renderer {
         self.retired.destroy_all(&self.ctx.device);
 
         self.screenshot.destroy(&self.ctx.device);
+        if let Some(native) = self.native.take() {
+            native.destroy(&self.ctx.device); // Eternal
+        }
         if let Some((_, Some(mut pack))) = self.shader_pack.take() {
             pack.destroy(&self.ctx.device);
         }

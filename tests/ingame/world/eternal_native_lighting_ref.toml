@@ -1,0 +1,383 @@
+# The native shader's materials: waving leaves and grass (two shots 2 s
+# apart), light through leaves with the sun behind and in front, iron, gold,
+# diamond and glass in sun, a torch and glowstone at night; Classic then Vivid.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 -5"
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 54 -60 52 67 -60 54 minecraft:short_grass"
+
+[[step]]
+chat = "/fill 62 -60 55 66 -60 55 minecraft:short_grass"
+
+[[step]]
+chat = "/setblock 61 -60 53 minecraft:poppy"
+
+[[step]]
+chat = "/setblock 63 -60 53 minecraft:dandelion"
+
+[[step]]
+chat = "/setblock 65 -60 53 minecraft:poppy"
+
+[[step]]
+chat = "/setblock 58 -58 55 minecraft:vine[south=true]"
+
+[[step]]
+chat = "/setblock 58 -57 55 minecraft:vine[south=true]"
+
+[[step]]
+chat = "/fill 53 -55 76 60 -53 80 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 54 -60 76 54 -56 76 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 54 -60 90 66 -60 90 minecraft:stone"
+
+[[step]]
+chat = "/setblock 60 -60 92 minecraft:iron_block"
+
+[[step]]
+chat = "/setblock 60 -59 92 minecraft:iron_block"
+
+[[step]]
+chat = "/setblock 60 -60 93 minecraft:gold_block"
+
+[[step]]
+chat = "/setblock 60 -60 94 minecraft:diamond_block"
+
+[[step]]
+chat = "/setblock 60 -60 95 minecraft:glass"
+
+[[step]]
+chat = "/setblock 60 -59 95 minecraft:glass"
+
+[[step]]
+chat = "/setblock 60 -60 96 minecraft:red_stained_glass"
+
+[[step]]
+chat = "/setblock 60 -60 97 minecraft:stone"
+
+[[step]]
+chat = "/setblock 60 -60 98 minecraft:diamond_ore"
+
+[[step]]
+chat = "/setblock 60 -60 99 minecraft:redstone_ore"
+
+[[step]]
+chat = "/fill 54 -60 111 66 -58 111 minecraft:stone_bricks"
+
+[[step]]
+chat = "/setblock 58 -60 108 minecraft:torch"
+
+[[step]]
+chat = "/setblock 62 -60 108 minecraft:glowstone"
+
+[[step]]
+chat = "/setblock 64 -60 108 minecraft:cobblestone"
+
+[[step]]
+chat = "/setblock 56 -60 108 minecraft:cobblestone"
+
+[[step]]
+chat = "/fill 74 -60 111 86 -58 111 minecraft:stone_bricks"
+
+[[step]]
+chat = "/setblock 80 -60 108 minecraft:torch"
+
+[[step]]
+chat = "/setblock 78 -60 108 minecraft:cobblestone"
+
+[[step]]
+chat = "/setblock 82 -60 108 minecraft:cobblestone"
+
+[[step]]
+chat = "/fill 99 -61 40 109 -55 50 minecraft:stone"
+
+[[step]]
+chat = "/fill 101 -60 41 107 -57 47 minecraft:air"
+
+[[step]]
+chat = "/setblock 104 -60 44 minecraft:torch"
+
+[[step]]
+chat = "/setblock 101 -60 41 minecraft:glowstone"
+
+[[step]]
+chat = "/fill 70 -60 40 72 -58 42 minecraft:stone"
+
+[[step]]
+chat = "/fill 76 -60 40 76 -60 40 minecraft:stone"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 80.5 -60 30.5 -20 8"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_day_grass_sun"
+
+[[step]]
+chat = "/tp @s 66.5 -60 36.5 -35 8"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_day_shade"
+
+[[step]]
+chat = "/time set 2500"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 50.5 -60 78.5 -90 -37"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_leaves_backlit"
+
+[[step]]
+chat = "/tp @s 68.5 -60 94.5 90 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_metals_sun"
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 102.5 0 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_night_torch_glowstone"
+
+[[step]]
+chat = "/tp @s 80.5 -60 102.5 0 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_night_torch_only"
+
+[[step]]
+chat = "/tp @s 68.5 -60 98.5 90 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_night_ores"
+
+[[step]]
+chat = "/tp @s 64.5 -60 80.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_night_grass"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 104.5 -60 46.5 180 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_cave_torch"
+
+[[step]]
+chat = "/tp @s 102.5 -60 46.5 -150 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_reimagined_cave_glowstone"
+
+[[step]]
+option = { shader_pack = "ComplementaryUnbound_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 80.5 -60 30.5 -20 8"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_day_grass_sun"
+
+[[step]]
+chat = "/tp @s 66.5 -60 36.5 -35 8"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_day_shade"
+
+[[step]]
+chat = "/time set 2500"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 50.5 -60 78.5 -90 -37"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_leaves_backlit"
+
+[[step]]
+chat = "/tp @s 68.5 -60 94.5 90 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_metals_sun"
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 60.5 -60 102.5 0 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_night_torch_glowstone"
+
+[[step]]
+chat = "/tp @s 80.5 -60 102.5 0 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_night_torch_only"
+
+[[step]]
+chat = "/tp @s 68.5 -60 98.5 90 6"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_night_ores"
+
+[[step]]
+chat = "/tp @s 64.5 -60 80.5 0 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_night_grass"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s 104.5 -60 46.5 180 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_cave_torch"
+
+[[step]]
+chat = "/tp @s 102.5 -60 46.5 -150 10"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "ref_unbound_cave_glowstone"
+
+

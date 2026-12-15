@@ -36,6 +36,7 @@ pub(crate) use options::{apply_resource_pack_options, sync_resource_packs};
 mod servers;
 mod splash;
 pub(crate) use splash::java_lines;
+mod native_shader_options; // Eternal
 mod title_screen;
 pub(crate) mod unfocused_fps; // Eternal
 mod world_plugins; // Eternal
@@ -215,6 +216,9 @@ struct Settings {
     // Eternal: see `unfocused_fps`.
     #[serde(default)]
     unfocused_fps: UnfocusedFps,
+    // Eternal: the built-in native shader's options.
+    #[serde(default)]
+    native_shader: crate::renderer::native_shader::settings::NativeShaderSettings,
     #[serde(default = "default_true")]
     show_online_status: bool,
     /// Eternal: Online Options > Visibility.
@@ -558,6 +562,7 @@ impl Default for Settings {
             max_framerate: 120,
             inactivity_fps_limit: InactivityFpsLimit::default(),
             unfocused_fps: UnfocusedFps::default(),
+            native_shader: Default::default(),
             show_online_status: true,
             presence_sharing: crate::online::PresenceSharing::default(),
             show_current_server: true,
@@ -1347,6 +1352,8 @@ pub struct MainMenu {
     pub inactivity_fps_limit: InactivityFpsLimit,
     /// Eternal: see `unfocused_fps`.
     pub unfocused_fps: UnfocusedFps,
+    /// Eternal: the built-in native shader's options.
+    pub native_shader: crate::renderer::native_shader::settings::NativeShaderSettings,
     pub debug_entries: crate::ui::debug_entries::DebugEntries,
     pub show_online_status: bool,
     /// Eternal: what friends may see; see `presence.rs`.
@@ -1620,6 +1627,7 @@ impl MainMenu {
             max_framerate: settings.max_framerate,
             inactivity_fps_limit: settings.inactivity_fps_limit,
             unfocused_fps: settings.unfocused_fps,
+            native_shader: settings.native_shader,
             debug_entries: crate::ui::debug_entries::DebugEntries::load(game_dir),
             show_online_status: settings.show_online_status,
             presence_sharing: settings.presence_sharing,
@@ -1971,6 +1979,7 @@ impl MainMenu {
                 max_framerate: self.max_framerate,
                 inactivity_fps_limit: self.inactivity_fps_limit,
                 unfocused_fps: self.unfocused_fps,
+                native_shader: self.native_shader,
                 show_online_status: self.show_online_status,
                 presence_sharing: self.presence_sharing,
                 show_current_server: self.show_current_server,

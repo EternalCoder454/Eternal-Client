@@ -678,6 +678,56 @@ impl MainMenu {
                      go to the next one, or back to none.",
                     "High",
                 ),
+                // Eternal: the built-in native shader's options.
+                {
+                    let mut quality = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::QUALITY,
+                            self.native_shader.quality.label()
+                        ),
+                        "How sharp and how far the built-in shaders' shadows reach and how \
+                         smooth their edges are. Applies to Eternal Classic and Eternal Vivid.",
+                        "High",
+                    );
+                    quality.enabled = self.native_shader_selected();
+                    quality
+                },
+                {
+                    let mut shadows = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::SHADOWS,
+                            if self.native_shader.shadows {
+                                "On"
+                            } else {
+                                "Off"
+                            }
+                        ),
+                        "Whether the sun and moon cast shadows in the built-in shaders.",
+                        "High",
+                    );
+                    shadows.enabled = self.native_shader_selected();
+                    shadows
+                },
+                {
+                    let mut waving = button(
+                        format!(
+                            "{} {}",
+                            super::super::native_shader_options::WAVING,
+                            if self.native_shader.waving_foliage {
+                                "On"
+                            } else {
+                                "Off"
+                            }
+                        ),
+                        "Whether leaves, grass, flowers, crops and vines sway in the wind in \
+                         the built-in shaders.",
+                        "High",
+                    );
+                    waving.enabled = self.native_shader_selected();
+                    waving
+                },
                 // Eternal: the pack's own settings, once one is on.
                 {
                     let mut settings = button(
@@ -687,7 +737,7 @@ impl MainMenu {
                         "Low",
                     );
                     settings.impact = None;
-                    settings.enabled = self.shader_pack.is_some();
+                    settings.enabled = self.shader_pack.is_some() && !self.native_shader_selected();
                     settings
                 },
                 // Eternal: shader packs from Modrinth.
