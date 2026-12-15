@@ -452,10 +452,6 @@ fn load_cloud_grid(resources: &dyn ResourceManager) -> Option<CloudGrid> {
         }
     }
 
-    // Eternal: the native shader's Classic clouds share this footprint.
-    crate::renderer::native_shader::atmosphere::set_cloud_grid(w, h, |x, y| {
-        !empty(x as i32, y as i32)
-    });
     tracing::info!("Clouds: loaded {key} ({w}x{h})");
     Some(CloudGrid {
         width: w,

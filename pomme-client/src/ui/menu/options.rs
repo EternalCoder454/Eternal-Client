@@ -1675,31 +1675,6 @@ impl MainMenu {
             self.open_shader_settings(key_bindings);
             return;
         }
-        // Eternal: the native shader's own options.
-        if label.starts_with(super::native_shader_options::QUALITY) {
-            self.native_shader.quality = self.native_shader.quality.cycle();
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(super::native_shader_options::SHADOWS) {
-            self.native_shader.shadows = !self.native_shader.shadows;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(super::native_shader_options::SHADOW_UPDATES) {
-            self.native_shader.shadow_updates = self.native_shader.shadow_updates.cycle();
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(super::native_shader_options::WAVING) {
-            self.native_shader.waving_foliage = !self.native_shader.waving_foliage;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(super::native_shader_options::BLOOM) {
-            self.native_shader.bloom = !self.native_shader.bloom;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(super::native_shader_options::SHAFTS) {
-            self.native_shader.light_shafts = !self.native_shader.light_shafts;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with(SHADER_PACK) {
             self.shader_pack =
                 next_shader_pack(&self.shader_packs_dir, self.shader_pack.as_deref());
@@ -2899,12 +2874,7 @@ impl MainMenu {
 /// The pack after `current` in `dir` (folders and zips, by name), wrapping
 /// through off.
 fn next_shader_pack(dir: &std::path::Path, current: Option<&str>) -> Option<String> {
-    // Eternal: the built-in entries come first, before the zips.
-    let mut packs: Vec<String> = crate::renderer::native_shader::settings::BUILT_IN
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect();
-    packs.extend(
+    let packs: Vec<String> = Vec::from_iter(
         std::fs::read_dir(dir)
             .into_iter()
             .flatten()
@@ -2919,8 +2889,6 @@ fn next_shader_pack(dir: &std::path::Path, current: Option<&str>) -> Option<Stri
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect::<std::collections::BTreeSet<_>>(),
     );
-    // Eternal: sorted after the two built-ins.
-    packs[crate::renderer::native_shader::settings::BUILT_IN.len()..].sort();
     match current.and_then(|c| packs.iter().position(|p| p == c)) {
         Some(i) => packs.get(i + 1).cloned(),
         None if current.is_some() => None,

@@ -132,9 +132,6 @@ wait_ms = 700
 option = { shader_pack = "" }
 
 [[step]]
-option = { shader_pack = "Eternal Classic" }
-
-[[step]]
 wait_ms = 3000
 
 [[step]]

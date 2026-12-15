@@ -1832,7 +1832,6 @@ impl ChunkBufferStore {
         if meshes.is_empty() {
             return self.uploads(device, 0);
         }
-        crate::renderer::native_shader::shadow_cache::bump_revision(); // Eternal:
 
         // Sub-allocate an exact-size vertex + index slice for each non-empty
         // section. Indices stay section-local and `vertex_offset` rebases the
@@ -2426,7 +2425,6 @@ impl ChunkBufferStore {
     /// Drops `pos`'s column from the draw lists and retires its slices,
     /// returning its sections.
     fn take_column(&mut self, pos: ChunkPos) -> Vec<SectionAlloc> {
-        crate::renderer::native_shader::shadow_cache::bump_revision(); // Eternal:
         let Some(slot) = self.lists.columns.slot(&pos) else {
             return Vec::new();
         };
@@ -2833,7 +2831,6 @@ impl ChunkBufferStore {
     }
 
     pub fn clear(&mut self) {
-        crate::renderer::native_shader::shadow_cache::bump_revision(); // Eternal:
         self.lists.clear();
         self.column_visibility.clear();
         self.bare_uploads.clear();

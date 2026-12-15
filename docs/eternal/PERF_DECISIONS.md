@@ -52,6 +52,35 @@ terrain ideas below were dropped.
 Each diff in `docs/eternal/reverted/` applies against the commit named for its
 item.
 
+### Audit 9 (2026-12-15, shader packs at 4K)
+
+The built-in shader (Eternal Classic, Vivid) was removed on 2026-12-15 at the
+user's request, so the audits below that measure it are history. Shader packs
+are now the only shader path, and the user's target is Iris: 240-250 fps with
+Complementary Reimagined at 4K on their 7900 XTX.
+
+**Measured at 4K** (`RES=3840x2160 perfbench.sh run`, headless gamescope;
+`perf/user_settings_vanilla` and `_pack`, the user's settings: render distance
+16, no distant terrain, 100% scale, unlimited fps):
+
+- Vanilla: 2,880-3,150 fps, GPU 0.27-0.29 ms (terrain 0.16-0.19 ms).
+- Complementary Reimagined: 155-180 fps, GPU 5.6-6.0 ms: composite 2.0-2.1,
+  gbuffers 1.85-1.90, shadow 0.77-0.79, deferred 0.48, water 0.25-0.55,
+  hand 0.14.
+
+**Step 1: optimizing compiler instead of naga.** Dropped: no gain.
+- *Idea:* naga writes SPIR-V with almost no optimisation, while Iris hands the
+  GLSL to the GL driver's optimizing compiler.
+- *Tried:* the translated pack GLSL dumped, compiled offline with glslang and
+  spirv-opt (shaderc, `OptimizationLevel::Performance`, Vulkan 1.2; all 38
+  compiled), and loaded instead of naga's output.
+- *Result:* naga 1.89/1.88 gbuffers, 2.07/2.05 composite; optimized
+  1.90/1.96 gbuffers, 2.22/2.20 composite. RADV's own compiler (ACO) does the
+  optimising; the front end's SPIR-V doesn't matter.
+- *Code:* `reverted/a9_pack_glslang_spirv_opt.diff` (env-gated dump and load
+  in `shaderpack/glsl/compile.rs`); the offline tool was
+  `~/.cache/eternal-dev/helpers/spvopt`.
+
 ### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
 
 Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`

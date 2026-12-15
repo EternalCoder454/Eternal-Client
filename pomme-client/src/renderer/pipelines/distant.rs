@@ -215,10 +215,6 @@ impl Targets {
 pub struct DistantPipeline {
     /// The quads, opaque then translucent, into the image.
     quads: [rhi::backend::RenderPipeline; 2],
-    /// Eternal: the same, unlit (`native_distant.frag`), made the first time
-    /// the native shader draws; `native_quads` says which the frame binds.
-    quads_native: Option<[rhi::backend::RenderPipeline; 2]>,
-    native_quads: bool,
     bound: rhi::backend::RenderPipeline,
     setup: rhi::backend::RenderPipeline,
     hiz: rhi::backend::RenderPipeline,
@@ -355,9 +351,7 @@ impl DistantPipeline {
             util::ComputePass::new(device, label, shader, entries, push, frames, bindings)
         };
         Self {
-            quads: create_quad_pipelines(device, quads_layout, false),
-            quads_native: None,
-            native_quads: false,
+            quads: create_quad_pipelines(device, quads_layout),
             bound: create_bound_pipeline(device, bound_layout),
             setup: create_setup_pipeline(device, setup_layout),
             hiz: create_hiz_pipeline(device, setup_layout),
@@ -652,12 +646,7 @@ impl DistantPipeline {
         frame_depth: rhi::backend::TextureHandle,
         extent: rhi::Extent,
         cardinal_lighting: CardinalLighting,
-        native: bool, // Eternal: draw unlit, for the native blit to light
     ) {
-        if native && self.quads_native.is_none() {
-            self.quads_native = Some(create_quad_pipelines(device, self.quads_layout, true));
-        }
-        self.native_quads = native;
         self.ensure_targets(device, extent, frame_depth, buffers);
         let targets = self.targets.as_ref().expect("made above");
         let (color, depth, bound) = (
@@ -1050,11 +1039,7 @@ impl DistantPipeline {
         targets: &Targets,
         translucent: bool,
     ) {
-        let quads = match &self.quads_native {
-            Some(native) if self.native_quads => native,
-            _ => &self.quads,
-        };
-        pass.set_pipeline(&quads[usize::from(translucent)]);
+        pass.set_pipeline(&self.quads[usize::from(translucent)]);
         pass.set_bind_group(0, self.scene_sets[frame]);
         pass.set_bind_group(2, self.lightmap_set);
         pass.set_bind_group(3, targets.draw_set);
@@ -1084,34 +1069,6 @@ impl DistantPipeline {
             bytemuck::cast_slice(&constants),
         );
         pass.draw(3, 1, 0, 0);
-    }
-
-    /// Eternal: the same image laid in by the native shader's blit, which
-    /// lights and hazes it as it does the chunks.
-    #[allow(clippy::too_many_arguments)]
-    pub fn composite_native(
-        &self,
-        device: &rhi::backend::Device,
-        pass: &mut rhi::backend::RenderPassEncoder,
-        frame: usize,
-        camera: &Camera,
-        render_distance_blocks: f32,
-        distant_blocks: f32,
-        native: &mut crate::renderer::native_shader::NativeShaderRenderer,
-    ) {
-        let Some((targets, constants)) =
-            self.blit_inputs(camera, render_distance_blocks, distant_blocks)
-        else {
-            return;
-        };
-        native.draw_distant(
-            device,
-            pass,
-            frame,
-            self.blit_inputs_layout,
-            targets.blit_set,
-            &constants,
-        );
     }
 
     /// The blit's inputs and push constants: the inverse distant view
@@ -1184,7 +1141,6 @@ impl DistantPipeline {
         for pipeline in self
             .quads
             .iter_mut()
-            .chain(self.quads_native.iter_mut().flatten())
             .chain([
                 &mut self.bound,
                 &mut self.setup,
@@ -1284,14 +1240,9 @@ fn fullscreen_pipeline(
 fn create_quad_pipelines(
     device: &rhi::backend::Device,
     layout: rhi::backend::PipelineLayout,
-    native: bool, // Eternal: the unlit fragment shader
 ) -> [rhi::backend::RenderPipeline; 2] {
     let targets = image_targets();
-    let fragment: &[u8] = if native {
-        shader::include_shader!("native/native_distant.frag")
-    } else {
-        shader::include_shader!("distant.frag")
-    };
+    let fragment: &[u8] = shader::include_shader!("distant.frag");
     let opaque = rhi::RenderPipelineDesc {
         depth: Some(rhi::DepthState::WRITE),
         ..rhi::RenderPipelineDesc::new(

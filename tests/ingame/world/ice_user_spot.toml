@@ -1,5 +1,5 @@
 # The user's frozen-ocean view (seed 5614210778174695465, last position from
-# their save) in a fresh world: vanilla and Eternal Classic, then flying on.
+# their save) in a fresh world: vanilla, then flying on.
 pomme_only = true
 deterministic = false
 save = "fresh"
@@ -206,71 +206,3 @@ wait_ms = 3000
 
 [[step]]
 screenshot = "van_after_ticks"
-
-[[step]]
-option = { shader_pack = "Eternal Classic" }
-
-[[step]]
-wait_ms = 4000
-
-[[step]]
-chat = "/tp @s -702.3 92.86 -232.3 112 36"
-
-[[step]]
-wait_ms = 700
-
-[[step]]
-expect = { terrain = "settled" }
-timeout_ms = 120000
-
-[[step]]
-wait_ms = 3000
-
-[[step]]
-screenshot = "cls_spot"
-
-[[step]]
-key_down = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1200
-
-[[step]]
-key_up = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1500
-
-[[step]]
-screenshot = "cls_move0"
-
-[[step]]
-key_down = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1200
-
-[[step]]
-key_up = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1500
-
-[[step]]
-screenshot = "cls_move1"
-
-[[step]]
-key_down = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1200
-
-[[step]]
-key_up = { action = "key.forward" }
-
-[[step]]
-wait_ms = 1500
-
-[[step]]
-screenshot = "cls_move2"
-

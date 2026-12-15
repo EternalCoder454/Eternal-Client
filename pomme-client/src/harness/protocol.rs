@@ -189,11 +189,6 @@ pub struct OptionSet {
     pub inactivity_fps_limit: Option<crate::ui::menu::InactivityFpsLimit>,
     /// Eternal: Unfocused FPS: `off`, `15`, `30` or `60`.
     pub unfocused_fps: Option<crate::ui::menu::UnfocusedFps>,
-    /// Eternal: the native shader's Shadows toggle.
-    pub native_shadows: Option<bool>,
-    /// Eternal: the native shader's Shadow Updates: `every_frame`, `smart` or
-    /// `half_rate`.
-    pub native_shadow_updates: Option<crate::renderer::native_shader::settings::ShadowUpdates>,
     /// Skin Customization toggles to set, shown or not, by part.
     pub skin_parts: Option<std::collections::BTreeMap<crate::player::PlayerModelPart, bool>>,
     /// GUI Scale: a scale, or 0 for Auto.

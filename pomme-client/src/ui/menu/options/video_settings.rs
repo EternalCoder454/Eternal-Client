@@ -682,107 +682,6 @@ impl MainMenu {
                      go to the next one, or back to none.",
                     "High",
                 ),
-                // Eternal: the built-in native shader's options.
-                {
-                    let mut quality = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::QUALITY,
-                            self.native_shader.quality.label()
-                        ),
-                        "How sharp and how far the built-in shaders' shadows reach and how \
-                         smooth their edges are. Applies to Eternal Classic and Eternal Vivid.",
-                        "High",
-                    );
-                    quality.enabled = self.native_shader_selected();
-                    quality
-                },
-                {
-                    let mut shadows = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::SHADOWS,
-                            if self.native_shader.shadows {
-                                "On"
-                            } else {
-                                "Off"
-                            }
-                        ),
-                        "Whether the sun and moon cast shadows in the built-in shaders.",
-                        "High",
-                    );
-                    shadows.enabled = self.native_shader_selected();
-                    shadows
-                },
-                {
-                    let mut updates = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::SHADOW_UPDATES,
-                            self.native_shader.shadow_updates.label()
-                        ),
-                        "How often the built-in shaders redraw the shadow map. Smart keeps it while \
-                         the view, sun and terrain are unchanged; Half Rate also redraws at most \
-                         every other frame while you move.",
-                        "Low",
-                    );
-                    updates.enabled = self.native_shader_selected();
-                    updates
-                },
-                {
-                    let mut waving = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::WAVING,
-                            if self.native_shader.waving_foliage {
-                                "On"
-                            } else {
-                                "Off"
-                            }
-                        ),
-                        "Whether leaves, grass, flowers, crops and vines sway in the wind in \
-                         the built-in shaders.",
-                        "High",
-                    );
-                    waving.enabled = self.native_shader_selected();
-                    waving
-                },
-                {
-                    let mut bloom = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::BLOOM,
-                            if self.native_shader.bloom {
-                                "On"
-                            } else {
-                                "Off"
-                            }
-                        ),
-                        "A soft glow around bright lights such as torches, lava, glowstone and the sun in \
-                         the built-in shaders.",
-                        "Medium",
-                    );
-                    bloom.enabled = self.native_shader_selected();
-                    bloom
-                },
-                {
-                    let mut shafts = button(
-                        format!(
-                            "{} {}",
-                            super::super::native_shader_options::SHAFTS,
-                            if self.native_shader.light_shafts {
-                                "On"
-                            } else {
-                                "Off"
-                            }
-                        ),
-                        "Beams of light that stream past trees and hills towards the sun or moon in the \
-                         built-in shaders.",
-                        "Medium",
-                    );
-                    shafts.enabled = self.native_shader_selected();
-                    shafts
-                },
                 // Eternal: the pack's own settings, once one is on.
                 {
                     let mut settings = button(
@@ -792,7 +691,7 @@ impl MainMenu {
                         "Low",
                     );
                     settings.impact = None;
-                    settings.enabled = self.shader_pack.is_some() && !self.native_shader_selected();
+                    settings.enabled = self.shader_pack.is_some();
                     settings
                 },
                 // Eternal: shader packs from Modrinth.

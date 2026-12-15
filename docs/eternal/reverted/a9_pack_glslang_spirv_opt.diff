@@ -1,0 +1,46 @@
+diff --git a/pomme-client/src/shaderpack/glsl/compile.rs b/pomme-client/src/shaderpack/glsl/compile.rs
+index 37d33c0f..2887b450 100644
+--- a/pomme-client/src/shaderpack/glsl/compile.rs
++++ b/pomme-client/src/shaderpack/glsl/compile.rs
+@@ -18,6 +18,11 @@ pub enum CompileError {
+ 
+ /// Compiles Vulkan GLSL 450 to SPIR-V words.
+ pub fn compile(stage: ShaderStage, source: &str) -> Result<Vec<u32>, CompileError> {
++    // EXPERIMENT (perf audit 9, step 1): dump the translated source, or load
++    // SPIR-V compiled elsewhere for it. Removed before any commit.
++    if let Some(words) = experiment_swap(stage, source) {
++        return Ok(words);
++    }
+     let naga_stage = match stage {
+         ShaderStage::Vertex => naga::ShaderStage::Vertex,
+         ShaderStage::Fragment => naga::ShaderStage::Fragment,
+@@ -48,3 +53,29 @@ pub fn compile(stage: ShaderStage, source: &str) -> Result<Vec<u32>, CompileErro
+         message: e.to_string(),
+     })
+ }
++
++fn experiment_swap(stage: ShaderStage, source: &str) -> Option<Vec<u32>> {
++    use std::hash::{Hash, Hasher};
++    let mut h = std::collections::hash_map::DefaultHasher::new();
++    source.hash(&mut h);
++    let ext = match stage {
++        ShaderStage::Vertex => "vert",
++        ShaderStage::Fragment => "frag",
++    };
++    let name = format!("{:016x}.{ext}", h.finish());
++    if let Ok(dir) = std::env::var("ETERNAL_PACK_DUMP") {
++        let _ = std::fs::create_dir_all(&dir);
++        let _ = std::fs::write(format!("{dir}/{name}.glsl"), source);
++    }
++    let dir = std::env::var("ETERNAL_PACK_SPV").ok()?;
++    match std::fs::read(format!("{dir}/{name}.spv")) {
++        Ok(bytes) if bytes.len() % 4 == 0 => {
++            tracing::info!("EXPERIMENT: pack SPIR-V from {name}.spv");
++            Some(bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
++        }
++        _ => {
++            tracing::warn!("EXPERIMENT: no {name}.spv, naga compiles it");
++            None
++        }
++    }
++}
