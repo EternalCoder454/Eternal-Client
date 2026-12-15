@@ -1,0 +1,431 @@
+--- a/pomme-client/src/renderer/mod.rs
++++ b/pomme-client/src/renderer/mod.rs
+@@ terrain closure in the pack path @@
+-            if let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, geometry) {
++            if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
++            {
+-                    // Eternal: Iris's terrain alpha reference per layer.
+-                    let reference ... pass.set_push_constants(FRAGMENT, 0, &reference);
++                    // Eternal: solid terrain draws with the program's variant (no alpha test)
++                    let pipeline = match layer { Layer::Solid => binding.variant.unwrap_or(binding.pipeline), _ => binding.pipeline };
++                    pass.set_pipeline(&pipeline);
+diff --git a/pomme-client/src/renderer/pipelines/shaderpack.rs b/pomme-client/src/renderer/pipelines/shaderpack.rs
+index 23011979..4e10f00b 100644
+--- a/pomme-client/src/renderer/pipelines/shaderpack.rs
++++ b/pomme-client/src/renderer/pipelines/shaderpack.rs
+@@ -133,8 +133,9 @@ impl PackGeometry {
+             // (`SODIUM_TERRAIN_CUTOUT`), once its draws are told apart, and so
+             // does the sunrise fan (`SKY_BASIC_COLOR`, non-zero alpha), which
+             // shares the sky's program.
+-            // Eternal: cutout terrain tests at half alpha, solid not at all.
+-            Self::ShadowTerrain | Self::Terrain => AlphaTest::TERRAIN_LAYER,
++            // Eternal: the cutout test; solid terrain has its own fragment
++            // shader without one (`compile_layered`).
++            Self::ShadowTerrain | Self::Terrain => AlphaTest::TERRAIN_CUTOUT,
+             Self::SkyBasic | Self::SkyTextured => AlphaTest::OFF,
+             Self::EntityEyes => AlphaTest::NON_ZERO,
+             // `ENTITIES_CUTOUT`, most entities' render type.
+@@ -269,6 +270,12 @@ struct FrameUniform {
+     atlas_size: [f32; 4],
+     fog: [f32; 4],
+     fog_color: [f32; 4],
++    /// Eternal: the products the preludes would invert per invocation.
++    view_inverse: [f32; 16],
++    projection_inverse: [f32; 16],
++    view_projection: [f32; 16],
++    /// `transpose(inverse(mat3(view)))`, three columns padded to vec4.
++    normal_matrix: [f32; 12],
+ }
+ 
+ type SamplerBindings = Vec<(u32, rhi::backend::BindingResource)>;
+@@ -478,7 +485,14 @@ impl PackPrograms {
+         .filter_map(|g| {
+             let text = g.source(pack, dimension).transpose()?;
+             Some(text.and_then(|t| {
+-                shaderpack::compile(&t, g.vertices(), g.alpha_test()).map(|c| (g, c))
++                // Eternal: terrain gets a solid fragment shader beside the
++                // cutout one.
++                let compiled = if g.drawn() == PackGeometry::Terrain {
++                    shaderpack::compile_layered(&t, g.vertices(), g.alpha_test())
++                } else {
++                    shaderpack::compile(&t, g.vertices(), g.alpha_test())
++                };
++                compiled.map(|c| (g, c))
+             }))
+         })
+         .collect::<Result<_, _>>()
+@@ -849,11 +863,6 @@ impl PackRenderer {
+                 visibility: rhi::ShaderStages::VERTEX,
+                 size: 112,
+             }),
+-            // Eternal: the terrain layer's alpha reference.
+-            Some(g) if g.drawn() == PackGeometry::Terrain => Some(rhi::PushConstants {
+-                visibility: rhi::ShaderStages::FRAGMENT,
+-                size: crate::shaderpack::alpha_test::LAYER_PUSH_SIZE,
+-            }),
+             _ if sky => Some(rhi::PushConstants {
+                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT,
+                 size: SKY_PUSH_SIZE,
+@@ -929,6 +938,14 @@ impl PackRenderer {
+                 blend: Some(rhi::BlendState::OVERLAY),
+                 ..desc
+             }),
++            // Eternal: the solid layer's pipeline, without the alpha test.
++            Some(g) if g.drawn() == PackGeometry::Terrain => compiled
++                .solid_fragment
++                .as_ref()
++                .map(|fragment| rhi::RenderPipelineDesc {
++                    fragment_shader: bytemuck::cast_slice(fragment),
++                    ..desc
++                }),
+             Some(PackGeometry::Entities) => Some(rhi::RenderPipelineDesc {
+                 blend: Some(SWIRL_BLEND),
+                 ..desc
+@@ -1136,6 +1153,14 @@ impl PackRenderer {
+             atlas_size: [data.atlas_size as f32, data.atlas_size as f32, 0.0, 0.0],
+             fog: [data.fog[0], data.fog[1], 0.0, 0.0],
+             fog_color: data.fog_color.extend(1.0).to_array(),
++            view_inverse: view.inverse().to_cols_array(),
++            projection_inverse: projection.inverse().to_cols_array(),
++            view_projection: (projection * view).to_cols_array(),
++            normal_matrix: {
++                let normal = glam::Mat3::from_mat4(view).inverse().transpose();
++                let [x, y, z] = [normal.x_axis, normal.y_axis, normal.z_axis];
++                [x.x, x.y, x.z, 0.0, y.x, y.y, y.z, 0.0, z.x, z.y, z.z, 0.0]
++            },
+         };
+         self.frame_buffers[frame].write(bytemuck::bytes_of(&frame_uniform(
+             data.view,
+@@ -1250,7 +1275,9 @@ impl PackRenderer {
+         let cleared: Vec<(rhi::backend::TextureHandle, [f32; 4])> = self
+             .buffers
+             .values()
+-            .flat_map(|b| b.textures.iter().map(move |t| (t, b.clear)))
++            // Eternal: only the side the gbuffers draw into; a full-screen pass
++            // writes the other side whole before anything reads it.
++            .map(|b| (&b.textures[b.current], b.clear))
+             .chain(
+                 shadow
+                     .into_iter()
+@@ -1258,9 +1285,18 @@ impl PackRenderer {
+             )
+             .filter_map(|(t, clear)| Some((t.handle(), color(clear)?)))
+             .collect();
+-        let depths: Vec<_> = [&self.depth, &self.depth_opaque]
++        // Eternal: `copy_opaque_depth` rewrites both opaque copies whole before
++        // the deferred stage, so they're cleared only for a `prepare` pass,
++        // which reads them before the copy.
++        let opaque = !self.full_screen[Stage::Prepare as usize].is_empty();
++        let depths: Vec<_> = [Some(&self.depth), opaque.then_some(&self.depth_opaque)]
+             .into_iter()
+-            .chain(shadow.into_iter().flat_map(|s| [&s.depth, &s.depth_opaque]))
++            .flatten()
++            .chain(shadow.into_iter().flat_map(|s| {
++                [Some(&s.depth), opaque.then_some(&s.depth_opaque)]
++                    .into_iter()
++                    .flatten()
++            }))
+             .map(|d| d.handle())
+             .collect();
+         let transitions: Vec<_> = cleared
+diff --git a/pomme-client/src/shaderpack/alpha_test.rs b/pomme-client/src/shaderpack/alpha_test.rs
+index 38878b9f..0fb5f71e 100644
+--- a/pomme-client/src/shaderpack/alpha_test.rs
++++ b/pomme-client/src/shaderpack/alpha_test.rs
+@@ -2,9 +2,6 @@
+ //! `main` with (`AlphaTest.toExpression`), by the vanilla render type the
+ //! program draws or the pack's `alphaTest.<program>`.
+ 
+-/// Bytes of the fragment push constant [`AlphaTest::TERRAIN_LAYER`] reads.
+-pub const LAYER_PUSH_SIZE: u32 = 4;
+-
+ /// `AlphaTestFunction`: GL's comparisons.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum Function {
+@@ -16,9 +13,6 @@ enum Function {
+     NotEqual,
+     GEqual,
+     Always,
+-    /// Eternal: Sodium's per-layer terrain test, the reference a push constant
+-    /// per draw: zero for solid, half for cutout.
+-    Layer,
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq)]
+@@ -34,23 +28,9 @@ impl AlphaTest {
+     };
+     pub const NON_ZERO: Self = Self::greater(0.0001);
+     pub const ONE_TENTH: Self = Self::greater(0.1);
+-    /// Eternal: Iris's terrain tests (`SODIUM_TERRAIN_*`): none on solid
+-    /// sections, `GREATER 0.5` on cutout ones, set per draw by
+-    /// [`LAYER_PUSH_SIZE`].
+-    pub const TERRAIN_LAYER: Self = Self {
+-        function: Function::Layer,
+-        reference: 0.0,
+-    };
+-
+-    /// The GLSL declarations [`Self::discard`] reads.
+-    pub fn declarations(self) -> &'static str {
+-        match self.function {
+-            Function::Layer => {
+-                "layout(push_constant) uniform PommeLayerAlpha { float pomme_layer_alpha; };\n"
+-            }
+-            _ => "",
+-        }
+-    }
++    /// Eternal: Iris's cutout terrain test (`SODIUM_TERRAIN_CUTOUT`, `GREATER
++    /// 0.5`). Solid terrain compiles without a test, so it keeps early depth.
++    pub const TERRAIN_CUTOUT: Self = Self::greater(0.5);
+ 
+     const fn greater(reference: f32) -> Self {
+         Self {
+@@ -89,11 +69,6 @@ impl AlphaTest {
+     pub fn discard(self, alpha: &str) -> String {
+         let op = match self.function {
+             Function::Always => return String::new(),
+-            Function::Layer => {
+-                return format!(
+-                    "    if (pomme_layer_alpha > 0.0 && !({alpha} > pomme_layer_alpha)) discard;\n"
+-                );
+-            }
+             Function::Never => return "    discard;\n".to_owned(),
+             Function::Less => "<",
+             Function::Equal => "==",
+diff --git a/pomme-client/src/shaderpack/glsl/translate.rs b/pomme-client/src/shaderpack/glsl/translate.rs
+index e5257f0b..bbf943b4 100644
+--- a/pomme-client/src/shaderpack/glsl/translate.rs
++++ b/pomme-client/src/shaderpack/glsl/translate.rs
+@@ -458,9 +458,6 @@ pub fn translate(
+     } else {
+         String::new()
+     };
+-    if !discard.is_empty() {
+-        fs.push_str(alpha_test.declarations());
+-    }
+     fs.push_str(&format!("void pomme_alpha_test() {{\n{discard}}}\n"));
+     fs.push_str(fragment_prelude.main);
+ 
+diff --git a/pomme-client/src/shaderpack/mod.rs b/pomme-client/src/shaderpack/mod.rs
+index 947171a5..f90ba26e 100644
+--- a/pomme-client/src/shaderpack/mod.rs
++++ b/pomme-client/src/shaderpack/mod.rs
+@@ -88,6 +88,10 @@ pub struct CompiledProgram {
+     pub path: String,
+     pub vertex: Vec<u32>,
+     pub fragment: Vec<u32>,
++    /// Eternal: the fragment shader without the cutout alpha test, which solid
++    /// terrain draws with (Iris's solid terrain isn't tested), when the pack
++    /// doesn't test the program itself.
++    pub solid_fragment: Option<Vec<u32>>,
+     pub interface: Translated,
+     /// The colortex indices its outputs write, from the active
+     /// `DRAWBUFFERS` / `RENDERTARGETS` directive.
+@@ -266,6 +270,7 @@ pub fn compile(
+         path: program.path.clone(),
+         vertex: compile_stage(ShaderStage::Vertex, &interface.vertex)?,
+         fragment: compile_stage(ShaderStage::Fragment, &interface.fragment)?,
++        solid_fragment: None,
+         draw_buffers: directives::draw_buffers(&interface.fragment),
+         interface,
+         text: {
+@@ -277,6 +282,34 @@ pub fn compile(
+     })
+ }
+ 
++/// Eternal: [`compile`] with `cutout` as the test, and a second fragment shader
++/// with none for the solid layer, unless the pack's own `alphaTest` rules.
++/// Where the pack's fragment has no `discard` and writes no depth, the solid
++/// one also asks for early depth tests, which a runtime `discard` would turn
++/// off for all of solid terrain.
++pub fn compile_layered(
++    program: &ProgramText,
++    geometry: Geometry,
++    cutout: AlphaTest,
++) -> Result<CompiledProgram, PackError> {
++    let mut compiled = compile(program, geometry, cutout)?;
++    if program.alpha_test.is_some() {
++        return Ok(compiled);
++    }
++    let solid = translate(program, geometry, AlphaTest::OFF)?;
++    let mut source = solid.fragment;
++    if !source.contains("discard") && !source.contains("gl_FragDepth") {
++        source.push_str("layout(early_fragment_tests) in;\n");
++    }
++    compiled.solid_fragment = Some(
++        compile::compile(ShaderStage::Fragment, &source).map_err(|error| PackError::Compile {
++            program: program.path.clone(),
++            error,
++        })?,
++    );
++    Ok(compiled)
++}
++
+ /// Iris's standard macros, by name.
+ fn standard_macros() -> BTreeMap<String, String> {
+     preprocess::standard_macros().into_iter().collect()
+@@ -577,4 +610,33 @@ void main",
+             .unwrap();
+         assert_eq!(text.alpha_test, Some(AlphaTest::OFF));
+     }
++
++    /// Eternal: a terrain program gets a solid fragment shader with no alpha
++    /// test, and early depth tests unless its own fragment discards.
++    #[test]
++    fn solid_terrain_compiles_without_the_test() {
++        let program = |fragment: &str| ProgramText {
++            path: "gbuffers_terrain".to_owned(),
++            vertex: "#version 120\nvarying vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }\n".to_owned(),
++            fragment: fragment.to_owned(),
++            lighting: TerrainLighting::default(),
++            alpha_test: None,
++        };
++        let plain = "#version 120\nuniform sampler2D texture;\nvarying vec2 uv;\nvoid main() { gl_FragData[0] = texture2D(texture, uv); }\n";
++        let own = "#version 120\nuniform sampler2D texture;\nvarying vec2 uv;\nvoid main() { vec4 c = texture2D(texture, uv); if (c.a < 0.3) discard; gl_FragData[0] = c; }\n";
++        for (fragment, early) in [(plain, true), (own, false)] {
++            let layered =
++                compile_layered(&program(fragment), Geometry::Terrain, AlphaTest::TERRAIN_CUTOUT)
++                    .unwrap();
++            assert!(layered.solid_fragment.is_some());
++            assert!(layered.interface.fragment.contains("> 0.5"));
++            // naga records the early-test mode in the SPIR-V's execution
++            // modes (`OpExecutionMode ... EarlyFragmentTests`, mode 9).
++            let solid = layered.solid_fragment.unwrap();
++            let has_early = solid
++                .windows(3)
++                .any(|w| w[0] & 0xffff == 16 && w[2] == 9);
++            assert_eq!(has_early, early);
++        }
++    }
+ }
+diff --git a/pomme-client/src/shaderpack/prelude.rs b/pomme-client/src/shaderpack/prelude.rs
+index 53a3f688..669d2917 100644
+--- a/pomme-client/src/shaderpack/prelude.rs
++++ b/pomme-client/src/shaderpack/prelude.rs
+@@ -54,6 +54,12 @@ layout(std140, set = 0, binding = 1) uniform PommeFrame {
+     // x: fog start, y: fog end, in blocks; zw unused.
+     vec4 pomme_fog;
+     vec4 pomme_fog_color;
++    // Eternal: the per-frame products of `pomme_view` and `pomme_projection`,
++    // made once on the CPU (`FrameUniform`); the normal matrix as columns.
++    mat4 pomme_view_inverse;
++    mat4 pomme_projection_inverse;
++    mat4 pomme_view_projection;
++    vec4 pomme_normal_matrix[3];
+ };
+ ";
+ 
+@@ -78,13 +84,15 @@ struct pomme_FogParameters {
+ };
+ pomme_FogParameters pomme_Fog;
+ 
+-void pomme_matrices(mat4 model_view, mat4 projection) {
+-    pomme_ModelViewMatrix = model_view;
+-    pomme_ModelViewMatrixInverse = inverse(model_view);
+-    pomme_ProjectionMatrix = projection;
+-    pomme_ProjectionMatrixInverse = inverse(projection);
+-    pomme_ModelViewProjectionMatrix = projection * model_view;
+-    pomme_NormalMatrix = transpose(inverse(mat3(model_view)));
++// Iris's composite projection: the 0..1 square onto clip space.
++const mat4 pomme_screen_projection = mat4(
++    vec4(2.0, 0.0, 0.0, 0.0),
++    vec4(0.0, 2.0, 0.0, 0.0),
++    vec4(0.0, 0.0, 1.0, 0.0),
++    vec4(-1.0, -1.0, 0.0, 1.0));
++
++// Eternal: what `pomme_matrices` sets whatever the matrices are.
++void pomme_matrices_common() {
+     pomme_TextureMatrix[0] = mat4(1.0);
+     // OptiFine's lightmap matrix: 0..240 light coordinates to texel centres.
+     pomme_TextureMatrix[1] = mat4(
+@@ -96,12 +104,45 @@ void pomme_matrices(mat4 model_view, mat4 projection) {
+         pomme_fog_color, 1.0, pomme_fog.x, pomme_fog.y, 1.0 / max(pomme_fog.y - pomme_fog.x, 1e-4));
+ }
+ 
+-// Iris's composite projection: the 0..1 square onto clip space.
+-const mat4 pomme_screen_projection = mat4(
+-    vec4(2.0, 0.0, 0.0, 0.0),
+-    vec4(0.0, 2.0, 0.0, 0.0),
+-    vec4(0.0, 0.0, 1.0, 0.0),
+-    vec4(-1.0, -1.0, 0.0, 1.0));
++// For a model-view that varies per draw or instance.
++void pomme_matrices(mat4 model_view, mat4 projection) {
++    pomme_ModelViewMatrix = model_view;
++    pomme_ModelViewMatrixInverse = inverse(model_view);
++    pomme_ProjectionMatrix = projection;
++    pomme_ProjectionMatrixInverse = inverse(projection);
++    pomme_ModelViewProjectionMatrix = projection * model_view;
++    pomme_NormalMatrix = transpose(inverse(mat3(model_view)));
++    pomme_matrices_common();
++}
++
++// Eternal: model-view = the frame's view, everything read from the frame
++// uniform instead of inverted per invocation.
++void pomme_matrices_frame() {
++    pomme_ModelViewMatrix = pomme_view;
++    pomme_ModelViewMatrixInverse = pomme_view_inverse;
++    pomme_ProjectionMatrix = pomme_projection;
++    pomme_ProjectionMatrixInverse = pomme_projection_inverse;
++    pomme_ModelViewProjectionMatrix = pomme_view_projection;
++    pomme_NormalMatrix = mat3(pomme_normal_matrix[0].xyz, pomme_normal_matrix[1].xyz, pomme_normal_matrix[2].xyz);
++    pomme_matrices_common();
++}
++
++// Eternal: full-screen passes, an identity model-view under the screen
++// projection; all constants.
++void pomme_matrices_screen() {
++    pomme_ModelViewMatrix = mat4(1.0);
++    pomme_ModelViewMatrixInverse = mat4(1.0);
++    pomme_ProjectionMatrix = pomme_screen_projection;
++    pomme_ProjectionMatrixInverse = mat4(
++        vec4(0.5, 0.0, 0.0, 0.0),
++        vec4(0.0, 0.5, 0.0, 0.0),
++        vec4(0.0, 0.0, 1.0, 0.0),
++        vec4(0.5, 0.5, 0.0, 1.0));
++    pomme_ModelViewProjectionMatrix = pomme_screen_projection;
++    pomme_NormalMatrix = mat3(1.0);
++    pomme_matrices_common();
++}
++
+ ";
+ 
+ /// Built-in functions naga's GLSL frontend lacks, both stages.
+@@ -198,10 +239,18 @@ impl Preludes {
+         } else {
+             ""
+         };
+-        let (fragment_view, projection) = if geometry.is_geometry() {
+-            ("pomme_view", "pomme_projection")
++        // Eternal: the fragment stage and terrain's vertex stage see the
++        // frame's own matrices, read from the uniform; full-screen passes see
++        // constants; only vertex stages with a per-draw model-view invert.
++        let fragment_matrices = if geometry.is_geometry() {
++            "pomme_matrices_frame()"
+         } else {
+-            ("mat4(1.0)", "pomme_screen_projection")
++            "pomme_matrices_screen()"
++        };
++        let vertex_matrices = match geometry {
++            Geometry::Terrain | Geometry::Water => "pomme_matrices_frame()".to_owned(),
++            Geometry::FullScreen | Geometry::Final => "pomme_matrices_screen()".to_owned(),
++            _ => format!("pomme_matrices({model_view}, pomme_projection)"),
+         };
+         let flip = if geometry == Geometry::Final {
+             "    gl_Position.y = -gl_Position.y;\n"
+@@ -214,7 +263,7 @@ impl Preludes {
+             ),
+             // Iris reads the lightmap coordinate as TexCoord2 too.
+             vertex_main: format!(
+-                "\nvoid main() {{\n{stage}{setup}    pomme_MultiTexCoord2 = pomme_MultiTexCoord1;\n    pomme_matrices({model_view}, {projection});\n    pomme_attributes();\n    pack_main();\n{GL_DEPTH}{flip}}}\n"
++                "\nvoid main() {{\n{stage}{setup}    pomme_MultiTexCoord2 = pomme_MultiTexCoord1;\n    {vertex_matrices};\n    pomme_attributes();\n    pack_main();\n{GL_DEPTH}{flip}}}\n"
+             ),
+             attributes: if matches!(geometry, Geometry::Terrain | Geometry::Water) {
+                 // Eternal: the tangent and sprite centre packs' parallax reads.
+@@ -228,7 +277,7 @@ impl Preludes {
+             },
+             fragment_decls: format!("{FRAME}{MATRICES}{POLYFILLS}{fragment_inputs}"),
+             fragment_main: format!(
+-                "\nvoid main() {{\n{stage}    pomme_matrices({fragment_view}, {projection});\n    pack_main();\n    pomme_alpha_test();\n}}\n"
++                "\nvoid main() {{\n{stage}    {fragment_matrices};\n    pack_main();\n    pomme_alpha_test();\n}}\n"
+             ),
+         }
+     }

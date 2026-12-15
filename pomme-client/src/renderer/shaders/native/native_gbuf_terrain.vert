@@ -16,6 +16,7 @@ layout(location = 7) in vec4 in_shade;
 layout(location = 8) in uint in_entity;
 
 layout(location = 0) out vec2 v_sprite_uv;
+layout(location = 1) out vec3 v_tint_muted; // Eternal: only the G-buffer reads it
 layout(location = 2) out vec3 v_tint;
 layout(location = 3) out vec2 v_light;   // block, sky: 0..1
 layout(location = 4) flat out uint v_face;
@@ -35,6 +36,10 @@ void main() {
     v_sprite_uv = atlas_sprite_uv(unpack_sprite_uv(in_uv), in_sprite & ((1u << SPRITE_BITS) - 1u)); // Eternal: per vertex
     v_face = in_sprite >> SPRITE_BITS;
     v_tint = in_light_tint.gba;
+    // Eternal: biome tints (grass, leaves) land olive and muted rather than
+    // neon; the mix is linear in the tint, so it is done per vertex.
+    float tl = luma(v_tint);
+    v_tint_muted = mix(vec3(tl), v_tint, mix(0.78, 0.62, style.x)) * vec3(1.0, 1.0, 0.93) * mix(1.0, 0.97, style.x);
     v_light = vec2(round(in_light_tint.r * 255.0), float(in_uv >> 24)) / 240.0;
     v_ao = in_shade.x;
     v_entity = in_entity;

@@ -52,6 +52,54 @@ terrain ideas below were dropped.
 Each diff in `docs/eternal/reverted/` applies against the commit named for its
 item.
 
+### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
+
+Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`
+(views a, b, c), base vs head, GPU stamps in ms. fps was bimodal between runs
+of the SAME binary (300 or 700 fps, in both base and head), so it is not used.
+
+**Kept (items 1 and 2, measured together):**
+
+| Stamp | Base (4 runs) | Head (4 runs) |
+|---|---|---|
+| native water, view c (stacked glass) | 1.79, 1.86, 1.81, 1.82 | 1.63, 1.63, 1.63, 1.68 (about -9%) |
+| native deferred, views a/b | 0.06-0.07 | 0.05-0.06 (about -10%) |
+| native gbuffer | 0.62-0.76 | 0.61-0.75 (noise) |
+
+Pixels: `world/eternal_native_core` and `_look` shots, `compare -metric AE`,
+base vs head is inside the base-vs-base noise (for example classic_blocks
+7106 vs 24454 differing pixels, vivid_blocks_lit 0 vs 1101).
+
+- Shadow gating: `native_deferred.frag` skips `native_shadow` when the sky
+  light is at or under 0.30 (the gate in `native_light` is exactly 0 there) or
+  the face is turned from the light and the class is not foliage, metal, glass
+  or ice (the only classes that use the shadow with no cosine factor).
+  `native_water.frag` skips it at sky light at or under 0.25 (every use is
+  scaled by `smoothstep(0.25, 0.9, sky)`, and native_light's own gate is 0).
+- `native_shadow_sample.glsl`: texel and side from the frame uniform instead of
+  `textureSize` and matrix reads; a constant Vogel table rotated once per
+  pixel instead of `sqrt`, `cos`, `sin` per tap.
+- G-buffer terrain: the muted biome tint is computed per vertex (linear in
+  the tint, so identical), the unused `v_rel` input is gone, and the
+  `flags` byte (never read by any pass) is no longer written. The tint is a
+  new `v_tint_muted` output at location 1 of `native_gbuf_terrain.vert`
+  (water still reads the raw `v_tint`).
+- `layout(early_fragment_tests)` on the solid G-buffer shader (no discard, no
+  depth write). No measurable effect, drivers already do it; kept as it is free.
+
+The per-item share was not separated (one build); the gains show in the water
+and deferred stamps, which is where the shadow gating applies.
+
+**Dropped: item 3, G-buffer shrink.** Only the terrain G-buffer shader writes
+the normal target (entities and distant terrain draw after the deferred pass
+into the HDR image), and its normals are only cardinal, so a face index plus
+class in an `Rg8Unorm` target is exact (14 to 8 bytes per pixel). Built and
+run: native gbuffer 0.72/0.62/0.76 base vs 0.72/0.63/0.71 head, deferred
+unchanged, so within noise; reverted. Diff:
+`docs/eternal/reverted/a8_gbuffer_shrink.diff` (apply on 9fe00e21 plus the
+kept items above). It would still save about 6 bytes per pixel of VRAM if that
+ever matters. The final tree was not rebuilt after the revert.
+
 ### Audit 7 (2026-12-14/15, big-multiplier ideas)
 
 - **Item 2: front-to-back draw order after the GPU cull.** Dropped: no gain.
@@ -114,6 +162,77 @@ item.
     0.055 ms per frame. No perf scene poses anything beyond 32 blocks;
     `terrain_and_entities` spends about 0.002 ms per frame on far entities.
   - *Reason:* nothing for an LOD to save.
+
+### Audit 8 (2026-12-15)
+
+- **GPU vendor profile (G1, G5, G7 kept in part; G2 deferred).** Built
+  `rhi/vulkan/gpu_profile.rs`, logged as `GPU profile: ...` and shown in
+  F3's GPU card (`AMD · SAM · Anti-Lag`).
+  - **Small BAR (G1, kept):** a discrete GPU whose device-local,
+    host-visible heap is 512 MB or less (NVIDIA without Resizable BAR) puts
+    `CpuToGpu` allocations of 4 MB and up (chunk staging) in host memory
+    that isn't device-local (`Allocator::set_large_host_outside_bar` in the
+    allocator fork), so the 256 MB window stays for the small per-frame
+    buffers. Not measurable here (this RX 7900 XTX has SAM:
+    `ReBAR/SAM 24560 MB`); `ETERNAL_FORCE_SMALL_BAR=1` takes the path on
+    any GPU. iGPU staging bypass not built: unified memory already lands
+    in host-visible device memory through the same preference.
+  - **Reflex / Anti-Lag (G5, kept, off where absent):**
+    `VK_NV_low_latency2` (sleep on a timeline semaphore with a 50 ms bound,
+    markers around submit and present) or `VK_AMD_anti_lag` (input and
+    present stages). Both only when the driver lists them;
+    `ETERNAL_LOW_LATENCY=0` turns them off, `ETERNAL_GPU_PROFILE=generic`
+    every vendor path. This machine's RADV listed neither in the headless
+    runs (`no low-latency`), so neither path has run here yet: Reflex needs
+    an NVIDIA card to test.
+  - **Alignment (G7): no change needed.** Every uniform and storage buffer
+    descriptor binds at offset 0, so NVIDIA's 256-byte offset alignment
+    never applies.
+  - **Transfer queue (G2): deferred.** Detected and reported, not used:
+    moving uploads to NVIDIA's copy engine needs queue-family ownership
+    transfers and a second submit path, and can't be tested on this AMD
+    card.
+
+- **Shader-pack renderer, piece B (all three items dropped).** Measured with
+  `[profile.perf]` builds of 9fe00e21 (base) and the tree with all three items
+  (head), `perf/eternal_gpu_heavy_pack` views a/b/c and
+  `perf/eternal_shadow_pack`, Complementary Reimagined. GPU stamps (ms),
+  base run 1 / base run 2 / head run 1:
+  - view a: shadow 0.78/0.78/0.80, gbuffers 1.42/1.38/1.41, composite 0.46/0.45/0.47
+  - view b: gbuffers 1.30/1.28/1.29, water 0.45/0.45/0.45
+  - view c (glass): gbuffers 0.64/0.65/0.62, water 9.39/9.36/9.35
+  - shadow_pack: shadow 0.64/0.65/0.65, gbuffers 0.49/0.48/0.50, composite 0.23/0.23/0.23
+  - Whole-frame `gpu` 3.16/3.11/3.17 ms (a). fps was useless here: other
+    helpers' runs shared the machine, and base fps itself ranged 200-311.
+  - Head is inside base-vs-base noise everywhere. Pixel diffs were not run,
+    because nothing was worth keeping. A second head run was cancelled.
+  - *1. Solid terrain loses early-Z.* The review is right that
+    `AlphaTest::TERRAIN_LAYER` puts a runtime `discard` in the solid layer. I
+    compiled a separate solid fragment shader (no test) as the program's
+    `variant` pipeline, with `layout(early_fragment_tests) in;` when the pack
+    body has no `discard`/`gl_FragDepth` (naga emits it; unit-tested). But
+    Complementary's own `gbuffers_terrain` fragment has `discard`s of its
+    own, so early-Z cannot be restored for it; only our extra test is gone,
+    and the GPU stamps did not move. A pack's `alphaTest.<program>` override
+    still wins (no variant is built). Worth revisiting only for a pack
+    without its own discards.
+  - *2. Matrices per invocation.* Added `view_inverse`, `projection_inverse`,
+    `view_projection` and the normal matrix to `FrameUniform`, with
+    `pomme_matrices_frame()` for terrain/water vertex and every geometry
+    fragment, and constants for full-screen passes. Per-instance model-views
+    (entities, block entities, sky, particles) keep the per-invocation path.
+    No change: Complementary reads `gbufferModelView*` uniforms, not the
+    built-in matrices, so the inverses were already dead code that the driver
+    drops.
+  - *3. Double clears.* `copy_opaque_depth` does rewrite both opaque depths
+    in full before `deferred`, so they were skipped unless the pack has a
+    `prepare` pass (which reads them earlier; Complementary has none). Colortex
+    clears cut to the side gbuffers draw into (`current`), as a full-screen
+    pass writes the other side whole. No change in any stamp (the clears are
+    a few texture fills).
+  - Code, all three items: `reverted/shaderpack_pack_perf_audit8.diff`
+    (base 9fe00e21; the first block is a summary of the `terrain` closure
+    change in `renderer/mod.rs`, the rest is a real patch).
 
 ### Audit 6 (2026-12-14)
 

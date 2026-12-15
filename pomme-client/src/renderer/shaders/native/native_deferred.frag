@@ -27,6 +27,12 @@ void main() {
     vec3 n = oct_decode(nm.rg);
     uint cls = uint(round(nm.b * 16.0));
     vec3 albedo = pow(a.rgb, vec3(2.2));
-    vec3 hdr = native_light(albedo, n, light, a.a, rel, cls, native_shadow(rel, n));
+    // Eternal: skip the shadow taps where native_light multiplies the shadow
+    // by 0: no sky light (its gate is 0 at or under 0.30), or a face turned
+    // from the sun that has no foliage, shine or glass term using it.
+    bool shiny = cls == MAT_LEAVES || cls == MAT_PLANT || cls == MAT_METAL || cls == MAT_GLASS || cls == MAT_ICE;
+    float shade = 1.0;
+    if (light.y > 0.30 && (shiny || dot(n, light_dir.xyz) > 0.0)) shade = native_shadow(rel, n);
+    vec3 hdr = native_light(albedo, n, light, a.a, rel, cls, shade);
     out_hdr = vec4(hdr, max(length(rel), 0.001));
 }

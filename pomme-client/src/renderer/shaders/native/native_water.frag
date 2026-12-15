@@ -47,7 +47,9 @@ void main() {
         vec2 wp = (world_eye() + v_rel).xz;
         n = wave_normal(wp, dist);
     }
-    float shade = native_shadow(v_rel, NORMALS[min(v_face, 6u)]);
+    // Eternal: every use of the shadow is scaled by the sky light's gate
+    // (0 at or under 0.25; native_light's own gate is 0 under 0.30).
+    float shade = v_light.y > 0.25 ? native_shadow(v_rel, NORMALS[min(v_face, 6u)]) : 1.0;
     float sky_light = smoothstep(0.25, 0.9, v_light.y);
     vec3 refl_dir = reflect(view, n);
     float cos_v = max(dot(n, -view), 0.0);
