@@ -7143,9 +7143,11 @@ pub fn update_game(
     // Recompute after this frame's state changes (a finished benchmark releases
     // the cursor mid-frame), so the renderer doesn't re-hide it from a stale
     // value.
-    let hide_cursor = game.input_live() && !game.dead && core.input.is_cursor_captured();
-    // Eternal: the shader keys (reload, toggle, pack list).
+    // Eternal: the shader keys (reload, toggle, pack list), first: the pack
+    // list key opens Settings and frees the cursor, which a value read
+    // before it would hide again.
     crate::app::phases::shader_keys::update(core, gfx, game);
+    let hide_cursor = game.input_live() && !game.dead && core.input.is_cursor_captured();
     // Eternal: the built-in native shader entries.
     let native_style = core
         .menu
