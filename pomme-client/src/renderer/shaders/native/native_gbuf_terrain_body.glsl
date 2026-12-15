@@ -38,6 +38,7 @@ void main() {
     vec3 tint = v_tint;
     float tl = luma(tint);
     tint = mix(vec3(tl), tint, mix(0.78, 0.62, style.x)) * vec3(1.0, 1.0, 0.93) * mix(1.0, 0.97, style.x);
+    if (cls == MAT_SNOW) tex.rgb *= SNOW_ALBEDO; // Eternal
     out_albedo = vec4(tex.rgb * tint, v_ao);
     out_normal = vec4(oct_encode(n), float(cls) / 16.0, float(flags) / 32.0);
     out_light = vec4(v_light, 0.0, 1.0);

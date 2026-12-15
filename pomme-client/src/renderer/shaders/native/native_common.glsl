@@ -32,6 +32,18 @@ const uint MAT_PLANT = 2u;
 const uint MAT_WATER = 3u;
 const uint MAT_ICE = 4u;
 const uint MAT_SNOW = 5u;
+
+// Eternal: snow's albedo (sRGB) is pulled down so sunlit snow keeps its grain
+// instead of clipping to flat white (user: "too bright, hurts my eyes").
+const float SNOW_ALBEDO = 0.74;
+// The same for distant terrain, which has no materials: near-white, colourless
+// texels (snow seen far away) get the snow factor.
+vec3 soften_far_white(vec3 srgb) {
+    float l = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    float sat = max(max(srgb.r, srgb.g), srgb.b) - min(min(srgb.r, srgb.g), srgb.b);
+    float w = smoothstep(0.78, 0.9, l) * (1.0 - smoothstep(0.06, 0.14, sat));
+    return srgb * mix(1.0, SNOW_ALBEDO, w);
+}
 const uint MAT_METAL = 6u;
 const uint MAT_GLASS = 7u;
 const uint MAT_ORE = 8u;

@@ -505,6 +505,24 @@ Gameplay additions, each saved with the other options:
   keywords are supported by the matcher but have no options field yet:
   `ChatOptions` is `Copy` and Options has no text-field row. Test:
   `ui/chat_mention`.
+- **Social Interactions** (`ui/social.rs`, `ui/menu/social_screen.rs`):
+  vanilla's screen, opened in game with P (`key.socialInteractions`, in
+  Controls > Multiplayer; nothing else uses P). Tabs All (listed players
+  from the tab list, you included but without a button), Hidden and
+  Blocked, a search box (case-insensitive, focused on open), and per row
+  the face, name and a Hide / Show button. A hidden player's player chat
+  is dropped client-side (`hides_message`, hooked in `app/core.rs`'s
+  `ChatMessage` handler beside the plugin hide); your own lines never are.
+  The hidden list lives in memory for the whole run, a disconnect keeps it,
+  as vanilla's `PlayerSocialManager` does, and a hidden player who left
+  stays under Hidden by the name they had. Left out on purpose: Report
+  (needs Mojang's services) and the Microsoft block list, so Blocked is
+  always empty ("No blocked players in chat", "Manage with Microsoft
+  account"); no account API is called. Servers that chat through system
+  messages (Hypixel's lobbies) carry no sender UUID, so nothing hides
+  there, as in vanilla. The harness has no second client, so the test uses
+  `option = { fake_social_players = 3 }` for made-up rows. Test:
+  `ui/social_interactions`.
 - **Inventory extras** (`ui/item_extras.rs`): tooltips show durability left
   and food values without advanced tooltips; container screens get a
   search box that dims what doesn't match; middle-clicking a slot outside
@@ -709,6 +727,29 @@ Performance and fixes:
   `generator/vanilla.rs`, and `from_chunk` made `pub(super)`. Keep it when
   updating SteelMC. `cargo test -p pomme-singleplayer --release -- --ignored
   --nocapture` prints the rates and looks for a village.
+- **Distant terrain per world on a server** (`renderer/distant/world_key.rs`).
+  A proxy network (Velocity, Bungee) serves lobbies, minigame maps and the
+  survival world behind one address, often with the same registries and
+  `minecraft:overworld`, so terrain kept under the address alone drew one
+  backend's world in another. A remote server's cache folder is now
+  `distant_terrain/<address>/<block table>-<biomes>-<world>/<dimension>`, the
+  world being `s` + 12 hex for a seeded world (hash of the hashed seed,
+  dimension type, flat flag, sea level) or `u` + 12 hex for an unseeded one
+  (the same shape, plus the default spawn to 64 blocks and the border's
+  centre and whether it is vanilla size; the border's size is not used, so a
+  shrinking minigame border makes no folder per game). 26.4 dropped the
+  hashed seed from login and respawn, so on a 26.4 wire the seed is always 0
+  and every world is the unseeded kind; a seed of 0 is not "don't persist",
+  since that would switch the cache off for every 26.4 server. Every login
+  or respawn (a proxy switch is one) puts the cache in memory only until the
+  default spawn arrives (or the first column, for a server that sends none);
+  what it held is written to the old world's folder and let go, then the new
+  folder's terrain is meshed in, so nothing of the old world stays. The same
+  world revisited gets the same name and its terrain back. Old folders
+  (`<block table>-<biomes>` with no world part) are left alone, unused;
+  nothing deletes them. Singleplayer worlds are unchanged. Unit tests cover
+  the naming; no in-game script joins a remote server, and
+  `world/distant_terrain` and `world/distant_crossfade` (singleplayer) pass.
 - **Distant terrain looks and keeps better**, after a study of Voxy and
   Distant Horizons:
   - Ambient occlusion: where distant terrain is drawn into the frame
@@ -1045,6 +1086,21 @@ gear is Lucide's `settings` icon (ISC License), as
 `eternal-launcher/assets/icons/gear.svg`. All four are listed in
 `THIRD_PARTY_LICENSES.md`.
 
+## Shader packs: cutout terrain alpha test
+
+Reimagined showed distant flowers and grass as large solid squares. Cause: the
+pack path ran terrain with no alpha test at all (`PackGeometry::Terrain` was
+`AlphaTest::OFF`, with a TODO), while the block atlas mips keep cutout RGB
+"solidified" and alpha only coverage-scaled. Near plants were fine because
+mip 0 has hard alpha; at 20+ blocks the coarse mips are partly transparent, so
+without a discard they drew as opaque quads. Checked and fine: `atlasSize`
+(it is `atlas.size`, the real texture), `mc_midTexCoord`, the sampler and the
+per-vertex UV commit bac75ece (vanilla and native paths only).
+Fix: Iris's Sodium terrain tests. `AlphaTest::TERRAIN_LAYER` reads a fragment
+push constant, set per layer in `renderer/mod.rs`: 0 for solid sections, 0.5
+for cutout ones. A pack's own `alphaTest.<program>` still wins. Also applies
+to the shadow terrain pass. Test: `world/shaderpack_plants_snow`.
+
 ## Native shader (Eternal Classic, Eternal Vivid)
 
 A built-in deferred shader, written clean-room: no shader pack, Iris or
@@ -1221,6 +1277,22 @@ path first divided by 15.
 `native_bloom_down.frag`, `native_bloom_up.frag`, `native_shafts.frag`,
 `native_shafts.glsl`. Recorded at the end of `record`, after the deferred
 pass, from the lit HDR image.
+- Classic clouds (rework): the footprint is vanilla's `clouds.png`. The vanilla
+  cloud renderer hands the filled cells (alpha >= 10) to
+  `native_shader::atmosphere::set_cloud_grid` when it loads the texture; they
+  go to the shader as a 256x256 bitmask inside the `SkyParams` uniform (8 KB),
+  sampled per cell with vanilla's scroll (0.6 blocks a second towards -X, 3.96
+  in Z). Cells are drawn at 24 blocks (twice vanilla's 12) because Reimagined's
+  clouds read as bigger and chunkier; the old noise map stays only as a
+  fallback when no texture is loaded. Each filled cell is a short bounded march
+  (3 to 8 samples from the quality steps; a cell DDA stops at 97% opacity)
+  through a rounded-box distance (inside distance to open sides and concave
+  corners plus top and bottom, 3.6-block falloff). The slab is 8 blocks thick
+  at 192.33. Lit with a darker grey-blue base rising to a white top, sun
+  transmission and an HG-phase rim that turns warm orange at low sun. Style B
+  untouched. Test pair `world/eternal_native_clouds` / `_ref` (below, inside
+  and above the slab, with position `expect`s). Cost: `native tonemap` on the
+  looking-up `noon_up` view 0.16 ms before this pass, 0.08 ms after.
 - Bloom: a five-level chain, the first level half size, 13-tap downsamples
   (the first caps a tap at 24 against fireflies) and 3x3 tent upsamples that
   blend each level 62% into the finer one, so the weights sum to one. The last

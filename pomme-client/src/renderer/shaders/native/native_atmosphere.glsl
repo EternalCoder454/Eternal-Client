@@ -14,6 +14,8 @@
 layout(set = NATIVE_SKY_SET, binding = 2) uniform SkyParams {
     vec4 cloud;  // x style (0 off, 1 blocky, 2 volumetric), y march steps, z base height, w thickness
     vec4 sky;    // x coverage bias, y wind speed (blocks per second), zw unused
+    vec4 grid;   // xy the vanilla cloud map's size in cells (0: none loaded)
+    uvec4 cloud_bits[512]; // the map, one bit per cell, row by row
 };
 
 const float PI = 3.14159265;
@@ -338,15 +340,60 @@ float hg(float c, float g) {
 // view ray walks the grid cell by cell and shades the first filled box face
 // it meets: lit tops, dim undersides, bevelled edges, a fade into the haze.
 
-const float CLOUD_CELL = 12.0;
+const float CLOUD_CELL = 24.0; // Classic draws the vanilla map at twice the scale
 
 bool cloud_filled(ivec2 c) {
+    if (grid.x > 0.5) {
+        // The vanilla map (clouds.png), repeating.
+        ivec2 sz = ivec2(grid.xy);
+        ivec2 w = ivec2(((c.x % sz.x) + sz.x) % sz.x, ((c.y % sz.y) + sz.y) % sz.y);
+        uint i = uint(w.x + w.y * sz.x);
+        uint word = cloud_bits[i >> 7u][(i >> 5u) & 3u];
+        return ((word >> (i & 31u)) & 1u) != 0u;
+    }
     vec2 p = vec2(c);
     float n = 0.58 * vnoise2(p * 0.13 + 3.1) + 0.30 * vnoise2(p * 0.34 + 11.7)
             + 0.12 * hash2(c);
     return n > 0.575 - sky.x * 2.0 - 0.10 * time_rain.y - 0.04 * time_rain.z;
 }
 
+// Inside distance (blocks) from point `f` (0..CLOUD_CELL in the cell) to the
+// nearest open side or open corner of the filled union: the cell mask `m`
+// has one bit per neighbour (bit 0 west, 1 east, 2 north, 3 south, 4..7
+// the four diagonals) set when that neighbour is filled.
+float cloud_inside(vec2 f, int m) {
+    float big = 1e3;
+    float dx0 = (m & 1) != 0 ? big : f.x;
+    float dx1 = (m & 2) != 0 ? big : CLOUD_CELL - f.x;
+    float dz0 = (m & 4) != 0 ? big : f.y;
+    float dz1 = (m & 8) != 0 ? big : CLOUD_CELL - f.y;
+    float d = min(min(dx0, dx1), min(dz0, dz1));
+    // A diagonal hole with both side neighbours filled leaves a concave corner.
+    if ((m & 16) == 0 && (m & 5) == 5) d = min(d, length(f));
+    if ((m & 32) == 0 && (m & 6) == 6) d = min(d, length(vec2(CLOUD_CELL - f.x, f.y)));
+    if ((m & 64) == 0 && (m & 9) == 9) d = min(d, length(vec2(f.x, CLOUD_CELL - f.y)));
+    if ((m & 128) == 0 && (m & 10) == 10) d = min(d, length(CLOUD_CELL - f));
+    return d;
+}
+
+int cloud_mask(ivec2 c) {
+    int m = 0;
+    if (cloud_filled(c + ivec2(-1, 0))) m |= 1;
+    if (cloud_filled(c + ivec2(1, 0))) m |= 2;
+    if (cloud_filled(c + ivec2(0, -1))) m |= 4;
+    if (cloud_filled(c + ivec2(0, 1))) m |= 8;
+    if (cloud_filled(c + ivec2(-1, -1))) m |= 16;
+    if (cloud_filled(c + ivec2(1, -1))) m |= 32;
+    if (cloud_filled(c + ivec2(-1, 1))) m |= 64;
+    if (cloud_filled(c + ivec2(1, 1))) m |= 128;
+    return m;
+}
+
+// Classic's clouds: the vanilla footprint as rounded, opaque slabs. The view
+// ray walks the cell grid; inside each filled cell a short march accumulates
+// density from a rounded-box distance (soft falloff at the sides, corners
+// and the top and bottom faces), lit white on top with a grey-blue base and
+// a bright rim where the sun is behind.
 vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
     float yb = cloud.z;
     float yt = yb + cloud.w;
@@ -358,7 +405,10 @@ vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
     float t = max(min(ta, tb), 0.0);
     const float T_MAX = 3000.0;
     if (t > T_MAX) return vec4(0.0);
-    vec2 o = (eye.xz + cloud_wind()) / CLOUD_CELL;
+    t_out = min(t_out, T_MAX);
+    // Vanilla scrolls the map 0.6 blocks a second towards -X, 3.96 off in Z.
+    vec2 wind = grid.x > 0.5 ? vec2(time_rain.x * 0.6, 3.96) : cloud_wind();
+    vec2 o = (eye.xz + wind) / CLOUD_CELL;
     vec2 d = dir.xz / CLOUD_CELL;
     vec2 s = o + d * t;
     ivec2 cell = ivec2(floor(s));
@@ -368,45 +418,61 @@ vec4 native_clouds_blocky(vec3 dir, vec3 eye) {
                      stp.y > 0 ? float(cell.y + 1) : float(cell.y));
     vec2 tn = t + (edge - s) * inv;
     vec2 td = abs(inv);
-    int axis = 2; // 2: the slab's flat face, 0/1: a cell wall
-    bool hit = false;
+
+    float th = cloud.w;
+    float R = min(3.6, th * 0.5);
+    int sub = clamp(int(cloud.y) / 3, 3, 8);
+    vec3 sunl = cloud_sun_light() * mix(1.0, 0.55, time_rain.y);
+    float sy = max(sun_dir.y, 0.0);
+    float cs = dot(dir, sun_dir.xyz);
+    float phase = 0.55 + 1.6 * hg(cs, 0.62) + 0.5 * hg(cs, -0.25);
+    vec3 under = cloud_ambient(0.0) * vec3(0.74, 0.86, 1.15) * 0.38;
+    vec3 topamb = cloud_ambient(1.0);
+    float T = 1.0;
+    vec3 acc = vec3(0.0);
+    float t_first = -1.0;
     for (int i = 0; i < 40; i++) {
-        if (t >= t_out || t > T_MAX) break;
-        if (cloud_filled(cell)) { hit = true; break; }
-        if (tn.x < tn.y) { t = tn.x; tn.x += td.x; cell.x += stp.x; axis = 0; }
-        else { t = tn.y; tn.y += td.y; cell.y += stp.y; axis = 1; }
+        if (t >= t_out) break;
+        float t1 = min(min(tn.x, tn.y), t_out);
+        if (cloud_filled(cell)) {
+            int m = cloud_mask(cell);
+            float len = t1 - t;
+            float dt = len / float(sub);
+            for (int k = 0; k < sub; k++) {
+                float tt = t + (float(k) + 0.5) * dt;
+                vec3 p = eye + dir * tt;
+                vec2 f = clamp((o + d * tt - vec2(cell)) * CLOUD_CELL, 0.0, CLOUD_CELL);
+                float dxz = cloud_inside(f, m);
+                float h = clamp((p.y - yb) / th, 0.0, 1.0);
+                float dy = min(p.y - yb, yt - p.y);
+                vec2 q = max(vec2(R - dxz, R - dy), 0.0);
+                float dens = 1.0 - smoothstep(0.0, R, length(q));
+                if (dens <= 0.002) continue;
+                if (t_first < 0.0) t_first = tt;
+                // Sun reaching this spot: shallow towards the top, less deep in.
+                float tr = exp(-0.22 * (yt - p.y) / max(sy, 0.25)) * mix(0.55, 1.0, smoothstep(0.0, R, dxz));
+                float rim = (1.0 - smoothstep(0.0, R * 1.2, dxz)) * phase;
+                vec3 amb = mix(under, topamb, smoothstep(0.0, 1.0, h));
+                vec3 lit = amb * (1.0 + 0.6 * h * h)
+                         + sunl * (0.25 + 0.95 * h) * (tr * (0.55 + 0.45 * h) + mix(vec3(0.5), vec3(1.7, 0.95, 0.45), 1.0 - smoothstep(0.05, 0.4, sun_dir.w)) * rim * (1.0 - 0.4 * h));
+                float a = 1.0 - exp(-dens * dt * 2.2);
+                acc += T * a * lit;
+                T *= 1.0 - a;
+            }
+            if (T < 0.03) break;
+        }
+        if (tn.x < tn.y) { t = tn.x; tn.x += td.x; cell.x += stp.x; }
+        else { t = tn.y; tn.y += td.y; cell.y += stp.y; }
     }
-    if (!hit) return vec4(0.0);
-
-    vec3 hp = eye + dir * t;
-    vec3 n = axis == 2 ? vec3(0.0, -sign(dir.y), 0.0)
-           : axis == 0 ? vec3(-float(stp.x), 0.0, 0.0) : vec3(0.0, 0.0, -float(stp.y));
-    vec2 f = fract(o + d * t);
-    // Distance to the nearest open edge of this cell, in blocks (rounds the box).
-    float e = 1e3;
-    if (axis == 2) {
-        if (!cloud_filled(cell + ivec2(-1, 0))) e = min(e, f.x);
-        if (!cloud_filled(cell + ivec2(1, 0))) e = min(e, 1.0 - f.x);
-        if (!cloud_filled(cell + ivec2(0, -1))) e = min(e, f.y);
-        if (!cloud_filled(cell + ivec2(0, 1))) e = min(e, 1.0 - f.y);
-        e *= CLOUD_CELL;
-    } else {
-        e = min(hp.y - yb, yt - hp.y);
-    }
-    float bev = 1.0 - smoothstep(0.0, 2.2, e);
-
-    float ndl = max(dot(n, sun_dir.xyz), 0.0);
-    vec3 sunl = cloud_sun_light();
-    float up = n.y * 0.5 + 0.5;
-    vec3 col = sunl * (0.10 + 1.0 * ndl) * mix(1.0, 0.55, time_rain.y)
-             + cloud_ambient(up) * mix(0.85, 1.35, up);
-    col *= 1.0 + 0.30 * bev;
-    float a = 0.90 * (1.0 - 0.40 * bev);
+    float a = 1.0 - T;
+    if (a <= 0.001) return vec4(0.0);
+    vec3 col = acc / a;
     // Fade into the horizon haze with distance.
-    float hz = 1.0 - exp(-t * 0.00085);
+    float tf = max(t_first, 0.0);
+    float hz = 1.0 - exp(-tf * 0.00085);
     vec3 hcol = native_fog_color(normalize(vec3(dir.x, 0.0, dir.z) + vec3(0.0, 0.02, 0.0)));
     col = mix(col, hcol, hz * 0.55);
-    a *= 1.0 - smoothstep(1100.0, 2900.0, t);
+    a *= 1.0 - smoothstep(1100.0, 2900.0, tf);
     return vec4(col * a, a);
 }
 

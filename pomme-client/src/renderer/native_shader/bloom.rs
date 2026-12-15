@@ -34,7 +34,6 @@ pub fn bloom_strength(style: Style) -> f32 {
     }
 }
 
-/// How strong the light shafts are.
 /// How strong the glow around the sun or moon is.
 pub fn glow_strength(style: Style) -> f32 {
     match style {
@@ -43,10 +42,11 @@ pub fn glow_strength(style: Style) -> f32 {
     }
 }
 
+/// How strong the light shafts are.
 pub fn shaft_strength(style: Style) -> f32 {
     match style {
         Style::Classic => 0.30,
-        Style::Vivid => 0.85,
+        Style::Vivid => 0.45, // Eternal: 0.85 washed the scene out (user report)
     }
 }
 

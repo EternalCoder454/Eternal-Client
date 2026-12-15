@@ -16,6 +16,34 @@ pub struct SkyParams {
     pub cloud: [f32; 4],
     /// x: coverage bias (more is cloudier); y: wind in blocks per second.
     pub sky: [f32; 4],
+    /// x, y: the cloud map's width and height in cells (0 when none is loaded).
+    pub grid: [f32; 4],
+    /// The cloud map, one bit per cell (alpha >= 10), row by row.
+    pub bits: [[u32; 4]; GRID_VEC4S],
+}
+
+/// The largest cloud map the uniform holds: 256 x 256 cells.
+pub const GRID_VEC4S: usize = 512;
+
+static CLOUD_GRID: std::sync::Mutex<Option<(u32, u32, Vec<u32>)>> = std::sync::Mutex::new(None);
+
+/// Eternal: the vanilla cloud renderer hands over `clouds.png`'s filled cells
+/// (`filled(x, y)`) so Classic's clouds share the vanilla footprint.
+pub fn set_cloud_grid(width: u32, height: u32, filled: impl Fn(u32, u32) -> bool) {
+    if width == 0 || height == 0 || (width * height) as usize > GRID_VEC4S * 128 {
+        *CLOUD_GRID.lock().unwrap() = None;
+        return;
+    }
+    let mut words = vec![0u32; GRID_VEC4S * 4];
+    for y in 0..height {
+        for x in 0..width {
+            if filled(x, y) {
+                let i = (x + y * width) as usize;
+                words[i >> 5] |= 1 << (i & 31);
+            }
+        }
+    }
+    *CLOUD_GRID.lock().unwrap() = Some((width, height, words));
 }
 
 impl SkyParams {
@@ -27,13 +55,22 @@ impl SkyParams {
         };
         // Vivid's fluffy clouds sit a little lower and thicker.
         let (base, thickness, bias) = match settings.style {
-            Style::Classic => (192.0, 6.0, 0.0),
+            Style::Classic => (192.33, 8.0, 0.0),
             Style::Vivid => (176.0, 60.0, 0.13),
         };
-        Self {
+        let mut out = Self {
             cloud: [mode, march_steps(settings.quality) as f32, base, thickness],
             sky: [bias, 1.6, 0.0, 0.0],
+            grid: [0.0; 4],
+            bits: [[0; 4]; GRID_VEC4S],
+        };
+        if let Some((w, h, words)) = CLOUD_GRID.lock().unwrap().as_ref() {
+            out.grid = [*w as f32, *h as f32, 0.0, 0.0];
+            for (i, v) in out.bits.iter_mut().enumerate() {
+                v.copy_from_slice(&words[i * 4..i * 4 + 4]);
+            }
         }
+        out
     }
 }
 
@@ -72,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn the_uniform_is_two_vec4s() {
-        assert_eq!(size_of::<SkyParams>(), 32);
+    fn the_uniform_is_three_vec4s_and_the_cloud_map() {
+        assert_eq!(size_of::<SkyParams>(), 48 + GRID_VEC4S * 16);
     }
 }

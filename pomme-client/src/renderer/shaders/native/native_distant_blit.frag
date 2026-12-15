@@ -125,7 +125,7 @@ void main() {
     vec3 normal = depth_normal(pixel, size, rel);
     float ao = fade.w > 0.0 ? ambient_occlusion(pixel, size, rel, normal) : 1.0;
     // Fully sky-lit, no block light, unshadowed.
-    vec3 hdr = native_light(pow(color.rgb, vec3(2.2)), normal, vec2(0.0, 1.0), ao, rel, MAT_MATTE, 1.0);
+    vec3 hdr = native_light(pow(soften_far_white(color.rgb), vec3(2.2)), normal, vec2(0.0, 1.0), ao, rel, MAT_MATTE, 1.0);
 
     float dist = length(rel);
     float fog = total_fog_value(rel, fog_env, camera_pos.w, fog_color.w);

@@ -1,0 +1,164 @@
+# Snow brightness: the same snow field at noon in Eternal Classic, Eternal Vivid
+# and the Reimagined reference (a git-ignored fixture).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/weather clear"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 15"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fill 40 -61 52 80 -61 92 minecraft:snow_block"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 50 -60 60 70 -60 70 minecraft:snow[layers=2]"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 52 -60 74 56 -58 78 minecraft:snow_block"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 64 -60 74 64 -56 74 minecraft:spruce_log"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 62 -55 72 66 -54 76 minecraft:spruce_leaves"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 62 -53 72 66 -53 76 minecraft:snow"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/setblock 58 -60 56 minecraft:short_grass"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+chat = "/fill 44 -60 80 46 -58 82 minecraft:stone"
+
+[[step]]
+wait_ms = 250
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "classic_snow_noon"
+
+[[step]]
+chat = "/tp @s 60.5 -58 90.5 180 20"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "classic_snow_sunward"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "vivid_snow_noon"
+
+[[step]]
+chat = "/tp @s 60.5 -58 90.5 180 20"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "vivid_snow_sunward"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 6000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_snow_noon"
+
+[[step]]
+chat = "/tp @s 60.5 -58 90.5 180 20"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "reimagined_snow_sunward"

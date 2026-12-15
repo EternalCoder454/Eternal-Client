@@ -6,6 +6,7 @@
 __pycache__/
 /eternal-launcher/target
 /tests/ingame/fixtures/shaderpacks/Complementary*
+/tests/ingame/fixtures/shaderpacks/Solas*
 
 # Eternal: game dirs left by menu unit tests (`test_menu("pomme-...-test")`)
 /pomme-client/pomme-*-test/
