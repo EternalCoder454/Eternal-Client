@@ -1,0 +1,41 @@
+# The creative inventory tab shows vanilla's empty armor and shield outlines
+# in empty armor and offhand slots.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+open_inventory = true
+
+[[step]]
+hover = { tab = "inventory" }
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+expect = { menu = "creative", tab = "inventory" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "empty_slots"

@@ -1551,6 +1551,14 @@ fn slot_display(preview: &HashMap<u16, ItemStack>, slot_num: u16, actual: ItemSt
 
 /// Where the inventory tab puts armour slot `index`, head first: two columns
 /// either side of the player, two rows each.
+/// Eternal: vanilla's empty armor slot outlines, head to feet.
+const ARMOR_EMPTY_SPRITES: [SpriteId; 4] = [
+    SpriteId::EmptyHelmet,
+    SpriteId::EmptyChestplate,
+    SpriteId::EmptyLeggings,
+    SpriteId::EmptyBoots,
+];
+
 fn inventory_tab_armor_xy(index: usize) -> (f32, f32) {
     (
         INV_ARMOR_X + (index / 2) as f32 * INV_ARMOR_COL_STRIDE,
@@ -1591,7 +1599,8 @@ fn draw_inventory_layout(
             size,
             scale,
             &item,
-            None,
+            // Eternal: vanilla's empty armor slot outlines.
+            Some(ARMOR_EMPTY_SPRITES[i]),
             tt,
             Some(slot_num),
         ));
@@ -1606,7 +1615,7 @@ fn draw_inventory_layout(
         size,
         scale,
         &offhand,
-        None,
+        Some(SpriteId::EmptyShield),
         tt,
         Some(SLOT_OFFHAND),
     ));
