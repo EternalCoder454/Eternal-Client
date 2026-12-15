@@ -1,0 +1,49 @@
+# Eternal: a timing run at the user's own settings, not a check: render
+# distance 16, no Distant Terrain, Render Scale 100%, VSync and the frame limit
+# off, over forest and hills. Meant for a real screen size
+# (`RES=3840x2160 perfbench.sh run ...`); at the default 1280x720 it is CPU-bound.
+
+server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 16, "simulation-distance" = 12 }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+option = { render_distance = 16, distant_terrain = 0, render_scale = 100, vsync = false, max_framerate = 260 }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set 4000"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/tp @s -120 100 160 45 25"
+
+[[step]]
+wait_ms = 90000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+screenshot = "view_a"
+
+[[step]]
+frame_times = { ms = 8000 }
+
+[[step]]
+chat = "/tp @s -120 100 160 200 20"
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "view_b"
+
+[[step]]
+frame_times = { ms = 8000 }
+

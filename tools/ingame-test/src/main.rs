@@ -35,6 +35,20 @@ const DEFAULT_JOBS: usize = 6;
 /// The client's frame in pixels, as the vanilla harness sizes its window.
 const WINDOW_SIZE: [&str; 2] = ["1280", "720"];
 
+/// `INGAME_WINDOW=3840x2160` sizes the window instead, for runs at a real
+/// screen's resolution (the compositor must be that big too).
+fn window_size_args() -> [String; 4] {
+    let [mut w, mut h] = WINDOW_SIZE.map(String::from);
+    if let Some((ew, eh)) = std::env::var("INGAME_WINDOW")
+        .ok()
+        .and_then(|v| v.split_once('x').map(|(a, b)| (a.to_owned(), b.to_owned())))
+        .filter(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok())
+    {
+        (w, h) = (ew, eh);
+    }
+    ["--width".into(), w, "--height".into(), h]
+}
+
 const OUT_DIR: &str = "target/ingame";
 const SCRIPT_DIR: &str = "tests/ingame";
 /// Shader packs the scripts select, copied into each client's game dir.
@@ -662,7 +676,7 @@ fn run_script(
         .arg(script)
         .arg("--harness-out")
         .arg(&out)
-        .args(["--width", WINDOW_SIZE[0], "--height", WINDOW_SIZE[1]]);
+        .args(window_size_args());
     if capture {
         command.arg("--capture-frames").arg(&frames);
     }
