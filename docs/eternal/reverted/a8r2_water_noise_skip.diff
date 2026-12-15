@@ -1,0 +1,15 @@
+diff --git a/pomme-client/src/renderer/shaders/native/native_water.frag b/pomme-client/src/renderer/shaders/native/native_water.frag
+index da2f8bd6..3a38e0b5 100644
+--- a/pomme-client/src/renderer/shaders/native/native_water.frag
++++ b/pomme-client/src/renderer/shaders/native/native_water.frag
+@@ -43,7 +43,9 @@ void main() {
+     bool overworld = world.x < 0.5;
+     bool rich = water.x > 0.5;
+ 
+-    if (cls == MAT_WATER && n.y > 0.5 && !submerged) {
++    // Eternal: past 110 blocks `wave_normal`'s strength is 0 and it returns
++    // the flat normal, so its noise is skipped there.
++    if (cls == MAT_WATER && n.y > 0.5 && !submerged && dist < 110.0) {
+         vec2 wp = (world_eye() + v_rel).xz;
+         n = wave_normal(wp, dist);
+     }

@@ -29,6 +29,7 @@ pub mod end_portal;
 pub mod entity_culling;
 pub mod flame;
 pub mod more_culling;
+pub mod nameplate_cull; // Eternal
 // Eternal: the fishing hook and its line.
 pub mod fishing_hook;
 pub mod guardian_beam;

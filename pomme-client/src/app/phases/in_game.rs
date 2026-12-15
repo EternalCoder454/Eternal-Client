@@ -3811,6 +3811,9 @@ pub fn update_game(
     gfx.renderer
         .set_menu_blur_radius(core.menu.menu_background_blurriness);
     gfx.renderer.set_chunk_fade_ms(core.menu.chunk_fade_ms());
+    // Eternal: the cull's count readback only feeds F3 and the harness report.
+    gfx.renderer
+        .set_cull_stats(game.show_debug || cfg!(feature = "test-harness") && harness_cull_stats());
     game.chat.set_options(core.menu.chat_options);
 
     // Eternal Client plugins: JOIN on the first frame in a world, then this
@@ -7014,6 +7017,9 @@ pub fn update_game(
             _ => None,
         };
         let camera = gfx.renderer.camera_render_position();
+        // Eternal: vanilla extracts a name only for an entity that passes
+        // `shouldRender`, its box grown half a block against the frustum.
+        let frustum = gfx.renderer.frustum_planes();
         let mut list = Vec::new();
         for (&entity_id, entity) in &game.entity_store.living {
             // The camera entity never shows its own name.
@@ -7024,6 +7030,11 @@ pub fn update_game(
             // UUID) and its team looked up only for a tag that may show.
             let dist_sq = (*entity.position - camera).length_squared();
             if dist_sq >= 64.0 * 64.0 || entity.is_crouching && dist_sq >= 32.0 * 32.0 {
+                continue;
+            }
+            // Eternal: an entity off screen shows no name (a sphere around
+            // its grown box, so never less than vanilla's box test).
+            if !super::nameplate_cull::body_in_view(entity, camera, &frustum) {
                 continue;
             }
             // `ArmorStandRenderer.shouldShowName`: exactly when its name is
@@ -10056,4 +10067,17 @@ fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
         game.player.firework_boost();
     }
     discarded
+}
+
+/// Eternal: the harness keeps the cull stats on, unless
+/// `ETERNAL_NO_CULL_STATS` is set (to measure the readback's cost).
+#[cfg(feature = "test-harness")]
+fn harness_cull_stats() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("ETERNAL_NO_CULL_STATS").is_none())
+}
+
+#[cfg(not(feature = "test-harness"))]
+fn harness_cull_stats() -> bool {
+    false
 }

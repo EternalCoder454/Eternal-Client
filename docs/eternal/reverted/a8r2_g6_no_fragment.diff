@@ -1,0 +1,126 @@
+diff --git a/pomme-client/src/renderer/native_shader/shadow.rs b/pomme-client/src/renderer/native_shader/shadow.rs
+index a3f47977..3800d8fa 100644
+--- a/pomme-client/src/renderer/native_shader/shadow.rs
++++ b/pomme-client/src/renderer/native_shader/shadow.rs
+@@ -176,7 +176,7 @@ impl NativeShadow {
+         );
+         let pipeline_layout =
+             rhi::backend::create_pipeline_layout(device, &[camera_layout, atlas_layout], None);
+-        let caster = |label, frag| rhi::RenderPipelineDesc {
++        let caster = |label, frag, no_fragment| rhi::RenderPipelineDesc {
+             // Both faces: a thin wall must shadow from either side.
+             cull_mode: rhi::CullMode::None,
+             depth: Some(rhi::DepthState {
+@@ -190,6 +190,8 @@ impl NativeShadow {
+             // Terrain above the box's near plane still casts.
+             depth_clamp: true,
+             write_color: false,
++            // Eternal: the solid caster has no fragment stage at all.
++            no_fragment,
+             ..rhi::RenderPipelineDesc::new(
+                 label,
+                 shader::include_shader!("native/native_shadow.vert"),
+@@ -208,10 +210,12 @@ impl NativeShadow {
+         let solid = make(caster(
+             "native shadow solid",
+             shader::include_shader!("native/native_shadow_solid.frag"),
++            true,
+         ));
+         let cutout = make(caster(
+             "native shadow cutout",
+             shader::include_shader!("native/native_shadow.frag"),
++            false,
+         ));
+ 
+         let bytes = size_of::<ShadowCamera>() as u64;
+diff --git a/pomme-client/src/renderer/pipelines/distant.rs b/pomme-client/src/renderer/pipelines/distant.rs
+index dfcddcf8..e3ca2e38 100644
+--- a/pomme-client/src/renderer/pipelines/distant.rs
++++ b/pomme-client/src/renderer/pipelines/distant.rs
+@@ -1322,6 +1322,7 @@ fn create_bound_pipeline(
+         &rhi::RenderPipelineDesc {
+             cull_mode: rhi::CullMode::Front,
+             depth: depth_state(rhi::CompareFunction::Greater),
++            no_fragment: true, // Eternal: depth alone
+             ..rhi::RenderPipelineDesc::new(
+                 "distant chunk bounds",
+                 shader::include_shader!("distant_bound.vert"),
+diff --git a/pomme-client/src/renderer/rhi/mod.rs b/pomme-client/src/renderer/rhi/mod.rs
+index dfa453fb..5a475499 100644
+--- a/pomme-client/src/renderer/rhi/mod.rs
++++ b/pomme-client/src/renderer/rhi/mod.rs
+@@ -863,6 +863,10 @@ pub struct RenderPipelineDesc<'a> {
+     pub depth_clamp: bool,
+     /// Whether the colour target is written; off for depth-only draws.
+     pub write_color: bool,
++    /// Eternal: builds the pipeline with no fragment stage, for a depth-only
++    /// draw whose fragment shader would be empty (`fragment_shader` is then
++    /// ignored).
++    pub no_fragment: bool,
+ }
+ 
+ impl<'a> RenderPipelineDesc<'a> {
+@@ -886,6 +890,7 @@ impl<'a> RenderPipelineDesc<'a> {
+             blend: None,
+             depth_clamp: false,
+             write_color: true,
++            no_fragment: false,
+         }
+     }
+ }
+diff --git a/pomme-client/src/renderer/rhi/vulkan/mod.rs b/pomme-client/src/renderer/rhi/vulkan/mod.rs
+index b0a37d29..3a32056c 100644
+--- a/pomme-client/src/renderer/rhi/vulkan/mod.rs
++++ b/pomme-client/src/renderer/rhi/vulkan/mod.rs
+@@ -1080,23 +1080,31 @@ pub fn try_create_render_pipeline(
+ ) -> Result<RenderPipeline, String> {
+     let render_pass = device.targets.compatible_pass(device, &targets);
+     let vert_module = try_shader_module(device, desc.vertex_shader)?;
+-    let frag_module = match try_shader_module(device, desc.fragment_shader) {
+-        Ok(module) => module,
+-        Err(e) => {
+-            device.raw.destroy_shader_module(vert_module, None);
+-            return Err(e);
++    // Eternal: `no_fragment` leaves the fragment stage out.
++    let frag_module = if desc.no_fragment {
++        None
++    } else {
++        match try_shader_module(device, desc.fragment_shader) {
++            Ok(module) => Some(module),
++            Err(e) => {
++                device.raw.destroy_shader_module(vert_module, None);
++                return Err(e);
++            }
+         }
+     };
+-    let stages = [
+-        (vk::ShaderStageFlags::Vertex, vert_module),
+-        (vk::ShaderStageFlags::Fragment, frag_module),
++    let stages: Vec<_> = [
++        Some((vk::ShaderStageFlags::Vertex, vert_module)),
++        frag_module.map(|module| (vk::ShaderStageFlags::Fragment, module)),
+     ]
++    .into_iter()
++    .flatten()
+     .map(|(stage, module)| vk::PipelineShaderStageCreateInfo {
+         stage,
+         module,
+         name: c"main".as_ptr(),
+         ..Default::default()
+-    });
++    })
++    .collect();
+ 
+     let bindings: Vec<_> = desc
+         .vertex_buffers
+@@ -1243,7 +1251,9 @@ pub fn try_create_render_pipeline(
+         slice::from_mut(&mut pipeline),
+     );
+     device.raw.destroy_shader_module(vert_module, None);
+-    device.raw.destroy_shader_module(frag_module, None);
++    if let Some(frag_module) = frag_module {
++        device.raw.destroy_shader_module(frag_module, None);
++    }
+     created.map_err(|e| format!("{e:?}"))?;
+     Ok(RenderPipeline {
+         raw: pipeline,

@@ -1,0 +1,80 @@
+diff --git a/pomme-client/src/app/phases/entity_culling.rs b/pomme-client/src/app/phases/entity_culling.rs
+index ab77ce18..d4ac53d5 100644
+--- a/pomme-client/src/app/phases/entity_culling.rs
++++ b/pomme-client/src/app/phases/entity_culling.rs
+@@ -127,10 +127,10 @@ fn box_seen(eye: DVec3, lo: DVec3, hi: DVec3, world: &impl Cursor) -> bool {
+             if i & 4 == 0 { lo.z } else { hi.z },
+         );
+     }
+-    // A fresh cursor per trace keeps the opacity lookups' column cache local.
+-    points
+-        .iter()
+-        .any(|&to| clear_line(eye, to, &mut world.cursor()))
++    // One cursor for all nine rays: they share the eye's column, so its
++    // read lock and lookup are taken once.
++    let mut cursor = world.cursor();
++    points.iter().any(|&to| clear_line(eye, to, &mut cursor))
+ }
+ 
+ /// Amanatides–Woo walk from `from` to `to`; the start and end blocks don't
+diff --git a/pomme-client/src/renderer/pipelines/entity_renderer.rs b/pomme-client/src/renderer/pipelines/entity_renderer.rs
+index e4193b95..14adc2c5 100644
+--- a/pomme-client/src/renderer/pipelines/entity_renderer.rs
++++ b/pomme-client/src/renderer/pipelines/entity_renderer.rs
+@@ -5183,6 +5183,16 @@ pub(crate) fn culling_box(info: &EntityRenderInfo) -> (glam::DVec3, glam::DVec3)
+     )
+ }
+ 
++/// Eternal: [`entity_visible`] for the entity ray culler.
++pub(crate) fn entity_in_view(
++    info: &EntityRenderInfo,
++    frustum: &[[f32; 4]; 6],
++    eye: glam::DVec3,
++    cull_dist: f32,
++) -> bool {
++    entity_visible(info, frustum, eye, cull_dist)
++}
++
+ fn entity_visible(
+     info: &EntityRenderInfo,
+     frustum: &[[f32; 4]; 6],
+diff --git a/pomme-client/src/app/phases/in_game.rs b/pomme-client/src/app/phases/in_game.rs
+index fb339199..be899978 100644
+--- a/pomme-client/src/app/phases/in_game.rs
++++ b/pomme-client/src/app/phases/in_game.rs
+@@ -6733,10 +6736,19 @@ pub fn update_game(
+         };
+         game.entity_culler.begin_frame(eye);
+         let mut budget = super::entity_culling::frame_budget();
++        // Eternal: the planes once, not per entity.
++        let frustum = gfx.renderer.frustum_planes();
++        let cull_dist = gfx.renderer.entity_cull_dist(game.last_render_distance);
+         for info in &mut entity_renders {
+             if info.outline_color.is_some() || info.skip_cull {
+                 continue;
+             }
++            // Eternal: off screen entities aren't drawn, so they get no traces.
++            if !crate::renderer::pipelines::entity_renderer::entity_in_view(
++                info, &frustum, eye, cull_dist,
++            ) {
++                continue;
++            }
+             info.occluded = gfx.renderer.entity_occluded(info, min_section_y)
+                 || info.cull_id.is_some_and(|id| {
+                     let (lo, hi) = crate::renderer::pipelines::entity_renderer::culling_box(info);
+diff --git a/pomme-client/src/renderer/mod.rs b/pomme-client/src/renderer/mod.rs
+index 8da59662..8e268a82 100644
+--- a/pomme-client/src/renderer/mod.rs
++++ b/pomme-client/src/renderer/mod.rs
+@@ -2051,6 +2056,11 @@ impl Renderer {
+         self.box_occluded(lo - glam::DVec3::ONE, hi + glam::DVec3::ONE, min_section_y)
+     }
+ 
++    /// Eternal: the entity draw distance for `render_distance`.
++    pub fn entity_cull_dist(&self, render_distance: u32) -> f32 {
++        entity_cull_distance(render_distance)
++    }
++
+     /// Eternal: whether the occlusion walk reaches none of the sections the
+     /// box `lo..hi` touches, so terrain hides all of it.
+     pub fn box_occluded(&self, lo: glam::DVec3, hi: glam::DVec3, min_section_y: i32) -> bool {

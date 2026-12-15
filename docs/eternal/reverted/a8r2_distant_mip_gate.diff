@@ -1,0 +1,38 @@
+diff --git a/pomme-client/src/renderer/shaders/distant.frag b/pomme-client/src/renderer/shaders/distant.frag
+index 7e194310..ba834055 100644
+--- a/pomme-client/src/renderer/shaders/distant.frag
++++ b/pomme-client/src/renderer/shaders/distant.frag
+@@ -45,7 +45,13 @@ void main() {
+     }
+     vec4 color = textureGrad(sampler2D(model_atlas, model_sampler), pos, grad_x, grad_y);
+     // Cut out by the unmipped alpha, which mips would smear.
+-    vec4 exact = textureLod(sampler2D(model_atlas, model_sampler), pos, 0.0);
++    // Eternal: only a cutout or tinted-by-grey face reads mip 0 (its alpha, its
++    // grey test); an opaque, untinted one never uses it. `flags` is flat, so
++    // the branch is uniform.
++    vec4 exact = color;
++    if ((flags & 3u) != 0u || (flags >> 2u & 3u) == 1u) {
++        exact = textureLod(sampler2D(model_atlas, model_sampler), pos, 0.0);
++    }
+     if ((flags & 2u) != 0u) {
+         if (exact.a == 0.0) {
+             discard;
+diff --git a/pomme-client/src/renderer/shaders/native/native_distant.frag b/pomme-client/src/renderer/shaders/native/native_distant.frag
+index 9371280c..f982a002 100644
+--- a/pomme-client/src/renderer/shaders/native/native_distant.frag
++++ b/pomme-client/src/renderer/shaders/native/native_distant.frag
+@@ -48,7 +48,13 @@ void main() {
+     }
+     vec4 color = textureGrad(sampler2D(model_atlas, model_sampler), pos, grad_x, grad_y);
+     // Cut out by the unmipped alpha, which mips would smear.
+-    vec4 exact = textureLod(sampler2D(model_atlas, model_sampler), pos, 0.0);
++    // Eternal: only a cutout or tinted-by-grey face reads mip 0 (its alpha, its
++    // grey test); an opaque, untinted one never uses it. `flags` is flat, so
++    // the branch is uniform.
++    vec4 exact = color;
++    if ((flags & 3u) != 0u || (flags >> 2u & 3u) == 1u) {
++        exact = textureLod(sampler2D(model_atlas, model_sampler), pos, 0.0);
++    }
+     if ((flags & 2u) != 0u) {
+         if (exact.a == 0.0) {
+             discard;

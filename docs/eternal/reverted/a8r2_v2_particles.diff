@@ -1,0 +1,85 @@
+diff --git a/pomme-client/src/renderer/pipelines/particle.rs b/pomme-client/src/renderer/pipelines/particle.rs
+index ee5fbf39..3ecd3cf5 100644
+--- a/pomme-client/src/renderer/pipelines/particle.rs
++++ b/pomme-client/src/renderer/pipelines/particle.rs
+@@ -63,6 +63,8 @@ pub struct ParticlePipeline {
+     layers: [Range<u32>; 2],
+     /// Eternal: the parallel path's vertices, kept between frames.
+     scratch: Vec<ParticleVertex>,
++    /// Eternal: the parallel path's quad order (opaque, then translucent).
++    order: Vec<u32>,
+ }
+ 
+ impl ParticlePipeline {
+@@ -114,6 +116,7 @@ impl ParticlePipeline {
+             vertex_buffers,
+             layers: [0..0, 0..0],
+             scratch: Vec::new(),
++            order: Vec::new(),
+         };
+         this.rebind_atlas(device, atlas);
+         this
+@@ -145,8 +148,10 @@ impl ParticlePipeline {
+             self.prepare_parallel(frame, right, up, quads);
+             return;
+         }
+-        let mut verts: Vec<ParticleVertex> =
+-            Vec::with_capacity(quads.len().min(MAX_PARTICLE_QUADS) * 6);
++        // Eternal: last frame's buffer, emptied.
++        let mut verts = std::mem::take(&mut self.scratch);
++        verts.clear();
++        verts.reserve(quads.len().min(MAX_PARTICLE_QUADS) * 6);
+         // Opaque quads first, then translucent, so each layer is one
+         // contiguous draw range (vanilla renders the layers separately).
+         let emit = |verts: &mut Vec<ParticleVertex>, translucent: bool| {
+@@ -181,32 +186,38 @@ impl ParticlePipeline {
+         self.vertex_buffers[frame].write(bytes);
+         let opaque_verts = opaque_verts as u32;
+         self.layers = [0..opaque_verts, opaque_verts..verts.len() as u32];
++        self.scratch = verts;
+     }
+ 
+     /// [`Self::prepare`] with each layer's vertices written in parallel
+     /// slices of one buffer: the same vertices in the same order.
+     fn prepare_parallel(&mut self, frame: usize, right: Vec3, up: Vec3, quads: &[ParticleQuad]) {
+         use rayon::prelude::*;
+-        let opaque: Vec<&ParticleQuad> = quads.iter().filter(|q| !q.translucent).collect();
+-        let translucent: Vec<&ParticleQuad> = quads.iter().filter(|q| q.translucent).collect();
+-        let opaque = &opaque[..opaque.len().min(MAX_PARTICLE_QUADS)];
+-        let translucent = &translucent[..translucent.len().min(MAX_PARTICLE_QUADS - opaque.len())];
+-        let layer_split = opaque.len();
+-        let mut all = opaque.to_vec();
+-        all.extend_from_slice(translucent);
++        let mut order = std::mem::take(&mut self.order);
++        order.clear();
++        order.extend((0..quads.len() as u32).filter(|&i| !quads[i as usize].translucent));
++        order.truncate(MAX_PARTICLE_QUADS);
++        let layer_split = order.len();
++        let room = MAX_PARTICLE_QUADS - layer_split;
++        order.extend(
++            (0..quads.len() as u32)
++                .filter(|&i| quads[i as usize].translucent)
++                .take(room),
++        );
+         let verts = &mut self.scratch;
+-        verts.resize(all.len() * 6, bytemuck::Zeroable::zeroed());
++        verts.resize(order.len() * 6, bytemuck::Zeroable::zeroed());
+         verts
+             .par_chunks_mut(6 * 512)
+-            .zip(all.par_chunks(512))
+-            .for_each(|(out, quads)| {
+-                for (quad, out) in quads.iter().zip(out.as_chunks_mut::<6>().0) {
+-                    *out = quad_vertices(quad, right, up);
++            .zip(order.par_chunks(512))
++            .for_each(|(out, picked)| {
++                for (&i, out) in picked.iter().zip(out.as_chunks_mut::<6>().0) {
++                    *out = quad_vertices(&quads[i as usize], right, up);
+                 }
+             });
+         self.vertex_buffers[frame].write(bytemuck::cast_slice::<ParticleVertex, u8>(verts));
+         let opaque_verts = (layer_split * 6) as u32;
+         self.layers = [0..opaque_verts, opaque_verts..verts.len() as u32];
++        self.order = order;
+     }
+ 
+     /// Draws [`Self::prepare`]'s billboards.

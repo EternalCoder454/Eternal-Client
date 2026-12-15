@@ -234,6 +234,56 @@ ever matters. The final tree was not rebuilt after the revert.
     (base 9fe00e21; the first block is a summary of the `terrain` closure
     change in `renderer/mod.rs`, the rest is a real patch).
 
+- **Round 2 (V1, V2, V4/8, V6, G6, native water): only V6 kept.** `[profile.perf]`
+  builds of 11e58f8d (base) and the tree with every item (head), two passes
+  each, alternating base and head on an otherwise quiet machine (the first pass
+  shared the CPU with a compile and is not used). Pass 2, base / head:
+  - `perf/eternal_gpu_heavy_classic` views a/b/c: gbuffer 0.73/0.72,
+    0.63/0.63, 0.10/0.10 ms; distant 0.23/0.23, 0.24/0.24, 0.13/0.13; water
+    0.10/0.09, 0.17/0.16, 1.67/1.67; fps 730/738, 746/751, 460/462.
+  - `perf/eternal_gpu_heavy`: gpu 0.48/0.48, 0.52/0.52, 0.37/0.37 ms.
+  - `perf/eternal_lobby_heavy`: 923/893 fps (pass 1: 912/893), encode 0.62/0.62.
+  - `perf/entity_features_mobs`: 2579/2538, 1543/1516, 2032/1995 fps.
+  - `perf/eternal_particles`: mixed in both passes (2947/3166, 2349/2174, ...).
+  - `perf/eternal_grow_distance` view c: 4248/7796 fps (pass 1: 4746/5670); the
+    other views are flat.
+  - *V6, kept:* the GPU cull's count readback runs only with F3 open (and in the
+    test harness, unless `ETERNAL_NO_CULL_STATS`); water re-sorts only when a
+    translucent segment changed (`water_dirty`), reusing its scratch Vecs.
+  - *V4/8, distant mip-0 gate, dropped:* the second `textureLod` only for
+    cut-out or fading texels. Distant stamps identical.
+    `reverted/a8r2_distant_mip_gate.diff`.
+  - *G6, no fragment stage on depth-only pipelines, dropped:* the solid
+    shadow caster and the distant chunk-bounds pipeline. The shadow stamp is
+    0.01 ms with Smart updates and the driver already skips an empty fragment
+    shader. `reverted/a8r2_g6_no_fragment.diff`.
+  - *V1, entity frustum test before the ray culler and one cursor for all nine
+    rays, dropped:* 2-3% fewer fps in the lobby in both passes, the
+    mob-heavy scene 1-2% lower. `reverted/a8r2_v1_entity_cull.diff`.
+  - *V2 (cheap part), particle scratch reuse, dropped:* no consistent change;
+    instanced billboards not built (particles cost 0.1-0.4 ms of encode at
+    thousands of fps). `reverted/a8r2_v2_particles.diff`.
+  - *Native water: skip the wave noise past 110 blocks, dropped:* exact (the
+    wave strength is already 0 there), but the glass/water view's water stamp
+    stayed 1.67 ms: its water is near. `reverted/a8r2_water_noise_skip.diff`.
+- **Round 2, not built (cost already below the noise):**
+  - *9, `LoadOp::DontCare`:* post 0.00 ms, bloom 0.05 ms; RDNA3 clears fast and
+    only tiled mobile GPUs gain from it.
+  - *V5, HUD icon key Strings:* a few dozen short allocations a frame, a few
+    microseconds.
+  - *V7, shadow caster pre-filter:* `extract_shadow` already returns at its
+    first line for anything 16 blocks away.
+  - *10, stack arrays in Vulkan recording:* a handful of small Vecs a frame.
+  - *6, shader-pack CPU encode:* the per-frame uniform map is ~100 inserts;
+    pack scenes are GPU-bound (encode 0.45-0.7 ms against 1.2-4 ms GPU wait).
+  - *3, native misc:* shadow 0.01 ms and bloom 0.05 ms leave nothing to win
+    from a solid-only shadow vertex shader or R11G11B10 bloom; the Smart
+    shadow's wind redraw follows the 20 Hz tick clock, rarer than Half Rate's.
+  - *V3, name tags:* skipped before formatting for an entity off screen
+    (`app/phases/nameplate_cull.rs`), as vanilla only extracts names for
+    entities that pass `shouldRender`. Benchmarks draw no names, so it isn't
+    measured; kept for parity.
+
 ### Audit 6 (2026-12-14)
 
 - **Ambient animate-tick lookups:** skipping sections without such blocks (about

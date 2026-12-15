@@ -1107,6 +1107,11 @@ impl Renderer {
         self.menu_blur_radius = radius;
     }
 
+    /// Eternal: whether the cull's counts are read back (F3, harness report).
+    pub fn set_cull_stats(&mut self, wanted: bool) {
+        self.chunk_buffers.set_cull_stats(wanted);
+    }
+
     pub fn set_chunk_fade_ms(&mut self, fade_ms: u32) {
         self.chunk_buffers.set_fade_ms(fade_ms);
     }
