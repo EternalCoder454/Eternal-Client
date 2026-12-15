@@ -91,7 +91,8 @@ Done so far, each re-exported at its old module path so callers didn't
 change (details in `ETERNAL.md`, "Crate split"): `eternal-shaderpack`,
 `eternal-image`, `eternal-rhi` (Vulkan layer), `eternal-http`,
 `eternal-modrinth`, `eternal-resources`, `eternal-core` (components,
-shrink, util), `eternal-audio`. About 30k lines out.
+shrink, util, attribute, mob_effect, version), `eternal-audio`. About 31k of
+~340k lines out (client now ~309k); staged as 2d491e22.
 
 The recipe that worked for each: `git mv` the folder to
 `<crate>/src` (`mod.rs` -> `lib.rs`); rewrite `crate::<module>::` to
