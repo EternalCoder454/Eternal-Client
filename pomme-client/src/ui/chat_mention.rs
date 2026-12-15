@@ -67,9 +67,18 @@ impl Mentions {
         if own || is_own_echo(text, &self.name) {
             return false;
         }
+        // Eternal: only the message counts, never who sent it: a server's
+        // `[Rank] Name: text` from you is your own line, and someone else's
+        // name in front is no mention. A line with no sender that starts
+        // with your name is about you (`Name joined the game`), not to you.
+        let body = match split_sender(text) {
+            Some((sender, _)) if mentions_word(sender, &self.name) => return false,
+            Some((_, body)) => body,
+            None => strip_leading_word(text, &self.name),
+        };
         let mut words: Vec<&str> = self.keywords.iter().map(String::as_str).collect();
         words.push(&self.name);
-        mentions_any(text, &words)
+        mentions_any(body, &words)
     }
 
     /// Notes a mentioning line arriving at `now`; whether it should ping.
@@ -130,6 +139,36 @@ fn mentions_any(text: &str, words: &[&str]) -> bool {
     words.iter().any(|word| mentions_word(text, word))
 }
 
+/// Eternal: the separators servers put after a chat line's sender.
+const SENDER_ENDS: [&str; 4] = [": ", "> ", "» ", " | "];
+/// How far into a line a sender may end, in bytes.
+const MAX_SENDER: usize = 64;
+
+/// Eternal: a chat line's sender part and its message, when the line reads
+/// like `<Name> text`, `[Rank] Name: text` or `Name » text`.
+fn split_sender(text: &str) -> Option<(&str, &str)> {
+    let (at, sep) = SENDER_ENDS
+        .iter()
+        .filter_map(|sep| text.find(sep).map(|at| (at, *sep)))
+        .filter(|&(at, _)| at > 0 && at <= MAX_SENDER)
+        .min_by_key(|&(at, _)| at)?;
+    Some((&text[..at], &text[at + sep.len()..]))
+}
+
+/// Eternal: `text` without its first word when that word is `name`.
+fn strip_leading_word<'a>(text: &'a str, name: &str) -> &'a str {
+    let trimmed = text.trim_start();
+    let end = trimmed
+        .char_indices()
+        .find(|&(_, c)| !is_word_char(c))
+        .map_or(trimmed.len(), |(i, _)| i);
+    if !name.is_empty() && trimmed[..end].eq_ignore_ascii_case(name.trim()) {
+        &trimmed[end..]
+    } else {
+        text
+    }
+}
+
 /// A system line echoing your own message, vanilla's `<name> text`.
 fn is_own_echo(text: &str, name: &str) -> bool {
     if name.is_empty() {
@@ -180,6 +219,27 @@ mod tests {
         // Someone else's line quoting `<Tester>` later in the text still
         // matches.
         assert!(m.matches("<Alice> ask <Tester>", false));
+    }
+
+    #[test]
+    fn the_sender_part_never_matches() {
+        let m = mentions("Tester");
+        // A server's own format, sent by us.
+        assert!(!m.matches("[VIP] Tester: hello all", false));
+        assert!(!m.matches("Tester » hi", false));
+        assert!(!m.matches("[Lobby] [MVP+] Tester: gg Tester", false));
+        // Someone else's, naming us in the message.
+        assert!(m.matches("[VIP] Alice: hi Tester", false));
+        assert!(m.matches("Alice » tester you there", false));
+        assert!(!m.matches("[VIP] Alice: hi all", false));
+    }
+
+    #[test]
+    fn a_line_about_us_is_no_mention() {
+        let m = mentions("Tester");
+        assert!(!m.matches("Tester joined the game", false));
+        assert!(!m.matches("Tester was slain by Zombie", false));
+        assert!(m.matches("Alice was slain by Tester", false));
     }
 
     #[test]
