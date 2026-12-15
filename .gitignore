@@ -7,8 +7,8 @@ __pycache__/
 /eternal-launcher/target
 /tests/ingame/fixtures/shaderpacks/Complementary*
 
-# Eternal: game dirs left by keybind unit tests
-/pomme-client/pomme-keybind-*-test/
+# Eternal: game dirs left by menu unit tests (`test_menu("pomme-...-test")`)
+/pomme-client/pomme-*-test/
 
 # Eternal: temporary copies of the user's own packs for tests, never committed
 tests/ingame/fixtures/resourcepacks/tmp*
