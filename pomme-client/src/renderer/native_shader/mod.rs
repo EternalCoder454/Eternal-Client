@@ -8,6 +8,7 @@
 //! the result. GPL-3.0-or-later.
 
 pub mod atmosphere; // Eternal: sky, fog and clouds
+pub mod distant; // Eternal: distant terrain lit like the chunks
 pub mod gbuffer;
 pub mod lighting;
 pub mod materials;
@@ -65,6 +66,9 @@ pub struct NativeShaderRenderer {
     shadow_frame: Option<(glam::Vec3, glam::DVec3, glam::DVec3)>,
     /// Whether this frame's passes ran, so the swapchain pass draws.
     pub drew: bool,
+    /// Eternal: distant terrain's native blit, made on first use.
+    distant_blit: Option<distant::NativeDistantBlit>,
+    swapchain_targets: rhi::backend::PipelineTargets,
 }
 
 impl NativeShaderRenderer {
@@ -202,6 +206,8 @@ impl NativeShaderRenderer {
             shadow,
             shadow_frame: None,
             drew: false,
+            distant_blit: None,
+            swapchain_targets: swapchain,
         }
     }
 
@@ -291,6 +297,7 @@ impl NativeShaderRenderer {
         chunks: &mut ChunkBufferStore,
         moving: &MovingBlockBuffers,
         retired: &mut util::Retired,
+        stamp: &mut dyn FnMut(&'static str),
     ) {
         self.ensure_targets(device, extent, retired);
         self.shadow
@@ -309,6 +316,7 @@ impl NativeShaderRenderer {
             ),
             None => self.shadow.idle_frame(),
         };
+        stamp("native shadow");
         let targets = self.targets.as_ref().expect("targets were just made");
         let (albedo, normal, light, hdr) = (
             targets.albedo.handle(),
@@ -400,6 +408,7 @@ impl NativeShaderRenderer {
             moving.draw(&pass, frame, layer);
         }
         pass.end();
+        stamp("native gbuffer");
         let mut sampled: Vec<_> = to_attachment
             .iter()
             .map(|t| TextureTransition {
@@ -433,6 +442,7 @@ impl NativeShaderRenderer {
         pass.set_bind_groups(0, &[self.frame_groups[frame], self.deferred_groups[frame]]);
         pass.draw(3, 1, 0, 0);
         pass.end();
+        stamp("native deferred");
         encoder.transition_textures(&[
             TextureTransition::color(hdr, TextureUse::ColorAttachment, TextureUse::ShaderRead),
             TextureTransition::color(depth, TextureUse::DepthRead, TextureUse::DepthAttachment),
@@ -447,6 +457,41 @@ impl NativeShaderRenderer {
         };
         pass.set_pipeline(&self.tonemap);
         pass.set_bind_groups(0, &[self.frame_groups[frame], group]);
+        pass.draw(3, 1, 0, 0);
+    }
+
+    /// Eternal: distant terrain's image laid into the swapchain pass, lit and
+    /// hazed like the chunks. `inputs_layout` and `inputs` are distant's
+    /// blit inputs; `constants` its push constants. Draws nothing before the
+    /// first frame's passes have run.
+    pub fn draw_distant(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        inputs_layout: rhi::backend::BindGroupLayout,
+        inputs: rhi::backend::BindGroup,
+        constants: &[f32],
+    ) {
+        let Some(&sky) = self.tonemap_groups.get(frame) else {
+            return;
+        };
+        let blit = self.distant_blit.get_or_insert_with(|| {
+            distant::NativeDistantBlit::new(
+                device,
+                self.swapchain_targets,
+                self.frame_layout,
+                inputs_layout,
+                self.tonemap_layout,
+            )
+        });
+        pass.set_pipeline(blit.pipeline());
+        pass.set_bind_groups(0, &[self.frame_groups[frame], inputs, sky]);
+        pass.set_push_constants(
+            rhi::ShaderStages::FRAGMENT,
+            0,
+            bytemuck::cast_slice(constants),
+        );
         pass.draw(3, 1, 0, 0);
     }
 
@@ -472,6 +517,9 @@ impl NativeShaderRenderer {
         self.geometry.destroy(device);
         self.deferred.destroy(device);
         self.tonemap.destroy(device);
+        if let Some(blit) = self.distant_blit.take() {
+            blit.destroy(device);
+        }
         self.shadow.destroy(device);
         for l in self.layouts {
             l.destroy(device);

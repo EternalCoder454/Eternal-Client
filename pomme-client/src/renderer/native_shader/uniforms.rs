@@ -74,8 +74,14 @@ pub struct FrameInputs<'a> {
 /// them with: up at 0, setting towards -X).
 pub fn celestial_direction(degrees: f32) -> Vec3 {
     let a = degrees.to_radians();
-    Vec3::new(-a.sin(), a.cos(), 0.0)
+    // Eternal: the path leans towards the south, so noon light is not
+    // straight down: walls catch sun and shadows have a length.
+    let tilt = SKY_TILT_DEGREES.to_radians();
+    Vec3::new(-a.sin(), a.cos() * tilt.cos(), a.cos() * tilt.sin())
 }
+
+/// How far the sun and moon's path leans from straight overhead.
+pub const SKY_TILT_DEGREES: f32 = 24.0;
 
 fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
     let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
@@ -159,7 +165,7 @@ impl NativeFrame {
             style: [
                 f32::from(u8::from(vivid)),
                 1.0,
-                if vivid { 0.98 } else { 0.86 },
+                if vivid { 0.92 } else { 0.86 },
                 f32::from(u8::from(i.settings.waving_foliage)),
             ],
             screen: [w, h, 1.0 / w, 1.0 / h],
@@ -203,11 +209,11 @@ mod tests {
     fn noon_sun_is_overhead_and_midnight_moon_takes_over() {
         let s = NativeShaderSettings::default();
         let noon = NativeFrame::new(&inputs(&s, 0.0, 180.0));
-        assert!((noon.light_dir[1] - 1.0).abs() < 1e-5);
+        assert!((noon.light_dir[1] - SKY_TILT_DEGREES.to_radians().cos()).abs() < 1e-5);
         assert!(noon.light_color[3] > 0.99);
         let midnight = NativeFrame::new(&inputs(&s, 180.0, 0.0));
         // The moon is overhead at midnight, and lights more dimly.
-        assert!((midnight.light_dir[1] - 1.0).abs() < 1e-5);
+        assert!(midnight.light_dir[1] > 0.9);
         assert!(midnight.light_color[0] < noon.light_color[0] * 0.3);
     }
 

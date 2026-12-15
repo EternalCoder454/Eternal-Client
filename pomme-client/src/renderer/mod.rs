@@ -1263,6 +1263,7 @@ impl Renderer {
         native.prepare(frame, &camera, &inputs);
         self.moving_block_buffers
             .upload(device, frame, moving_blocks);
+        let mut timer = self.gpu_timer.as_mut();
         native.record(
             device,
             encoder,
@@ -1272,6 +1273,11 @@ impl Renderer {
             &mut self.chunk_buffers,
             &self.moving_block_buffers,
             &mut self.retired,
+            &mut |what| {
+                if let Some(timer) = timer.as_mut() {
+                    timer.stamp(encoder, frame, what);
+                }
+            },
         );
         true
     }
@@ -3953,7 +3959,15 @@ impl Renderer {
                     if native_drawn && let Some(native) = &self.native {
                         native.draw_scene(&mut pass, frame);
                     }
-                    self.gpu_stamp(&encoder, frame, "sky");
+                    self.gpu_stamp(
+                        &encoder,
+                        frame,
+                        if native_drawn {
+                            "native tonemap"
+                        } else {
+                            "sky"
+                        },
+                    );
                     let t_cull = std::time::Instant::now();
                     // A pack that failed to build leaves its vertex format
                     // until the next frame remeshes; skip those.
@@ -4001,6 +4015,7 @@ impl Renderer {
                             self.swapchain.depth.handle(),
                             extent,
                             sky.cardinal_light.table(),
+                            native_drawn, // Eternal: unlit, the native blit lights it
                         );
                         pass = encoder.begin_render_pass(
                             &self.ctx.device,
@@ -4010,13 +4025,27 @@ impl Renderer {
                                 rhi::LoadOp::Load,
                             ),
                         );
-                        distant.pipeline.composite(
-                            &mut pass,
-                            frame,
-                            &self.camera,
-                            (*render_distance * 16) as f32,
-                            (*distant_terrain * 16) as f32,
-                        );
+                        // Eternal: the native shader lights and hazes it as it
+                        // does the chunks.
+                        if native_drawn && let Some(native) = &mut self.native {
+                            distant.pipeline.composite_native(
+                                &self.ctx.device,
+                                &mut pass,
+                                frame,
+                                &self.camera,
+                                (*render_distance * 16) as f32,
+                                (*distant_terrain * 16) as f32,
+                                native,
+                            );
+                        } else {
+                            distant.pipeline.composite(
+                                &mut pass,
+                                frame,
+                                &self.camera,
+                                (*render_distance * 16) as f32,
+                                (*distant_terrain * 16) as f32,
+                            );
+                        }
                     }
 
                     self.gpu_stamp(&encoder, frame, "distant");
@@ -4115,7 +4144,15 @@ impl Renderer {
                         self.moving_block_buffers
                             .draw(&pass, frame, Layer::Translucent);
                     }
-                    self.gpu_stamp(&encoder, frame, "translucent");
+                    self.gpu_stamp(
+                        &encoder,
+                        frame,
+                        if native_drawn {
+                            "native water"
+                        } else {
+                            "translucent"
+                        },
+                    );
 
                     // Clouds draw after opaque world geometry (so terrain
                     // occludes them) and before weather, depth-tested against

@@ -1,0 +1,239 @@
+# Eternal: distant terrain under the native shader: it is lit, hazed and
+# graded as the chunks are, so no seam shows where they end (Render Distance
+# 8, distant terrain 48, singleplayer). Noon, sunset and night in Eternal
+# Classic and Eternal Vivid, plus Off for the vanilla look. Look at each
+# shot for a line at the chunks' edge: brightness, colour, haze and sun
+# shading should carry across it, and the sky should show past the far edge.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# The row's click opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+# Over the land, low enough to look across the chunks' edge.
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 0 110 0"
+
+[[step]]
+expect = { player = { position = [0.5, 110.0, 0.5] } }
+timeout_ms = 20000
+
+[[step]]
+option = { render_distance = 8, distant_terrain = 48, generate_distant_terrain = true }
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 40000
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "off_noon"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/time set 12600"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "off_sunset"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "classic_noon_east"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+look_at = [0.0, 70.0, 170.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "classic_noon_south"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+chat = "/time set 12600"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "classic_sunset_east"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+chat = "/time set 16000"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "classic_night_east"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "vivid_noon_east"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+look_at = [0.0, 70.0, 170.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "vivid_noon_south"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+chat = "/time set 12600"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "vivid_sunset_east"
+
+[[step]]
+option = { shader_pack = "Eternal Vivid" }
+
+[[step]]
+chat = "/time set 16000"
+
+[[step]]
+look_at = [170.0, 70.0, 0.0]
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+screenshot = "vivid_night_east"

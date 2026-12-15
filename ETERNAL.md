@@ -1008,7 +1008,31 @@ are `render_native_world` and `native_drawn` in `renderer/mod.rs`):
    - a shadowed sun glint.
 
    Glass and ice keep vanilla's colour, with a light Fresnel and glint.
-   Distant terrain draws forward over the result, vanilla-lit.
+6. Distant terrain, lit like the chunks (approach (a), a native-lit variant;
+   (b), writing it into the G-buffer, would have meant a second G-buffer
+   draw of the whole LOD set and a reworked blit for no better result):
+   - `native_distant.frag` draws the quads into distant's own image as before,
+     but unlit: albedo and biome tint, dimmed by the quad's sky light squared
+     (so the floor under deep water stays dark), without the vanilla lightmap
+     colour. `distant.vert` gains one output, `v_sky`.
+   - `native_distant_blit.frag` replaces `distant_blit.frag` in the swapchain
+     pass, after the native scene. It takes each pixel's normal from the
+     image's depth, runs `native_light` (sun, sky ambient, night ambient) as
+     fully sky-lit and unshadowed (the shadow map fades to 1 at its edge, so
+     nothing pops), applies the tonemap pass's haze formula on the same
+     distance (`fog_color.w` already spans distant terrain) and
+     `native_fog_color`, then `look_tonemap`. The Nether, the End and
+     underwater use the chunks' vanilla fog branches. Its screen-space AO,
+     crossfade and far fade are the vanilla blit's.
+   - `native_shader/distant.rs` owns the blit pipeline (made on first use);
+     the quad pipelines are made on first use in `distant.rs`. The hooks in
+     `renderer/mod.rs` pick them by `native_drawn`. With the shader off
+     nothing changes.
+   - The seam: shots in `world/eternal_native_distant` (Render Distance 8,
+     distant terrain 48). Brightness, haze and sky meet; what's left is that
+     distant water is a little more saturated than native water (no
+     absorption, waves or reflection) and distant tree tops lack the leaf
+     back-light.
 
 A bug found along the way: terrain light is stored 0..240, and the native
 path first divided by 15.
@@ -1020,9 +1044,29 @@ path first divided by 15.
 - montages are built with `~/.cache/eternal-dev/cmp/mk.sh <view>`;
 - wait 4 s after `/time set`, because the lighting follows the time smoothly.
 
+**Look pass 2 (2026-12-14).**
+- Grass and leaves: the biome tint is pulled toward its luma in the G-buffer
+  (`native_gbuf_terrain_body.glsl`; 0.78 kept in Classic, 0.62 in Vivid) with
+  a hair less blue, so they read olive. Untinted blocks (concrete, wool, ores)
+  are untouched. Vivid's grade saturation went 0.98 to 0.92.
+- Shadows: by day the sky fill is held to 0.62 (Classic) / 0.50 (Vivid) of
+  its old value, faces turned from the sky get less (`hemi`), the wall bounce
+  is halved, and vertex AO bites into the sky fill with `ao^2` (floor 0.25)
+  but only mildly into sun and block light. Night and caves are unchanged
+  (the factor fades out with daylight and the sky-light squared gate).
+- The sun and moon path leans 24 degrees towards the south
+  (`SKY_TILT_DEGREES` in `uniforms.rs`), so noon light isn't straight down:
+  walls catch sun and cast shadows have a length, as in the references.
+- Classic's sun has a broader soft halo; Vivid's moon halo is wider/brighter.
+- GPU stamps: `native shadow`, `native gbuffer`, `native deferred`,
+  `native tonemap` (in place of `sky`) and `native water` (in place of
+  `translucent`); `NativeShaderRenderer::record` takes a stamp callback.
+
 **Not done yet:**
-- grass at noon is yellower and cast shadows lighter than the references;
-- distant terrain isn't lit natively;
+- Classic's cast shadows and Vivid's saturation still differ a little from
+  the references (compare with `mk.sh noon_land`); no soft penumbra widening;
+- distant terrain is lit natively but has no shadows, block light, leaf
+  back-light, native water or per-material sheen (all of it is matte);
 - no refraction, bloom, ambient occlusion pass or volumetric light;
 - the moon has no phases;
 - the Nether and the End use vanilla skies;

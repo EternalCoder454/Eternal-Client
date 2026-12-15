@@ -32,6 +32,8 @@ layout(location = 0) flat out uvec3 v_data;
 layout(location = 1) out vec2 v_uv;
 // Eternal: blocks per voxel, so textures repeat per block at every level.
 layout(location = 2) flat out float v_scale;
+// Eternal: the quad's sky light, 0 to 1, for the native shader's unlit variant.
+layout(location = 3) flat out float v_sky;
 
 uint field(uvec2 quad, uint bits, uint shift) {
     uint word = shift < 32u ? quad.x : quad.y;
@@ -93,6 +95,7 @@ void main() {
     // directional shade, as an up face otherwise; the model's tint, constant
     // or by the quad's biome.
     uint light = field(quad, 8u, 55u);
+    v_sky = float(light & 0xFu) / 15.0;
     vec3 lit = sample_lightmap(vec2(float(light >> 4u), float(light & 0xFu)) * 16.0).rgb;
     uint shade_face = (model.flags & MODEL_SHADED) != 0u ? face : 1u;
     lit *= face_shade[shade_face >> 2u][shade_face & 3u];

@@ -130,18 +130,25 @@ vec3 native_light(vec3 albedo, vec3 n, vec2 light, float ao, vec3 rel, uint cls,
     float sky = light.y;
     float sky_gate = smoothstep(0.30, 0.85, sky);
     vec3 sun = light_color.rgb * ndl * sky_gate * shade;
-    float hemi = 0.70 + 0.30 * n.y;
-    // Daytime shade is a soft cool grey; night keeps its full blue.
-    vec3 sky_amb = mix(vec3(luma(ambient.rgb)), ambient.rgb, mix(0.8, 0.28, light_color.w)) * 1.25 * hemi * (sky * sky);
+    // Faces turned from the sky get little of it.
+    float hemi = 0.58 + 0.42 * n.y;
+    // Daytime shade is a soft cool grey; night keeps its full blue. By day
+    // the sky fill is held down (Vivid further) so cast shadows and faces
+    // out of the sun read dark, like the references.
+    float day_fill = mix(1.0, mix(0.62, 0.50, vivid), light_color.w);
+    vec3 sky_amb = mix(vec3(luma(ambient.rgb)), ambient.rgb, mix(0.8, 0.55, light_color.w)) * 1.25 * hemi * (sky * sky) * day_fill;
     float block = light.x;
     if (dyn_info.x > 0.5) block = max(block, native_dynamic_level(rel) / 15.0);
     // Close to vanilla's reach: a torch (level 14) fades out over about as
     // many blocks, warm, and never blows past white next to the flame.
     vec3 block_light = block_tint.rgb * pow(block, 5.0) * 3.6;
-    float occlusion = mix(0.55, 1.0, ao);
+    // Vertex AO bites hard into the sky fill, less into direct sun.
+    float ao_sky = ao * ao;
+    float ao_sun = mix(0.55, 1.0, ao);
     // Walls out of the sun still catch bounced light.
-    vec3 fill = light_color.rgb * 0.16 * (1.0 - abs(n.y)) * sky_gate * sky;
-    vec3 lit = (sun + sky_amb + fill + block_light) * occlusion + vec3(ambient.w);
+    vec3 fill = light_color.rgb * 0.08 * (1.0 - abs(n.y)) * sky_gate * sky;
+    float occlusion = ao_sun;
+    vec3 lit = sun * ao_sun + (sky_amb + fill) * mix(0.25, 1.0, ao_sky) + block_light * ao_sun + vec3(ambient.w);
     vec3 diffuse_albedo = cls == MAT_METAL ? albedo * 0.6 : albedo;
     vec3 result = diffuse_albedo * (foliage ? 0.85 : 1.0) * lit;
 

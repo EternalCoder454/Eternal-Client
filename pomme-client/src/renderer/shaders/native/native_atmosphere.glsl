@@ -123,9 +123,13 @@ vec3 native_celestial_glow(vec3 dir) {
     float vis = smoothstep(-0.12, 0.06, sun_dir.w) * (1.0 - 0.7 * time_rain.y);
     vec3 warm = mix(vec3(1.0, 0.86, 0.62), vec3(1.0, 0.45, 0.16), 1.0 - smoothstep(0.05, 0.5, sun_dir.w));
     vec3 g = warm * (pow(s, 6.0) * 0.16 + pow(s, 48.0) * 0.45 + pow(s, 600.0) * 1.2) * vis;
+    // Classic's sun is a hard square, so it gets a broader soft halo.
+    g += warm * (pow(s, 14.0) * 0.14 + pow(s, 120.0) * 0.55 + pow(s, 1500.0) * 1.6) * vis * (1.0 - style.x);
     float m = max(dot(dir, moon_dir.xyz), 0.0);
     float mvis = smoothstep(-0.12, 0.06, moon_dir.w) * (1.0 - light_color.w) * (1.0 - time_rain.y);
     g += vec3(0.45, 0.58, 1.0) * (pow(m, 30.0) * 0.07 + pow(m, 400.0) * 0.25) * mvis;
+    // Vivid's moon carries a wider, brighter halo.
+    g += vec3(0.50, 0.62, 1.0) * (pow(m, 10.0) * 0.03 + pow(m, 90.0) * 0.16 + pow(m, 1200.0) * 0.5) * mvis * style.x;
     return g;
 }
 

@@ -34,7 +34,12 @@ void main() {
     // Plants and leaves are lit as if facing the sky, so crossed quads
     // don't flip dark with the side they are seen from.
     if (cls == MAT_PLANT) n = vec3(0.0, 1.0, 0.0);
-    out_albedo = vec4(tex.rgb * v_tint, v_ao);
+    // Biome tints (grass, leaves) land olive and muted rather than neon;
+    // untinted blocks (concrete, wool, ores) keep their full colour.
+    vec3 tint = v_tint;
+    float tl = luma(tint);
+    tint = mix(vec3(tl), tint, mix(0.78, 0.62, style.x)) * vec3(1.0, 1.0, 0.93) * mix(1.0, 0.97, style.x);
+    out_albedo = vec4(tex.rgb * tint, v_ao);
     out_normal = vec4(oct_encode(n), float(cls) / 16.0, float(flags) / 32.0);
     out_light = vec4(v_light, 0.0, 1.0);
 }

@@ -211,6 +211,12 @@ fn main() {
         ("native/native_deferred.frag", shaderc::ShaderKind::Fragment),
         ("native/native_tonemap.frag", shaderc::ShaderKind::Fragment),
         ("native/native_water.frag", shaderc::ShaderKind::Fragment),
+        // Eternal: distant terrain under the native shader.
+        ("native/native_distant.frag", shaderc::ShaderKind::Fragment),
+        (
+            "native/native_distant_blit.frag",
+            shaderc::ShaderKind::Fragment,
+        ),
         ("native/native_shadow.vert", shaderc::ShaderKind::Vertex),
         ("native/native_shadow.frag", shaderc::ShaderKind::Fragment),
         (
