@@ -46,6 +46,35 @@ pub(crate) fn plain(spans: &[TextSpan]) -> String {
     spans.iter().map(|span| span.text.as_str()).collect()
 }
 
+/// Whether the server already marks the sender itself: a 26.x player head
+/// object anywhere in the line (`{"type": "object", "player": ...}`), or any
+/// inline object (a head, a badge sprite) before the sender's name. Our own
+/// face would then sit next to the server's, two icons for one sender.
+pub(crate) fn server_marks_sender(spans: &[TextSpan]) -> bool {
+    use crate::ui::text::InlineObject;
+    if spans
+        .iter()
+        .any(|span| matches!(span.inline_object, Some(InlineObject::Player { .. })))
+    {
+        return true;
+    }
+    let text = plain(spans);
+    let Some(name_end) = text.find(": ").or_else(|| text.find('>')) else {
+        return false;
+    };
+    let mut offset = 0;
+    for span in spans {
+        if offset >= name_end {
+            break;
+        }
+        if span.inline_object.is_some() {
+            return true;
+        }
+        offset += span.text.len();
+    }
+    false
+}
+
 /// The local time as `HH:MM`, stamped on a line when it arrives.
 pub(crate) fn clock() -> String {
     chrono::Local::now().format("%H:%M").to_string()
@@ -185,6 +214,40 @@ mod tests {
         // A word before a colon is only a guess; the player list decides.
         assert_eq!(sender_name("Time left: 5 minutes"), Some("left"));
         assert_eq!(sender_name("<not a name!> hi"), None);
+    }
+
+    #[test]
+    fn a_server_mark_by_the_name_replaces_our_face() {
+        use crate::ui::text::InlineObject;
+        let span = |text: &str| TextSpan::new(text.to_owned(), GREY);
+        let object = |object: InlineObject| TextSpan {
+            inline_object: Some(object),
+            ..span("\u{FFFC}")
+        };
+        let badge = || InlineObject::AtlasSprite {
+            atlas: "minecraft:gui".to_owned(),
+            sprite: "rank".to_owned(),
+        };
+        let head = || InlineObject::Player {
+            uuid: None,
+            name: Some("Fibil".to_owned()),
+            textures: None,
+            hat: true,
+        };
+        // An icon the server puts before the name, as the user's server does.
+        assert!(server_marks_sender(&[object(badge()), span(" Fibil: hi")]));
+        // A player head anywhere.
+        assert!(server_marks_sender(&[
+            span("Fibil "),
+            object(head()),
+            span(": hi")
+        ]));
+        // A sprite inside the message itself is the message's, not a mark.
+        assert!(!server_marks_sender(&[
+            span("Fibil: look "),
+            object(badge())
+        ]));
+        assert!(!server_marks_sender(&[span("<Steve> hello")]));
     }
 
     #[test]

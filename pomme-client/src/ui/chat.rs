@@ -793,6 +793,13 @@ impl ChatState {
             if line.head != chat_extras::Head::Unresolved {
                 break;
             }
+            // A server that marks the sender itself (a head or a badge
+            // next to the name) keeps only its own mark.
+            if chat_extras::server_marks_sender(&line.spans) {
+                line.head = chat_extras::Head::None;
+                line.invalidate_wrap();
+                continue;
+            }
             let text = chat_extras::plain(&line.spans);
             line.head = match chat_extras::sender_name(&text).and_then(&players) {
                 Some(uuid) => chat_extras::Head::Some(uuid),
