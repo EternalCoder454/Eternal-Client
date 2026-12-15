@@ -1769,6 +1769,27 @@ name = "eternal-plugin-api"
 version = "1.0.0"
 
 [[package]]
+name = "eternal-resources"
+version = "0.1.0"
+dependencies = [
+ "eternal-http",
+ "flate2",
+ "pomme-protocol",
+ "pomme-text",
+ "regex",
+ "reqwest",
+ "self_cell",
+ "serde",
+ "serde_json",
+ "sha1_smol",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid 1.29.3",
+ "zip",
+]
+
+[[package]]
 name = "eternal-rhi"
 version = "0.1.0"
 dependencies = [
@@ -4888,6 +4909,7 @@ dependencies = [
  "eternal-image",
  "eternal-modrinth",
  "eternal-plugin-api",
+ "eternal-resources",
  "eternal-rhi",
  "eternal-server-plugin-api",
  "eternal-shaderpack",

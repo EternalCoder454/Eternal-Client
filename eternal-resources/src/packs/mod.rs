@@ -1,0 +1,52 @@
+pub use self::filter::{ResourceFilter, parse_filter};
+pub use self::format::PackFormat;
+use self::format::PackFormatRange;
+
+mod download;
+mod features;
+mod filter;
+mod format;
+mod id;
+mod location;
+mod metadata;
+mod pack;
+mod pack_url;
+mod repository;
+mod sources;
+
+pub use download::{PackDownloadError, PackHeaders, ServerPackRequest, download_server_pack};
+pub use id::PackId;
+pub use location::PackLocationInfo;
+pub use pack::{Pack, PackEnablementConfig, PackMetadata, PackPosition, ResourcesSupplier};
+pub use pack_url::pack_url;
+pub use repository::PackRepository;
+pub use sources::{
+    BuiltinRepositorySource, FolderRepositorySource, FolderScan, InstallationLocation,
+    PhysicalPack, RegisteredRepositorySource, RepositorySource, ScannedPack, SymlinkPolicy,
+    ThemeSpecification,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PackCompat {
+    Compatible,
+    TooOld,
+    TooNew,
+    Unknown,
+}
+
+impl PackCompat {
+    fn for_format(range: Option<PackFormatRange>, target: Option<PackFormat>) -> Self {
+        let (Some(range), Some(target)) = (range, target) else {
+            return Self::Unknown;
+        };
+        if range.min().major() == format::MAX_COMPONENT {
+            Self::Unknown
+        } else if target < range.min() {
+            Self::TooNew
+        } else if target > range.max() {
+            Self::TooOld
+        } else {
+            Self::Compatible
+        }
+    }
+}

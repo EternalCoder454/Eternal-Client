@@ -1299,5 +1299,13 @@ their old paths so callers don't change:
   server) follows the client's; `test-util` (`zip_bytes`, `BASE_LOCK`) is
   for the client's unit tests.
 
+- **`eternal-resources`**: was `pomme-client/src/resources/` (resource and
+  data packs: sources, metadata, filters, overlays, the vanilla and
+  embedded assets, resource lookup); `crate::resources` re-exports it and
+  `resources::resource_id!` is `#[macro_export]`. The embedded icon and
+  fonts are still `include_bytes!` from `pomme-client/assets` and
+  `pomme-client/src/renderer/fonts`. Test helpers (`test_dir`, `test_pack`,
+  `::test` constructors) are behind its `test-util` feature.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

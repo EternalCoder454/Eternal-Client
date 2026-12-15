@@ -1,0 +1,27 @@
+[package]
+name = "eternal-resources"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Resource and data packs: sources, metadata, overlays, the vanilla assets and resource lookup"
+
+[dependencies]
+eternal-http = { path = "../eternal-http" }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+pomme-protocol = { path = "../pomme-protocol" }
+pomme-text = { path = "../pomme-text" }
+regex = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
+self_cell = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1_smol = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+zip = { workspace = true }
+
+[features]
+# `test_dir`, for the client's unit tests.
+test-util = []

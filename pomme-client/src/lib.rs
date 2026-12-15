@@ -47,7 +47,7 @@ mod plugins;
 mod position;
 mod recipe;
 mod renderer;
-pub(crate) mod resources;
+pub(crate) use eternal_resources as resources; // Eternal: its own crate (2026-12-15)
 mod zoom;
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
