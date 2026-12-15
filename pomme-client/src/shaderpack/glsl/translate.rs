@@ -386,6 +386,9 @@ pub fn translate(
     } else {
         String::new()
     };
+    if !discard.is_empty() {
+        fs.push_str(alpha_test.declarations());
+    }
     fs.push_str(&format!("void pomme_alpha_test() {{\n{discard}}}\n"));
     fs.push_str(fragment_prelude.main);
 

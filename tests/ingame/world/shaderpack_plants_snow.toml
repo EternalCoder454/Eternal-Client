@@ -1,0 +1,181 @@
+# Complementary Reimagined (git-ignored fixture) over a snowy patch: short
+# grass, tall grass and ferns on snow blocks, snow layers beside them. Plants
+# must stay thin 16x16 blades and the snow top must stay smooth, at noon and
+# at sunset looking toward the sun.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 20"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+chat = "/fillbiome 52 -64 52 70 -56 70 minecraft:snowy_plains"
+
+[[step]]
+chat = "/fill 54 -61 54 68 -61 68 minecraft:snow_block"
+
+[[step]]
+chat = "/fill 54 -60 54 68 -60 68 minecraft:air"
+
+[[step]]
+chat = "/fill 54 -61 54 68 -61 56 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 56 -60 54 64 -60 54 minecraft:short_grass"
+
+[[step]]
+chat = "/fill 56 -60 55 64 -60 55 minecraft:fern"
+
+[[step]]
+chat = "/fill 56 -60 56 64 -60 56 minecraft:short_grass"
+
+[[step]]
+chat = "/fill 56 -60 57 60 -60 57 minecraft:snow[layers=3]"
+
+[[step]]
+chat = "/fill 61 -60 57 64 -60 57 minecraft:snow[layers=1]"
+
+[[step]]
+chat = "/fill 56 -60 58 64 -60 58 minecraft:snow[layers=5]"
+
+[[step]]
+chat = "/setblock 66 -60 55 minecraft:tall_grass[half=lower]"
+
+[[step]]
+chat = "/setblock 66 -59 55 minecraft:tall_grass[half=upper]"
+
+[[step]]
+chat = "/setblock 67 -60 55 minecraft:large_fern[half=lower]"
+
+[[step]]
+chat = "/setblock 67 -59 55 minecraft:large_fern[half=upper]"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+# Noon, close at the plants.
+[[step]]
+chat = "/tp @s 60.5 -59.2 52.0 0 25"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "plants_noon"
+
+[[step]]
+chat = "/tp @s 60.5 -58.7 55.0 0 55"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "snow_noon"
+
+# Flowers 20-40 blocks away: thin cutouts, not solid squares.
+[[step]]
+chat = "/fill 54 -61 80 68 -61 100 minecraft:grass_block"
+
+[[step]]
+chat = "/fill 54 -60 80 68 -60 100 minecraft:air"
+
+[[step]]
+chat = "/fill 54 -60 82 68 -60 82 minecraft:poppy"
+
+[[step]]
+chat = "/fill 54 -60 88 68 -60 88 minecraft:dandelion"
+
+[[step]]
+chat = "/fill 54 -60 94 68 -60 94 minecraft:poppy"
+
+[[step]]
+chat = "/fill 54 -60 98 68 -60 98 minecraft:dandelion"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/tp @s 61.5 -59.2 62.0 0 5"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "flowers_far"
+
+[[step]]
+chat = "/tp @s 61.5 -59.2 52.0 0 3"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "flowers_farther"
+
+# Sunset, looking toward the sun (west at 12400).
+[[step]]
+chat = "/time set 12400"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/tp @s 66.5 -59.2 56.5 90 15"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "plants_sunset"
+
+[[step]]
+chat = "/tp @s 60.5 -58.7 60.0 90 55"
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "snow_sunset"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 61.5 -59.2 62.0 0 5"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "flowers_far_vanilla"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+chat = "/gamemode survival"

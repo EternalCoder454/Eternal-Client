@@ -1427,6 +1427,13 @@ impl Renderer {
             if let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, geometry) {
                 pass.set_bind_group(3, pack.atlas_group);
                 for layer in [Layer::Solid, Layer::Cutout] {
+                    // Eternal: Iris's terrain alpha reference per layer.
+                    let reference: f32 = if layer == Layer::Cutout { 0.5 } else { 0.0 };
+                    pass.set_push_constants(
+                        rhi::ShaderStages::FRAGMENT,
+                        0,
+                        bytemuck::bytes_of(&reference),
+                    );
                     chunks.draw_indirect(&pass, frame, layer, view);
                     moving_blocks.draw(&pass, frame, layer);
                 }

@@ -133,9 +133,9 @@ impl PackGeometry {
             // (`SODIUM_TERRAIN_CUTOUT`), once its draws are told apart, and so
             // does the sunrise fan (`SKY_BASIC_COLOR`, non-zero alpha), which
             // shares the sky's program.
-            Self::ShadowTerrain | Self::Terrain | Self::SkyBasic | Self::SkyTextured => {
-                AlphaTest::OFF
-            }
+            // Eternal: cutout terrain tests at half alpha, solid not at all.
+            Self::ShadowTerrain | Self::Terrain => AlphaTest::TERRAIN_LAYER,
+            Self::SkyBasic | Self::SkyTextured => AlphaTest::OFF,
             Self::EntityEyes => AlphaTest::NON_ZERO,
             // `ENTITIES_CUTOUT`, most entities' render type.
             // TODO: `ENTITIES_SOLID` ones aren't tested.
@@ -844,6 +844,11 @@ impl PackRenderer {
             Some(g) if g.drawn() == PackGeometry::BlockEntities => Some(rhi::PushConstants {
                 visibility: rhi::ShaderStages::VERTEX,
                 size: 112,
+            }),
+            // Eternal: the terrain layer's alpha reference.
+            Some(g) if g.drawn() == PackGeometry::Terrain => Some(rhi::PushConstants {
+                visibility: rhi::ShaderStages::FRAGMENT,
+                size: crate::shaderpack::alpha_test::LAYER_PUSH_SIZE,
             }),
             _ if sky => Some(rhi::PushConstants {
                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT,

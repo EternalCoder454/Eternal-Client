@@ -2,6 +2,9 @@
 //! `main` with (`AlphaTest.toExpression`), by the vanilla render type the
 //! program draws or the pack's `alphaTest.<program>`.
 
+/// Bytes of the fragment push constant [`AlphaTest::TERRAIN_LAYER`] reads.
+pub const LAYER_PUSH_SIZE: u32 = 4;
+
 /// `AlphaTestFunction`: GL's comparisons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Function {
@@ -13,6 +16,9 @@ enum Function {
     NotEqual,
     GEqual,
     Always,
+    /// Eternal: Sodium's per-layer terrain test, the reference a push constant
+    /// per draw: zero for solid, half for cutout.
+    Layer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +34,23 @@ impl AlphaTest {
     };
     pub const NON_ZERO: Self = Self::greater(0.0001);
     pub const ONE_TENTH: Self = Self::greater(0.1);
+    /// Eternal: Iris's terrain tests (`SODIUM_TERRAIN_*`): none on solid
+    /// sections, `GREATER 0.5` on cutout ones, set per draw by
+    /// [`LAYER_PUSH_SIZE`].
+    pub const TERRAIN_LAYER: Self = Self {
+        function: Function::Layer,
+        reference: 0.0,
+    };
+
+    /// The GLSL declarations [`Self::discard`] reads.
+    pub fn declarations(self) -> &'static str {
+        match self.function {
+            Function::Layer => {
+                "layout(push_constant) uniform PommeLayerAlpha { float pomme_layer_alpha; };\n"
+            }
+            _ => "",
+        }
+    }
 
     const fn greater(reference: f32) -> Self {
         Self {
@@ -66,6 +89,11 @@ impl AlphaTest {
     pub fn discard(self, alpha: &str) -> String {
         let op = match self.function {
             Function::Always => return String::new(),
+            Function::Layer => {
+                return format!(
+                    "    if (pomme_layer_alpha > 0.0 && !({alpha} > pomme_layer_alpha)) discard;\n"
+                );
+            }
             Function::Never => return "    discard;\n".to_owned(),
             Function::Less => "<",
             Function::Equal => "==",
