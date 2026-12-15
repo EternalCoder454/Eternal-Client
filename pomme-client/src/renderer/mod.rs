@@ -19,9 +19,9 @@ pub mod optifine_entity;
 pub(crate) mod packing;
 pub mod pipelines;
 // Eternal: Entity Distance, Weather Radius and Cloud Range.
-pub(crate) mod rhi;
+pub(crate) use eternal_rhi as rhi; // Eternal: its own crate since the 2026-12-15 split
 // Eternal: VSync Off, Mailbox or On.
-pub mod vsync_mode;
+pub use eternal_rhi::vsync_mode;
 // Eternal: Render Scale.
 mod screenshot;
 pub mod view_options;
@@ -35,7 +35,7 @@ pub(crate) mod shader;
 pub(crate) mod util;
 
 // Eternal: 2 was measured and lost 1% lows; see ETERNAL.md, "Frames in flight".
-pub(crate) const MAX_FRAMES_IN_FLIGHT: usize = 3;
+pub(crate) use eternal_rhi::MAX_FRAMES_IN_FLIGHT;
 
 /// The overworld's ambient haze end (`fog_end_distance`), which distant
 /// terrain scales up to its own distance.

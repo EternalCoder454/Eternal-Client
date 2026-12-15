@@ -1282,5 +1282,14 @@ their old paths so callers don't change:
   `png_size_ignoring_checksums`), shared by the client (`assets.rs`
   re-exports it) and shader packs.
 
+- **`eternal-rhi`**: was `pomme-client/src/renderer/rhi/` (the Vulkan
+  layer: device, swapchain, pipelines, buffers, textures, pipeline cache,
+  GPU profiling) plus `renderer/vsync_mode.rs`; `crate::renderer::rhi` and
+  `crate::renderer::vsync_mode` re-export it. `MAX_FRAMES_IN_FLIGHT` and
+  `vendor_name` moved with it; `rhi::vertex_buffer!` is `#[macro_export]`.
+  Its own `build.rs` sets `mobile` and `vulkan_loaded` as the client's does,
+  and the client's `test-harness` feature turns on its `test-harness`
+  (allocation reports).
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

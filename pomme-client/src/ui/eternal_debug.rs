@@ -743,19 +743,6 @@ fn meminfo_kib(text: &str, key: &str) -> Option<u64> {
 }
 
 /// The vendor behind a Vulkan `vendorID`.
-pub fn vendor_name(id: u32) -> &'static str {
-    match id {
-        0x10DE => "NVIDIA",
-        0x1002 | 0x1022 => "AMD",
-        0x8086 => "Intel",
-        0x13B5 => "ARM",
-        0x5143 => "Qualcomm",
-        0x106B => "Apple",
-        0x1010 => "Imagination",
-        0x10005 => "Mesa",
-        _ => "Unknown",
-    }
-}
 
 /// Vanilla's `MobCategory.MONSTER` and the other mobs that attack on sight,
 /// for the entities card.

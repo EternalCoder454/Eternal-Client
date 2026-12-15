@@ -18,7 +18,7 @@ use super::{
     SamplerDesc, ShaderStages, StoreOp, TexelCopy, TextureDesc, TextureFormat, TextureRange,
     TextureUsages, TextureUse, TextureViewDimension, Topology, VertexFormat, VertexStepMode,
 };
-use crate::renderer::MAX_FRAMES_IN_FLIGHT;
+use crate::MAX_FRAMES_IN_FLIGHT;
 
 /// A Vulkan object its maker owns and frees with `destroy`. The default is an
 /// empty placeholder.

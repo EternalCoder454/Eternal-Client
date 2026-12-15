@@ -3,13 +3,33 @@
 //! WebGPU's (bind groups, vertex buffer layouts), apart from push constants;
 //! Vulkan is the backend.
 
+pub mod vsync_mode; // Eternal: with the swapchain that uses it
+
+/// Frames the CPU may record ahead of the GPU.
+pub const MAX_FRAMES_IN_FLIGHT: usize = 3;
+
+/// A GPU vendor's name from its PCI vendor id.
+pub fn vendor_name(id: u32) -> &'static str {
+    match id {
+        0x10DE => "NVIDIA",
+        0x1002 | 0x1022 => "AMD",
+        0x8086 => "Intel",
+        0x13B5 => "ARM",
+        0x5143 => "Qualcomm",
+        0x106B => "Apple",
+        0x1010 => "Imagination",
+        0x10005 => "Mesa",
+        _ => "Unknown",
+    }
+}
+
 pub mod vulkan;
 
 /// The backend this build draws with; renderer code reaches the GPU only
 /// through it.
 pub use vulkan as backend;
 
-/// A shader as [`crate::renderer::shader::include_shader`] gives it to the
+/// A shader as the client's `include_shader` gives it to the
 /// backend.
 pub type Shader<'a> = &'a [u8];
 
@@ -668,20 +688,19 @@ pub const fn packed_attributes<const N: usize>(
 
 /// A per-vertex buffer of `$vertex`s, its attributes packed as in
 /// [`packed_attributes`] from location 0.
+#[macro_export]
 macro_rules! vertex_buffer {
     ($vertex:ty, [$($format:ident),+ $(,)?]) => {
-        $crate::renderer::rhi::VertexBufferLayout {
+        $crate::VertexBufferLayout {
             stride: size_of::<$vertex>() as u32,
-            step_mode: $crate::renderer::rhi::VertexStepMode::Vertex,
-            attributes: &$crate::renderer::rhi::packed_attributes(
+            step_mode: $crate::VertexStepMode::Vertex,
+            attributes: &$crate::packed_attributes(
                 0,
-                [$($crate::renderer::rhi::VertexFormat::$format),+],
+                [$($crate::VertexFormat::$format),+],
             ),
         }
     };
 }
-
-pub(crate) use vertex_buffer;
 
 #[derive(Clone, Copy)]
 pub enum VertexStepMode {

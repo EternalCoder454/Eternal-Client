@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::rhi::PresentMode;
+use crate::PresentMode;
 
 /// How frames are shown. Old settings files stored a plain on/off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

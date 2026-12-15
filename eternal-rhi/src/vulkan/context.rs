@@ -13,7 +13,7 @@ use raw_window_handle::HasWindowHandle;
 use thiserror::Error;
 use winit::window::Window;
 
-use crate::renderer::rhi::IndirectDrawFeatures;
+use crate::IndirectDrawFeatures;
 
 #[derive(Error, Debug)]
 pub enum ContextError {
@@ -402,7 +402,7 @@ impl Context {
             gpu_name,
             gpu_vendor_line: format!(
                 "{} · {}",
-                crate::ui::eternal_debug::vendor_name(vendor_id),
+                crate::vendor_name(vendor_id),
                 gpu_profile.short()
             ),
             gpu_profile,

@@ -1746,6 +1746,21 @@ name = "eternal-plugin-api"
 version = "1.0.0"
 
 [[package]]
+name = "eternal-rhi"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pomme-gpu-allocator",
+ "pyronyx",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "winit",
+]
+
+[[package]]
 name = "eternal-server-plugin-api"
 version = "1.0.0"
 dependencies = [
@@ -4848,6 +4863,7 @@ dependencies = [
  "discord-rich-presence",
  "eternal-image",
  "eternal-plugin-api",
+ "eternal-rhi",
  "eternal-server-plugin-api",
  "eternal-shaderpack",
  "eternal-ui",

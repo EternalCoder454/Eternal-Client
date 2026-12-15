@@ -436,7 +436,6 @@ fn marker(
     device.set_latency_marker(swapchain, &info);
 }
 
-
 /// Mesa ships AMD Anti-Lag as an implicit Vulkan layer that only loads when
 /// `ENABLE_LAYER_MESA_ANTI_LAG=1` is set, so without this RADV never lists
 /// `VK_AMD_anti_lag`. Opted into here, before the Vulkan loader starts,

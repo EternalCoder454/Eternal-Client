@@ -3,8 +3,8 @@ use pyronyx::khr::swapchain::SwapchainDevice;
 use pyronyx::vk;
 
 use super::{Context, ContextError};
-use crate::renderer::rhi;
-use crate::renderer::vsync_mode::VsyncMode;
+use crate as rhi;
+use crate::vsync_mode::VsyncMode;
 
 /// An 8-bit UNORM format, BGRA (desktop drivers) or RGBA (Android), so the
 /// display gets the gamma-space bytes as vanilla's present blit does; else the
@@ -359,7 +359,13 @@ impl Swapchain {
                 }
             };
         // Starts where every frame leaves it: waiting to be sampled.
-        crate::renderer::util::transition_image_to_shader_read(device, color.handle());
+        device.submit(|encoder| {
+            encoder.transition_textures(&[super::TextureTransition::color(
+                color.handle(),
+                crate::TextureUse::Undefined,
+                crate::TextureUse::ShaderRead,
+            )]);
+        });
         self.scaled = Some(Scaled {
             color,
             depth,
