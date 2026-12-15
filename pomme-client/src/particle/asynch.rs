@@ -211,7 +211,12 @@ impl ParticleStore {
         self.emitters.append(&mut self.pending_emitters);
     }
 
-    pub(super) fn extract_async(&mut self, partial_tick: f32, anchor: DVec3) -> Vec<ParticleQuad> {
+    pub(super) fn extract_async(
+        &mut self,
+        partial_tick: f32,
+        anchor: DVec3,
+        cull: Option<&ViewCull>,
+    ) -> Vec<ParticleQuad> {
         self.asynch.finish(false);
         // A job in flight means `shown` is the tick before: hold it at its end.
         let partial_tick = if self.asynch.job.is_some() {
@@ -223,12 +228,15 @@ impl ParticleStore {
             .shown
             .par_iter()
             .with_min_len(GRAIN)
-            .map(|p| {
-                p.quad(
+            .filter_map(|p| {
+                if cull.is_some_and(|c| !p.in_view(partial_tick, anchor, c)) {
+                    return None;
+                }
+                Some(p.quad(
                     partial_tick,
                     anchor,
                     p.light_lane_of(p.light_cache, partial_tick),
-                )
+                ))
             })
             .collect()
     }

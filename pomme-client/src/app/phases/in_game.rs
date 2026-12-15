@@ -6964,8 +6964,17 @@ pub fn update_game(
         Vec::new()
     } else {
         crate::particle_probe::time(crate::particle_probe::Phase::Extract, || {
+            // Eternal: out-of-view particles build no quad.
+            let anchor = gfx.renderer.camera_anchor();
+            // Widened a little: view bobbing and hurt tilt turn the picture
+            // after the frustum is cut.
+            let planes = gfx.renderer.frustum_planes_dilated(0.12);
+            let cull = crate::particle::ViewCull {
+                planes: &planes,
+                eye: (gfx.renderer.camera_render_position() - anchor).as_vec3(),
+            };
             game.particle_store
-                .extract(partial_tick, gfx.renderer.camera_anchor(), &world_light)
+                .extract(partial_tick, anchor, &world_light, Some(&cull))
         })
     };
 

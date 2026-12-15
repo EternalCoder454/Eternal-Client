@@ -25,6 +25,8 @@ use crate::world::chunk::ChunkStore;
 
 // Eternal: particles ticked and built on worker threads.
 mod asynch;
+mod cull; // Eternal
+pub use cull::ViewCull;
 // Eternal: splash, bubble and lava particles.
 mod water;
 // Eternal: crit and enchanted hit particles, and the tracking emitter.
@@ -1429,12 +1431,15 @@ impl ParticleStore {
         partial_tick: f32,
         anchor: DVec3,
         world: &WorldLight,
+        // Eternal: particles outside this view build no quad.
+        cull: Option<&ViewCull>,
     ) -> Vec<ParticleQuad> {
         if self.asynch.active() {
-            return self.extract_async(partial_tick, anchor);
+            return self.extract_async(partial_tick, anchor, cull);
         }
         self.particles
             .iter()
+            .filter(|p| cull.is_none_or(|c| p.in_view(partial_tick, anchor, c)))
             .map(|p| p.quad(partial_tick, anchor, p.light_lane(world, partial_tick)))
             .collect()
     }
