@@ -81,6 +81,27 @@ Complementary Reimagined at 4K on their 7900 XTX.
   in `shaderpack/glsl/compile.rs`); the offline tool was
   `~/.cache/eternal-dev/helpers/spvopt`.
 
+**Per-pass timing** (`ETERNAL_PACK_STAMPS=1`, kept: a GPU stamp after every
+pack geometry pass and full-screen program; 64 stamps a frame instead of 24).
+Complementary at 4K: terrain 1.62-1.65, shadow terrain 0.67, sky basic 0.20,
+water 0.24-0.54, deferred 0.47, composites 0.30/0.63/0.29/0.12/0.37/0.36.
+Iris's 240 fps is 4.2 ms a frame; with the pack's own deferred and composite
+maths (about 2.5 ms) in both, the gap is in terrain, shadow and sky.
+
+**Step 2: early depth tests for solid pack terrain.** Kept.
+- *Why:* the pack's `gbuffers_terrain` discards for its alpha test, which
+  turns the GPU's early depth test off, so every solid fragment was shaded
+  before being found hidden.
+- *Change:* `shaderpack/early_z.rs` adds `OpExecutionMode EarlyFragmentTests`
+  to a copy of the program's SPIR-V (refused for shaders writing
+  `gl_FragDepth`); solid terrain draws through that pipeline variant, cutout
+  through the pack's own. Solid blocks have alpha reference 0, so the discard
+  never fires for them.
+- *Result:* terrain 1.62/1.65 to 1.43/1.44 ms, GPU 5.65/6.00 to 5.48/5.80 ms.
+  Pixels: 88-90k differing pixels against 141-153k between two base runs.
+- *Shadow pass:* the same variant there made shadow terrain 0.67 to 0.87 ms,
+  so it isn't used there.
+
 ### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
 
 Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`

@@ -826,7 +826,9 @@ impl Renderer {
             &atlas.uv_map,
             &render_assets,
         );
-        let gpu_timer = rhi::backend::GpuTimer::new(&ctx, 24);
+        // Eternal: room for a stamp per pack pass with ETERNAL_PACK_STAMPS.
+        let stamps = if pipelines::shaderpack::detail_stamps() { 64 } else { 24 };
+        let gpu_timer = rhi::backend::GpuTimer::new(&ctx, stamps);
 
         Ok(Self {
             ctx,
@@ -1337,9 +1339,18 @@ impl Renderer {
         let chunks = &self.chunk_buffers;
         let moving_blocks = &self.moving_block_buffers;
         let terrain = |pack: &mut PackRenderer, geometry, view| {
-            if let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, geometry) {
+            if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry) {
                 pass.set_bind_group(3, pack.atlas_group);
                 for layer in [Layer::Solid, Layer::Cutout] {
+                    // Eternal: solid terrain through the early-depth copy
+                    // (`shaderpack::early_z`), cutout through the pack's own.
+                    if let Some(early) = binding.variant {
+                        pass.set_pipeline(if layer == Layer::Solid {
+                            &early
+                        } else {
+                            &binding.pipeline
+                        });
+                    }
                     // Eternal: Iris's terrain alpha reference per layer.
                     let reference: f32 = if layer == Layer::Cutout { 0.5 } else { 0.0 };
                     pass.set_push_constants(
@@ -1350,7 +1361,7 @@ impl Renderer {
                     chunks.draw_indirect(&pass, frame, layer, view);
                     moving_blocks.draw(&pass, frame, layer);
                 }
-                pack.end_geometry(encoder, pass, geometry);
+                pack.end_geometry(encoder, pass, geometry, frame);
             }
         };
         let water = |pack: &mut PackRenderer, geometry, view| {
@@ -1358,7 +1369,7 @@ impl Renderer {
                 pass.set_bind_group(3, pack.atlas_group);
                 chunks.draw_indirect(&pass, frame, Layer::Translucent, view);
                 moving_blocks.draw(&pass, frame, Layer::Translucent);
-                pack.end_geometry(encoder, pass, geometry);
+                pack.end_geometry(encoder, pass, geometry, frame);
             }
         };
         let cull_distance = entity_cull_distance(*render_distance);
@@ -1380,7 +1391,7 @@ impl Renderer {
                         shadow,
                     );
                     entity_renderer.pack_binding = None;
-                    pack.end_geometry(encoder, pass, geometry);
+                    pack.end_geometry(encoder, pass, geometry, frame);
                 }
             };
         let particles = &self.particle_pipeline;
@@ -1396,7 +1407,7 @@ impl Renderer {
                 && let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, geometry)
             {
                 particles.draw_pack(&pass, frame, translucent);
-                pack.end_geometry(encoder, pass, geometry);
+                pack.end_geometry(encoder, pass, geometry, frame);
             }
         };
         let block_entity_pipeline = &mut self.block_entity_pipeline;
@@ -1411,7 +1422,7 @@ impl Renderer {
                 };
                 block_entity_pipeline.draw(device, &mut pass, frame, anchor, items);
                 block_entity_pipeline.pack_binding = None;
-                pack.end_geometry(encoder, pass, geometry);
+                pack.end_geometry(encoder, pass, geometry, frame);
             }
         };
 
@@ -1463,7 +1474,7 @@ impl Renderer {
                 entity_renderer.pack_binding = Some(binding);
                 entity_renderer.draw_pack_layer(&mut pass, frame, layer);
                 entity_renderer.pack_binding = None;
-                pack.end_geometry(encoder, pass, geometry);
+                pack.end_geometry(encoder, pass, geometry, frame);
             }
         }
         draw_particles(&mut pack, false);

@@ -6,6 +6,7 @@ pub mod alpha_test;
 pub mod block_ids;
 pub mod custom_textures; // Eternal: `texture.*` in shaders.properties
 pub mod directives;
+pub mod early_z; // Eternal: early depth tests for solid terrain
 pub mod expr;
 pub mod glsl;
 pub mod images; // Eternal: `image.*` in shaders.properties

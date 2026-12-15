@@ -62,7 +62,47 @@ pub enum PackGeometry {
     ParticlesTranslucent,
 }
 
+/// Eternal: whether `ETERNAL_PACK_STAMPS` asks for a GPU stamp after each
+/// pack pass (a diagnostic: the frame_times line names every pass).
+pub fn detail_stamps() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("ETERNAL_PACK_STAMPS").is_some())
+}
+
+/// Eternal: a stamp name for a full-screen program, made once per program.
+fn program_stamp_label(stage: Stage, index: usize) -> &'static str {
+    static NAMES: std::sync::Mutex<Vec<(Stage, usize, &'static str)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, _, name)) = names.iter().find(|(s, i, _)| *s == stage && *i == index) {
+        return name;
+    }
+    let name: &'static str = Box::leak(format!("pack {stage:?} #{index}").into_boxed_str());
+    names.push((stage, index, name));
+    name
+}
+
 impl PackGeometry {
+    /// Eternal: its name in the frame_times line, with `ETERNAL_PACK_STAMPS`.
+    fn stamp_label(self) -> &'static str {
+        match self {
+            Self::ShadowTerrain => "pack geo shadow terrain",
+            Self::ShadowEntities => "pack geo shadow entities",
+            Self::ShadowBlockEntities => "pack geo shadow block entities",
+            Self::ShadowWater => "pack geo shadow water",
+            Self::SkyBasic => "pack geo sky basic",
+            Self::SkyTextured => "pack geo sky textured",
+            Self::Terrain => "pack geo terrain",
+            Self::Entities => "pack geo entities",
+            Self::EntitiesTranslucent => "pack geo entities translucent",
+            Self::EntityEyes => "pack geo eyes",
+            Self::BlockEntities => "pack geo block entities",
+            Self::Particles => "pack geo particles",
+            Self::Water => "pack geo water",
+            Self::ParticlesTranslucent => "pack geo particles translucent",
+        }
+    }
+
     /// The geometry it draws: itself, or the one a shadow geometry casts.
     fn drawn(self) -> Self {
         match self {
@@ -924,7 +964,20 @@ impl PackRenderer {
             depth_clamp: sky,
             ..rhi::RenderPipelineDesc::new(&compiled.path, vertex, fragment, vertex_buffers)
         };
+        // Eternal: solid terrain's copy of the program with early depth
+        // tests (`shaderpack::early_z`), drawn before cutout. Not the shadow
+        // pass: measured at 4K it cost 0.2 ms more there.
+        let early_fragment = match geometry {
+            Some(PackGeometry::Terrain) => {
+                crate::shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
+            }
+            _ => None,
+        };
         let variant = match geometry {
+            _ if early_fragment.is_some() => Some(rhi::RenderPipelineDesc {
+                fragment_shader: bytemuck::cast_slice(early_fragment.as_deref().unwrap_or_default()),
+                ..desc
+            }),
             _ if sky => Some(rhi::RenderPipelineDesc {
                 blend: Some(rhi::BlendState::OVERLAY),
                 ..desc
@@ -1469,15 +1522,22 @@ impl PackRenderer {
 
     /// Ends a [`Self::begin_geometry`] pass, leaving its targets readable.
     pub fn end_geometry(
-        &self,
+        &mut self,
         encoder: &rhi::backend::CommandEncoder,
         pass: rhi::backend::RenderPassEncoder,
         geometry: PackGeometry,
+        frame: usize,
     ) {
         pass.end();
         if let Some(program) = self.program_ref(ProgramRef::Geometry(geometry)) {
             let (attachments, depth, _) = self.geometry_targets(program, geometry.shadow());
             self.transition(encoder, &attachments, Some(depth), false);
+        }
+        // Eternal: ETERNAL_PACK_STAMPS=1 times each geometry pass.
+        if detail_stamps()
+            && let Some(timer) = &mut self.gpu_timer
+        {
+            timer.stamp(encoder, frame, geometry.stamp_label());
         }
     }
 
@@ -1506,7 +1566,7 @@ impl PackRenderer {
                 pass.set_pipeline(&pipeline.unwrap_or(binding.pipeline));
                 sky.record(&pass, draw, 3);
             }
-            self.end_geometry(encoder, pass, geometry);
+            self.end_geometry(encoder, pass, geometry, frame);
         }
     }
 
@@ -1564,6 +1624,12 @@ impl PackRenderer {
             pass.draw(3, 1, 0, 0);
             pass.end();
             self.transition(encoder, &attachments, None, false);
+            // Eternal: ETERNAL_PACK_STAMPS=1 times each full-screen program.
+            if detail_stamps()
+                && let Some(timer) = &mut self.gpu_timer
+            {
+                timer.stamp(encoder, frame, program_stamp_label(stage, i));
+            }
             for b in written {
                 if let Some(buffer) = self.buffers.get_mut(&b) {
                     buffer.current = 1 - buffer.current;
