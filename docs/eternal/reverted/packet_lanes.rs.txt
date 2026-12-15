@@ -1,0 +1,185 @@
+//! Eternal: which packets may wait behind a chunk backlog on a frame that
+//! owes a tick.
+//!
+//! Vanilla handles every received packet before the frame's ticks. Chunk work
+//! (a column's store, light and mesh bookkeeping) can cost milliseconds each,
+//! so a burst of them on a tick frame is one long frame. Instead, once the
+//! frame's chunk budget is spent, chunk packets and the packets that read or
+//! write the world's blocks wait in a queue, in their received order, and
+//! apply on the next frames. Everything else keeps its exact place: packets
+//! the queue can't affect (entity movement) are handled at once, and any other
+//! packet (a position, a respawn, a dimension change: anything that reads or
+//! resets the loaded chunks) first drains the whole queue, so it sees what it
+//! saw before.
+
+use std::collections::VecDeque;
+
+use crate::net::NetworkEvent;
+
+/// How a packet relates to the world's loaded columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    /// Chunk and block packets: ordered among themselves, may wait.
+    World,
+    /// Never reads or writes chunks or blocks: runs at its place regardless
+    /// of what waits.
+    Independent,
+    /// Anything else: the queue drains first.
+    Barrier,
+}
+
+pub fn lane(event: &NetworkEvent) -> Lane {
+    use NetworkEvent as E;
+    match event {
+        E::ChunkLoaded { .. }
+        | E::LightUpdate { .. }
+        | E::ChunkUnloaded { .. }
+        | E::ChunkBiomes { .. }
+        | E::ChunkCacheCenter { .. }
+        | E::BlockUpdate { .. }
+        | E::BlockChangedAck { .. }
+        | E::SectionBlocksUpdate { .. }
+        | E::BlockEntitySync { .. }
+        | E::BlockEntityUpdate { .. }
+        | E::BlockEvent { .. } => Lane::World,
+        E::EntitySpawned { .. }
+        | E::EntityMoved { .. }
+        | E::EntityMovedRotated { .. }
+        | E::EntityRotated { .. }
+        | E::EntityMotion { .. }
+        | E::EntityHeadRotation { .. }
+        | E::EntityData { .. }
+        | E::EntityPose { .. }
+        | E::EntitiesRemoved { .. }
+        | E::LevelChunksLoadStart
+        | E::Ping { .. } => Lane::Independent,
+        _ => Lane::Barrier,
+    }
+}
+
+/// The packets waiting behind a spent chunk budget, in received order.
+#[derive(Default)]
+pub struct WorldQueue {
+    queue: VecDeque<NetworkEvent>,
+    /// While above zero, the next this-many queued packets replay whatever
+    /// the budget says, and nothing newer is read: the last one is a barrier
+    /// packet that needs the queue empty.
+    flush: usize,
+}
+
+impl WorldQueue {
+    /// The next queued packet to handle: any while a barrier waits, else only
+    /// while the frame's chunk budget isn't `spent`.
+    pub fn replay(&mut self, spent: bool) -> Option<NetworkEvent> {
+        if self.flush == 0 && spent {
+            return None;
+        }
+        let event = self.queue.pop_front()?;
+        self.flush = self.flush.saturating_sub(1);
+        Some(event)
+    }
+
+    /// A packet just received (and not replayed): `Some` to handle it now,
+    /// `None` when it joined the queue. `in_bundle` packets belong to a
+    /// bundle that applies as a whole this frame, so a world packet there
+    /// only waits behind the queue by draining it first.
+    pub fn admit(
+        &mut self,
+        event: NetworkEvent,
+        spent: bool,
+        in_bundle: bool,
+    ) -> Option<NetworkEvent> {
+        let lane = lane(&event);
+        if lane == Lane::Independent {
+            return Some(event);
+        }
+        let queue_empty = self.queue.is_empty();
+        if lane == Lane::World && !in_bundle && (spent || !queue_empty) {
+            self.queue.push_back(event);
+            return None;
+        }
+        if queue_empty {
+            return Some(event);
+        }
+        // A barrier, or a world packet inside a bundle: drain first.
+        self.queue.push_back(event);
+        self.flush = self.queue.len();
+        None
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unload(x: i32) -> NetworkEvent {
+        NetworkEvent::ChunkUnloaded {
+            pos: crate::position::ChunkPos::new(x, 0),
+        }
+    }
+
+    fn is_unload(event: &NetworkEvent, x: i32) -> bool {
+        matches!(event, NetworkEvent::ChunkUnloaded { pos } if pos.x == x)
+    }
+
+    #[test]
+    fn spent_budget_queues_world_packets_in_order_and_replays_them_in_order() {
+        let mut q = WorldQueue::default();
+        assert!(q.admit(unload(1), false, false).is_some());
+        assert!(q.admit(unload(2), true, false).is_none());
+        // Independent packets pass the queue.
+        assert!(q.admit(NetworkEvent::Ping { id: 7 }, true, false).is_some());
+        // A world packet queues behind it even with budget to spare.
+        assert!(q.admit(unload(3), false, false).is_none());
+        assert!(q.replay(true).is_none());
+        assert!(is_unload(&q.replay(false).unwrap(), 2));
+        assert!(is_unload(&q.replay(false).unwrap(), 3));
+        assert!(q.replay(false).is_none());
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn a_barrier_drains_the_queue_first_whatever_the_budget() {
+        let mut q = WorldQueue::default();
+        assert!(q.admit(unload(1), true, false).is_none());
+        assert!(q.admit(unload(2), true, false).is_none());
+        assert!(q.admit(NetworkEvent::LoggedIn, true, false).is_none());
+        assert!(is_unload(&q.replay(true).unwrap(), 1));
+        assert!(is_unload(&q.replay(true).unwrap(), 2));
+        assert!(matches!(q.replay(true), Some(NetworkEvent::LoggedIn)));
+        assert!(q.replay(true).is_none());
+        // With nothing waiting a barrier is handled at once.
+        assert!(q.admit(NetworkEvent::LoggedIn, true, false).is_some());
+    }
+
+    #[test]
+    fn a_world_packet_in_a_bundle_never_passes_the_queue() {
+        let mut q = WorldQueue::default();
+        assert!(q.admit(unload(1), true, false).is_none());
+        assert!(q.admit(unload(2), true, true).is_none());
+        assert!(is_unload(&q.replay(true).unwrap(), 1));
+        assert!(is_unload(&q.replay(true).unwrap(), 2));
+        // Nothing waiting: applies in the bundle, budget or not.
+        assert!(q.admit(unload(3), true, true).is_some());
+    }
+
+    #[test]
+    fn chunk_and_block_packets_wait_together() {
+        let unload = NetworkEvent::ChunkUnloaded {
+            pos: crate::position::ChunkPos::new(0, 0),
+        };
+        assert_eq!(lane(&unload), Lane::World);
+        assert_eq!(lane(&NetworkEvent::Ping { id: 1 }), Lane::Independent);
+    }
+
+    #[test]
+    fn state_changes_are_barriers() {
+        assert_eq!(lane(&NetworkEvent::LoggedIn), Lane::Barrier);
+        assert_eq!(lane(&NetworkEvent::WinGame), Lane::Barrier);
+    }
+}

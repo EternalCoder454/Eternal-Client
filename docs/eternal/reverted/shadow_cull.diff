@@ -1,0 +1,289 @@
+--- a/pomme-client/src/renderer/chunk/buffer.rs
++++ b/pomme-client/src/renderer/chunk/buffer.rs
+@@ -390,7 +390,10 @@
+     use_visibility: u32,
+     /// How long a section fades in.
+     fade_ms: u32,
+-    _pad: [u32; 2],
++    /// Eternal: a shadow view's horizontal reach in blocks from the eye, 0
++    /// for no limit (`shadowDistanceRenderMul`).
++    reach: f32,
++    _pad: u32,
+     /// Per arena, where its segment starts and how many sections it holds,
+     /// four to a row as std140 lays `uint` arrays out.
+     arena_base: [[u32; 4]; MAX_ARENAS / 4],
+@@ -2975,7 +2978,8 @@
+             now_ms: self.now_ms(),
+             use_visibility: u32::from(use_visibility),
+             fade_ms: self.fade_ms,
+-            _pad: [0; 2],
++            reach: 0.0,
++            _pad: 0,
+             arena_base: [[0; 4]; MAX_ARENAS / 4],
+             arena_len: [[0; 4]; MAX_ARENAS / 4],
+             light: light.map_or([0.0; 4], |l| [l[0], l[1], l[2], 1.0]), // Eternal:
+@@ -3105,11 +3109,13 @@
+         anchor: DVec3,
+         eye: DVec3,
+         toward_light: [f32; 3], // Eternal:
++        reach: f32,             // Eternal:
+     ) {
+         if self.lists.columns.is_empty() {
+             return;
+         }
+-        let data = self.frustum_data(frustum, anchor, eye, false, Some(toward_light));
++        let mut data = self.frustum_data(frustum, anchor, eye, false, Some(toward_light));
++        data.reach = reach; // Eternal:
+         // Both culls write the sections' fade.
+         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::StorageWrite);
+         let shadow = self.shadow.get_or_insert_with(|| {
+--- a/pomme-client/src/renderer/shaders/cull.comp
++++ b/pomme-client/src/renderer/shaders/cull.comp
+@@ -64,7 +64,8 @@
+     // How long a section fades in (`SectionRenderDispatcher` fade-in), 0 for
+     // none.
+     uint fade_ms;
+-    uint pad1;
++    // Eternal: a shadow view's horizontal reach from the eye, 0 for none.
++    float reach;
+     uint pad2;
+     // Per arena, where its segment of meta slots and draws starts and how
+     // many sections it holds; the rest of the segment is headroom.
+@@ -213,6 +214,9 @@
+     vec3 mn = rel + m.aabb_min.xyz;
+     vec3 mx = rel + m.aabb_max.xyz;
+ 
++    // Eternal: `shadowDistanceRenderMul` bounds a shadow view's terrain.
++    if (reach > 0.0 && (max(max(mn.x, -mx.x), 0.0) > reach || max(max(mn.z, -mx.z), 0.0) > reach)) return;
++
+     for (int i = 0; i < 6; i++) {
+         vec4 p = planes[i];
+         float d = p.x * (p.x >= 0.0 ? mx.x : mn.x)
+--- a/pomme-client/src/shaderpack/mod.rs
++++ b/pomme-client/src/shaderpack/mod.rs
+@@ -196,6 +196,14 @@
+             .unwrap_or(default)
+     }
+ 
++    /// Eternal: a `shaders.properties` number, `default` when unset or invalid.
++    pub fn property_f32(&self, name: &str, default: f32) -> f32 {
++        self.properties
++            .get(name)
++            .and_then(|v| v.trim().trim_end_matches('f').parse().ok())
++            .unwrap_or(default)
++    }
++
+     /// `program.<path>.enabled` in `shaders.properties` reading false: a
+     /// boolean expression over the pack's options, such as `!SSAO`.
+     fn disabled(&self, path: &str) -> bool {
+--- a/pomme-client/src/renderer/pipelines/shaderpack.rs
++++ b/pomme-client/src/renderer/pipelines/shaderpack.rs
+@@ -395,6 +395,9 @@
+     lightmap: (rhi::backend::TextureHandle, rhi::backend::Sampler),
+     shadow_settings: ShadowSettings,
+     pub shadow_casters: ShadowCasters,
++    /// Eternal: `shadowDistanceRenderMul` and `entityShadowDistanceMul`.
++    shadow_render_mul: f32,
++    entity_shadow_mul: f32,
+     /// Iris's `sky` directive: whether the sky starts with the horizon.
+     pub horizon: bool,
+     shadow_targets: Option<ShadowTargets>,
+@@ -691,6 +694,16 @@
+             lightmap: lightmap.texture(),
+             shadow_settings: settings.shadow.clone(),
+             shadow_casters,
++            shadow_render_mul: {
++                let mul = pack.property_f32("shadowDistanceRenderMul", -1.0);
++                tracing::info!(
++                    "shadow pass: shadowDistance {}, shadowDistanceRenderMul {mul}, entityShadowDistanceMul {}",
++                    settings.shadow.distance,
++                    pack.property_f32("entityShadowDistanceMul", 1.0)
++                );
++                mul
++            },
++            entity_shadow_mul: pack.property_f32("entityShadowDistanceMul", 1.0).max(0.0),
+             horizon: pack.property_bool("sky", true),
+             shadow_targets,
+             shadow_view_projection: Mat4::IDENTITY,
+@@ -1104,6 +1117,20 @@
+             .then_some(self.shadow_view_projection)
+     }
+ 
++    /// Eternal: how far from the eye the shadow pass draws terrain, Iris's
++    /// `shadowDistance * shadowDistanceRenderMul`; `None` for the full
++    /// render distance (a multiplier that isn't positive).
++    pub fn shadow_render_distance(&self) -> Option<f32> {
++        (self.shadow_render_mul > 0.0)
++            .then(|| self.shadow_settings.distance * self.shadow_render_mul)
++    }
++
++    /// Eternal: `entityShadowDistanceMul`, scaling the shadow pass's entity
++    /// distance.
++    pub fn entity_shadow_mul(&self) -> f32 {
++        self.entity_shadow_mul
++    }
++
+     /// Fills the frame's uniforms for every program.
+     pub fn prepare(&mut self, frame: usize, data: &PackFrame) {
+         let current = Previous {
+@@ -2179,6 +2206,20 @@
+     }
+ 
+     #[test]
++    fn shadow_render_multipliers_read_as_numbers() {
++        let pack = ShaderPack::for_test(
++            &[],
++            &[
++                ("shadowDistanceRenderMul", "1.0"),
++                ("entityShadowDistanceMul", "0.5f"),
++            ],
++        );
++        assert_eq!(pack.property_f32("shadowDistanceRenderMul", -1.0), 1.0);
++        assert_eq!(pack.property_f32("entityShadowDistanceMul", 1.0), 0.5);
++        assert_eq!(pack.property_f32("missing", -1.0), -1.0);
++    }
++
++    #[test]
+     fn shadow_casters_follow_the_properties() {
+         let casters = |properties| ShadowCasters::read(&ShaderPack::for_test(&[], properties));
+         let iris = casters(&[]);
+--- a/pomme-client/src/renderer/mod.rs
++++ b/pomme-client/src/renderer/mod.rs
+@@ -1413,8 +1413,20 @@
+             let planes = Camera::planes_from_view_projection(shadow);
+             let light =
+                 chunk::shadow_light::toward_light(shadow).map_or([0.0; 3], |l| l.to_array()); // Eternal:
+-            self.chunk_buffers
+-                .dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye, light);
++            self.chunk_buffers.dispatch_shadow_cull(
++                device,
++                encoder,
++                frame,
++                &planes,
++                anchor,
++                eye,
++                light,
++                if std::env::var_os("ETERNAL_NO_SHADOW_CULL").is_some() {
++                    0.0
++                } else {
++                    pack.shadow_render_distance().unwrap_or(0.0)
++                }, // TEMP
++            );
+             planes
+         });
+ 
+@@ -1439,9 +1451,17 @@
+             }
+         };
+         let cull_distance = entity_cull_distance(*render_distance);
++        // Eternal: Iris's shadow render distance, and the entities' share.
++        let off = std::env::var_os("ETERNAL_NO_SHADOW_CULL").is_some(); // TEMP
++        let shadow_reach = pack.shadow_render_distance().filter(|_| !off);
++        let shadow_entity_distance = shadow_reach.unwrap_or(cull_distance)
++            * if off { 1.0 } else { pack.entity_shadow_mul() };
+         let entity_renderer = &mut self.entity_renderer;
+-        let mut draw_entities =
+-            |pack: &mut PackRenderer, geometry, frustum: &[[f32; 4]; 6], shadow| {
++        let mut draw_entities = |pack: &mut PackRenderer,
++                                 geometry,
++                                 frustum: &[[f32; 4]; 6],
++                                 shadow,
++                                 cull_distance: f32| {
+             if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
+             {
+                 entity_renderer.pack_binding = Some(binding);
+@@ -1476,12 +1496,27 @@
+             }
+         };
+         let block_entity_pipeline = &mut self.block_entity_pipeline;
++        let mut shadow_block_entities = Vec::new(); // Eternal:
+         let mut draw_block_entities = |pack: &mut PackRenderer, geometry| {
+             if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
+             {
+                 block_entity_pipeline.pack_binding = Some(binding);
+                 let items = if geometry == PackGeometry::ShadowBlockEntities {
+-                    block_entities.items
++                    // Eternal: only those the shadow view reaches.
++                    shadow_block_entities.clear();
++                    if let Some(planes) = &shadow_planes {
++                        let reach = shadow_reach.unwrap_or(cull_distance);
++                        shadow_block_entities.extend(
++                            block_entities
++                                .items
++                                .iter()
++                                .filter(|info| {
++                                    off || shadow_block_entity_visible(info, planes, eye, reach)
++                                })
++                                .cloned(),
++                        );
++                    }
++                    &shadow_block_entities[..]
+                 } else {
+                     block_entities.camera()
+                 };
+@@ -1493,7 +1528,6 @@
+ 
+         // Iris's shadow pass: terrain, entities and block entities from the
+         // sun or moon, `shadowtex1` copied before its translucents.
+-        // TODO: `shadowDistanceRenderMul` and `entityShadowDistanceMul`.
+         if let Some(planes) = shadow_planes {
+             terrain(&mut pack, PackGeometry::ShadowTerrain, View::Shadow);
+             let casters = DrawTarget::Shadow(pack.shadow_casters);
+@@ -1502,6 +1536,7 @@
+                 PackGeometry::ShadowEntities,
+                 &planes,
+                 casters,
++                shadow_entity_distance, // Eternal:
+             );
+             draw_block_entities(&mut pack, PackGeometry::ShadowBlockEntities);
+             pack.copy_opaque_depth(encoder, true);
+@@ -1530,6 +1565,7 @@
+             PackGeometry::Entities,
+             &frustum,
+             DrawTarget::Camera,
++            cull_distance,
+         );
+         draw_block_entities(&mut pack, PackGeometry::BlockEntities);
+         // TODO: `separateEntityDraws`, which draws these after translucent
+@@ -4679,6 +4715,30 @@
+ 
+ /// Entities aren't sent beyond the server's tracking range; a generous
+ /// render-distance cap just trims anything stray.
++/// Eternal: whether a block entity can cast into the shadow view: a
++/// generous sphere around its block (banners and signs rise past one) against
++/// the shadow frustum and the pass's horizontal reach.
++fn shadow_block_entity_visible(
++    info: &pipelines::block_entity::BlockEntityRenderInfo,
++    planes: &[[f32; 4]; 6],
++    eye: glam::DVec3,
++    reach: f32,
++) -> bool {
++    const RADIUS: f32 = 2.5;
++    let q = (glam::dvec3(
++        f64::from(info.pos.x) + 0.5,
++        f64::from(info.pos.y) + 0.5,
++        f64::from(info.pos.z) + 0.5,
++    ) - eye)
++        .as_vec3();
++    if q.x.abs().max(q.z.abs()) > reach + RADIUS {
++        return false;
++    }
++    planes
++        .iter()
++        .all(|p| p[0] * q.x + p[1] * q.y + p[2] * q.z + p[3] >= -RADIUS)
++}
++
+ fn entity_cull_distance(render_distance: u32) -> f32 {
+     // Eternal: scaled by Entity Distance.
+     ((render_distance * 16) as f32 + 16.0) * view_options::entity_distance()
+--- a/pomme-client/src/renderer/native_shader/shadow.rs
++++ b/pomme-client/src/renderer/native_shader/shadow.rs
+@@ -323,7 +323,7 @@
+ 
+         let planes = Camera::planes_from_view_projection(matrices.view_proj_gl);
+         let light = toward_light.try_normalize().unwrap_or(Vec3::Y).to_array();
+-        chunks.dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye, light);
++        chunks.dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye, light, 0.0);
+ 
+         let depth = self.map.texture.handle();
+         encoder.transition_textures(&[TextureTransition::color(

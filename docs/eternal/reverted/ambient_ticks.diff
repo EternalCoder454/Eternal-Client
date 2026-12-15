@@ -1,0 +1,146 @@
+diff --git a/pomme-client/src/world/block/animate.rs b/pomme-client/src/world/block/animate.rs
+index 8e269e69..8d6059de 100644
+--- a/pomme-client/src/world/block/animate.rs
++++ b/pomme-client/src/world/block/animate.rs
+@@ -53,6 +53,10 @@ impl Block for AnimatedBlock {
+         &self.block_data
+     }
+ 
++    fn animates(&self) -> bool {
++        true
++    }
++
+     fn animate_tick(
+         &self,
+         _state: pomme_block::BlockState,
+diff --git a/pomme-client/src/world/block/block_registry.rs b/pomme-client/src/world/block/block_registry.rs
+index 9f2d63ef..cac17468 100644
+--- a/pomme-client/src/world/block/block_registry.rs
++++ b/pomme-client/src/world/block/block_registry.rs
+@@ -16,6 +16,12 @@ use crate::world::level::LevelContext;
+ pub trait Block {
+     fn block_data(&self) -> &BlockData;
+ 
++    /// Eternal: whether `animate_tick` does anything for this block, so a
++    /// section holding none of them is skipped without reading its blocks.
++    fn animates(&self) -> bool {
++        false
++    }
++
+     fn animate_tick(
+         &self,
+         _state: BlockState,
+@@ -190,6 +196,11 @@ impl BlockRegistry {
+         self.bindings.get(&self.definitions, state)
+     }
+ 
++    /// Eternal: whether `state`'s block has an `animate_tick`.
++    pub(crate) fn state_animates(&self, state: BlockState) -> bool {
++        self.block(state).animates()
++    }
++
+     /// Select and invoke together so callbacks receive the queried state.
+     pub(crate) fn animate_tick(
+         &self,
+diff --git a/pomme-client/src/world/chunk.rs b/pomme-client/src/world/chunk.rs
+index 25bc5c51..7a04141c 100644
+--- a/pomme-client/src/world/chunk.rs
++++ b/pomme-client/src/world/chunk.rs
+@@ -737,6 +737,29 @@ impl ChunkStore {
+         chunk.block_state(x, y, z, self.min_y)
+     }
+ 
++    /// Eternal: whether the block section at section coordinates (`sx`,
++    /// `sy`, `sz`) may hold a block `f` accepts; a missing column or section
++    /// holds none. Reads only the section's palette.
++    pub fn section_may_hold(
++        &self,
++        sx: i32,
++        sy: i32,
++        sz: i32,
++        mut f: impl FnMut(BlockState) -> bool,
++    ) -> bool {
++        let Some(chunk_lock) = self.borrow_chunk(&ChunkPos::new(sx, sz)) else {
++            return false;
++        };
++        let chunk = chunk_lock.read();
++        let Some(section) = usize::try_from(sy - self.min_section_y())
++            .ok()
++            .and_then(|i| chunk.sections.get(i))
++        else {
++            return false;
++        };
++        section.block_count != 0 && section.states.palette_any(|id| f(block_state(id)))
++    }
++
+     pub fn height(&self) -> u32 {
+         self.height
+     }
+diff --git a/pomme-client/src/world/level.rs b/pomme-client/src/world/level.rs
+index e867a488..8a1d470b 100644
+--- a/pomme-client/src/world/level.rs
++++ b/pomme-client/src/world/level.rs
+@@ -130,10 +130,25 @@ impl LevelRuntime {
+         player_pos: DVec3,
+     ) -> Vec<AnimateEffect> {
+         let mut level = LevelContext::new(chunks, block_registry.block_state_table());
++        // Eternal: sections with no animating block skip the per-sample block
++        // lookup; the random draws are unchanged.
++        let mut sections: Vec<([i32; 3], bool)> = Vec::new();
++        let animates = |sections: &mut Vec<([i32; 3], bool)>, pos: BlockPos| {
++            let key = [pos.x >> 4, pos.y >> 4, pos.z >> 4];
++            if let Some(&(_, yes)) = sections.iter().find(|(k, _)| *k == key) {
++                return yes;
++            }
++            let yes = chunks.section_may_hold(key[0], key[1], key[2], |state| {
++                block_registry.state_animates(state)
++            });
++            sections.push((key, yes));
++            yes
++        };
+         animate_tick_with_draw(
+             block_registry,
+             player_pos,
+             |radius| self.animation_rng.i32(0..radius),
++            |pos| animates(&mut sections, pos),
+             &mut level,
+             fastrand::Rng::new(),
+         );
+@@ -150,11 +165,14 @@ fn animate_tick_with_draw(
+     block_registry: &BlockRegistry,
+     player_pos: DVec3,
+     next: impl FnMut(i32) -> i32,
++    mut worth_sampling: impl FnMut(BlockPos) -> bool,
+     level: &mut LevelContext<'_>,
+     mut random: fastrand::Rng,
+ ) {
+     sample_animation_blocks(player_pos, next, |pos| {
+-        block_registry.animate_tick(pos, level, &mut random);
++        if worth_sampling(pos) {
++            block_registry.animate_tick(pos, level, &mut random);
++        }
+     });
+ }
+ 
+diff --git a/pomme-protocol/src/section.rs b/pomme-protocol/src/section.rs
+index 51bafb7e..4e88620a 100644
+--- a/pomme-protocol/src/section.rs
++++ b/pomme-protocol/src/section.rs
+@@ -309,6 +309,17 @@ impl PalettedContainer {
+             .value_for(self.storage.get(self.index(x, y, z)))
+     }
+ 
++    /// Eternal: whether any value the palette names satisfies `f`. A superset
++    /// of the values stored (a list palette may keep a value no entry uses),
++    /// and always true for a global palette, so it never says no wrongly.
++    pub fn palette_any(&self, mut f: impl FnMut(u32) -> bool) -> bool {
++        match &self.palette {
++            Palette::SingleValue(value) => f(*value),
++            Palette::List(values) => values.iter().any(|&v| f(v)),
++            Palette::Global => true,
++        }
++    }
++
+     /// The single value every entry holds, if the palette has only one.
+     pub fn single_value(&self) -> Option<u32> {
+         match self.palette {

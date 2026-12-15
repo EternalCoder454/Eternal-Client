@@ -8,6 +8,10 @@ It targets Linux and Windows alike. Platform-specific work (thread priority,
 timers, file I/O) comes with the other platform's equivalent or a `cfg`
 fallback, and performance work should help both.
 
+Performance ideas that were measured and not kept (and why, with the
+numbers and the code of each attempt) are in
+[docs/eternal/PERF_DECISIONS.md](docs/eternal/PERF_DECISIONS.md).
+
 ## Install (Linux)
 
 You need the build dependencies in [BUILDING.md](./BUILDING.md). Then run:

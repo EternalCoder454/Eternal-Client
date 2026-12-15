@@ -1,0 +1,876 @@
+diff --git a/pomme-client/src/app/phases/in_game.rs b/pomme-client/src/app/phases/in_game.rs
+index 69682718..c0b46fb2 100644
+--- a/pomme-client/src/app/phases/in_game.rs
++++ b/pomme-client/src/app/phases/in_game.rs
+@@ -7130,6 +7130,8 @@ pub fn update_game(
+     let hide_cursor = game.input_live() && !game.dead && core.input.is_cursor_captured();
+     // Eternal: the shader keys (reload, toggle, pack list).
+     crate::app::phases::shader_keys::update(core, gfx, game);
++    // Eternal: Distant Terrain AO.
++    core.menu.distant_ao.publish();
+     // Eternal: the built-in native shader entries.
+     let native_style = core
+         .menu
+diff --git a/pomme-client/src/harness/exec.rs b/pomme-client/src/harness/exec.rs
+index e8d5dc51..de0e0752 100644
+--- a/pomme-client/src/harness/exec.rs
++++ b/pomme-client/src/harness/exec.rs
+@@ -380,6 +380,12 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
+     if let Some(on) = options.native_shadows {
+         core.menu.native_shader.shadows = on; // Eternal
+     }
++    if let Some(mode) = options.native_shadow_updates {
++        core.menu.native_shader.shadow_updates = mode; // Eternal
++    }
++    if let Some(ao) = options.distant_ao {
++        core.menu.distant_ao = ao; // Eternal
++    }
+     if let Some(limit) = options.unfocused_fps {
+         core.menu.unfocused_fps = limit;
+     }
+diff --git a/pomme-client/src/harness/protocol.rs b/pomme-client/src/harness/protocol.rs
+index fb14be39..ff546757 100644
+--- a/pomme-client/src/harness/protocol.rs
++++ b/pomme-client/src/harness/protocol.rs
+@@ -189,8 +189,13 @@ pub struct OptionSet {
+     pub inactivity_fps_limit: Option<crate::ui::menu::InactivityFpsLimit>,
+     /// Eternal: Unfocused FPS: `off`, `15`, `30` or `60`.
+     pub unfocused_fps: Option<crate::ui::menu::UnfocusedFps>,
++    /// Eternal: Distant Terrain AO: `high`, `low` or `off`.
++    pub distant_ao: Option<crate::ui::menu::DistantAo>,
+     /// Eternal: the native shader's Shadows toggle.
+     pub native_shadows: Option<bool>,
++    /// Eternal: the native shader's Shadow Updates: `every_frame`, `smart` or
++    /// `half_rate`.
++    pub native_shadow_updates: Option<crate::renderer::native_shader::settings::ShadowUpdates>,
+     /// Skin Customization toggles to set, shown or not, by part.
+     pub skin_parts: Option<std::collections::BTreeMap<crate::player::PlayerModelPart, bool>>,
+     /// GUI Scale: a scale, or 0 for Auto.
+diff --git a/pomme-client/src/harness/script.rs b/pomme-client/src/harness/script.rs
+index 59fc30fd..9151659c 100644
+--- a/pomme-client/src/harness/script.rs
++++ b/pomme-client/src/harness/script.rs
+@@ -1472,7 +1472,9 @@ wait_ms = 1"
+                 chunk_fade: None,
+                 inactivity_fps_limit: None,
+                 unfocused_fps: None,
++                distant_ao: None,
+                 native_shadows: None,
++                native_shadow_updates: None,
+                 skin_parts: None,
+                 gui_scale: None,
+                 mipmap_levels: None,
+diff --git a/pomme-client/src/renderer/pipelines/distant.rs b/pomme-client/src/renderer/pipelines/distant.rs
+index dfcddcf8..c24aff4b 100644
+--- a/pomme-client/src/renderer/pipelines/distant.rs
++++ b/pomme-client/src/renderer/pipelines/distant.rs
+@@ -1135,8 +1135,18 @@ impl DistantPipeline {
+         let inverse = camera.distant_view_projection(DISTANT_FAR).inverse();
+         let mut constants = inverse.to_cols_array().to_vec();
+         let pixel = 2.0 * (camera.render_fov_radians() * 0.5).tan() / targets.height as f32;
+-        constants.extend([-start * scale, scale, pixel, DISTANT_AO_STRENGTH]);
+-        constants.extend(crossfade_constants(render_distance_blocks));
++        // Eternal: Distant Terrain AO: off, or its sample count in the
++        // crossfade's spare slot.
++        let ao_samples = crate::ui::menu::DistantAo::current().samples();
++        let strength = if ao_samples == 0 {
++            0.0
++        } else {
++            DISTANT_AO_STRENGTH
++        };
++        constants.extend([-start * scale, scale, pixel, strength]);
++        let mut crossfade = crossfade_constants(render_distance_blocks);
++        crossfade[2] = ao_samples as f32;
++        constants.extend(crossfade);
+         Some((targets, constants))
+     }
+ 
+diff --git a/pomme-client/src/renderer/shaders/distant_blit.frag b/pomme-client/src/renderer/shaders/distant_blit.frag
+index a5e768c4..86a047dc 100644
+--- a/pomme-client/src/renderer/shaders/distant_blit.frag
++++ b/pomme-client/src/renderer/shaders/distant_blit.frag
+@@ -33,7 +33,7 @@ const float HAZE = 0.6;
+ 
+ // The ambient occlusion's reach on screen, in pixels, and its samples.
+ const float AO_RADIUS_PIXELS = 16.0;
+-const int AO_SAMPLES = 16;
++// Eternal: the samples a pixel takes come from `crossfade.z` (Distant Terrain AO).
+ 
+ // The point drawn at `pixel`, camera-relative, or false where the chunks
+ // drew or nothing did.
+@@ -74,8 +74,9 @@ float ambient_occlusion(ivec2 pixel, vec3 point) {
+     // Interleaved gradient noise turns the spiral a pixel at a time.
+     float turn = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+     float occlusion = 0.0;
+-    for (int i = 0; i < AO_SAMPLES; i++) {
+-        float t = (float(i) + 0.5) / float(AO_SAMPLES);
++    int ao_samples = int(crossfade.z);
++    for (int i = 0; i < ao_samples; i++) {
++        float t = (float(i) + 0.5) / float(ao_samples);
+         float angle = (float(i) * 2.39996323 + turn * 6.2831853);
+         vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(t) * AO_RADIUS_PIXELS;
+         vec3 sample_point;
+@@ -90,7 +91,7 @@ float ambient_occlusion(ivec2 pixel, vec3 point) {
+         float falloff = clamp(1.0 - reach / radius, 0.0, 1.0);
+         occlusion += max(dot(normal, to / reach) - 0.15, 0.0) * falloff;
+     }
+-    return clamp(1.0 - fade.w * occlusion * 2.0 / float(AO_SAMPLES), 0.0, 1.0);
++    return clamp(1.0 - fade.w * occlusion * 2.0 / float(ao_samples), 0.0, 1.0);
+ }
+ 
+ void main() {
+diff --git a/pomme-client/src/renderer/shaders/native/native_distant_blit.frag b/pomme-client/src/renderer/shaders/native/native_distant_blit.frag
+index caac1cc0..560de620 100644
+--- a/pomme-client/src/renderer/shaders/native/native_distant_blit.frag
++++ b/pomme-client/src/renderer/shaders/native/native_distant_blit.frag
+@@ -36,7 +36,7 @@ layout(location = 0) in vec2 v_uv;
+ layout(location = 0) out vec4 out_color;
+ 
+ const float AO_RADIUS_PIXELS = 16.0;
+-const int AO_SAMPLES = 16;
++// Eternal: the samples a pixel takes come from `crossfade.z` (Distant Terrain AO).
+ 
+ // The point drawn at `pixel`, camera-relative, or false where the chunks
+ // drew or nothing did.
+@@ -78,8 +78,9 @@ float ambient_occlusion(ivec2 pixel, ivec2 size, vec3 point, vec3 normal) {
+     float radius = AO_RADIUS_PIXELS * fade.z * length(point);
+     float turn = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+     float occlusion = 0.0;
+-    for (int i = 0; i < AO_SAMPLES; i++) {
+-        float t = (float(i) + 0.5) / float(AO_SAMPLES);
++    int ao_samples = int(crossfade.z);
++    for (int i = 0; i < ao_samples; i++) {
++        float t = (float(i) + 0.5) / float(ao_samples);
+         float angle = (float(i) * 2.39996323 + turn * 6.2831853);
+         vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(t) * AO_RADIUS_PIXELS;
+         vec3 sample_point;
+@@ -94,7 +95,7 @@ float ambient_occlusion(ivec2 pixel, ivec2 size, vec3 point, vec3 normal) {
+         float falloff = clamp(1.0 - reach / radius, 0.0, 1.0);
+         occlusion += max(dot(normal, to / reach) - 0.15, 0.0) * falloff;
+     }
+-    return clamp(1.0 - fade.w * occlusion * 2.0 / float(AO_SAMPLES), 0.0, 1.0);
++    return clamp(1.0 - fade.w * occlusion * 2.0 / float(ao_samples), 0.0, 1.0);
+ }
+ 
+ void main() {
+diff --git a/pomme-client/src/ui/menu/mod.rs b/pomme-client/src/ui/menu/mod.rs
+index ffbfd904..4d45e8ba 100644
+--- a/pomme-client/src/ui/menu/mod.rs
++++ b/pomme-client/src/ui/menu/mod.rs
+@@ -36,6 +36,7 @@ pub(crate) use options::{apply_resource_pack_options, sync_resource_packs};
+ mod servers;
+ mod splash;
+ pub(crate) use splash::java_lines;
++pub(crate) mod distant_ao; // Eternal
+ mod native_shader_options; // Eternal
+ mod title_screen;
+ pub(crate) mod unfocused_fps; // Eternal
+@@ -216,6 +217,9 @@ struct Settings {
+     // Eternal: see `unfocused_fps`.
+     #[serde(default)]
+     unfocused_fps: UnfocusedFps,
++    // Eternal: see `distant_ao`.
++    #[serde(default)]
++    distant_ao: DistantAo,
+     // Eternal: the built-in native shader's options.
+     #[serde(default)]
+     native_shader: crate::renderer::native_shader::settings::NativeShaderSettings,
+@@ -340,6 +344,7 @@ impl InactivityFpsLimit {
+     }
+ }
+ 
++pub use distant_ao::DistantAo; // Eternal
+ pub use unfocused_fps::UnfocusedFps; // Eternal
+ 
+ const CHUNK_DETAIL_MIN: u32 = 8;
+@@ -562,6 +567,7 @@ impl Default for Settings {
+             max_framerate: 120,
+             inactivity_fps_limit: InactivityFpsLimit::default(),
+             unfocused_fps: UnfocusedFps::default(),
++            distant_ao: DistantAo::default(),
+             native_shader: Default::default(),
+             show_online_status: true,
+             presence_sharing: crate::online::PresenceSharing::default(),
+@@ -1352,6 +1358,8 @@ pub struct MainMenu {
+     pub inactivity_fps_limit: InactivityFpsLimit,
+     /// Eternal: see `unfocused_fps`.
+     pub unfocused_fps: UnfocusedFps,
++    /// Eternal: see `distant_ao`.
++    pub distant_ao: DistantAo,
+     /// Eternal: the built-in native shader's options.
+     pub native_shader: crate::renderer::native_shader::settings::NativeShaderSettings,
+     pub debug_entries: crate::ui::debug_entries::DebugEntries,
+@@ -1627,6 +1635,7 @@ impl MainMenu {
+             max_framerate: settings.max_framerate,
+             inactivity_fps_limit: settings.inactivity_fps_limit,
+             unfocused_fps: settings.unfocused_fps,
++            distant_ao: settings.distant_ao,
+             native_shader: settings.native_shader,
+             debug_entries: crate::ui::debug_entries::DebugEntries::load(game_dir),
+             show_online_status: settings.show_online_status,
+@@ -1979,6 +1988,7 @@ impl MainMenu {
+                 max_framerate: self.max_framerate,
+                 inactivity_fps_limit: self.inactivity_fps_limit,
+                 unfocused_fps: self.unfocused_fps,
++                distant_ao: self.distant_ao,
+                 native_shader: self.native_shader,
+                 show_online_status: self.show_online_status,
+                 presence_sharing: self.presence_sharing,
+diff --git a/pomme-client/src/ui/menu/options.rs b/pomme-client/src/ui/menu/options.rs
+index 05f4fbcd..8af7a4fa 100644
+--- a/pomme-client/src/ui/menu/options.rs
++++ b/pomme-client/src/ui/menu/options.rs
+@@ -1666,6 +1666,10 @@ impl MainMenu {
+             self.native_shader.shadows = !self.native_shader.shadows;
+             self.save_settings(key_bindings);
+         }
++        if label.starts_with(super::native_shader_options::SHADOW_UPDATES) {
++            self.native_shader.shadow_updates = self.native_shader.shadow_updates.cycle();
++            self.save_settings(key_bindings);
++        }
+         if label.starts_with(super::native_shader_options::WAVING) {
+             self.native_shader.waving_foliage = !self.native_shader.waving_foliage;
+             self.save_settings(key_bindings);
+@@ -1691,6 +1695,10 @@ impl MainMenu {
+             self.unfocused_fps = self.unfocused_fps.cycle();
+             self.save_settings(key_bindings);
+         }
++        if label.starts_with(super::distant_ao::LABEL) {
++            self.distant_ao = self.distant_ao.cycle(); // Eternal
++            self.save_settings(key_bindings);
++        }
+         if label.starts_with("Attack Indicator:") {
+             self.attack_indicator = self.attack_indicator.cycle();
+             self.save_settings(key_bindings);
+diff --git a/pomme-client/src/ui/menu/options/video_settings.rs b/pomme-client/src/ui/menu/options/video_settings.rs
+index 9a958c0b..9a6d3fb5 100644
+--- a/pomme-client/src/ui/menu/options/video_settings.rs
++++ b/pomme-client/src/ui/menu/options/video_settings.rs
+@@ -612,6 +612,16 @@ impl MainMenu {
+                              there.",
+                             "Medium",
+                         ),
++                        // Eternal: see `distant_ao`.
++                        button(
++                            format!(
++                                "{} {}",
++                                super::super::distant_ao::LABEL,
++                                self.distant_ao.label()
++                            ),
++                            self.distant_ao.tooltip(),
++                            "Medium",
++                        ),
+                     ],
+                     vec![
+                         button(
+@@ -710,6 +720,21 @@ impl MainMenu {
+                     shadows.enabled = self.native_shader_selected();
+                     shadows
+                 },
++                {
++                    let mut updates = button(
++                        format!(
++                            "{} {}",
++                            super::super::native_shader_options::SHADOW_UPDATES,
++                            self.native_shader.shadow_updates.label()
++                        ),
++                        "How often the built-in shaders redraw the shadow map. Smart keeps it while \
++                         the view, sun and terrain are unchanged; Half Rate also redraws at most \
++                         every other frame while you move.",
++                        "Low",
++                    );
++                    updates.enabled = self.native_shader_selected();
++                    updates
++                },
+                 {
+                     let mut waving = button(
+                         format!(
+diff --git a/pomme-client/src/ui/menu/distant_ao.rs b/pomme-client/src/ui/menu/distant_ao.rs
+new file mode 100644
+index 00000000..696eafcd
+--- /dev/null
++++ b/pomme-client/src/ui/menu/distant_ao.rs
+@@ -0,0 +1,93 @@
++//! Eternal: the "Distant Terrain AO" video option. The ambient occlusion
++//! that shades distant terrain's creases costs about 20 depth reads a
++//! pixel; Low takes half the samples, Off none.
++
++use std::sync::atomic::{AtomicU8, Ordering};
++
++use serde::{Deserialize, Serialize};
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
++#[serde(rename_all = "lowercase")]
++pub enum DistantAo {
++    #[default]
++    High,
++    Low,
++    Off,
++}
++
++pub(super) const LABEL: &str = "Distant Terrain AO:";
++
++/// What the renderer reads: the menu publishes its setting each frame.
++static CURRENT: AtomicU8 = AtomicU8::new(0);
++
++impl DistantAo {
++    pub(super) fn cycle(self) -> Self {
++        match self {
++            Self::High => Self::Low,
++            Self::Low => Self::Off,
++            Self::Off => Self::High,
++        }
++    }
++
++    pub(super) fn label(self) -> &'static str {
++        match self {
++            Self::High => "High",
++            Self::Low => "Low",
++            Self::Off => "Off",
++        }
++    }
++
++    pub(super) fn tooltip(self) -> &'static str {
++        "The soft shading in the creases of distant terrain. High is the full effect; Low \
++         takes half the samples, a little grainier and cheaper on the graphics card; Off \
++         draws distant terrain flat."
++    }
++
++    /// How many depth samples a pixel takes, 0 for none.
++    pub fn samples(self) -> u32 {
++        match self {
++            Self::High => 16,
++            Self::Low => 8,
++            Self::Off => 0,
++        }
++    }
++
++    /// Hands this setting to the renderer.
++    pub fn publish(self) {
++        CURRENT.store(self as u8, Ordering::Relaxed);
++    }
++
++    /// The setting last published.
++    pub fn current() -> Self {
++        match CURRENT.load(Ordering::Relaxed) {
++            1 => Self::Low,
++            2 => Self::Off,
++            _ => Self::High,
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn it_cycles_and_defaults_to_high() {
++        assert_eq!(DistantAo::default(), DistantAo::High);
++        assert_eq!(DistantAo::High.cycle().cycle().cycle(), DistantAo::High);
++        assert_eq!(DistantAo::Low.samples(), 8);
++        assert_eq!(DistantAo::Off.samples(), 0);
++    }
++
++    #[test]
++    fn it_round_trips() {
++        assert_eq!(serde_json::to_string(&DistantAo::Low).unwrap(), r#""low""#);
++        assert_eq!(
++            serde_json::from_str::<DistantAo>(r#""off""#).unwrap(),
++            DistantAo::Off
++        );
++        DistantAo::Low.publish();
++        assert_eq!(DistantAo::current(), DistantAo::Low);
++        DistantAo::High.publish();
++    }
++}
+diff --git a/tests/ingame/perf/eternal_distant_ao.toml b/tests/ingame/perf/eternal_distant_ao.toml
+new file mode 100644
+index 00000000..cf24d524
+--- /dev/null
++++ b/tests/ingame/perf/eternal_distant_ao.toml
+@@ -0,0 +1,121 @@
++# Eternal: a GPU timing run for Distant Terrain AO: frame_times at each setting with distant terrain filling the view. The land past the render distance is shot at
++# each setting (high, low, off) from two views along hills and forest; High
++# is the full effect, Low half its samples, Off none. Vanilla path.
++
++server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
++
++[[step]]
++wait_ms = 2000
++
++[[step]]
++option = { render_distance = 12, distant_terrain = 64, render_scale = 150, vsync = false, max_framerate = 260 }
++
++[[step]]
++chat = "/gamemode spectator"
++
++[[step]]
++chat = "/time set 4000"
++
++[[step]]
++chat = "/gamerule doDaylightCycle false"
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 20000
++
++[[step]]
++expect = { terrain = "settled" }
++timeout_ms = 60000
++
++# Shrunk so the land is drawn as distant terrain, not chunks.
++[[step]]
++option = { render_distance = 2 }
++
++[[step]]
++wait_ms = 6000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++chat = "/tp @s -120 100 160 200 20"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_b"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_b"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_b"
++
++[[step]]
++frame_times = { ms = 6000 }
+diff --git a/tests/ingame/perf/eternal_distant_ao_classic.toml b/tests/ingame/perf/eternal_distant_ao_classic.toml
+new file mode 100644
+index 00000000..0b187b2d
+--- /dev/null
++++ b/tests/ingame/perf/eternal_distant_ao_classic.toml
+@@ -0,0 +1,130 @@
++# Eternal: a GPU timing run for Distant Terrain AO: frame_times at each setting with distant terrain filling the view. The land past the render distance is shot at
++# each setting (high, low, off) from two views along hills and forest; High
++# is the full effect, Low half its samples, Off none. Eternal Classic.
++
++server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
++
++[[step]]
++wait_ms = 2000
++
++[[step]]
++option = { render_distance = 12, distant_terrain = 64, render_scale = 150, vsync = false, max_framerate = 260 }
++
++[[step]]
++chat = "/gamemode spectator"
++
++[[step]]
++chat = "/time set 4000"
++
++[[step]]
++chat = "/gamerule doDaylightCycle false"
++
++[[step]]
++press = { action = "key.toggleGui" }
++
++[[step]]
++option = { shader_pack = "Eternal Classic" }
++
++[[step]]
++wait_ms = 15000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 20000
++
++[[step]]
++expect = { terrain = "settled" }
++timeout_ms = 60000
++
++# Shrunk so the land is drawn as distant terrain, not chunks.
++[[step]]
++option = { render_distance = 2 }
++
++[[step]]
++wait_ms = 6000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_a"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++chat = "/tp @s -120 100 160 200 20"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_b"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_b"
++
++[[step]]
++frame_times = { ms = 6000 }
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_b"
++
++[[step]]
++frame_times = { ms = 6000 }
+diff --git a/tests/ingame/world/distant_ao.toml b/tests/ingame/world/distant_ao.toml
+new file mode 100644
+index 00000000..0361f158
+--- /dev/null
++++ b/tests/ingame/world/distant_ao.toml
+@@ -0,0 +1,103 @@
++# Eternal: Distant Terrain AO. The land past the render distance is shot at
++# each setting (high, low, off) from two views along hills and forest; High
++# is the full effect, Low half its samples, Off none. Vanilla path.
++
++server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
++
++[[step]]
++wait_ms = 2000
++
++[[step]]
++option = { render_distance = 12, distant_terrain = 64, render_scale = 150, vsync = false, max_framerate = 260 }
++
++[[step]]
++chat = "/gamemode spectator"
++
++[[step]]
++chat = "/time set 4000"
++
++[[step]]
++chat = "/gamerule doDaylightCycle false"
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 20000
++
++[[step]]
++expect = { terrain = "settled" }
++timeout_ms = 60000
++
++# Shrunk so the land is drawn as distant terrain, not chunks.
++[[step]]
++option = { render_distance = 2 }
++
++[[step]]
++wait_ms = 6000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_a"
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_a"
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_a"
++
++[[step]]
++chat = "/tp @s -120 100 160 200 20"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_b"
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_b"
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_b"
+diff --git a/tests/ingame/world/distant_ao_classic.toml b/tests/ingame/world/distant_ao_classic.toml
+new file mode 100644
+index 00000000..69867048
+--- /dev/null
++++ b/tests/ingame/world/distant_ao_classic.toml
+@@ -0,0 +1,112 @@
++# Eternal: Distant Terrain AO. The land past the render distance is shot at
++# each setting (high, low, off) from two views along hills and forest; High
++# is the full effect, Low half its samples, Off none. Eternal Classic.
++
++server_properties = { "level-type" = "minecraft:normal", "level-seed" = "8675309", "spawn-protection" = 0, "view-distance" = 12, "simulation-distance" = 6 }
++
++[[step]]
++wait_ms = 2000
++
++[[step]]
++option = { render_distance = 12, distant_terrain = 64, render_scale = 150, vsync = false, max_framerate = 260 }
++
++[[step]]
++chat = "/gamemode spectator"
++
++[[step]]
++chat = "/time set 4000"
++
++[[step]]
++chat = "/gamerule doDaylightCycle false"
++
++[[step]]
++press = { action = "key.toggleGui" }
++
++[[step]]
++option = { shader_pack = "Eternal Classic" }
++
++[[step]]
++wait_ms = 15000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 20000
++
++[[step]]
++expect = { terrain = "settled" }
++timeout_ms = 60000
++
++# Shrunk so the land is drawn as distant terrain, not chunks.
++[[step]]
++option = { render_distance = 2 }
++
++[[step]]
++wait_ms = 6000
++
++[[step]]
++chat = "/tp @s -120 100 160 45 25"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_a"
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_a"
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_a"
++
++[[step]]
++chat = "/tp @s -120 100 160 200 20"
++
++[[step]]
++wait_ms = 2500
++
++[[step]]
++option = { distant_ao = "high" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "high_b"
++
++[[step]]
++option = { distant_ao = "low" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "low_b"
++
++[[step]]
++option = { distant_ao = "off" }
++
++[[step]]
++wait_ms = 1500
++
++[[step]]
++screenshot = "off_b"

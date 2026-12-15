@@ -1,0 +1,86 @@
+diff --git a/pomme-client/src/app/core.rs b/pomme-client/src/app/core.rs
+index 230768b2..b7808822 100644
+--- a/pomme-client/src/app/core.rs
++++ b/pomme-client/src/app/core.rs
+@@ -188,7 +188,9 @@ fn starts_new_level(login: bool, old_dimension: &str, dimension: &str) -> bool {
+ 
+ /// Whether the rest of the queue may wait for the next frame: only once the
+ /// chunk budget is spent and while this frame owes no tick, so every packet
+-/// received before a tick is handled before it runs.
++/// received before a tick is handled before it runs. (Eternal: a frame that
++/// does owe a tick holds only chunk and block packets, in
++/// `app::packet_lanes`, and handles all the others.)
+ fn defer_packets(chunk_work: std::time::Duration, tick_accumulator: f32) -> bool {
+     chunk_work >= CHUNK_PACKET_BUDGET && tick_accumulator < crate::app::TICK_RATE
+ }
+@@ -2918,10 +2920,33 @@ impl AppCore {
+             // `PacketBundlePacker`), whatever the chunk budget says.
+             && (game.bundle.has_ready()
+                 || !defer_packets(chunk_work / scale, self.tick_accumulator))
+-            && let Some(event) = game
+-                .bundle
+-                .next(|| rx.try_recv().ok(), |e| matches!(e, NetworkEvent::BundleDelimiter))
++            && let Some((event, bundled)) = {
++                // Eternal: chunk packets a tick frame held replay first, in
++                // order, then what's newly received.
++                let spent = chunk_work / scale >= CHUNK_PACKET_BUDGET;
++                if let Some(event) = game.world_queue.replay(spent) {
++                    Some((event, None))
++                } else {
++                    let was_ready = game.bundle.has_ready();
++                    game.bundle
++                        .next(|| rx.try_recv().ok(), |e| matches!(e, NetworkEvent::BundleDelimiter))
++                        .map(|event| (event, Some((was_ready, spent))))
++                }
++            }
+         {
++            // Eternal: on a frame that owes a tick the loop doesn't stop at
++            // the chunk budget; chunk and block packets wait in
++            // `world_queue` instead and the rest keep their place.
++            let event = match bundled {
++                None => event,
++                Some((was_ready, spent)) => {
++                    let in_bundle = was_ready || game.bundle.has_ready();
++                    match game.world_queue.admit(event, spent, in_bundle) {
++                        Some(event) => event,
++                        None => continue,
++                    }
++                }
++            };
+             let chunk_packet = matches!(
+                 event,
+                 NetworkEvent::ChunkLoaded { .. }
+diff --git a/pomme-client/src/app/mod.rs b/pomme-client/src/app/mod.rs
+index db6333eb..7d196252 100644
+--- a/pomme-client/src/app/mod.rs
++++ b/pomme-client/src/app/mod.rs
+@@ -12,6 +12,7 @@ mod guardian;
+ mod illusioner;
+ pub mod input;
+ mod install;
++pub(crate) mod packet_lanes; // Eternal: chunk packets on tick frames
+ mod rejoin; // Eternal: rejoin as the version a server asks for
+ mod window_icon;
+ pub(crate) use equipment_break::slot_for_event as equipment_break_slot;
+diff --git a/pomme-client/src/app/phases/in_game.rs b/pomme-client/src/app/phases/in_game.rs
+index 92cc7bfa..fefdd203 100644
+--- a/pomme-client/src/app/phases/in_game.rs
++++ b/pomme-client/src/app/phases/in_game.rs
+@@ -437,6 +437,9 @@ pub struct GameState {
+     pub hold_packets: bool,
+     /// Eternal: `bundle_delimiter` batching.
+     pub bundle: crate::net::bundle::BundleAssembler<crate::net::NetworkEvent>,
++    /// Eternal: chunk and block packets held behind the chunk budget on a
++    /// tick frame (`app::packet_lanes`).
++    pub world_queue: crate::app::packet_lanes::WorldQueue,
+     /// Eternal: what the once-skipped packets left; see `world::server_state`.
+     pub server: crate::world::server_state::ServerState,
+     /// F3+F4 game-mode switcher overlay, while open.
+@@ -786,6 +789,7 @@ impl GameState {
+             deterministic: false,
+             hold_packets: false,
+             bundle: Default::default(),
++            world_queue: Default::default(),
+             server: Default::default(),
+             game_mode_switcher: None,
+             spectator: Default::default(),

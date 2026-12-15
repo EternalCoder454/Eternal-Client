@@ -1,0 +1,162 @@
+diff --git a/pomme-client/src/renderer/chunk/buffer.rs b/pomme-client/src/renderer/chunk/buffer.rs
+index c0efc447..d88aa786 100644
+--- a/pomme-client/src/renderer/chunk/buffer.rs
++++ b/pomme-client/src/renderer/chunk/buffer.rs
+@@ -108,8 +108,14 @@ const CULL_BINDINGS: &[rhi::BindGroupLayoutEntry] = &[
+ /// length per run, then the run count. Runs share the translucent count
+ /// buffer's per-arena draw counts, so there are as many at most.
+ const ORDER_HEADER_WORDS: usize = 2 * MAX_ARENAS + 1;
+-/// A draw count per arena, then an index count per arena.
+-const COUNTS_SIZE: u64 = (2 * MAX_ARENAS * size_of::<u32>()) as u64;
++/// Eternal: how many near-to-far groups a segment's sections split into; the
++/// opaque layers draw them in this order across all arenas, so early-Z sees
++/// the nearer sections first (`cull.comp`).
++const DISTANCE_BUCKETS: usize = 4;
++/// A draw count per arena, then an index count per arena, then (Eternal) a
++/// draw count per arena for each distance bucket.
++const COUNT_WORDS: usize = (2 + DISTANCE_BUCKETS) * MAX_ARENAS;
++const COUNTS_SIZE: u64 = (COUNT_WORDS * size_of::<u32>()) as u64;
+ const FRUSTUM_SIZE: u64 = size_of::<FrustumData>() as u64;
+ /// Column slots the visibility masks start with room for.
+ const INITIAL_COLUMNS: usize = 1 << 14;
+@@ -3048,11 +3054,12 @@ impl ChunkBufferStore {
+         // the draws per arena then the indices per arena.
+         (self.last_draw_count, self.last_index_count) = self.count_readbacks[frame].read(|bytes| {
+             let words: &[u32] = bytemuck::cast_slice(bytes);
+-            let (layers, _) = words.as_chunks::<{ 2 * MAX_ARENAS }>();
++            let (layers, _) = words.as_chunks::<COUNT_WORDS>();
+             let mut draws = 0;
+             let mut indices = 0;
+             for (layer, counts) in layers.iter().enumerate() {
+-                let (per_arena, per_arena_indices) = counts.split_at(MAX_ARENAS);
++                let (per_arena, rest) = counts.split_at(MAX_ARENAS);
++                let per_arena_indices = &rest[..MAX_ARENAS];
+                 if layer != Layer::Translucent as usize {
+                     draws += per_arena.iter().sum::<u32>();
+                 }
+@@ -3165,36 +3172,51 @@ impl ChunkBufferStore {
+             self.draw_water_runs(pass, indirect, count);
+             return;
+         }
+-        for (id, (slot, segment)) in self.arenas.iter().zip(&self.lists.segments).enumerate() {
+-            let Some(arena) = live(slot).filter(|_| !segment.metas.is_empty()) else {
+-                continue;
+-            };
+-            // Binding 0: the arena's packed vertices.
+-            pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
+-            pass.set_index_buffer(self.quad_indices.handle());
+-            // Eternal: an opaque layer's section draws in up to
+-            // `FACE_RUNS` runs of the faces that look at the camera.
+-            let runs = match layer {
+-                Layer::Solid | Layer::Cutout => FACE_RUNS as u32,
+-                Layer::Translucent => 1,
+-            };
+-            let max_draws = segment.metas.len() as u32 * runs;
+-            let offset = u64::from(segment.base * runs) * u64::from(stride);
+-            if self.indirect_draw.count {
+-                let count_offset = (id * size_of::<u32>()) as u64;
+-                pass.draw_indexed_indirect_count(
+-                    indirect,
+-                    offset,
+-                    count,
+-                    count_offset,
+-                    max_draws,
+-                    stride,
+-                );
+-            } else if self.indirect_draw.multi_draw {
+-                pass.draw_indexed_indirect(indirect, offset, max_draws, stride);
+-            } else {
+-                for i in 0..max_draws {
+-                    pass.draw_indexed_indirect(indirect, offset + u64::from(i * stride), 1, stride);
++        // Eternal: an opaque layer draws near to far: each distance bucket
++        // (a slice of every segment's sorted sections) over all arenas, then
++        // the next. The translucent layer has its own order and took the
++        // path above.
++        for bucket in 0..DISTANCE_BUCKETS {
++            for (id, (slot, segment)) in self.arenas.iter().zip(&self.lists.segments).enumerate() {
++                let Some(arena) = live(slot).filter(|_| !segment.metas.is_empty()) else {
++                    continue;
++                };
++                let len = segment.metas.len();
++                let chunk = len.div_ceil(DISTANCE_BUCKETS);
++                let first = bucket * chunk;
++                if first >= len {
++                    continue;
++                }
++                // Binding 0: the arena's packed vertices.
++                pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
++                pass.set_index_buffer(self.quad_indices.handle());
++                // Eternal: an opaque layer's section draws in up to
++                // `FACE_RUNS` runs of the faces that look at the camera.
++                let runs = FACE_RUNS;
++                let max_draws = ((len - first).min(chunk) * runs) as u32;
++                let offset =
++                    (segment.base as usize * runs + first * runs) as u64 * u64::from(stride);
++                if self.indirect_draw.count {
++                    let count_offset = (((2 + bucket) * MAX_ARENAS + id) * size_of::<u32>()) as u64;
++                    pass.draw_indexed_indirect_count(
++                        indirect,
++                        offset,
++                        count,
++                        count_offset,
++                        max_draws,
++                        stride,
++                    );
++                } else if self.indirect_draw.multi_draw {
++                    pass.draw_indexed_indirect(indirect, offset, max_draws, stride);
++                } else {
++                    for i in 0..max_draws {
++                        pass.draw_indexed_indirect(
++                            indirect,
++                            offset + u64::from(i * stride),
++                            1,
++                            stride,
++                        );
++                    }
+                 }
+             }
+         }
+diff --git a/pomme-client/src/renderer/shaders/cull.comp b/pomme-client/src/renderer/shaders/cull.comp
+index 88fb5a69..c7c86eaf 100644
+--- a/pomme-client/src/renderer/shaders/cull.comp
++++ b/pomme-client/src/renderer/shaders/cull.comp
+@@ -112,6 +112,13 @@ const uint FACE_RUNS = 4u;
+ // How far past a face group's plane the camera must sit before the whole
+ // group counts as turned away.
+ const float FACE_EPSILON = 0.001;
++// Eternal: the opaque layers' near-to-far groups per segment (`DISTANCE_BUCKETS`
++// in buffer.rs): the draws of the section slots [b*chunk, (b+1)*chunk) land in
++// bucket b's part of the segment, counted in draw_counts after the two
++// per-arena blocks. The CPU keeps a segment's slots sorted by distance.
++const uint DISTANCE_BUCKETS = 4u;
++uint g_bucket;
++uint g_bucket_draws;
+ 
+ // Emit one indexed draw covering [first..first+count) for this section into
+ // its arena's draws of `layer`. The per-instance attributes (origin + fade)
+@@ -127,10 +134,12 @@ void emit(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer)
+     d.vertex_offset = m.vertex_offset;
+     d.first_instance = idx;
+     if (layer == SOLID) {
+-        draws[base + atomicAdd(draw_counts[m.arena], 1u)] = d;
++        atomicAdd(draw_counts[m.arena], 1u);
++        draws[base + g_bucket_draws + atomicAdd(draw_counts[(2u + g_bucket) * MAX_ARENAS + m.arena], 1u)] = d;
+         atomicAdd(draw_counts[indices], count);
+     } else if (layer == CUTOUT) {
+-        cutout_draws[base + atomicAdd(cutout_draw_counts[m.arena], 1u)] = d;
++        atomicAdd(cutout_draw_counts[m.arena], 1u);
++        cutout_draws[base + g_bucket_draws + atomicAdd(cutout_draw_counts[(2u + g_bucket) * MAX_ARENAS + m.arena], 1u)] = d;
+         atomicAdd(cutout_draw_counts[indices], count);
+     } else {
+         water_draws[base + atomicAdd(water_draw_counts[m.arena], 1u)] = d;
+@@ -258,6 +267,10 @@ void main() {
+     }
+     uint solid_count = m.solid_index_count;
+     uint opaque_base = base * FACE_RUNS;
++    uint arena_len_here = arena_len[m.arena >> 2][m.arena & 3u];
++    uint chunk = (arena_len_here + DISTANCE_BUCKETS - 1u) / DISTANCE_BUCKETS;
++    g_bucket = min((idx - base) / chunk, DISTANCE_BUCKETS - 1u);
++    g_bucket_draws = g_bucket * chunk * FACE_RUNS;
+     emit_faces(m, opaque_base, solid_count, m.first_index, idx, SOLID, solid_quads, seen);
+     emit_faces(m, opaque_base, m.index_count - solid_count, m.first_index + solid_count, idx,
+                CUTOUT, cutout_quads, seen_cutout);
