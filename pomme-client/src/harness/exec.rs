@@ -86,7 +86,10 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         Command::Block { at } => Ok(json!(protocol::block(game, *at))),
         Command::Bind(bind) => bind_keys(core, bind),
         Command::Option(options) => set_options(core, options).inspect(|_| {
-            if options.resource_pack.is_some() || options.mipmap_levels.is_some() {
+            if options.resource_pack.is_some()
+                || options.mipmap_levels.is_some()
+                || options.anisotropy.is_some()
+            {
                 crate::ui::menu::apply_resource_pack_options(core, &mut gfx.renderer, Some(game));
             }
         }),
@@ -391,6 +394,10 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     }
     if let Some(levels) = options.mipmap_levels {
         core.menu.set_mipmap_levels_now(levels);
+    }
+    if let Some(samples) = options.anisotropy {
+        core.menu.anisotropy = samples.max(1);
+        crate::renderer::chunk::atlas::set_anisotropy(u32::from(core.menu.anisotropy));
     }
     // Eternal: the Modrinth browser's API, a local fixture in tests.
     if let Some(api) = &options.modrinth_api {

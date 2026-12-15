@@ -351,6 +351,11 @@ struct Program {
     compiled: CompiledProgram,
     /// The colortex indices its outputs write, in output order.
     draw_buffers: Vec<u8>,
+    /// Eternal: `scale.<program>`, for a full-screen program.
+    scale: Option<[f32; 3]>,
+    /// Eternal: the buffers it sets `MipmapEnabled` for, whose mips are
+    /// made before it runs and which it samples through them.
+    mipmapped: Vec<u8>,
 }
 
 impl Program {
@@ -383,9 +388,68 @@ struct ShadowColor {
 struct Buffer {
     textures: [rhi::backend::Texture; 2],
     format: rhi::TextureFormat,
+    /// Eternal: `size.buffer.<name>`, the textures' size against the screen.
+    size: BufferSize,
+    /// Eternal: mip levels, more than one when a program sets
+    /// `<buffer>MipmapEnabled`; level 0 is the one drawn into.
+    mips: u32,
     /// Which of `textures` holds the latest contents.
     current: usize,
     clear: Clear,
+}
+
+/// Eternal: Iris's `size.buffer.<name> = <width> <height>`: a fraction of
+/// the screen when either value has a decimal point, else pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BufferSize {
+    Screen,
+    Relative(f32, f32),
+    Absolute(u32, u32),
+}
+
+impl BufferSize {
+    fn parse(value: Option<&str>) -> Self {
+        let Some(value) = value else {
+            return Self::Screen;
+        };
+        let mut parts = value.split_whitespace();
+        let (Some(w), Some(h), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Self::Screen;
+        };
+        if w.contains('.') || h.contains('.') {
+            match (w.parse::<f32>(), h.parse::<f32>()) {
+                (Ok(w), Ok(h)) if w > 0.0 && h > 0.0 => Self::Relative(w, h),
+                _ => Self::Screen,
+            }
+        } else {
+            match (w.parse::<u32>(), h.parse::<u32>()) {
+                (Ok(w), Ok(h)) if w > 0 && h > 0 => Self::Absolute(w, h),
+                _ => Self::Screen,
+            }
+        }
+    }
+
+    fn extent(self, screen: rhi::Extent) -> rhi::Extent {
+        let scaled = |n: u32, f: f32| ((n as f32 * f).ceil() as u32).max(1);
+        match self {
+            Self::Screen => screen,
+            Self::Relative(w, h) => rhi::Extent {
+                width: scaled(screen.width, w),
+                height: scaled(screen.height, h),
+            },
+            Self::Absolute(width, height) => rhi::Extent { width, height },
+        }
+    }
+}
+
+/// Eternal: Iris's `scale.<program> = <scale> [<x> <y>]`: the program draws
+/// into that fraction of its buffers, from that offset (fractions too).
+fn program_scale(value: Option<&str>) -> Option<[f32; 3]> {
+    let mut parts = value?.split_whitespace().map(|v| v.parse::<f32>().ok());
+    let scale = parts.next()??;
+    let x = parts.next().flatten().unwrap_or(0.0);
+    let y = parts.next().flatten().unwrap_or(0.0);
+    (scale > 0.0 && (scale != 1.0 || x != 0.0 || y != 0.0)).then_some([scale, x, y])
 }
 
 /// What a buffer clears to each frame.
@@ -422,6 +486,8 @@ pub struct PackRenderer {
     far_depth: rhi::backend::Texture,
     nearest: rhi::backend::Sampler,
     linear: rhi::backend::Sampler,
+    /// Eternal: `linear` through every mip, for `MipmapEnabled` buffers.
+    linear_mipped: rhi::backend::Sampler,
     /// `linear` and `nearest` comparing, for `sampler2DShadow`s.
     shadow: rhi::backend::Sampler,
     shadow_nearest: rhi::backend::Sampler,
@@ -480,6 +546,9 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
         "RGB10_A2" => F::Rgb10a2Unorm,
         "R16F" | "R8_SNORM" | "R16_SNORM" => F::R16Float,
         "RG16F" | "RG8_SNORM" | "RG16_SNORM" => F::Rg16Float,
+        // Eternal: as the pack asked, where the device renders it (half the
+        // bytes of the float stand-in, which every later pass reads).
+        "RGBA8_SNORM" | "RGB8_SNORM" if rhi::backend::snorm8_renderable() => F::Rgba8Snorm,
         "RGBA16F" | "RGB16F" | "RGBA8_SNORM" | "RGB8_SNORM" | "RGBA16_SNORM" | "RGB16_SNORM" => {
             F::Rgba16Float
         }
@@ -628,6 +697,14 @@ impl PackRenderer {
             list.sort_unstable();
             list.dedup();
         }
+        // Eternal: buffers some full-screen program samples mipmapped.
+        let mut mipmapped: Vec<u8> = full_screen
+            .iter()
+            .flatten()
+            .flat_map(|c| mipmapped_buffers(&c.text))
+            .collect();
+        mipmapped.sort_unstable();
+        mipmapped.dedup();
         let shadow_targets = gbuffers.iter().any(|(g, _)| g.shadow()).then(|| {
             let size = settings.shadow.resolution.clamp(1, device.max_texture_size);
             let extent = rhi::Extent {
@@ -644,7 +721,7 @@ impl PackRenderer {
                     .map(|&i| {
                         let format = buffer_format(shadowcolor.formats.get(&i).map(String::as_str));
                         let color = ShadowColor {
-                            texture: create_color(device, extent, format),
+                            texture: create_color(device, extent, format, false),
                             format,
                             clear: buffer_clear(shadowcolor, i, Clear::Color([1.0; 4])),
                         };
@@ -657,6 +734,8 @@ impl PackRenderer {
 
         let nearest = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
         let linear = rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR);
+        let linear_mipped =
+            rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR.with_mips(16));
         // Eternal: read before `this` is built.
         let custom_textures = pack.custom_textures();
         let compare = |desc| {
@@ -743,6 +822,7 @@ impl PackRenderer {
             far_depth: create_far_depth(device),
             nearest,
             linear,
+            linear_mipped,
             shadow,
             shadow_nearest,
             frame_buffers,
@@ -773,6 +853,11 @@ impl PackRenderer {
         for index in used.into_iter().filter(|&i| (i as usize) < BUFFERS) {
             let colortex = &settings.colortex;
             let format = buffer_format(colortex.formats.get(&index).map(String::as_str));
+            let size = BufferSize::parse(buffer_property(pack, "size.buffer", index));
+            if size != BufferSize::Screen {
+                tracing::info!("Shader pack buffer colortex{index}: size {size:?}");
+            }
+            let mipped = mipmapped.contains(&index);
             let clear = buffer_clear(
                 colortex,
                 index,
@@ -785,8 +870,15 @@ impl PackRenderer {
             this.buffers.insert(
                 index,
                 Buffer {
-                    textures: [0, 1].map(|_| create_color(device, extent, format)),
+                    textures: [0, 1]
+                        .map(|_| create_color(device, size.extent(extent), format, mipped)),
                     format,
+                    size,
+                    mips: if mipped {
+                        mip_count(size.extent(extent))
+                    } else {
+                        1
+                    },
                     current: 0,
                     clear,
                 },
@@ -794,7 +886,17 @@ impl PackRenderer {
         }
 
         match this.build_programs(device, gbuffers, full_screen, final_pass) {
-            Ok(()) => Ok(this),
+            Ok(()) => {
+                // Eternal: `scale.<program>` for the full-screen programs.
+                for program in this.full_screen.iter_mut().flatten() {
+                    let name = program.compiled.path.rsplit('/').next().unwrap_or_default();
+                    program.scale = program_scale(pack.property(&format!("scale.{name}")));
+                    if let Some(scale) = program.scale {
+                        tracing::info!("Shader pack program {name}: scale {scale:?}");
+                    }
+                }
+                Ok(this)
+            }
             Err(e) => {
                 this.destroy(device);
                 Err(e)
@@ -1099,6 +1201,8 @@ impl PackRenderer {
             uniform_buffers,
             uniform_sets,
             sampler_sets: Vec::new(),
+            scale: None,
+            mipmapped: mipmapped_buffers(&compiled.text),
             compiled,
             draw_buffers,
         })
@@ -1113,6 +1217,11 @@ impl PackRenderer {
     ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
+        let mipmapped = if full_screen {
+            mipmapped_buffers(&compiled.text)
+        } else {
+            Vec::new()
+        };
         let watershadow = compiled
             .interface
             .samplers
@@ -1131,7 +1240,13 @@ impl PackRenderer {
             let (texture, sampler) = if let Some((_, _, texture)) = custom {
                 (texture.handle(), self.linear_repeat)
             } else if let Some(buffer) = colortex.and_then(|i| self.buffers.get(&i)) {
-                (buffer.textures[buffer.current].handle(), self.linear)
+                // Eternal: through its mips where the program asks for them.
+                let sampler = if buffer.mips > 1 && mipmapped.contains(&colortex.unwrap_or(0)) {
+                    self.linear_mipped
+                } else {
+                    self.linear
+                };
+                (buffer.textures[buffer.current].handle(), sampler)
             } else if let Some(shadow) = self.shadow_map(name, watershadow) {
                 shadow
             } else {
@@ -1213,6 +1328,11 @@ impl PackRenderer {
 
     /// The shadow view's projection times model-view, or `None` if the pack
     /// has no shadow pass.
+    /// Eternal: the pack's shadow settings (distances, resolution).
+    pub fn shadow_settings(&self) -> &ShadowSettings {
+        &self.shadow_settings
+    }
+
     pub fn shadow_view_projection(&self) -> Option<Mat4> {
         self.shadow_targets
             .is_some()
@@ -1654,14 +1774,53 @@ impl PackRenderer {
             let Some(p) = self.program_ref(program) else {
                 continue;
             };
-            let (pipeline, uniform_set, written) =
-                (p.pipeline, p.uniform_sets[frame], p.draw_buffers.clone());
+            let (pipeline, uniform_set, written, scale) = (
+                p.pipeline,
+                p.uniform_sets[frame],
+                p.draw_buffers.clone(),
+                p.scale,
+            );
+            // Eternal: Iris makes the mips of a `MipmapEnabled` buffer from
+            // its latest contents before the program reads it.
+            for b in p.mipmapped.clone() {
+                if let Some(buffer) = self.buffers.get(&b)
+                    && buffer.mips > 1
+                {
+                    let extent = buffer.size.extent(self.extent);
+                    make_mips(
+                        encoder,
+                        &buffer.textures[buffer.current],
+                        extent,
+                        buffer.mips,
+                    );
+                }
+            }
             // Writes go to each buffer's other texture, so the pass still
             // reads the current one.
             let attachments = self.attachments(&written, true);
             self.transition(encoder, &attachments, None, true);
-            let mut pass = self.begin(device, encoder, attachments.clone(), None, self.extent);
+            // Eternal: the size of the buffers it writes (`size.buffer`), all
+            // alike as Iris requires; the smallest if not.
+            let extent = written
+                .iter()
+                .filter_map(|b| self.buffers.get(b))
+                .map(|b| b.size.extent(self.extent))
+                .min_by_key(|e| e.width as u64 * e.height as u64)
+                .unwrap_or(self.extent);
+            let mut pass = self.begin(device, encoder, attachments.clone(), None, extent);
             pass.set_pipeline(&pipeline);
+            // Eternal: `scale.<program>`: GL's lower-left corner is row 0 in
+            // these unflipped passes.
+            if let Some([s, x, y]) = scale {
+                let px = |n: u32, f: f32| (n as f32 * f).ceil() as u32;
+                let (ox, oy) = (px(extent.width, x), px(extent.height, y));
+                pass.set_viewport(rhi::Rect {
+                    x: ox,
+                    y: oy,
+                    width: px(extent.width, s).clamp(1, extent.width.saturating_sub(ox).max(1)),
+                    height: px(extent.height, s).clamp(1, extent.height.saturating_sub(oy).max(1)),
+                });
+            }
             pass.set_bind_groups(
                 0,
                 &[uniform_set, sampler_set, self.empty_group, self.atlas_group],
@@ -1719,8 +1878,11 @@ impl PackRenderer {
             std::mem::replace(depth, create_depth(device, extent)).destroy(device);
         }
         for buffer in self.buffers.values_mut() {
+            let size = buffer.size.extent(extent);
+            let mipped = buffer.mips > 1;
+            buffer.mips = if mipped { mip_count(size) } else { 1 };
             for texture in &mut buffer.textures {
-                std::mem::replace(texture, create_color(device, extent, buffer.format))
+                std::mem::replace(texture, create_color(device, size, buffer.format, mipped))
                     .destroy(device);
             }
             buffer.current = 0;
@@ -1786,6 +1948,7 @@ impl PackRenderer {
         for sampler in [
             self.nearest,
             self.linear,
+            self.linear_mipped,
             self.linear_repeat,
             self.shadow,
             self.shadow_nearest,
@@ -1811,7 +1974,8 @@ fn attachment(
     format: rhi::TextureFormat,
 ) -> rhi::backend::ColorAttachment {
     rhi::backend::ColorAttachment {
-        texture: texture.handle(),
+        // Eternal: level 0 of a mipmapped buffer.
+        texture: texture.mip_handle(0),
         format: rhi::backend::texture_format(format),
         load: rhi::LoadOp::Load,
         store: rhi::StoreOp::Store,
@@ -1910,25 +2074,41 @@ fn create_target(
     format: rhi::TextureFormat,
     layout: TextureUse,
 ) -> rhi::backend::Texture {
+    create_target_mips(device, label, extent, format, layout, 1)
+}
+
+fn create_target_mips(
+    device: &rhi::backend::Device,
+    label: &str,
+    extent: rhi::Extent,
+    format: rhi::TextureFormat,
+    layout: TextureUse,
+    mips: u32,
+) -> rhi::backend::Texture {
     let texture = rhi::backend::Texture::new(
         device,
-        &rhi::TextureDesc::new(
-            label,
-            extent.width,
-            extent.height,
-            format,
-            rhi::TextureUsages::RENDER_ATTACHMENT
-                | rhi::TextureUsages::TEXTURE_BINDING
-                | rhi::TextureUsages::COPY_SRC
-                | rhi::TextureUsages::COPY_DST,
-        ),
+        &rhi::TextureDesc {
+            mip_levels: mips,
+            ..rhi::TextureDesc::new(
+                label,
+                extent.width,
+                extent.height,
+                format,
+                rhi::TextureUsages::RENDER_ATTACHMENT
+                    | rhi::TextureUsages::TEXTURE_BINDING
+                    | rhi::TextureUsages::COPY_SRC
+                    | rhi::TextureUsages::COPY_DST,
+            )
+        },
     );
     device.submit(|encoder| {
-        encoder.transition_textures(&[TextureTransition::color(
-            texture.handle(),
-            TextureUse::Undefined,
-            layout,
-        )]);
+        encoder.transition_textures(&[TextureTransition {
+            range: rhi::TextureRange {
+                mips,
+                ..rhi::TextureRange::BASE
+            },
+            ..TextureTransition::color(texture.handle(), TextureUse::Undefined, layout)
+        }]);
     });
     texture
 }
@@ -1947,18 +2127,115 @@ fn reversed(
         .collect()
 }
 
+/// Eternal: `<prefix>.<name>` for colortex `index` in `shaders.properties`,
+/// by its `colortexN` name or its legacy one.
+fn buffer_property<'a>(pack: &'a ShaderPack, prefix: &str, index: u8) -> Option<&'a str> {
+    const LEGACY: [&str; 8] = [
+        "gcolor",
+        "gdepth",
+        "gnormal",
+        "composite",
+        "gaux1",
+        "gaux2",
+        "gaux3",
+        "gaux4",
+    ];
+    pack.property(&format!("{prefix}.colortex{index}"))
+        .or_else(|| {
+            LEGACY
+                .get(index as usize)
+                .and_then(|name| pack.property(&format!("{prefix}.{name}")))
+        })
+}
+
 fn create_color(
     device: &rhi::backend::Device,
     extent: rhi::Extent,
     format: rhi::TextureFormat,
+    mipped: bool,
 ) -> rhi::backend::Texture {
-    create_target(
+    let mips = if mipped { mip_count(extent) } else { 1 };
+    create_target_mips(
         device,
         "pack_colortex",
         extent,
         format,
         TextureUse::ShaderRead,
+        mips,
     )
+}
+
+/// Eternal: fills levels 1.. of `texture` from level 0 by halving blits;
+/// every level is [`TextureUse::ShaderRead`] before and after.
+fn make_mips(
+    encoder: &rhi::backend::CommandEncoder,
+    texture: &rhi::backend::Texture,
+    extent: rhi::Extent,
+    mips: u32,
+) {
+    let handle = texture.handle();
+    let levels = |first_mip, mips, from, to| TextureTransition {
+        range: rhi::TextureRange {
+            first_mip,
+            mips,
+            ..rhi::TextureRange::BASE
+        },
+        ..TextureTransition::color(handle, from, to)
+    };
+    encoder.transition_textures(&[
+        levels(0, 1, TextureUse::ShaderRead, TextureUse::CopySrc),
+        levels(1, mips - 1, TextureUse::ShaderRead, TextureUse::CopyDst),
+    ]);
+    let size = |level: u32| {
+        [
+            (extent.width >> level).max(1),
+            (extent.height >> level).max(1),
+        ]
+    };
+    for level in 1..mips {
+        encoder.blit(
+            handle,
+            handle,
+            &rhi::Blit {
+                src_level: level - 1,
+                src_size: size(level - 1),
+                dst_level: level,
+                dst_size: size(level),
+                layers: 1,
+            },
+        );
+        encoder.transition_textures(&[levels(level, 1, TextureUse::CopyDst, TextureUse::CopySrc)]);
+    }
+    encoder.transition_textures(&[levels(0, mips, TextureUse::CopySrc, TextureUse::ShaderRead)]);
+}
+
+/// Eternal: a full mip chain's levels for `extent`.
+fn mip_count(extent: rhi::Extent) -> u32 {
+    32 - extent.width.max(extent.height).max(1).leading_zeros()
+}
+
+/// Eternal: the colortex indices `text` sets `<buffer>MipmapEnabled = true`
+/// for (Iris reads the `const` in comments too).
+fn mipmapped_buffers(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.split("const bool ").nth(1) else {
+            continue;
+        };
+        let Some((name, value)) = rest.split_once('=') else {
+            continue;
+        };
+        let Some(buffer) = name.trim().strip_suffix("MipmapEnabled") else {
+            continue;
+        };
+        if value.trim_start().starts_with("true")
+            && let Some(index) = buffer_index(buffer)
+            && !out.contains(&index)
+        {
+            out.push(index);
+        }
+    }
+    out
 }
 
 fn create_depth(device: &rhi::backend::Device, extent: rhi::Extent) -> rhi::backend::Texture {
@@ -2284,6 +2561,51 @@ impl UniformValues {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mipmap_enabled_buffers_are_read_from_the_program() {
+        let text = "/*\nconst bool colortex0MipmapEnabled = true;\n*/\n\
+                    const bool gaux2MipmapEnabled = true;\n\
+                    const bool colortex3MipmapEnabled = false;\n";
+        assert_eq!(super::mipmapped_buffers(text), vec![0, 5]);
+        assert_eq!(
+            super::mip_count(rhi::Extent {
+                width: 3840,
+                height: 2160
+            }),
+            12
+        );
+    }
+
+    #[test]
+    fn buffer_sizes_and_program_scales_read_like_iris() {
+        use super::{BufferSize, program_scale};
+        let screen = rhi::Extent {
+            width: 3840,
+            height: 2160,
+        };
+        assert_eq!(BufferSize::parse(None), BufferSize::Screen);
+        assert_eq!(
+            BufferSize::parse(Some("0.5 0.5")).extent(screen).width,
+            1920
+        );
+        assert_eq!(
+            BufferSize::parse(Some("0.5 0.5")).extent(screen).height,
+            1080
+        );
+        assert_eq!(
+            BufferSize::parse(Some("256 128")),
+            BufferSize::Absolute(256, 128)
+        );
+        assert_eq!(
+            BufferSize::parse(Some("REFLECTION_RES REFLECTION_RES")),
+            BufferSize::Screen
+        );
+        assert_eq!(program_scale(Some("0.4")), Some([0.4, 0.0, 0.0]));
+        assert_eq!(program_scale(Some("0.5 0.5 0.0")), Some([0.5, 0.5, 0.0]));
+        assert_eq!(program_scale(Some("1.0")), None);
+        assert_eq!(program_scale(None), None);
+    }
+
     use super::*;
 
     #[test]

@@ -80,6 +80,25 @@ pub struct ShadowSettings {
     pub depth_nearest: [bool; 2],
     /// `shadowcolorNNearest`.
     pub color_nearest: [bool; 2],
+    /// Eternal: `shadowDistanceRenderMul`; at 0 or more the shadow pass draws
+    /// terrain no farther than `distance` times it on any axis from the eye
+    /// (Iris's box), below 0 all it sees.
+    pub render_distance_mul: f32,
+    /// Eternal: `entityShadowDistanceMul`, the same for entities (Iris's
+    /// default 1).
+    pub entity_distance_mul: f32,
+}
+
+impl ShadowSettings {
+    /// How far from the eye, on any axis, the shadow pass draws terrain.
+    pub fn terrain_box(&self) -> Option<f32> {
+        (self.render_distance_mul >= 0.0).then(|| self.distance * self.render_distance_mul)
+    }
+
+    /// How far from the eye the shadow pass draws entities.
+    pub fn entity_distance(&self) -> f32 {
+        self.distance * self.entity_distance_mul.max(0.0)
+    }
 }
 
 impl Default for ShadowSettings {
@@ -91,6 +110,8 @@ impl Default for ShadowSettings {
             sun_path_rotation: 0.0,
             depth_nearest: [false; 2],
             color_nearest: [false; 2],
+            render_distance_mul: -1.0,
+            entity_distance_mul: 1.0,
         }
     }
 }
@@ -193,6 +214,14 @@ impl ShadowSettings {
                 self.interval = float().unwrap_or(self.interval);
                 return;
             }
+            "shadowDistanceRenderMul" => {
+                self.render_distance_mul = float().unwrap_or(self.render_distance_mul);
+                return;
+            }
+            "entityShadowDistanceMul" => {
+                self.entity_distance_mul = float().unwrap_or(self.entity_distance_mul);
+                return;
+            }
             "sunPathRotation" => {
                 self.sun_path_rotation = float().unwrap_or(0.0);
                 return;
@@ -286,5 +315,21 @@ mod tests {
         );
         assert_eq!(settings.shadowcolor.no_clear, [1]);
         assert!(settings.colortex.formats.is_empty());
+        // Iris's defaults: all terrain the shadow view sees, entities to the
+        // shadow distance.
+        assert_eq!(shadow.terrain_box(), None);
+        assert_eq!(shadow.entity_distance(), 192.0);
+    }
+
+    #[test]
+    fn shadow_render_distances() {
+        let mut settings = TargetSettings::default();
+        settings.read(
+            "const float shadowDistance = 192.0;
+const float shadowDistanceRenderMul = 1.0;
+             const float entityShadowDistanceMul = 0.125;",
+        );
+        assert_eq!(settings.shadow.terrain_box(), Some(192.0));
+        assert_eq!(settings.shadow.entity_distance(), 24.0);
     }
 }

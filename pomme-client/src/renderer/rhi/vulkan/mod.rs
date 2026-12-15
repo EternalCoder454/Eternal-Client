@@ -765,6 +765,7 @@ pub fn texture_format(format: TextureFormat) -> vk::Format {
         TextureFormat::R8Unorm => vk::Format::R8Unorm,
         TextureFormat::Rg8Unorm => vk::Format::R8G8Unorm,
         TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8Unorm,
+        TextureFormat::Rgba8Snorm => vk::Format::R8G8B8A8Snorm,
         TextureFormat::Rgba16Unorm => vk::Format::R16G16B16A16Unorm,
         TextureFormat::Rgb10a2Unorm => vk::Format::A2B10G10R10UnormPack32,
         TextureFormat::R16Float => vk::Format::R16Sfloat,
@@ -817,6 +818,16 @@ pub(crate) static MAX_ANISOTROPY: std::sync::atomic::AtomicU32 =
 /// place of a copy region per row. Set as the device is made.
 pub(crate) static DEPTH_BLIT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: whether `R8G8B8A8_SNORM` is a blendable, filterable colour
+/// attachment here. Set as the device is made.
+static SNORM8_RENDERABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: whether [`TextureFormat::Rgba8Snorm`] can be a shader pack's
+/// colour buffer on this device.
+pub fn snorm8_renderable() -> bool {
+    SNORM8_RENDERABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler, String> {
     // Eternal: anisotropic filtering, where asked for and supported.
@@ -2217,7 +2228,8 @@ impl Frames {
         // Eternal: low-latency markers around the submit and present.
         let next_id = self.present_id + 1;
         let raw = &ctx.device.raw;
-        self.low_latency.submit(raw, swapchain.handle, next_id, false);
+        self.low_latency
+            .submit(raw, swapchain.handle, next_id, false);
         let render_finished = self.render_finished[image as usize];
         let submit_info = vk::SubmitInfo {
             wait_semaphore_count: 1,
@@ -2232,7 +2244,8 @@ impl Frames {
         queues
             .graphics
             .submit(&[submit_info], self.in_flight[self.index])?;
-        self.low_latency.submit(raw, swapchain.handle, next_id, true);
+        self.low_latency
+            .submit(raw, swapchain.handle, next_id, true);
 
         let mut present_info = vk::PresentInfoKHR {
             wait_semaphore_count: 1,
@@ -2251,9 +2264,11 @@ impl Frames {
         if ctx.present_wait {
             present_info = present_info.next(&mut present_id);
         }
-        self.low_latency.present(raw, swapchain.handle, next_id, false);
+        self.low_latency
+            .present(raw, swapchain.handle, next_id, false);
         let presented = queues.present.present(&present_info);
-        self.low_latency.present(raw, swapchain.handle, next_id, true);
+        self.low_latency
+            .present(raw, swapchain.handle, next_id, true);
         let presented = match presented {
             Ok(()) => Presented::Done,
             Err(vk::Error::OutOfDateKHR) => Presented::OutOfDate,

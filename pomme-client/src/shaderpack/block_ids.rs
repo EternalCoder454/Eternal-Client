@@ -229,6 +229,10 @@ pub struct PackBlockIds {
     states: Vec<u32>,
 }
 
+/// The packed `mc_Entity` bits of a [`PackBlockIds`] entry; the light the
+/// state emits is in the top four (`at_midBlock.w`).
+pub const ENTITY_MASK: u32 = 0x0FFF_FFFF;
+
 impl PackBlockIds {
     pub fn new(
         source: Arc<BlockIds>,
@@ -236,6 +240,11 @@ impl PackBlockIds {
         tags: &BlockTags,
         up_shade: f32,
     ) -> Self {
+        let emission = |state: u32| {
+            table
+                .try_state(state)
+                .map_or(0, |s| table.block_state_data(s).light_props().emission)
+        };
         let fluid = |state: u32| {
             table
                 .try_state(state)
@@ -245,7 +254,11 @@ impl PackBlockIds {
             .state_ids(table, tags)
             .into_iter()
             .zip(0u32..)
-            .map(|(id, state)| ((id + 1) as u32) << 1 | u32::from(fluid(state)))
+            .map(|(id, state)| {
+                ((id + 1) as u32) << 1 & ENTITY_MASK
+                    | u32::from(fluid(state))
+                    | u32::from(emission(state).min(15)) << 28
+            })
             .collect();
         Self {
             source,

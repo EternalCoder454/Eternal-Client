@@ -382,7 +382,12 @@ struct FrustumData {
     use_visibility: u32,
     /// How long a section fades in.
     fade_ms: u32,
-    _pad: [u32; 2],
+    /// Eternal: above 0, sections wholly farther than this from the eye on
+    /// an axis are culled (a shader pack's `shadowDistanceRenderMul`).
+    box_extent: f32,
+    /// Eternal: which of `view_planes` a shadow view culls by (bit per
+    /// plane); 0 for none.
+    view_plane_mask: u32,
     /// Per arena, where its segment starts and how many sections it holds,
     /// four to a row as std140 lays `uint` arrays out.
     arena_base: [[u32; 4]; MAX_ARENAS / 4],
@@ -390,6 +395,9 @@ struct FrustumData {
     /// Eternal: a shadow view's direction towards the light, xyz, with w 1
     /// when the opaque layer may skip the faces turned from it.
     light: [f32; 4],
+    /// Eternal: a shadow view's camera frustum: a section wholly outside a
+    /// plane whose inside faces the light can't shade anything in view.
+    view_planes: [[f32; 4]; 6],
 }
 
 /// Eternal: the most runs one section's opaque layer draws in once the
@@ -399,7 +407,7 @@ const FACE_RUNS: usize = 4;
 
 // The sizes `cull.comp` lays these out at.
 const _: () = assert!(size_of::<ChunkMeta>() == 112);
-const _: () = assert!(size_of::<FrustumData>() == 2208);
+const _: () = assert!(size_of::<FrustumData>() == 2208 + 96);
 
 /// The columns with uploaded sections, each in a slot the visibility masks
 /// and the metas refer to it by.
@@ -2971,7 +2979,18 @@ impl ChunkBufferStore {
         eye: DVec3,
         use_visibility: bool,
         light: Option<[f32; 3]>,
+        box_extent: f32,
+        view: Option<&[[f32; 4]; 6]>,
     ) -> FrustumData {
+        // Eternal: the camera planes moving away from the light only leaves.
+        let view_plane_mask = match (view, light) {
+            (Some(view), Some(l)) => view
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p[0] * l[0] + p[1] * l[1] + p[2] * l[2] >= 0.0)
+                .fold(0u32, |mask, (i, _)| mask | 1 << i),
+            _ => 0,
+        };
         let mut data = FrustumData {
             planes: *frustum,
             chunk_count: self.lists.slots(),
@@ -2980,10 +2999,12 @@ impl ChunkBufferStore {
             now_ms: self.now_ms(),
             use_visibility: u32::from(use_visibility),
             fade_ms: self.fade_ms,
-            _pad: [0; 2],
+            box_extent,
+            view_plane_mask,
             arena_base: [[0; 4]; MAX_ARENAS / 4],
             arena_len: [[0; 4]; MAX_ARENAS / 4],
             light: light.map_or([0.0; 4], |l| [l[0], l[1], l[2], 1.0]), // Eternal:
+            view_planes: view.copied().unwrap_or([[0.0; 4]; 6]),
         };
         for (id, segment) in self.lists.segments.iter().enumerate() {
             data.arena_base[id / 4][id % 4] = segment.base;
@@ -3066,7 +3087,7 @@ impl ChunkBufferStore {
                     (draws, indices)
                 });
         }
-        let data = self.frustum_data(frustum, anchor, eye, true, None);
+        let data = self.frustum_data(frustum, anchor, eye, true, None, 0.0, None);
         self.camera.cull(
             encoder,
             [&self.compute_pipeline, &self.order_pipeline],
@@ -3113,11 +3134,21 @@ impl ChunkBufferStore {
         anchor: DVec3,
         eye: DVec3,
         toward_light: [f32; 3], // Eternal:
+        box_extent: Option<f32>,
+        view: &[[f32; 4]; 6],
     ) {
         if self.lists.columns.is_empty() {
             return;
         }
-        let data = self.frustum_data(frustum, anchor, eye, false, Some(toward_light));
+        let data = self.frustum_data(
+            frustum,
+            anchor,
+            eye,
+            false,
+            Some(toward_light),
+            box_extent.unwrap_or(0.0),
+            Some(view),
+        );
         // Both culls write the sections' fade.
         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::StorageWrite);
         let shadow = self.shadow.get_or_insert_with(|| {

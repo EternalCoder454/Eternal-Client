@@ -195,6 +195,9 @@ pub struct OptionSet {
     pub gui_scale: Option<u32>,
     /// Mipmap Levels, 0 to 4; the block atlas rebuilds at once.
     pub mipmap_levels: Option<u8>,
+    /// Eternal: Anisotropic Filtering's samples (1 is off).
+    #[serde(default)]
+    pub anisotropy: Option<u8>,
     /// Particles: 0 All, 1 Decreased, 2 Minimal.
     pub particles: Option<u8>,
     /// Sprint whenever walking forward.

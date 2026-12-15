@@ -284,6 +284,9 @@ pub enum TextureFormat {
     R8Unorm,
     Rg8Unorm,
     Rgba8Unorm,
+    /// Eternal: a shader pack's `RGB8_SNORM` / `RGBA8_SNORM`, where the device
+    /// renders and blends it (`rhi::backend::snorm8_renderable`).
+    Rgba8Snorm,
     Rgba16Unorm,
     Rgb10a2Unorm,
     R16Float,
@@ -303,6 +306,7 @@ impl TextureFormat {
             Self::R8Unorm => 1,
             Self::Rg8Unorm | Self::R16Float => 2,
             Self::Rgba8Unorm
+            | Self::Rgba8Snorm
             | Self::Rgb10a2Unorm
             | Self::Rg16Float
             | Self::R32Float

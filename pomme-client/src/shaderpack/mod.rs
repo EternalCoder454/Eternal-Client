@@ -200,6 +200,11 @@ impl ShaderPack {
         Ok(None)
     }
 
+    /// Eternal: a `shaders.properties` value, as read with the pack's options.
+    pub fn property(&self, name: &str) -> Option<&str> {
+        self.properties.get(name).map(String::as_str)
+    }
+
     /// A `shaders.properties` switch, `default` when it's unset or not
     /// `true`/`false`.
     pub fn property_bool(&self, name: &str, default: bool) -> bool {

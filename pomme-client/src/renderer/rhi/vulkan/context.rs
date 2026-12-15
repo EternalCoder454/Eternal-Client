@@ -244,6 +244,18 @@ impl Context {
                 && features.contains(vk::FormatFeatureFlags::BlitDst)
         };
         super::DEPTH_BLIT.store(depth_blit, std::sync::atomic::Ordering::Relaxed);
+        let snorm8 = {
+            let features = physical_device
+                .get_format_properties(vk::Format::R8G8B8A8Snorm)
+                .optimal_tiling_features;
+            features.contains(
+                vk::FormatFeatureFlags::ColorAttachment
+                    | vk::FormatFeatureFlags::ColorAttachmentBlend
+                    | vk::FormatFeatureFlags::SampledImage
+                    | vk::FormatFeatureFlags::SampledImageFilterLinear,
+            )
+        };
+        super::SNORM8_RENDERABLE.store(snorm8, std::sync::atomic::Ordering::Relaxed);
         let enabled_features = vk::PhysicalDeviceFeatures {
             sampler_anisotropy: anisotropy.into(),
             multi_draw_indirect: indirect_draw.multi_draw.into(),

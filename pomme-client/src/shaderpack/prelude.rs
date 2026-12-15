@@ -222,6 +222,7 @@ impl Preludes {
                     ("mc_Entity", "pomme_mc_Entity"),
                     ("at_tangent", "pomme_at_tangent"),
                     ("mc_midTexCoord", "pomme_mc_midTexCoord"),
+                    ("at_midBlock", "pomme_at_midBlock"),
                 ]
             } else {
                 &[]
@@ -293,6 +294,7 @@ layout(location = 8) in uint pomme_in_block;
 vec4 pomme_mc_Entity;
 vec4 pomme_at_tangent; // Eternal
 vec4 pomme_mc_midTexCoord; // Eternal
+vec4 pomme_at_midBlock; // Eternal
 {TERRAIN_ORIGIN}
 // Level-0 sprite rectangles in atlas texels, as the atlas uploads them.
 layout(std430, set = 2, binding = 0) readonly buffer PommeSprites {{
@@ -347,8 +349,11 @@ const TERRAIN_SETUP: &str = "
     pomme_at_tangent = vec4(POMME_FACE_TANGENTS[min(pomme_in_sprite >> POMME_SPRITE_BITS, 6u)], 1.0);
     pomme_mc_midTexCoord = vec4((vec2(rect.xy) + vec2(rect.zw) * 0.5) / pomme_atlas_size.xy, 0.0, 1.0);
     // Iris's unpacking: the block id, then whether the quad is a fluid's.
-    uint pomme_entity = pomme_block_states[pomme_in_block >> 16u];
+    uint pomme_block_entry = pomme_block_states[pomme_in_block >> 16u];
+    uint pomme_entity = pomme_block_entry & 0x0FFFFFFFu;
     bool pomme_fluid = (pomme_entity & 1u) != 0u;
+    // Iris's `at_midBlock.w`: the light the block emits (0-15).
+    pomme_at_midBlock = vec4(0.0, 0.0, 0.0, float(pomme_block_entry >> 28u));
     pomme_mc_Entity = vec4(float(int(pomme_entity >> 1u) - 1), float(pomme_entity & 1u), 0.0, 1.0);
     // Iris's face shade with directional shading off: the up face's, or 1 for
     // a fluid.

@@ -1216,3 +1216,47 @@ scenes differ only by their animated noise.
 The harness's `terrain = "mark"` / `terrain = "kept"` checks that no
 whole-world remesh (`remesh_all_columns`) happened in between. Test:
 `world/shaderpack_toggle`.
+
+## Shader packs: Iris's buffer sizes, scales, mipmaps and shadow distances (2026-12-15)
+
+What Iris does with a pack's settings that we didn't, all in
+`renderer/pipelines/shaderpack.rs` unless named:
+
+- **`size.buffer.<name> = <w> <h>`**: a buffer sized to a fraction of the
+  screen (decimal values) or in pixels; full-screen programs writing it draw
+  at its size. Complementary renders its reflection buffers (colortex1,
+  colortex7) at `REFLECTION_RES` (0.5) this way.
+- **`IRIS_FEATURE_BLOCK_EMISSION_ATTRIBUTE`** (`shaderpack/preprocess.rs`):
+  defined, with `at_midBlock.w` the block's light emission (0-15) from the
+  per-state table (`shaderpack/block_ids.rs`, top four bits; `xyz` reads 0).
+  Complementary only sizes its reflection buffers when it sees this feature
+  (Iris 1.7+).
+- **`scale.<program> = <s> [<x> <y>]`**: the program draws into that fraction
+  of its buffers (Complementary's `scale.composite4 = 0.4`). GL's lower-left
+  corner is row 0 in our unflipped pack passes, so the viewport starts at 0.
+- **`<buffer>MipmapEnabled`**: such a buffer has a mip chain, rebuilt by
+  blits from its latest contents before each program that sets it, and that
+  program samples it trilinearly (Complementary: colortex0 and colortex5,
+  read by its bloom). Other programs sample level 0 only.
+- **`shadowDistanceRenderMul` / `entityShadowDistanceMul`**
+  (`shaderpack/directives.rs`, `cull.comp` `box_extent`): the shadow pass
+  draws terrain only within `shadowDistance × mul` of the eye on every axis
+  (when the mul is 0 or more), and entities within `shadowDistance ×
+  entityShadowDistanceMul`.
+- **Shadow culling by the view** (`cull.comp` `view_planes`,
+  `FrustumData::view_plane_mask`): the shadow pass also culls sections wholly
+  outside any camera frustum plane whose inside faces the light; moving away
+  from the light only takes them further out, so their shadows can't land in
+  view (Iris culls its shadow pass by the view too). Shadow terrain 0.65 to
+  0.29-0.35 ms, GPU 5.10/5.44 to 4.75/5.04 ms.
+- **`RGB8_SNORM` / `RGBA8_SNORM`** buffers are 4-byte `R8G8B8A8_SNORM` where
+  the device renders, blends and filters it (checked at startup), instead of
+  8-byte half floats.
+
+Measured at 4K with Complementary (`perf/user_settings_pack`, two runs each,
+GPU time because the desktop shares the GPU): 8-bit buffers 5.47/5.83 to
+5.36/5.68 ms; sizes, scale and shadow distances 5.43-5.49/5.77-5.84 to
+5.25-5.28/5.61-5.65 ms (Composite #0, which writes the reflection buffers,
+0.28 to 0.13 ms); mipmaps 5.19/5.46 to 5.05/5.40 ms (Composite #2, the
+blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
+`perf/user_settings_pack_af4` run at the owner's 4x anisotropic filtering.

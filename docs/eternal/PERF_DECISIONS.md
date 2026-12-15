@@ -130,6 +130,18 @@ passes failed naga validation; the translator now drops function prototypes
   Chunk memory +25% without a pack, -17% with one.
 - *Gain:* no remesh on toggle (`world/shaderpack_toggle`, `terrain = "kept"`).
 
+**Step 5: Iris's buffer settings, mipmaps, shadow distances and view culling.**
+Kept. See `ETERNAL.md` ("Iris's buffer sizes, scales, mipmaps and shadow
+distances"). GPU at 4K, Complementary: 5.47/5.83 ms before step 5, 4.75/5.04
+ms after (about 176 to 193 fps; fps swing with the desktop's GPU use).
+
+**Step 6: pack atlas without anisotropic filtering.** Dropped: no gain.
+- *Idea:* Iris samples the atlas without our Anisotropic Filtering, and
+  Complementary reads the atlas many times per pixel.
+- *Result (`perf/user_settings_pack_af4`, 4x, A/B in one build):* terrain
+  1.41-1.47 ms with it, 1.46-1.49 ms without. RADV's anisotropy is nearly
+  free here.
+
 ### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
 
 Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`

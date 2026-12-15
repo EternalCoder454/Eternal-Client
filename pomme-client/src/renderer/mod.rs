@@ -1340,12 +1340,23 @@ impl Renderer {
         pack.clear(encoder, sky.fog_color);
         self.moving_block_buffers
             .upload(device, frame, moving_blocks);
+        let terrain_box = pack.shadow_settings().terrain_box();
+        let view_planes = self.camera.frustum_planes();
         let shadow_planes = pack.shadow_view_projection().map(|shadow| {
             let planes = Camera::planes_from_view_projection(shadow);
             let light =
                 chunk::shadow_light::toward_light(shadow).map_or([0.0; 3], |l| l.to_array()); // Eternal:
-            self.chunk_buffers
-                .dispatch_shadow_cull(device, encoder, frame, &planes, anchor, eye, light);
+            self.chunk_buffers.dispatch_shadow_cull(
+                device,
+                encoder,
+                frame,
+                &planes,
+                anchor,
+                eye,
+                light,
+                terrain_box,
+                &view_planes,
+            );
             planes
         });
 
@@ -1387,9 +1398,11 @@ impl Renderer {
             }
         };
         let cull_distance = entity_cull_distance(*render_distance);
+        // Eternal: the shadow pass's own limit (`entityShadowDistanceMul`).
+        let shadow_entity_distance = cull_distance.min(pack.shadow_settings().entity_distance());
         let entity_renderer = &mut self.entity_renderer;
         let mut draw_entities =
-            |pack: &mut PackRenderer, geometry, frustum: &[[f32; 4]; 6], shadow| {
+            |pack: &mut PackRenderer, geometry, frustum: &[[f32; 4]; 6], shadow: DrawTarget| {
                 if let Some((mut pass, binding)) =
                     pack.begin_geometry(device, encoder, frame, geometry)
                 {
@@ -1401,7 +1414,11 @@ impl Renderer {
                         frustum,
                         anchor,
                         eye,
-                        cull_distance,
+                        if matches!(shadow, DrawTarget::Shadow(_)) {
+                            shadow_entity_distance
+                        } else {
+                            cull_distance
+                        },
                         shadow,
                     );
                     entity_renderer.pack_binding = None;

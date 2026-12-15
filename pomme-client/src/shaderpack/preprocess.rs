@@ -74,6 +74,9 @@ pub fn standard_macros() -> Vec<(String, String)> {
         ("MC_SHADOW_QUALITY", "1.0"),
         ("MC_HAND_DEPTH", "0.125"),
         ("IS_IRIS", ""),
+        // Eternal: `at_midBlock.w`, the block's light emission (terrain and
+        // water); `xyz` reads zero.
+        ("IRIS_FEATURE_BLOCK_EMISSION_ATTRIBUTE", ""),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()));
     let stages = RENDER_STAGES

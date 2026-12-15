@@ -1491,6 +1491,7 @@ wait_ms = 1"
                 skin_parts: None,
                 gui_scale: None,
                 mipmap_levels: None,
+                anisotropy: None,
                 particles: None,
                 always_sprint: None,
                 low_health_warning: None,
