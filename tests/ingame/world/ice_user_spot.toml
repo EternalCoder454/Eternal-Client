@@ -1,0 +1,276 @@
+# The user's frozen-ocean view (seed 5614210778174695465, last position from
+# their save) in a fresh world: vanilla and Eternal Classic, then flying on.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+cursor_to_button = "Allow Cheats: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [320, 103]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = "5614210778174695465"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/tp @s -702.3 92.86 -232.3 112 36"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 120000
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "van_spot"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_move0"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_move1"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "van_move2"
+
+[[step]]
+chat = "/gamerule randomTickSpeed 300"
+
+[[step]]
+wait_ms = 60000
+
+[[step]]
+chat = "/tp @s -702.3 92.86 -232.3 112 36"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "van_after_ticks"
+
+[[step]]
+option = { shader_pack = "Eternal Classic" }
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+chat = "/tp @s -702.3 92.86 -232.3 112 36"
+
+[[step]]
+wait_ms = 700
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 120000
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "cls_spot"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_move0"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_move1"
+
+[[step]]
+key_down = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1200
+
+[[step]]
+key_up = { action = "key.forward" }
+
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "cls_move2"
+
