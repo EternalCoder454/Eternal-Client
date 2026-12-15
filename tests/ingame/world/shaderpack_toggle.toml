@@ -1,0 +1,71 @@
+# Turning a shader pack on and off meshes nothing again (2026-12-15: one
+# terrain vertex for vanilla and packs, the pack's `mc_Entity` looked up per
+# block state on the GPU). No whole-world remesh happens between the mark
+# and each check, and the terrain stays settled throughout. Shots: vanilla,
+# the pack, vanilla again.
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 15"
+
+[[step]]
+chat = "/fill 58 -60 56 58 -56 56 minecraft:oak_log"
+
+[[step]]
+chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
+
+[[step]]
+chat = "/fill 57 -61 52 64 -61 54 minecraft:water"
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+expect = { terrain = "mark" }
+
+[[step]]
+screenshot = "vanilla"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+expect = { terrain = "kept" }
+timeout_ms = 300
+
+[[step]]
+wait_ms = 12000
+
+[[step]]
+screenshot = "pack"
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+expect = { terrain = "kept" }
+timeout_ms = 300
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "vanilla_again"

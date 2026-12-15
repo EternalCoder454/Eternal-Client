@@ -13,6 +13,9 @@ layout(location = 1) in float in_pos_z;
 layout(location = 2) in uint in_uv;
 layout(location = 3) in uint in_sprite;
 layout(location = 4) in vec4 in_light_tint;
+// Eternal: ambient occlusion and face shade, multiplied into the tint here
+// (the vertex keeps them apart for shader packs).
+layout(location = 7) in vec4 in_shade;
 // Binding 1: per-section instance meta for the indirect terrain passes.
 layout(location = 5) in ivec3 in_origin;
 layout(location = 6) in float in_visibility;
@@ -31,7 +34,7 @@ void main() {
     // Eternal: dynamic lights raise the block light.
     vec2 light = vec2(round(in_light_tint.r * 255.0), float(in_uv >> 24));
     if (dyn_info.x > 0.5) light.x = max(light.x, dynamic_block_level(rel) * 16.0);
-    v_color = in_light_tint.gba * sample_lightmap(light).rgb;
+    v_color = in_light_tint.gba * (in_shade.x * in_shade.y) * sample_lightmap(light).rgb;
     // Vanilla `terrain.vsh`: fully visible within 16 blocks, the section's
     // fade by 32.
     const float FULLY_VISIBLE_RANGE = 16.0;

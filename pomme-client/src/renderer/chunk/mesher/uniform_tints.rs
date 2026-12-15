@@ -160,7 +160,6 @@ mod edge_tests {
             dry_foliage_colormap: map(),
             biome_climate: Arc::new([climate(0.0), climate(1.0)]),
             cardinal_lighting: CardinalLighting::DEFAULT,
-            pack: None,
             min_y: MIN_Y,
             height: SECTIONS as u32 * 16,
             blocks: None,

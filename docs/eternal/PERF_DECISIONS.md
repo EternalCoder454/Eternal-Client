@@ -119,6 +119,17 @@ maths (about 2.5 ms) in both, the gap is in terrain, shadow and sky.
 passes failed naga validation; the translator now drops function prototypes
 (commit 402f9b6a). Not a speed change.
 
+**Step 4: one terrain vertex for vanilla and packs.** Kept.
+- *Why:* every pack toggle or switch remeshed the world (packs had their own
+  24-byte vertex carrying `mc_Entity`), and the user wants settings to apply
+  at once.
+- *Change:* a 20-byte vertex for both (vanilla's was 16); `mc_Entity` comes
+  from a per-state GPU table, shades stay apart and vanilla multiplies them.
+- *Cost (4K, `perf/eternal_gpu_heavy`, two runs each):* terrain 0.54-0.57 to
+  0.55-0.60 ms; view a 589-594 to 582-583 fps, views b and c within noise.
+  Chunk memory +25% without a pack, -17% with one.
+- *Gain:* no remesh on toggle (`world/shaderpack_toggle`, `terrain = "kept"`).
+
 ### Audit 8, piece A (2026-12-15, built-in shader speed-ups)
 
 Base 9fe00e21. Two runs each of `perf/eternal_gpu_heavy_classic` and `_vivid`

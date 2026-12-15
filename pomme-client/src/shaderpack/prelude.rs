@@ -285,8 +285,11 @@ layout(location = 1) in float pomme_in_pos_z;
 layout(location = 2) in uint pomme_in_uv;
 layout(location = 3) in uint pomme_in_sprite;
 layout(location = 4) in vec4 pomme_in_light_tint;
+// Eternal: the ambient occlusion and face shade (x, y), and the same four
+// bytes as a uint whose top half is the vertex's block state, which
+// `mc_Entity` is looked up by.
 layout(location = 7) in vec4 pomme_in_shade;
-layout(location = 8) in uint pomme_in_entity;
+layout(location = 8) in uint pomme_in_block;
 vec4 pomme_mc_Entity;
 vec4 pomme_at_tangent; // Eternal
 vec4 pomme_mc_midTexCoord; // Eternal
@@ -294,6 +297,14 @@ vec4 pomme_mc_midTexCoord; // Eternal
 // Level-0 sprite rectangles in atlas texels, as the atlas uploads them.
 layout(std430, set = 2, binding = 0) readonly buffer PommeSprites {{
     uvec4 pomme_sprite_rects[];
+}};
+
+// Eternal: x the dimension's up-face shade, then each block state's packed
+// `mc_Entity` (Iris's `(id + 1) << 1`, the low bit set for the fluid states
+// only fluid quads take).
+layout(std430, set = 2, binding = 1) readonly buffer PommeBlockStates {{
+    vec4 pomme_block_header;
+    uint pomme_block_states[];
 }};
 
 // `Direction` order (down, up, north, south, west, east), after 0 = none.
@@ -336,7 +347,12 @@ const TERRAIN_SETUP: &str = "
     pomme_at_tangent = vec4(POMME_FACE_TANGENTS[min(pomme_in_sprite >> POMME_SPRITE_BITS, 6u)], 1.0);
     pomme_mc_midTexCoord = vec4((vec2(rect.xy) + vec2(rect.zw) * 0.5) / pomme_atlas_size.xy, 0.0, 1.0);
     // Iris's unpacking: the block id, then whether the quad is a fluid's.
-    pomme_mc_Entity = vec4(float(int(pomme_in_entity >> 1u) - 1), float(pomme_in_entity & 1u), 0.0, 1.0);
+    uint pomme_entity = pomme_block_states[pomme_in_block >> 16u];
+    bool pomme_fluid = (pomme_entity & 1u) != 0u;
+    pomme_mc_Entity = vec4(float(int(pomme_entity >> 1u) - 1), float(pomme_entity & 1u), 0.0, 1.0);
+    // Iris's face shade with directional shading off: the up face's, or 1 for
+    // a fluid.
+    float pomme_flat_shade = pomme_fluid ? 1.0 : pomme_block_header.x;
 ";
 
 /// [`TERRAIN_SETUP`] and Iris's terrain colour: the tint, with the ambient
@@ -346,7 +362,7 @@ fn terrain_setup(lighting: TerrainLighting) -> String {
     let shade = if lighting.old_lighting {
         "pomme_in_shade.x * pomme_in_shade.y"
     } else {
-        "pomme_in_shade.x * pomme_in_shade.z"
+        "pomme_in_shade.x * pomme_flat_shade"
     };
     let color = if lighting.separate_ao {
         "vec4(pomme_in_light_tint.gba, pomme_shade)"
@@ -471,7 +487,7 @@ mod tests {
             };
             Preludes::new(Geometry::Terrain, lighting).vertex_main
         };
-        assert!(color(false, false).contains("pomme_in_shade.x * pomme_in_shade.z;"));
+        assert!(color(false, false).contains("pomme_in_shade.x * pomme_flat_shade;"));
         assert!(color(false, false).contains("pomme_in_light_tint.gba * pomme_shade, 1.0)"));
         assert!(color(true, false).contains("vec4(pomme_in_light_tint.gba, pomme_shade)"));
         assert!(color(false, true).contains("pomme_in_shade.x * pomme_in_shade.y"));

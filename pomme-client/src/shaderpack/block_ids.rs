@@ -216,31 +216,47 @@ impl BlockIds {
     }
 }
 
-/// The packed `mc_Entity` of every block state, for the mesher: Iris's
-/// `(id + 1) << 1`, with the low bit set for fluid quads.
+/// The packed `mc_Entity` of every block state: Iris's `(id + 1) << 1`, with
+/// the low bit set for `water` and `lava`, whose states only fluid quads take
+/// (`BlockStateTable::fluid_block`), which the terrain shaders look up by each
+/// vertex's block state (Eternal, 2026-12-15; the mesher wrote it into every
+/// vertex before). With the dimension's up-face shade, the flat shade of a
+/// block quad with directional shading off.
 pub struct PackBlockIds {
     /// The entries these came from, to tell when a pack changes.
     pub source: Arc<BlockIds>,
+    pub up_shade: f32,
     states: Vec<u32>,
 }
 
 impl PackBlockIds {
-    pub fn new(source: Arc<BlockIds>, table: BlockStateTable, tags: &BlockTags) -> Self {
+    pub fn new(
+        source: Arc<BlockIds>,
+        table: BlockStateTable,
+        tags: &BlockTags,
+        up_shade: f32,
+    ) -> Self {
+        let fluid = |state: u32| {
+            table
+                .try_state(state)
+                .is_some_and(|s| matches!(table.block_state_data(s).id(), "water" | "lava"))
+        };
         let states = source
             .state_ids(table, tags)
             .into_iter()
-            .map(|id| ((id + 1) as u32) << 1)
+            .zip(0u32..)
+            .map(|(id, state)| ((id + 1) as u32) << 1 | u32::from(fluid(state)))
             .collect();
-        Self { source, states }
+        Self {
+            source,
+            up_shade,
+            states,
+        }
     }
 
-    pub fn block(&self, state: pomme_block::BlockState) -> u32 {
-        self.states.get(state.id() as usize).copied().unwrap_or(0)
-    }
-
-    /// A fluid quad's: the id of the fluid's legacy block.
-    pub fn fluid(&self, legacy_block: pomme_block::BlockState) -> u32 {
-        self.block(legacy_block) | 1
+    /// Every state's packed id, by state id.
+    pub fn states(&self) -> &[u32] {
+        &self.states
     }
 }
 

@@ -545,6 +545,10 @@ impl Drop for GameState {
     }
 }
 
+/// Eternal: whole-world remeshes so far (`remesh_all_columns`), which the
+/// harness's `terrain = "kept"` checks none happened since its mark.
+pub static MESH_REBUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl GameState {
     /// The day time is the dimension's default clock.
     pub fn sync_day_time(&mut self) {
@@ -2024,6 +2028,7 @@ impl GameState {
 
     /// Marks every loaded column for remeshing (F3+A).
     pub fn remesh_all_columns(&mut self) {
+        MESH_REBUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let loaded: Vec<ChunkPos> = self.chunk_store.loaded_positions().collect();
         for pos in loaded {
             self.mark_column_dirty(pos);
@@ -7209,20 +7214,25 @@ pub fn update_game(
             shader_pack.unwrap_or_default().display()
         );
     }
-    let block_ids = gfx.renderer.pack_block_ids();
-    if !game.mesh_dispatcher.meshes_for(block_ids.as_ref()) {
-        // TODO: rebuild after a datapack reload replaces the block tags.
-        let pack = block_ids.map(|ids| {
-            Arc::new(crate::shaderpack::block_ids::PackBlockIds::new(
+    // Eternal: a pack's `mc_Entity` per block state, looked up on the GPU by
+    // each terrain vertex's block, so turning a pack on, switching packs or
+    // a new dimension meshes nothing again.
+    if let Some(ids) = gfx.renderer.pack_block_ids() {
+        let up_shade = game.mesh_dispatcher.up_shade();
+        let current = gfx
+            .renderer
+            .pack_block_states_source()
+            .is_some_and(|states| Arc::ptr_eq(&states.source, &ids) && states.up_shade == up_shade);
+        if !current {
+            // TODO: rebuild after a datapack reload replaces the block tags.
+            let states = Arc::new(crate::shaderpack::block_ids::PackBlockIds::new(
                 ids,
                 game.block_registry.block_state_table(),
                 game.block_registry.tags(),
-            ))
-        });
-        game.mesh_dispatcher = game.mesh_dispatcher.with_pack(pack);
-        gfx.renderer
-            .set_terrain_format(game.mesh_dispatcher.format());
-        game.rebuild_meshes();
+                up_shade,
+            ));
+            gfx.renderer.set_pack_block_states(states);
+        }
     }
     gfx.renderer.set_skin_parts(game.player.skin_parts);
     if let Err(e) = gfx.renderer.render_world(

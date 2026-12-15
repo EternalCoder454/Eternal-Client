@@ -11,7 +11,7 @@ use std::sync::Arc;
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3, Vec4};
 
 use crate::renderer::chunk::atlas::TextureAtlas;
-use crate::renderer::chunk::buffer::PACK_CHUNK_VERTEX_BUFFERS;
+use crate::renderer::chunk::buffer::CHUNK_VERTEX_BUFFERS;
 use crate::renderer::entity_model::EntityVertex;
 use crate::renderer::pipelines::entity_renderer::{PackShadow, SWIRL_BLEND};
 use crate::renderer::pipelines::lightmap::Lightmap;
@@ -73,7 +73,9 @@ pub fn detail_stamps() -> bool {
 fn program_stamp_label(stage: Stage, index: usize) -> &'static str {
     static NAMES: std::sync::Mutex<Vec<(Stage, usize, &'static str)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut names = NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, _, name)) = names.iter().find(|(s, i, _)| *s == stage && *i == index) {
         return name;
     }
@@ -428,6 +430,10 @@ pub struct PackRenderer {
     empty_group: rhi::backend::BindGroup,
     sprite_layout: rhi::backend::BindGroupLayout,
     sprite_group: rhi::backend::BindGroup,
+    /// Eternal: set 2 binding 1, the up-face shade then every block state's
+    /// `mc_Entity` (`write_block_states`), which terrain looks up by each
+    /// vertex's block. `None` once destroyed.
+    block_states: Option<rhi::backend::Buffer>,
     albedo_layout: rhi::backend::BindGroupLayout,
     /// The atlas as a set-3 albedo group, for terrain.
     pub atlas_group: rhi::backend::BindGroup,
@@ -668,19 +674,36 @@ impl PackRenderer {
         let empty_group = device.create_bind_group(empty_layout, &[]);
         let sprite_layout = rhi::backend::create_bind_group_layout(
             device,
-            &[rhi::BindGroupLayoutEntry::storage(
-                rhi::ShaderStages::VERTEX,
-            )],
+            &[
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+            ],
         );
+        let mut block_states = rhi::backend::Buffer::new(
+            device,
+            "pack_block_states",
+            BLOCK_STATES_BYTES,
+            rhi::BufferUsages::STORAGE,
+            rhi::MemoryLocation::Host,
+        );
+        // Until the game hands over the table: no ids, full shade.
+        block_states.zero();
+        block_states.write(bytemuck::bytes_of(&[1.0f32, 0.0, 0.0, 0.0]));
         let sprite_group = device.create_bind_group(
             sprite_layout,
-            &[(
-                0,
-                rhi::backend::BindingResource::storage(
-                    &atlas.sprite_rects,
-                    atlas.sprite_rects_bytes(),
+            &[
+                (
+                    0,
+                    rhi::backend::BindingResource::storage(
+                        &atlas.sprite_rects,
+                        atlas.sprite_rects_bytes(),
+                    ),
                 ),
-            )],
+                (
+                    1,
+                    rhi::backend::BindingResource::storage(&block_states, BLOCK_STATES_BYTES),
+                ),
+            ],
         );
         let albedo_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
         let atlas_group = util::create_texture_group(
@@ -727,6 +750,7 @@ impl PackRenderer {
             empty_group,
             sprite_layout,
             sprite_group,
+            block_states: Some(block_states),
             albedo_layout,
             atlas_group,
             geometry: BTreeMap::new(),
@@ -798,6 +822,25 @@ impl PackRenderer {
         self.final_pass =
             Some(self.build(device, final_pass, self.swapchain_targets, None, vec![0])?);
         Ok(())
+    }
+
+    /// Eternal: the table terrain looks `mc_Entity` and the flat shade up
+    /// in. Written in place: a frame in flight may draw with part of the old
+    /// table, for one frame, after a pack or dimension change.
+    pub fn write_block_states(
+        &mut self,
+        _device: &rhi::backend::Device,
+        states: &crate::shaderpack::block_ids::PackBlockIds,
+    ) {
+        let Some(buffer) = &mut self.block_states else {
+            return;
+        };
+        let ids = states.states();
+        let ids = &ids[..ids
+            .len()
+            .min(crate::renderer::chunk::mesher::MAX_BLOCK_STATES)];
+        buffer.write(bytemuck::bytes_of(&[states.up_shade, 0.0f32, 0.0, 0.0]));
+        buffer.write_at(16, bytemuck::cast_slice(ids));
     }
 
     pub fn dimension(&self) -> &str {
@@ -918,7 +961,7 @@ impl PackRenderer {
         let particle_buffers = [ParticleVertex::BUFFER];
         let vertex_buffers: &[rhi::VertexBufferLayout] = match geometry.map(PackGeometry::drawn) {
             Some(PackGeometry::SkyBasic | PackGeometry::SkyTextured) => &sky_buffers,
-            Some(PackGeometry::Terrain | PackGeometry::Water) => &PACK_CHUNK_VERTEX_BUFFERS,
+            Some(PackGeometry::Terrain | PackGeometry::Water) => &CHUNK_VERTEX_BUFFERS,
             Some(
                 PackGeometry::Entities
                 | PackGeometry::EntitiesTranslucent
@@ -975,7 +1018,9 @@ impl PackRenderer {
         };
         let variant = match geometry {
             _ if early_fragment.is_some() => Some(rhi::RenderPipelineDesc {
-                fragment_shader: bytemuck::cast_slice(early_fragment.as_deref().unwrap_or_default()),
+                fragment_shader: bytemuck::cast_slice(
+                    early_fragment.as_deref().unwrap_or_default(),
+                ),
                 ..desc
             }),
             _ if sky => Some(rhi::RenderPipelineDesc {
@@ -1750,6 +1795,9 @@ impl PackRenderer {
         util::destroy_buffers(device, &mut self.frame_buffers);
         self.empty_group.destroy(device);
         self.sprite_group.destroy(device);
+        if let Some(buffer) = self.block_states.take() {
+            buffer.destroy(device);
+        }
         self.atlas_group.destroy(device);
         self.empty_layout.destroy(device);
         self.sprite_layout.destroy(device);
@@ -1784,6 +1832,10 @@ fn buffer_clear(settings: &BufferSettings, index: u8, default: Clear) -> Clear {
 }
 
 /// `PommeFrame`'s buffer for each frame in flight.
+/// [`PackRenderer::block_states`]' size: a `vec4` header (x the up-face
+/// shade), then a `uint` per block state the terrain vertex can name.
+const BLOCK_STATES_BYTES: u64 = (16 + 4 * crate::renderer::chunk::mesher::MAX_BLOCK_STATES) as u64;
+
 fn create_frame_buffers(device: &rhi::backend::Device) -> Vec<rhi::backend::Buffer> {
     util::create_per_frame_host_buffers(
         device,

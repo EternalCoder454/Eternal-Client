@@ -1191,3 +1191,28 @@ Pack downloads send vanilla's `User-Agent: Minecraft Java/<version>` and
 `X-Minecraft-Username`, `-UUID`, `-Version`, `-Version-ID` and
 `-Pack-Format` (`PackHeaders` in `resources/packs/download.rs`). Without
 them Wynncraft's pack host answered 403 Forbidden.
+
+## Shader packs: switching without remeshing (2026-12-15)
+
+Turning a shader pack on or off, or switching packs, no longer rebuilds
+every chunk. Vanilla and packs share one 20-byte terrain vertex
+(`PackedVertex` in `renderer/chunk/mesher.rs`): position, sprite, UV, light
+and the unshaded tint, the ambient occlusion and face shade kept apart, and
+the block state id (16 bits; 26.4 has 35,723 states). Vanilla's
+`chunk.vert` multiplies the two shades back in. A pack's terrain shaders
+look `mc_Entity` up by the state id in a storage buffer at set 2 binding 1
+(`PackRenderer::write_block_states`), written from `PackBlockIds` (Iris's
+`(id + 1) << 1`, the low bit set for `water`/`lava` states, which only fluid
+quads take) along with the dimension's up-face shade for packs without
+`oldLighting`. Before, packs used their own 24-byte vertex and every toggle
+remeshed the world.
+
+Cost, 4K, `perf/eternal_gpu_heavy` (two runs each): terrain GPU 0.54–0.57 →
+0.55–0.60 ms, one of three views 1–2% fewer fps, the others the same.
+Chunk arenas are 80 MB instead of 64 MB without a pack, and 80 instead of
+96 MB with one. Screenshots of vanilla scenes are pixel-identical; pack
+scenes differ only by their animated noise.
+
+The harness's `terrain = "mark"` / `terrain = "kept"` checks that no
+whole-world remesh (`remesh_all_columns`) happened in between. Test:
+`world/shaderpack_toggle`.

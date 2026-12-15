@@ -55,7 +55,7 @@ use camera::{Camera, CameraUniform};
 use chunk::atlas::{AtlasUVMap, TextureAtlas};
 use chunk::buffer::{ChunkBufferStore, Layer, View};
 use chunk::mesh_source::MeshSource;
-use chunk::mesher::{ChunkMeshData, TerrainFormat};
+use chunk::mesher::ChunkMeshData;
 use chunk::moving_blocks::{MovingBlockBuffers, MovingBlockRender};
 use glam::{Mat4, Vec3, dvec3};
 pub use pipelines::block_entity::BlockEntityList;
@@ -471,6 +471,9 @@ pub struct Renderer {
     )>,
     /// Eternal: the pack's programs compiling on a worker.
     pack_compile: Option<async_reload::PackCompile>,
+    /// Eternal: the pack's `mc_Entity` per block state and the up-face
+    /// shade ([`Self::set_pack_block_states`]), for each pack renderer built.
+    pack_block_states: Option<Arc<crate::shaderpack::block_ids::PackBlockIds>>,
     /// The pack last asked for, loaded or not, so a broken one isn't retried
     /// every frame.
     shader_pack_selected: Option<std::path::PathBuf>,
@@ -827,7 +830,11 @@ impl Renderer {
             &render_assets,
         );
         // Eternal: room for a stamp per pack pass with ETERNAL_PACK_STAMPS.
-        let stamps = if pipelines::shaderpack::detail_stamps() { 64 } else { 24 };
+        let stamps = if pipelines::shaderpack::detail_stamps() {
+            64
+        } else {
+            24
+        };
         let gpu_timer = rhi::backend::GpuTimer::new(&ctx, stamps);
 
         Ok(Self {
@@ -859,6 +866,7 @@ impl Renderer {
             moving_block_buffers,
             block_entity_pipeline,
             shader_pack: None,
+            pack_block_states: None,
             pack_compile: None,
             shader_pack_selected: None,
             pack_error: None, // Eternal
@@ -1274,7 +1282,12 @@ impl Renderer {
                 &self.atlas,
                 &self.lightmap,
             ) {
-                Ok(pack) => *built = Some(pack),
+                Ok(mut pack) => {
+                    if let Some(states) = &self.pack_block_states {
+                        pack.write_block_states(&self.ctx.device, states);
+                    }
+                    *built = Some(pack);
+                }
                 Err(e) => {
                     tracing::error!("Shader pack {} failed: {e}", files.name);
                     self.pack_error = Some(e.to_string()); // Eternal
@@ -1339,7 +1352,8 @@ impl Renderer {
         let chunks = &self.chunk_buffers;
         let moving_blocks = &self.moving_block_buffers;
         let terrain = |pack: &mut PackRenderer, geometry, view| {
-            if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry) {
+            if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
+            {
                 pass.set_bind_group(3, pack.atlas_group);
                 for layer in [Layer::Solid, Layer::Cutout] {
                     // Eternal: solid terrain through the early-depth copy
@@ -2235,7 +2249,7 @@ impl Renderer {
     /// Whether the vanilla terrain path draws, not a shader pack's: distant
     /// terrain's GPU state is only worth holding while it does.
     pub fn distant_terrain_path(&self) -> bool {
-        self.shader_pack.is_none() && self.chunk_buffers.format() == TerrainFormat::Vanilla
+        self.shader_pack.is_none()
     }
 
     /// Whether distant terrain out to `chunks` draws this frame: on, the
@@ -2276,10 +2290,27 @@ impl Renderer {
             .map(|(pack, _)| Arc::clone(&pack.block_ids))
     }
 
-    /// Drops every chunk mesh and draws them in `format` from now on.
-    pub fn set_terrain_format(&mut self, format: TerrainFormat) {
-        self.wait_for_all_frames();
-        self.chunk_buffers.set_format(&self.ctx.device, format);
+    /// Eternal: the shader pack's `mc_Entity` of every block state
+    /// ([`PackBlockIds`](crate::shaderpack::block_ids::PackBlockIds)) and the
+    /// dimension's up-face shade, which its terrain shaders look up by each
+    /// vertex's block: a pack turned on, switched or given new block tags
+    /// meshes nothing again. Kept for a pack built later.
+    pub fn set_pack_block_states(
+        &mut self,
+        states: Arc<crate::shaderpack::block_ids::PackBlockIds>,
+    ) {
+        if let Some((_, Some(runtime))) = &mut self.shader_pack {
+            runtime.write_block_states(&self.ctx.device, &states);
+        }
+        self.pack_block_states = Some(states);
+    }
+
+    /// The block ids [`Self::set_pack_block_states`] last took the table
+    /// from, to tell when the pack or its world changes.
+    pub fn pack_block_states_source(
+        &self,
+    ) -> Option<&Arc<crate::shaderpack::block_ids::PackBlockIds>> {
+        self.pack_block_states.as_ref()
     }
 
     pub fn render_assets(&self) -> &BlockRenderAssets {
@@ -3861,10 +3892,7 @@ impl Renderer {
                     }
                     self.gpu_stamp(&encoder, frame, "sky");
                     let t_cull = std::time::Instant::now();
-                    // A pack that failed to build leaves its vertex format
-                    // until the next frame remeshes; skip those.
-                    let vanilla_terrain = self.chunk_buffers.format() == TerrainFormat::Vanilla;
-                    if vanilla_terrain {
+                    {
                         // Solid (no discard) first so it lays down depth and
                         // early-Z lets the front-to-back order reject occluded
                         // fragments; cutout after.
@@ -4001,7 +4029,7 @@ impl Renderer {
                     // by geometry in front) but doesn't write depth.
                     // TODO: vanilla writes depth here and sorts its translucent
                     // quads back to front.
-                    if vanilla_terrain {
+                    {
                         self.chunk_pipeline.bind_translucent(&mut pass, frame);
                         self.chunk_buffers.draw_indirect(
                             &pass,

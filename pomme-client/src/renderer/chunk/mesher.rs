@@ -13,7 +13,6 @@ use super::occlusion_graph::{VisibilitySet, compute_visibility};
 use crate::position::ChunkPos;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
 use crate::resources::{ResourceId, resource_id};
-use crate::shaderpack::block_ids::{BlockIds, PackBlockIds};
 use crate::world::block::model::{
     CardinalLighting, Direction, direction_from_positions, face_positions, face_uvs,
 };
@@ -37,20 +36,25 @@ struct TerrainVertex {
     light: VertexLight,
     /// The quad's tint, as [`pack_tint_shifted`] packs it.
     tint: u32,
-    /// The packed `mc_Entity` a shader pack reads (see [`PackBlockIds`]).
-    entity: u32,
-    /// Its face shade with directional shading off, which Iris gives a pack
-    /// without `oldLighting`: the dimension's up face, or 1 for a fluid.
-    flat_shade: f32,
+    /// The block state the quad is of, or for a fluid's quad its legacy
+    /// block (`fluid_block`, a `water` or `lava` state, which only fluid
+    /// quads take): a shader pack looks its `mc_Entity` up by it
+    /// (`crate::shaderpack::block_ids::PackBlockIds`).
+    block: u16,
 }
 
 include!("packing_consts.rs");
 
-/// Compact terrain GPU vertex (16 bytes). `uv` packs the sprite-local UV as
-/// two [`TERRAIN_UV_BITS`]-bit fixed-point axes, u low and v above it, and sky
+/// The terrain GPU vertex (20 bytes), one format for vanilla and shader packs
+/// alike (Eternal, 2026-12-15: turning a pack on or off, or switching packs,
+/// meshes nothing again). `uv` packs the sprite-local UV as two
+/// [`TERRAIN_UV_BITS`]-bit fixed-point axes, u low and v above it, and sky
 /// light in its top byte. `sprite` indexes the atlas's rectangle buffer, which
 /// the shader resolves the UV inside, avoiding atlas-boundary rounding.
-/// `light_tint` is block light, then the RGB colour (tint × AO × face shade).
+/// `light_tint` is block light, then the unshaded RGB tint; `shade` the
+/// ambient occlusion and face shade, which vanilla multiplies into the tint
+/// and a pack reads apart (Iris's `separateAo` and `oldLighting`); `block` the
+/// block state a pack's `mc_Entity` is looked up by.
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PackedVertex {
@@ -58,90 +62,32 @@ pub struct PackedVertex {
     pub sprite: u16,
     pub uv: u32,
     pub light_tint: [u8; 4],
+    pub shade: [u8; 2],
+    pub block: u16,
 }
 
-/// The terrain vertex while a shader pack draws: a [`PackedVertex`] with the
-/// tint unshaded, and the ambient occlusion and face shade kept apart, as
-/// Iris's vertex keeps them for the pack's `separateAo` and `oldLighting`,
-/// and the block's `mc_Entity`.
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct PackVertex {
-    pub vertex: PackedVertex,
-    /// Ambient occlusion, face shade and flat shade, then padding.
-    pub shade: [u8; 4],
-    pub entity: u32,
-}
+/// The block states the vertex's 16-bit id holds (26.4 has 35,723).
+pub const MAX_BLOCK_STATES: usize = 1 << 16;
 
-/// Which terrain vertex the mesher writes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TerrainFormat {
-    #[default]
-    Vanilla,
-    ShaderPack,
-}
-
-impl TerrainFormat {
-    /// A shader pack's while its block ids are meshed in.
-    fn of(pack: &Option<Arc<PackBlockIds>>) -> Self {
-        match pack {
-            Some(_) => Self::ShaderPack,
-            None => Self::Vanilla,
-        }
-    }
-
-    pub fn vertex_size(self) -> u64 {
-        match self {
-            Self::Vanilla => size_of::<PackedVertex>() as u64,
-            Self::ShaderPack => size_of::<PackVertex>() as u64,
-        }
-    }
-}
-
-/// A mesh's vertices in its [`TerrainFormat`].
-pub enum TerrainVertices {
-    Vanilla(Vec<PackedVertex>),
-    ShaderPack(Vec<PackVertex>),
-}
+/// A mesh's vertices.
+pub struct TerrainVertices(Vec<PackedVertex>);
 
 impl TerrainVertices {
-    fn pack(format: TerrainFormat, vertices: &[TerrainVertex]) -> Self {
-        match format {
-            TerrainFormat::Vanilla => Self::Vanilla(vertices.iter().map(pack_vertex).collect()),
-            TerrainFormat::ShaderPack => {
-                Self::ShaderPack(vertices.iter().map(pack_shader_vertex).collect())
-            }
-        }
+    fn pack(vertices: &[TerrainVertex]) -> Self {
+        Self(vertices.iter().map(pack_vertex).collect())
     }
 
     pub fn len(&self) -> usize {
-        match self {
-            Self::Vanilla(v) => v.len(),
-            Self::ShaderPack(v) => v.len(),
-        }
-    }
-
-    pub fn format(&self) -> TerrainFormat {
-        match self {
-            Self::Vanilla(_) => TerrainFormat::Vanilla,
-            Self::ShaderPack(_) => TerrainFormat::ShaderPack,
-        }
+        self.0.len()
     }
 
     pub fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Vanilla(v) => bytemuck::cast_slice(v),
-            Self::ShaderPack(v) => bytemuck::cast_slice(v),
-        }
+        bytemuck::cast_slice(&self.0)
     }
 
-    /// The vanilla vertices, or `None` in a shader pack's format.
     #[cfg(any(test, feature = "cpu-bench"))]
-    pub fn vanilla(&self) -> Option<&[PackedVertex]> {
-        match self {
-            Self::Vanilla(v) => Some(v),
-            Self::ShaderPack(_) => None,
-        }
+    pub fn vertices(&self) -> &[PackedVertex] {
+        &self.0
     }
 }
 
@@ -177,25 +123,8 @@ fn pack_sprite_uv(x: f32) -> u32 {
 }
 
 fn pack_vertex(v: &TerrainVertex) -> PackedVertex {
-    packed_with_shade(v, v.light.shade())
-}
-
-fn pack_shader_vertex(v: &TerrainVertex) -> PackVertex {
     let unorm8 = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    PackVertex {
-        vertex: packed_with_shade(v, 1.0),
-        shade: [
-            unorm8(v.light.ao),
-            unorm8(v.light.face),
-            unorm8(v.flat_shade),
-            0,
-        ],
-        entity: v.entity,
-    }
-}
-
-/// `v` with its tint multiplied by `shade`.
-fn packed_with_shade(v: &TerrainVertex, shade: f32) -> PackedVertex {
+    let [_, r, g, b] = v.tint.to_le_bytes();
     PackedVertex {
         pos: [
             quantize_coord(v.position[0]),
@@ -206,11 +135,9 @@ fn packed_with_shade(v: &TerrainVertex, shade: f32) -> PackedVertex {
         uv: pack_sprite_uv(v.sprite_uv[0])
             | pack_sprite_uv(v.sprite_uv[1]) << TERRAIN_UV_BITS
             | u32::from(v.light.sky) << 24,
-        light_tint: {
-            let [_, r, g, b] = v.tint.to_le_bytes();
-            let shaded = |c: u8| (f32::from(c) * shade + 0.5) as u8;
-            [v.light.block, shaded(r), shaded(g), shaded(b)]
-        },
+        light_tint: [v.light.block, r, g, b],
+        shade: [unorm8(v.light.ao), unorm8(v.light.face)],
+        block: v.block,
     }
 }
 
@@ -358,12 +285,7 @@ impl MeshSink {
     ///
     /// Eternal: the translucent quads sort far to near from `camera`
     /// (section-local), as vanilla's `SectionCompiler` sorts them.
-    fn finish(
-        &mut self,
-        section_index: i32,
-        format: TerrainFormat,
-        camera: [f32; 3],
-    ) -> Option<SectionMesh> {
+    fn finish(&mut self, section_index: i32, camera: [f32; 3]) -> Option<SectionMesh> {
         let section = (!self.solid.is_empty()
             || !self.cutout.is_empty()
             || !self.translucent.is_empty())
@@ -382,7 +304,7 @@ impl MeshSink {
             let quads = &self.linear;
             SectionMesh {
                 section_index,
-                vertices: TerrainVertices::pack(format, quads),
+                vertices: TerrainVertices::pack(quads),
                 aabb: section_aabb(quads),
                 opaque_index_count: (self.solid.len() + self.cutout.len()) as u32,
                 solid_index_count: self.solid.len() as u32,
@@ -930,8 +852,6 @@ pub struct MeshDispatcher {
     /// The dimension's face-shade table; a dimension change builds a new
     /// dispatcher.
     cardinal_lighting: CardinalLighting,
-    /// A shader pack's block ids, meshed in its vertex format.
-    pack: Option<Arc<PackBlockIds>>,
     pool: Arc<BufferPool>,
     /// Eternal: moving blocks' meshes, kept for a tick.
     moving_meshes: MovingMeshCache,
@@ -1078,31 +998,15 @@ impl MeshDispatcher {
             climate_table: climate_table(&biome_climate),
             biome_climate,
             cardinal_lighting,
-            pack: None,
             pool: Arc::new(BufferPool::new(worker_count)),
             moving_meshes: MovingMeshCache::default(),
         }
     }
 
-    pub fn format(&self) -> TerrainFormat {
-        TerrainFormat::of(&self.pack)
-    }
-
-    /// Whether this meshes for `block_ids`' pack, or with none for vanilla.
-    pub fn meshes_for(&self, block_ids: Option<&Arc<BlockIds>>) -> bool {
-        match (&self.pack, block_ids) {
-            (None, None) => true,
-            (Some(pack), Some(ids)) => Arc::ptr_eq(&pack.source, ids),
-            _ => false,
-        }
-    }
-
-    /// A fresh dispatcher on the same assets meshing for `pack`; dropping
-    /// this one discards its queued work for the old one.
-    pub fn with_pack(&self, pack: Option<Arc<PackBlockIds>>) -> Self {
-        let mut dispatcher = self.recreate_for_version(self.render_view.clone());
-        dispatcher.pack = pack;
-        dispatcher
+    /// The dimension's up-face shade: a shader pack's flat shade for block
+    /// quads with directional shading off (Iris's `CardinalLighting.byFace`).
+    pub fn up_shade(&self) -> f32 {
+        self.cardinal_lighting.up
     }
 
     /// Negotiation precedes world population. Capture the session's new view
@@ -1303,7 +1207,7 @@ impl MeshDispatcher {
             })
             .collect();
         MovingBlockMesh {
-            vertices: TerrainVertices::pack(self.format(), &moved),
+            vertices: TerrainVertices::pack(&moved),
             solid: parts.solid.clone(),
             cutout: parts.cutout.clone(),
             translucent: parts.translucent.clone(),
@@ -1347,7 +1251,10 @@ impl MeshDispatcher {
             y,
             z,
         );
-        snapshot.flatten_shade(&mut sink.vertices);
+        // Eternal: the block state a shader pack's `mc_Entity` comes from.
+        for vertex in &mut sink.vertices {
+            vertex.block = state.id();
+        }
         MovingParts {
             vertices: sink.vertices,
             solid: sink.solid,
@@ -1374,7 +1281,6 @@ impl MeshDispatcher {
             dry_foliage_colormap: Arc::clone(&self.dry_foliage_colormap),
             biome_climate: Arc::clone(&self.climate_table),
             cardinal_lighting: self.cardinal_lighting,
-            pack: self.pack.clone(),
             min_y: chunk_store.min_y(),
             height: chunk_store.height(),
             blocks: None,
@@ -1696,7 +1602,6 @@ struct ChunkStoreSnapshot {
     /// Eternal: by biome id; an id past the end reads as the default.
     biome_climate: Arc<[BiomeClimate]>,
     cardinal_lighting: CardinalLighting,
-    pack: Option<Arc<PackBlockIds>>,
     min_y: i32,
     height: u32,
     /// The meshed span's blocks, copied in by `mesh_chunk_snapshot`.
@@ -1985,17 +1890,6 @@ impl ChunkStoreSnapshot {
         face.map_or(self.cardinal_lighting.up, |dir| {
             self.cardinal_lighting.by_face(dir)
         })
-    }
-
-    /// Iris's `CardinalLighting.byFace` with directional shading off, for a
-    /// shader pack's block quads: every face takes the up value.
-    fn flatten_shade(&self, vertices: &mut [TerrainVertex]) {
-        if self.pack.is_none() {
-            return;
-        }
-        for vertex in vertices {
-            vertex.flat_shade = self.cardinal_lighting.up;
-        }
     }
 
     fn get_block_state(&self, x: i32, y: i32, z: i32) -> pomme_block::BlockState {
@@ -2362,21 +2256,22 @@ fn mesh_chunk_snapshot(
                             }
                         }
                     }
-                    if let Some(pack) = &snapshot.pack {
-                        let fluid = pack.fluid(
-                            snapshot
-                                .block_state_table
-                                .fluid_block(block_state_data.fluid()),
-                        );
+                    // Eternal: the block state a shader pack looks its
+                    // `mc_Entity` up by; a fluid's quads take the fluid's
+                    // legacy block, as Iris does.
+                    if model_start > first_vertex {
+                        let fluid = snapshot
+                            .block_state_table
+                            .fluid_block(block_state_data.fluid())
+                            .id();
                         for vertex in &mut sink.vertices[first_vertex..model_start] {
-                            vertex.entity = fluid;
-                        }
-                        let block = pack.block(state);
-                        for vertex in &mut sink.vertices[model_start..] {
-                            vertex.entity = block;
+                            vertex.block = fluid;
                         }
                     }
-                    snapshot.flatten_shade(&mut sink.vertices[model_start..]);
+                    let block = state.id();
+                    for vertex in &mut sink.vertices[model_start..] {
+                        vertex.block = block;
+                    }
                     by += step;
                 }
                 local_x += step;
@@ -2387,7 +2282,7 @@ fn mesh_chunk_snapshot(
             - glam::DVec3::new(world_x.into(), section_y.into(), world_z.into()))
         .as_vec3()
         .to_array();
-        if let Some(section) = sink.finish(si, TerrainFormat::of(&snapshot.pack), camera) {
+        if let Some(section) = sink.finish(si, camera) {
             sections.push(section);
         }
     }
@@ -3364,8 +3259,7 @@ fn emit_lod_cube(
         let base = sink.vertices.len() as u32;
         for i in 0..4 {
             sink.vertices.push(TerrainVertex {
-                entity: 0,
-                flat_shade: 1.0,
+                block: 0,
                 position: [
                     block_pos[0] + positions[i][0] * s,
                     block_pos[1] + positions[i][1] * sy,
@@ -3415,8 +3309,7 @@ fn emit_missing_cube(
         let base = sink.vertices.len() as u32;
         for (pos, uv) in positions.iter().zip(uvs) {
             sink.vertices.push(TerrainVertex {
-                entity: 0,
-                flat_shade: 1.0,
+                block: 0,
                 position: [
                     block_pos[0] + pos[0],
                     block_pos[1] + pos[1],
@@ -3480,8 +3373,7 @@ fn emit_face_into(
     let face = face_code(direction);
     for i in 0..4 {
         vertices.push(TerrainVertex {
-            entity: 0,
-            flat_shade: 1.0,
+            block: 0,
             position: [
                 block_pos[0] + positions[i][0],
                 block_pos[1] + positions[i][1],
@@ -3525,8 +3417,7 @@ mod linear_quad_tests {
             face: 0,
             light: VertexLight::flat(1.0, LightLevels::new(15, 0)),
             tint: 0,
-            entity: 0,
-            flat_shade: 1.0,
+            block: 0,
         }
     }
 
@@ -3752,14 +3643,13 @@ mod layer_tests {
 #[cfg(test)]
 mod terrain_uv_tests {
     use super::{
-        LightLevels, PackVertex, PackedVertex, TERRAIN_UV_FIXED_SCALE, TerrainVertex, VertexLight,
-        pack_shader_vertex, pack_vertex,
+        LightLevels, MAX_BLOCK_STATES, PackedVertex, TERRAIN_UV_FIXED_SCALE, TerrainVertex,
+        VertexLight, pack_vertex,
     };
 
     fn packed(sprite_uv: [f32; 2]) -> PackedVertex {
         pack_vertex(&TerrainVertex {
-            entity: 0,
-            flat_shade: 1.0,
+            block: 0,
             position: [0.0; 3],
             sprite_uv,
             sprite: 0,
@@ -3800,17 +3690,16 @@ mod terrain_uv_tests {
 
     #[test]
     fn u_packs_low_v_above_and_sky_light_on_top() {
-        assert_eq!(size_of::<PackedVertex>(), 16);
+        assert_eq!(size_of::<PackedVertex>(), 20);
         assert_eq!(packed([1.0, 0.0]).uv, 0x0000_0FFF);
         assert_eq!(packed([0.0, 1.0]).uv, 0x00FF_F000);
         assert_eq!(packed([1.0, 1.0]).uv >> 24, 0);
     }
 
     #[test]
-    fn light_packs_block_and_sky_with_the_shaded_tint() {
+    fn light_packs_block_and_sky_with_the_tint_unshaded() {
         let vertex = pack_vertex(&TerrainVertex {
-            entity: 0,
-            flat_shade: 1.0,
+            block: 0,
             position: [0.0; 3],
             sprite_uv: [0.0; 2],
             sprite: 0,
@@ -3819,15 +3708,14 @@ mod terrain_uv_tests {
             tint: super::pack_tint_shifted([1.0, 0.5, 0.0]),
         });
         assert_eq!(vertex.uv >> 24, 240);
-        assert_eq!(vertex.light_tint, [112, 128, 64, 0]);
+        assert_eq!(vertex.light_tint, [112, 255, 128, 0]);
+        assert_eq!(vertex.shade, [255, 128]);
     }
 
     #[test]
-    fn shader_packs_get_the_tint_unshaded_and_the_shades_apart() {
-        assert_eq!(size_of::<PackVertex>(), 24);
-        let vertex = pack_shader_vertex(&TerrainVertex {
-            entity: 0,
-            flat_shade: 0.9,
+    fn shades_stay_apart_and_the_block_is_kept() {
+        let vertex = pack_vertex(&TerrainVertex {
+            block: 35_000,
             position: [0.0; 3],
             sprite_uv: [0.0; 2],
             sprite: 0,
@@ -3838,8 +3726,19 @@ mod terrain_uv_tests {
             },
             tint: super::pack_tint_shifted([1.0, 0.5, 0.0]),
         });
-        assert_eq!(vertex.vertex.light_tint, [112, 255, 128, 0]);
-        assert_eq!(vertex.shade, [51, 153, 230, 0]);
+        assert_eq!(vertex.light_tint, [112, 255, 128, 0]);
+        assert_eq!(vertex.shade, [51, 153]);
+        assert_eq!(vertex.block, 35_000);
+    }
+
+    #[test]
+    fn every_block_state_fits_the_vertex() {
+        let table = crate::world::block::BlockStateTable::native();
+        assert!(
+            table.state_count() <= MAX_BLOCK_STATES,
+            "{}",
+            table.state_count()
+        );
     }
 }
 

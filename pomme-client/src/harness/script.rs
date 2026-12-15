@@ -342,7 +342,8 @@ struct BiomeExpect {
 /// `settled`: every loaded column meshed, and the chunk arenas' ranges
 /// consistent (vanilla's `hasRenderedAllSections`). `compacted`: that, with
 /// no chunk arena left to drain or free. `evicted`: settled, with far
-/// columns waiting for room and the eye's own column drawn.
+/// columns waiting for room and the eye's own column drawn. `mark` notes
+/// the whole-world remeshes so far; `kept`: settled, with none since.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerrainExpect {
@@ -1221,8 +1222,23 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             )
         }
         Expect::Terrain(TerrainExpect { terrain }) => {
+            use std::sync::atomic::Ordering::Relaxed;
+            static MARK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let rebuilds = crate::app::phases::in_game::MESH_REBUILDS.load(Relaxed);
+            if terrain == "mark" {
+                MARK.store(rebuilds, Relaxed);
+                return Ok(());
+            }
+            if terrain == "kept" {
+                let since = rebuilds - MARK.load(Relaxed);
+                if since > 0 {
+                    return Err(format!(
+                        "the world was remeshed {since} times since the mark"
+                    ));
+                }
+            }
             let (compacted, evicted) = match terrain.as_str() {
-                "settled" => (false, false),
+                "settled" | "kept" => (false, false),
                 "compacted" => (true, false),
                 "evicted" => (false, true),
                 _ => return Err(format!("unknown terrain state {terrain}")),
