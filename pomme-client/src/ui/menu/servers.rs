@@ -756,7 +756,8 @@ impl MainMenu {
         elements.push(MenuElement::Text {
             x: form_x + gs,
             y: 100.0 * gs,
-            text: "Server Address".into(),
+            // Eternal: an invite code from Open to LAN goes here too.
+            text: "Server Address or Invite Code".into(),
             scale: fs,
             color: common::LIGHT_GRAY,
             centered: false,

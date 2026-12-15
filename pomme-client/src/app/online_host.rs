@@ -49,8 +49,7 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
     if let Some((text, color)) = toggled {
         game.chat.push_message(vec![TextSpan::new(text, color)]);
         if online::lan_port() != 0 {
-            let line = invite_line(online::lan_port());
-            game.chat.push_message(vec![TextSpan::new(line, GREEN)]);
+            game.chat.push_message(invite_spans(online::lan_port()));
         }
     }
     // The Friends key: pause, then the screen over it.
@@ -72,16 +71,33 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
     });
 }
 
-/// The invite code for the port, with this machine's network address.
+/// The invite line for the port, with this machine's network address: the
+/// code copies when clicked, and the line says where friends paste it.
 #[must_use]
-pub fn invite_line(port: u16) -> String {
-    match online::local_ipv4() {
-        Some(ip) => format!(
-            "Invite code: {} (friends on your network can also find it in Multiplayer)",
-            online::encode_invite(std::net::SocketAddrV4::new(ip, port))
+pub fn invite_spans(port: u16) -> Vec<TextSpan> {
+    use crate::chat_component::{ClickEvent, Component, HoverEvent, ResolvedStyle};
+    let Some(ip) = online::local_ipv4() else {
+        return vec![TextSpan::new(format!("Open on port {port}"), GREEN)];
+    };
+    let code = online::encode_invite(std::net::SocketAddrV4::new(ip, port));
+    let mut code_span = TextSpan::new(code.clone(), crate::ui::common::rgb(0xFFFF55));
+    code_span.underline = true;
+    code_span.component_style = Some(std::sync::Arc::new(ResolvedStyle {
+        underlined: true,
+        click_event: Some(ClickEvent::CopyToClipboard(code)),
+        hover_event: Some(HoverEvent::Text(Box::new(Component::text("Click to copy")))),
+        ..Default::default()
+    }));
+    vec![
+        TextSpan::new("Invite code: ".into(), GREEN),
+        code_span,
+        TextSpan::new(
+            " (click to copy). Friends paste it in Multiplayer > Direct Connection; \
+             on your network they also see the world in the server list."
+                .into(),
+            GREEN,
         ),
-        None => format!("Open on port {port}"),
-    }
+    ]
 }
 
 /// Closing the world ends the LAN state.
