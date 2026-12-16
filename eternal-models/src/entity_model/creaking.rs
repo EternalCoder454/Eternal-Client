@@ -2,10 +2,9 @@
 
 use glam::Vec3;
 
-use super::creaking_anim::{CREAKING_ATTACK, CREAKING_DEATH, CREAKING_INVULNERABLE, CREAKING_WALK};
 use super::{
     BakedEntityModel, EntityPart, KfDeltas, PartAnim, apply_kf_anim, apply_kf_walk, bake_model,
-    head_rotation, part_index, retain_exact_parts, vbox, vpart,
+    head_rotation, kf_table, part_index, retain_exact_parts, vbox, vpart,
 };
 
 /// Vanilla `CreakingModel.createMesh`.
@@ -112,7 +111,7 @@ pub fn compute_creaking_anim(
     );
     if a.can_move {
         apply_kf_walk(
-            &CREAKING_WALK,
+            &kf_table("creaking_walk"),
             model,
             walk_pos,
             walk_speed,
@@ -121,9 +120,14 @@ pub fn compute_creaking_anim(
             &mut d,
         );
     }
-    apply_kf_anim(&CREAKING_ATTACK, model, a.attack, &mut d);
-    apply_kf_anim(&CREAKING_INVULNERABLE, model, a.invulnerability, &mut d);
-    apply_kf_anim(&CREAKING_DEATH, model, a.death, &mut d);
+    apply_kf_anim(&kf_table("creaking_attack"), model, a.attack, &mut d);
+    apply_kf_anim(
+        &kf_table("creaking_invulnerable"),
+        model,
+        a.invulnerability,
+        &mut d,
+    );
+    apply_kf_anim(&kf_table("creaking_death"), model, a.death, &mut d);
     d.emit(model)
 }
 

@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use glam::Vec3;
 
 use super::{
-    BakedEntityModel, KfAnim, KfChannel, KfDeltas, KfTarget, Kfi, ModelPose, PartAnim,
-    apply_kf_walk, bake_model, deformed, kf, part_index, rotated, vbox, vpart, walk_swing,
+    BakedEntityModel, KfDeltas, ModelPose, PartAnim, apply_kf_walk, bake_model, deformed, kf_table,
+    part_index, rotated, vbox, vpart, walk_swing,
 };
+#[cfg(test)]
+use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
 /// Vanilla `AdultFoxModel.createBodyLayer`, 48x32.
 pub fn bake_fox_model() -> BakedEntityModel {
@@ -211,7 +213,7 @@ pub fn compute_fox_anim(
     if is_baby {
         let mut d = KfDeltas::new(model);
         apply_kf_walk(
-            &FOX_BABY_WALK,
+            kf_table("fox_baby_walk"),
             model,
             walk_pos,
             walk_speed,
@@ -346,9 +348,10 @@ fn set_sitting_pose(m: &mut ModelPose, p: &FoxParts, is_baby: bool, age_scale: f
     }
 }
 
-/// `FoxBabyAnimation.FOX_BABY_WALK` (0.5s, looping); all-zero channels
-/// omitted.
-static FOX_BABY_WALK: KfAnim = {
+/// `FoxBabyAnimation.kf_table("fox_baby_walk")` (0.5s, looping); all-zero
+/// channels omitted.
+#[cfg(test)]
+pub(super) static FOX_BABY_WALK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 0.5,

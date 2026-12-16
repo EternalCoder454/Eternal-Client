@@ -1,0 +1,125 @@
+{
+ "fox_baby_walk": {
+  "length": 0.5,
+  "looping": true,
+  "channels": [
+   {
+    "part": "head",
+    "target": "position",
+    "keyframes": [
+     [0.0, 0.0, -1.025, 0.0, "linear"]
+    ]
+   },
+   {
+    "part": "right_hind_leg",
+    "target": "rotation",
+    "keyframes": [
+     [0.0, -35.0, 0.0, 0.0, "catmullrom"],
+     [0.25, 35.0, 0.0, 0.0, "linear"],
+     [0.5, -35.0, 0.0, 0.0, "catmullrom"]
+    ]
+   },
+   {
+    "part": "right_hind_leg",
+    "target": "position",
+    "keyframes": [
+     [0.0, 0.05, 0.6, -0.02, "linear"],
+     [0.25, 0.05, 0.6, -0.02, "linear"],
+     [0.5, 0.05, 0.6, -0.02, "linear"]
+    ]
+   },
+   {
+    "part": "right_hind_leg",
+    "target": "scale",
+    "keyframes": [
+     [0.0, 0.0, 0.15, 0.0, "linear"]
+    ]
+   },
+   {
+    "part": "left_hind_leg",
+    "target": "rotation",
+    "keyframes": [
+     [0.0, 35.0, 0.0, 0.0, "catmullrom"],
+     [0.25, -35.0, 0.0, 0.0, "linear"],
+     [0.5, 35.0, 0.0, 0.0, "catmullrom"]
+    ]
+   },
+   {
+    "part": "left_hind_leg",
+    "target": "position",
+    "keyframes": [
+     [0.0, -0.05, 0.6, -0.02, "linear"],
+     [0.25, -0.05, 0.6, -0.02, "linear"],
+     [0.5, -0.05, 0.6, -0.02, "linear"]
+    ]
+   },
+   {
+    "part": "left_hind_leg",
+    "target": "scale",
+    "keyframes": [
+     [0.0, 0.0, 0.15, 0.0, "linear"]
+    ]
+   },
+   {
+    "part": "right_front_leg",
+    "target": "rotation",
+    "keyframes": [
+     [0.0, 35.0, 0.0, 0.0, "catmullrom"],
+     [0.25, -35.0, 0.0, 0.0, "linear"],
+     [0.5, 35.0, 0.0, 0.0, "catmullrom"]
+    ]
+   },
+   {
+    "part": "right_front_leg",
+    "target": "position",
+    "keyframes": [
+     [0.0, 0.05, 0.6, -0.4, "linear"]
+    ]
+   },
+   {
+    "part": "right_front_leg",
+    "target": "scale",
+    "keyframes": [
+     [0.0, 0.0, 0.15, 0.0, "linear"]
+    ]
+   },
+   {
+    "part": "left_front_leg",
+    "target": "rotation",
+    "keyframes": [
+     [0.0, -35.0, 0.0, 0.0, "catmullrom"],
+     [0.25, 35.0, 0.0, 0.0, "linear"],
+     [0.5, -35.0, 0.0, 0.0, "catmullrom"]
+    ]
+   },
+   {
+    "part": "left_front_leg",
+    "target": "position",
+    "keyframes": [
+     [0.0, -0.05, 0.6, -0.4, "linear"]
+    ]
+   },
+   {
+    "part": "left_front_leg",
+    "target": "scale",
+    "keyframes": [
+     [0.0, 0.0, 0.15, 0.0, "linear"]
+    ]
+   },
+   {
+    "part": "tail",
+    "target": "rotation",
+    "keyframes": [
+     [0.0, -2.5, 0.0, 0.0, "catmullrom"]
+    ]
+   },
+   {
+    "part": "tail",
+    "target": "position",
+    "keyframes": [
+     [0.0, 0.0, -0.05, 0.0, "catmullrom"]
+    ]
+   }
+  ]
+ }
+}

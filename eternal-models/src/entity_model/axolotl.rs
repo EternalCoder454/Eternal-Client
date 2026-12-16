@@ -8,9 +8,11 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use glam::Vec3;
 
 use super::{
-    BakedEntityModel, KfAnim, KfChannel, KfDeltas, KfTarget, Kfi, ModelCube, ModelPose, PartAnim,
-    apply_kf_anim, apply_kf_walk, bake_model, deformed, kf, part_index, rotated, vbox, vpart,
+    BakedEntityModel, KfDeltas, ModelCube, ModelPose, PartAnim, apply_kf_anim, apply_kf_walk,
+    bake_model, deformed, kf_table, part_index, rotated, vbox, vpart,
 };
+#[cfg(test)]
+use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
 /// Vanilla `AdultAxolotlModel`'s `CubeDeformation(0.001f)`.
 fn fudged(cube: ModelCube) -> ModelCube {
@@ -235,9 +237,9 @@ pub fn compute_axolotl_anim(
     m.emit(model)
 }
 
-/// `BabyAxolotlModel.setupAnim`. Vanilla applies `WALK_FLOOR_UNDERWATER`
-/// on the floor walk's `AnimationState`, not its own, so it plays alongside
-/// the floor walk and never under water.
+/// `BabyAxolotlModel.setupAnim`. Vanilla applies
+/// `kf_table("walk_floor_underwater")` on the floor walk's `AnimationState`,
+/// not its own, so it plays alongside the floor walk and never under water.
 fn compute_baby_axolotl_anim(
     model: &BakedEntityModel,
     walk_pos: f32,
@@ -247,7 +249,7 @@ fn compute_baby_axolotl_anim(
     let mut d = KfDeltas::new(model);
     if a.walk.is_some() {
         apply_kf_walk(
-            &AXOLOTL_WALK_FLOOR,
+            kf_table("axolotl_walk_floor"),
             model,
             walk_pos,
             walk_speed,
@@ -256,17 +258,32 @@ fn compute_baby_axolotl_anim(
             &mut d,
         );
     }
-    apply_kf_anim(&BABY_AXOLOTL_SWIM, model, a.swim, &mut d);
-    apply_kf_anim(&WALK_FLOOR_UNDERWATER, model, a.walk, &mut d);
-    apply_kf_anim(&BABY_AXOLOTL_IDLE_FLOOR, model, a.idle_on_ground, &mut d);
-    apply_kf_anim(&IDLE_UNDERWATER, model, a.idle_under_water, &mut d);
+    apply_kf_anim(kf_table("baby_axolotl_swim"), model, a.swim, &mut d);
+    apply_kf_anim(kf_table("walk_floor_underwater"), model, a.walk, &mut d);
     apply_kf_anim(
-        &IDLE_FLOOR_UNDERWATER,
+        kf_table("baby_axolotl_idle_floor"),
+        model,
+        a.idle_on_ground,
+        &mut d,
+    );
+    apply_kf_anim(
+        kf_table("idle_underwater"),
+        model,
+        a.idle_under_water,
+        &mut d,
+    );
+    apply_kf_anim(
+        kf_table("idle_floor_underwater"),
         model,
         a.idle_under_water_on_ground,
         &mut d,
     );
-    apply_kf_anim(&BABY_AXOLOTL_PLAY_DEAD, model, a.play_dead, &mut d);
+    apply_kf_anim(
+        kf_table("baby_axolotl_play_dead"),
+        model,
+        a.play_dead,
+        &mut d,
+    );
     d.emit(model)
 }
 
@@ -415,7 +432,8 @@ fn mirror_leg_rotations(m: &mut ModelPose, p: &AdultParts, factor: f32) {
     }
 }
 
-static BABY_AXOLOTL_IDLE_FLOOR: KfAnim = {
+#[cfg(test)]
+pub(super) static BABY_AXOLOTL_IDLE_FLOOR: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 2.88,
@@ -512,7 +530,8 @@ static BABY_AXOLOTL_IDLE_FLOOR: KfAnim = {
     }
 };
 
-static IDLE_FLOOR_UNDERWATER: KfAnim = {
+#[cfg(test)]
+pub(super) static IDLE_FLOOR_UNDERWATER: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 5.12,
@@ -608,7 +627,8 @@ static IDLE_FLOOR_UNDERWATER: KfAnim = {
     }
 };
 
-static IDLE_UNDERWATER: KfAnim = {
+#[cfg(test)]
+pub(super) static IDLE_UNDERWATER: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 5.2,
@@ -737,7 +757,8 @@ static IDLE_UNDERWATER: KfAnim = {
     }
 };
 
-static BABY_AXOLOTL_SWIM: KfAnim = {
+#[cfg(test)]
+pub(super) static BABY_AXOLOTL_SWIM: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 1.0,
@@ -858,7 +879,8 @@ static BABY_AXOLOTL_SWIM: KfAnim = {
     }
 };
 
-static AXOLOTL_WALK_FLOOR: KfAnim = {
+#[cfg(test)]
+pub(super) static AXOLOTL_WALK_FLOOR: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 2.72,
@@ -977,7 +999,8 @@ static AXOLOTL_WALK_FLOOR: KfAnim = {
     }
 };
 
-static WALK_FLOOR_UNDERWATER: KfAnim = {
+#[cfg(test)]
+pub(super) static WALK_FLOOR_UNDERWATER: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 2.04,
@@ -1125,7 +1148,8 @@ static WALK_FLOOR_UNDERWATER: KfAnim = {
     }
 };
 
-static BABY_AXOLOTL_PLAY_DEAD: KfAnim = {
+#[cfg(test)]
+pub(super) static BABY_AXOLOTL_PLAY_DEAD: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 0.04,

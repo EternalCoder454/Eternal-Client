@@ -5,6 +5,7 @@
 
 use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
+#[cfg(test)]
 pub static SNIFFER_SNIFFSNIFF: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -28,6 +29,7 @@ pub static SNIFFER_SNIFFSNIFF: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_LONGSNIFF: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -61,6 +63,7 @@ pub static SNIFFER_LONGSNIFF: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_WALK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -275,6 +278,7 @@ pub static SNIFFER_WALK: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_SNIFF_SEARCH: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -510,6 +514,7 @@ pub static SNIFFER_SNIFF_SEARCH: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_DIG: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -750,6 +755,7 @@ pub static SNIFFER_DIG: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_STAND_UP: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -913,6 +919,7 @@ pub static SNIFFER_STAND_UP: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static SNIFFER_HAPPY: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {

@@ -202,13 +202,20 @@ language resource packs use for OptiFine CEM / Fresh Animations
   `compute_base_anim` to `rig("name")`, and mark the Rust function
   `#[cfg(test)]`. Add a `rig_*` input in `anim.rs` (`Param` and `PARAMS`) and
   `features::rig_inputs` when the pose reads something new.
-- **Still Rust (11):** the keyframe poses (bat, rabbit, armadillo, sniffer,
-  creaking, copper golem, warden, fox, axolotl's baby) already run on one
-  generic interpreter over Mojang's keyframe tables (`KfAnim`); making them
-  data means moving those tables to files plus each mob's which-animation-
-  when logic. The ender dragon's neck and tail follow a 64-sample flight
-  history, entity state rather than a pose formula. Elytra is posed outside
-  `compute_base_anim`.
+- **Keyframe mobs (bat, rabbit, armadillo, sniffer, creaking, copper golem,
+  warden, fox, axolotl):** their 44 animations are data too, in
+  `eternal-models/rigs/keyframes/<mob>.json` (Mojang's `AnimationDefinition`
+  shape: length, looping, channels of part/target/keyframes with `linear` or
+  `catmullrom`), parsed once on first use (`kf_table`). They run on the
+  generic keyframe interpreter (`KfAnim`); a pack or a new mob only needs a
+  new file entry. `keyframe_json_matches_the_rust_tables` checks every value
+  bit for bit against the old Rust tables (kept `#[cfg(test)]`); the
+  generator is `~/.cache/eternal-dev/helpers/kf_to_json.py`. Which animation
+  plays when (rolling up, digging, sniffing) is still each mob's Rust state
+  logic.
+- **Still Rust:** the ender dragon (neck and tail follow a 64-sample flight
+  history, entity state rather than a pose) and elytra (posed outside
+  `compute_base_anim`).
 - **Not done:** GPU skinning. Entities are already instanced per model;
   part matrices are still built on the CPU.
 

@@ -9,10 +9,11 @@
 use glam::Vec3;
 
 use super::{
-    BakedEntityModel, KfAnim, KfChannel, KfDeltas, KfTarget, Kfi, PartAnim, apply_kf_anim,
-    apply_kf_walk, bake_model, deformed, head_rotation, kf, mirrored, part_index, rotated, vbox,
-    vpart,
+    BakedEntityModel, KfAnim, KfDeltas, PartAnim, apply_kf_anim, apply_kf_walk, bake_model,
+    deformed, head_rotation, kf_table, mirrored, part_index, rotated, vbox, vpart,
 };
+#[cfg(test)]
+use super::{KfChannel, KfTarget, Kfi, kf};
 
 /// The body's own cubes, split off as a child at the body's pivot so
 /// `body.skipDraw` can hide them while the head (also a body child) still
@@ -201,19 +202,23 @@ struct ArmadilloTables {
     peek: &'static KfAnim,
 }
 
-static ADULT: ArmadilloTables = ArmadilloTables {
-    walk: &ARMADILLO_WALK,
-    roll_out: &ARMADILLO_ROLL_OUT,
-    roll_up: &ARMADILLO_ROLL_UP,
-    peek: &ARMADILLO_PEEK,
-};
+fn adult() -> ArmadilloTables {
+    ArmadilloTables {
+        walk: kf_table("armadillo_walk"),
+        roll_out: kf_table("armadillo_roll_out"),
+        roll_up: kf_table("armadillo_roll_up"),
+        peek: kf_table("armadillo_peek"),
+    }
+}
 
-static BABY: ArmadilloTables = ArmadilloTables {
-    walk: &ARMADILLO_BABY_WALK,
-    roll_out: &ARMADILLO_BABY_ROLL_OUT,
-    roll_up: &ARMADILLO_BABY_ROLL_UP,
-    peek: &ARMADILLO_BABY_PEEK,
-};
+fn baby() -> ArmadilloTables {
+    ArmadilloTables {
+        walk: kf_table("armadillo_baby_walk"),
+        roll_out: kf_table("armadillo_baby_roll_out"),
+        roll_up: kf_table("armadillo_baby_roll_up"),
+        peek: kf_table("armadillo_baby_peek"),
+    }
+}
 
 /// Vanilla `ArmadilloModel.setupAnim`, shared by the adult and baby meshes.
 /// Hidden parts (`visible = false`, `skipDraw`) collapse to a zero scale.
@@ -226,7 +231,7 @@ pub fn compute_armadillo_anim(
     is_baby: bool,
     a: &ArmadilloAnims,
 ) -> PartAnim {
-    let t = if is_baby { &BABY } else { &ADULT };
+    let t = if is_baby { baby() } else { adult() };
     let mut d = KfDeltas::new(model);
     if !a.hiding_in_shell {
         d.set_rot(
@@ -255,7 +260,8 @@ pub fn compute_armadillo_anim(
     anim
 }
 
-static ARMADILLO_ROLL_UP: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_ROLL_UP: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 0.5,
@@ -416,7 +422,8 @@ static ARMADILLO_ROLL_UP: KfAnim = {
     }
 };
 
-static ARMADILLO_WALK: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_WALK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 1.4583,
@@ -580,7 +587,8 @@ static ARMADILLO_WALK: KfAnim = {
     }
 };
 
-static ARMADILLO_PEEK: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_PEEK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 2.5,
@@ -728,7 +736,8 @@ static ARMADILLO_PEEK: KfAnim = {
     }
 };
 
-static ARMADILLO_ROLL_OUT: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_ROLL_OUT: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 1.5,
@@ -943,7 +952,8 @@ static ARMADILLO_ROLL_OUT: KfAnim = {
     }
 };
 
-static ARMADILLO_BABY_ROLL_UP: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_BABY_ROLL_UP: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 0.5,
@@ -1095,7 +1105,8 @@ static ARMADILLO_BABY_ROLL_UP: KfAnim = {
     }
 };
 
-static ARMADILLO_BABY_WALK: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_BABY_WALK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 1.4583,
@@ -1259,7 +1270,8 @@ static ARMADILLO_BABY_WALK: KfAnim = {
     }
 };
 
-static ARMADILLO_BABY_ROLL_OUT: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_BABY_ROLL_OUT: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 1.5,
@@ -1492,7 +1504,8 @@ static ARMADILLO_BABY_ROLL_OUT: KfAnim = {
     }
 };
 
-static ARMADILLO_BABY_PEEK: KfAnim = {
+#[cfg(test)]
+pub(super) static ARMADILLO_BABY_PEEK: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 2.5,
@@ -1697,8 +1710,8 @@ mod tests {
     #[test]
     fn every_channel_names_a_part_of_its_mesh() {
         for (model, t) in [
-            (bake_armadillo_model(), &ADULT),
-            (bake_baby_armadillo_model(), &BABY),
+            (bake_armadillo_model(), adult()),
+            (bake_baby_armadillo_model(), baby()),
         ] {
             for anim in [t.walk, t.roll_out, t.roll_up, t.peek] {
                 for ch in anim.channels {

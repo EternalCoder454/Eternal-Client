@@ -6,6 +6,7 @@
 
 use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
+#[cfg(test)]
 pub static CREAKING_WALK: KfAnim = {
     use Kfi::Lin;
     KfAnim {
@@ -117,6 +118,7 @@ pub static CREAKING_WALK: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static CREAKING_ATTACK: KfAnim = {
     use Kfi::Lin;
     KfAnim {
@@ -273,6 +275,7 @@ pub static CREAKING_ATTACK: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static CREAKING_INVULNERABLE: KfAnim = {
     use Kfi::Lin;
     KfAnim {
@@ -332,6 +335,7 @@ pub static CREAKING_INVULNERABLE: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static CREAKING_DEATH: KfAnim = {
     use Kfi::Lin;
     KfAnim {

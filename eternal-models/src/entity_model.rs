@@ -12,8 +12,10 @@ mod armor_stand;
 mod axolotl;
 mod bee;
 mod blaze;
+#[cfg(test)]
 mod copper_golem_anim;
 mod creaking;
+#[cfg(test)]
 mod creaking_anim;
 mod cushion;
 mod dolphin;
@@ -38,11 +40,13 @@ mod polar_bear;
 mod projectile;
 mod shulker_bullet;
 mod silverfish;
+#[cfg(test)]
 mod sniffer_anim;
 mod strider;
 mod tadpole; // Eternal
 mod turtle;
 mod warden;
+#[cfg(test)]
 mod warden_anim;
 mod wither;
 pub use animation_utils::ArmedAnims;
@@ -4827,7 +4831,6 @@ pub fn compute_copper_golem_anim(
     walk_speed: f32,
     c: &CopperGolemAnims,
 ) -> PartAnim {
-    use copper_golem_anim::*;
     let mut d = KfDeltas::new(model);
     d.set_rot(
         model,
@@ -4835,9 +4838,9 @@ pub fn compute_copper_golem_anim(
         head_rotation(head_x_rot_deg, local_head_y_rot_deg),
     );
     let walk = if c.holding_item {
-        &COPPER_GOLEM_WALK_ITEM
+        kf_table("copper_golem_walk_item")
     } else {
-        &COPPER_GOLEM_WALK
+        kf_table("copper_golem_walk")
     };
     apply_kf_walk(walk, model, walk_pos, walk_speed, 2.0, 2.5, &mut d);
     if c.holding_item {
@@ -4852,11 +4855,23 @@ pub fn compute_copper_golem_anim(
         }
     }
     for (anim, clock) in [
-        (&COPPER_GOLEM_IDLE, c.idle),
-        (&COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET, c.get_item),
-        (&COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET, c.get_no_item),
-        (&COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP, c.drop_item),
-        (&COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP, c.drop_no_item),
+        (kf_table("copper_golem_idle"), c.idle),
+        (
+            kf_table("copper_golem_chest_interaction_noitem_get"),
+            c.get_item,
+        ),
+        (
+            kf_table("copper_golem_chest_interaction_noitem_noget"),
+            c.get_no_item,
+        ),
+        (
+            kf_table("copper_golem_chest_interaction_item_drop"),
+            c.drop_item,
+        ),
+        (
+            kf_table("copper_golem_chest_interaction_item_nodrop"),
+            c.drop_no_item,
+        ),
     ] {
         apply_kf_anim(anim, model, clock, &mut d);
     }
@@ -5485,6 +5500,100 @@ struct KfAnim {
     channels: &'static [KfChannel],
 }
 
+/// The keyframe tables in `rigs/keyframes/*.json` (Mojang's own
+/// `AnimationDefinition` data, one file per mob), parsed once on first use.
+const KEYFRAME_FILES: &[&str] = &[
+    include_str!("../rigs/keyframes/armadillo.json"),
+    include_str!("../rigs/keyframes/axolotl.json"),
+    include_str!("../rigs/keyframes/bat.json"),
+    include_str!("../rigs/keyframes/copper_golem.json"),
+    include_str!("../rigs/keyframes/creaking.json"),
+    include_str!("../rigs/keyframes/fox.json"),
+    include_str!("../rigs/keyframes/rabbit.json"),
+    include_str!("../rigs/keyframes/sniffer.json"),
+    include_str!("../rigs/keyframes/warden.json"),
+];
+
+#[derive(serde::Deserialize)]
+struct KfAnimFile {
+    length: f32,
+    looping: bool,
+    channels: Vec<KfChannelFile>,
+}
+
+#[derive(serde::Deserialize)]
+struct KfChannelFile {
+    part: String,
+    target: String,
+    keyframes: Vec<(f32, f32, f32, f32, String)>,
+}
+
+fn parse_kf_file(src: &str) -> Vec<(String, KfAnim)> {
+    let file: std::collections::BTreeMap<String, KfAnimFile> =
+        serde_json::from_str(src).expect("rigs/keyframes json");
+    file.into_iter()
+        .map(|(name, a)| {
+            let channels: Vec<KfChannel> = a
+                .channels
+                .into_iter()
+                .map(|c| KfChannel {
+                    part: Box::leak(c.part.into_boxed_str()),
+                    target: match c.target.as_str() {
+                        "rotation" => KfTarget::Rot,
+                        "position" => KfTarget::Pos,
+                        "scale" => KfTarget::Scale,
+                        t => panic!("keyframe target {t}"),
+                    },
+                    frames: Box::leak(
+                        c.keyframes
+                            .into_iter()
+                            .map(|(t, x, y, z, i)| Kf {
+                                t,
+                                x,
+                                y,
+                                z,
+                                i: match i.as_str() {
+                                    "linear" => Kfi::Lin,
+                                    "catmullrom" => Kfi::Cat,
+                                    i => panic!("keyframe interpolation {i}"),
+                                },
+                            })
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    ),
+                })
+                .collect();
+            (
+                name,
+                KfAnim {
+                    length: a.length,
+                    looping: a.looping,
+                    channels: Box::leak(channels.into_boxed_slice()),
+                },
+            )
+        })
+        .collect()
+}
+
+/// A keyframe animation by name (`armadillo_roll_up`); the tables live for
+/// the whole run, like the statics they replaced.
+fn kf_table(name: &str) -> &'static KfAnim {
+    static TABLES: std::sync::OnceLock<std::collections::HashMap<String, &'static KfAnim>> =
+        std::sync::OnceLock::new();
+    TABLES
+        .get_or_init(|| {
+            KEYFRAME_FILES
+                .iter()
+                .flat_map(|f| parse_kf_file(f))
+                .map(|(n, a)| (n, &*Box::leak(Box::new(a))))
+                .collect()
+        })
+        .get(name)
+        .copied()
+        .unwrap_or_else(|| panic!("no keyframe animation {name}"))
+}
+
+#[cfg(test)]
 const fn kf(t: f32, x: f32, y: f32, z: f32, i: Kfi) -> Kf {
     Kf { t, x, y, z, i }
 }
@@ -5705,8 +5814,9 @@ fn assert_kf_tables(cases: &[(&KfAnim, f32, bool, usize, usize)]) {
 }
 
 /// `RabbitAnimation.HOP` (0.75s, looping) — transcribed from the decompiled
-/// definition; all-zero channels omitted. `BABY_RABBIT_HOP` is the
+/// definition; all-zero channels omitted. `kf_table("baby_rabbit_hop")` is the
 /// `BabyRabbitAnimation` counterpart.
+#[cfg(test)]
 static RABBIT_HOP: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -5886,6 +5996,7 @@ static RABBIT_HOP: KfAnim = {
     }
 };
 
+#[cfg(test)]
 static BABY_RABBIT_HOP: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -6137,9 +6248,9 @@ pub fn compute_rabbit_anim(
         head_rotation(head_x_rot_deg, local_head_y_rot_deg),
     );
     let table = if is_baby {
-        &BABY_RABBIT_HOP
+        kf_table("baby_rabbit_hop")
     } else {
-        &RABBIT_HOP
+        kf_table("rabbit_hop")
     };
     apply_kf_anim(table, model, hop_elapsed_secs, &mut d);
     d.emit(model)
@@ -6326,8 +6437,9 @@ pub fn compute_squid_anim(model: &BakedEntityModel, tentacle_angle: f32) -> Part
     anim
 }
 
-/// `BatAnimation.BAT_RESTING` — a single-keyframe static pose (the 180
-/// degree head/body flip is the upside-down hang). 0.5s looping.
+/// `BatAnimation.kf_table("bat_resting")` — a single-keyframe static pose (the
+/// 180 degree head/body flip is the upside-down hang). 0.5s looping.
+#[cfg(test)]
 static BAT_RESTING: KfAnim = {
     use Kfi::Lin;
     KfAnim {
@@ -6388,7 +6500,8 @@ static BAT_RESTING: KfAnim = {
     }
 };
 
-/// `BatAnimation.BAT_FLYING`, 0.5s looping.
+/// `BatAnimation.kf_table("bat_flying")`, 0.5s looping.
+#[cfg(test)]
 static BAT_FLYING: KfAnim = {
     use Kfi::Lin;
     KfAnim {
@@ -6509,7 +6622,11 @@ pub fn compute_bat_anim(
             head_rotation(0.0, local_head_y_rot_deg),
         );
     }
-    let table = if resting { &BAT_RESTING } else { &BAT_FLYING };
+    let table = if resting {
+        kf_table("bat_resting")
+    } else {
+        kf_table("bat_flying")
+    };
     apply_kf_anim(table, model, elapsed_secs, &mut d);
     d.emit(model)
 }
@@ -6534,7 +6651,6 @@ pub fn compute_sniffer_anim(
     walk_speed: f32,
     s: &SnifferAnims,
 ) -> PartAnim {
-    use sniffer_anim::*;
     let mut d = KfDeltas::new(model);
     d.set_rot(
         model,
@@ -6542,16 +6658,16 @@ pub fn compute_sniffer_anim(
         head_rotation(head_x_rot_deg, local_head_y_rot_deg),
     );
     let walk = if s.searching {
-        &SNIFFER_SNIFF_SEARCH
+        kf_table("sniffer_sniff_search")
     } else {
-        &SNIFFER_WALK
+        kf_table("sniffer_walk")
     };
     apply_kf_walk(walk, model, walk_pos, walk_speed, 9.0, 100.0, &mut d);
-    apply_kf_anim(&SNIFFER_DIG, model, s.digging, &mut d);
-    apply_kf_anim(&SNIFFER_LONGSNIFF, model, s.sniffing, &mut d);
-    apply_kf_anim(&SNIFFER_STAND_UP, model, s.rising, &mut d);
-    apply_kf_anim(&SNIFFER_HAPPY, model, s.feeling_happy, &mut d);
-    apply_kf_anim(&SNIFFER_SNIFFSNIFF, model, s.scenting, &mut d);
+    apply_kf_anim(kf_table("sniffer_dig"), model, s.digging, &mut d);
+    apply_kf_anim(kf_table("sniffer_longsniff"), model, s.sniffing, &mut d);
+    apply_kf_anim(kf_table("sniffer_stand_up"), model, s.rising, &mut d);
+    apply_kf_anim(kf_table("sniffer_happy"), model, s.feeling_happy, &mut d);
+    apply_kf_anim(kf_table("sniffer_sniffsniff"), model, s.scenting, &mut d);
     d.emit(model)
 }
 
@@ -6798,6 +6914,129 @@ fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every keyframe table in `rigs/keyframes/*.json` equals the Rust table
+    /// it replaced, value for value.
+    #[test]
+    fn keyframe_json_matches_the_rust_tables() {
+        let cases: &[(&str, &KfAnim)] = &[
+            (
+                "armadillo_baby_peek",
+                &super::armadillo::ARMADILLO_BABY_PEEK,
+            ),
+            (
+                "armadillo_baby_roll_out",
+                &super::armadillo::ARMADILLO_BABY_ROLL_OUT,
+            ),
+            (
+                "armadillo_baby_roll_up",
+                &super::armadillo::ARMADILLO_BABY_ROLL_UP,
+            ),
+            (
+                "armadillo_baby_walk",
+                &super::armadillo::ARMADILLO_BABY_WALK,
+            ),
+            ("armadillo_peek", &super::armadillo::ARMADILLO_PEEK),
+            ("armadillo_roll_out", &super::armadillo::ARMADILLO_ROLL_OUT),
+            ("armadillo_roll_up", &super::armadillo::ARMADILLO_ROLL_UP),
+            ("armadillo_walk", &super::armadillo::ARMADILLO_WALK),
+            ("axolotl_walk_floor", &super::axolotl::AXOLOTL_WALK_FLOOR),
+            (
+                "baby_axolotl_idle_floor",
+                &super::axolotl::BABY_AXOLOTL_IDLE_FLOOR,
+            ),
+            (
+                "baby_axolotl_play_dead",
+                &super::axolotl::BABY_AXOLOTL_PLAY_DEAD,
+            ),
+            ("baby_axolotl_swim", &super::axolotl::BABY_AXOLOTL_SWIM),
+            ("baby_rabbit_hop", &super::BABY_RABBIT_HOP),
+            ("bat_flying", &super::BAT_FLYING),
+            ("bat_resting", &super::BAT_RESTING),
+            (
+                "copper_golem_chest_interaction_item_drop",
+                &super::copper_golem_anim::COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP,
+            ),
+            (
+                "copper_golem_chest_interaction_item_nodrop",
+                &super::copper_golem_anim::COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP,
+            ),
+            (
+                "copper_golem_chest_interaction_noitem_get",
+                &super::copper_golem_anim::COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET,
+            ),
+            (
+                "copper_golem_chest_interaction_noitem_noget",
+                &super::copper_golem_anim::COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET,
+            ),
+            (
+                "copper_golem_idle",
+                &super::copper_golem_anim::COPPER_GOLEM_IDLE,
+            ),
+            (
+                "copper_golem_walk",
+                &super::copper_golem_anim::COPPER_GOLEM_WALK,
+            ),
+            (
+                "copper_golem_walk_item",
+                &super::copper_golem_anim::COPPER_GOLEM_WALK_ITEM,
+            ),
+            ("creaking_attack", &super::creaking_anim::CREAKING_ATTACK),
+            ("creaking_death", &super::creaking_anim::CREAKING_DEATH),
+            (
+                "creaking_invulnerable",
+                &super::creaking_anim::CREAKING_INVULNERABLE,
+            ),
+            ("creaking_walk", &super::creaking_anim::CREAKING_WALK),
+            ("fox_baby_walk", &super::fox::FOX_BABY_WALK),
+            (
+                "idle_floor_underwater",
+                &super::axolotl::IDLE_FLOOR_UNDERWATER,
+            ),
+            ("idle_underwater", &super::axolotl::IDLE_UNDERWATER),
+            ("rabbit_hop", &super::RABBIT_HOP),
+            ("sniffer_dig", &super::sniffer_anim::SNIFFER_DIG),
+            ("sniffer_happy", &super::sniffer_anim::SNIFFER_HAPPY),
+            ("sniffer_longsniff", &super::sniffer_anim::SNIFFER_LONGSNIFF),
+            (
+                "sniffer_sniff_search",
+                &super::sniffer_anim::SNIFFER_SNIFF_SEARCH,
+            ),
+            (
+                "sniffer_sniffsniff",
+                &super::sniffer_anim::SNIFFER_SNIFFSNIFF,
+            ),
+            ("sniffer_stand_up", &super::sniffer_anim::SNIFFER_STAND_UP),
+            ("sniffer_walk", &super::sniffer_anim::SNIFFER_WALK),
+            (
+                "walk_floor_underwater",
+                &super::axolotl::WALK_FLOOR_UNDERWATER,
+            ),
+            ("warden_attack", &super::warden_anim::WARDEN_ATTACK),
+            ("warden_dig", &super::warden_anim::WARDEN_DIG),
+            ("warden_emerge", &super::warden_anim::WARDEN_EMERGE),
+            ("warden_roar", &super::warden_anim::WARDEN_ROAR),
+            ("warden_sniff", &super::warden_anim::WARDEN_SNIFF),
+            ("warden_sonic_boom", &super::warden_anim::WARDEN_SONIC_BOOM),
+        ];
+        assert_eq!(cases.len(), 44);
+        for (name, want) in cases {
+            let got = kf_table(name);
+            assert_eq!(got.length.to_bits(), want.length.to_bits(), "{name} length");
+            assert_eq!(got.looping, want.looping, "{name} looping");
+            assert_eq!(got.channels.len(), want.channels.len(), "{name} channels");
+            for (g, w) in got.channels.iter().zip(want.channels) {
+                assert_eq!(g.part, w.part, "{name}");
+                assert_eq!(g.target as u8, w.target as u8, "{name} {}", w.part);
+                assert_eq!(g.frames.len(), w.frames.len(), "{name} {}", w.part);
+                for (a, b) in g.frames.iter().zip(w.frames) {
+                    let bits = |k: &Kf| [k.t, k.x, k.y, k.z].map(f32::to_bits);
+                    assert_eq!(bits(a), bits(b), "{name} {}", w.part);
+                    assert_eq!(a.i as u8, b.i as u8, "{name} {}", w.part);
+                }
+            }
+        }
+    }
 
     /// Eternal: one part's transform equals its entry in the whole set,
     /// for posed models with parents, scales and both conventions.

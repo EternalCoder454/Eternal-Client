@@ -6,10 +6,9 @@ use std::f32::consts::PI;
 use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
-use super::warden_anim::*;
 use super::{
     BakedEntityModel, EntityPart, KfDeltas, ModelPose, PartAnim, apply_kf_anim, bake_model,
-    mirrored, part_index, retain_exact_parts, vbox, vpart,
+    kf_table, mirrored, part_index, retain_exact_parts, vbox, vpart,
 };
 
 /// `DEFAULT_ARM_X_Y`.
@@ -215,12 +214,12 @@ pub fn compute_warden_anim(
     m.rot[right_tendril].x = -tendril_x_rot;
 
     let mut d = KfDeltas::new(model);
-    apply_kf_anim(&WARDEN_ATTACK, model, a.attack, &mut d);
-    apply_kf_anim(&WARDEN_SONIC_BOOM, model, a.sonic_boom, &mut d);
-    apply_kf_anim(&WARDEN_DIG, model, a.digging, &mut d);
-    apply_kf_anim(&WARDEN_EMERGE, model, a.emerge, &mut d);
-    apply_kf_anim(&WARDEN_ROAR, model, a.roar, &mut d);
-    apply_kf_anim(&WARDEN_SNIFF, model, a.sniff, &mut d);
+    apply_kf_anim(&kf_table("warden_attack"), model, a.attack, &mut d);
+    apply_kf_anim(&kf_table("warden_sonic_boom"), model, a.sonic_boom, &mut d);
+    apply_kf_anim(&kf_table("warden_dig"), model, a.digging, &mut d);
+    apply_kf_anim(&kf_table("warden_emerge"), model, a.emerge, &mut d);
+    apply_kf_anim(&kf_table("warden_roar"), model, a.roar, &mut d);
+    apply_kf_anim(&kf_table("warden_sniff"), model, a.sniff, &mut d);
     m.add_kf(&d);
     m.emit(model)
 }

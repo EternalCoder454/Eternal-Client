@@ -3,6 +3,7 @@
 
 use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
+#[cfg(test)]
 pub static WARDEN_EMERGE: KfAnim = {
     use Kfi::Cat;
     KfAnim {
@@ -285,6 +286,7 @@ pub static WARDEN_EMERGE: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static WARDEN_DIG: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
@@ -472,6 +474,7 @@ pub static WARDEN_DIG: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static WARDEN_ROAR: KfAnim = {
     use Kfi::Cat;
     KfAnim {
@@ -581,6 +584,7 @@ pub static WARDEN_ROAR: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static WARDEN_SNIFF: KfAnim = {
     use Kfi::Cat;
     KfAnim {
@@ -640,6 +644,7 @@ pub static WARDEN_SNIFF: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static WARDEN_ATTACK: KfAnim = {
     use Kfi::Cat;
     KfAnim {
@@ -730,6 +735,7 @@ pub static WARDEN_ATTACK: KfAnim = {
     }
 };
 
+#[cfg(test)]
 pub static WARDEN_SONIC_BOOM: KfAnim = {
     use Kfi::Cat;
     KfAnim {
