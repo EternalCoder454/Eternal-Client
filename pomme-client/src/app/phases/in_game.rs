@@ -4212,6 +4212,18 @@ pub fn update_game(
         .set_core_gui(gs, game.sky_state.game_time as i64);
 
     let mut elements: Vec<MenuElement> = Vec::new();
+    // Eternal: the frame's surfaces start here (`eternal-gui`).
+    {
+        let r = &gfx.renderer;
+        eternal_gui::frame::begin(&eternal_gui::Metrics {
+            gs,
+            screen_w: sw,
+            screen_h: sh,
+            font_size: crate::ui::common::FONT_SIZE,
+            line_height: crate::ui::common::LINE_HEIGHT as f32,
+            text_width: &|t, s| r.menu_text_width(t, s),
+        });
+    }
 
     // A player head resolves its profile when its item draws: on the HUD's
     // hotbar and offhand, and in the open screen's slots and cursor.
@@ -4460,6 +4472,7 @@ pub fn update_game(
             scale,
             show_full,
         };
+        eternal_gui::mark(&elements, "hud");
         if crate::player::is_spectator(game.player.game_mode) {
             crate::ui::spectator_menu::build_spectator_menu(
                 &mut elements,
@@ -4588,6 +4601,7 @@ pub fn update_game(
                     .map(|player| player.uuid.to_string())
             });
         }
+        eternal_gui::mark(&elements, "chat");
         let chat_action = game.chat.build(
             &mut elements,
             crate::ui::chat::ChatBuildContext {
@@ -4630,6 +4644,7 @@ pub fn update_game(
         }
     }
 
+    eternal_gui::mark(&elements, "tab_list");
     if core.input.performing_action(input::Action::ViewPlayerList)
         && !game.hide_gui
         && !game.paused
@@ -4674,10 +4689,12 @@ pub fn update_game(
             &|t, s| gfx.renderer.menu_text_width(t, s),
         );
     }
+    eternal_gui::mark(&elements, "subtitles");
     if !in_game_ui && !game.input_live() {
         elements.append(&mut subtitles);
     }
 
+    eternal_gui::mark(&elements, "screen.game_mode_switcher");
     if let Some(switcher) = &mut game.game_mode_switcher {
         crate::ui::game_mode_switcher::build_game_mode_switcher(
             &mut elements,
@@ -4730,6 +4747,7 @@ pub fn update_game(
         }
     }
 
+    eternal_gui::mark(&elements, "benchmark");
     if let Some(ref result) = game.benchmark_result {
         let lines = [
             format!("GPU: {}", result.gpu),
@@ -4892,6 +4910,7 @@ pub fn update_game(
     // still draws, so chat keeps its unfocused backlog.
     let dialog_open = game.dialog_open();
     if game.options_from_game && !dialog_open {
+        eternal_gui::mark(&elements, &core.menu.surface_name());
         core.menu.server_render_distance = game.server_render_distance;
         // Eternal: the Social Interactions screen lists the tab list's players.
         if core.menu.is_social_screen() {
@@ -4923,6 +4942,7 @@ pub fn update_game(
     } else if let Some(win) = game.win_screen.as_mut() {
         // Its end portal covers everything drawn before it.
         elements.clear();
+        eternal_gui::mark(&elements, "screen.credits");
         let r = &gfx.renderer;
         let finished = win.build(
             &mut elements,
@@ -4941,6 +4961,7 @@ pub fn update_game(
             core.apply_cursor_grab(&gfx.window, Some(game));
         }
     } else if game.death_screen_open && !dialog_open {
+        eternal_gui::mark(&elements, "screen.death");
         let cursor = core.input.cursor_pos();
         let clicked = core.input.left_just_pressed() && !game.respawn_sent;
         death_action = if game.death_confirm {
@@ -4973,6 +4994,7 @@ pub fn update_game(
         };
         core.input.clear_just_pressed_actions();
     } else if game.paused && !matches!(game.pause_screen, PauseScreen::Hidden) && !dialog_open {
+        eternal_gui::mark(&elements, "screen.pause");
         let cursor = core.input.cursor_pos();
         let clicked = core.input.left_just_pressed();
         // Vanilla `PauseScreen.extractBackground`: blurred while the menu
@@ -5046,6 +5068,14 @@ pub fn update_game(
     let mut mount_portrait: Option<([f32; 4], f32, i32)> = None;
     let mut screen_pointer = false;
     if (game.inventory_open || game.open_container.is_some()) && !dialog_open {
+        eternal_gui::mark(
+            &elements,
+            if game.open_container.is_some() {
+                "screen.container"
+            } else {
+                "screen.inventory"
+            },
+        );
         let cursor = core.input.cursor_pos();
         let raw_left = core.input.left_just_pressed();
         let raw_right = core.input.right_just_pressed();
@@ -5842,6 +5872,7 @@ pub fn update_game(
     }
 
     if game.creative_inventory_open && !dialog_open {
+        eternal_gui::mark(&elements, "screen.creative");
         // Vanilla `addSlotListener` broadcasts as the screen opens.
         if std::mem::take(&mut game.creative_listener_added) {
             broadcast_creative_slots(game, connection);
@@ -5980,6 +6011,7 @@ pub fn update_game(
     );
 
     if let Some(editor) = game.sign_editor.as_mut() {
+        eternal_gui::mark(&elements, "screen.sign");
         // `Font.width`, in GUI units.
         let width = |s: &str| gfx.renderer.menu_text_width(s, common::FONT_SIZE).ceil();
         let changed = editor.handle_text_input(&text_events, &width);
@@ -6006,6 +6038,7 @@ pub fn update_game(
         core.input.clear_just_pressed_actions();
     }
 
+    eternal_gui::mark(&elements, "screen.book");
     // Eternal: the book and lectern screens.
     crate::app::phases::book::build_book_screen(
         &mut elements,
@@ -6019,6 +6052,7 @@ pub fn update_game(
         &text_events,
     );
 
+    eternal_gui::mark(&elements, "hud.autosave");
     // Above screens and under toasts, shown with F1 too.
     if !benchmark_running && !game.deterministic && core.menu.show_autosave_indicator {
         let alpha = game
@@ -6032,6 +6066,7 @@ pub fn update_game(
         }
     }
 
+    eternal_gui::mark(&elements, "voice");
     // Eternal: the voice chat icon and the speaking marks over heads.
     if !benchmark_running && !game.hide_gui && game.input_live() {
         let store = &game.entity_store;
@@ -6058,6 +6093,7 @@ pub fn update_game(
     for event in game.toasts.update() {
         core.audio.play_ui_sound(event, 1.0, 1.0);
     }
+    eternal_gui::mark(&elements, "toasts");
     if !benchmark_running && !game.hide_gui {
         game.toasts.build(&mut elements, sw, gs, &|spans, s| {
             gfx.renderer.menu_spans_width(spans, s)
@@ -6070,16 +6106,18 @@ pub fn update_game(
         && (!game.hide_gui || !game.input_live())
         && !(game.options_from_game && core.menu.is_debug_options())
     {
-        debug_entries::push_debug_columns(&mut elements, &debug, sw, gs, &|t, s| {
+        debug_entries::push_debug_columns(&mut elements, &debug, sw, sh, gs, &|t, s| {
             gfx.renderer.menu_text_width(t, s)
         });
         if game.show_debug {
             let overlay = eternal_debug_overlay(core, game, gfx);
+            eternal_gui::mark(&elements, "debug.eternal");
             crate::ui::eternal_debug::push(&mut elements, &overlay, sw, sh, gs, &|t, s| {
                 gfx.renderer.menu_text_width(t, s)
             });
         }
     }
+    eternal_gui::mark(&elements, "subtitles");
     elements.append(&mut subtitles);
     crate::ui::common::resolve_item_cooldowns(
         &mut elements,
@@ -7240,6 +7278,20 @@ pub fn update_game(
         }
     }
     gfx.renderer.set_skin_parts(game.player.skin_parts);
+    {
+        let r = &gfx.renderer;
+        eternal_gui::frame::finish(
+            &mut elements,
+            &eternal_gui::Metrics {
+                gs,
+                screen_w: sw,
+                screen_h: sh,
+                font_size: crate::ui::common::FONT_SIZE,
+                line_height: crate::ui::common::LINE_HEIGHT as f32,
+                text_width: &|t, s| r.menu_text_width(t, s),
+            },
+        );
+    }
     if let Err(e) = gfx.renderer.render_world(
         game.block_registry.render_view(),
         &gfx.window,

@@ -638,6 +638,17 @@ fn run_script(
         &Path::new(SCRIPT_DIR).join("fixtures/server_plugins"),
         &game_dir.join("server_plugins"),
     )?;
+    // Eternal: client plugins only for a script that names one, as
+    // `client_plugin = "example_wasm_ui.wasm"` (from fixtures/client_plugins).
+    let _ = std::fs::remove_dir_all(game_dir.join("plugins"));
+    if let Some(toml::Value::String(file)) = script_table(script)?.remove("client_plugin") {
+        let from = Path::new(SCRIPT_DIR)
+            .join("fixtures/client_plugins")
+            .join(&file);
+        std::fs::create_dir_all(game_dir.join("plugins")).map_err(|e| e.to_string())?;
+        std::fs::copy(&from, game_dir.join("plugins").join(&file))
+            .map_err(|e| format!("{}: {e}", from.display()))?;
+    }
     // Options a script saved would otherwise start the next one.
     let _ = std::fs::remove_file(game_dir.join("options.json"));
     // Eternal: or a script's `options_json` starts it, as a restart would.

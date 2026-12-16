@@ -122,13 +122,22 @@ struct Loaded {
     load_error: Option<String>,
     view: ViewTweaks,
     path: Option<PathBuf>,
+    /// Eternal: a WebAssembly plugin, sandboxed (`eternal-wasm`); `None`
+    /// for native ones and while stopped.
+    wasm: Option<eternal_wasm::Plugin>,
     // Dropped last: the vtable and state live in it.
     library: Option<libloading::Library>,
 }
 
 impl Loaded {
     fn running(&self) -> bool {
-        !self.state.is_null() && !self.crashed
+        (!self.state.is_null() || self.wasm.is_some()) && !self.crashed
+    }
+
+    fn is_wasm(&self) -> bool {
+        self.path
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|ext| ext == "wasm"))
     }
 
     /// Ends its state, if it has one that is sound to end.
@@ -140,6 +149,8 @@ impl Loaded {
             // destroyed once, before the library unloads.
             unsafe { (vtable.destroy)(self.state) };
         }
+        // Dropping it removes its UI edits.
+        self.wasm = None;
         // A crashed plugin's half-updated state stays, unused, until exit.
         if !self.crashed {
             self.state = std::ptr::null_mut();
@@ -199,6 +210,7 @@ impl PluginHost {
                 load_error: None,
                 view: ViewTweaks::default(),
                 path: None,
+                wasm: None,
                 library: None,
             });
         }
@@ -209,7 +221,7 @@ impl PluginHost {
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| {
                 path.extension()
-                    .is_some_and(|ext| ext == std::env::consts::DLL_EXTENSION)
+                    .is_some_and(|ext| ext == std::env::consts::DLL_EXTENSION || ext == "wasm")
             })
             .collect();
         paths.sort();
@@ -231,6 +243,7 @@ impl PluginHost {
                 load_error: None,
                 view: ViewTweaks::default(),
                 path: Some(path),
+                wasm: None,
                 library: None,
             });
         }
@@ -246,6 +259,37 @@ impl PluginHost {
     fn start(&mut self, index: usize) {
         let plugin = &mut self.plugins[index];
         if plugin.running() || plugin.crashed {
+            return;
+        }
+        if plugin.is_wasm() {
+            let path = plugin.path.clone().expect("a wasm plugin is a file");
+            let loaded = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| {
+                    eternal_wasm::Plugin::load(&bytes, &format!("wasm:{}", plugin.key))
+                });
+            match loaded {
+                Ok(wasm) => {
+                    plugin.wasm = Some(wasm);
+                    plugin.version = "wasm".to_owned();
+                    plugin.load_error = None;
+                    tracing::info!(
+                        "Started WebAssembly plugin {} from {}",
+                        plugin.name,
+                        path.display()
+                    );
+                    let requests = plugin.wasm.as_mut().expect("set above").take_requests();
+                    self.out.show.extend(requests.show);
+                    self.out.send.extend(requests.send);
+                    if self.in_world {
+                        self.dispatch_to(index, api::event::JOIN, "", 0.0, &mut Env::default());
+                    }
+                }
+                Err(e) => {
+                    tracing::error!("Plugin {} not loaded: {e}", path.display());
+                    plugin.load_error = Some(e);
+                }
+            }
             return;
         }
         if plugin.vtable.is_none() {
@@ -466,6 +510,25 @@ impl PluginHost {
         env: &mut Env,
     ) -> bool {
         let plugin = &mut self.plugins[index];
+        if plugin.crashed {
+            return false;
+        }
+        if let Some(wasm) = plugin.wasm.as_mut() {
+            return match wasm.event(kind, text, value) {
+                Ok(reply) => {
+                    let requests = wasm.take_requests();
+                    self.out.show.extend(requests.show);
+                    self.out.send.extend(requests.send);
+                    reply & api::reply::CANCEL != 0
+                }
+                Err(e) => {
+                    tracing::error!("Plugin {} stopped: {e}", plugin.name);
+                    plugin.crashed = true;
+                    plugin.wasm = None;
+                    false
+                }
+            };
+        }
         let Some(vtable) = plugin.vtable.filter(|_| plugin.running()) else {
             return false;
         };

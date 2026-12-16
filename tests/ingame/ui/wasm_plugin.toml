@@ -1,0 +1,48 @@
+# Eternal: a WebAssembly plugin (plugins/example-wasm-ui) edits the UI: the
+# F3 columns (nodes) and the HUD (elements), and adds a label of its own;
+# `.wasmui` in chat turns it off. Look at the screenshots.
+client_plugin = "example_wasm_ui.wasm"
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+expect = { chat = "example-wasm-ui: type .wasmui" }
+timeout_ms = 10000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "restyled"
+
+# Typed into the chat box, where plugins see it (`chat` would send it
+# straight to the server).
+[[step]]
+press = { key = "key.keyboard.t" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+text = ".wasmui"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+expect = { chat = "UI restyle off" }
+timeout_ms = 5000
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "plain"

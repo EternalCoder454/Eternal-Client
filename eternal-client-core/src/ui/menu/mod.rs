@@ -941,6 +941,7 @@ impl Disconnection {
     }
 }
 
+#[derive(Debug)]
 pub enum Screen {
     Main,
     Account,
@@ -2109,6 +2110,21 @@ impl MainMenu {
         self.pending_remove = None;
         *self.action_error.write() = None;
         self.refresh_friends_now();
+    }
+
+    /// Eternal: the open screen's surface name for UI edits, as
+    /// `screen.options_video`.
+    pub fn surface_name(&self) -> String {
+        let debug = format!("{:?}", self.screen);
+        let name = debug.split(['(', ' ', '{']).next().unwrap_or("none");
+        let mut snake = String::new();
+        for (i, c) in name.chars().enumerate() {
+            if c.is_ascii_uppercase() && i > 0 {
+                snake.push('_');
+            }
+            snake.push(c.to_ascii_lowercase());
+        }
+        format!("screen.{snake}")
     }
 
     pub fn is_options_screen(&self) -> bool {

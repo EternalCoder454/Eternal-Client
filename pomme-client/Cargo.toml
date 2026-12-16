@@ -25,6 +25,7 @@ eternal-ui = ["dep:eternal-ui", "eternal-client-core/eternal-ui"]
 winresource = "0.1.34"
 
 [dependencies]
+eternal-gui = { path = "../eternal-gui" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

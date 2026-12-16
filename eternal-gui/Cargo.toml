@@ -1,0 +1,12 @@
+[package]
+name = "eternal-gui"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The game's retained UI: a node tree with layout, cached per surface, and edits (plugins') that reach every surface"
+
+[dependencies]
+eternal-render = { path = "../eternal-render" }
+eternal-text = { path = "../eternal-text" }
+serde = { workspace = true }
+serde_json = { workspace = true }

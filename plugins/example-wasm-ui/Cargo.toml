@@ -1,0 +1,14 @@
+[package]
+name = "example-wasm-ui"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "An Eternal Client WebAssembly plugin: restyles the F3 screen and the HUD; `.wasmui` toggles it"
+publish = false
+
+[lib]
+# Build with `--target wasm32-unknown-unknown`: example_wasm_ui.wasm.
+crate-type = ["cdylib"]
+
+[dependencies]
+eternal-wasm-sdk = { path = "../../eternal-wasm-sdk" }

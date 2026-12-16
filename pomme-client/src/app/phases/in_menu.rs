@@ -154,10 +154,26 @@ pub fn update_menu(
         gfx.renderer.screen_height() as f32,
     );
     gfx.renderer.set_core_gui(gs, 0);
+    // Eternal: the screen is one surface, `screen.<name>`, for UI edits.
+    let mut elements = result.elements;
+    {
+        let r = &gfx.renderer;
+        let metrics = eternal_gui::Metrics {
+            gs,
+            screen_w: r.screen_width() as f32,
+            screen_h: r.screen_height() as f32,
+            font_size: crate::ui::common::FONT_SIZE,
+            line_height: crate::ui::common::LINE_HEIGHT as f32,
+            text_width: &|t, s| r.menu_text_width(t, s),
+        };
+        eternal_gui::frame::begin(&metrics);
+        eternal_gui::mark(&[], &core.menu.surface_name());
+        eternal_gui::frame::finish(&mut elements, &metrics);
+    }
     if let Err(e) = gfx.renderer.render_menu(
         &gfx.window,
         panorama.scroll(),
-        result.elements,
+        elements,
         core.input.cursor_pos(),
         core.menu.skin_preview(),
     ) {

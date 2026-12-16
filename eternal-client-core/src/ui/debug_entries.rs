@@ -14,7 +14,6 @@ use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::renderer::rhi::PresentMode;
 use crate::ui::common::{self, TextWidthFn};
 use crate::ui::menu::MAX_FRAMERATE_UNLIMITED;
-use crate::ui::text::TextSpan;
 
 /// Vanilla `DebugScreenEntryStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,49 +363,102 @@ fn fps_line(input: &DebugEntryInput) -> String {
     format!("{} fps T: {limit}{present} @{hz}Hz", input.fps)
 }
 
+thread_local! {
+    /// Eternal: the overlay's last layout, reused while its lines hold.
+    static RETAINED: std::cell::RefCell<eternal_gui::tree::Retained> =
+        std::cell::RefCell::default();
+}
+
+/// A line's node id: its label (the text before `:`), as `fps` or `xyz`,
+/// made unique within its column.
+fn line_id(line: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let label = line.split(':').next().unwrap_or(line);
+    let mut id: String = label
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_owned();
+    if id.is_empty() || id.len() > 24 {
+        id = "line".to_owned();
+    }
+    let mut unique = id.clone();
+    let mut n = 2;
+    while !taken.insert(unique.clone()) {
+        unique = format!("{id}_{n}");
+        n += 1;
+    }
+    unique
+}
+
 /// `DebugScreenOverlay.extractLines` for both columns: each line on a
 /// translucent backdrop, from the top-left or the top-right corner.
+///
+/// Eternal: drawn as the `debug` surface's node tree (`debug/left/fps`,
+/// `debug/right/...`), so plugins can hide, move or restyle any line.
 pub fn push_debug_columns(
     elements: &mut Vec<MenuElement>,
     columns: &DebugColumns,
     screen_w: f32,
+    screen_h: f32,
     gs: f32,
     text_width_fn: TextWidthFn,
 ) {
+    use eternal_gui::{Align, Anchor, Content, Node, Size};
     const BACKDROP: [f32; 4] = [80.0 / 255.0, 80.0 / 255.0, 80.0 / 255.0, 144.0 / 255.0];
     let text = common::rgb(0xE0E0E0);
-    let fs = common::FONT_SIZE * gs;
-    let line_h = common::LINE_HEIGHT as f32 * gs;
-    for (lines, align_left) in [(&columns.left, true), (&columns.right, false)] {
-        for (i, line) in lines.iter().enumerate() {
-            if line.is_empty() {
-                continue;
-            }
-            let width = text_width_fn(line, fs);
-            let left = if align_left {
-                2.0 * gs
+    let line_h = common::LINE_HEIGHT as f32;
+    if columns.left.is_empty() && columns.right.is_empty() {
+        return;
+    }
+    let column = |id: &str, lines: &[String], left: bool| {
+        let mut taken = std::collections::HashSet::new();
+        let mut node = Node::new(id).style(|s| {
+            s.anchor = Some(if left {
+                Anchor::TopLeft
             } else {
-                screen_w - 2.0 * gs - width
-            };
-            let top = 2.0 * gs + line_h * i as f32;
-            elements.push(MenuElement::Rect {
-                x: left - gs,
-                y: top - gs,
-                w: width + 2.0 * gs,
-                h: line_h,
-                corner_radius: 0.0,
-                color: BACKDROP,
+                Anchor::TopRight
             });
-            elements.push(MenuElement::McText {
-                x: left,
-                y: top,
-                spans: vec![TextSpan::new(line.clone(), text)],
-                scale: fs,
-                centered: false,
-                shadow: false,
+            s.offset = if left { (1.0, 1.0) } else { (-1.0, 1.0) };
+            s.align = if left { Align::Start } else { Align::End };
+        });
+        for line in lines {
+            node.children.push(if line.is_empty() {
+                Node::new(line_id("gap", &mut taken)).style(|s| s.height = Size::Px(line_h))
+            } else {
+                Node::new(line_id(line, &mut taken))
+                    .style(|s| {
+                        s.padding = [1.0, 1.0, 1.0, 0.0];
+                        s.height = Size::Px(line_h);
+                        s.background = Some(BACKDROP);
+                    })
+                    .content(Content::text(line.clone(), text, false))
             });
         }
-    }
+        node
+    };
+    let root = Node::new("columns")
+        .style(|s| {
+            s.width = Size::Fill;
+            s.height = Size::Fill;
+        })
+        .child(column("left", &columns.left, true))
+        .child(column("right", &columns.right, false));
+    let metrics = eternal_gui::Metrics {
+        gs,
+        screen_w,
+        screen_h,
+        font_size: common::FONT_SIZE,
+        line_height: line_h,
+        text_width: text_width_fn,
+    };
+    RETAINED.with_borrow_mut(|retained| retained.draw("debug", root, &metrics, elements));
 }
 
 #[cfg(test)]

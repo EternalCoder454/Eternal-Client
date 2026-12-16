@@ -50,6 +50,8 @@ eternal-models = { path = "../eternal-models" }
 eternal-net = { path = "../eternal-net" }
 eternal-game = { path = "../eternal-game" }
 eternal-render = { path = "../eternal-render" }
+eternal-gui = { path = "../eternal-gui" }
+eternal-wasm = { path = "../eternal-wasm" }
 eternal-text = { path = "../eternal-text" }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and

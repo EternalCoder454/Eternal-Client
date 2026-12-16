@@ -18,8 +18,8 @@ mod args;
 use eternal_audio as audio;
 use eternal_client_core::{benchmark, chat_component};
 use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
-pub(crate) use eternal_resources::assets; /* Eternal: in eternal-resources // Eternal: its own crate
-                               * (2026-12-15) */ // Eternal: in eternal-text (2026-12-15), plus the client's key names
+// Eternal: in eternal-resources Eternal: its own crate (2026-12-15)
+pub(crate) use eternal_resources::assets; // Eternal: in eternal-text (2026-12-15), plus the client's key names
 #[cfg(feature = "cpu-bench")]
 mod cpu_bench;
 use eternal_client_core::{dirs, discord};
@@ -29,11 +29,10 @@ mod harness;
 mod headless;
 // Eternal: the languages the Language screen offers.
 // Eternal: crash reports, offered on the next launch.
-use eternal_client_core::crash_report;
 use eternal_client_core::online; // Eternal
 // Eternal: its own crate (2026-12-15)
 use eternal_client_core::zoom;
-use eternal_client_core::{logging, net, plugins, singleplayer};
+use eternal_client_core::{crash_report, logging, net, plugins, singleplayer};
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
@@ -46,12 +45,14 @@ use eternal_game::{player, recipe};
 #[cfg_attr(not(feature = "test-harness"), allow(unused_imports))]
 use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
 // Eternal: main-thread particle timing for test builds.
-use eternal_render::particle_probe; /* Eternal: in eternal-render (2026-12-15) // Eternal: in eternal-game (2026-12-15) */
+// Eternal: in eternal-render (2026-12-15) Eternal: in eternal-game (2026-12-15)
+use eternal_render::particle_probe;
 use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
-use eternal_render::shaderpack; /* Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15) */
+// Eternal: in eternal-render (2026-12-15) Eternal: its own crate (2026-12-15)
+use eternal_render::shaderpack;
 pub(crate) use eternal_resources as resources;
-use eternal_world::position; /* Eternal: in eternal-world (2026-12-15) // Eternal: in
-                              * eternal-game (2026-12-15) */
+// Eternal: in eternal-world (2026-12-15) Eternal: in eternal-game (2026-12-15)
+use eternal_world::position;
 mod sky_probe; // Eternal
 #[cfg(test)]
 mod test_util;

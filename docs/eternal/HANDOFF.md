@@ -132,7 +132,13 @@ Splitting `app/` further isn't planned: it is the program.
    bindless.
 4. **Second review (platform rewrites), verify against the code first:**
    crate split (done, 90%), protocol engine (done: 26.4 native, see
-   ETERNAL.md "Protocol engine"), retained UI engine,
+   ETERNAL.md "Protocol engine"), retained UI engine (started
+   2026-12-16: `eternal-gui` has surfaces, a node tree with layout and a
+   per-surface cache, and edits; F3 is built as nodes, the other surfaces
+   are still element lists edited by element; next: HUD, chat and the
+   settings screens onto nodes, then text shaping/i18n), WASM plugins
+   (done: `eternal-wasm` + `eternal-wasm-sdk`, see ETERNAL.md "WebAssembly
+   plugins"),
    data-driven entity rigs (vanilla + CEM), sandboxed plugins,
    out-of-process singleplayer, native audio mixer.
 5. **Backlog (still open):** hosting a world for friends without a paid

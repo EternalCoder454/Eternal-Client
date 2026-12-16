@@ -1,0 +1,15 @@
+[package]
+name = "eternal-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Runs WebAssembly plugins in a sandbox: no files, no network, a time limit per call; they edit the UI and chat through the game"
+
+[dependencies]
+eternal-gui = { path = "../eternal-gui" }
+wasmi = "2.0.6"
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+wat = "1"

@@ -53,6 +53,9 @@ struct ScriptFile {
     /// Eternal: the options file the runner writes before launch.
     #[serde(default, rename = "options_json")]
     _options_json: Option<String>,
+    /// Eternal: read by the runner, which installs that client plugin.
+    #[serde(default, rename = "client_plugin")]
+    _client_plugin: Option<String>,
     /// The singleplayer save the script opens; `tools/ingame-test` copies it
     /// in.
     #[serde(default, rename = "save")]

@@ -2806,6 +2806,7 @@ impl MenuOverlayPipeline {
     }
 }
 
+#[derive(Clone)]
 pub struct TooltipLine {
     pub spans: Vec<TextSpan>,
     /// Aligned against the widest line in the tooltip instead of the left.
@@ -2861,6 +2862,7 @@ pub fn item_icon_atlas_key(item_name: &str, item_tints: &[u32]) -> String {
 }
 
 #[allow(dead_code)]
+#[derive(Clone)]
 pub enum MenuElement {
     ScissorPush {
         x: f32,

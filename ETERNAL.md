@@ -119,6 +119,46 @@ plugin that is off isn't even opened at the next start. **Open Plugins
 Folder** opens the folder. Type `.plugins` in chat for the same list. Start
 the game with `--no-plugins` to skip them all.
 
+### WebAssembly plugins and UI edits (2026-12-16)
+
+A `.wasm` file in the same `plugins` folder is a **WebAssembly plugin**: it
+runs in an interpreter (`eternal-wasm`, on wasmi) with no access to files,
+the network or the machine, and each call into it has an instruction budget
+(a plugin stuck in a loop is stopped, like a native one that panics). It
+gets the same events as a native plugin (tick, chat received and sent, keys,
+join, leave, frame, scroll), can cancel the same ones, and can show and send
+chat lines. Write one in Rust with `eternal-wasm-sdk`; the example is
+`plugins/example-wasm-ui` (build it with `cargo build -p example-wasm-ui
+--release --target wasm32-unknown-unknown`). It lists in Settings > Plugins
+with the others.
+
+**Every part of the interface can be edited**, by WebAssembly plugins
+through `ui::edit` (the `eternal-gui` crate does the work):
+
+- Each part of the frame is a **surface**: `hud`, `chat`, `tab_list`,
+  `subtitles`, `toasts`, `voice`, `debug` (F3's columns), `debug.eternal`,
+  `hud.autosave`, `benchmark`, and every screen as `screen.<name>`
+  (`screen.pause`, `screen.inventory`, `screen.container`,
+  `screen.creative`, `screen.death`, `screen.sign`, `screen.book`, and
+  each menu, as `screen.title` or `screen.options_video`). Elements drawn
+  before the first surface (name tags and other world overlays) are
+  `world`.
+- An edit names surfaces (`*` matches anything), a **target** (node ids
+  such as `debug/columns/left/fps`, elements as `hud/#12`, text the target
+  contains, or a kind: `text`, `rect`, `image`, `item`, `tooltip`) and an
+  **action**: hide, move, scale, recolour, retext, or insert a node of the
+  plugin's own (laid out with anchors, padding and rows/columns).
+- **F3 is a node tree**: each line is `debug/columns/left/<label>` or
+  `.../right/<label>` (the text before its colon), so a plugin can hide or
+  move single lines and the rest of the column closes up. Its layout is kept
+  and reused while its text doesn't change. The other surfaces are edited
+  by what they draw (their elements); moving them onto nodes gives them ids
+  without changing what edits can reach.
+- Edits are applied by the game each frame; nothing runs in the plugin per
+  frame unless it asks for the frame event. A plugin's edits go when it
+  stops. `ui::surfaces()` lists what the last frame drew, with ids, texts
+  and places.
+
 ### Zoom
 
 Zoom is part of the game, after the Ok Zoomer mod's options, with the Zume
