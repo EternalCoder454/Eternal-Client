@@ -1367,5 +1367,27 @@ their old paths so callers don't change:
   (`net/item_hash_vanilla_tests.rs`), since it hashes with the client's
   item codec.
 
+### Item models: composing large combinations on demand (2026-12-15)
+
+A server pack (MineTanki on Minehut) defines each vehicle as a composite of
+a body, a 66-way paint `select` and two 25-way `range_dispatch` parts:
+~41,000 leaf combinations per item, 309 items. Every combination (up to
+8192 per definition) used to bake as one whole mesh up front, about 3 s
+and gigabytes per item; the user's client passed 10 GB joining. Now item
+baking is split into `prepare_part` (each distinct part resolved and baked
+once, shared across definitions) and `compose_item` (joining parts: quads,
+tint offsets, the first part's display transforms, flat layers). A
+definition whose composites multiply past `EAGER_COMBINATIONS` (64) and
+past its own part count bakes only its default; another combination is
+keyed `<definition>#c<leaf indices>` and composed from its parts the first
+time a stack reaches it (`BlockRenderAssets::compose_lazy`), kept in
+`item_composed`, and every item lookup falls back to it. Selects alone
+(one part per case, e.g. a 600-case GUI picker) still bake up front.
+Measured with the pack as a local fixture (`perf/eternal_heavy_item_pack`,
+debug build): the pack loads in under 5 s and the client settles at
+~1.64 GB (0.36 GB before the pack; its 16384x16384 item atlas is most of
+the rest). Not yet supported: the pack's `paletted_permutations` atlas
+source (its `coat_*` paints draw as missing textures).
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

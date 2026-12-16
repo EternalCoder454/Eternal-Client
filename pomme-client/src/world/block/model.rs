@@ -626,6 +626,8 @@ pub struct BakedItemModels {
     pub bundle_selections: HashSet<String>,
     /// Vanilla `GrassColor.getDefaultColor`, as ARGB.
     pub default_grass_color: u32,
+    /// Eternal: each lazily composed definition's parts, by leaf index.
+    pub lazy_parts: HashMap<String, Vec<Arc<PreparedPart>>>,
 }
 
 /// Vanilla 26.2 item-model tint sources. Colors keep the codec's full packed
@@ -786,154 +788,49 @@ pub fn bake_item_models(
         serde_json::from_str(MISSING_MODEL_JSON).ok(),
     );
 
-    // TODO: a part whose model no pack has bakes nothing; vanilla swaps in
-    // the missing model (`ModelDiscovery.getReferencedModel`).
-    let mut bake = |name: &str, parts: &[ModelPart]| {
-        let mut merged: Option<BakedModel> = None;
-        let mut item_tints = Vec::new();
-        // Vanilla applies each composite part's own display transforms. Pomme
-        // merges the parts into one mesh, so it can apply only one; no vanilla
-        // composite disagrees (beds share `block/template_bed`), so the first
-        // part's wins and a disagreement is logged rather than modelled.
-        let mut ground_transform: Option<Mat4> = None;
-        let mut gui_transform: Option<DisplayTransform> = None;
-        let mut gui_light: Option<GuiLight> = None;
-        // Eternal: a composite of generated (layered) parts, as Hypixel's
-        // drills are (a head and a handle), stacks their layers into one flat
-        // item; Pomme drew a generated part only alone, so these drew nothing.
-        let all_flat = parts.len() > 1
-            && parts.iter().all(|part| {
-                resolve_model(&part.path, inputs, &mut model_cache)
-                    .elements
-                    .is_empty()
-            });
-        let mut flat_layers: Vec<Option<String>> = Vec::new();
-        for part in parts {
-            let resolved = resolve_model(&part.path, inputs, &mut model_cache);
-            match ground_transform {
-                None => ground_transform = Some(resolved.ground_transform),
-                Some(existing) if existing.abs_diff_eq(resolved.ground_transform, 1.0e-6) => {}
-                Some(_) => tracing::warn!(
-                    "{name}: composite part {} has a different ground transform; using the first part's",
-                    part.path
-                ),
-            }
-            match gui_transform {
-                None => gui_transform = Some(resolved.gui_transform),
-                Some(existing) if existing == resolved.gui_transform => {}
-                Some(_) => tracing::warn!(
-                    "{name}: composite part {} has a different GUI transform; using the first part's",
-                    part.path
-                ),
-            }
-            match gui_light {
-                None => gui_light = Some(resolved.gui_light),
-                Some(existing) if existing == resolved.gui_light => {}
-                Some(_) => tracing::warn!(
-                    "{name}: composite part {} has a different GUI light; using the first part's",
-                    part.path
-                ),
-            }
-            // Checked when the definition decoded.
-            let mut part_tints =
-                parse_item_tint_sources(&part.tints, &grass_colormap).unwrap_or_default();
-            // Eternal: a book with `minecraft:dyed_color` is drawn dyed, as
-            // leather armour is; undyed ones stay white. Vanilla's own
-            // definitions have no tints for books, so this is only for those.
-            if part_tints.is_empty()
-                && matches!(
-                    name,
-                    "book" | "writable_book" | "written_book" | "enchanted_book"
-                )
-            {
-                part_tints.push(ItemTintSource::Dye {
-                    default: 0xFFFF_FFFF,
-                });
-            }
-            let tint_base = item_tints.len() as u32;
-            if all_flat {
-                // Layer N tints from palette entry N, so each part's tints
-                // start where its layers do; a layer without one is white.
-                let base = flat_layers.len();
-                let own: Vec<Option<String>> = (0..5)
-                    .map_while(|layer| resolved.textures.get(&format!("layer{layer}")))
-                    .map(|value| texture_to_name(value))
-                    .collect();
-                for key in own.iter().flatten() {
-                    flat_item_textures.insert(key.clone());
-                }
-                item_tints.resize(base, ItemTintSource::Constant(0xFFFF_FFFF));
-                item_tints.extend(part_tints.into_iter().take(own.len()));
-                flat_layers.extend(own);
-                continue;
-            }
-            // A generated flat item may have several layers. Vanilla assigns
-            // tint index N to layerN, so keep every layer in order instead of
-            // collapsing the item to layer0.
-            if parts.len() == 1 && resolved.elements.is_empty() {
-                let mut keys = Vec::new();
-                for layer in 0..5 {
-                    let Some(value) = resolved.textures.get(&format!("layer{layer}")) else {
-                        break;
-                    };
-                    let key = texture_to_name(value);
-                    if let Some(key) = &key {
-                        flat_item_textures.insert(key.clone());
-                    }
-                    keys.push(key);
-                }
-                if keys.iter().any(Option::is_some) {
-                    flat_keys.insert(name.to_string(), keys);
-                }
-                item_tints.extend(part_tints);
-                break;
-            }
-            let Some(mut baked) = bake_resolved_model(&resolved, 0, 0, false, Tint::None) else {
-                continue;
-            };
-            for quad in &mut baked.quads {
-                if let Some(index) = quad.tint_index {
-                    quad.tint_index =
-                        (index < part_tints.len() as u32).then_some(tint_base + index);
-                }
-            }
-            item_tints.extend(part_tints);
-            if let Some(m) = part.transform {
-                for quad in &mut baked.quads {
-                    for p in &mut quad.positions {
-                        *p = m.transform_point3(Vec3::from_array(*p)).to_array();
-                    }
-                }
-            }
-            merged = Some(match merged.take() {
-                None => baked,
-                Some(mut model) => {
-                    model.quads.extend(baked.quads);
-                    model.is_full_cube = false;
-                    model
-                }
-            });
+    // Eternal: each distinct part is resolved and baked once and shared by
+    // every definition and combination naming it; `compose_item` joins them.
+    let mut prepared: HashMap<String, Arc<PreparedPart>> = HashMap::new();
+    let mut prepare = |parts: &[ModelPart]| -> Vec<Arc<PreparedPart>> {
+        parts
+            .iter()
+            .map(|part| {
+                let key = format!(
+                    "{}|{:?}|{}",
+                    part.path,
+                    part.transform.map(|m| m.to_cols_array()),
+                    serde_json::Value::Array(part.tints.clone())
+                );
+                Arc::clone(prepared.entry(key).or_insert_with(|| {
+                    Arc::new(prepare_part(
+                        part,
+                        inputs,
+                        &mut model_cache,
+                        &grass_colormap,
+                        &mut flat_item_textures,
+                    ))
+                }))
+            })
+            .collect()
+    };
+    let mut insert = |name: &str, composed: ComposedItem| {
+        if let Some(keys) = composed.flat_keys {
+            flat_keys.insert(name.to_string(), keys);
         }
-        if flat_layers.iter().any(Option::is_some) {
-            flat_keys.insert(name.to_string(), flat_layers);
-        }
-        if let Some(transform) = ground_transform {
+        if let Some(transform) = composed.ground_transform {
             ground_transforms.insert(name.to_string(), transform);
         }
-        let gui_transform = gui_transform.unwrap_or(DisplayTransform::IDENTITY);
-        gui_transforms.insert(name.to_string(), gui_transform);
-        if !item_tints.is_empty() {
-            tint_sources.insert(name.to_string(), item_tints);
+        gui_transforms.insert(name.to_string(), composed.gui_transform);
+        if !composed.tints.is_empty() {
+            tint_sources.insert(name.to_string(), composed.tints);
         }
-        if let Some(mut baked) = merged {
-            apply_gui_lambert(
-                &mut baked.quads,
-                gui_transform,
-                gui_light.unwrap_or_default(),
-            );
-            item_models.insert(name.to_string(), baked);
+        if let Some(model) = composed.model {
+            item_models.insert(name.to_string(), model);
         }
     };
+    // Eternal: definitions past `EAGER_COMBINATIONS` keep their parts and
+    // compose a combination when a stack first reaches it.
+    let mut lazy_parts: HashMap<String, Vec<Arc<PreparedPart>>> = HashMap::new();
 
     // Eternal: each chest item's special mesh, in its own texture.
     let christmas = super::chest_items::is_christmas();
@@ -981,15 +878,19 @@ pub fn bake_item_models(
         };
         for (key, parts) in tree.meshes() {
             if !parts.is_empty() {
-                bake(&key, &parts);
+                insert(&key, compose_item(&key, &prepare(&parts)));
             }
+        }
+        if tree.is_lazy() {
+            lazy_parts.insert(item_name.to_owned(), prepare(tree.parts()));
         }
         // The bundle's selected-item model composes these around the
         // selected stack at draw time.
         if let Some(layers) = tree.selected_bundle_layers() {
             for (front, parts) in [false, true].into_iter().zip(&layers) {
                 if !parts.is_empty() {
-                    bake(&selected_bundle_layer_key(item_name, front), parts);
+                    let key = selected_bundle_layer_key(item_name, front);
+                    insert(&key, compose_item(&key, &prepare(parts)));
                 }
             }
             bundle_selections.insert(item_name.to_owned());
@@ -997,13 +898,16 @@ pub fn bake_item_models(
         trees.insert(item_name.to_string(), tree);
     }
 
-    bake(
+    insert(
         MISSING_ITEM,
-        &[ModelPart {
-            path: MISSING_MODEL.to_owned(),
-            transform: None,
-            tints: Vec::new(),
-        }],
+        compose_item(
+            MISSING_ITEM,
+            &prepare(&[ModelPart {
+                path: MISSING_MODEL.to_owned(),
+                transform: None,
+                tints: Vec::new(),
+            }]),
+        ),
     );
 
     // Special renderers' meshes, with their display transforms from the
@@ -1123,6 +1027,193 @@ pub fn bake_item_models(
         trees,
         bundle_selections,
         default_grass_color: opaque(grass_colormap.rgb(0.5, 1.0)),
+        lazy_parts,
+    }
+}
+
+/// Eternal: one item-model part resolved and baked once (its quads under the
+/// part's own transformation, tint indices its own), for `compose_item`.
+#[derive(Debug)]
+pub struct PreparedPart {
+    path: String,
+    ground_transform: Mat4,
+    gui_transform: DisplayTransform,
+    gui_light: GuiLight,
+    tints: Vec<ItemTintSource>,
+    /// A generated (element-less) model's layer textures.
+    layers: Option<Vec<Option<String>>>,
+    baked: Option<BakedModel>,
+}
+
+/// What a combination of parts draws with, before it goes into the item
+/// maps under its key.
+#[derive(Debug)]
+pub struct ComposedItem {
+    pub model: Option<BakedModel>,
+    pub flat_keys: Option<Vec<Option<String>>>,
+    pub ground_transform: Option<Mat4>,
+    pub gui_transform: DisplayTransform,
+    pub tints: Vec<ItemTintSource>,
+}
+
+// TODO: a part whose model no pack has bakes nothing; vanilla swaps in
+// the missing model (`ModelDiscovery.getReferencedModel`).
+fn prepare_part(
+    part: &ModelPart,
+    inputs: &ModelInputs,
+    model_cache: &mut ModelLoader,
+    grass_colormap: &Colormap,
+    flat_item_textures: &mut HashSet<String>,
+) -> PreparedPart {
+    let resolved = resolve_model(&part.path, inputs, model_cache);
+    // Checked when the definition decoded.
+    let tints = parse_item_tint_sources(&part.tints, grass_colormap).unwrap_or_default();
+    let layers = resolved.elements.is_empty().then(|| {
+        let layers: Vec<Option<String>> = (0..5)
+            .map_while(|layer| resolved.textures.get(&format!("layer{layer}")))
+            .map(|value| texture_to_name(value))
+            .collect();
+        for key in layers.iter().flatten() {
+            flat_item_textures.insert(key.clone());
+        }
+        layers
+    });
+    let baked = bake_resolved_model(&resolved, 0, 0, false, Tint::None).map(|mut baked| {
+        if let Some(m) = part.transform {
+            for quad in &mut baked.quads {
+                for p in &mut quad.positions {
+                    *p = m.transform_point3(Vec3::from_array(*p)).to_array();
+                }
+            }
+        }
+        baked
+    });
+    PreparedPart {
+        path: part.path.clone(),
+        ground_transform: resolved.ground_transform,
+        gui_transform: resolved.gui_transform,
+        gui_light: resolved.gui_light,
+        tints,
+        layers,
+        baked,
+    }
+}
+
+/// The item `name` drawn as `parts` together.
+pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
+    let mut merged: Option<BakedModel> = None;
+    let mut item_tints = Vec::new();
+    // Vanilla applies each composite part's own display transforms. Pomme
+    // merges the parts into one mesh, so it can apply only one; no vanilla
+    // composite disagrees (beds share `block/template_bed`), so the first
+    // part's wins and a disagreement is logged rather than modelled.
+    let mut ground_transform: Option<Mat4> = None;
+    let mut gui_transform: Option<DisplayTransform> = None;
+    let mut gui_light: Option<GuiLight> = None;
+    // Eternal: a composite of generated (layered) parts, as Hypixel's
+    // drills are (a head and a handle), stacks their layers into one flat
+    // item; Pomme drew a generated part only alone, so these drew nothing.
+    let all_flat = parts.len() > 1 && parts.iter().all(|part| part.layers.is_some());
+    let mut flat_layers: Vec<Option<String>> = Vec::new();
+    let mut flat_keys = None;
+    for part in parts {
+        match ground_transform {
+            None => ground_transform = Some(part.ground_transform),
+            Some(existing) if existing.abs_diff_eq(part.ground_transform, 1.0e-6) => {}
+            Some(_) => tracing::warn!(
+                "{name}: composite part {} has a different ground transform; using the first part's",
+                part.path
+            ),
+        }
+        match gui_transform {
+            None => gui_transform = Some(part.gui_transform),
+            Some(existing) if existing == part.gui_transform => {}
+            Some(_) => tracing::warn!(
+                "{name}: composite part {} has a different GUI transform; using the first part's",
+                part.path
+            ),
+        }
+        match gui_light {
+            None => gui_light = Some(part.gui_light),
+            Some(existing) if existing == part.gui_light => {}
+            Some(_) => tracing::warn!(
+                "{name}: composite part {} has a different GUI light; using the first part's",
+                part.path
+            ),
+        }
+        let mut part_tints = part.tints.clone();
+        // Eternal: a book with `minecraft:dyed_color` is drawn dyed, as
+        // leather armour is; undyed ones stay white. Vanilla's own
+        // definitions have no tints for books, so this is only for those.
+        if part_tints.is_empty()
+            && matches!(
+                name,
+                "book" | "writable_book" | "written_book" | "enchanted_book"
+            )
+        {
+            part_tints.push(ItemTintSource::Dye {
+                default: 0xFFFF_FFFF,
+            });
+        }
+        let tint_base = item_tints.len() as u32;
+        if all_flat {
+            // Layer N tints from palette entry N, so each part's tints
+            // start where its layers do; a layer without one is white.
+            let own = part.layers.clone().unwrap_or_default();
+            let base = flat_layers.len();
+            item_tints.resize(base, ItemTintSource::Constant(0xFFFF_FFFF));
+            item_tints.extend(part_tints.into_iter().take(own.len()));
+            flat_layers.extend(own);
+            continue;
+        }
+        // A generated flat item may have several layers. Vanilla assigns
+        // tint index N to layerN, so keep every layer in order instead of
+        // collapsing the item to layer0.
+        if parts.len() == 1
+            && let Some(keys) = &part.layers
+        {
+            if keys.iter().any(Option::is_some) {
+                flat_keys = Some(keys.clone());
+            }
+            item_tints.extend(part_tints);
+            break;
+        }
+        let Some(baked) = &part.baked else {
+            continue;
+        };
+        let mut baked = baked.clone();
+        for quad in &mut baked.quads {
+            if let Some(index) = quad.tint_index {
+                quad.tint_index = (index < part_tints.len() as u32).then_some(tint_base + index);
+            }
+        }
+        item_tints.extend(part_tints);
+        merged = Some(match merged.take() {
+            None => baked,
+            Some(mut model) => {
+                model.quads.extend(baked.quads);
+                model.is_full_cube = false;
+                model
+            }
+        });
+    }
+    if flat_layers.iter().any(Option::is_some) {
+        flat_keys = Some(flat_layers);
+    }
+    let gui_transform = gui_transform.unwrap_or(DisplayTransform::IDENTITY);
+    if let Some(baked) = &mut merged {
+        apply_gui_lambert(
+            &mut baked.quads,
+            gui_transform,
+            gui_light.unwrap_or_default(),
+        );
+    }
+    ComposedItem {
+        model: merged,
+        flat_keys,
+        ground_transform,
+        gui_transform,
+        tints: item_tints,
     }
 }
 

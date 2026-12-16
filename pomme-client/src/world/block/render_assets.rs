@@ -17,10 +17,9 @@ use super::item_model::{ItemContext, ItemModelTree, ResolvedItem};
 
 const BLOCK_CACHE_FILE: &str = "block_cache_v4.json";
 
-use super::BlockStateTable;
 use super::json_bundle::JsonBundle;
 use super::model::{BakedModel, WeightedModels};
-use super::{BlockTags, model};
+use super::{BlockStateTable, BlockTags, model};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tint {
@@ -111,6 +110,10 @@ pub struct BlockRenderAssets {
     item_trees: HashMap<String, ItemModelTree>,
     item_bundle_selections: std::collections::HashSet<String>,
     default_grass_color: u32,
+    /// Eternal: the parts of definitions too large to bake every
+    /// combination of, by definition, and the combinations composed so far.
+    item_lazy_parts: HashMap<String, Vec<Arc<model::PreparedPart>>>,
+    item_composed: std::sync::RwLock<HashMap<String, Arc<model::ComposedItem>>>,
     /// Eternal: the pack's custom item texture rules.
     cit: Arc<super::cit::CitRules>,
 }
@@ -278,6 +281,7 @@ impl BlockRenderAssets {
         let item_trees = baked_items.trees;
         let item_bundle_selections = baked_items.bundle_selections;
         let default_grass_color = baked_items.default_grass_color;
+        let item_lazy_parts = baked_items.lazy_parts;
 
         Self {
             textures,
@@ -292,6 +296,8 @@ impl BlockRenderAssets {
             item_trees,
             item_bundle_selections,
             default_grass_color,
+            item_lazy_parts,
+            item_composed: Default::default(),
             cit: inputs.cit.clone(),
         }
     }
@@ -306,6 +312,9 @@ impl BlockRenderAssets {
     pub fn get_item_model(&self, name: &str) -> Option<Cow<'_, BakedModel>> {
         if let Some(model) = self.item_models.get(name) {
             return Some(Cow::Borrowed(model));
+        }
+        if let Some(composed) = self.composed(name) {
+            return composed.model.clone().map(Cow::Owned);
         }
         let plain = self.item_models.get(model::pot_item_base(name))?;
         model::pot_item_variant(plain, name).map(Cow::Owned)
@@ -328,6 +337,7 @@ impl BlockRenderAssets {
             .and_then(|name| self.item_trees.get(&name))
             && let Some(mut resolved) = tree.resolve(stack, context)
         {
+            self.compose_lazy(tree, &resolved, stack, context);
             if resolved.special && !self.item_models.contains_key(&resolved.model) {
                 resolved.display = None;
             }
@@ -338,6 +348,7 @@ impl BlockRenderAssets {
             return Some(ResolvedItem::missing());
         };
         let mut resolved = tree.resolve(stack, context)?;
+        self.compose_lazy(tree, &resolved, stack, context);
         // A special renderer Pomme draws as its flat sprite is placed as one,
         // not by a `base` posed for the renderer's model.
         if resolved.special && !self.item_models.contains_key(&resolved.model) {
@@ -352,6 +363,51 @@ impl BlockRenderAssets {
             resolved.model = key;
         }
         Some(resolved)
+    }
+
+    /// Eternal: a lazily composed definition's combination `resolved` names,
+    /// composed from its parts the first time a stack reaches it.
+    fn compose_lazy(
+        &self,
+        tree: &ItemModelTree,
+        resolved: &ResolvedItem,
+        stack: &ItemStackData,
+        context: &ItemContext,
+    ) {
+        if !tree.is_lazy()
+            || resolved.special
+            || self.item_models.contains_key(&resolved.model)
+            || self.flat_item_texture_keys.contains_key(&resolved.model)
+            || self.composed(&resolved.model).is_some()
+        {
+            return;
+        }
+        let Some(parts) = resolved
+            .model
+            .split_once("#c")
+            .and_then(|(definition, _)| self.item_lazy_parts.get(definition))
+        else {
+            return;
+        };
+        let parts: Vec<_> = tree
+            .combination(stack, context)
+            .into_iter()
+            .filter_map(|leaf| parts.get(leaf).cloned())
+            .collect();
+        let composed = Arc::new(model::compose_item(&resolved.model, &parts));
+        self.item_composed
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(resolved.model.clone(), composed);
+    }
+
+    /// Eternal: a combination composed on demand, by key.
+    fn composed(&self, key: &str) -> Option<Arc<model::ComposedItem>> {
+        self.item_composed
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned()
     }
 
     /// The mesh `stack` draws with in `context`, if any.
@@ -384,7 +440,11 @@ impl BlockRenderAssets {
 
     /// Whether `key` bakes a 3D model or a generated flat sprite.
     pub fn has_item_mesh(&self, key: &str) -> bool {
-        self.item_models.contains_key(key) || self.flat_item_texture_keys.contains_key(key)
+        self.item_models.contains_key(key)
+            || self.flat_item_texture_keys.contains_key(key)
+            || self
+                .composed(key)
+                .is_some_and(|c| c.model.is_some() || c.flat_keys.is_some())
     }
 
     /// Every item with a baked 3D model or a generated flat sprite.
@@ -405,6 +465,7 @@ impl BlockRenderAssets {
         self.flat_item_texture_keys
             .get(name)
             .cloned()
+            .or_else(|| self.composed(name).and_then(|c| c.flat_keys.clone()))
             .unwrap_or_else(|| vec![Some(format!("item/{name}"))])
     }
 
@@ -417,21 +478,26 @@ impl BlockRenderAssets {
         stack: Option<&ItemStackData>,
         team_color: Option<u32>,
     ) -> Vec<u32> {
-        self.item_tint_sources
-            .get(name)
-            .map(|sources| {
-                sources
-                    .iter()
-                    .map(|source| evaluate_item_tint(source, stack, team_color))
-                    .collect()
-            })
-            .unwrap_or_default()
+        let evaluate = |sources: &[model::ItemTintSource]| {
+            sources
+                .iter()
+                .map(|source| evaluate_item_tint(source, stack, team_color))
+                .collect()
+        };
+        match self.item_tint_sources.get(name) {
+            Some(sources) => evaluate(sources),
+            None => self
+                .composed(name)
+                .map(|c| evaluate(&c.tints))
+                .unwrap_or_default(),
+        }
     }
 
     pub(crate) fn get_item_gui_transform(&self, name: &str) -> model::DisplayTransform {
         self.item_gui_transforms
             .get(model::pot_item_base(name))
             .copied()
+            .or_else(|| self.composed(name).map(|c| c.gui_transform))
             .unwrap_or(model::DisplayTransform::IDENTITY)
     }
 
@@ -439,6 +505,7 @@ impl BlockRenderAssets {
         self.item_ground_transforms
             .get(model::pot_item_base(name))
             .copied()
+            .or_else(|| self.composed(name).and_then(|c| c.ground_transform))
     }
 
     fn state_render(
@@ -985,6 +1052,8 @@ mod tint_tests {
             item_trees: HashMap::new(),
             item_bundle_selections: Default::default(),
             default_grass_color: 0,
+            item_lazy_parts: HashMap::new(),
+            item_composed: Default::default(),
             cit: Default::default(),
         };
         for (name, base) in [

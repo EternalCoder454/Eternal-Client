@@ -28,6 +28,13 @@ use super::model::{
 // Eternal: raised from 256, which broke definitions with more cases.
 const MAX_COMBINATIONS: usize = 8192;
 
+/// Eternal: the most combinations a definition bakes up front when a
+/// composite multiplies them past its parts. Past this (a server pack's
+/// vehicle of independently switched parts can reach tens of thousands, each
+/// a whole copy of its geometry) only the default is baked, and a combination
+/// is composed from its parts, baked once each, when a stack first reaches it.
+const EAGER_COMBINATIONS: usize = 64;
+
 /// Vanilla `ItemDisplayContext`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DisplayContext {
@@ -251,6 +258,8 @@ pub struct ItemModelTree {
     specials: Vec<bool>,
     root: Node,
     keys: HashMap<Vec<usize>, String>,
+    /// Eternal: composes combinations on demand (`EAGER_COMBINATIONS`).
+    lazy: bool,
 }
 
 impl ItemModelTree {
@@ -263,6 +272,7 @@ impl ItemModelTree {
             specials: Vec::new(),
             root: Node::Empty,
             keys: HashMap::new(),
+            lazy: false,
         };
         let root = json.get("model").ok_or("no `model`")?;
         tree.root = tree.parse_node(root, None)?;
@@ -429,6 +439,14 @@ impl ItemModelTree {
     pub(super) fn meshes(&mut self) -> Vec<(String, Vec<ModelPart>)> {
         let default = self.leaves(None, &ItemContext::default());
         let mut combinations = self.root.combinations();
+        // Only a composite multiplies its children's choices into more
+        // combinations than parts; a select's cases bake one mesh each.
+        if combinations.len() > EAGER_COMBINATIONS && combinations.len() > self.parts.len() {
+            self.lazy = true;
+            self.keys.insert(default.clone(), self.name.clone());
+            let parts = default.iter().map(|&i| self.parts[i].clone()).collect();
+            return vec![(self.name.clone(), parts)];
+        }
         if combinations.len() > MAX_COMBINATIONS {
             tracing::warn!(
                 "{}: over {MAX_COMBINATIONS} item-model combinations; baking the first",
@@ -454,6 +472,16 @@ impl ItemModelTree {
             .collect()
     }
 
+    /// Eternal: whether combinations past the default compose on demand.
+    pub fn is_lazy(&self) -> bool {
+        self.lazy
+    }
+
+    /// Eternal: the parts (leaf indices) `stack` draws in `context`.
+    pub fn combination(&self, stack: &ItemStackData, context: &ItemContext) -> Vec<usize> {
+        self.leaves(Some(stack), context)
+    }
+
     fn leaves(&self, stack: Option<&ItemStackData>, context: &ItemContext) -> Vec<usize> {
         let mut leaves = Vec::new();
         self.root.collect(stack, context, &mut leaves);
@@ -466,12 +494,17 @@ impl ItemModelTree {
         let leaves = self.leaves(Some(stack), context);
         let first = *leaves.first()?;
         let special = leaves.iter().any(|&leaf| self.specials[leaf]);
+        let lazy_key = || {
+            let ids: Vec<String> = leaves.iter().map(usize::to_string).collect();
+            format!("{}#c{}", self.name, ids.join("."))
+        };
         Some(ResolvedItem {
-            model: (!special)
-                .then(|| self.keys.get(&leaves))
-                .flatten()
-                .unwrap_or(&self.name)
-                .clone(),
+            model: match (special, self.keys.get(&leaves)) {
+                (true, _) => self.name.clone(),
+                (false, Some(key)) => key.clone(),
+                (false, None) if self.lazy => lazy_key(),
+                (false, None) => self.name.clone(),
+            },
             display: Some(self.parts[first].path.clone()),
             special,
         })
@@ -1285,6 +1318,47 @@ mod tests {
 
         let empty = tree(json!({"type": "empty"}));
         assert!(empty.resolve(&stack(ItemKind::Stick), &gui()).is_none());
+    }
+
+    /// Eternal: a composite of independently switched parts past
+    /// `EAGER_COMBINATIONS` bakes only its default and keys every other
+    /// combination by its parts, to compose when first drawn.
+    #[test]
+    fn a_large_cross_product_composes_on_demand() {
+        let entries = |prefix: &str| -> Vec<serde_json::Value> {
+            (0..10)
+                .map(|i| json!({"threshold": i, "model": model(&format!("{prefix}{i}"))}))
+                .collect()
+        };
+        let mut tank = ItemModelTree::parse(
+            "tank",
+            &json!({"model": {"type": "composite", "models": [
+                model("item/hull"),
+                {"type": "range_dispatch", "property": "custom_model_data", "index": 0,
+                 "entries": entries("item/turret"), "fallback": model("item/turret")},
+                {"type": "range_dispatch", "property": "custom_model_data", "index": 1,
+                 "entries": entries("item/paint"), "fallback": model("item/paint")}
+            ]}}),
+        )
+        .unwrap();
+        let meshes = tank.meshes();
+        assert!(tank.is_lazy());
+        assert_eq!(meshes.len(), 1, "the default only");
+        assert_eq!(meshes[0].0, "tank");
+        let with = stack(ItemKind::Stick).with(&CustomModelData {
+            floats: vec![3.0, 7.0],
+            ..Default::default()
+        });
+        let resolved = tank.resolve(&with, &gui()).unwrap();
+        let parts: Vec<&str> = tank
+            .combination(&with, &gui())
+            .into_iter()
+            .map(|leaf| tank.parts()[leaf].path.as_str())
+            .collect();
+        assert_eq!(parts, ["item/hull", "item/turret3", "item/paint7"]);
+        assert!(resolved.model.starts_with("tank#c"), "{}", resolved.model);
+        let again = tank.resolve(&with, &gui()).unwrap();
+        assert_eq!(again.model, resolved.model, "a combination keeps its key");
     }
 
     #[test]

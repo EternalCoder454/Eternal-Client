@@ -1,0 +1,53 @@
+# Eternal: a memory run with a server pack whose vehicle items are composites
+# of independently switched parts (a body, a 66-way paint select and two
+# 25-way part ranges: ~41,000 combinations per item, 309 items). Each
+# combination used to bake as a whole mesh up front, which took 10 GB+ and
+# seconds per item; now only a definition's default bakes and a combination
+# composes from its once-baked parts when a stack reaches it. Sample the
+# client's RSS from outside while it runs. Needs the git-ignored
+# `MineTanki_test.zip` fixture in `fixtures/resourcepacks/`.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { resource_pack = "MineTanki_test.zip" }
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,5],strings:[\"1year_alt\"]}]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,2]}]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:paper[item_model=\"minetanki:garage/dictator_m1\",custom_model_data={floats:[1,9],strings:[\"23feb_2019\"]}]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.3 with minecraft:paper[item_model=\"minetanki:garage/hornet_steel_m1\",custom_model_data={floats:[4,4]}]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.4 with minecraft:paper[item_model=\"minetanki:garage/dictator_gold_m1\"]"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "heavy_item_pack_hotbar"
+
+[[step]]
+press = { key = "key.keyboard.3" }
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "heavy_item_pack_held"
