@@ -68,6 +68,24 @@ pub struct FogEffects {
     /// A boss bar asks for world fog
     /// (`BossHealthOverlay.shouldCreateWorldFog`).
     pub boss_fog: bool,
+    /// `LocalPlayer.getWaterVision`, which scales the water fog's end (at
+    /// least a quarter); `None` is full vision.
+    pub water_vision: Option<f32>,
+}
+
+/// `LocalPlayer.getWaterVision`: nothing for the first 5 seconds under
+/// water, 0.6 by then, and full at 30.
+pub fn water_vision(ticks: i32) -> f32 {
+    if ticks >= 600 {
+        return 1.0;
+    }
+    let first = (ticks as f32 / 100.0).clamp(0.0, 1.0);
+    let rest = if ticks < 100 {
+        0.0
+    } else {
+        ((ticks - 100) as f32 / 500.0).clamp(0.0, 1.0)
+    };
+    first * 0.6 + rest * 0.39999998
 }
 
 /// `LavaFogEnvironment.getBaseColor`.
@@ -233,6 +251,14 @@ mod tests {
         sky.fog_effects.blindness = 0.5;
         let (_, end, _) = effect_fog(&sky.fog_effects, 192.0).unwrap();
         assert_eq!(end, 98.5);
+    }
+
+    #[test]
+    fn water_vision_ramps_over_thirty_seconds() {
+        assert_eq!(water_vision(0), 0.0);
+        assert!((water_vision(100) - 0.6).abs() < 1e-6);
+        assert!((water_vision(350) - 0.8).abs() < 1e-6);
+        assert_eq!(water_vision(600), 1.0);
     }
 
     #[test]

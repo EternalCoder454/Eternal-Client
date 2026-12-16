@@ -827,8 +827,8 @@ pub struct CameraUniform {
 }
 
 // Vanilla FogType.WATER defaults (EnvironmentAttributes): color 0xFF050533,
-// start -8, end 96. Vanilla scales end by getWaterVision() (min 0.25); we use
-// vision = 1.0. TODO: water-vision ramp (fog brightens as the eyes adjust).
+// start -8, end 96, the end scaled by getWaterVision() (at least 0.25).
+// TODO: the biomes' water fog colour and end distance attributes.
 pub const WATER_FOG_COLOR: [f32; 3] = [5.0 / 255.0, 5.0 / 255.0, 51.0 / 255.0];
 const WATER_FOG_START: f32 = -8.0;
 const WATER_FOG_END: f32 = 96.0;
@@ -890,7 +890,7 @@ impl CameraUniform {
                 blocks - span,
                 blocks,
                 WATER_FOG_START,
-                WATER_FOG_END,
+                WATER_FOG_END * sky.fog_effects.water_vision.unwrap_or(1.0).max(0.25),
                 fog_color,
             )
         } else if sky.fog_effects.boss_fog {

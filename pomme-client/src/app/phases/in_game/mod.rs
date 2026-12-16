@@ -478,6 +478,8 @@ pub struct GameState {
     /// The darkness effect's blend factor (`MobEffectInstance.BlendState`),
     /// last tick and now.
     pub darkness_blend: [f32; 2],
+    /// Vanilla `LocalPlayer.waterVisionTime`.
+    pub water_vision_time: i32,
     /// Set by the test harness's `deterministic` step.
     pub deterministic: bool,
     /// Set by the test harness's `hold_packets` step: incoming packets wait,
@@ -712,6 +714,18 @@ fn tick_screen_effects(game: &mut GameState) {
         (blend - step).max(target)
     };
     game.darkness_blend = [blend, next];
+    // `LocalPlayer.aiStep`: up a tick at a time under water (ten for a
+    // spectator), back down ten at a time out of it.
+    game.water_vision_time = if game.player.eyes_in_water {
+        let step = if eternal_game::player::is_spectator(game.player.game_mode) {
+            10
+        } else {
+            1
+        };
+        (game.water_vision_time + step).min(600)
+    } else {
+        (game.water_vision_time - 10).max(0)
+    };
 }
 
 /// What pulls the frame's fog in or tints it: the fluid at the camera
@@ -746,6 +760,9 @@ pub(super) fn fog_effects(
         night_vision: night_vision_scale(game, partial_tick),
         boss_darken: lerp_pair(game.boss_darken, partial_tick),
         boss_fog: game.boss_bars.iter().any(|bar| bar.flags.create_world_fog),
+        water_vision: Some(eternal_render::renderer::fog::water_vision(
+            game.water_vision_time,
+        )),
     }
 }
 

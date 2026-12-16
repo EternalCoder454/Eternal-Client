@@ -113,7 +113,8 @@ Anti-Lag (`VK_AMD_anti_lag`) pace frames when the driver offers them.
   night vision brightens fog and lightmap (flickering over its last ten
   seconds); darkness pulses the lightmap and lowers the gamma. A shader pack
   sees `isEyeInWater` 2 and 3, `nightVision` and `darknessFactor`. Test:
-  `world/effect_fog`. Not yet: the water vision ramp.
+  `world/effect_fog`. Under water the fog's end opens from a quarter to
+  full over 30 seconds (`LocalPlayer.getWaterVision`).
 
 - **Single-biome tint fast path** (`renderer/chunk/mesher/uniform_tints.rs`, `// Eternal:` hooks in `mesher.rs`): when every biome cell a column's Biome Blend can read is one biome, grass, foliage, dry foliage and water tints are computed once per column instead of blended per face (swamp grass, which varies by position, still blends). Mesh hashes are identical; unit tests put one different cell at every corner and Y edge of the kernel's reach at radius 0, 2 and 7 and check the slow path takes over, and one just outside keeps the fast path. `--cpu-bench mesh`: foliage at blend 7 9.8 → 1.6 ms, plains at blend 2 1.36 → 0.56 ms. `POMME_BENCH_BLEND=<r>` sets the radius for benches and mesh hashes.
 
