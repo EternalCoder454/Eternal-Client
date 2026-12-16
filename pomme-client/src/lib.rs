@@ -32,7 +32,7 @@ mod headless;
 use eternal_client_core::online; // Eternal
 // Eternal: its own crate (2026-12-15)
 use eternal_client_core::zoom;
-use eternal_client_core::{crash_report, logging, net, plugins, singleplayer};
+use eternal_client_core::{crash_report, local_server, logging, net, plugins, singleplayer};
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]

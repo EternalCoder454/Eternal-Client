@@ -290,7 +290,7 @@ fn start_connecting(
                 &crate::net::server_separator::label(&joined.name, server),
             );
         }
-        Transport::Memory { .. } => {
+        Transport::Memory { .. } | Transport::Local { .. } => {
             crate::net::server_separator::begin_join("singleplayer", "Singleplayer")
         }
     }
@@ -308,7 +308,7 @@ fn start_connecting(
                 .join("distant_terrain")
                 .join(crate::renderer::distant::worker::folder_name(server)),
         ),
-        (None, Transport::Memory { .. }) => None,
+        (None, Transport::Memory { .. } | Transport::Local { .. }) => None,
     };
     let connection = spawn_connection(&core.tokio_rt, connect_args);
     // An options save from before the session is no reason to tell this

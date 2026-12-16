@@ -59,8 +59,10 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
 
 Shader pack speed at 4K, Complementary, `perf/user_settings_pack` (owner's
 settings, RX 7900 XTX): about 176 fps / 5.47 ms GPU at the start of
-2026-12-15, about 193 fps / 5.05 ms after that day's work. The owner sees
-240-250 fps with Iris on Fabric, so the target is about 4.2 ms.
+2026-12-15, about 195 fps / 5.03 ms after audit 10 (sky after terrain,
+cutout depth pre-pass, extruded shadow frustum, narrow formats; see
+`PERF_DECISIONS.md`). The owner sees 240-250 fps with Iris on Fabric, so the
+target is about 4.2 ms.
 
 Remaining GPU cost per frame (ms): terrain 1.45, Composite #1 0.61,
 shadow terrain 0.65, deferred 0.46, composites #4/#5 0.37 each, sky 0.20,
@@ -78,7 +80,15 @@ Done on 2026-12-15 (see `ETERNAL.md` sections of that date):
   (see the last section of `PERF_DECISIONS.md` audit 9 for its numbers);
 - pack SPIR-V and source text freed once pipelines exist (~7 MB for
   Complementary);
-- settings apply while the options screen is open; Zoom is built in.
+- settings apply while the options screen is open; Zoom is built in;
+- pack storage images (`image.*`), compute programs (`*.csh`: setup, begin,
+  shadowcomp, per-stage), storage buffers (`bufferObject.*`), exact
+  `at_midBlock.xyz`, `shadow.culling`, `IRIS_FEATURE_FADE_VARIABLE`,
+  integer colortex formats, flat `normals` / black `specular` (ETERNAL.md
+  "Shader packs: custom images, compute programs and `at_midBlock`");
+- singleplayer on a downloaded server: Fabric (default), Paper, Pumpkin or
+  SteelMC, per world, with Modrinth server mods, Java args, Adoptium Java
+  and in-game config editing (ETERNAL.md "Singleplayer servers").
 
 Measured and dropped (details in `PERF_DECISIONS.md`): optimizing SPIR-V
 compiler (glslang + spirv-opt), near-to-far terrain order, pack atlas
@@ -114,17 +124,17 @@ Splitting `app/` further isn't planned: it is the program.
 ## What to do next, in order
 
 1. **Pack speed, toward Iris's ~4.2 ms.**
-   - Terrain (1.45 ms) is fragment-bound pack shading; check whether the
-     cutout layer (leaves, grass) can get early depth testing where the pack's
-     alpha test allows it, and compare draw counts with Sodium's.
-   - Shadow terrain: if the frustum-plane culling didn't help, add the
-     silhouette-edge planes (the full "extruded view frustum").
+   - Remove `copy_depth_flipped` (a full 4K depth copy) by drawing items,
+     name tags and block cracks through the pack's own `gbuffers_*`.
    - Composite #1 (0.61 ms) and deferred: profile with RGP/RADV to see
-     whether it's ALU or bandwidth; check buffer formats it touches.
-2. **Pack compatibility (Iris parity):** real `image.*` storage images and a
-   `shadowcomp`/compute stage (Solas's coloured light, Complementary's
-   COLORED_LIGHTING), `IRIS_FEATURE_FADE_VARIABLE` (chunk fade), LabPBR
-   `_n`/`_s` atlases, `gbuffers_clouds`.
+     whether it's ALU or bandwidth.
+   - Compare terrain draw counts with Sodium's in the same view; two-phase
+     Hi-Z culling only if ours is higher.
+2. **Pack compatibility (Iris parity):** `indirect` dispatch; the resource
+   pack's LabPBR `_n`/`_s` atlases; `gbuffers_clouds`, `_weather`, `_line`,
+   `_damagedblock`. Programs naga rejects already fall back to glslang.
+   Before changing the translator, run the `fixture_packs` test (ETERNAL.md
+   "Shader packs: custom images...").
 3. **First review's remaining items** (checked against the code in memory
    `arch-review-plan`): compact per-quad terrain format and bitmask mesher
    (high render distances), Starlight-style light engine, lazy model

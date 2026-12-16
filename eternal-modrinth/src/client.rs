@@ -242,6 +242,22 @@ pub fn search(query: &SearchQuery) -> Result<SearchResponse> {
     get_json("/v2/search", &query.params())
 }
 
+/// Eternal: a search with facets the pack screens don't build, such as the
+/// singleplayer server's add-ons (`project_type:mod`, `server_side:...`).
+pub fn search_params(params: &[(&str, String)]) -> Result<SearchResponse> {
+    get_json("/v2/search", params)
+}
+
+/// Eternal: a project's versions for one game version and loader, newest
+/// first.
+pub fn versions_for(id: &str, game_version: &str, loader: &str) -> Result<Vec<Version>> {
+    let params = [
+        ("game_versions", game_versions_param(game_version)),
+        ("loaders", serde_json::to_string(&[loader]).unwrap_or_default()),
+    ];
+    get_json(&format!("/v2/project/{}/version", path_segment(id)), &params)
+}
+
 pub fn project(id: &str) -> Result<Project> {
     get_json(&format!("/v2/project/{}", path_segment(id)), &[])
 }

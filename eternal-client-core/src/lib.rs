@@ -50,6 +50,7 @@ pub mod zoom;
 pub mod server_plugins;
 pub use eternal_core::shrink;
 pub use eternal_render::shaderpack; // Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15)
+pub mod local_server; // Eternal: downloaded singleplayer servers
 pub mod singleplayer;
 pub use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
 pub use eternal_game::trade; // Eternal: in eternal-game (2026-12-15)

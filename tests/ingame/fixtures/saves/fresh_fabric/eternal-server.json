@@ -1,0 +1,6 @@
+{
+  "kind": "fabric",
+  "version": "26.4",
+  "java_args": "-Xms512M -Xmx2G",
+  "addons": []
+}

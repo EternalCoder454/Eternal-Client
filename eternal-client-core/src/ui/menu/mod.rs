@@ -39,6 +39,7 @@ pub use splash::java_lines;
 mod title_screen;
 pub mod unfocused_fps; // Eternal
 mod world_plugins; // Eternal
+pub mod world_server; // Eternal: a world's downloaded server
 mod worlds;
 
 use std::path::{Path, PathBuf};
@@ -981,6 +982,11 @@ pub enum Screen {
     /// Eternal: the Modrinth browser and one of its projects.
     ModrinthBrowse,
     ModrinthProject,
+    /// Eternal: a singleplayer world's server: Edit World's Server
+    /// Settings, the Modrinth add-on picker, and the config editor.
+    WorldServer(String),
+    WorldAddons,
+    WorldConfigs,
     /// Eternal: the selected shader pack's settings.
     ShaderSettings,
     OptionsAccessibility,
@@ -1026,6 +1032,9 @@ impl Screen {
             Self::WorldList => Self::WorldList,
             Self::CreateWorld => Self::CreateWorld,
             Self::EditWorld(f) => Self::EditWorld(f.clone()),
+            Self::WorldServer(f) => Self::WorldServer(f.clone()),
+            Self::WorldAddons => Self::WorldAddons,
+            Self::WorldConfigs => Self::WorldConfigs,
             Self::ConfirmDeleteWorld(f) => Self::ConfirmDeleteWorld(f.clone()),
             Self::DirectConnect => Self::DirectConnect,
             Self::AddServer => Self::AddServer,
@@ -1405,6 +1414,11 @@ pub struct MainMenu {
     /// Eternal: the settings profile being renamed, and its name field.
     renaming_profile: Option<String>,
     profile_name: TextFieldState,
+    /// Eternal: the world server pages, with their Java Arguments and
+    /// add-on search fields.
+    pub world_server: world_server::WorldServerUi,
+    java_args: TextFieldState,
+    addon_search: TextFieldState,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1672,6 +1686,9 @@ impl MainMenu {
             settings_search: options::video_settings::settings_search::Ui::new(), // Eternal
             renaming_profile: None,          // Eternal
             profile_name: TextFieldState::new(profiles::MAX_NAME), // Eternal
+            world_server: Default::default(),
+            java_args: TextFieldState::new(512),
+            addon_search: TextFieldState::new(64),
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.
@@ -2463,6 +2480,15 @@ impl MainMenu {
             }
             Screen::EditWorld(_) => {
                 self.build_edit_world(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::WorldServer(_) => {
+                self.build_world_server(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::WorldAddons => {
+                self.build_world_addons(screen_w, screen_h, input, &text_width_fn, key_bindings)
+            }
+            Screen::WorldConfigs => {
+                self.build_world_configs(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::ConfirmDeleteWorld(_) => self.build_confirm_delete_world(
                 screen_w,

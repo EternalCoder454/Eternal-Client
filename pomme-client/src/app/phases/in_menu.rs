@@ -26,12 +26,30 @@ pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpd
         .ok_or_else(|| "Could not find a world with the provided identifier".to_owned())
         .and_then(|(summary, dir)| {
             world_name = summary.name.clone();
+            // Eternal: a world on a downloaded server starts it in its own
+            // process and joins it once it listens.
+            if crate::local_server::is_local_server(&dir) {
+                let (world, ready) = crate::local_server::LocalWorld::open(
+                    &summary,
+                    &dir,
+                    crate::local_server::cache(&core.data_dirs.game_dir),
+                    core.view_distance(),
+                    core.simulation_distance(),
+                    crate::local_server::LocalPlayer {
+                        name: core.user.username.clone(),
+                        uuid: core.user.uuid,
+                        signed_in: core.user.access_token.is_some(),
+                    },
+                );
+                return Ok((World::Local(world), Err(ready)));
+            }
             singleplayer::open(
                 &summary,
                 &dir,
                 core.view_distance(),
                 core.simulation_distance(),
             )
+            .map(|(world, end)| (world, Ok(end)))
         });
     let (world, client_end) = match opened {
         Ok(opened) => opened,
@@ -52,9 +70,12 @@ pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpd
     MenuUpdateResult::Connect {
         connect_args: Box::new(connect_args(
             core,
-            Transport::Memory {
-                end: client_end,
-                protocol: singleplayer::PROTOCOL,
+            match client_end {
+                Ok(end) => Transport::Memory {
+                    end,
+                    protocol: singleplayer::PROTOCOL,
+                },
+                Err(ready) => Transport::Local { ready },
             },
             username,
         )),

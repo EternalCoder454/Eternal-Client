@@ -54,6 +54,10 @@ pub enum ConnectionError {
     #[error("joining {0} servers is not supported yet")]
     Unjoinable(String),
 
+    /// Eternal: a singleplayer world's server failed to start.
+    #[error("{0}")]
+    LocalServer(String),
+
     /// Eternal: the server sent `transfer`; not a failure, the app joins
     /// the new address.
     #[error("transferred to {host}:{port}")]
@@ -82,6 +86,11 @@ pub enum Transport {
         end: MemoryEnd,
         /// The protocol that server speaks.
         protocol: i32,
+    },
+    /// Eternal: a singleplayer world's downloaded server, in its own
+    /// process on this machine; connected to once it reports its port.
+    Local {
+        ready: tokio::sync::oneshot::Receiver<Result<u16, String>>,
     },
 }
 
@@ -179,7 +188,23 @@ pub async fn connect_to_server(
         ClientIntent::Login
     };
 
+    // Eternal: a local server's port, once it's up, is a remote address
+    // like any other.
+    let transport = match transport {
+        Transport::Local { ready } => {
+            let port = ready
+                .await
+                .map_err(|_| ConnectionError::LocalServer("The world's server stopped".into()))?
+                .map_err(ConnectionError::LocalServer)?;
+            Transport::Remote {
+                server: format!("127.0.0.1:{port}"),
+                protocol: None,
+            }
+        }
+        other => other,
+    };
     let (mut conn, wire) = match transport {
+        Transport::Local { .. } => unreachable!("resolved above"),
         Transport::Remote { server, protocol } => {
             let server_addr = ServerAddr::parse(&server)
                 .ok_or_else(|| ConnectionError::InvalidAddress(server.clone()))?;

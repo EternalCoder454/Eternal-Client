@@ -39,6 +39,7 @@ members = [
     "eternal-text",
     "eternal-render",
     "eternal-client-core",
+    "eternal-localserver",
     "plugins/example-hud",
     "plugins/example-terrain",
     "plugins/example-wasm-ui",

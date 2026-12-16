@@ -1,0 +1,475 @@
+//! Starting a world's downloaded server, knowing when it's ready, and
+//! stopping it cleanly.
+//!
+//! The server runs in `<world>/.server/` and keeps the world itself in the
+//! save folder (`--universe <saves> --world <name>` for Java servers), so a
+//! world switched between servers keeps its save.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::ServerKind;
+use crate::properties::Properties;
+
+/// What a start needs.
+#[derive(Clone)]
+pub struct LaunchSpec {
+    pub kind: ServerKind,
+    /// The Java to run (Fabric, Paper).
+    pub java: Option<PathBuf>,
+    pub java_args: Vec<String>,
+    /// The cached server (jar or Pumpkin binary).
+    pub server_file: PathBuf,
+    pub world_dir: PathBuf,
+    pub seed: Option<i64>,
+    /// `survival`, `creative`, ...
+    pub game_mode: String,
+    /// `peaceful`, `easy`, ...
+    pub difficulty: String,
+    pub hardcore: bool,
+    /// World Type: Superflat rather than Default.
+    pub superflat: bool,
+    pub generate_structures: bool,
+    pub view_distance: u8,
+    pub simulation_distance: u8,
+    /// Whether players are checked with Mojang (needs a signed-in account).
+    pub online_mode: bool,
+    /// Made an operator when commands are allowed.
+    pub player: Option<(String, String)>,
+    pub allow_commands: bool,
+}
+
+/// Where a start is up to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Status {
+    /// Still loading; the latest line it printed.
+    Starting(String),
+    /// Listening on `port`.
+    Ready(u16),
+    /// It stopped; its last lines.
+    Exited(String),
+}
+
+pub struct ServerProcess {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    pub port: u16,
+    log: Arc<Mutex<VecDeque<String>>>,
+    ready: bool,
+}
+
+/// Lines of the server's output kept for errors and the progress line.
+const LOG_LINES: usize = 200;
+
+impl ServerProcess {
+    pub fn start(spec: &LaunchSpec) -> Result<Self, String> {
+        // The server runs in the world's `.server` folder, so every path it
+        // gets must not depend on the client's working directory.
+        let world_dir = std::path::absolute(&spec.world_dir)
+            .map_err(|e| format!("{}: {e}", spec.world_dir.display()))?;
+        let spec = &LaunchSpec {
+            world_dir,
+            server_file: std::path::absolute(&spec.server_file).unwrap_or(spec.server_file.clone()),
+            java: spec
+                .java
+                .as_ref()
+                .map(|j| std::path::absolute(j).unwrap_or(j.clone())),
+            ..spec.clone()
+        };
+        let dir = crate::world::server_dir(&spec.world_dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let port = free_port()?;
+        prepare(&dir, spec, port)?;
+        let mut cmd = command(spec, &dir)?;
+        cmd.current_dir(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Could not start the server: {e}"))?;
+        let log = Arc::new(Mutex::new(VecDeque::new()));
+        for out in [
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let log = log.clone();
+            std::thread::Builder::new()
+                .name("local-server-log".into())
+                .spawn(move || {
+                    for line in BufReader::new(out).lines().map_while(Result::ok) {
+                        tracing::info!(target: "local_server", "{line}");
+                        let mut log = log.lock().unwrap();
+                        if log.len() == LOG_LINES {
+                            log.pop_front();
+                        }
+                        log.push_back(line);
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Self {
+            stdin: child.stdin.take(),
+            child,
+            port,
+            log,
+            ready: false,
+        })
+    }
+
+    /// Checks on the start without blocking.
+    pub fn poll(&mut self) -> Status {
+        if let Ok(Some(status)) = self.child.try_wait() {
+            let log = self.log.lock().unwrap();
+            let tail: Vec<_> = log.iter().rev().take(12).rev().cloned().collect();
+            return Status::Exited(format!(
+                "The server stopped ({status}).\n{}",
+                tail.join("\n")
+            ));
+        }
+        if !self.ready {
+            let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
+            self.ready = TcpStream::connect_timeout(&addr, Duration::from_millis(50)).is_ok();
+        }
+        if self.ready {
+            Status::Ready(self.port)
+        } else {
+            let log = self.log.lock().unwrap();
+            Status::Starting(
+                log.iter()
+                    .rev()
+                    .find_map(|l| progress_line(l))
+                    .unwrap_or_default(),
+            )
+        }
+    }
+
+    /// Runs a console command (`say hi`, `op name`).
+    pub fn command(&mut self, line: &str) {
+        if let Some(stdin) = &mut self.stdin {
+            let _ = writeln!(stdin, "{line}");
+            let _ = stdin.flush();
+        }
+    }
+
+    /// Saves and stops, waiting up to `grace` before killing it.
+    pub fn stop(&mut self, grace: Duration) {
+        self.command("stop");
+        let deadline = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for ServerProcess {
+    fn drop(&mut self) {
+        if let Ok(None) = self.child.try_wait() {
+            self.stop(Duration::from_secs(20));
+        }
+    }
+}
+
+/// A free local port.
+fn free_port() -> Result<u16, String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    listener
+        .local_addr()
+        .map(|a| a.port())
+        .map_err(|e| e.to_string())
+}
+
+/// The useful part of a progress line (`Preparing spawn area: 42%`).
+fn progress_line(line: &str) -> Option<String> {
+    let text = line.rsplit("]: ").next().unwrap_or(line).trim();
+    let wanted = [
+        "Preparing",
+        "Loading",
+        "Downloading",
+        "Starting",
+        "Done",
+        "Generating",
+        "Applying",
+    ];
+    wanted
+        .iter()
+        .any(|w| text.starts_with(w))
+        .then(|| text.chars().take(80).collect())
+}
+
+fn command(spec: &LaunchSpec, dir: &Path) -> Result<Command, String> {
+    let universe = spec
+        .world_dir
+        .parent()
+        .ok_or("The world has no parent folder")?;
+    let name = spec
+        .world_dir
+        .file_name()
+        .ok_or("The world folder has no name")?
+        .to_string_lossy()
+        .into_owned();
+    match spec.kind {
+        ServerKind::Fabric | ServerKind::Paper => {
+            let java = spec.java.as_ref().ok_or("No Java to run the server with")?;
+            let jar = dir.join("server.jar");
+            link_or_copy(&spec.server_file, &jar)?;
+            let mut cmd = Command::new(java);
+            cmd.args(&spec.java_args)
+                .arg("-jar")
+                .arg(&jar)
+                .arg("--nogui");
+            match spec.kind {
+                ServerKind::Paper => {
+                    cmd.arg("--world-container")
+                        .arg(universe)
+                        .arg("--level-name")
+                        .arg(&name);
+                }
+                _ => {
+                    cmd.arg("--universe")
+                        .arg(universe)
+                        .arg("--world")
+                        .arg(&name);
+                }
+            }
+            Ok(cmd)
+        }
+        ServerKind::Pumpkin => {
+            let exe = dir.join(spec.server_file.file_name().unwrap_or_default());
+            link_or_copy(&spec.server_file, &exe)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+            }
+            Ok(Command::new(exe))
+        }
+        ServerKind::Steel => Err("SteelMC runs inside the client".to_owned()),
+    }
+}
+
+fn link_or_copy(from: &Path, to: &Path) -> Result<(), String> {
+    if to.is_file()
+        && std::fs::metadata(from).ok().map(|m| m.len())
+            == std::fs::metadata(to).ok().map(|m| m.len())
+    {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(to);
+    std::fs::hard_link(from, to)
+        .or_else(|_| std::fs::copy(from, to).map(|_| ()))
+        .map_err(|e| format!("{}: {e}", to.display()))
+}
+
+/// Writes the files a first start would otherwise stop on (`eula.txt`) and
+/// the settings this world runs with.
+fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).map_err(|e| format!("{name}: {e}"))
+    };
+    // The player accepted Mojang's EULA with the game.
+    write("eula.txt", "eula=true\n")?;
+    match spec.kind {
+        ServerKind::Fabric | ServerKind::Paper => {
+            let path = dir.join("server.properties");
+            let mut p = Properties::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+            apply_properties(&mut p, spec, port);
+            write("server.properties", &p.to_text())?;
+            if let Some((name, uuid)) = spec.player.as_ref().filter(|_| spec.allow_commands) {
+                write("ops.json", &ops_json(name, uuid))?;
+            }
+            Ok(())
+        }
+        ServerKind::Pumpkin => {
+            std::fs::create_dir_all(dir.join("config")).map_err(|e| e.to_string())?;
+            let path = dir.join("config").join("configuration.toml");
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let text = set_toml(&text, "server_address", &format!("\"127.0.0.1:{port}\""));
+            let text = set_toml(&text, "online_mode", &spec.online_mode.to_string());
+            let text = set_toml(&text, "view_distance", &spec.view_distance.to_string());
+            let text = set_toml(
+                &text,
+                "simulation_distance",
+                &spec.simulation_distance.to_string(),
+            );
+            std::fs::write(path, text).map_err(|e| e.to_string())
+        }
+        ServerKind::Steel => Ok(()),
+    }
+}
+
+fn apply_properties(p: &mut Properties, spec: &LaunchSpec, port: u16) {
+    p.set("server-ip", "127.0.0.1");
+    p.set("server-port", &port.to_string());
+    p.set("online-mode", &spec.online_mode.to_string());
+    p.set("gamemode", &spec.game_mode);
+    p.set("difficulty", &spec.difficulty);
+    p.set("hardcore", &spec.hardcore.to_string());
+    p.set("view-distance", &spec.view_distance.to_string());
+    p.set("simulation-distance", &spec.simulation_distance.to_string());
+    p.set("max-players", "8");
+    p.set(
+        "level-type",
+        if spec.superflat {
+            "minecraft:flat"
+        } else {
+            "minecraft:normal"
+        },
+    );
+    p.set("generate-structures", &spec.generate_structures.to_string());
+    p.set("enable-status", "true");
+    // The seed only matters before the world exists; later it reads its own.
+    if p.get("level-seed").is_none_or(str::is_empty)
+        && let Some(seed) = spec.seed
+    {
+        p.set("level-seed", &seed.to_string());
+    }
+    if p.get("motd").is_none() {
+        p.set("motd", "Eternal Client singleplayer");
+    }
+}
+
+fn ops_json(name: &str, uuid: &str) -> String {
+    serde_json::json!([{ "uuid": uuid, "name": name, "level": 4, "bypassesPlayerLimit": true }])
+        .to_string()
+}
+
+/// Sets a top-level `key = value` in TOML text (added when missing).
+fn set_toml(text: &str, key: &str, value: &str) -> String {
+    let mut found = false;
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let t = l.trim_start();
+            if !found && t.split('=').next().is_some_and(|k| k.trim() == key) && !t.starts_with('#')
+            {
+                found = true;
+                format!("{key} = {value}")
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect();
+    if !found {
+        out.insert(0, format!("{key} = {value}"));
+    }
+    out.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(world: &Path) -> LaunchSpec {
+        LaunchSpec {
+            kind: ServerKind::Fabric,
+            java: Some("java".into()),
+            java_args: vec!["-Xmx2G".into()],
+            server_file: world.join("cached.jar"),
+            world_dir: world.to_path_buf(),
+            seed: Some(42),
+            game_mode: "creative".into(),
+            difficulty: "hard".into(),
+            hardcore: false,
+            superflat: false,
+            generate_structures: true,
+            view_distance: 12,
+            simulation_distance: 8,
+            online_mode: false,
+            player: Some(("Tester".into(), "uuid-1".into())),
+            allow_commands: true,
+        }
+    }
+
+    #[test]
+    fn writes_the_servers_settings_and_keeps_the_seed() {
+        let saves = tempfile::tempdir().unwrap();
+        let world = saves.path().join("New World");
+        let dir = crate::world::server_dir(&world);
+        std::fs::create_dir_all(&dir).unwrap();
+        prepare(&dir, &spec(&world), 41000).unwrap();
+        let p = Properties::parse(&std::fs::read_to_string(dir.join("server.properties")).unwrap());
+        assert_eq!(p.get("server-port"), Some("41000"));
+        assert_eq!(p.get("gamemode"), Some("creative"));
+        assert_eq!(p.get("level-seed"), Some("42"));
+        assert!(
+            std::fs::read_to_string(dir.join("ops.json"))
+                .unwrap()
+                .contains("\"level\":4")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("eula.txt")).unwrap(),
+            "eula=true\n"
+        );
+        // A later start keeps the world's seed.
+        let mut s = spec(&world);
+        s.seed = Some(7);
+        prepare(&dir, &s, 41001).unwrap();
+        let p = Properties::parse(&std::fs::read_to_string(dir.join("server.properties")).unwrap());
+        assert_eq!(p.get("level-seed"), Some("42"));
+    }
+
+    #[test]
+    fn java_servers_keep_the_world_in_the_save_folder() {
+        let saves = tempfile::tempdir().unwrap();
+        let world = saves.path().join("W");
+        std::fs::create_dir_all(crate::world::server_dir(&world)).unwrap();
+        std::fs::write(world.join("cached.jar"), "jar").unwrap();
+        let cmd = command(&spec(&world), &crate::world::server_dir(&world)).unwrap();
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args[0], "-Xmx2G");
+        assert!(args.windows(2).any(|w| w[0] == "--world" && w[1] == "W"));
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--universe" && w[1] == saves.path().to_string_lossy())
+        );
+    }
+
+    #[test]
+    fn reads_progress_and_sets_toml() {
+        assert_eq!(
+            progress_line("[12:00:01] [Server thread/INFO]: Preparing spawn area: 42%").as_deref(),
+            Some("Preparing spawn area: 42%")
+        );
+        assert_eq!(
+            progress_line("[12:00:01] [Server thread/INFO]: Some chatter"),
+            None
+        );
+        assert_eq!(
+            set_toml("a = 1\n# b = 2\nb = 3\n", "b", "4"),
+            "a = 1\n# b = 2\nb = 4\n"
+        );
+        assert_eq!(
+            set_toml("", "online_mode", "false"),
+            "online_mode = false\n"
+        );
+    }
+}

@@ -1032,6 +1032,8 @@ impl MainMenu {
             TextTarget::KeybindSearch => &mut self.keybind_search,
             TextTarget::SettingsSearch => &mut self.settings_search.field, // Eternal
             TextTarget::ProfileName => &mut self.profile_name,             // Eternal
+            TextTarget::JavaArgs => &mut self.java_args,
+            TextTarget::AddonSearch => &mut self.addon_search,
         }
     }
 
@@ -1052,6 +1054,8 @@ impl MainMenu {
             TextTarget::KeybindSearch => &self.keybind_search,
             TextTarget::SettingsSearch => &self.settings_search.field, // Eternal
             TextTarget::ProfileName => &self.profile_name,             // Eternal
+            TextTarget::JavaArgs => &self.java_args,
+            TextTarget::AddonSearch => &self.addon_search,
         }
     }
 
@@ -1074,6 +1078,8 @@ impl MainMenu {
             (Screen::OptionsVideo, 1) => Some(TextTarget::ProfileName),    // Eternal
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
+            (Screen::WorldServer(_), 0) => Some(TextTarget::JavaArgs),
+            (Screen::WorldAddons, 0) => Some(TextTarget::AddonSearch),
             _ => None,
         }
     }
@@ -1421,6 +1427,9 @@ pub enum TextTarget {
     SettingsSearch,
     /// Eternal: a settings profile's name, while it is renamed.
     ProfileName,
+    /// Eternal: a world server's Java arguments and add-on search.
+    JavaArgs,
+    AddonSearch,
 }
 
 fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {

@@ -356,4 +356,110 @@ mod steel {
     }
 }
 
-pub use steel::{World, can_open, open};
+pub use steel::can_open;
+
+/// Starts SteelMC for `dir` in this process.
+pub fn open(
+    summary: &WorldSummary,
+    dir: &Path,
+    view_distance: u8,
+    simulation_distance: u8,
+) -> Result<(World, MemoryEnd), String> {
+    steel::open(summary, dir, view_distance, simulation_distance)
+        .map(|(world, end)| (World::Steel(world), end))
+}
+
+/// Eternal: a singleplayer world's server: SteelMC in this process, or a
+/// downloaded one (Fabric, Paper, Pumpkin) in its own
+/// ([`crate::local_server`]).
+pub enum World {
+    Steel(steel::World),
+    Local(crate::local_server::LocalWorld),
+}
+
+impl World {
+    /// Advances a starting world and watches a running one, returning the
+    /// reason the server is gone.
+    pub fn poll(&mut self) -> Result<(), String> {
+        match self {
+            Self::Steel(w) => w.poll(),
+            Self::Local(w) => w.poll(),
+        }
+    }
+
+    /// What a starting downloaded server is doing, for the loading screen.
+    pub fn status(&self) -> Option<String> {
+        match self {
+            Self::Steel(_) => None,
+            Self::Local(w) => Some(w.status()),
+        }
+    }
+
+    pub fn set_view_distance(&self, view_distance: u8) {
+        if let Self::Steel(w) = self {
+            w.set_view_distance(view_distance);
+        }
+    }
+
+    pub fn set_simulation_distance(&self, simulation_distance: u8) {
+        if let Self::Steel(w) = self {
+            w.set_simulation_distance(simulation_distance);
+        }
+    }
+
+    /// A downloaded server keeps running behind the pause screen, as a
+    /// dedicated server does.
+    pub fn set_paused(&self, paused: bool) {
+        if let Self::Steel(w) = self {
+            w.set_paused(paused);
+        }
+    }
+
+    pub fn open_lan(&self, port: u16, motd: &str, signed_in: bool) -> Result<u16, String> {
+        match self {
+            Self::Steel(w) => w.open_lan(port, motd, signed_in),
+            Self::Local(_) => Err("Open to LAN isn't available on this world's server yet.".into()),
+        }
+    }
+
+    pub fn close_lan(&self) {
+        if let Self::Steel(w) = self {
+            w.close_lan();
+        }
+    }
+
+    pub fn begin_close(&self) {
+        match self {
+            Self::Steel(w) => w.begin_close(),
+            Self::Local(w) => w.begin_close(),
+        }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        match self {
+            Self::Steel(w) => w.is_closed(),
+            Self::Local(w) => w.is_closed(),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        match self {
+            Self::Steel(w) => w.dir(),
+            Self::Local(w) => w.dir(),
+        }
+    }
+
+    pub fn terrain_source(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::renderer::distant::pregen::TerrainSource>> {
+        match self {
+            Self::Steel(w) => w.terrain_source(),
+            Self::Local(_) => None,
+        }
+    }
+}
+
+use std::path::Path;
+
+use crate::net::conn::MemoryEnd;
+use crate::ui::world_list::WorldSummary;

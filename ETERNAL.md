@@ -1263,35 +1263,73 @@ harness options, distant terrain's unlit path, and its test scripts. A saved
 `shader_pack` of either old name loads as off. Its history is in git
 (last commit with it: a254eb4f) and `docs/eternal/PERF_DECISIONS.md`.
 
-## Shader packs: Solas loads (custom images stubbed)
+## Shader packs: custom images, compute programs and `at_midBlock` (2026-12-15)
 
-`Solas Shader V3.9.zip` (git-ignored fixture) used to fail at load with
-`shadow: uniform of type uimage3D` and fall back to no shaders. It now runs
-with shadows, its sky and its clouds (`world/eternal_native_look_solas`).
+Solas's coloured block light, and the parts of other packs behind
+`IRIS_FEATURE_CUSTOM_IMAGES` / `IRIS_FEATURE_COMPUTE_SHADERS` (Ethereal's
+voxels, Nether maps and reflections), now run for real instead of reading
+zero.
 
-What Solas uses: `image.*` custom images (a `uimage3D` voxel volume written
-from the shadow vertex shader, plus two `rgba16f` floodfill volumes) read back
-through `usampler3D` / `sampler3D` names; one compute program,
-`shadowcomp.csh` (`local_size 8x8x8`, `workGroups` const) that floods block
-light. No `indirect` dispatch, no SSBOs / `bufferObject`, no `work_groups`
-property.
+- **RHI:** `TextureUsages::STORAGE_BINDING`, `BindingType::StorageImage`,
+  `TextureUse::Storage` (Vulkan's `General` layout), the binding resources
+  `StorageImage` and `TextureGeneral` (a storage image sampled where it
+  stays), `BufferUse::AnyShader` / `ColorOutput` for global barriers,
+  `dispatch_sets` (a compute dispatch with several sets), and
+  `vertexPipelineStoresAndAtomics` enabled where the device has it (Solas
+  writes its voxel volume from the shadow vertex shader).
+- **Images** (`pipelines/shaderpack_images.rs`): one storage texture per
+  `image.<name>` declaration, 2D or 3D, absolute or screen-relative (remade
+  on resize), all in one set (`IMAGE_SET` = 4) every program's layout has
+  when the pack declares any. `clear = true` images are cleared at the start
+  of every frame, every image on its first; they stay in `General` for life,
+  so passes only need a memory barrier between them. The sampler named in
+  the declaration (`voxelSampler`) reads the image. The translator declares
+  `layout(set = 4, binding = i, <format>) uniform <type> <name>` for each
+  declared image in a storage format; an undeclared one keeps the old
+  stand-in (loads read zero, stores are dropped).
+- **Compute programs** (`shaderpack/compute.rs`): `<name>.csh` and
+  `<name>_a.csh` to `_z.csh`, translated with the same uniforms, samplers and
+  images as the other programs and compiled as a compute stage. The dispatch
+  is `const ivec3 workGroups` or `const vec2 workGroupsRender` (the screen
+  by default) over `layout(local_size_*) in`. They run in Iris's order:
+  `setup*` once, `begin*` every frame before the shadow pass, `shadowcomp*`
+  after it, and each `prepare` / `deferred` / `composite` name's compute
+  programs before its full-screen one. A program that doesn't compile is
+  left out with a warning.
+- **`at_midBlock.xyz`:** each terrain arena's vertex buffer is bound to the
+  pack's terrain programs (set 2, binding 2, one set per arena, kept by the
+  arena's id and freed when unused for 16 frames). The vertex shader reads
+  its quad's four corners (`gl_VertexIndex & ~3`; arena slices start on a
+  quad), takes their centre, steps a quarter block inwards along the face
+  normal for a face on the block's side, and points from the vertex to that
+  block's centre in 64ths. Moving blocks read zero. A driver drops the reads
+  when the pack doesn't use `at_midBlock`.
+- **`normals` / `specular`** read a flat normal (127, 127, 255) and black,
+  as Iris binds without a LabPBR resource pack, instead of white.
 
-Built (first slice): `shaderpack/images.rs` parses `image.<name> = ...`
-(format, size absolute or screen-relative, 2D or 3D, clear flag; tests).
-In the translator an image uniform becomes a constant of its element type,
-`imageLoad` reads zero, `imageStore` is dropped; `usampler3D` / `isampler3D`
-are sampler kinds; the pack's name for an image reads a 1x1x1 zero volume
-(`TextureViewDimension::D3` is new in the RHI). Also fixed for Solas:
-unsized `const T[] = T[](...)` arrays, `gl_VertexID` (to `gl_VertexIndex`),
-and a memory qualifier after `uniform` (`uniform writeonly ...`).
+- **Storage buffers:** `bufferObject.<n> = <bytes>` (or `<bytes per pixel>
+  true <x> <y>`, sized by the screen) in `shaders.properties` are zeroed
+  device buffers at set 5, binding `n`; every `buffer` block with a
+  `binding` is moved to that set. `IRIS_FEATURE_SSBO` is defined.
+- **glslang fallback:** naga's GLSL front end has no atomics at all, and its
+  IR has no image compare-exchange or image atomic results. A program naga
+  rejects is compiled by glslang instead (the `glslang` crate, built
+  statically from source with `cc`; Vulkan 1.2, SPIR-V 1.5). Ethereal's
+  `imageAtomicMax` / `imageAtomicCompSwap` programs go this way. The
+  polyfills only naga needs sit behind `#ifndef POMME_GLSLANG`.
+- **Mixed `uint`/`int` calls:** `min`, `max` and `clamp` with one `uint` and
+  one `int` argument get exact overloads, as GLSL's implicit conversion
+  picks (Solas's `max(id - 1, 1)`); naga called them ambiguous.
+- **`mc_chunkFade`:** Iris provides it without a declaration; terrain and
+  water read the section's fade, other programs -1.
+- **Checks:** `cargo test -p eternal-shaderpack --lib fixture_packs --
+  --ignored --nocapture` compiles every program of each pack in
+  `tests/ingame/fixtures/shaderpacks` and lists failures (about 5 s). The
+  in-game pack tests now `expect = { shader_pack = "ready" }`: a pack that
+  failed used to fall back to the plain world and still pass.
 
-Not built (what is left): real image storage. Needs storage-image bindings
-in the RHI (`STORAGE` texture usage, `GENERAL` layout, a storage-image
-binding type), the vertex-stage store feature, a compute stage in
-`glsl::compile` and a `shadowcomp` pass between the shadow and the
-deferred passes, per-frame clears, the screen-relative sizes, and the
-floodfill copy ping-pong. Until then Solas has no voxel/floodfill coloured
-block light (the voxel volume reads zero); everything else renders.
+Not built yet: `indirect` dispatch and the resource pack's own LabPBR
+atlases.
 
 ## GPU profile: small BAR, Reflex, Anti-Lag
 
@@ -1647,3 +1685,38 @@ particles). Tests: `packs/eternal_core_text_minetanki` and
 `packs/eternal_core_item_minetanki`, with the server's pack as the git-ignored
 fixture `MineTanki_test.zip`. What MineTanki does with them only shows on its
 server.
+
+## Singleplayer servers (2026-12-15)
+
+A world now runs on a server picked per world instead of always SteelMC:
+**Fabric** (the default for new worlds), **Paper**, **Pumpkin** or
+**SteelMC**, in any game version from 26.3 up the server offers. Nothing is
+bundled: the server and the Java it needs are downloaded on first use into
+`<game dir>/local-servers` and shared by every world.
+
+- **Crate `eternal-localserver`:** the version catalogs (Fabric's meta, Paper's
+  downloads API, Pumpkin's releases), Adoptium Java (the major the game
+  version needs), the per-world `eternal-server.json` (server, version, Java
+  arguments, add-ons; a world without one is an old SteelMC world), the
+  server process (`ServerProcess`: free local port, `server.properties` /
+  `eula.txt` / `ops.json` written from the world's settings, ready when its
+  port accepts a connection, stopped with `stop` then killed after a grace),
+  and Modrinth add-ons (`addons.rs`: server-side mods for Fabric,
+  `server_side` required/optional and `client_side` optional/unsupported;
+  plugins for Paper).
+- **Where files live:** the server runs in `<world>/.server/`; the world stays
+  in the save folder (Fabric `--universe`/`--world`, Paper
+  `--world-container`/`--level-name`), so the world list, backups and
+  Distant Terrain see it as before.
+- **Client:** `Transport::Local` resolves to `127.0.0.1:<port>` once the
+  server is up; the connecting screen shows the download and start-up
+  progress; leaving the world stops the server (also when it is still
+  starting). Open to LAN is not offered on these worlds yet.
+- **UI:** Create World has a **Server** tab (server, version, Java
+  arguments, Mods/Plugins, Edit Configs); Edit World has **Server
+  Settings...**. The add-on screen searches Modrinth with Add/Remove per
+  result; the config editor opens `server.properties`, the Bukkit/Spigot/
+  Paper files and `config/**` text files.
+- **Tests:** unit tests in the crate; `cargo test -p eternal-localserver
+  --test live -- --ignored` downloads and starts real Fabric and Paper
+  servers (about 7 s each once cached); in-game `world/singleplayer_fabric`.

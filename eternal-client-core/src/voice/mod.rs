@@ -131,7 +131,8 @@ pub fn on_connect(transport: &crate::net::connection::Transport) {
             host: server.clone(),
             local: false,
         },
-        crate::net::connection::Transport::Memory { .. } => Target {
+        crate::net::connection::Transport::Memory { .. }
+        | crate::net::connection::Transport::Local { .. } => Target {
             host: "127.0.0.1".to_owned(),
             local: true,
         },

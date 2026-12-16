@@ -1,0 +1,250 @@
+//! The Java a game version's server needs: Mojang's version file names the
+//! major version; a matching Java on the system is used, else Adoptium's
+//! Temurin JRE is downloaded once into the cache.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Deserialize;
+
+use crate::{Cache, download, get_json};
+
+const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+const ADOPTIUM: &str = "https://api.adoptium.net/v3/assets/latest";
+
+/// The Java major version `game_version`'s server runs on.
+pub fn required_major(game_version: &str) -> Result<u32, String> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        versions: Vec<ManifestEntry>,
+    }
+    #[derive(Deserialize)]
+    struct ManifestEntry {
+        id: String,
+        url: String,
+    }
+    #[derive(Deserialize)]
+    struct VersionFile {
+        #[serde(rename = "javaVersion")]
+        java_version: Option<JavaVersion>,
+    }
+    #[derive(Deserialize)]
+    struct JavaVersion {
+        #[serde(rename = "majorVersion")]
+        major_version: u32,
+    }
+    let manifest: Manifest = get_json(MANIFEST)?;
+    let entry = manifest
+        .versions
+        .iter()
+        .find(|v| v.id == game_version)
+        .ok_or_else(|| format!("Mojang lists no version {game_version}"))?;
+    let file: VersionFile = get_json(&entry.url)?;
+    Ok(file
+        .java_version
+        .map_or(FALLBACK_MAJOR, |j| j.major_version))
+}
+
+/// What 26.x needs, for when Mojang's files can't be read.
+pub const FALLBACK_MAJOR: u32 = 25;
+
+/// A Java of `major` (or newer, within reason): the cached download, then
+/// `JAVA_HOME`, then `java` on the path; downloads Temurin when none fits.
+pub fn find_or_download(
+    cache: &Cache,
+    major: u32,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<PathBuf, String> {
+    let dir = cache.java_dir(major);
+    if let Some(java) = find_in(&dir) {
+        return Ok(java);
+    }
+    let candidates = std::env::var_os("JAVA_HOME")
+        .map(|home| Path::new(&home).join("bin").join(JAVA_EXE))
+        .into_iter()
+        .chain(std::iter::once(PathBuf::from(JAVA_EXE)));
+    for java in candidates {
+        if version_of(&java).is_some_and(|v| v == major) {
+            return Ok(java);
+        }
+    }
+    download_temurin(&dir, major, progress)?;
+    find_in(&dir).ok_or_else(|| format!("The Java {major} download has no {JAVA_EXE}"))
+}
+
+#[cfg(windows)]
+const JAVA_EXE: &str = "java.exe";
+#[cfg(not(windows))]
+const JAVA_EXE: &str = "java";
+
+/// `<dir>/<one folder>/bin/java`, as Temurin's archives unpack.
+fn find_in(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
+        let java = e.path().join("bin").join(JAVA_EXE);
+        java.is_file().then_some(java)
+    })
+}
+
+/// The major version `java -version` reports.
+pub fn version_of(java: &Path) -> Option<u32> {
+    let out = Command::new(java).arg("-version").output().ok()?;
+    parse_major(&String::from_utf8_lossy(&out.stderr))
+}
+
+/// `openjdk version "25.0.1" 2025-10-21` → 25; `"1.8.0_402"` → 8.
+pub fn parse_major(text: &str) -> Option<u32> {
+    let quoted = text.split('"').nth(1)?;
+    let mut parts = quoted.split(['.', '_', '-', '+']);
+    let first: u32 = parts.next()?.parse().ok()?;
+    if first == 1 {
+        parts.next()?.parse().ok()
+    } else {
+        Some(first)
+    }
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    binary: Binary,
+}
+
+#[derive(Deserialize)]
+struct Binary {
+    package: Package,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    link: String,
+    checksum: Option<String>,
+    name: String,
+}
+
+/// Adoptium's query for a JRE on this system.
+fn adoptium_url(major: u32, os: &str, arch: &str) -> Option<String> {
+    let os = match os {
+        "linux" => "linux",
+        "windows" => "windows",
+        "macos" => "mac",
+        _ => return None,
+    };
+    let arch = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        _ => return None,
+    };
+    Some(format!(
+        "{ADOPTIUM}/{major}/hotspot?architecture={arch}&image_type=jre&os={os}&vendor=eclipse"
+    ))
+}
+
+fn download_temurin(
+    dir: &Path,
+    major: u32,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<(), String> {
+    let url = adoptium_url(major, std::env::consts::OS, std::env::consts::ARCH)
+        .ok_or("Adoptium has no Java for this system")?;
+    let assets: Vec<Asset> = get_json(&url)?;
+    let package = &assets
+        .first()
+        .ok_or_else(|| format!("Adoptium has no Java {major} JRE"))?
+        .binary
+        .package;
+    let archive = dir.with_extension(if package.name.ends_with(".zip") {
+        "zip"
+    } else {
+        "tar.gz"
+    });
+    let sha = package.checksum.as_ref().map(|s| format!("sha256:{s}"));
+    download(&package.link, &archive, sha.as_deref(), progress)?;
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let result = if package.name.ends_with(".zip") {
+        unzip(&archive, dir)
+    } else {
+        // Every system Temurin ships a .tar.gz for has `tar`.
+        let status = Command::new("tar")
+            .arg("-xzf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(dir)
+            .status()
+            .map_err(|e| format!("tar: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("tar failed: {status}"))
+        }
+    };
+    let _ = std::fs::remove_file(&archive);
+    result
+}
+
+fn unzip(archive: &Path, dir: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", archive.display()))?;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        // `enclosed_name` refuses `..` and absolute paths.
+        let Some(name) = entry.enclosed_name() else {
+            continue;
+        };
+        let out = dir.join(name);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_java_versions() {
+        assert_eq!(
+            parse_major(r#"openjdk version "25.0.1" 2025-10-21 LTS"#),
+            Some(25)
+        );
+        assert_eq!(parse_major(r#"java version "1.8.0_402""#), Some(8));
+        assert_eq!(parse_major(r#"openjdk version "21" 2023-09-19"#), Some(21));
+        assert_eq!(parse_major("garbage"), None);
+    }
+
+    #[test]
+    fn asks_adoptium_for_this_systems_jre() {
+        let url = adoptium_url(25, "linux", "x86_64").unwrap();
+        assert!(
+            url.ends_with("/25/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse")
+        );
+        assert!(
+            adoptium_url(25, "macos", "aarch64")
+                .unwrap()
+                .contains("os=mac")
+        );
+        assert!(adoptium_url(25, "freebsd", "x86_64").is_none());
+        let assets: Vec<Asset> = serde_json::from_str(
+            r#"[{"binary":{"package":{"link":"https://x/OpenJDK25U-jre.tar.gz","checksum":"ab","name":"OpenJDK25U-jre.tar.gz"}},"release_name":"jdk-25+36"}]"#,
+        )
+        .unwrap();
+        assert_eq!(assets[0].binary.package.checksum.as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn finds_an_unpacked_jre() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(find_in(dir.path()).is_none());
+        let bin = dir.path().join("jdk-25.0.1+8-jre").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(JAVA_EXE), "").unwrap();
+        assert_eq!(find_in(dir.path()), Some(bin.join(JAVA_EXE)));
+    }
+}

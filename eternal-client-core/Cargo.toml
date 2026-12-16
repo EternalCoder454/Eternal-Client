@@ -13,6 +13,7 @@ eternal-ui = ["dep:eternal-ui"]
 cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
 
 [dependencies]
+eternal-localserver = { path = "../eternal-localserver" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

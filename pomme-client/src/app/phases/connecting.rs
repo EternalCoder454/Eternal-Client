@@ -30,10 +30,16 @@ pub fn update_connecting(
     // own reason rather than the end of file its death also causes. The phase
     // stays `StartingWorld` until the connection reports in; vanilla shows one
     // screen from server start until terrain appears.
-    if let Some(world) = world
-        && let Err(reason) = world.poll()
-    {
-        return ConnectingUpdateResult::Disconnected { reason };
+    let mut local_status = None;
+    if let Some(world) = world {
+        if let Err(reason) = world.poll() {
+            return ConnectingUpdateResult::Disconnected { reason };
+        }
+        // Eternal: a downloaded server says what its start is doing
+        // (downloads, Java, spawn preparation).
+        if matches!(connect_phase, ConnectionPhase::StartingWorld) {
+            local_status = world.status();
+        }
     }
 
     // Added before the drain, which takes everything once a tick is owed.
@@ -83,6 +89,7 @@ pub fn update_connecting(
     }
 
     let status_text = match connect_phase {
+        _ if local_status.is_some() => local_status.as_deref().unwrap_or_default(),
         // A world keeps one status until its terrain appears.
         ConnectionPhase::StartingWorld
         | ConnectionPhase::Configuring { world: true }

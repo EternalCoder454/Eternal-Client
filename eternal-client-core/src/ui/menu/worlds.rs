@@ -546,6 +546,8 @@ pub enum CreateTab {
     Game,
     World,
     More,
+    /// Eternal: which server runs the world, its version and add-ons.
+    Server,
     /// Eternal: the server plugins page, opened from More.
     Plugins,
 }
@@ -637,6 +639,7 @@ impl CreateWorldState {
         match self.tab {
             CreateTab::Game => Some(TextTarget::WorldName),
             CreateTab::World => Some(TextTarget::WorldSeed),
+            CreateTab::Server => Some(TextTarget::JavaArgs),
             CreateTab::More | CreateTab::Plugins => None,
         }
     }
@@ -674,6 +677,14 @@ impl MainMenu {
     ) {
         self.create = CreateWorldState::default();
         self.create.installed = self.scan_server_plugins();
+        // Eternal: Fabric by default.
+        self.world_server = super::world_server::WorldServerUi::for_new_world();
+        self.java_args.set_value(
+            eternal_localserver::world::DEFAULT_JAVA_ARGS,
+            (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs,
+            wf,
+        );
+        self.addon_search.clear();
         self.world_name
             .set_value("New World", (NAME_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
         self.world_seed.clear();
@@ -746,6 +757,7 @@ impl MainMenu {
         let tabs = [
             (CreateTab::Game, "Game"),
             (CreateTab::World, "World"),
+            (CreateTab::Server, "Server"),
             (CreateTab::More, "More"),
         ];
         let even = |v: f32| (v.floor() / 2.0).ceil() * 2.0 * gs;
@@ -827,6 +839,7 @@ impl MainMenu {
                 btn_h + row_gap + field_block + row_gap + btn_h * 2.0 + LABEL_GAP * gs
             }
             CreateTab::More | CreateTab::Plugins => btn_h * 3.0 + row_gap * 2.0,
+            CreateTab::Server => btn_h * 3.0 + field_h + fs * 3.0 + row_gap * 4.0,
         };
         let mut y = tab_h + (screen_h - footer_h - tab_h - stack_h) / 6.0;
         let opt_w = OPTION_W * gs;
@@ -1034,6 +1047,19 @@ impl MainMenu {
                     self.create.tab = CreateTab::Plugins;
                 }
             }
+            CreateTab::Server => {
+                self.build_world_server_body(
+                    &mut elements,
+                    &mut any_hovered,
+                    input,
+                    cx,
+                    y,
+                    gs,
+                    text_width_fn,
+                    Screen::CreateWorld,
+                    key_bindings,
+                );
+            }
             CreateTab::Plugins => {
                 self.build_create_plugins_page(
                     &mut elements,
@@ -1146,9 +1172,10 @@ impl MainMenu {
     pub fn create_world(&mut self, key_bindings: &KeyBindings) {
         let name = self.world_name.value().trim();
         let (game_mode, hardcore) = self.create.mode.stored();
+        let folder = self.world_list.available_folder_name(name);
         let summary = crate::ui::world_list::WorldSummary {
             name: name.to_owned(),
-            folder: self.world_list.available_folder_name(name),
+            folder: folder.clone(),
             last_played: 0,
             game_mode,
             hardcore,
@@ -1161,8 +1188,10 @@ impl MainMenu {
             incompatible: false,
             extra: Default::default(),
         };
-        if let Err(e) = self.world_list.create(summary) {
-            tracing::error!("Failed to create world: {e}");
+        match self.world_list.create(summary) {
+            // Eternal: the world's server and the add-ons picked for it.
+            Ok(_) => self.finish_new_world_server(&folder),
+            Err(e) => tracing::error!("Failed to create world: {e}"),
         }
         self.set_screen(Screen::WorldList, key_bindings);
     }
@@ -1298,7 +1327,23 @@ impl MainMenu {
         }
         y += btn_h + spacing;
 
-        for label in ["Make Backup", "Open Backups Folder", "Optimize World"] {
+        // Eternal: which server runs this world, its add-ons and configs.
+        if button(
+            &mut elements,
+            &mut any_hovered,
+            form_x,
+            y,
+            form_w,
+            "Server Settings...",
+            true,
+        ) && clicked
+        {
+            self.open_world_server(folder.clone(), key_bindings);
+            return empty_result();
+        }
+        y += btn_h + spacing;
+
+        for label in ["Make Backup", "Open Backups Folder"] {
             button(
                 &mut elements,
                 &mut any_hovered,
