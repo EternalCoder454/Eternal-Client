@@ -79,16 +79,7 @@ fn default_item(kind: EntityKind) -> Option<ItemKind> {
     })
 }
 
-pub fn is_arrow(kind: EntityKind) -> bool {
-    matches!(
-        kind,
-        EntityKind::Arrow | EntityKind::SpectralArrow | EntityKind::Trident
-    )
-}
-
-pub fn is_item_frame(kind: EntityKind) -> bool {
-    matches!(kind, EntityKind::ItemFrame | EntityKind::GlowItemFrame)
-}
+pub use eternal_core::entity_kinds::{is_arrow, is_item_frame};
 
 /// Whether this store tracks `kind`.
 pub fn is_non_living(kind: EntityKind) -> bool {

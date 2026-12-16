@@ -2,7 +2,7 @@ use super::*;
 
 impl Translation {
     /// Rewrites the login 775 payload into the native layout.
-    pub(super) fn rewrite_login_775(
+    pub fn rewrite_login_775(
         &self,
         id: u32,
         payload: &[u8],
@@ -31,7 +31,7 @@ impl Translation {
     }
 
     /// Rewrites the attributes payload into the native layout.
-    pub(super) fn rewrite_attributes(
+    pub fn rewrite_attributes(
         &self,
         id: u32,
         payload: &[u8],
@@ -51,7 +51,7 @@ impl Translation {
     }
 
     /// Rewrites the team 775 payload into the native layout.
-    pub(super) fn rewrite_team_775(
+    pub fn rewrite_team_775(
         &self,
         id: u32,
         payload: &[u8],
@@ -63,7 +63,7 @@ impl Translation {
     }
 
     /// Rewrites the entity data payload into the native layout.
-    pub(super) fn rewrite_entity_data(
+    pub fn rewrite_entity_data(
         &self,
         id: u32,
         payload: &[u8],
@@ -84,11 +84,8 @@ impl Translation {
     /// `teleport_duration` at 10. A spawn of any other kind clears what its
     /// id held.
     fn record_spawn(&self, payload: &[u8], state: &mut SessionState) {
+        use eternal_core::entity_kinds::{is_arrow, is_display, is_item_frame, is_minecart};
         use pomme_registry::builtin::EntityKind;
-
-        use crate::entity::display::is_display;
-        use crate::entity::minecart::is_minecart;
-        use crate::entity::non_living::{is_arrow, is_item_frame};
 
         let mut cur = Cursor::new(payload);
         let Some(entity) = var_u32(&mut cur) else {
@@ -126,7 +123,7 @@ impl Translation {
     }
 
     /// Rewrites the chunk 774 payload into the native layout.
-    pub(super) fn rewrite_chunk_774(
+    pub fn rewrite_chunk_774(
         &self,
         id: u32,
         payload: &[u8],
@@ -147,7 +144,7 @@ impl Translation {
     }
 
     /// Rewrites the time 774 payload into the native layout.
-    pub(super) fn rewrite_time_774(
+    pub fn rewrite_time_774(
         &self,
         id: u32,
         payload: &[u8],
@@ -163,7 +160,7 @@ impl Translation {
     }
 
     /// Rewrites the score 764 payload into the native layout.
-    pub(super) fn rewrite_score_764(
+    pub fn rewrite_score_764(
         &self,
         id: u32,
         payload: &[u8],
@@ -176,7 +173,7 @@ impl Translation {
     }
 
     /// Rewrites the container content 765 payload into the native layout.
-    pub(super) fn rewrite_container_content_765(
+    pub fn rewrite_container_content_765(
         &self,
         id: u32,
         payload: &[u8],
@@ -189,7 +186,7 @@ impl Translation {
     }
 
     /// Rewrites the equipment 765 payload into the native layout.
-    pub(super) fn rewrite_equipment_765(
+    pub fn rewrite_equipment_765(
         &self,
         id: u32,
         payload: &[u8],
@@ -202,7 +199,7 @@ impl Translation {
     }
 
     /// Rewrites the offers 765 payload into the native layout.
-    pub(super) fn rewrite_offers_765(
+    pub fn rewrite_offers_765(
         &self,
         id: u32,
         payload: &[u8],
@@ -215,7 +212,7 @@ impl Translation {
     }
 
     /// Rewrites the container slot 765 payload into the native layout.
-    pub(super) fn rewrite_container_slot_765(
+    pub fn rewrite_container_slot_765(
         &self,
         _id: u32,
         payload: &[u8],
@@ -229,7 +226,7 @@ impl Translation {
     }
 
     /// Rewrites the explode 772 payload into the native layout.
-    pub(super) fn rewrite_explode_772(
+    pub fn rewrite_explode_772(
         &self,
         id: u32,
         payload: &[u8],
@@ -241,7 +238,7 @@ impl Translation {
     }
 
     /// Remaps the ids in a 26.2 `explode`.
-    pub(super) fn rewrite_explode_776(
+    pub fn rewrite_explode_776(
         &self,
         id: u32,
         payload: &[u8],
@@ -253,7 +250,7 @@ impl Translation {
     }
 
     /// Rewrites the advancements payload into the native layout.
-    pub(super) fn rewrite_advancements(
+    pub fn rewrite_advancements(
         &self,
         id: u32,
         payload: &[u8],
@@ -271,7 +268,7 @@ impl Translation {
     }
 
     /// Rewrites the commands payload into the native layout.
-    pub(super) fn rewrite_commands(
+    pub fn rewrite_commands(
         &self,
         id: u32,
         payload: &[u8],
@@ -283,7 +280,7 @@ impl Translation {
     }
 
     /// Rewrites the teleport 767 payload into the native layout.
-    pub(super) fn rewrite_teleport_767(
+    pub fn rewrite_teleport_767(
         &self,
         id: u32,
         payload: &[u8],
@@ -296,7 +293,7 @@ impl Translation {
     }
 
     /// Rewrites the container slot 767 payload into the native layout.
-    pub(super) fn rewrite_container_slot_767(
+    pub fn rewrite_container_slot_767(
         &self,
         id: u32,
         payload: &[u8],
@@ -309,7 +306,7 @@ impl Translation {
     }
 
     /// Rewrites the cooldown 767 payload into the native layout.
-    pub(super) fn rewrite_cooldown_767(
+    pub fn rewrite_cooldown_767(
         &self,
         id: u32,
         payload: &[u8],
@@ -377,7 +374,7 @@ impl Translation {
     /// Splits the registry codec out of a 1.20.1 game `login` frame into the
     /// per-registry `registry_data` packets the configuration phase carries
     /// from 1.20.2 on, capturing the dimension-type order on the way.
-    pub(super) fn split_login_registries_with_state(
+    pub fn split_login_registries_with_state(
         &self,
         raw: &[u8],
         state: &mut SessionState,
@@ -395,7 +392,7 @@ impl Translation {
     /// Rewrites a raw configuration-phase frame into native-layout frames;
     /// empty = dropped. 765's single registry_data packet fans out into one
     /// frame per registry.
-    pub(super) fn translate_config_frame_with_state(
+    pub fn translate_config_frame_with_state(
         &self,
         raw: Box<[u8]>,
         state: &mut SessionState,
@@ -451,7 +448,7 @@ impl Translation {
 
     /// Rewrites a raw game-phase frame into the native layout; `None` drops
     /// the packet (malformed beyond repair, or without a native equivalent).
-    pub(super) fn translate_game_frame_with_state(
+    pub fn translate_game_frame_with_state(
         &self,
         raw: Box<[u8]>,
         state: &mut SessionState,

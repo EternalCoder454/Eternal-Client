@@ -3,7 +3,7 @@ use super::*;
 impl Translation {
     /// The wire version's item grammar in this translation's ids, when it
     /// has one.
-    pub(super) fn item_grammar(&self) -> Option<Items<'_>> {
+    pub fn item_grammar(&self) -> Option<Items<'_>> {
         let items = self.game_ids.as_ref()?.items.as_ref()?;
         Some(items.items(self.to_native))
     }
@@ -12,10 +12,7 @@ impl Translation {
 /// The item and count leading a non-empty `ItemStack` (`count_first`) or an
 /// `ItemStackTemplate`. A stack's count is positive; a template only rejects
 /// zero.
-pub(super) fn read_item_and_count(
-    cur: &mut Cursor<&[u8]>,
-    count_first: bool,
-) -> Option<(u32, i32)> {
+pub fn read_item_and_count(cur: &mut Cursor<&[u8]>, count_first: bool) -> Option<(u32, i32)> {
     if count_first {
         let count = var_i32(cur).filter(|&count| count > 0)?;
         Some((var_u32(cur)?, count))
@@ -26,14 +23,14 @@ pub(super) fn read_item_and_count(
 }
 
 impl ItemIds {
-    pub(super) fn items<'a>(&self, remaps: &'a RegistryRemaps) -> Items<'a> {
+    pub fn items<'a>(&self, remaps: &'a RegistryRemaps) -> Items<'a> {
         Items {
             codec: self.codec,
             remaps,
         }
     }
 
-    pub(super) fn rewrite(&self, id: u32) -> Option<ItemRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<ItemRewrite> {
         Some(match id {
             i if i == self.container_set_content_id => translate_container_set_content,
             i if i == self.container_set_slot_id => translate_container_set_slot,
@@ -48,7 +45,7 @@ impl ItemIds {
 
 impl Items<'_> {
     /// Runs `read` on the rest of `cur`, advancing it past what was read.
-    pub(super) fn read<T>(
+    pub fn read<T>(
         cur: &mut Cursor<&[u8]>,
         read: impl FnOnce(&mut Reader) -> DecodeResult<T>,
     ) -> Option<T> {
@@ -56,7 +53,7 @@ impl Items<'_> {
     }
 
     /// `ItemStack.OPTIONAL_STREAM_CODEC`.
-    pub(super) fn stack(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+    pub fn stack(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
         Self::read(cur, |r| {
             self.codec
                 .translate_stack(r, out, ItemCodec::native(), self.remaps)
@@ -65,18 +62,14 @@ impl Items<'_> {
 
     /// `ItemStack.STREAM_CODEC`, which has no empty form: `Some(false)` when
     /// the native version lacks the item.
-    pub(super) fn non_empty_stack(
-        self,
-        cur: &mut Cursor<&[u8]>,
-        out: &mut Vec<u8>,
-    ) -> Option<bool> {
+    pub fn non_empty_stack(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<bool> {
         let at = out.len();
         self.stack(cur, out)?;
         Some(out[at..] != [0])
     }
 
     /// `DataComponentPatch.STREAM_CODEC`.
-    pub(super) fn patch(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+    pub fn patch(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
         Self::read(cur, |r| {
             self.codec
                 .translate_patch(r, out, ItemCodec::native(), self.remaps)
@@ -86,7 +79,7 @@ impl Items<'_> {
     /// `ItemCost.STREAM_CODEC`: an item, a count and exact-component
     /// predicates, read in full; `Some(false)` (nothing written) when the
     /// native version lacks the item.
-    pub(super) fn cost(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<bool> {
+    pub fn cost(self, cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<bool> {
         let item = var_u32(cur)?;
         let mut cost = Vec::new();
         copy_varint(cur, &mut cost)?; // count
@@ -116,7 +109,7 @@ impl Items<'_> {
 
 /// Serverbound `set_creative_mode_slot` from pomme's native encoding (a
 /// short slot, then an untrusted stack) into the wire version's ids.
-pub(super) fn translate_creative_slot(
+pub fn translate_creative_slot(
     old_id: u32,
     payload: &[u8],
     wire_codec: &'static ItemCodec,
@@ -139,7 +132,7 @@ pub(super) fn translate_creative_slot(
 }
 
 /// The frame id, then `head` (bytes copied verbatim), then `body`.
-pub(super) fn item_frame(
+pub fn item_frame(
     id: u32,
     payload: &[u8],
     head: usize,
@@ -156,7 +149,7 @@ pub(super) fn item_frame(
 }
 
 /// The length of a leading run of `varints` varints.
-pub(super) fn varint_run_len(payload: &[u8], varints: usize) -> Option<usize> {
+pub fn varint_run_len(payload: &[u8], varints: usize) -> Option<usize> {
     let mut cur = Cursor::new(payload);
     for _ in 0..varints {
         varint_span(&mut cur)?;
@@ -166,7 +159,7 @@ pub(super) fn varint_run_len(payload: &[u8], varints: usize) -> Option<usize> {
 
 /// `container_set_content`: container id, state id, the slots, the carried
 /// stack.
-pub(super) fn translate_container_set_content(
+pub fn translate_container_set_content(
     id: u32,
     payload: &[u8],
     items: Items<'_>,
@@ -182,26 +175,18 @@ pub(super) fn translate_container_set_content(
 }
 
 /// `container_set_slot`: container id, state id, a short slot, the stack.
-pub(super) fn translate_container_set_slot(
-    id: u32,
-    payload: &[u8],
-    items: Items<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_container_set_slot(id: u32, payload: &[u8], items: Items<'_>) -> Option<Vec<u8>> {
     item_frame(id, payload, varint_run_len(payload, 2)? + 2, |cur, out| {
         items.stack(cur, out)
     })
 }
 
-pub(super) fn translate_set_cursor_item(
-    id: u32,
-    payload: &[u8],
-    items: Items<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_set_cursor_item(id: u32, payload: &[u8], items: Items<'_>) -> Option<Vec<u8>> {
     item_frame(id, payload, 0, |cur, out| items.stack(cur, out))
 }
 
 /// `set_player_inventory`: a slot, the stack.
-pub(super) fn translate_set_player_inventory(
+pub fn translate_set_player_inventory(
     id: u32,
     payload: &[u8],
     items: Items<'_>,
@@ -213,11 +198,7 @@ pub(super) fn translate_set_player_inventory(
 
 /// `set_equipment`: the entity, then slot/stack pairs whose slot byte's high
 /// bit continues the list.
-pub(super) fn translate_set_equipment(
-    id: u32,
-    payload: &[u8],
-    items: Items<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_set_equipment(id: u32, payload: &[u8], items: Items<'_>) -> Option<Vec<u8>> {
     item_frame(id, payload, varint_run_len(payload, 1)?, |cur, out| {
         loop {
             let slot = read_u8(cur)?;
@@ -235,11 +216,7 @@ pub(super) fn translate_set_equipment(
 /// becomes air for air, which the client leaves out, rather than shown
 /// cheaper or as a different trade; it keeps its place, so the indices
 /// `select_trade` sends still name the server's offers.
-pub(super) fn translate_merchant_offers(
-    id: u32,
-    payload: &[u8],
-    items: Items<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_merchant_offers(id: u32, payload: &[u8], items: Items<'_>) -> Option<Vec<u8>> {
     /// One air as a cost, then as the result's count, item and empty patch,
     /// then no second cost.
     const STAND_IN: [u8; 8] = [0, 1, 0, 1, 0, 0, 0, 0];

@@ -2,57 +2,57 @@ use super::*;
 
 /// Mutable translation values scoped to one connection and its reconfiguration.
 #[derive(Default)]
-pub(super) struct SessionState {
+pub struct SessionState {
     /// Legacy dimension keys in wire registry-id order.
     ///
     /// TODO: a reconfiguration whose registry data omits dimension_type keeps
     /// the previous list (as `config_sequence` keeps the previous
     /// `RegistryHolder`).
-    pub(super) dimension_types: Vec<String>,
+    pub dimension_types: Vec<String>,
     /// Entities whose wire inserted no field where 26.3 has one, by id: the
     /// index from which theirs sit one lower (see
     /// `Translation::record_index_lift`).
-    pub(super) index_lifts: std::collections::HashMap<u32, u8>,
+    pub index_lifts: std::collections::HashMap<u32, u8>,
     /// TNT minecarts, whose wire primes them with event 10 where 26.2 sends
     /// 70.
-    pub(super) tnt_minecarts: std::collections::HashSet<u32>,
+    pub tnt_minecarts: std::collections::HashSet<u32>,
     /// Minecarts whose wire syncs the custom display block as a state id at
     /// 11 and a flag at 13 (before 1.21.5), by id.
-    pub(super) legacy_minecarts: std::collections::HashMap<u32, LegacyMinecartDisplay>,
+    pub legacy_minecarts: std::collections::HashMap<u32, LegacyMinecartDisplay>,
     /// The biome registry's size, which sizes 26.3's global biome palette
     /// when lowering 26.4 chunks.
-    pub(super) biome_count: usize,
+    pub biome_count: usize,
     /// The local player's entity id, from game `login`.
-    pub(super) player_id: Option<i32>,
+    pub player_id: Option<i32>,
     /// A 26.4 `add_entity_motion` impulse for the local player, waiting for
     /// the `explode` it belongs to.
-    pub(super) knockback: Option<DVec3>,
+    pub knockback: Option<DVec3>,
 }
 
 /// The two values a pre-1.21.5 minecart shows its custom block with.
 #[derive(Clone, Copy, Default)]
-pub(super) struct LegacyMinecartDisplay {
-    pub(super) block: u32,
-    pub(super) custom: bool,
+pub struct LegacyMinecartDisplay {
+    pub block: u32,
+    pub custom: bool,
 }
 
 impl LegacyMinecartDisplay {
     /// The `OPTIONAL_BLOCK_STATE` id 1.21.5 syncs instead: 0 for none.
-    pub(super) fn optional_state(self) -> u32 {
+    pub fn optional_state(self) -> u32 {
         if self.custom { self.block } else { 0 }
     }
 }
 
 impl SessionState {
     /// Drops what the session tracks for `entity`.
-    pub(super) fn forget_entity(&mut self, entity: u32) {
+    pub fn forget_entity(&mut self, entity: u32) {
         self.index_lifts.remove(&entity);
         self.tnt_minecarts.remove(&entity);
         self.legacy_minecarts.remove(&entity);
     }
 
     /// Drops what the session tracks for every entity.
-    pub(super) fn forget_entities(&mut self) {
+    pub fn forget_entities(&mut self) {
         self.index_lifts.clear();
         self.tnt_minecarts.clear();
         self.legacy_minecarts.clear();
@@ -78,7 +78,7 @@ impl std::ops::Deref for TranslationSession {
 
 impl TranslationSession {
     /// Starts a connection with empty state and cached protocol tables.
-    pub(crate) fn for_protocol(protocol: i32) -> Option<Self> {
+    pub fn for_protocol(protocol: i32) -> Option<Self> {
         Some(Self {
             tables: cached(protocol)?,
             state: Mutex::default(),

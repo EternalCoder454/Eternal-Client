@@ -4,7 +4,7 @@ use super::*;
 /// trailing `enforcesSecureChat` bool. It's written false here; the game loop
 /// substitutes whether the connection is encrypted, which gated
 /// `prepareKeyPair` before 26.2.
-pub(super) fn translate_game_login(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_game_login(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let (secure_chat, body) = payload.split_last()?;
     let mut out = Vec::with_capacity(payload.len() + 2);
     wire::write_varint(&mut out, id);
@@ -22,7 +22,7 @@ pub(super) fn translate_game_login(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
 /// player-list fields are copied verbatim. `string_scopes` marks the
 /// pre-1.21.5 layout where nametag visibility and collision rule are
 /// strings rather than enum ids.
-pub(super) fn translate_team(id: u32, payload: &[u8], string_scopes: bool) -> Option<Vec<u8>> {
+pub fn translate_team(id: u32, payload: &[u8], string_scopes: bool) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     skip_utf(&mut cur)?; // team name
     let method_at = cur.position() as usize;
@@ -72,7 +72,7 @@ pub(super) fn translate_team(id: u32, payload: &[u8], string_scopes: bool) -> Op
 /// read directly, or mapped from the pre-1.21.5 name (`Team.Visibility`/
 /// `CollisionRule` in the 1.21.5 reference; unknown names fall back to
 /// ALWAYS like vanilla's byName).
-pub(super) fn read_scope(cur: &mut Cursor<&[u8]>, string_scopes: bool) -> Option<u8> {
+pub fn read_scope(cur: &mut Cursor<&[u8]>, string_scopes: bool) -> Option<u8> {
     if !string_scopes {
         return Some(var_u32(cur)? as u8);
     }
@@ -91,7 +91,7 @@ pub(super) fn read_scope(cur: &mut Cursor<&[u8]>, string_scopes: bool) -> Option
 
 /// `MinecartTNT.handleEntityEvent`: a TNT minecart's wire primes it with
 /// event 10, which 26.2 renumbered 70. Every other entity's events pass.
-pub(super) fn translate_entity_event_775(
+pub fn translate_entity_event_775(
     id: u32,
     payload: &[u8],
     state: &SessionState,

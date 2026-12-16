@@ -1,0 +1,23 @@
+[package]
+name = "eternal-net"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's protocol-side code without client state: older servers' wire translation, the command tree"
+
+[dependencies]
+eternal-core = { path = "../eternal-core" }
+eternal-world = { path = "../eternal-world" }
+glam = { workspace = true }
+parking_lot = "0.13"
+pomme-item = { path = "../pomme-item" }
+pomme-protocol = { path = "../pomme-protocol" }
+pomme-registry = { path = "../pomme-registry" }
+serde_json = { workspace = true }
+simdnbt = "0.10"
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[features]
+# Command-tree nodes for the client's tests.
+test-util = []

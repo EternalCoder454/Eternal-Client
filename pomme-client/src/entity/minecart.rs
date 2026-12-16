@@ -28,20 +28,7 @@ const FUEL_PER_ITEM: i32 = 3600;
 /// `MinecartFurnace.addFuel`'s cap.
 const MAX_FUEL: i32 = 32000;
 
-/// `AbstractMinecart`'s subclasses.
-pub const MINECART_KINDS: [EntityKind; 7] = [
-    EntityKind::Minecart,
-    EntityKind::ChestMinecart,
-    EntityKind::CommandBlockMinecart,
-    EntityKind::FurnaceMinecart,
-    EntityKind::HopperMinecart,
-    EntityKind::SpawnerMinecart,
-    EntityKind::TntMinecart,
-];
-
-pub fn is_minecart(kind: EntityKind) -> bool {
-    MINECART_KINDS.contains(&kind)
-}
+pub use eternal_core::entity_kinds::{MINECART_KINDS, is_minecart};
 
 /// What a minecart's synched data holds on the client.
 #[derive(Clone, Debug, PartialEq)]

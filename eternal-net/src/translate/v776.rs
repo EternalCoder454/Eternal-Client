@@ -9,7 +9,7 @@ impl Ids776 {
     /// The 26.3 frame for a 26.2-layout `payload` of native packet `id`:
     /// `None` when 26.3 left the packet alone, `Some(None)` when the payload
     /// is malformed.
-    pub(super) fn upgrade(&self, id: u32, payload: &[u8]) -> Option<Option<Vec<u8>>> {
+    pub fn upgrade(&self, id: u32, payload: &[u8]) -> Option<Option<Vec<u8>>> {
         Some(match id {
             i if i == self.move_entity_pos_id => upgrade_move_entity(id, payload, false),
             i if i == self.move_entity_pos_rot_id => upgrade_move_entity(id, payload, true),
@@ -29,7 +29,7 @@ impl Ids776 {
     /// The wire frames for a 26.3-layout serverbound `payload` of native
     /// packet `id`, or `None` when 26.3 left the packet alone. None of these
     /// packets changed between 1.20.1 and 26.2, so the frames are final.
-    pub(super) fn lower(&self, id: u32, payload: &[u8]) -> Option<Vec<Vec<u8>>> {
+    pub fn lower(&self, id: u32, payload: &[u8]) -> Option<Vec<Vec<u8>>> {
         let frames = match id {
             i if i == self.punch_id => Some(vec![swing_frame(
                 self.swing_old_id,
@@ -71,7 +71,7 @@ impl Ids776 {
 }
 
 /// `ServerboundSwingPacket`, the hand's ordinal.
-pub(super) fn swing_frame(swing_old_id: u32, hand: InteractionHand) -> Vec<u8> {
+pub fn swing_frame(swing_old_id: u32, hand: InteractionHand) -> Vec<u8> {
     let mut out = Vec::with_capacity(2);
     wire::write_varint(&mut out, swing_old_id);
     out.push(hand as u8);
@@ -334,7 +334,7 @@ fn upgrade_player_chat(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
 /// can't rewrite is still carried, with the payload as sent, when the native
 /// grammar sizes it exactly: pomme reads only the particle's type.
 // TODO: such a payload keeps the wire version's ids and layout.
-pub(super) fn upgrade_level_particles(
+pub fn upgrade_level_particles(
     id: u32,
     payload: &[u8],
     ids: &GameIds,
@@ -390,7 +390,7 @@ fn upgrade_explode(id: u32, payload: &[u8]) -> Vec<u8> {
 /// Rewrites `explode` in 26.2's layout, which 1.21.9 to 26.2 share: the
 /// particle and sound ids (the weighted block-particle list's too) move into
 /// native space. [`upgrade_explode`] then adds what 26.3 appended.
-pub(super) fn translate_explode_ids(
+pub fn translate_explode_ids(
     id: u32,
     payload: &[u8],
     ids: &GameIds,

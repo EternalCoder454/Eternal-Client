@@ -3,7 +3,7 @@ use super::*;
 /// How a wire version's `update_advancements` differs from 26.2's, the
 /// layout every version this rewrites shares its screen positions with.
 #[derive(Clone, Copy)]
-pub(super) struct AdvancementLayout {
+pub struct AdvancementLayout {
     /// Through 1.21.11 a display's icon is a non-empty `ItemStack` (count,
     /// item, patch) rather than 26.1's `ItemStackTemplate`.
     pub icon_count_first: bool,
@@ -21,7 +21,7 @@ pub(super) struct AdvancementLayout {
 /// entry, where 26.3 sends one even without a display, and the rest follows
 /// `layout`. An icon whose item the native version lacks takes its display
 /// with it, so that advancement is tracked but not shown.
-pub(super) fn translate_update_advancements(
+pub fn translate_update_advancements(
     id: u32,
     payload: &[u8],
     layout: AdvancementLayout,

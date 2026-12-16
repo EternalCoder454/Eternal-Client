@@ -4,7 +4,7 @@ use super::*;
 /// `interact` frame with the `ATTACK` action. The old packet's trailing
 /// `usingSecondaryAction` bool doesn't exist on the new one and the server
 /// ignores it for attacks, so it's synthesized as false.
-pub(super) fn translate_attack(interact_old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_attack(interact_old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let mut pos = 0;
     let Some(entity_id) = wire::read_varint(payload, &mut pos) else {
         return Vec::new();
@@ -22,7 +22,7 @@ pub(super) fn translate_attack(interact_old_id: u32, payload: &[u8]) -> Vec<Vec<
 /// translator can't evaluate that, so it always emits both — matching
 /// vanilla for the many entities whose `interactAt` passes, but sending an
 /// extra `INTERACT` to those that consume it (e.g. armor stands).
-pub(super) fn translate_interact(interact_old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_interact(interact_old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let parse = || {
         let mut pos = 0;
         let entity_id = wire::read_varint(payload, &mut pos)?;
@@ -54,7 +54,7 @@ pub(super) fn translate_interact(interact_old_id: u32, payload: &[u8]) -> Vec<Ve
 /// `dayTime` as its total ticks and a rate of 1 or 0 for `tickDayTime`
 /// (vanilla `ClockNetworkState`: var-long totalTicks, float partialTick,
 /// float rate). Pomme reads day time from the first map entry.
-pub(super) fn translate_set_time(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_time(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let game_time = payload.get(..8)?;
     let day_time = u64::from_be_bytes(payload.get(8..16)?.try_into().ok()?);
     let tick_day_time = *payload.get(16)?;

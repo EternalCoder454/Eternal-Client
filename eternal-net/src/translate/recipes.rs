@@ -2,7 +2,7 @@ use super::*;
 
 impl Translation {
     /// What the recipe rewrites need, on a version with recipe displays.
-    pub(super) fn recipe_ctx(&self) -> Option<RecipeCtx<'_>> {
+    pub fn recipe_ctx(&self) -> Option<RecipeCtx<'_>> {
         Some(RecipeCtx {
             remaps: self.to_native,
             layout: self.recipe_layout?,
@@ -10,7 +10,7 @@ impl Translation {
         })
     }
 
-    pub(super) fn recipe_translator(&self, id: u32) -> Option<RecipeTranslator> {
+    pub fn recipe_translator(&self, id: u32) -> Option<RecipeTranslator> {
         if id == self.recipe_book_add_id {
             Some(translate_recipe_book_add)
         } else if id == self.update_recipes_id {
@@ -23,11 +23,7 @@ impl Translation {
     }
 }
 
-pub(super) fn translate_recipe_book_add(
-    id: u32,
-    payload: &[u8],
-    ctx: RecipeCtx<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_recipe_book_add(id: u32, payload: &[u8], ctx: RecipeCtx<'_>) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 8);
     wire::write_varint(&mut out, id);
@@ -64,11 +60,7 @@ pub(super) fn translate_recipe_book_add(
 }
 
 /// Normalizes the post-1.21.2 recipe property sets and stonecutter entries.
-pub(super) fn translate_update_recipes(
-    id: u32,
-    payload: &[u8],
-    ctx: RecipeCtx<'_>,
-) -> Option<Vec<u8>> {
+pub fn translate_update_recipes(id: u32, payload: &[u8], ctx: RecipeCtx<'_>) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 8);
     wire::write_varint(&mut out, id);
@@ -105,7 +97,7 @@ pub(super) fn translate_update_recipes(
     (cur.position() as usize == payload.len()).then_some(out)
 }
 
-pub(super) fn translate_place_ghost_recipe(
+pub fn translate_place_ghost_recipe(
     id: u32,
     payload: &[u8],
     ctx: RecipeCtx<'_>,
@@ -118,7 +110,7 @@ pub(super) fn translate_place_ghost_recipe(
     (cur.position() as usize == payload.len()).then_some(out)
 }
 
-pub(super) fn translate_recipe_display(
+pub fn translate_recipe_display(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     ctx: RecipeCtx<'_>,
@@ -156,7 +148,7 @@ pub(super) fn translate_recipe_display(
     }
 }
 
-pub(super) fn translate_slot_display_vec(
+pub fn translate_slot_display_vec(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     ctx: RecipeCtx<'_>,
@@ -167,7 +159,7 @@ pub(super) fn translate_slot_display_vec(
 }
 
 /// One slot display, `depth` levels of nesting allowed below it.
-pub(super) fn translate_slot_display(
+pub fn translate_slot_display(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     ctx: RecipeCtx<'_>,
@@ -252,10 +244,7 @@ pub(super) fn translate_slot_display(
 
 /// One `Holder<TrimPattern>`: a registry id + 1, or 0 and an inline pattern
 /// (asset id, description, decal).
-pub(super) fn translate_trim_pattern_holder(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-) -> Option<()> {
+pub fn translate_trim_pattern_holder(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let holder = var_u32(cur)?;
     wire::write_varint(out, holder);
     if holder != 0 {

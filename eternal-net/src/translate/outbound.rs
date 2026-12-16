@@ -77,7 +77,7 @@ impl Translation {
     /// version's: id remap, `attack`/`interact` layout rewrites, and
     /// suppression of packets the older version lacks. Returns the frames to
     /// send (empty = suppressed, two for `interact`, one otherwise).
-    pub(super) fn translate_outbound_game_frame(&self, mut frame: Vec<u8>) -> Vec<Vec<u8>> {
+    pub fn translate_outbound_game_frame(&self, mut frame: Vec<u8>) -> Vec<Vec<u8>> {
         let Some(ids) = &self.game_ids else {
             return vec![frame];
         };
@@ -223,7 +223,7 @@ impl Translation {
         }
     }
 
-    pub(super) fn remap_hashed(&self, stack: &mut Option<HashedStack>) {
+    pub fn remap_hashed(&self, stack: &mut Option<HashedStack>) {
         let component = |id: u32| {
             self.from_native
                 .remap(ClientRegistry::DataComponentType, id)

@@ -7,7 +7,7 @@ const MILLIS_PER_TICK: u64 = 50;
 const TICKS_PER_SECOND: u32 = 20;
 
 impl Ids773 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             i if i == self.initialize_border_id => translate_initialize_border,
             i if i == self.set_border_lerp_size_id => translate_set_border_lerp_size,

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ids767 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             i if i == self.player_position_id => translate_player_position_767,
             i if i == self.respawn_id => translate_respawn_767,
@@ -16,7 +16,7 @@ impl Ids767 {
 /// old bits keep their positions, and each position bit is mirrored into its
 /// `DELTA_*` bit so 1.21.1's "keep the current velocity on a relative axis"
 /// survives 26.2's `calculateDelta`.
-pub(super) fn translate_player_position_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_player_position_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let pos = payload.get(..24)?;
     let y_rot = f32::from_be_bytes(payload.get(24..28)?.try_into().ok()?);
     let x_rot = f32::from_be_bytes(payload.get(28..32)?.try_into().ok()?);
@@ -40,7 +40,7 @@ pub(super) fn translate_player_position_767(id: u32, payload: &[u8]) -> Option<V
 /// entity's velocity. 26.2's own `teleport_entity` resolves the delta through
 /// `calculateAbsolute`, so the synthesized zero would zero the velocity on
 /// every sync. Same layout minus the relative-bit set.
-pub(super) fn translate_teleport_entity_767(v: &Ids767, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_teleport_entity_767(v: &Ids767, payload: &[u8]) -> Option<Vec<u8>> {
     let mut p = 0;
     let entity = wire::read_varint(payload, &mut p)?;
     let pos = payload.get(p..p + 24)?;
@@ -61,7 +61,7 @@ pub(super) fn translate_teleport_entity_767(v: &Ids767, payload: &[u8]) -> Optio
     Some(out)
 }
 
-pub(super) fn translate_respawn_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_respawn_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(payload.len() + 2);
     wire::write_varint(&mut out, id);
     out.extend_from_slice(&insert_sea_level(payload)?);
@@ -71,7 +71,7 @@ pub(super) fn translate_respawn_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> 
 /// Rewrites 1.21.1's two-field `set_time` (`gameTime, dayTime` with a
 /// negated dayTime marking a frozen clock, -1 for frozen zero) into the
 /// triple the shared rewrite consumes.
-pub(super) fn translate_set_time_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_time_767(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let game_time = payload.get(..8)?;
     let day_time = i64::from_be_bytes(payload.get(8..16)?.try_into().ok()?);
     let (day_time, tick) = if day_time < 0 {
@@ -90,7 +90,7 @@ pub(super) fn translate_set_time_767(id: u32, payload: &[u8]) -> Option<Vec<u8>>
 /// signed byte to a varint and split its -1 (cursor) and -2 (player
 /// inventory) sentinels into `set_cursor_item`/`set_player_inventory`,
 /// which drop the state id.
-pub(super) fn translate_container_set_slot_767(v: &Ids767, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_container_set_slot_767(v: &Ids767, payload: &[u8]) -> Option<Vec<u8>> {
     let container = *payload.first()? as i8;
     let mut p = 1;
     wire::read_varint(payload, &mut p)?; // state id
@@ -119,11 +119,7 @@ pub(super) fn translate_container_set_slot_767(v: &Ids767, payload: &[u8]) -> Op
 
 /// Rewrites `cooldown`'s item id into the cooldown group 26.2 names: the
 /// item's own id, as no older item has a `use_cooldown` group.
-pub(super) fn translate_cooldown_767(
-    remaps: &RegistryRemaps,
-    id: u32,
-    payload: &[u8],
-) -> Option<Vec<u8>> {
+pub fn translate_cooldown_767(remaps: &RegistryRemaps, id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut p = 0;
     let item = wire::read_varint(payload, &mut p)?;
     let item =
@@ -140,7 +136,7 @@ pub(super) fn translate_cooldown_767(
 /// key bitfield 1.21.2 introduced; axes are synthesized at full strength.
 /// Unmounted frames need no suppression: the server's `setPlayerInput` only
 /// applies them to a passenger.
-pub(super) fn translate_player_input(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_player_input(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let Some(&bits) = payload.first() else {
         return Vec::new();
     };

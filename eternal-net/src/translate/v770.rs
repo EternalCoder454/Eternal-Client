@@ -3,7 +3,7 @@ use super::*;
 /// Rewrites a native `player_command` payload (`entityId, action, data`
 /// varints) for pre-1.21.6 wires, where PRESS/RELEASE_SHIFT_KEY still head
 /// the action enum: every newer ordinal shifts up two.
-pub(super) fn translate_player_command(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_player_command(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let parse = || {
         let mut pos = 0;
         let entity_id = wire::read_varint(payload, &mut pos)?;

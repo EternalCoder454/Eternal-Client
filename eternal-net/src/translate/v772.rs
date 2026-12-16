@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ids772 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             i if i == self.add_entity_id => translate_add_entity,
             i if i == self.set_entity_motion_id => translate_set_entity_motion,
@@ -14,7 +14,7 @@ impl Ids772 {
 
 /// An `add_entity`/`set_entity_motion` velocity: three shorts in 1/8000ths
 /// of a block per tick.
-pub(super) fn read_velocity(cur: &mut Cursor<&[u8]>) -> Option<DVec3> {
+pub fn read_velocity(cur: &mut Cursor<&[u8]>) -> Option<DVec3> {
     let mut v = [0.0; 3];
     for c in &mut v {
         *c = f64::from(read_u16(cur)? as i16) / 8000.0;
@@ -26,7 +26,7 @@ pub(super) fn read_velocity(cur: &mut Cursor<&[u8]>) -> Option<DVec3> {
 /// shorts to an `LpVec3` between the position and the rotation bytes
 /// (`ClientboundAddEntityPacket` read/write in both references). The entity
 /// type id stays in the wire version's space; the entity reader remaps it.
-pub(super) fn translate_add_entity(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_add_entity(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     varint_span(&mut cur)?; // entity id
     advance(&mut cur, 16)?; // uuid
@@ -48,7 +48,7 @@ pub(super) fn translate_add_entity(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
 
 /// Rewrites `set_entity_motion` from `entityId` + three velocity shorts to
 /// `entityId` + `LpVec3`.
-pub(super) fn translate_set_entity_motion(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_entity_motion(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let entity = varint_span(&mut cur)?;
     let velocity = read_velocity(&mut cur)?;
@@ -62,7 +62,7 @@ pub(super) fn translate_set_entity_motion(id: u32, payload: &[u8]) -> Option<Vec
 
 /// Rewrites `player_rotation`: 1.21.9 added a relative-rotation bool after
 /// each angle, absolute here matching the old packet's semantics.
-pub(super) fn translate_player_rotation(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_player_rotation(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let y_rot = payload.get(..4)?;
     let x_rot = payload.get(4..8)?;
     let mut out = Vec::with_capacity(12);
@@ -80,7 +80,7 @@ pub(super) fn translate_player_rotation(id: u32, payload: &[u8]) -> Option<Vec<u
 /// angle becomes the yaw.
 /// TODO: carry the login/respawn dimension instead of synthesizing the
 /// overworld, so compasses point right in other dimensions.
-pub(super) fn translate_set_default_spawn(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_default_spawn(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let pos = payload.get(..8)?;
     let angle = payload.get(8..12)?;
     const DIMENSION: &str = "minecraft:overworld";
@@ -100,7 +100,7 @@ pub(super) fn translate_set_default_spawn(id: u32, payload: &[u8]) -> Option<Vec
 /// end are remapped into the native space (vanilla sends
 /// `explosion`/`explosion_emitter` and `entity.generic.explode`, all of
 /// which shift).
-pub(super) fn translate_explode(
+pub fn translate_explode(
     id: u32,
     payload: &[u8],
     ids: &GameIds,

@@ -4,7 +4,7 @@ impl Translation {
     /// The translation for one protocol number, or `None` outside
     /// `TRANSLATED`: the frame rewrites below are version-specific, so
     /// embedded data alone isn't enough (and the native version needs none).
-    pub(crate) fn for_protocol(protocol: i32) -> Option<Translation> {
+    pub fn for_protocol(protocol: i32) -> Option<Translation> {
         if !TRANSLATED.contains(&protocol) {
             return None;
         }
@@ -55,7 +55,7 @@ impl Translation {
 
     /// Resolves rewrite precedence once, indexed by native clientbound id.
     /// First registration wins: older rewrites already include newer layouts.
-    pub(super) fn build_rewrites(&self) -> Box<[Option<Rewrite>]> {
+    pub fn build_rewrites(&self) -> Box<[Option<Rewrite>]> {
         let ids = self.game_ids.as_ref();
         let v775 = self.v775.as_ref();
         let v767 = ids.and_then(|g| g.v767.as_ref());
@@ -159,7 +159,7 @@ impl GameIds {
     /// oldest-first: every rewriter targets 26.2 directly, so where two gates
     /// claim a packet the older one subsumes the newer and must win (765's
     /// respawn over 767's, say).
-    pub(super) fn version_rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn version_rewrite(&self, id: u32) -> Option<FrameRewrite> {
         self.v763
             .as_ref()
             .and_then(|v| v.rewrite(id))
@@ -178,11 +178,7 @@ impl GameIds {
     /// maps to itself and every outbound id maps to itself or to nothing
     /// (26.1's only divergence is 26.2's `spectate_entity` ->
     /// `spectator_action` rename, which pomme never sends).
-    pub(super) fn build(
-        protocol: i32,
-        table: &PacketTable,
-        native: &PacketTable,
-    ) -> Option<GameIds> {
+    pub fn build(protocol: i32, table: &PacketTable, native: &PacketTable) -> Option<GameIds> {
         use Direction::{Clientbound, Serverbound};
         let inbound = id_map(table, native, Phase::Game, Clientbound);
         let outbound = id_map(native, table, Phase::Game, Serverbound);

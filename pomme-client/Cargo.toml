@@ -58,6 +58,7 @@ eternal-core = { path = "../eternal-core" }
 eternal-audio = { path = "../eternal-audio" }
 eternal-world = { path = "../eternal-world" }
 eternal-models = { path = "../eternal-models" }
+eternal-net = { path = "../eternal-net" }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and
 # stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).
@@ -158,6 +159,7 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 paranoid-android = "0.2"
 
 [dev-dependencies]
+eternal-net = { path = "../eternal-net", features = ["test-util"] }
 eternal-world = { path = "../eternal-world", features = ["test-util"] }
 eternal-audio = { path = "../eternal-audio", features = ["test-util"] }
 eternal-resources = { path = "../eternal-resources", features = ["test-util"] }

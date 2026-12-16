@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ids764 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             i if i == self.set_objective_id => translate_set_objective_764,
             i if i == self.resource_pack_push_id => translate_resource_pack_764,
@@ -14,7 +14,7 @@ impl Ids764 {
     /// converted payload. Outer `None` = not a component packet;
     /// `Some(None)` = unparsable, drop the frame.
     #[allow(clippy::option_option)]
-    pub(super) fn component_pass(&self, id: u32, payload: &[u8]) -> Option<Option<Vec<u8>>> {
+    pub fn component_pass(&self, id: u32, payload: &[u8]) -> Option<Option<Vec<u8>>> {
         let mut cur = Cursor::new(payload);
         let mut out = Vec::with_capacity(payload.len() + 16);
         let walked = match id {
@@ -49,7 +49,7 @@ impl Ids764 {
 /// Rewrites the 1.20.2 `set_score`: the method byte is gone (a REMOVE
 /// becomes the `reset_score` packet 1.20.3 added) and the trailing nullable
 /// display/numberFormat pair 1.20.3 added is synthesized absent.
-pub(super) fn translate_set_score_764(v: &Ids764, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_score_764(v: &Ids764, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut owner = Vec::new();
     copy_utf(&mut cur, &mut owner)?;
@@ -81,7 +81,7 @@ pub(super) fn translate_set_score_764(v: &Ids764, payload: &[u8]) -> Option<Vec<
 /// Rewrites the 1.20.2 `set_objective`, which ends at the render type; the
 /// nullable numberFormat 1.20.3 appended is synthesized absent and the
 /// display name transcodes.
-pub(super) fn translate_set_objective_764(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_set_objective_764(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 8);
     wire::write_varint(&mut out, id);
@@ -100,7 +100,7 @@ pub(super) fn translate_set_objective_764(id: u32, payload: &[u8]) -> Option<Vec
 /// Rewrites the unsplit 1.20.2 `resource_pack` into `resource_pack_push`:
 /// a zero pack UUID is synthesized (the serverbound reply strips it) and
 /// the nullable prompt transcodes. Shared by the game and config phases.
-pub(super) fn translate_resource_pack_764(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_resource_pack_764(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 18);
     wire::write_varint(&mut out, id);
@@ -116,7 +116,7 @@ pub(super) fn translate_resource_pack_764(id: u32, payload: &[u8]) -> Option<Vec
 /// UUID 1.20.3 prepended is stripped and the post-1.20.2 action values
 /// clamp to the original four (downloaded -> accepted, failures -> failed
 /// download, discarded -> declined).
-pub(super) fn translate_resource_pack_response_764(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_resource_pack_response_764(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let rewrite = || {
         let mut cur = Cursor::new(payload);
         advance(&mut cur, 16)?; // pack uuid

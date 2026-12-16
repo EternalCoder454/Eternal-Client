@@ -2,7 +2,7 @@ use super::*;
 
 impl Rewrite {
     /// Rewrites one payload using its connection's immutable protocol tables.
-    pub(super) fn apply(
+    pub fn apply(
         self,
         t: &Translation,
         id: u32,
@@ -19,7 +19,7 @@ impl Rewrite {
 
     /// Compares resolved function identities for dispatch migration tests.
     #[cfg(test)]
-    pub(super) fn same(self, other: Self) -> bool {
+    pub fn same(self, other: Self) -> bool {
         match (self, other) {
             (Self::Context(a), Self::Context(b)) => std::ptr::fn_addr_eq(a, b),
             (Self::Frame(a), Self::Frame(b)) => std::ptr::fn_addr_eq(a, b),
@@ -42,11 +42,11 @@ pub fn native_id(registry: ClientRegistry, id: u32) -> Option<u32> {
 /// The translation for the wire version negotiated with the current server,
 /// or `None` for the native version.
 pub fn active() -> Option<&'static Translation> {
-    cached(crate::version::session_protocol())
+    cached(eternal_core::version::session_protocol())
 }
 
 /// Returns immutable protocol tables cached in one OnceLock per version.
-pub(super) fn cached(protocol: i32) -> Option<&'static Translation> {
+pub fn cached(protocol: i32) -> Option<&'static Translation> {
     if protocol == NATIVE.protocol {
         return None;
     }
@@ -67,7 +67,7 @@ pub(super) fn cached(protocol: i32) -> Option<&'static Translation> {
 /// after a server-list ping finds them warm. No-op when already built.
 pub fn prewarm(protocol: i32) {
     let _ = cached(protocol);
-    let _ = crate::world::block::BlockStateTable::for_protocol(protocol);
+    let _ = eternal_world::block::BlockStateTable::for_protocol(protocol);
 }
 
 /// Consumes the empty name an NBT root carries when `named` (before 1.20.2,
@@ -75,7 +75,7 @@ pub fn prewarm(protocol: i32) {
 /// byte, an empty UTF name and then the payload; 1.20.2 switched to
 /// `writeAnyTag`, which drops the name). `TAG_End` (an absent value) carries no
 /// name on either side.
-pub(super) fn skip_root_name(cur: &mut Cursor<&[u8]>, tag: u8, named: bool) -> Option<()> {
+pub fn skip_root_name(cur: &mut Cursor<&[u8]>, tag: u8, named: bool) -> Option<()> {
     if tag == 0 || !named {
         return Some(());
     }
@@ -84,7 +84,7 @@ pub(super) fn skip_root_name(cur: &mut Cursor<&[u8]>, tag: u8, named: bool) -> O
 }
 
 /// Skips one NBT value whose root may be named; see [`skip_root_name`].
-pub(super) fn skip_nbt_root(cur: &mut Cursor<&[u8]>, named: bool) -> Option<()> {
+pub fn skip_nbt_root(cur: &mut Cursor<&[u8]>, named: bool) -> Option<()> {
     let tag = read_u8(cur)?;
     skip_root_name(cur, tag, named)?;
     skip_nbt_payload(cur, tag, 0)
@@ -95,7 +95,7 @@ pub(super) fn skip_nbt_root(cur: &mut Cursor<&[u8]>, named: bool) -> Option<()> 
 /// per-registry packets 26.2 uses. Entries are ordered by their explicit
 /// ids (the client derives protocol ids from wire order, which is
 /// load-bearing for biome colors and dimension types).
-pub(super) fn split_registry_data(
+pub fn split_registry_data(
     id: u32,
     payload: &[u8],
     state: &mut SessionState,
@@ -145,7 +145,7 @@ pub(super) fn split_registry_data(
 
 /// The synced-registry index for a dimension-type key, for the pre-1.20.5
 /// spawn-info rewrites.
-pub(super) fn dimension_type_index(name: &str, state: &SessionState) -> Option<u32> {
+pub fn dimension_type_index(name: &str, state: &SessionState) -> Option<u32> {
     state
         .dimension_types
         .iter()
@@ -155,7 +155,7 @@ pub(super) fn dimension_type_index(name: &str, state: &SessionState) -> Option<u
 
 /// Name-matched id table from one version's phase/direction to another's,
 /// with the `RENAMED` aliases; wire id == index, `None` = no equivalent.
-pub(super) fn id_map(
+pub fn id_map(
     from: &PacketTable,
     to: &PacketTable,
     phase: Phase,
@@ -185,11 +185,7 @@ impl ConfigIds {
     /// itself or nothing (from 766 up later versions only appended, and 763
     /// has no configuration phase), except on 766 and 767, whose
     /// `client_information` still needs its layout rewritten.
-    pub(super) fn build(
-        protocol: i32,
-        table: &PacketTable,
-        native: &PacketTable,
-    ) -> Option<ConfigIds> {
+    pub fn build(protocol: i32, table: &PacketTable, native: &PacketTable) -> Option<ConfigIds> {
         use Direction::{Clientbound, Serverbound};
         let inbound = id_map(table, native, Phase::Configuration, Clientbound);
         let outbound = id_map(native, table, Phase::Configuration, Serverbound);
@@ -216,7 +212,7 @@ impl ConfigIds {
 
 /// Whether translation-by-id would be a no-op: every inbound id maps to
 /// itself and every outbound id maps to itself or to nothing.
-pub(super) fn identity_maps(inbound: &[Option<u32>], outbound: &[Option<u32>]) -> bool {
+pub fn identity_maps(inbound: &[Option<u32>], outbound: &[Option<u32>]) -> bool {
     inbound
         .iter()
         .enumerate()
@@ -228,7 +224,7 @@ pub(super) fn identity_maps(inbound: &[Option<u32>], outbound: &[Option<u32>]) -
 }
 
 /// A native-layout config frame with only its id rewritten.
-pub(super) fn plain_config_frame(id: u32, payload: &[u8]) -> Vec<Box<[u8]>> {
+pub fn plain_config_frame(id: u32, payload: &[u8]) -> Vec<Box<[u8]>> {
     let mut out = Vec::with_capacity(payload.len() + 2);
     wire::write_varint(&mut out, id);
     out.extend_from_slice(payload);
@@ -236,7 +232,7 @@ pub(super) fn plain_config_frame(id: u32, payload: &[u8]) -> Vec<Box<[u8]>> {
 }
 
 /// A packet id that must exist in the given table.
-pub(super) fn required_id(table: &PacketTable, phase: Phase, dir: Direction, name: &str) -> u32 {
+pub fn required_id(table: &PacketTable, phase: Phase, dir: Direction, name: &str) -> u32 {
     table
         .id(phase, dir, name)
         .unwrap_or_else(|| panic!("{name} missing from {phase:?} packet table"))
@@ -244,7 +240,7 @@ pub(super) fn required_id(table: &PacketTable, phase: Phase, dir: Direction, nam
 
 /// The shared `id, entityId, action` prefix of an old-layout `interact`
 /// frame.
-pub(super) fn interact_frame(interact_old_id: u32, entity_id: u32, action: u32) -> Vec<u8> {
+pub fn interact_frame(interact_old_id: u32, entity_id: u32, action: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(24);
     wire::write_varint(&mut out, interact_old_id);
     wire::write_varint(&mut out, entity_id);
@@ -253,7 +249,7 @@ pub(super) fn interact_frame(interact_old_id: u32, entity_id: u32, action: u32) 
 }
 
 /// Writes a 26.2 `PositionMoveRotation`: position, zero delta, rotation.
-pub(super) fn write_position_move_rotation(out: &mut Vec<u8>, pos: &[u8], y_rot: f32, x_rot: f32) {
+pub fn write_position_move_rotation(out: &mut Vec<u8>, pos: &[u8], y_rot: f32, x_rot: f32) {
     out.extend_from_slice(pos);
     out.extend_from_slice(&[0; 24]); // zero delta movement
     out.extend_from_slice(&y_rot.to_be_bytes());
@@ -264,7 +260,7 @@ pub(super) fn write_position_move_rotation(out: &mut Vec<u8>, pos: &[u8], y_rot:
 /// which sits immediately before the final byte of both `login`
 /// (enforcesSecureChat) and `respawn` (dataToKeep); vanilla's overworld
 /// value is synthesized.
-pub(super) fn insert_sea_level(payload: &[u8]) -> Option<Vec<u8>> {
+pub fn insert_sea_level(payload: &[u8]) -> Option<Vec<u8>> {
     let (last, body) = payload.split_last()?;
     let mut out = Vec::with_capacity(payload.len() + 1);
     out.extend_from_slice(body);
@@ -277,7 +273,7 @@ pub(super) fn insert_sea_level(payload: &[u8]) -> Option<Vec<u8>> {
 /// (`bool + item + i8 count + empty NBT`); components were already
 /// stripped by `remap_outbound` (no 765 component registry exists), so
 /// only the presence, item and count survive.
-pub(super) fn write_old_item(out: &mut Vec<u8>, stack: Option<(u32, u32)>) {
+pub fn write_old_item(out: &mut Vec<u8>, stack: Option<(u32, u32)>) {
     match stack {
         Some((item, count)) => {
             out.push(1);
@@ -293,7 +289,7 @@ pub(super) fn write_old_item(out: &mut Vec<u8>, stack: Option<(u32, u32)>) {
 /// checksum 1.21.5 added to `chat` and `chat_command_signed` (1.20.4's
 /// `chat_command` has the signed layout), or the `particleStatus` 1.21.2
 /// added to `client_information`.
-pub(super) fn strip_last_byte(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn strip_last_byte(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let Some((_, body)) = payload.split_last() else {
         return Vec::new();
     };
@@ -311,7 +307,7 @@ pub(super) fn strip_last_byte(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
 /// indices. Without the remap the client reads a different attribute
 /// entirely. Modifier bodies are already the native layout on every version
 /// reaching here, so they copy verbatim.
-pub(super) fn translate_update_attributes(
+pub fn translate_update_attributes(
     remaps: &RegistryRemaps,
     id: u32,
     payload: &[u8],
@@ -348,7 +344,7 @@ pub(super) fn translate_update_attributes(
 /// is a malformed stack, `Some(None)` an absent one.
 /// TODO: translate the legacy NBT (enchantments, custom names, damage)
 /// into 26.2 data components instead of dropping it.
-pub(super) fn read_old_item(cur: &mut Cursor<&[u8]>, named_nbt: bool) -> Option<Option<(u32, u8)>> {
+pub fn read_old_item(cur: &mut Cursor<&[u8]>, named_nbt: bool) -> Option<Option<(u32, u8)>> {
     if read_u8(cur)? == 0 {
         return Some(None);
     }
@@ -363,7 +359,7 @@ pub(super) fn read_old_item(cur: &mut Cursor<&[u8]>, named_nbt: bool) -> Option<
 /// becomes a hex resource location. 1.20.4 keys the attribute by resource
 /// location rather than registry id, so it passes its own table as
 /// `key_table` to resolve the name first.
-pub(super) fn translate_update_attributes_uuid(
+pub fn translate_update_attributes_uuid(
     key_table: Option<&RegistryTable>,
     remaps: &RegistryRemaps,
     id: u32,
@@ -459,7 +455,7 @@ const LEGACY_MODIFIER_IDS: [(u128, &str); 40] = [
 /// gave it ([`LEGACY_MODIFIER_IDS`]), or a hex resource location; the amount
 /// and operation (a 0-2 byte at 765, so its own varint encoding) copy
 /// verbatim.
-pub(super) fn translate_modifier_uuid(
+pub fn translate_modifier_uuid(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     payload: &[u8],
@@ -486,7 +482,7 @@ pub(super) fn translate_modifier_uuid(
 /// Replaces the dimension-type resource key at `spawn_at` (the start of a
 /// 765 CommonPlayerSpawnInfo) with its synced-registry index, copying
 /// everything else verbatim.
-pub(super) fn convert_spawn_info_dimension(
+pub fn convert_spawn_info_dimension(
     payload: &[u8],
     spawn_at: usize,
     state: &SessionState,
@@ -510,36 +506,36 @@ pub(super) fn convert_spawn_info_dimension(
 }
 
 /// Vanilla `VarInt.read` off the cursor.
-pub(super) fn var_u32(cur: &mut Cursor<&[u8]>) -> Option<u32> {
+pub fn var_u32(cur: &mut Cursor<&[u8]>) -> Option<u32> {
     Reader::on_cursor(cur, Reader::varint).ok()
 }
 
-pub(super) fn var_i32(cur: &mut Cursor<&[u8]>) -> Option<i32> {
+pub fn var_i32(cur: &mut Cursor<&[u8]>) -> Option<i32> {
     Reader::on_cursor(cur, Reader::var_i32).ok()
 }
 
 /// Copies `n` bytes from the cursor's payload to `out`.
-pub(super) fn copy_bytes(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, n: usize) -> Option<()> {
+pub fn copy_bytes(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, n: usize) -> Option<()> {
     let at = cur.position() as usize;
     advance(cur, n)?;
     out.extend_from_slice(&cur.get_ref()[at..at + n]);
     Some(())
 }
 
-pub(super) fn copy_varint(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<u32> {
+pub fn copy_varint(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<u32> {
     let at = cur.position() as usize;
     let v = var_u32(cur)?;
     out.extend_from_slice(&cur.get_ref()[at..cur.position() as usize]);
     Some(v)
 }
 
-pub(super) fn copy_utf(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn copy_utf(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let len = copy_varint(cur, out)?;
     copy_bytes(cur, out, len as usize)
 }
 
 /// Copies a nullable field, running `inner` on a present value.
-pub(super) fn copy_optional(
+pub fn copy_optional(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     inner: impl FnOnce(&mut Cursor<&[u8]>, &mut Vec<u8>) -> Option<()>,
@@ -554,7 +550,7 @@ pub(super) fn copy_optional(
 }
 
 /// A component field copied verbatim (already network NBT at 765).
-pub(super) fn copy_nbt(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn copy_nbt(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let span = nbt_span(cur)?;
     out.extend_from_slice(&cur.get_ref()[span]);
     Some(())
@@ -563,7 +559,7 @@ pub(super) fn copy_nbt(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()>
 /// Copies one `Holder<SoundEvent>` (varint id + 1, or 0 followed by the
 /// inline definition: location string plus an optional fixed range),
 /// remapping a referenced id into the native space.
-pub(super) fn translate_sound_holder(
+pub fn translate_sound_holder(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     remaps: &RegistryRemaps,
@@ -582,16 +578,16 @@ pub(super) fn translate_sound_holder(
     Some(())
 }
 
-pub(super) fn skip_utf(cur: &mut Cursor<&[u8]>) -> Option<()> {
+pub fn skip_utf(cur: &mut Cursor<&[u8]>) -> Option<()> {
     let len = var_u32(cur)?;
     advance(cur, len as usize)
 }
 
-pub(super) fn skip_nbt(cur: &mut Cursor<&[u8]>) -> Option<()> {
+pub fn skip_nbt(cur: &mut Cursor<&[u8]>) -> Option<()> {
     skip_nbt_root(cur, false)
 }
 
-pub(super) fn skip_optional(
+pub fn skip_optional(
     cur: &mut Cursor<&[u8]>,
     inner: impl Fn(&mut Cursor<&[u8]>) -> Option<()>,
 ) -> Option<()> {
@@ -602,7 +598,7 @@ pub(super) fn skip_optional(
     }
 }
 
-pub(super) fn advance(cur: &mut Cursor<&[u8]>, n: usize) -> Option<()> {
+pub fn advance(cur: &mut Cursor<&[u8]>, n: usize) -> Option<()> {
     let end = cur.position().checked_add(n as u64)?;
     if end > cur.get_ref().len() as u64 {
         return None;
@@ -611,7 +607,7 @@ pub(super) fn advance(cur: &mut Cursor<&[u8]>, n: usize) -> Option<()> {
     Some(())
 }
 
-pub(super) fn read_f64s<const N: usize>(cur: &mut Cursor<&[u8]>) -> Option<[f64; N]> {
+pub fn read_f64s<const N: usize>(cur: &mut Cursor<&[u8]>) -> Option<[f64; N]> {
     let mut v = [0.0; N];
     for c in &mut v {
         let at = cur.position() as usize;
@@ -625,7 +621,7 @@ pub(super) fn read_f64s<const N: usize>(cur: &mut Cursor<&[u8]>) -> Option<[f64;
 /// gains and renames parsers between versions: every parser id is remapped
 /// by name. Node and property layouts are unchanged from 1.20.1 to 26.3
 /// (`ClientboundCommandsPacket`), so node indices never move.
-pub(super) fn translate_commands(
+pub fn translate_commands(
     id: u32,
     payload: &[u8],
     wire_registries: &RegistryTable,
@@ -666,7 +662,7 @@ pub(super) fn translate_commands(
 
 /// Advances past an argument parser's properties (`ArgumentTypeInfos`
 /// serializers; unchanged from 1.20.1 to 26.3).
-pub(super) fn skip_parser_properties(cur: &mut Cursor<&[u8]>, parser: &str) -> Option<()> {
+pub fn skip_parser_properties(cur: &mut Cursor<&[u8]>, parser: &str) -> Option<()> {
     let bound = match parser {
         "brigadier:float" | "brigadier:integer" => 4,
         "brigadier:double" | "brigadier:long" => 8,
@@ -694,7 +690,7 @@ pub(super) fn skip_parser_properties(cur: &mut Cursor<&[u8]>, parser: &str) -> O
 /// id, or count + 1 then that many concrete item ids) into native item-id
 /// space. Named tags keep their resource id; direct holders are remapped,
 /// and those with no native item dropped. Whether any holder is left.
-pub(super) fn translate_item_holder_set(
+pub fn translate_item_holder_set(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     remaps: &RegistryRemaps,
@@ -714,7 +710,7 @@ pub(super) fn translate_item_holder_set(
 }
 
 /// Reads `count` item ids and keeps the ones with a native item.
-pub(super) fn native_items(
+pub fn native_items(
     cur: &mut Cursor<&[u8]>,
     count: u32,
     remaps: &RegistryRemaps,
@@ -729,7 +725,7 @@ pub(super) fn native_items(
 }
 
 /// The byte range of one varint, advancing past it.
-pub(super) fn varint_span(cur: &mut Cursor<&[u8]>) -> Option<std::ops::Range<usize>> {
+pub fn varint_span(cur: &mut Cursor<&[u8]>) -> Option<std::ops::Range<usize>> {
     let start = cur.position() as usize;
     var_u32(cur)?;
     Some(start..cur.position() as usize)
@@ -737,29 +733,29 @@ pub(super) fn varint_span(cur: &mut Cursor<&[u8]>) -> Option<std::ops::Range<usi
 
 /// The byte range of one network-NBT value (type byte + unnamed payload),
 /// advancing past it.
-pub(super) fn nbt_span(cur: &mut Cursor<&[u8]>) -> Option<std::ops::Range<usize>> {
+pub fn nbt_span(cur: &mut Cursor<&[u8]>) -> Option<std::ops::Range<usize>> {
     let start = cur.position() as usize;
     skip_nbt(cur)?;
     Some(start..cur.position() as usize)
 }
 
-pub(super) fn read_u8(cur: &mut Cursor<&[u8]>) -> Option<u8> {
+pub fn read_u8(cur: &mut Cursor<&[u8]>) -> Option<u8> {
     let b = *cur.get_ref().get(cur.position() as usize)?;
     cur.set_position(cur.position() + 1);
     Some(b)
 }
 
-pub(super) fn read_u16(cur: &mut Cursor<&[u8]>) -> Option<u16> {
+pub fn read_u16(cur: &mut Cursor<&[u8]>) -> Option<u16> {
     Some(u16::from_be_bytes([read_u8(cur)?, read_u8(cur)?]))
 }
 
-pub(super) fn read_i32(cur: &mut Cursor<&[u8]>) -> Option<i32> {
+pub fn read_i32(cur: &mut Cursor<&[u8]>) -> Option<i32> {
     let b = [read_u8(cur)?, read_u8(cur)?, read_u8(cur)?, read_u8(cur)?];
     Some(i32::from_be_bytes(b))
 }
 
 /// Skips one NBT payload of the given tag type; see
 /// [`pomme_protocol::codec::Reader::skip_nbt_payload`].
-pub(super) fn skip_nbt_payload(cur: &mut Cursor<&[u8]>, tag: u8, depth: u32) -> Option<()> {
+pub fn skip_nbt_payload(cur: &mut Cursor<&[u8]>, tag: u8, depth: u32) -> Option<()> {
     pomme_protocol::codec::Reader::on_cursor(cur, |r| r.skip_nbt_payload(tag, depth)).ok()
 }

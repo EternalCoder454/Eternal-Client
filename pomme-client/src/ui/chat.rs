@@ -3669,7 +3669,7 @@ mod tests {
     use pomme_protocol::commands::{ArgumentType, CommandsPacket, EntityArgument};
 
     use super::*;
-    use crate::net::commands::tests::{argument, literal, root};
+    use crate::net::commands::test_nodes::{argument, literal, root};
 
     fn span(text: &str, color: [f32; 4]) -> TextSpan {
         TextSpan::new(text.to_string(), color)

@@ -23,7 +23,7 @@ use super::*;
 /// id through 1.20.6 (an unsynced registry before 1.21), an inline variant
 /// without title and author on 1.21/1.21.1. Read as 26.2's holder, a
 /// painting misreads its packet or draws nothing.
-pub(super) fn translate_entity_data(
+pub fn translate_entity_data(
     id: u32,
     payload: &[u8],
     ids: &GameIds,
@@ -155,7 +155,7 @@ fn translate_legacy_minecart(
 /// serializer (the caller remaps first). `Some(false)` means the value (and
 /// thus anything after it) can't be walked; `None` means the data is
 /// malformed.
-pub(super) fn skip_metadata_value(cur: &mut Cursor<&[u8]>, serializer: u32) -> Option<bool> {
+pub fn skip_metadata_value(cur: &mut Cursor<&[u8]>, serializer: u32) -> Option<bool> {
     let Some(serializer) = ItemCodec::native()
         .entity_data_serializers()
         .get(serializer as usize)
@@ -174,7 +174,7 @@ pub(super) fn skip_metadata_value(cur: &mut Cursor<&[u8]>, serializer: u32) -> O
 /// data, any following entries' shifted serializer ids in place.
 /// TODO: rewrite the remaining `PAYLOAD_PARTICLES` payloads (block states,
 /// dust colors, items) so entities and explosions using them translate.
-pub(super) fn translate_particles(
+pub fn translate_particles(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     ids: &GameIds,
@@ -222,7 +222,7 @@ pub(super) fn translate_particles(
 /// option codecs, byte-identical to 26.3's): block states stay in wire space
 /// like every block id pomme reads, and an `item` goes through the wire
 /// version's item grammar. `None` for a payload that can't be sized.
-pub(super) fn copy_particle_payload(
+pub fn copy_particle_payload(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     name: &str,

@@ -1760,6 +1760,7 @@ dependencies = [
  "crossbeam-channel",
  "glam",
  "pomme-protocol",
+ "pomme-registry",
 ]
 
 [[package]]
@@ -1804,6 +1805,23 @@ dependencies = [
  "sha2",
  "tracing",
  "zip",
+]
+
+[[package]]
+name = "eternal-net"
+version = "0.1.0"
+dependencies = [
+ "eternal-core",
+ "eternal-world",
+ "glam",
+ "parking_lot 0.13.0",
+ "pomme-item",
+ "pomme-protocol",
+ "pomme-registry",
+ "serde_json",
+ "simdnbt",
+ "tracing",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -4973,6 +4991,7 @@ dependencies = [
  "eternal-image",
  "eternal-models",
  "eternal-modrinth",
+ "eternal-net",
  "eternal-plugin-api",
  "eternal-resources",
  "eternal-rhi",

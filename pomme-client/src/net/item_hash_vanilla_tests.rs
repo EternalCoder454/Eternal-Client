@@ -11,8 +11,8 @@ use pomme_protocol::item::ItemCodec;
 use pomme_registry::Identifier;
 use pomme_registry::builtin::DataComponentKind;
 
-use super::Translation;
 use super::item_hash_vanilla_data::{CASES, REGISTRIES};
+use super::translate::Translation;
 use crate::net::item_codec::hashed_stack;
 use crate::net::registry_holder::RegistryHolder;
 

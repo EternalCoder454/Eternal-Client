@@ -3,11 +3,7 @@ use super::*;
 /// Writes the direct chat-type registry id as the holder 1.20.5 replaced it
 /// with (id + 1, 0 being reserved for an inline value), then the rest of the
 /// frame. The id is synced-registry order either way, so it needs no remap.
-pub(super) fn chat_type_holder(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-    payload: &[u8],
-) -> Option<()> {
+pub fn chat_type_holder(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, payload: &[u8]) -> Option<()> {
     let chat_type = var_u32(cur)?;
     wire::write_varint(out, chat_type + 1);
     out.extend_from_slice(&payload[cur.position() as usize..]);
@@ -16,7 +12,7 @@ pub(super) fn chat_type_holder(
 
 /// Reads one pre-1.20.3 length-prefixed JSON component and writes it as the
 /// network-NBT form 1.20.3 introduced.
-pub(super) fn transcode_component(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_component(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let len = var_u32(cur)? as usize;
     let at = cur.position() as usize;
     advance(cur, len)?;
@@ -30,7 +26,7 @@ pub(super) fn transcode_component(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) ->
 /// identical (vanilla runs the same component codec through JsonOps and
 /// NbtOps), except NBT lists are homogeneous — mixed arrays normalize to
 /// compound lists with primitives wrapped as `{text}`.
-pub(super) fn json_to_nbt(value: &serde_json::Value) -> simdnbt::owned::NbtTag {
+pub fn json_to_nbt(value: &serde_json::Value) -> simdnbt::owned::NbtTag {
     use simdnbt::owned::{NbtList, NbtTag};
     match value {
         serde_json::Value::Null => NbtTag::String("".into()),
@@ -50,7 +46,7 @@ pub(super) fn json_to_nbt(value: &serde_json::Value) -> simdnbt::owned::NbtTag {
     }
 }
 
-pub(super) fn json_to_compound(value: &serde_json::Value) -> simdnbt::owned::NbtCompound {
+pub fn json_to_compound(value: &serde_json::Value) -> simdnbt::owned::NbtCompound {
     let mut compound = simdnbt::owned::NbtCompound::new();
     match value {
         serde_json::Value::Object(map) => {
@@ -71,11 +67,7 @@ pub(super) fn json_to_compound(value: &serde_json::Value) -> simdnbt::owned::Nbt
 }
 
 /// Copies `varints` leading varints, then transcodes one trailing component.
-pub(super) fn copy_then_transcode(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-    varints: u32,
-) -> Option<()> {
+pub fn copy_then_transcode(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, varints: u32) -> Option<()> {
     for _ in 0..varints {
         copy_varint(cur, out)?;
     }
@@ -84,7 +76,7 @@ pub(super) fn copy_then_transcode(
 
 /// `boss_event`'s name sits in the Add (0) and UpdateName (3) op bodies
 /// (`ClientboundBossEventPacket`, order unchanged since 1.20.2).
-pub(super) fn transcode_boss_event(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_boss_event(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     copy_bytes(cur, out, 16)?; // boss bar uuid
     let op = copy_varint(cur, out)?;
     if matches!(op, 0 | 3) {
@@ -96,7 +88,7 @@ pub(super) fn transcode_boss_event(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -
 /// The 764 team `Parameters` (display, options, visibility, collision,
 /// color, prefix, suffix) precede the player list; the shared
 /// `translate_team` reorder runs on the converted payload afterwards.
-pub(super) fn transcode_team(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_team(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     copy_utf(cur, out)?; // team name
     let method = read_u8(cur)?;
     out.push(method);
@@ -115,7 +107,7 @@ pub(super) fn transcode_team(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Opti
 /// The shared `player_chat` walk up to the trailing chat type; `component`
 /// handles the nullable unsignedContent (a verbatim copy at 765, the
 /// JSON -> NBT transcode at 764).
-pub(super) fn player_chat_head(
+pub fn player_chat_head(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     component: impl FnOnce(&mut Cursor<&[u8]>, &mut Vec<u8>) -> Option<()>,
@@ -143,13 +135,13 @@ pub(super) fn player_chat_head(
 
 /// The `player_chat` walk through its three component sites (nullable
 /// unsignedContent, then the chat-type name/target pair).
-pub(super) fn transcode_player_chat(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_player_chat(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     player_chat_head(cur, out, transcode_component)?;
     transcode_chat_type(cur, out)
 }
 
 /// `ChatType.BoundNetwork`: chat-type id, name, nullable target name.
-pub(super) fn transcode_chat_type(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_chat_type(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     copy_varint(cur, out)?;
     transcode_component(cur, out)?;
     copy_optional(cur, out, transcode_component)
@@ -159,7 +151,7 @@ pub(super) fn transcode_chat_type(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) ->
 /// (bit 5, last) is the one component; every earlier action's payload
 /// copies (order per the 1.20.2 `ClientboundPlayerInfoUpdatePacket`, whose
 /// first six actions match 26.2's).
-pub(super) fn transcode_player_info(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_player_info(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let actions = read_u8(cur)?;
     out.push(actions);
     let entries = copy_varint(cur, out)?;
@@ -201,7 +193,7 @@ pub(super) fn transcode_player_info(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) 
 }
 
 /// `command_suggestions`: nullable tooltip component per suggestion.
-pub(super) fn transcode_suggestions(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
+pub fn transcode_suggestions(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     for _ in 0..3 {
         copy_varint(cur, out)?; // id, range start, range length
     }

@@ -17,13 +17,7 @@ pub const FLAG_USE_DEFAULT_BACKGROUND: u8 = 4;
 const FLAG_ALIGN_LEFT: u8 = 8;
 const FLAG_ALIGN_RIGHT: u8 = 16;
 
-/// `BlockDisplay`, `ItemDisplay` and `TextDisplay`.
-pub fn is_display(kind: EntityKind) -> bool {
-    matches!(
-        kind,
-        EntityKind::BlockDisplay | EntityKind::ItemDisplay | EntityKind::TextDisplay
-    )
-}
+pub use eternal_core::entity_kinds::is_display;
 
 /// `com.mojang.math.Transformation`, as its four parts.
 #[derive(Clone, Copy, Debug, PartialEq)]

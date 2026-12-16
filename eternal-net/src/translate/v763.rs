@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ids763 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             i if i == self.forget_level_chunk_id => translate_forget_level_chunk_763,
             i if i == self.block_entity_data_id => translate_block_entity_data_763,
@@ -13,11 +13,7 @@ impl Ids763 {
 
 /// Rewrites `respawn`: 1.20.2 moved `dataToKeep` from the middle of the spawn
 /// info to the end of the packet. Chains into the 765 rewrite.
-pub(super) fn translate_respawn_763(
-    id: u32,
-    payload: &[u8],
-    state: &SessionState,
-) -> Option<Vec<u8>> {
+pub fn translate_respawn_763(id: u32, payload: &[u8], state: &SessionState) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     skip_utf(&mut cur)?; // dimension type
     skip_utf(&mut cur)?; // dimension
@@ -34,7 +30,7 @@ pub(super) fn translate_respawn_763(
 
 /// Rewrites `forget_level_chunk`: 1.20.2 packed the two coordinate ints into a
 /// `ChunkPos` long, whose big-endian bytes put z ahead of x.
-pub(super) fn translate_forget_level_chunk_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_forget_level_chunk_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(payload.len() + 1);
     wire::write_varint(&mut out, id);
     out.extend_from_slice(payload.get(4..8)?);
@@ -45,7 +41,7 @@ pub(super) fn translate_forget_level_chunk_763(id: u32, payload: &[u8]) -> Optio
 /// Rewrites `block_entity_data`, whose tag is written straight through
 /// `writeNbt` and so carries the pre-1.20.2 root name. The chunk's inline
 /// block entities go through [`copy_block_entities`] instead.
-pub(super) fn translate_block_entity_data_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_block_entity_data_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len());
     wire::write_varint(&mut out, id);
@@ -58,7 +54,7 @@ pub(super) fn translate_block_entity_data_763(id: u32, payload: &[u8]) -> Option
 /// Rewrites `tag_query`, the other packet writing a bare `writeNbt` tag.
 /// Pomme never sends the queries that prompt one, but the layout is covered
 /// rather than left as a trap.
-pub(super) fn translate_tag_query_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_tag_query_763(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len());
     wire::write_varint(&mut out, id);
@@ -72,7 +68,7 @@ pub(super) fn translate_tag_query_763(id: u32, payload: &[u8]) -> Option<Vec<u8>
 /// `ClientPacketListener.handleAddPlayer` did; the data field and velocity are
 /// zero, neither being read for a player. Emits the wire version's own
 /// `add_entity`, which the caller feeds back through the chain.
-pub(super) fn translate_add_player_763(ids: &Ids763, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_add_player_763(ids: &Ids763, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     varint_span(&mut cur)?; // entity id
     advance(&mut cur, 16)?; // uuid
@@ -95,7 +91,7 @@ pub(super) fn translate_add_player_763(ids: &Ids763, payload: &[u8]) -> Option<V
 
 /// Advances past a 1.20.1 `login` payload's prefix and level list, leaving the
 /// cursor on the registry codec.
-pub(super) fn seek_login_codec_763(cur: &mut Cursor<&[u8]>) -> Option<()> {
+pub fn seek_login_codec_763(cur: &mut Cursor<&[u8]>) -> Option<()> {
     advance(cur, LOGIN_PREFIX_763)?;
     let levels = var_u32(cur)?;
     for _ in 0..levels {
@@ -107,7 +103,7 @@ pub(super) fn seek_login_codec_763(cur: &mut Cursor<&[u8]>) -> Option<()> {
 /// Rewrites the 1.20.1 game `login` payload into the 765 form: the registry
 /// codec rides inline here (read separately, before the game phase), and the
 /// spawn-info fields hadn't been gathered into `CommonPlayerSpawnInfo` yet.
-pub(super) fn translate_game_login_763(payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_game_login_763(payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     seek_login_codec_763(&mut cur)?;
     let levels_end = cur.position() as usize;

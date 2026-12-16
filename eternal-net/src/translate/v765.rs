@@ -1,7 +1,7 @@
 use super::*;
 
 impl Ids765 {
-    pub(super) fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
+    pub fn rewrite(&self, id: u32) -> Option<FrameRewrite> {
         Some(match id {
             // These two shadow 769's player_chat arm; the globalIndex
             // prepend is folded into the chat-type holder rewrite.
@@ -17,7 +17,7 @@ impl Ids765 {
 
 /// The 1.20.4 `container_set_slot`: 767's sentinel handling plus the
 /// old-form item translation.
-pub(super) fn translate_container_set_slot_765(
+pub fn translate_container_set_slot_765(
     v: &Ids767,
     payload: &[u8],
     named_nbt: bool,
@@ -50,7 +50,7 @@ pub(super) fn translate_container_set_slot_765(
 /// The 1.20.4 `container_click`: hashed stacks become bare old-form items
 /// (the shared head copies; byte and varint container ids agree for
 /// vanilla's small ids).
-pub(super) fn translate_container_click_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_container_click_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let rewrite = || {
         let mut cur = Cursor::new(payload);
         varint_span(&mut cur)?; // container id
@@ -81,7 +81,7 @@ pub(super) fn translate_container_click_765(old_id: u32, payload: &[u8]) -> Vec<
 
 /// The 1.20.4 `set_creative_mode_slot`: the component stack (whose patch
 /// `remap_outbound` already cleared) becomes a bare old-form item.
-pub(super) fn translate_creative_slot_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_creative_slot_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let rewrite = || {
         let mut cur = Cursor::new(payload);
         advance(&mut cur, 2)?; // slot short
@@ -107,7 +107,7 @@ pub(super) fn translate_creative_slot_765(old_id: u32, payload: &[u8]) -> Vec<Ve
 /// The 1.20.4 `chat_command`, which is always the signed form: empty
 /// timestamp, salt, signatures and last-seen update are appended (offline
 /// servers accept unsigned commands).
-pub(super) fn translate_chat_command_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
+pub fn translate_chat_command_765(old_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let mut out = Vec::with_capacity(payload.len() + 24);
     wire::write_varint(&mut out, old_id);
     out.extend_from_slice(payload);
@@ -121,7 +121,7 @@ pub(super) fn translate_chat_command_765(old_id: u32, payload: &[u8]) -> Vec<Vec
 /// Translates one 1.20.4 optional item stack into a bare 26.2 stack
 /// (count + item + empty patch). Item ids stay in the wire version's
 /// space for the reader to remap.
-pub(super) fn translate_item_765(
+pub fn translate_item_765(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     named_nbt: bool,
@@ -140,7 +140,7 @@ pub(super) fn translate_item_765(
 /// Rewrites `container_set_content`: the head (byte container id == varint
 /// for vanilla's small ids, state id, count) copies; each item translates
 /// bare.
-pub(super) fn translate_container_set_content_765(
+pub fn translate_container_set_content_765(
     id: u32,
     payload: &[u8],
     named_nbt: bool,
@@ -162,11 +162,7 @@ pub(super) fn translate_container_set_content_765(
 
 /// Rewrites `set_equipment`'s slot/item pairs (the slot byte's high bit
 /// continues the list).
-pub(super) fn translate_set_equipment_765(
-    id: u32,
-    payload: &[u8],
-    named_nbt: bool,
-) -> Option<Vec<u8>> {
+pub fn translate_set_equipment_765(id: u32, payload: &[u8], named_nbt: bool) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     varint_span(&mut cur)?; // entity id
 
@@ -187,11 +183,7 @@ pub(super) fn translate_set_equipment_765(
 /// `ItemCost` (item + count + component predicate, no NBT) with an explicit
 /// optional second cost; the result stays a plain (bare) stack and the
 /// per-offer numeric tail copies verbatim.
-pub(super) fn translate_merchant_offers_765(
-    id: u32,
-    payload: &[u8],
-    named_nbt: bool,
-) -> Option<Vec<u8>> {
+pub fn translate_merchant_offers_765(id: u32, payload: &[u8], named_nbt: bool) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     varint_span(&mut cur)?; // container id
     let offers = var_u32(&mut cur)?;
@@ -215,7 +207,7 @@ pub(super) fn translate_merchant_offers_765(
 /// One 765 cost stack to a 26.2 `ItemCost` (`optional` wraps it in the
 /// presence bool the second cost gained); an empty stack becomes an absent
 /// cost, which only vanilla's costB ever is.
-pub(super) fn translate_item_cost_765(
+pub fn translate_item_cost_765(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     optional: bool,
@@ -243,7 +235,7 @@ pub(super) fn translate_item_cost_765(
 /// to a varint and dropped the trailing factor-data NBT. Vanilla reads that
 /// byte signed, so an amplifier past 127 wraps negative on both sides; the
 /// varint carries the sign through rather than clamping it.
-pub(super) fn translate_update_mob_effect_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_update_mob_effect_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let head = varint_span(&mut cur)?; // entity id
     let effect = varint_span(&mut cur)?;
@@ -263,7 +255,7 @@ pub(super) fn translate_update_mob_effect_765(id: u32, payload: &[u8]) -> Option
 /// Rewrites `level_particles` for 1.20.4, where the particle type id led
 /// the packet; it moves to just before the payload, and the `alwaysShow`
 /// bool later versions gained is synthesized.
-pub(super) fn translate_level_particles_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_level_particles_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let particle = varint_span(&mut cur)?;
     let limiter_at = cur.position() as usize;
@@ -282,7 +274,7 @@ pub(super) fn translate_level_particles_765(id: u32, payload: &[u8]) -> Option<V
 /// Rewrites `player_chat` for 1.20.4, whose trailing `ChatType.Bound` needs
 /// the holder bump; the 1.21.5 globalIndex prepend folds in, since this arm
 /// shadows 769's.
-pub(super) fn translate_player_chat_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_player_chat_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 4);
     wire::write_varint(&mut out, id);
@@ -293,7 +285,7 @@ pub(super) fn translate_player_chat_765(id: u32, payload: &[u8]) -> Option<Vec<u
 
 /// Rewrites `disguised_chat` for 1.20.4: the same chat-type holder bump
 /// after the message component.
-pub(super) fn translate_disguised_chat_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_disguised_chat_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     skip_nbt(&mut cur)?; // message
 
@@ -305,7 +297,7 @@ pub(super) fn translate_disguised_chat_765(id: u32, payload: &[u8]) -> Option<Ve
 
 /// Rewrites `server_data` for 1.20.4: the motd and optional icon, without
 /// the trailing `enforcesSecureChat` bool.
-pub(super) fn translate_server_data_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
+pub fn translate_server_data_765(id: u32, payload: &[u8]) -> Option<Vec<u8>> {
     let (end, _) = read_server_data_765(payload, false)?;
     let mut out = Vec::with_capacity(end + 5);
     wire::write_varint(&mut out, id);
@@ -316,7 +308,7 @@ pub(super) fn translate_server_data_765(id: u32, payload: &[u8]) -> Option<Vec<u
 /// A pre-1.20.5 `server_data` payload: where its trailing `enforcesSecureChat`
 /// bool starts, and the bool. The motd is JSON text before 1.20.3
 /// (`json_motd`), NBT after; the optional icon bytes follow it.
-pub(super) fn read_server_data_765(payload: &[u8], json_motd: bool) -> Option<(usize, bool)> {
+pub fn read_server_data_765(payload: &[u8], json_motd: bool) -> Option<(usize, bool)> {
     let mut cur = Cursor::new(payload);
     if json_motd {
         skip_utf(&mut cur)?;
@@ -334,11 +326,7 @@ pub(super) fn read_server_data_765(payload: &[u8], json_motd: bool) -> Option<(u
 /// Rewrites `respawn` for 1.20.4: the spawn info's dimension type is a
 /// resource key string, turned into the synced-registry index captured
 /// from registry data; the seaLevel insert then applies like 767's.
-pub(super) fn translate_respawn_765(
-    id: u32,
-    payload: &[u8],
-    state: &SessionState,
-) -> Option<Vec<u8>> {
+pub fn translate_respawn_765(id: u32, payload: &[u8], state: &SessionState) -> Option<Vec<u8>> {
     let converted = convert_spawn_info_dimension(payload, 0, state)?;
     let mut out = Vec::with_capacity(converted.len() + 2);
     wire::write_varint(&mut out, id);
@@ -349,7 +337,7 @@ pub(super) fn translate_respawn_765(
 /// Rewrites the 1.20.4 game `login` payload up to the 766 form (dimension
 /// key string -> registry index, trailing enforcesSecureChat synthesized);
 /// the shared seaLevel/onlineMode chain runs after.
-pub(super) fn translate_game_login_765(payload: &[u8], state: &SessionState) -> Option<Vec<u8>> {
+pub fn translate_game_login_765(payload: &[u8], state: &SessionState) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     advance(&mut cur, 5)?; // player id, hardcore
     let levels = var_u32(&mut cur)?;

@@ -1351,6 +1351,16 @@ their old paths so callers don't change:
   table), `wrap_degrees`, `unorm_to_u16`/`pack_uv` into `eternal_core::util`;
   `FlightSample`, `is_raft`, `is_chest_boat` and `PlayerModelPart` into
   `eternal_models::entity_model` (re-exported where they were).
+- **`eternal-net`**: protocol-side code with no client state:
+  `net/translate/` (older servers' wire to and from 26.4) and
+  `net/commands.rs` (the command tree; its test nodes are
+  `commands::test_nodes` behind `test-util`). `MAX_SLOT_DISPLAY_DEPTH`
+  moved with translation (`recipe.rs` re-exports it); the entity-kind
+  groups translation tests (`is_display`, `is_minecart`, `MINECART_KINDS`,
+  `is_arrow`, `is_item_frame`) moved to `eternal_core::entity_kinds`. The
+  click-hash check against vanilla stays a client test
+  (`net/item_hash_vanilla_tests.rs`), since it hashes with the client's
+  item codec.
 
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

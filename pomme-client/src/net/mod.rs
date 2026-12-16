@@ -10,7 +10,7 @@ pub(crate) mod chat;
 pub(crate) mod chat_security;
 pub mod chunk_batch;
 pub(crate) mod chunk_wire;
-pub mod commands;
+pub use eternal_net::commands; // Eternal: own crate (2026-12-15)
 mod commands_wire;
 mod config_wire;
 pub mod conn;
@@ -48,7 +48,12 @@ mod session_keys;
 mod sound_wire;
 pub mod stats_wire;
 pub mod stream;
-pub mod translate;
+pub use eternal_net::translate; // Eternal: own crate (2026-12-15)
+// Eternal: click hashes against vanilla's.
+#[cfg(test)]
+mod item_hash_vanilla_data;
+#[cfg(test)]
+mod item_hash_vanilla_tests;
 mod voice_wire; // Eternal
 mod waypoint_wire;
 #[cfg(test)]

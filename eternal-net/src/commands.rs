@@ -1102,9 +1102,10 @@ impl Suggestions {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use pomme_protocol::commands::EntityArgument;
+/// Command-tree nodes for tests (the client's chat tests use them too).
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_nodes {
+    use pomme_protocol::commands::ArgumentType;
 
     use super::*;
 
@@ -1118,11 +1119,11 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn root(children: Vec<u32>) -> Node {
+    pub fn root(children: Vec<u32>) -> Node {
         node(NodeStub::Root, children, false)
     }
 
-    pub(crate) fn literal(name: &str, children: Vec<u32>, executable: bool) -> Node {
+    pub fn literal(name: &str, children: Vec<u32>, executable: bool) -> Node {
         node(
             NodeStub::Literal {
                 name: name.to_owned(),
@@ -1132,12 +1133,7 @@ pub(crate) mod tests {
         )
     }
 
-    pub(crate) fn argument(
-        name: &str,
-        kind: ArgumentType,
-        children: Vec<u32>,
-        executable: bool,
-    ) -> Node {
+    pub fn argument(name: &str, kind: ArgumentType, children: Vec<u32>, executable: bool) -> Node {
         node(
             NodeStub::Argument {
                 name: name.to_owned(),
@@ -1148,6 +1144,14 @@ pub(crate) mod tests {
             executable,
         )
     }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use pomme_protocol::commands::EntityArgument;
+
+    use super::test_nodes::*;
+    use super::*;
 
     fn tree(nodes: Vec<Node>) -> CommandTree {
         CommandTree {
@@ -1156,7 +1160,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn redirect(name: &str, target: u32) -> Node {
+    pub fn redirect(name: &str, target: u32) -> Node {
         Node {
             redirect: Some(target),
             ..literal(name, vec![], false)

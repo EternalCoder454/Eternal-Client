@@ -389,13 +389,13 @@ use pomme_protocol::{
 };
 use pomme_registry::Registry;
 
-use crate::recipe::MAX_SLOT_DISPLAY_DEPTH;
+use crate::MAX_SLOT_DISPLAY_DEPTH;
 
 type ContextRewrite = fn(&Translation, u32, &[u8], &mut SessionState) -> Option<Vec<u8>>;
 
 /// A fully resolved payload rewrite; dispatch never searches version gates.
 #[derive(Clone, Copy)]
-enum Rewrite {
+pub enum Rewrite {
     Context(ContextRewrite),
     Frame(FrameRewrite),
     SessionFrame(fn(u32, &[u8], &SessionState) -> Option<Vec<u8>>),
@@ -830,7 +830,7 @@ struct ItemIds {
 
 /// Translates item stacks from the wire version's grammar into native ids.
 #[derive(Clone, Copy)]
-struct Items<'a> {
+pub struct Items<'a> {
     codec: &'static ItemCodec,
     remaps: &'a RegistryRemaps,
 }
@@ -869,7 +869,7 @@ struct RecipeLayout {
 }
 
 #[derive(Clone, Copy)]
-struct RecipeCtx<'a> {
+pub struct RecipeCtx<'a> {
     remaps: &'a RegistryRemaps,
     layout: RecipeLayout,
     /// The wire version's item grammar.
@@ -954,11 +954,6 @@ mod recipe_translation_tests;
 
 #[cfg(test)]
 mod dispatch_tests;
-// Eternal: click hashes against vanilla's.
-#[cfg(test)]
-mod item_hash_vanilla;
-#[cfg(test)]
-mod item_hash_vanilla_data;
 
 pub use shared::{active, native_id, prewarm};
 

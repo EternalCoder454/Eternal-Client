@@ -29,6 +29,7 @@ members = [
     "eternal-audio",
     "eternal-world",
     "eternal-models",
+    "eternal-net",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

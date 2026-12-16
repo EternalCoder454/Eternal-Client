@@ -10,7 +10,7 @@ use super::*;
 /// NBT roots (1.20.1), each block entity tag after the buffer is rewritten;
 /// otherwise the block entities are copied verbatim. The light data that
 /// follows is always verbatim.
-pub(super) fn translate_chunk(
+pub fn translate_chunk(
     id: u32,
     payload: &[u8],
     v769: bool,
@@ -72,7 +72,7 @@ pub(super) fn translate_chunk(
 }
 
 /// Advances past a chunk's packed heightmap list (type id, long array).
-pub(super) fn skip_heightmaps(cur: &mut Cursor<&[u8]>) -> Option<()> {
+pub fn skip_heightmaps(cur: &mut Cursor<&[u8]>) -> Option<()> {
     let heightmaps = var_u32(cur)?;
     for _ in 0..heightmaps {
         varint_span(cur)?; // heightmap type
@@ -84,7 +84,7 @@ pub(super) fn skip_heightmaps(cur: &mut Cursor<&[u8]>) -> Option<()> {
 
 /// Copies a chunk's block-entity list (`packedXZ`, `y`, type, tag), rewriting
 /// each tag into the unnamed NBT form. Leaves the cursor at the light data.
-pub(super) fn copy_block_entities(
+pub fn copy_block_entities(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     named_nbt: bool,
@@ -100,11 +100,7 @@ pub(super) fn copy_block_entities(
 
 /// Copies one NBT value, dropping the root name the wire version writes so the
 /// output is the unnamed network form the native version expects.
-pub(super) fn copy_unnamed_nbt(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-    named_nbt: bool,
-) -> Option<()> {
+pub fn copy_unnamed_nbt(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, named_nbt: bool) -> Option<()> {
     let tag = read_u8(cur)?;
     out.push(tag);
     skip_root_name(cur, tag, named_nbt)?;
@@ -119,7 +115,7 @@ pub(super) fn copy_unnamed_nbt(
 /// NBT. Type ids from `Heightmap.Types` in the 1.21.5 reference; entries
 /// under other names or tags are dropped (vanilla only sends the three
 /// client-usage types, all mapped).
-pub(super) fn convert_nbt_heightmaps(
+pub fn convert_nbt_heightmaps(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     named_nbt: bool,
@@ -175,7 +171,7 @@ pub(super) fn convert_nbt_heightmaps(
 /// (pre-1.21.5 `writeLongArray`) the array's varint length is checked
 /// against the one the bits imply and dropped, as 1.21.5's
 /// `writeFixedSizeLongArray` sends none. Returns the array's long count.
-pub(super) fn copy_paletted_container(
+pub fn copy_paletted_container(
     cur: &mut Cursor<&[u8]>,
     out: &mut Vec<u8>,
     entries: usize,
@@ -211,7 +207,7 @@ pub(super) fn copy_paletted_container(
 }
 
 impl SectionPadding {
-    pub(super) fn bytes(self, entries: usize, longs: usize) -> usize {
+    pub fn bytes(self, entries: usize, longs: usize) -> usize {
         match self {
             Self::None => 0,
             Self::EntrySized => varint_len(entries) - varint_len(longs),
@@ -221,6 +217,6 @@ impl SectionPadding {
 }
 
 /// The bytes `value` takes as a varint.
-pub(super) fn varint_len(value: usize) -> usize {
+pub fn varint_len(value: usize) -> usize {
     (usize::BITS - value.max(1).leading_zeros()).div_ceil(7) as usize
 }

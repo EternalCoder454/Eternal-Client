@@ -107,11 +107,7 @@ fn write_biomes_26_3(out: &mut Vec<u8>, values: &[u32], biome_count: usize) {
 /// block's biome by vanilla's fuzzed zoom on the server, whose offsets never
 /// leave the cell for the center block, so this recovers the noise biome
 /// the 26.3 client zooms itself.
-pub(super) fn lower_biomes(
-    cur: &mut Cursor<&[u8]>,
-    out: &mut Vec<u8>,
-    biome_count: usize,
-) -> Option<()> {
+pub fn lower_biomes(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>, biome_count: usize) -> Option<()> {
     let cells = sample_biomes_26_4(cur, biome_count)?;
     write_biomes_26_3(out, &cells, biome_count);
     Some(())
@@ -119,7 +115,7 @@ pub(super) fn lower_biomes(
 
 /// Lowers a run of chunk sections (block states, then biomes) ending at the
 /// cursor's end, as `level_chunk_with_light` packs them.
-pub(super) fn lower_sections(buffer: &[u8], biome_count: usize) -> Option<Vec<u8>> {
+pub fn lower_sections(buffer: &[u8], biome_count: usize) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(buffer);
     let mut out = Vec::with_capacity(buffer.len());
     while (cur.position() as usize) < buffer.len() {
@@ -132,7 +128,7 @@ pub(super) fn lower_sections(buffer: &[u8], biome_count: usize) -> Option<Vec<u8
 
 /// `level_chunk_with_light`: chunk x/z, heightmaps, the section buffer, then
 /// block entities and light data, which 26.4 left alone.
-pub(super) fn lower_chunk(id: u32, payload: &[u8], biome_count: usize) -> Option<Vec<u8>> {
+pub fn lower_chunk(id: u32, payload: &[u8], biome_count: usize) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     advance(&mut cur, 8)?;
     skip_heightmaps(&mut cur)?;
@@ -153,7 +149,7 @@ pub(super) fn lower_chunk(id: u32, payload: &[u8], biome_count: usize) -> Option
 
 /// `chunks_biomes`: per chunk a packed position and a buffer of every
 /// section's biome container.
-pub(super) fn lower_chunks_biomes(id: u32, payload: &[u8], biome_count: usize) -> Option<Vec<u8>> {
+pub fn lower_chunks_biomes(id: u32, payload: &[u8], biome_count: usize) -> Option<Vec<u8>> {
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len());
     wire::write_varint(&mut out, id);
@@ -219,10 +215,10 @@ fn pack(out: &mut Vec<u8>, values: &[u32], bits: u32) {
 
 /// Native-space dispatch ids (and wire-space ids, where noted) for the
 /// packets 26.4 laid out anew.
-pub(super) struct Ids778 {
+pub struct Ids778 {
     /// Wire clientbound `add_entity_motion`, which 26.3 lacks: its impulse
     /// is carried into the next `explode`'s player knockback.
-    pub(super) add_entity_motion_wire_id: u32,
+    pub add_entity_motion_wire_id: u32,
     login_id: u32,
     respawn_id: u32,
     level_chunk_id: u32,
@@ -235,19 +231,19 @@ pub(super) struct Ids778 {
     commands_id: u32,
     transfer_id: u32,
     /// Native serverbound `player_action`, whose actions 26.4 renumbered.
-    pub(super) player_action_id: u32,
+    pub player_action_id: u32,
     /// Wire configuration `registry_data`, for the biome count.
     registry_data_wire_id: u32,
     /// Wire particle `freezing`, which 26.3 lacks; shown as `snowflake`.
-    pub(super) freezing_wire_id: Option<u32>,
-    pub(super) snowflake_id: Option<u32>,
+    pub freezing_wire_id: Option<u32>,
+    pub snowflake_id: Option<u32>,
     /// What an `explode` without a particle or a sound gets in 26.3.
     explosion_particle_id: u32,
     silent_sound_id: u32,
 }
 
 impl Ids778 {
-    pub(super) fn new(table: &PacketTable, native: &PacketTable, wire: &RegistryTable) -> Self {
+    pub fn new(table: &PacketTable, native: &PacketTable, wire: &RegistryTable) -> Self {
         use Direction::{Clientbound, Serverbound};
         let id = |dir, name| required_id(native, Phase::Game, dir, name);
         let registries = RegistryTable::native();
@@ -288,7 +284,7 @@ impl Ids778 {
     }
 
     /// The native clientbound ids [`Translation::rewrite_778`] handles.
-    pub(super) fn handles(&self, id: u32) -> bool {
+    pub fn handles(&self, id: u32) -> bool {
         [
             self.login_id,
             self.respawn_id,
@@ -308,7 +304,7 @@ impl Ids778 {
     /// Notes what a configuration frame tells the game rewrites: the biome
     /// registry's size, which sizes 26.3's global biome palette. `false`
     /// drops the frame: registries 26.3 doesn't sync.
-    pub(super) fn observe_config(&self, raw: &[u8], state: &mut SessionState) -> bool {
+    pub fn observe_config(&self, raw: &[u8], state: &mut SessionState) -> bool {
         let mut pos = 0;
         if wire::read_varint(raw, &mut pos) != Some(self.registry_data_wire_id) {
             return true;
@@ -335,7 +331,7 @@ impl Ids778 {
     /// Takes in a wire `add_entity_motion`: the local player's impulse waits
     /// for the `explode` it precedes; any other is dropped, since 26.3's
     /// `set_entity_motion` sets velocity where this adds to it.
-    pub(super) fn observe_entity_motion(&self, payload: &[u8], state: &mut SessionState) {
+    pub fn observe_entity_motion(&self, payload: &[u8], state: &mut SessionState) {
         let mut pos = 0;
         let Some(entity) = wire::read_varint(payload, &mut pos) else {
             return;
@@ -352,7 +348,7 @@ impl Ids778 {
 impl Translation {
     /// Lowers one 26.4 clientbound game packet, native id `id`, to 26.3's
     /// layout.
-    pub(super) fn rewrite_778(
+    pub fn rewrite_778(
         &self,
         id: u32,
         payload: &[u8],
@@ -410,7 +406,7 @@ impl Translation {
 
 /// Raises a native serverbound `player_action` to 26.4's, which inserted
 /// `CANCEL_USE_ITEM` at 7: 26.3's 7 and 8 (swap hands, stab) move up one.
-pub(super) fn raise_player_action(frame: &mut [u8]) {
+pub fn raise_player_action(frame: &mut [u8]) {
     let mut pos = 0;
     let _ = wire::read_varint(frame, &mut pos);
     let at = pos;
