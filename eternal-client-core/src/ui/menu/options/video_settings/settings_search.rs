@@ -15,9 +15,12 @@ use std::cell::RefCell;
 use super::*;
 
 /// Where the box sits on Options, in GUI pixels, and its width.
-const BOX_W: f32 = 124.0;
-const BOX_H: f32 = 18.0;
-const BOX_Y: f32 = 3.0;
+pub const BOX_H: f32 = 16.0;
+
+/// Eternal: the search box, above the categories, where the eye starts.
+pub fn search_box_area(gs: f32) -> [f32; 4] {
+    [MARGIN * gs, TOP * gs, sidebar::SIDEBAR_W * gs, BOX_H * gs]
+}
 /// The result list's row, wider than Settings' to hold long names.
 const LIST_W: f32 = 300.0;
 const LABEL_H: f32 = 10.0;
@@ -164,8 +167,7 @@ fn tab_screen(tab: VideoTab) -> String {
         | VideoTab::Quality
         | VideoTab::Performance
         | VideoTab::Shaders
-        | VideoTab::Profiles
-        | VideoTab::Updates => format!("Video › {}", tab.name()),
+        | VideoTab::Profiles => format!("Video › {}", tab.name()),
         other => other.name().to_owned(),
     }
 }
@@ -288,8 +290,7 @@ impl MainMenu {
     ) -> bool {
         let gs = self.gui_scale(sw, sh);
         let fs = common::FONT_SIZE * gs;
-        let (y, w, h) = (BOX_Y * gs, BOX_W * gs, BOX_H * gs);
-        let x = sw - w - 10.0 * gs;
+        let [x, y, w, h] = search_box_area(gs);
         #[cfg(feature = "test-harness")]
         crate::ui::harness_buttons::note(SEARCH_BOX, [x, y, w, h]);
         self.text_field(
@@ -402,7 +403,7 @@ impl MainMenu {
         let entries = self.search_entries(sw, sh, text_width_fn, key_bindings);
         let found = filter(&entries, &query);
 
-        let top = px(BOX_Y + BOX_H + 8.0);
+        let top = px(TOP + BOX_H + 8.0);
         let bottom = sh - px(34.0);
         let entry_h = px(LABEL_H + ROW_H + ENTRY_GAP);
         let content_h = entry_h * found.len() as f32;
@@ -632,7 +633,9 @@ impl MainMenu {
                     self.set_screen(Screen::OptionsKeybinds, key_bindings);
                 }
                 Route::Options => {
-                    if !self.open_settings_page(&label, key_bindings) {
+                    if !self.open_settings_page(&label, key_bindings)
+                        && !self.apply_discord_click(&label, key_bindings)
+                    {
                         self.apply_option_click(&label, sw, sh, key_bindings);
                     }
                 }
@@ -799,7 +802,7 @@ mod tests {
                 .any(|e| e.label.starts_with("Cape:"))
         );
         // The first result sits under the box at gs 1: label line, then row.
-        let y = BOX_Y + BOX_H + 8.0 + LABEL_H + ROW_H / 2.0;
+        let y = TOP + BOX_H + 8.0 + LABEL_H + ROW_H / 2.0;
         let input = MenuInput {
             cursor: (sw / 2.0, y),
             clicked: true,

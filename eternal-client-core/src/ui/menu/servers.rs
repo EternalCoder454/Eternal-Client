@@ -1031,6 +1031,7 @@ impl MainMenu {
             TextTarget::WorldSeed => &mut self.world_seed,
             TextTarget::KeybindSearch => &mut self.keybind_search,
             TextTarget::SettingsSearch => &mut self.settings_search.field, // Eternal
+            TextTarget::ProfileName => &mut self.profile_name,             // Eternal
         }
     }
 
@@ -1050,6 +1051,7 @@ impl MainMenu {
             TextTarget::WorldSeed => &self.world_seed,
             TextTarget::KeybindSearch => &self.keybind_search,
             TextTarget::SettingsSearch => &self.settings_search.field, // Eternal
+            TextTarget::ProfileName => &self.profile_name,             // Eternal
         }
     }
 
@@ -1069,6 +1071,7 @@ impl MainMenu {
             (Screen::ServerList, 0) => Some(TextTarget::ServerSearch), // Eternal
             (Screen::OptionsKeybinds, 0) => Some(TextTarget::KeybindSearch),
             (Screen::OptionsVideo, 0) => Some(TextTarget::SettingsSearch), // Eternal
+            (Screen::OptionsVideo, 1) => Some(TextTarget::ProfileName),    // Eternal
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
             _ => None,
@@ -1416,6 +1419,8 @@ pub enum TextTarget {
     KeybindSearch,
     /// Eternal: Options' search over every settings screen.
     SettingsSearch,
+    /// Eternal: a settings profile's name, while it is renamed.
+    ProfileName,
 }
 
 fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {

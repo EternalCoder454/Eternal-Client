@@ -259,24 +259,6 @@ fn mipmap_label(levels: u8) -> String {
         format!("{MIPMAP_LEVELS} {levels}")
     }
 }
-const CLIENT_UPDATES: &str = "Client Updates:";
-
-/// The Client Updates button's value and hover text on `channel`.
-fn client_updates_text(channel: Channel) -> (&'static str, &'static str) {
-    match channel {
-        Channel::Stable => (
-            "Weekly",
-            "Updates once a week, when the game starts. Each weekly release has been played \
-             for a few days first. Switching back from Daily keeps the current build until the \
-             next weekly release.",
-        ),
-        Channel::Nightly => (
-            "Daily",
-            "Updates every day, when the game starts. You get new features and fixes sooner, \
-             but daily builds have only passed automated checks and may have bugs.",
-        ),
-    }
-}
 const CHUNK_FADE: &str = "Chunk Fade:";
 /// Eternal: Video Settings > Quality.
 const RENDER_SCALE: &str = "Render Scale:";
@@ -299,8 +281,8 @@ const HIDE_MATCHED_NAMES: &str = "Hide Matched Names:";
 const ONLY_SHOW_SECURE_CHAT: &str = "Only Show Secure Chat:";
 const SAVE_CHAT_DRAFTS: &str = "Save Unsent Chats:";
 // Eternal: settings profiles' rows (`ui/menu/profiles.rs`).
-const LOAD_PROFILE: &str = "Load Profile:";
-const SAVE_PROFILE: &str = "Save Profile:";
+pub const LOAD_PROFILE: &str = "Load Profile:";
+pub const SAVE_PROFILE: &str = "Save Profile:";
 // Eternal: Video Settings' options Pomme had stubbed.
 const SMOOTH_LIGHTING: &str = "Smooth Lighting:";
 const LEAVES: &str = "Leaves:";
@@ -1516,10 +1498,6 @@ impl MainMenu {
         }
         if label.starts_with("Clouds:") {
             self.cloud_mode = self.cloud_mode.cycle();
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CLIENT_UPDATES) {
-            self.nightly_builds = !self.nightly_builds;
             self.save_settings(key_bindings);
         }
         if label.starts_with(PARTICLES) {
@@ -3376,16 +3354,6 @@ mod tests {
                 serde_json::to_value(&grid.key_bindings).unwrap()
             );
         }
-    }
-
-    #[test]
-    fn the_client_updates_button_moves_the_update_channel_and_is_saved() {
-        let (mut grid, _cleanup) = saving_grid("Client Updates: Weekly");
-        assert_eq!(grid.menu.update_channel(), Channel::Stable);
-
-        assert!(grid.frame(&click(300.0)).clicked_button);
-        assert_eq!(grid.menu.update_channel(), Channel::Nightly);
-        assert!(saved_settings(&grid).nightly_builds);
     }
 
     #[test]

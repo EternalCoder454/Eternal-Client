@@ -248,16 +248,9 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         cfg!(mobile),
     );
 
-    // Pomme's Discord app would advertise Pomme, so Eternal Client leaves
-    // rich presence off.
-    let discord = false;
-    let presence = discord
-        .then(|| {
-            crate::discord::DiscordPresence::start(version)
-                .inspect_err(|e| tracing::warn!("Discord rich presence unavailable: {e}"))
-                .ok()
-        })
-        .flatten();
+    // Eternal: Discord's presence starts from the first frame, once the
+    // settings say whether it is wanted (`AppCore::tick_discord`).
+    let presence = None;
 
     let mut app = App::new(
         version.to_owned(),

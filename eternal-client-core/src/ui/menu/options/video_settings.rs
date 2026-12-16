@@ -25,7 +25,6 @@ pub enum VideoTab {
     Quality,
     Performance,
     Shaders,
-    Updates,
     /// Eternal: settings profiles (`ui/menu/profiles.rs`).
     Profiles,
     /// Eternal: Controls and Mouse Settings, Chat Settings, Accessibility
@@ -39,45 +38,31 @@ pub enum VideoTab {
     Zoom,
     /// Eternal: proximity voice chat (`crate::voice`).
     Voice,
+    /// Eternal: Discord's rich presence (`crate::discord`).
+    Discord,
     /// Eternal: options still being tried out, in red.
     Experimental,
 }
 
 impl VideoTab {
     fn all() -> &'static [VideoTab] {
-        // Phones and tablets don't update themselves (`update::enabled`).
-        if cfg!(mobile) {
-            &[
-                Self::General,
-                Self::Quality,
-                Self::Performance,
-                Self::Shaders,
-                Self::Controls,
-                Self::Chat,
-                Self::Accessibility,
-                Self::Zoom,
-                Self::Plugins,
-                Self::Voice,
-                Self::Profiles,
-                Self::Experimental,
-            ]
-        } else {
-            &[
-                Self::General,
-                Self::Quality,
-                Self::Performance,
-                Self::Shaders,
-                Self::Controls,
-                Self::Chat,
-                Self::Accessibility,
-                Self::Zoom,
-                Self::Plugins,
-                Self::Voice,
-                Self::Profiles,
-                Self::Updates,
-                Self::Experimental,
-            ]
-        }
+        // Eternal: updates are the launcher's job; Settings has no tab for
+        // them.
+        &[
+            Self::General,
+            Self::Quality,
+            Self::Performance,
+            Self::Shaders,
+            Self::Controls,
+            Self::Chat,
+            Self::Accessibility,
+            Self::Zoom,
+            Self::Plugins,
+            Self::Voice,
+            Self::Discord,
+            Self::Profiles,
+            Self::Experimental,
+        ]
     }
 
     /// Eternal: the tab a screen merged into Settings became.
@@ -98,7 +83,6 @@ impl VideoTab {
             Self::Quality => "Quality",
             Self::Performance => "Performance",
             Self::Shaders => "Shaders",
-            Self::Updates => "Updates",
             Self::Profiles => "Profiles",
             Self::Controls => "Controls",
             Self::Chat => "Chat",
@@ -106,6 +90,7 @@ impl VideoTab {
             Self::Plugins => "Plugins",
             Self::Zoom => "Zoom",
             Self::Voice => "Voice Chat",
+            Self::Discord => "Discord",
             Self::Experimental => "Experimental",
         }
     }
@@ -195,6 +180,37 @@ fn anisotropy_name(samples: u8) -> String {
     }
 }
 
+/// Eternal: the Experimental page's warning, over its options.
+const EXPERIMENTAL_WARNING: &str = "These features are still being tried out. They may be \
+     unstable, slow the game down or change in later versions. Turn one off again if \
+     anything goes wrong.";
+
+/// Eternal: what each page is for, in the description panel while no
+/// setting is pointed at.
+fn tab_description(tab: VideoTab) -> &'static str {
+    match tab {
+        VideoTab::General => "The window, the view and the game's other settings screens.",
+        VideoTab::Quality => "How the world looks: lighting, leaves, clouds, particles and more.",
+        VideoTab::Performance => "Settings that trade looks for a higher, steadier framerate.",
+        VideoTab::Shaders => "Shader packs, their own settings, and more packs from Modrinth.",
+        VideoTab::Profiles => {
+            "Named sets of your view, mouse and framerate settings, loaded in one click. \
+             Click a name to rename it."
+        }
+        VideoTab::Controls => "Mouse, keys, movement and inventory handling.",
+        VideoTab::Chat => "How chat looks and what it shows.",
+        VideoTab::Accessibility => "Motion, warnings, sound and text, for easier play.",
+        VideoTab::Plugins => "Turn plugins on and off, and set their options.",
+        VideoTab::Zoom => "The zoom key: how far, how smooth, and how it looks.",
+        VideoTab::Voice => "Proximity voice chat on servers that run it.",
+        VideoTab::Discord => {
+            "What Discord shows your friends while you play: Eternal Client, \"Playing \
+             Minecraft\", and where you are. Turn any piece off, or hide it all."
+        }
+        VideoTab::Experimental => EXPERIMENTAL_WARNING,
+    }
+}
+
 /// Greedy word wrap of `text` to `width`.
 fn wrap(text: &str, width: f32, text_width: &dyn Fn(&str) -> f32) -> Vec<String> {
     let mut lines = Vec::new();
@@ -226,6 +242,13 @@ const DIM: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 const IMPACT: [f32; 4] = common::rgb(0xAAAAAA);
 /// Eternal: group headings.
 const HEADER: [f32; 4] = common::rgb(0xFFFF55);
+/// Eternal: the one highlight colour: the open category, the active
+/// profile, the scrollbar's thumb.
+const ACCENT: [f32; 4] = common::rgb(0x55FFFF);
+/// Eternal: a toggle's value while it is on.
+const ON: [f32; 4] = common::rgb(0x55FF55);
+/// Eternal: the Experimental page's warning.
+const WARNING: [f32; 4] = common::rgb(0xFF5555);
 
 /// Sizes in GUI pixels.
 const MARGIN: f32 = 10.0;
@@ -235,13 +258,17 @@ const TOP: f32 = 24.0;
 const TAB_H: f32 = 18.0;
 /// Eternal: the open category's title over the options.
 const SECTION_TITLE_H: f32 = 12.0;
+/// Eternal: the options column's width, between these as the screen allows.
 const ROW_W: f32 = 210.0;
+const MAX_ROW_W: f32 = 270.0;
 const ROW_H: f32 = 18.0;
 const GROUP_GAP: f32 = 4.0;
 const TRACK_W: f32 = 90.0;
 /// Eternal: the narrowest a slider's track shrinks to beside a long name.
 const MIN_TRACK_W: f32 = 30.0;
 const PANEL_W: f32 = 200.0;
+/// Eternal: the thin scrollbar beside the options.
+const SCROLL_W: f32 = 2.0;
 const DONE_W: f32 = 65.0;
 
 /// Eternal: the pages the old Options screen led to, now the first group of
@@ -786,9 +813,12 @@ impl MainMenu {
                     browse
                 },
             ]],
-            VideoTab::Profiles => super::super::profiles::PROFILES
+            VideoTab::Profiles => self
+                .profile_index()
+                .profiles
                 .iter()
-                .map(|name| {
+                .map(|entry| {
+                    let name = entry.name.as_str();
                     let mut load = button(
                         format!("{LOAD_PROFILE} {name}"),
                         format!(
@@ -821,6 +851,7 @@ impl MainMenu {
             VideoTab::Plugins => self.plugin_groups(),
             VideoTab::Zoom => self.zoom_groups(),
             VideoTab::Voice => self.voice_groups(),
+            VideoTab::Discord => self.discord_groups(),
             // Eternal: options still being tried out.
             VideoTab::Experimental => vec![vec![button(
                 self.generate_distant_label(),
@@ -830,12 +861,6 @@ impl MainMenu {
                  time and disk space.",
                 "Medium",
             )]],
-            VideoTab::Updates => {
-                let (value, tooltip) = client_updates_text(self.update_channel());
-                let mut updates = button(format!("{CLIENT_UPDATES} {value}"), tooltip, "Low");
-                updates.impact = None;
-                vec![vec![updates]]
-            }
         }
     }
 
@@ -855,6 +880,11 @@ impl MainMenu {
         }
         if !settings_search::capturing() && !self.settings_search.field.value().trim().is_empty() {
             return self.build_settings_search(sw, sh, input, text_width_fn, key_bindings);
+        }
+        // Eternal: Esc ends a profile's rename before it leaves Settings.
+        if input.escape && self.renaming_profile.is_some() {
+            self.end_profile_rename(false);
+            return empty_result();
         }
         // Eternal: back to wherever Settings opened from: the title screen,
         // the pause menu, or chat.
@@ -896,24 +926,30 @@ impl MainMenu {
 
         // Eternal: the categories down the left, colour-coded.
         let bottom = sh - px(6.0 + TAB_H + 6.0);
+        // Eternal: the search box heads the categories.
+        self.push_settings_search_box(&mut elements, sw, sh, input, text_width_fn);
         let sidebar = sidebar::push_sidebar(
             &mut elements,
             self.video_tab,
             cursor,
             input.clicked,
             gs,
-            px(TOP),
+            px(TOP + settings_search::BOX_H + 2.0),
             bottom,
         );
         any_hovered |= sidebar.hovered;
         if let Some(tab) = sidebar.clicked {
+            self.end_profile_rename(true);
             self.video_tab = tab;
             self.scroll_offset = 0.0;
             self.active_slider = None;
             any_clicked = true;
         }
         let col_x = sidebar.right + px(8.0);
-        // The open category's name over its options, in its colour.
+        // Eternal: the column widens on a wide screen, leaving room for the
+        // description panel, so long values (a shader pack's name) fit.
+        let row_w = (sw - col_x - px(MARGIN + 8.0 + PANEL_W)).clamp(px(ROW_W), px(MAX_ROW_W));
+        // The open category's name over its options.
         text(
             &mut elements,
             col_x + px(2.0),
@@ -923,31 +959,93 @@ impl MainMenu {
         );
         rect(
             &mut elements,
-            [col_x, px(TOP + SECTION_TITLE_H), px(ROW_W), px(1.0)],
+            [col_x, px(TOP + SECTION_TITLE_H), row_w, px(1.0)],
             self.video_tab.color(),
         );
 
-        // Eternal: the search box, top right.
-        self.push_settings_search_box(&mut elements, sw, sh, input, text_width_fn);
-
         // The options, in groups, scrolled when they overflow.
-        let groups = self.video_groups(self.video_tab, sw, sh);
-        let top = px(TOP + SECTION_TITLE_H + 4.0);
-        let content_h: f32 = groups
-            .iter()
-            .map(|group| px(ROW_H) * group.len() as f32)
-            .sum::<f32>()
-            + px(GROUP_GAP) * groups.len().saturating_sub(1) as f32;
+        let mut groups = self.video_groups(self.video_tab, sw, sh);
+        // Eternal: a page's first heading repeating the title above it goes.
+        if let Some(first) = groups.first_mut()
+            && first.first().is_some_and(|opt| {
+                matches!(opt.control, Control::Header)
+                    && opt.label.eq_ignore_ascii_case(self.video_tab.name())
+            })
+        {
+            first.remove(0);
+            if first.is_empty() {
+                groups.remove(0);
+            }
+        }
+        let mut top = px(TOP + SECTION_TITLE_H + 4.0);
+        // Eternal: Experimental says what it is before its options.
+        if self.video_tab == VideoTab::Experimental {
+            let pad = px(4.0);
+            let line_h = px(10.0);
+            let lines = wrap(EXPERIMENTAL_WARNING, row_w - 2.0 * pad, &text_w);
+            let box_h = lines.len() as f32 * line_h + 2.0 * pad - px(2.0);
+            rect(
+                &mut elements,
+                [col_x, top, row_w, box_h],
+                [0.35, 0.0, 0.0, 0.6],
+            );
+            rect(&mut elements, [col_x, top, px(2.0), box_h], WARNING);
+            for (i, line) in lines.iter().enumerate() {
+                text(
+                    &mut elements,
+                    col_x + pad + px(2.0),
+                    top + pad + i as f32 * line_h,
+                    line,
+                    WARNING,
+                );
+            }
+            top += box_h + px(GROUP_GAP);
+        }
+        let profiles = self.video_tab == VideoTab::Profiles;
+        let content_h: f32 = if profiles {
+            self.profile_rows_height(gs)
+        } else {
+            groups
+                .iter()
+                .map(|group| px(ROW_H) * group.len() as f32)
+                .sum::<f32>()
+                + px(GROUP_GAP) * groups.len().saturating_sub(1) as f32
+        };
         let max_scroll = (content_h - (bottom - top)).max(0.0);
-        let row_w = px(ROW_W);
         self.glide_list(
             common::hit_test(cursor, [col_x, top, row_w, bottom - top]),
             -input.scroll_delta * px(ROW_H),
             max_scroll,
         );
+        // Eternal: a thin scrollbar when the page runs past the bottom.
+        let scroll_x = col_x + row_w + px(2.0);
+        any_hovered |= self.drag_scrollbar(
+            input,
+            scroll_x - px(2.0),
+            top,
+            bottom - top,
+            content_h,
+            gs,
+            px(16.0),
+        );
         #[cfg(feature = "test-harness")]
         {
             self.scroll_max = max_scroll;
+        }
+        if max_scroll > 0.0 {
+            let h = bottom - top;
+            let thumb_h = (h * h / content_h).clamp(px(16.0), h);
+            let thumb_y = top + (self.scroll_offset / max_scroll) * (h - thumb_h);
+            rect(&mut elements, [scroll_x, top, px(SCROLL_W), h], ROW);
+            rect(
+                &mut elements,
+                [scroll_x, thumb_y, px(SCROLL_W), thumb_h],
+                if self.scrollbar_drag.is_some() {
+                    WHITE
+                } else {
+                    ACCENT
+                },
+            );
         }
         elements.push(MenuElement::ScissorPush {
             x: 0.0,
@@ -961,6 +1059,21 @@ impl MainMenu {
         let mut slid: Option<(&'static str, f32)> = None;
         let mut y = top - self.scroll_offset;
         let in_view = |cursor: (f32, f32)| cursor.1 >= top && cursor.1 < bottom;
+        let mut profile_tip: Option<(String, f32)> = None;
+        if profiles {
+            let rows = self.push_profile_rows(
+                &mut elements,
+                [col_x, y, row_w],
+                (top, bottom),
+                input,
+                text_width_fn,
+                gs,
+            );
+            any_hovered |= rows.hovered;
+            any_clicked |= rows.clicked;
+            profile_tip = rows.tip;
+        }
+        let groups = if profiles { Vec::new() } else { groups };
         for group in &groups {
             for opt in group {
                 let area = [col_x, y, row_w, px(ROW_H)];
@@ -988,6 +1101,12 @@ impl MainMenu {
                 any_hovered |= hovered;
                 rect(&mut elements, area, if hovered { ROW_HOVERED } else { ROW });
                 let (name, value) = split_label(&opt.label);
+                // Eternal: a row that opens a screen of its own drops the
+                // dots for an arrow at its end.
+                let submenu = value.is_empty() && name.ends_with("...");
+                let name = name.strip_suffix("...").unwrap_or(name);
+                let toggle =
+                    matches!(opt.control, Control::Button) && (value == "On" || value == "Off");
                 // Eternal: a value too long for the row (a shader pack's file
                 // name) is cut with an ellipsis instead of drawing over the
                 // name.
@@ -1080,6 +1199,60 @@ impl MainMenu {
                             slid = Some((prefix, (frac + steps as f32 * step).clamp(0.0, 1.0)));
                         }
                     }
+                    _ if submenu => {
+                        text(
+                            &mut elements,
+                            value_right - text_w(">"),
+                            text_y(y, px(ROW_H)),
+                            ">",
+                            if hovered { WHITE } else { DIM },
+                        );
+                        if hovered && input.clicked {
+                            clicked_label = Some(opt.label.clone());
+                        }
+                    }
+                    _ if toggle => {
+                        // Eternal: a box, filled while on, and the value in
+                        // green or grey, so what's active shows at a glance.
+                        let on = value == "On";
+                        let b = px(7.0);
+                        let bx = value_right - b;
+                        let by = y + (px(ROW_H) - b) / 2.0;
+                        let edge = if !opt.enabled {
+                            DIM
+                        } else if on {
+                            ON
+                        } else {
+                            [0.55, 0.55, 0.55, 1.0]
+                        };
+                        rect(&mut elements, [bx, by, b, b], edge);
+                        rect(
+                            &mut elements,
+                            [bx + px(1.0), by + px(1.0), b - px(2.0), b - px(2.0)],
+                            if on && opt.enabled {
+                                ON
+                            } else {
+                                [0.0, 0.0, 0.0, 1.0]
+                            },
+                        );
+                        let value_color = if !opt.enabled {
+                            DIM
+                        } else if on {
+                            ON
+                        } else {
+                            [0.55, 0.55, 0.55, 1.0]
+                        };
+                        text(
+                            &mut elements,
+                            bx - px(4.0) - text_w(&value),
+                            text_y(y, px(ROW_H)),
+                            &value,
+                            value_color,
+                        );
+                        if hovered && input.clicked {
+                            clicked_label = Some(opt.label.clone());
+                        }
+                    }
                     _ => {
                         text(
                             &mut elements,
@@ -1099,37 +1272,57 @@ impl MainMenu {
         }
         elements.push(MenuElement::ScissorPop);
 
-        // The hovered option's description, beside its row.
-        if let Some((opt, row_y)) = hovered_opt {
-            let panel_x = col_x + row_w + px(6.0);
+        // Eternal: the description panel, fixed beside the options: the
+        // hovered option's description, else what the page is for.
+        {
+            let panel_x = col_x + row_w + px(8.0);
             let panel_w = px(PANEL_W).min(sw - panel_x - px(MARGIN));
             if panel_w > px(60.0) {
                 let pad = px(4.0);
                 let line_h = px(10.0);
-                let mut lines: Vec<(String, [f32; 4])> =
-                    wrap(&opt.description, panel_w - 2.0 * pad, &text_w)
-                        .into_iter()
-                        .map(|line| (line, WHITE))
-                        .collect();
-                if let Some(impact) = opt.impact {
+                let mut lines: Vec<(String, [f32; 4])> = Vec::new();
+                let push_wrapped = |lines: &mut Vec<(String, [f32; 4])>, s: &str, color| {
+                    for line in wrap(s, panel_w - 2.0 * pad, &text_w) {
+                        lines.push((line, color));
+                    }
+                };
+                if let Some((opt, _)) = hovered_opt {
+                    let (name, _) = split_label(&opt.label);
+                    push_wrapped(&mut lines, name.trim_end_matches('.'), ACCENT);
                     lines.push((String::new(), WHITE));
-                    lines.push((format!("Performance Impact: {impact}"), IMPACT));
-                }
-                if !opt.enabled {
+                    push_wrapped(&mut lines, &opt.description, WHITE);
+                    if let Some(impact) = opt.impact {
+                        lines.push((String::new(), WHITE));
+                        lines.push((format!("Performance Impact: {impact}"), IMPACT));
+                    }
+                    if !opt.enabled {
+                        lines.push((String::new(), WHITE));
+                        lines.push(("Not available here.".to_owned(), IMPACT));
+                    }
+                } else if let Some((tip, _)) = &profile_tip {
+                    push_wrapped(&mut lines, tip, WHITE);
+                } else {
+                    push_wrapped(&mut lines, self.video_tab.name(), ACCENT);
                     lines.push((String::new(), WHITE));
-                    lines.push(("Not available here.".to_owned(), IMPACT));
+                    push_wrapped(&mut lines, tab_description(self.video_tab), DIM);
+                    lines.push((String::new(), WHITE));
+                    push_wrapped(&mut lines, "Point at a setting to read about it.", DIM);
                 }
-                let panel_h = lines.len() as f32 * line_h + 2.0 * pad - px(2.0);
-                let panel_y = row_y.max(top).min(sh - px(MARGIN) - panel_h);
+                let panel_y = px(TOP + SECTION_TITLE_H + 4.0);
+                let panel_h =
+                    (lines.len() as f32 * line_h + 2.0 * pad - px(2.0)).min(bottom - panel_y);
                 rect(&mut elements, [panel_x, panel_y, panel_w, panel_h], PANEL);
+                rect(
+                    &mut elements,
+                    [panel_x, panel_y, panel_w, px(1.0)],
+                    self.video_tab.color(),
+                );
                 for (i, (line, color)) in lines.iter().enumerate() {
-                    text(
-                        &mut elements,
-                        panel_x + pad,
-                        panel_y + pad + i as f32 * line_h,
-                        line,
-                        *color,
-                    );
+                    let ly = panel_y + pad + i as f32 * line_h;
+                    if ly + line_h > panel_y + panel_h + px(2.0) {
+                        break;
+                    }
+                    text(&mut elements, panel_x + pad, ly, line, *color);
                 }
             }
         }
@@ -1177,6 +1370,7 @@ impl MainMenu {
                 self.apply_plugin_click(&label, key_bindings);
             } else if voice {
                 self.apply_voice_click(&label);
+            } else if self.apply_discord_click(&label, key_bindings) {
             } else if label == settings_tabs::KEY_BINDS {
                 self.set_screen(Screen::OptionsKeybinds, key_bindings);
             } else if !self.open_settings_page(&label, key_bindings) {

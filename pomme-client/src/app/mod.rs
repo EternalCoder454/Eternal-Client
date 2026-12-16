@@ -510,9 +510,7 @@ impl App {
                     }
                 };
 
-                if let Some(p) = &mut self.core.presence {
-                    p.set_in_menu(&self.core.version);
-                }
+                self.core.discord_state = crate::discord::PresenceState::InMenu;
 
                 renderer.load_player_skin(
                     &self.core.user,
@@ -1560,13 +1558,15 @@ impl ApplicationHandler for App {
                                 )
                             }
                             ConnectingUpdateResult::JoinGame => {
-                                if let Some(p) = &mut core.presence {
-                                    if world.is_some() {
-                                        p.playing_singleplayer(&core.version);
-                                    } else {
-                                        p.playing_multiplayer(&core.version);
+                                core.discord_state = if world.is_some() {
+                                    crate::discord::PresenceState::Singleplayer {
+                                        world: core.presence_world.clone(),
                                     }
-                                }
+                                } else {
+                                    crate::discord::PresenceState::Multiplayer {
+                                        server: core.presence_server(),
+                                    }
+                                };
                                 // In-game screens use the plain arrow like
                                 // vanilla, not the pointer the branded menu may
                                 // have left set.
@@ -1746,6 +1746,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.core.tick_discord();
         // Vanilla `FramerateLimitTracker` holds its loading screen to 60 fps
         // (`OUT_OF_LEVEL_MENU_LIMIT`).
         if let AppPhase::Setup {

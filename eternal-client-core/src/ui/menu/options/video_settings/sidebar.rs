@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Eternal: Settings' categories down the left side, in place of the row of
-//! tabs across the top. They come in groups (Video, Game, Client), each with
-//! a colour of its own, vanilla's formatting colours, shown as a strip
-//! beside its name and as the name's colour while it is open. Experimental
-//! sits apart at the bottom, in red.
+//! tabs across the top. They come in groups (Video, Game, Client); the open
+//! one is marked by a strip and its name in the one highlight colour.
+//! Experimental sits apart at the bottom, in red.
 
 use super::*;
 
@@ -45,8 +44,8 @@ fn sections() -> Vec<(&'static str, Vec<VideoTab>)> {
             pick(&[
                 VideoTab::Zoom,
                 VideoTab::Plugins,
+                VideoTab::Discord,
                 VideoTab::Profiles,
-                VideoTab::Updates,
             ]),
         ),
         ("", pick(&[VideoTab::Experimental])),
@@ -54,23 +53,14 @@ fn sections() -> Vec<(&'static str, Vec<VideoTab>)> {
 }
 
 impl VideoTab {
-    /// The category's colour: one of vanilla's formatting colours.
+    /// The category's colour: one highlight for every category, so the
+    /// sidebar stays calm; Experimental alone keeps red, as a warning.
     pub fn color(self) -> [f32; 4] {
-        common::rgb(match self {
-            Self::General => 0x55FFFF,       // aqua
-            Self::Quality => 0x55FF55,       // green
-            Self::Performance => 0xFFAA00,   // gold
-            Self::Shaders => 0xFF55FF,       // light purple
-            Self::Controls => 0x5555FF,      // blue
-            Self::Chat => 0xFFFF55,          // yellow
-            Self::Accessibility => 0x00AAAA, // dark aqua
-            Self::Voice => 0x00AA00,         // dark green
-            Self::Zoom => 0xAA0000,          // dark red
-            Self::Plugins => 0xAA00AA,       // purple
-            Self::Profiles => 0xAAAAAA,      // grey
-            Self::Updates => 0xFFFFFF,       // white
-            Self::Experimental => 0xFF5555,  // red
-        })
+        if self == Self::Experimental {
+            common::rgb(0xFF5555)
+        } else {
+            ACCENT
+        }
     }
 }
 
@@ -145,18 +135,16 @@ pub fn push_sidebar(
                 corner_radius: 0.0,
                 color: if is_open || hovered { ROW_HOVERED } else { ROW },
             });
-            let mut strip = color;
-            if !is_open {
-                strip[3] = 0.55;
+            if is_open {
+                elements.push(MenuElement::Rect {
+                    x,
+                    y,
+                    w: px(STRIP_W),
+                    h: entry_h,
+                    corner_radius: 0.0,
+                    color,
+                });
             }
-            elements.push(MenuElement::Rect {
-                x,
-                y,
-                w: px(STRIP_W),
-                h: entry_h,
-                corner_radius: 0.0,
-                color: strip,
-            });
             let name = tab.name();
             elements.push(MenuElement::Text {
                 x: x + px(STRIP_W + 5.0),

@@ -19,11 +19,13 @@ pub enum MenuUpdateResult {
 /// on failure the menu shows why.
 pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpdateResult {
     // Vanilla `quickplay.error.invalid_identifier`.
+    let mut world_name = String::new();
     let opened = core
         .menu
         .world_to_launch(folder)
         .ok_or_else(|| "Could not find a world with the provided identifier".to_owned())
         .and_then(|(summary, dir)| {
+            world_name = summary.name.clone();
             singleplayer::open(
                 &summary,
                 &dir,
@@ -43,6 +45,7 @@ pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpd
         }
     };
     core.menu.world_played(folder);
+    core.presence_world = world_name;
     core.audio.stop_menu_music();
     core.begin_server_packs(None);
     let username = core.user.username.clone();

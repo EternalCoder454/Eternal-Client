@@ -1118,6 +1118,12 @@ pub struct AppCore {
     /// Eternal: Zoom (`crate::zoom`), built in.
     pub zoom: crate::zoom::Zoom,
     pub presence: Option<DiscordPresence>,
+    /// Eternal: whether the presence has been started once (it starts when
+    /// first enabled), and what it should show.
+    presence_tried: bool,
+    pub discord_state: crate::discord::PresenceState,
+    /// Eternal: the singleplayer world's name, for the presence.
+    pub presence_world: String,
     pub display_mode: DisplayMode,
     display_mode_override: Option<DisplayMode>,
     /// The windowed size the window opens at (`--width`/`--height`).
@@ -1322,6 +1328,9 @@ impl AppCore {
             zoom: crate::zoom::Zoom::load(&data_dirs.game_dir),
             user,
             presence,
+            presence_tried: false,
+            discord_state: crate::discord::PresenceState::Loading,
+            presence_world: String::new(),
             display_mode,
             display_mode_override: None,
             window_size,
@@ -1869,6 +1878,37 @@ impl AppCore {
         self.menu.simulation_distance as u8
     }
 
+    /// Eternal: keeps Discord's presence in step with Settings and where
+    /// the player is; it starts the first time it is enabled. Called every
+    /// frame; nothing is sent unless something changed.
+    pub fn tick_discord(&mut self) {
+        if cfg!(feature = "test-harness") {
+            return;
+        }
+        let options = &self.menu.discord;
+        if self.presence.is_none() && options.enabled && !self.presence_tried {
+            self.presence_tried = true;
+            self.presence =
+                DiscordPresence::start(crate::update::version(), &self.version, options.clone());
+        }
+        if let Some(p) = &self.presence {
+            p.set_options(options);
+            p.set_state(self.discord_state.clone());
+        }
+    }
+
+    /// Eternal: the joined server's name for the presence: its server list
+    /// name, else its address.
+    pub fn presence_server(&self) -> String {
+        self.joined_server.as_ref().map_or_else(String::new, |s| {
+            if s.name.trim().is_empty() || s.name == "Minecraft Server" {
+                s.address.clone()
+            } else {
+                s.name.clone()
+            }
+        })
+    }
+
     /// Every return from a world or server, before the title screen shows.
     /// Vanilla builds a fresh `TitleScreen` here, which rolls a new splash.
     pub fn return_to_menu(&mut self, gfx: &mut Gfx) {
@@ -1877,9 +1917,7 @@ impl AppCore {
         // Leaving the world still retires it if resource preparation failed.
         gfx.renderer.clear_chunk_meshes();
         gfx.renderer.reset_distant();
-        if let Some(p) = &mut self.presence {
-            p.set_in_menu(&self.version);
-        }
+        self.discord_state = crate::discord::PresenceState::InMenu;
         self.apply_cursor_grab(&gfx.window, None);
         self.menu.splash = None;
         self.menu.pick_splash();

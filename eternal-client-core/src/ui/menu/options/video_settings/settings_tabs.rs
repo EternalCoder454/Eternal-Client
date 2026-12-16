@@ -102,6 +102,14 @@ fn setting_slider(
 }
 
 /// A group's heading.
+/// Eternal: Settings > Discord's rows.
+pub const DISCORD_PRESENCE: &str = "Rich Presence:";
+pub const DISCORD_STATUS: &str = "Show Status:";
+pub const DISCORD_SERVER: &str = "Show Server Name:";
+pub const DISCORD_WORLD: &str = "Show World Name:";
+pub const DISCORD_TIME: &str = "Show Play Time:";
+pub const DISCORD_VERSION: &str = "Show Minecraft Version:";
+
 fn header(text: impl Into<String>) -> Opt {
     Opt {
         label: text.into(),
@@ -790,5 +798,85 @@ mod tests {
         assert!((unfrac(f, SENSITIVITY_RANGE) - 1.0).abs() < 1e-6);
         assert_eq!(zoom_text(&Settings::default(), 4), "4.0x");
         assert_eq!(zoom_text(&Settings::default(), 12), "64x");
+    }
+}
+
+impl MainMenu {
+    /// Eternal: Settings > Discord.
+    pub(super) fn discord_groups(&self) -> Vec<Vec<Opt>> {
+        let d = &self.discord;
+        let row = |label: &str, on: bool, description: &str, enabled: bool| {
+            let mut opt = button(format!("{label} {}", on_off(on)), description, "Low");
+            opt.impact = None;
+            opt.enabled = enabled;
+            opt
+        };
+        vec![
+            vec![row(
+                DISCORD_PRESENCE,
+                d.enabled,
+                "Shows Eternal Client on your Discord profile while you play. Off hides it \
+                 entirely.",
+                true,
+            )],
+            vec![
+                header("Shown"),
+                row(
+                    DISCORD_STATUS,
+                    d.show_status,
+                    "Whether you're in the menus, in a singleplayer world or on a server.",
+                    d.enabled,
+                ),
+                row(
+                    DISCORD_SERVER,
+                    d.show_server && d.show_status,
+                    "The server's name from your server list. A bare IP address is never \
+                     shown.",
+                    d.enabled && d.show_status,
+                ),
+                row(
+                    DISCORD_WORLD,
+                    d.show_world && d.show_status,
+                    "The name of the singleplayer world you're in.",
+                    d.enabled && d.show_status,
+                ),
+                row(
+                    DISCORD_TIME,
+                    d.show_time,
+                    "How long you've been in the current menu, world or server.",
+                    d.enabled,
+                ),
+                row(
+                    DISCORD_VERSION,
+                    d.show_version,
+                    "The Minecraft version after \"Playing Minecraft\".",
+                    d.enabled,
+                ),
+            ],
+        ]
+    }
+
+    /// Eternal: a click on one of Settings > Discord's rows. True when it
+    /// was one.
+    pub fn apply_discord_click(&mut self, label: &str, key_bindings: &KeyBindings) -> bool {
+        let d = &mut self.discord;
+        let flag = if label.starts_with(DISCORD_PRESENCE) {
+            &mut d.enabled
+        } else if label.starts_with(DISCORD_STATUS) {
+            &mut d.show_status
+        } else if label.starts_with(DISCORD_SERVER) {
+            &mut d.show_server
+        } else if label.starts_with(DISCORD_WORLD) {
+            &mut d.show_world
+        } else if label.starts_with(DISCORD_TIME) {
+            &mut d.show_time
+        } else if label.starts_with(DISCORD_VERSION) {
+            &mut d.show_version
+        } else {
+            return false;
+        };
+        *flag = !*flag;
+        self.save_settings(key_bindings);
+        true
     }
 }

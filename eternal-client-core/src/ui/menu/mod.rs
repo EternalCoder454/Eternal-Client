@@ -125,6 +125,9 @@ struct Settings {
     advanced_item_tooltips: bool,
     #[serde(default = "default_true")]
     vignette: bool,
+    /// Eternal: what Discord's presence shows.
+    #[serde(default)]
+    discord: crate::discord::DiscordOptions,
     // Eternal: a pulsing red screen edge below 20% health.
     #[serde(default)]
     low_health_warning: bool,
@@ -527,6 +530,7 @@ impl Default for Settings {
             advanced_item_tooltips: false,
             show_autosave_indicator: true,
             vignette: true,
+            discord: Default::default(),
             low_health_warning: false,
             entity_shadows: true,
             entity_culling: true,
@@ -1240,6 +1244,8 @@ pub struct MainMenu {
     pub advanced_item_tooltips: bool,
     pub show_autosave_indicator: bool,
     pub vignette: bool,
+    /// Eternal: what Discord's presence shows (`crate::discord`).
+    pub discord: crate::discord::DiscordOptions,
     /// Eternal: the low-health screen edge warning.
     pub low_health_warning: bool,
     pub entity_shadows: bool,
@@ -1396,6 +1402,9 @@ pub struct MainMenu {
     keybind_seen: String,
     /// Eternal: Options' search over every settings screen.
     settings_search: options::video_settings::settings_search::Ui,
+    /// Eternal: the settings profile being renamed, and its name field.
+    renaming_profile: Option<String>,
+    profile_name: TextFieldState,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1539,6 +1548,7 @@ impl MainMenu {
             advanced_item_tooltips: settings.advanced_item_tooltips,
             show_autosave_indicator: settings.show_autosave_indicator,
             vignette: settings.vignette,
+            discord: settings.discord.clone(),
             low_health_warning: settings.low_health_warning,
             entity_shadows: settings.entity_shadows,
             entity_culling: settings.entity_culling,
@@ -1660,6 +1670,8 @@ impl MainMenu {
             shader_keys: Default::default(), // Eternal
             keybind_seen: String::new(),     // Eternal
             settings_search: options::video_settings::settings_search::Ui::new(), // Eternal
+            renaming_profile: None,          // Eternal
+            profile_name: TextFieldState::new(profiles::MAX_NAME), // Eternal
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.
@@ -1922,6 +1934,7 @@ impl MainMenu {
                 advanced_item_tooltips: self.advanced_item_tooltips,
                 show_autosave_indicator: self.show_autosave_indicator,
                 vignette: self.vignette,
+                discord: self.discord.clone(),
                 low_health_warning: self.low_health_warning,
                 entity_shadows: self.entity_shadows,
                 entity_culling: self.entity_culling,
