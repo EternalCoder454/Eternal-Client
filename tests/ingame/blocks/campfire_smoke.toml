@@ -1,0 +1,63 @@
+# Vanilla `CampfireBlockEntity.particleTick`: a lit campfire puffs its smoke
+# (`campfire_cosy_smoke`) up into the air, which the client makes itself.
+# The puffs are random, so the shots are compared by how much differs, and
+# the script leaves deterministic mode off so the client makes them.
+
+deterministic = false
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 820.5 -60 812.5 0 -25"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+# The server has the spot loaded once its ground has arrived.
+[[step]]
+expect = { block = "grass_block", at = [820, -61, 820] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/setblock 820 -60 820 minecraft:campfire[lit=false]"
+
+[[step]]
+expect = { synced = true }
+
+# Looking well above the fire, so its own flames stay out of the shots.
+[[step]]
+look_at = [820.5, -52, 820.5]
+
+[[step]]
+screenshot = "unlit"
+
+[[step]]
+chat = "/setblock 820 -60 820 minecraft:campfire[lit=true]"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+expect = { block = "campfire", at = [820, -60, 820], block_entity = "campfire" }
+timeout_ms = 5000
+
+# Game time on purpose: smoke rises for a few seconds before there is a
+# column of it.
+[[step]]
+wait_ticks = 80
+
+[[step]]
+screenshot = "lit"
+
+[[step]]
+differ_screenshots = ["unlit", "lit"]
+min_differing_pixels = 3000

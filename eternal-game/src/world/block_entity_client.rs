@@ -569,6 +569,38 @@ fn conduit_frame_blocks(
     found
 }
 
+/// `CampfireBlockEntity.particleTick`, which runs only for a lit campfire:
+/// its smoke and its cooking smoke, as `(kind, position, velocity)`.
+pub fn campfire_particles(
+    chunks: &ChunkStore,
+    blocks: &BlockRegistry,
+) -> Vec<(crate::particle::ServerParticleKind, DVec3, DVec3)> {
+    use eternal_world::block::direction::Direction;
+    let mut out = Vec::new();
+    for (pos, entity) in chunks.block_entities.client_states() {
+        let ClientState::Campfire(slots) = &entity.client else {
+            continue;
+        };
+        let data = blocks.block_state_data(chunks.get_block_state(pos.x, pos.y, pos.z));
+        let props = data.properties();
+        if props.get("lit") != Some("true") {
+            continue;
+        }
+        let facing = match props.get("facing") {
+            Some("north") => Direction::North,
+            Some("west") => Direction::West,
+            Some("east") => Direction::East,
+            _ => Direction::South,
+        };
+        let signal = props.get("signal_fire") == Some("true");
+        let cooking = std::array::from_fn(|i| slots[i].is_some());
+        out.extend(crate::particle::campfire_particles(
+            *pos, signal, facing, cooking,
+        ));
+    }
+    out
+}
+
 /// One game tick of every block entity's client state, as vanilla's client
 /// runs them: bells, enchanting tables' books, skulls (which read their
 /// block's `powered`) and conduits (which look their frame up every 40

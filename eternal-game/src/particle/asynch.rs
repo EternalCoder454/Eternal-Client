@@ -124,23 +124,27 @@ fn run(
         chunks: &mirror.store,
         table: block_state_table,
     };
-    let parts: Vec<Vec<Particle>> = old
+    let parts: Vec<(Vec<Particle>, Vec<Particle>)> = old
         .par_chunks(GRAIN)
         .map(|chunk| {
             let mut out = Vec::with_capacity(chunk.len());
+            let mut spawned = Vec::new();
             for p in chunk {
                 let mut p = p.clone();
-                if p.tick(&mirror.store, block_state_table, sprites) {
+                if p.tick_spawning(&mirror.store, block_state_table, sprites, &mut spawned) {
                     p.light_cache = p.light(&world);
                     out.push(p);
                 }
             }
-            out
+            (out, spawned)
         })
         .collect();
-    let mut next = Vec::with_capacity(parts.iter().map(Vec::len).sum::<usize>() + pending.len());
-    for part in parts {
+    let mut next =
+        Vec::with_capacity(parts.iter().map(|p| p.0.len()).sum::<usize>() + pending.len());
+    for (part, spawned) in parts {
         next.extend(part);
+        // Vanilla adds what a tick spawns after the tick, unticked.
+        pending.extend(spawned);
     }
     pending.par_chunks_mut(GRAIN).for_each(|chunk| {
         chunk
@@ -265,6 +269,7 @@ mod tests {
             bubble: AtlasRegion::UNIT,
             lava: AtlasRegion::UNIT,
             soul_flame: AtlasRegion::UNIT,
+            big_smoke: [AtlasRegion::UNIT; 12],
         }
     }
 

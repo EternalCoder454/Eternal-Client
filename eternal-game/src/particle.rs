@@ -30,7 +30,10 @@ pub use cull::ViewCull;
 mod water;
 // Eternal: crit and enchanted hit particles, and the tracking emitter.
 mod combat;
+// Eternal: campfire smoke.
+mod campfire;
 pub use asynch::{enabled as async_enabled, set_enabled as set_async};
+pub use campfire::campfire_particles;
 pub use combat::CombatParticle;
 pub use water::water_entry_particles;
 
@@ -102,12 +105,14 @@ enum Kind {
     Lava,
     /// Eternal: `CritParticle`, see `combat.rs`.
     Crit,
+    /// Eternal: `CampfireSmokeParticle`, see `campfire.rs`: translucent.
+    CampfireSmoke,
 }
 
 impl Kind {
     /// Vanilla `SingleQuadParticle.getLayer`.
     fn translucent(&self) -> bool {
-        matches!(self, Kind::EndRod)
+        matches!(self, Kind::EndRod | Kind::CampfireSmoke)
     }
 }
 
@@ -334,7 +339,8 @@ impl Particle {
             | Kind::Poof
             | Kind::Nautilus
             | Kind::Splash
-            | Kind::Bubble => self.size,
+            | Kind::Bubble
+            | Kind::CampfireSmoke => self.size,
         }
     }
 
@@ -349,7 +355,8 @@ impl Particle {
             | Kind::Crit
             | Kind::Nautilus
             | Kind::Splash
-            | Kind::Bubble => {
+            | Kind::Bubble
+            | Kind::CampfireSmoke => {
                 let at = self.pos.floor().as_ivec3();
                 let loaded = world
                     .chunks
@@ -446,15 +453,31 @@ impl Particle {
     }
 
     /// Vanilla `Particle.tick`. Returns false when the particle expires.
+    #[cfg(test)]
     fn tick(
         &mut self,
         chunks: &ChunkStore,
         block_state_table: BlockStateTable,
         sprites: &ParticleSprites,
     ) -> bool {
+        self.tick_spawning(chunks, block_state_table, sprites, &mut Vec::new())
+    }
+
+    /// [`Self::tick`], with the particles it spawns (a lava pop's smoke)
+    /// going into `spawned`.
+    fn tick_spawning(
+        &mut self,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+        sprites: &ParticleSprites,
+        spawned: &mut Vec<Particle>,
+    ) -> bool {
         // Eternal: the water particles and the lava pop tick on their own.
         if matches!(self.kind, Kind::Splash | Kind::Bubble | Kind::Lava) {
-            return self.tick_water(chunks, block_state_table, sprites);
+            return self.tick_water(chunks, block_state_table, sprites, spawned);
+        }
+        if let Kind::CampfireSmoke = self.kind {
+            return self.tick_campfire_smoke(chunks, block_state_table);
         }
         self.prev_pos = self.pos;
         if self.age >= self.lifetime {
@@ -483,7 +506,7 @@ impl Particle {
             }
             // `HugeExplosionParticle.tick` never moves.
             Kind::Explosion | Kind::Nautilus => {}
-            Kind::Splash | Kind::Bubble | Kind::Lava => unreachable!(),
+            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke => unreachable!(),
         }
         if self.speed_up_when_y_blocked && self.pos.y == self.prev_pos.y {
             self.vel.x *= 1.1;
@@ -501,7 +524,7 @@ impl Particle {
                 self.color[1] *= 0.96;
                 self.color[2] *= 0.9;
             }
-            Kind::Splash | Kind::Bubble | Kind::Lava => unreachable!(),
+            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke => unreachable!(),
             // `BaseAshSmokeParticle.tick`: `setSpriteFromAge`.
             Kind::Smoke | Kind::Poof => {
                 self.set_sprite(&sprites.generic[self.sprite_index(sprites.generic.len())])
@@ -630,6 +653,7 @@ pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
         &[NAUTILUS_SPRITE],
         &[combat::CRIT_SPRITE],
         &water::SPLASH_SPRITES,
+        &campfire::BIG_SMOKE_SPRITES,
         &[
             water::BUBBLE_SPRITE,
             water::LAVA_SPRITE,
@@ -656,6 +680,8 @@ pub(crate) struct ParticleSprites {
     bubble: AtlasRegion,
     lava: AtlasRegion,
     soul_flame: AtlasRegion,
+    /// Eternal: the campfire smokes' `big_smoke`.
+    big_smoke: [AtlasRegion; 12],
 }
 
 /// Vanilla `WeightedRandom.getTotalWeight`.
@@ -766,6 +792,9 @@ pub enum ServerParticleKind {
     Poof,
     /// `ParticleTypes.SMOKE`.
     Smoke,
+    /// `ParticleTypes.CAMPFIRE_COSY_SMOKE` and `CAMPFIRE_SIGNAL_SMOKE`.
+    CampfireCosySmoke,
+    CampfireSignalSmoke,
     /// `ParticleTypes.LARGE_SMOKE`.
     LargeSmoke,
     /// `ParticleTypes.FLAME`.
@@ -800,6 +829,8 @@ impl ServerParticleKind {
             "poof" => Some(Self::Poof),
             "flame" => Some(Self::Flame),
             "smoke" => Some(Self::Smoke),
+            "campfire_cosy_smoke" => Some(Self::CampfireCosySmoke),
+            "campfire_signal_smoke" => Some(Self::CampfireSignalSmoke),
             _ => None,
         }
     }
@@ -816,6 +847,9 @@ impl ServerParticleKind {
             | Self::Bubble
             | Self::Lava
             | Self::SoulFireFlame => false,
+            // `ParticleTypes.register("campfire_cosy_smoke", true)`, and the
+            // signal smoke likewise.
+            Self::CampfireCosySmoke | Self::CampfireSignalSmoke => true,
             // `ParticleTypes.register("poof", true)`.
             Self::Poof => true,
             // `ParticleTypes.register("explosion", true)`.
@@ -906,6 +940,7 @@ impl ParticleStore {
             bubble: uv_map.get_region(water::BUBBLE_SPRITE),
             lava: uv_map.get_region(water::LAVA_SPRITE),
             soul_flame: uv_map.get_region(water::SOUL_FIRE_FLAME_SPRITE),
+            big_smoke: campfire::BIG_SMOKE_SPRITES.map(|k| uv_map.get_region(k)),
         };
         Self {
             particles: Vec::new(),
@@ -1319,6 +1354,15 @@ impl ParticleStore {
                 self.push(Particle::bubble(pos, vel, &self.sprites.bubble))
             }
             ServerParticleKind::Lava => self.push(Particle::lava(pos, &self.sprites.lava)),
+            ServerParticleKind::CampfireCosySmoke | ServerParticleKind::CampfireSignalSmoke => {
+                let signal = kind == ServerParticleKind::CampfireSignalSmoke;
+                self.push(Particle::campfire_smoke(
+                    pos,
+                    vel,
+                    signal,
+                    &self.sprites.big_smoke,
+                ))
+            }
             ServerParticleKind::SoulFireFlame => {
                 self.push(Particle::flame(pos, vel, &self.sprites.soul_flame))
             }
@@ -1393,8 +1437,10 @@ impl ParticleStore {
         }
         self.leave_async();
         let sprites = &self.sprites;
+        let mut spawned = Vec::new();
         self.particles
-            .retain_mut(|p| p.tick(chunks, block_state_table, sprites));
+            .retain_mut(|p| p.tick_spawning(chunks, block_state_table, sprites, &mut spawned));
+        self.pending.append(&mut spawned);
         self.tick_emitters();
         self.tick_tracking(None); // Eternal: crit emitters
         self.particles.append(&mut self.pending);
@@ -1581,6 +1627,7 @@ mod tests {
             bubble: AtlasRegion::UNIT,
             lava: AtlasRegion::UNIT,
             soul_flame: AtlasRegion::UNIT,
+            big_smoke: [AtlasRegion::UNIT; 12],
         }
     }
 

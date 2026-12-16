@@ -419,6 +419,11 @@ impl BlockEntities {
         self.columns.values_mut().flat_map(HashMap::iter_mut)
     }
 
+    /// Eternal: every block entity, to read its client state.
+    pub fn client_states(&self) -> impl Iterator<Item = (&BlockPos, &StoredBlockEntity)> {
+        self.columns.values().flat_map(HashMap::iter)
+    }
+
     /// Eternal: [`Self::client_states_mut`] for the entry at `pos`.
     pub fn client_state_mut(&mut self, pos: &BlockPos) -> Option<&mut StoredBlockEntity> {
         self.columns

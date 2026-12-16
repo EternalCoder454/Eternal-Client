@@ -3,8 +3,11 @@
 //! (their fluids' `animateTick`) and a lit campfire's crackle. Our own port
 //! of the documented behaviour; each draw order follows vanilla's.
 //!
-//! TODO: the dripping water and lava particles, the underwater and campfire
-//! smoke particles, and a lava pop's smoke trail.
+//! A campfire's smoke is its block entity's (`block_entity_client::
+//! campfire_particles`).
+//!
+//! TODO: the dripping water and lava particles, and the underwater
+//! particles.
 
 use eternal_world::block::BlockStateData;
 use eternal_world::block::direction::Direction;

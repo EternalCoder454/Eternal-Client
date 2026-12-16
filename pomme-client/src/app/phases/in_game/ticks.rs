@@ -228,6 +228,15 @@ pub(super) fn run_ticks(
             &|id| conduit_target(&game.entity_store, id),
         );
         let camera = gfx.renderer.camera_render_position();
+        if !game.deterministic {
+            for (kind, pos, vel) in eternal_game::world::block_entity_client::campfire_particles(
+                &game.chunk_store,
+                &game.block_registry,
+            ) {
+                game.particle_store
+                    .add_server_particle(kind, false, pos, vel, camera);
+            }
+        }
         for (pos, offset) in nautilus {
             game.particle_store.add_server_particle(
                 ServerParticleKind::Nautilus,

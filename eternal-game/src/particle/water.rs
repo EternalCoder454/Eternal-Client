@@ -109,12 +109,14 @@ impl Particle {
         p
     }
 
-    /// One tick of [`Kind::Splash`], [`Kind::Bubble`] or [`Kind::Lava`].
+    /// One tick of [`Kind::Splash`], [`Kind::Bubble`] or [`Kind::Lava`];
+    /// a lava pop's smoke goes into `spawned`.
     pub(crate) fn tick_water(
         &mut self,
         chunks: &ChunkStore,
         table: BlockStateTable,
-        _sprites: &ParticleSprites,
+        sprites: &ParticleSprites,
+        spawned: &mut Vec<Particle>,
     ) -> bool {
         self.prev_pos = self.pos;
         if self.age >= self.lifetime {
@@ -147,7 +149,12 @@ impl Particle {
                 true
             }
             _ => {
-                // `LavaParticle.tick`: `yd -= 0.03 * gravity`.
+                // `LavaParticle.tick`: a trail of smoke from where it is,
+                // thinning out as it ages.
+                if fastrand::f32() > self.age as f32 / self.lifetime as f32 {
+                    spawned.push(Particle::smoke(self.pos, self.vel, &sprites.generic, 1.0));
+                }
+                // `yd -= 0.03 * gravity`.
                 self.vel.y -= 0.03 * self.gravity;
                 self.move_sized(chunks, table, 0.1);
                 self.vel *= self.friction;
