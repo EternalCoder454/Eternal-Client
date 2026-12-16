@@ -3763,15 +3763,7 @@ impl EntityRenderer {
                 info.walk_anim_speed,
                 &info.sniffer,
             ),
-            AnimationType::Allay => entity_model::compute_allay_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.age_in_ticks,
-                &info.allay,
-            ),
+            AnimationType::Allay => rig("allay"),
             AnimationType::SnowGolem => rig("snow_golem"),
             AnimationType::CopperGolem => entity_model::compute_copper_golem_anim(
                 model,
@@ -3783,11 +3775,7 @@ impl EntityRenderer {
             ),
             AnimationType::Fish => rig("fish"),
             AnimationType::Golem => rig("iron_golem"),
-            AnimationType::Boat => entity_model::compute_boat_anim(
-                model,
-                info.rowing_time_left,
-                info.rowing_time_right,
-            ),
+            AnimationType::Boat => rig("boat"),
             AnimationType::Arrow => rig("arrow"),
             AnimationType::ArmorStand => {
                 entity_model::compute_armor_stand_anim(model, &info.armor_stand)

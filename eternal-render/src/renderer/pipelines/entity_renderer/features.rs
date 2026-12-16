@@ -660,6 +660,12 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set(Param::RigNoseSpeed, info.nose_wobble_speed);
     inputs.set_bool(Param::RigHolding, info.main_hand.is_some());
     inputs.set(Param::RigShake, info.arrow_shake);
+    inputs.set_bool(Param::RigDancing, info.allay.dancing);
+    inputs.set_bool(Param::RigSpinning, info.allay.spinning);
+    inputs.set(Param::RigSpinProgress, info.allay.spinning_progress);
+    inputs.set(Param::RigHoldingProgress, info.allay.holding_progress);
+    inputs.set(Param::RigRowLeft, info.rowing_time_left);
+    inputs.set(Param::RigRowRight, info.rowing_time_right);
     inputs
 }
 

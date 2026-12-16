@@ -255,3 +255,81 @@ write("wither", "Vanilla WitherBossModel.setupAnim.", [
     ("tail.tz", "(-0.5 + mth_sin(var.rib) * 10) - (-0.5 + mth_sin(0.20420352) * 10)"),
     ("center_head.rx", "torad(head_pitch)"), ("center_head.ry", "torad(head_yaw)"), ("center_head.rz", "0"),
 ])
+
+LEG = "cos(limb_swing * 0.6662{}) * 1.4 * limb_speed"
+QUAD_LEGS = [("right_hind_leg.rx", LEG.format("")), ("left_hind_leg.rx", LEG.format(" + pi")),
+             ("right_front_leg.rx", LEG.format(" + pi")), ("left_front_leg.rx", LEG.format(""))]
+
+# Goat: the quadruped walk; ramming (or a baby) holds the head down; a lost
+# horn is hidden.
+write("goat", "Vanilla GoatModel and BabyGoatModel.setupAnim over QuadrupedModel's.", [
+    ("head.rx", "if(rig_ram != 0, rig_ram, is_child, 0.3926991, torad(head_pitch))"),
+    ("head.ry", "torad(head_yaw)"),
+    *QUAD_LEGS,
+    *[(f"{h}_horn.s{a}", f"if(rig_{h}_horn, 1, 0)") for h in ["left", "right"] for a in "xyz"],
+])
+
+# Polar bear: the quadruped walk, rearing up on its hind legs as it stands.
+write("polar_bear", "Vanilla PolarBearModel.setupAnim over QuadrupedModel's.", [
+    ("var.s", "rig_stand * rig_stand"), ("var.age", "if(is_child, 0.5, 1)"),
+    ("head.rx", "torad(head_pitch) + var.s * pi * 0.15"), ("head.ry", "torad(head_yaw)"),
+    ("head.ty", "-var.s * 24"), ("head.tz", "var.s * 13"),
+    ("body.rx", "body.rx + -var.s * pi * 0.35"), ("body.ty", "var.s * var.age * 2"),
+    ("right_hind_leg.rx", LEG.format("")), ("left_hind_leg.rx", LEG.format(" + pi")),
+    ("right_front_leg.rx", LEG.format(" + pi") + " + -var.s * pi * 0.45"),
+    ("left_front_leg.rx", LEG.format("") + " + -var.s * pi * 0.45"),
+    *[(f"{s}_front_leg.t{a}", v) for s in ["right", "left"]
+      for a, v in [("y", "-var.s * var.age * 20"), ("z", "var.s * var.age * 4")]],
+])
+
+# Witch: the villager pose, plus the nose's wobble, lifted while drinking.
+write("witch", "Vanilla WitchModel.setupAnim over VillagerModel's.", [
+    ("head.rx", "torad(head_pitch)"), ("head.ry", "torad(head_yaw)"), ("head.rz", "0"),
+    ("right_leg.rx", "cos(limb_swing * 0.6662) * 1.4 * limb_speed * 0.5"), ("right_leg.ry", "0"), ("right_leg.rz", "0"),
+    ("left_leg.rx", "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed * 0.5"), ("left_leg.ry", "0"), ("left_leg.rz", "0"),
+    ("nose.rx", "if(rig_holding, -0.9, sin(age * rig_nose_speed) * torad(4.5))"), ("nose.ry", "0"),
+    ("nose.rz", "cos(age * rig_nose_speed) * torad(2.5)"),
+    ("nose.ty", "if(rig_holding, 3, 0)"), ("nose.tz", "if(rig_holding, -1.5, 0)"),
+])
+
+# Arrow: it quivers after it hits.
+write("arrow", "Vanilla ArrowModel.setupAnim.", [
+    ("root.rz", "root.rz + if(rig_shake > 0, torad(-sin(rig_shake * 3) * rig_shake), 0)"),
+])
+
+# Allay: wings flap, it bobs while idle, leans forward flying, holds out its
+# arms with an item, and dances (spinning) by a jukebox.
+D = "rig_dancing"
+write("allay", "Vanilla AllayModel.setupAnim.", [
+    ("var.flap", "age * torad(20) + limb_swing"),
+    ("var.amount", "cos(var.flap) * pi * 0.15 + limb_speed"),
+    ("var.bob", "age * torad(9)"),
+    ("var.flying", "min(limb_speed / 0.3, 1)"), ("var.idle", "1 - var.flying"),
+    ("var.dance", "age * torad(8) + limb_speed"), ("var.unspun", "1 - rig_spin_progress"),
+    ("var.hold", "rig_holding_progress"),
+    ("root.rx", "0"),
+    ("root.ry", f"if({D} && rig_spinning, pi * 4 * rig_spin_progress, 0)"),
+    ("root.rz", f"if({D}, cos(var.dance) * torad(16) * var.unspun, 0)"),
+    ("root.ty", "cos(var.bob) * 0.25 * var.idle"),
+    ("head.rx", f"if({D}, 0, torad(head_pitch))"),
+    ("head.ry", f"if({D}, cos(var.dance) * torad(30) * var.unspun, torad(head_yaw))"),
+    ("head.rz", f"if({D}, cos(var.dance) * torad(14) * var.unspun, 0)"),
+    ("body.rx", "var.flying * (pi / 4)"), ("body.ry", "0"), ("body.rz", "0"),
+    ("var.wing", "0.43633232 * var.idle"),
+    ("right_wing.rx", "var.wing"), ("right_wing.ry", "-(pi / 4) + var.amount"), ("right_wing.rz", "0"),
+    ("left_wing.rx", "var.wing"), ("left_wing.ry", "(pi / 4) - var.amount"), ("left_wing.rz", "0"),
+    ("var.arm", "var.hold * lerp(var.flying, -(pi / 3), -1.134464)"),
+    ("var.armbob", "0.43633232 - cos(var.bob + 4.712389) * pi * 0.075 * var.idle * (1 - var.hold)"),
+    ("right_arm.rx", "var.arm"), ("right_arm.ry", "0.27925268 * var.hold"), ("right_arm.rz", "var.armbob"),
+    ("left_arm.rx", "var.arm"), ("left_arm.ry", "-0.27925268 * var.hold"), ("left_arm.rz", "-var.armbob"),
+])
+
+# Boat: each paddle rows with its own timer.
+def paddle(t):
+    return [f"lerp(clamp((sin(-{t}) + 1) / 2, 0, 1), -(pi / 3), -0.2617994)",
+            f"lerp(clamp((sin(-{t} + 1) + 1) / 2, 0, 1), -(pi / 4), pi / 4)"]
+l, r = paddle("rig_row_left"), paddle("rig_row_right")
+write("boat", "Vanilla BoatModel / RaftModel.setupAnim (animatePaddle).", [
+    ("left_paddle.rx", l[0]), ("left_paddle.ry", l[1]), ("left_paddle.rz", "left_paddle.rz"),
+    ("right_paddle.rx", r[0]), ("right_paddle.ry", f"pi - {r[1]}"), ("right_paddle.rz", "right_paddle.rz"),
+])

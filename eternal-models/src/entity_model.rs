@@ -1,6 +1,8 @@
 use std::f32::consts::FRAC_PI_6;
 
-use eternal_core::util::{clamped_lerp, pack_uv};
+#[cfg(test)]
+use eternal_core::util::clamped_lerp;
+use eternal_core::util::pack_uv;
 use eternal_rhi as rhi;
 use glam::{Mat4, Vec2, Vec3};
 
@@ -4706,6 +4708,8 @@ pub struct AllayAnims {
 }
 
 /// Vanilla `AllayModel.setupAnim`.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_allay_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -6074,6 +6078,8 @@ static BABY_RABBIT_HOP: KfAnim = {
 
 /// Vanilla `AbstractBoatModel.setupAnim`'s `animatePaddle`: each paddle
 /// swings and dips with its rowing time; its roll stays at rest.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_boat_anim(
     model: &BakedEntityModel,
     rowing_time_left: f32,

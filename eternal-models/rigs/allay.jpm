@@ -1,0 +1,40 @@
+{
+  "_comment": "Vanilla AllayModel.setupAnim.",
+  "animations": [
+    {
+      "var.flap": "age * torad(20) + limb_swing",
+      "var.amount": "cos(var.flap) * pi * 0.15 + limb_speed",
+      "var.bob": "age * torad(9)",
+      "var.flying": "min(limb_speed / 0.3, 1)",
+      "var.idle": "1 - var.flying",
+      "var.dance": "age * torad(8) + limb_speed",
+      "var.unspun": "1 - rig_spin_progress",
+      "var.hold": "rig_holding_progress",
+      "root.rx": "0",
+      "root.ry": "if(rig_dancing && rig_spinning, pi * 4 * rig_spin_progress, 0)",
+      "root.rz": "if(rig_dancing, cos(var.dance) * torad(16) * var.unspun, 0)",
+      "root.ty": "cos(var.bob) * 0.25 * var.idle",
+      "head.rx": "if(rig_dancing, 0, torad(head_pitch))",
+      "head.ry": "if(rig_dancing, cos(var.dance) * torad(30) * var.unspun, torad(head_yaw))",
+      "head.rz": "if(rig_dancing, cos(var.dance) * torad(14) * var.unspun, 0)",
+      "body.rx": "var.flying * (pi / 4)",
+      "body.ry": "0",
+      "body.rz": "0",
+      "var.wing": "0.43633232 * var.idle",
+      "right_wing.rx": "var.wing",
+      "right_wing.ry": "-(pi / 4) + var.amount",
+      "right_wing.rz": "0",
+      "left_wing.rx": "var.wing",
+      "left_wing.ry": "(pi / 4) - var.amount",
+      "left_wing.rz": "0",
+      "var.arm": "var.hold * lerp(var.flying, -(pi / 3), -1.134464)",
+      "var.armbob": "0.43633232 - cos(var.bob + 4.712389) * pi * 0.075 * var.idle * (1 - var.hold)",
+      "right_arm.rx": "var.arm",
+      "right_arm.ry": "0.27925268 * var.hold",
+      "right_arm.rz": "var.armbob",
+      "left_arm.rx": "var.arm",
+      "left_arm.ry": "-0.27925268 * var.hold",
+      "left_arm.rz": "-var.armbob"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "_comment": "Vanilla BoatModel / RaftModel.setupAnim (animatePaddle).",
+  "animations": [
+    {
+      "left_paddle.rx": "lerp(clamp((sin(-rig_row_left) + 1) / 2, 0, 1), -(pi / 3), -0.2617994)",
+      "left_paddle.ry": "lerp(clamp((sin(-rig_row_left + 1) + 1) / 2, 0, 1), -(pi / 4), pi / 4)",
+      "left_paddle.rz": "left_paddle.rz",
+      "right_paddle.rx": "lerp(clamp((sin(-rig_row_right) + 1) / 2, 0, 1), -(pi / 3), -0.2617994)",
+      "right_paddle.ry": "pi - lerp(clamp((sin(-rig_row_right + 1) + 1) / 2, 0, 1), -(pi / 4), pi / 4)",
+      "right_paddle.rz": "right_paddle.rz"
+    }
+  ]
+}

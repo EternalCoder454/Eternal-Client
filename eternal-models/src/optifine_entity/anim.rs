@@ -271,9 +271,21 @@ pub enum Param {
     RigHolding,
     /// Eternal, rigs only: an arrow's shake after it hit.
     RigShake,
+    /// Eternal, rigs only: an allay dancing.
+    RigDancing,
+    /// Eternal, rigs only: an allay spinning.
+    RigSpinning,
+    /// Eternal, rigs only: its spin progress.
+    RigSpinProgress,
+    /// Eternal, rigs only: an allay's item-holding progress.
+    RigHoldingProgress,
+    /// Eternal, rigs only: a boat's left paddle timer.
+    RigRowLeft,
+    /// Eternal, rigs only: its right paddle timer.
+    RigRowRight,
 }
 
-const PARAMS: [(&str, Param); 96] = [
+const PARAMS: [(&str, Param); 102] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -370,6 +382,12 @@ const PARAMS: [(&str, Param); 96] = [
     ("rig_nose_speed", Param::RigNoseSpeed),
     ("rig_holding", Param::RigHolding),
     ("rig_shake", Param::RigShake),
+    ("rig_dancing", Param::RigDancing),
+    ("rig_spinning", Param::RigSpinning),
+    ("rig_spin_progress", Param::RigSpinProgress),
+    ("rig_holding_progress", Param::RigHoldingProgress),
+    ("rig_row_left", Param::RigRowLeft),
+    ("rig_row_right", Param::RigRowRight),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.

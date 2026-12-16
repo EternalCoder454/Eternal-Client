@@ -51,6 +51,8 @@ const RIGS: &[(&str, &str)] = &[
     ("polar_bear", include_str!("../rigs/polar_bear.jpm")),
     ("witch", include_str!("../rigs/witch.jpm")),
     ("arrow", include_str!("../rigs/arrow.jpm")),
+    ("allay", include_str!("../rigs/allay.jpm")),
+    ("boat", include_str!("../rigs/boat.jpm")),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -529,6 +531,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_allay_and_boat_rigs_pose_as_vanilla() {
+        let mut rng = Rng(71);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        use pomme_registry::builtin::EntityKind;
+        let models = [
+            ("allay", em::bake_allay_model()),
+            ("boat", em::bake_boat(EntityKind::OakBoat).0),
+            ("boat", em::bake_boat(EntityKind::BambooRaft).0),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let a = em::AllayAnims {
+                    dancing: flip(&mut rng),
+                    spinning: flip(&mut rng),
+                    spinning_progress: rng.next(0.0, 1.0),
+                    holding_progress: rng.next(0.0, 1.0),
+                };
+                let (left, right) = (rng.next(-50.0, 50.0), rng.next(-50.0, 50.0));
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::RigDancing, a.dancing);
+                c.inputs.set_bool(Param::RigSpinning, a.spinning);
+                c.inputs.set(Param::RigSpinProgress, a.spinning_progress);
+                c.inputs.set(Param::RigHoldingProgress, a.holding_progress);
+                c.inputs.set(Param::RigRowLeft, left);
+                c.inputs.set(Param::RigRowRight, right);
+                let rust = match *name {
+                    "allay" => {
+                        em::compute_allay_anim(model, c.pitch, c.yaw, c.swing, c.speed, age, &a)
+                    }
+                    _ => em::compute_boat_anim(model, left, right),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -553,6 +593,11 @@ mod tests {
             ("polar_bear", em::bake_polar_bear_model()),
             ("witch", em::bake_witch_model()),
             ("arrow", em::bake_arrow_model()),
+            ("allay", em::bake_allay_model()),
+            (
+                "boat",
+                em::bake_boat(pomme_registry::builtin::EntityKind::OakBoat).0,
+            ),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),
