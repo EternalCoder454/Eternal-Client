@@ -64,8 +64,8 @@ impl DataDirs {
     pub fn installation_location(
         &self,
         version: &str,
-    ) -> crate::resources::packs::InstallationLocation {
-        crate::resources::packs::InstallationLocation {
+    ) -> eternal_resources::packs::InstallationLocation {
+        eternal_resources::packs::InstallationLocation {
             version: version.to_owned(),
             version_metadata: pomme_install::version_metadata_path(&self.versions_dir, version),
             extracted_root: self.versions_dir.join(version).join("extracted"),

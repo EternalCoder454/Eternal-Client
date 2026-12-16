@@ -1789,6 +1789,7 @@ dependencies = [
  "discord-rich-presence",
  "eternal-audio",
  "eternal-bake",
+ "eternal-client-services",
  "eternal-core",
  "eternal-game",
  "eternal-gui",
@@ -1872,6 +1873,33 @@ dependencies = [
  "zip",
  "zstd",
  "zune-inflate",
+]
+
+[[package]]
+name = "eternal-client-services"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crossbeam-channel",
+ "discord-rich-presence",
+ "eternal-audio",
+ "eternal-core",
+ "eternal-http",
+ "eternal-resources",
+ "eternal-server-plugin-api",
+ "flate2",
+ "pomme-auth",
+ "pomme-dirs",
+ "pomme-install",
+ "serde",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "uuid 1.29.3",
+ "winit",
+ "zip",
 ]
 
 [[package]]

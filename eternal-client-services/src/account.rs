@@ -40,7 +40,7 @@ pub async fn restore(store: &dyn SecretStore, preferred: Option<&str>) -> Option
         .and_then(|uuid| accounts.iter().position(|a| same_uuid(&a.uuid, uuid)))
         .map(|i| accounts.swap_remove(i))
         .or_else(|| accounts.pop())?;
-    pomme_auth::try_restore_or_refresh(crate::net::http::client(), store, &chosen.uuid).await
+    pomme_auth::try_restore_or_refresh(eternal_http::client(), store, &chosen.uuid).await
 }
 
 /// Whether two uuids are the same, hyphenated or not.

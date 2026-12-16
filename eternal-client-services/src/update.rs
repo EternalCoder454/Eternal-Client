@@ -44,7 +44,7 @@ pub async fn run(
     let Some(ours) = RELEASE else {
         return Ok(None);
     };
-    let http = crate::net::http::client();
+    let http = eternal_http::client();
     let release = tokio::time::timeout(CHECK_TIMEOUT, client::latest_release(http, channel))
         .await
         .map_err(|_| "timed out".to_owned())??;
@@ -100,7 +100,7 @@ pub fn clean_up() {
         && let Some(dir) = exe.parent()
     {
         remove_leftovers(dir);
-        crate::audio::embedded_openal::remove_bundled_copy(dir);
+        eternal_audio::embedded_openal::remove_bundled_copy(dir);
     }
 }
 
@@ -176,7 +176,7 @@ mod tests {
     }
 
     fn install_dir(label: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = crate::test_util::test_temp_dir(label);
+        let dir = eternal_resources::test_util::test_temp_dir(label);
         std::fs::create_dir_all(&dir).unwrap();
         for (name, body) in files {
             std::fs::write(dir.join(name), body).unwrap();

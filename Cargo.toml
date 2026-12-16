@@ -38,6 +38,7 @@ members = [
     "eternal-game",
     "eternal-text",
     "eternal-render",
+    "eternal-client-services",
     "eternal-client-core",
     "eternal-localserver",
     "plugins/example-hud",

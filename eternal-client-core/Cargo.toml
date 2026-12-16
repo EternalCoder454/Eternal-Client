@@ -36,6 +36,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 
 tracing-appender = "0.2"
 # Eternal: crates split out of this one (2026-12-15).
+eternal-client-services = { path = "../eternal-client-services" }
 eternal-shaderpack = { path = "../eternal-shaderpack" }
 eternal-image = { path = "../eternal-image" }
 eternal-rhi = { path = "../eternal-rhi" }

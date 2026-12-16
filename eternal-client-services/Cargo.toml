@@ -1,0 +1,43 @@
+[package]
+name = "eternal-client-services"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's services outside the game: accounts, self-update, data folders, Discord presence, logging and crash reports, display modes, language names, server plugins, background file writes"
+
+
+[dependencies]
+serde = { workspace = true }
+chrono = { workspace = true }
+zip = { workspace = true }
+tokio = { workspace = true, features = ["tracing", "net", "time"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+tracing-appender = "0.2"
+eternal-http = { path = "../eternal-http" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-core = { path = "../eternal-core" }
+eternal-audio = { path = "../eternal-audio" }
+pomme-dirs = { path = "../pomme-dirs" }
+pomme-install = { path = "../pomme-install" }
+eternal-server-plugin-api = { path = "../eternal-server-plugin-api", features = ["host"] }
+winit = { version = "0.30", features = ["rwh_06"] }
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+uuid = { version = "1", features = ["v4"] }
+crossbeam-channel = "0.5"
+discord-rich-presence = "1.1"
+
+# Android has no OS credential store for pomme-auth (see `account::store`).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+pomme-auth = { path = "../pomme-auth", features = ["keyring"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+pomme-auth = { path = "../pomme-auth" }
+
+[dev-dependencies]
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+eternal-audio = { path = "../eternal-audio", features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -4,10 +4,10 @@
 //! `servers.json`) on the frame of the click: a file created, written and
 //! renamed while the frame waited, a millisecond on a quick SSD and far more
 //! on a slow disk or behind an antivirus. They're handed to one writer
-//! thread instead, which writes each file as [`crate::util::write_atomic`]
-//! does. Writes to one file land in the order they were asked for, and when
-//! several wait at once only the newest is written. [`flush`] waits for
-//! them all, for the game's exit.
+//! thread instead, which writes each file as
+//! [`eternal_core::util::write_atomic`] does. Writes to one file land in the
+//! order they were asked for, and when several wait at once only the newest is
+//! written. [`flush`] waits for them all, for the game's exit.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -59,7 +59,7 @@ fn write_now(path: &std::path::Path, bytes: &[u8], what: &str) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(error) = crate::util::write_atomic(path, bytes) {
+    if let Err(error) = eternal_core::util::write_atomic(path, bytes) {
         tracing::warn!("Failed to save {what} to {}: {error}", path.display());
     }
 }

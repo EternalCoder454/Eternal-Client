@@ -5,7 +5,7 @@ pub mod bg_load;
 mod credits;
 mod debug_options;
 // Eternal: options and server list saves, off the main thread.
-pub mod disk_writer;
+pub use eternal_client_services::disk_writer; // Eternal: in eternal-client-services (2026-12-16)
 // Eternal: GPUI pages inside the game. No screen uses them since Plugins
 // joined Settings as a Java-style tab; kept for menus still to come.
 #[cfg(feature = "eternal-ui")]
