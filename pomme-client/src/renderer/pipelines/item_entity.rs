@@ -106,6 +106,18 @@ struct MeshEntry {
     translucent: bool,
     bounds_min: glam::Vec3,
     bounds_max: glam::Vec3,
+    /// Eternal: the [`ItemEntityPipeline::clock`] it was last looked up at.
+    last_used: std::cell::Cell<u64>,
+}
+
+/// Eternal: how many meshes of on-demand item combinations
+/// (`<definition>#c<parts>`) stay built before the least recently drawn are
+/// freed, down to three quarters of it. A server's vehicles can have tens of
+/// thousands of combinations; without a bound each new one stays for good.
+const COMBINATION_MESHES_KEPT: usize = 256;
+
+fn is_combination(name: &str) -> bool {
+    name.contains("#c")
 }
 
 /// The per-frame tint palette, `ItemPipelineShared::tints`.
@@ -619,6 +631,13 @@ pub struct ItemEntityPipeline {
     draw_memo: draw_memo::ItemDrawMemo,
     /// Eternal: the last `draw`'s upload order, kept for its allocation.
     order: Vec<u32>,
+    /// Eternal: counts `draw`s, to tell which meshes were drawn lately.
+    clock: u64,
+    /// Eternal: how many meshes are of on-demand combinations.
+    combination_meshes: usize,
+    /// Eternal: freed combination meshes a frame in flight may still read,
+    /// for the renderer to destroy once none can ([`Self::take_evicted`]).
+    evicted: Vec<rhi::backend::Buffer>,
 }
 
 impl ItemEntityPipeline {
@@ -650,6 +669,39 @@ impl ItemEntityPipeline {
             glint,
             draw_memo: draw_memo::ItemDrawMemo::default(),
             order: Vec::new(),
+            clock: 0,
+            combination_meshes: 0,
+            evicted: Vec::new(),
+        }
+    }
+
+    /// Eternal: the buffers of combination meshes freed since the last call;
+    /// destroy them once no frame in flight can read them.
+    pub fn take_evicted(&mut self) -> Vec<rhi::backend::Buffer> {
+        std::mem::take(&mut self.evicted)
+    }
+
+    /// Eternal: past [`COMBINATION_MESHES_KEPT`] combination meshes, frees
+    /// the least recently drawn of those not looked up in the last two
+    /// `draw`s, down to three quarters.
+    fn evict_combinations(&mut self) {
+        if self.combination_meshes <= COMBINATION_MESHES_KEPT {
+            return;
+        }
+        let recent = self.clock.saturating_sub(2);
+        let mut idle: Vec<(u64, String)> = self
+            .meshes
+            .iter()
+            .filter(|(name, mesh)| is_combination(name) && mesh.last_used.get() < recent)
+            .map(|(name, mesh)| (mesh.last_used.get(), name.clone()))
+            .collect();
+        idle.sort_unstable();
+        let excess = self.combination_meshes - COMBINATION_MESHES_KEPT * 3 / 4;
+        for (_, name) in idle.into_iter().take(excess) {
+            if let Some(mesh) = self.meshes.remove(&name) {
+                self.evicted.push(mesh.buffer);
+                self.combination_meshes -= 1;
+            }
         }
     }
 
@@ -687,16 +739,24 @@ impl ItemEntityPipeline {
                 translucent,
                 bounds_min,
                 bounds_max,
+                last_used: std::cell::Cell::new(self.clock),
             },
         );
+        if is_combination(name) {
+            self.combination_meshes += 1;
+            self.evict_combinations();
+        }
     }
 
     /// `None` if no mesh is built yet, else its 3D-model flag and local bounds.
     pub fn mesh_info(&self, name: &str) -> Option<ItemMeshInfo> {
-        self.meshes.get(name).map(|m| ItemMeshInfo {
-            is_block_model: m.is_3d_model,
-            bounds_min: m.bounds_min,
-            bounds_max: m.bounds_max,
+        self.meshes.get(name).map(|m| {
+            m.last_used.set(self.clock);
+            ItemMeshInfo {
+                is_block_model: m.is_3d_model,
+                bounds_min: m.bounds_min,
+                bounds_max: m.bounds_max,
+            }
         })
     }
 
@@ -724,9 +784,10 @@ impl ItemEntityPipeline {
     }
 
     pub fn mesh_handle(&self, name: &str) -> Option<(rhi::backend::BufferHandle, u32)> {
-        self.meshes
-            .get(name)
-            .map(|m| (m.buffer.handle(), m.vertex_count))
+        self.meshes.get(name).map(|m| {
+            m.last_used.set(self.clock);
+            (m.buffer.handle(), m.vertex_count)
+        })
     }
 
     pub fn ensure_mesh(
@@ -824,6 +885,7 @@ impl ItemEntityPipeline {
         frame: usize,
         items: &[ItemRenderInfo],
     ) {
+        self.clock += 1;
         self.outline_runs.clear();
         if items.is_empty() {
             return;
@@ -1000,6 +1062,11 @@ impl ItemEntityPipeline {
         for (_, entry) in self.meshes.drain() {
             entry.buffer.destroy(device);
         }
+        // Eternal: as the meshes, with the GPU idle.
+        for buffer in self.evicted.drain(..) {
+            buffer.destroy(device);
+        }
+        self.combination_meshes = 0;
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {

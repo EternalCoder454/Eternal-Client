@@ -93,6 +93,36 @@ struct StateRender {
     hidden_when_enclosed: bool,
 }
 
+/// Eternal: how many on-demand item combinations stay composed. A server's
+/// vehicle can have tens of thousands; this keeps what's on screen and
+/// recently was, and lets play go on for hours without memory creeping up.
+const COMPOSED_ITEMS_KEPT: usize = 256;
+
+/// Eternal: on-demand item combinations, oldest first out.
+#[derive(Default)]
+struct ComposedItems {
+    by_key: HashMap<String, Arc<model::ComposedItem>>,
+    order: std::collections::VecDeque<String>,
+}
+
+impl ComposedItems {
+    fn get(&self, key: &str) -> Option<Arc<model::ComposedItem>> {
+        self.by_key.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: &str, composed: Arc<model::ComposedItem>) {
+        if self.by_key.insert(key.to_owned(), composed).is_some() {
+            return;
+        }
+        self.order.push_back(key.to_owned());
+        while self.order.len() > COMPOSED_ITEMS_KEPT {
+            if let Some(oldest) = self.order.pop_front() {
+                self.by_key.remove(&oldest);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct BlockRenderAssets {
     textures: HashMap<String, FaceTextures>,
@@ -111,9 +141,9 @@ pub struct BlockRenderAssets {
     item_bundle_selections: std::collections::HashSet<String>,
     default_grass_color: u32,
     /// Eternal: the parts of definitions too large to bake every
-    /// combination of, by definition, and the combinations composed so far.
+    /// combination of, by definition, and the combinations composed lately.
     item_lazy_parts: HashMap<String, Vec<Arc<model::PreparedPart>>>,
-    item_composed: std::sync::RwLock<HashMap<String, Arc<model::ComposedItem>>>,
+    item_composed: std::sync::Mutex<ComposedItems>,
     /// Eternal: the pack's custom item texture rules.
     cit: Arc<super::cit::CitRules>,
 }
@@ -337,7 +367,6 @@ impl BlockRenderAssets {
             .and_then(|name| self.item_trees.get(&name))
             && let Some(mut resolved) = tree.resolve(stack, context)
         {
-            self.compose_lazy(tree, &resolved, stack, context);
             if resolved.special && !self.item_models.contains_key(&resolved.model) {
                 resolved.display = None;
             }
@@ -348,7 +377,6 @@ impl BlockRenderAssets {
             return Some(ResolvedItem::missing());
         };
         let mut resolved = tree.resolve(stack, context)?;
-        self.compose_lazy(tree, &resolved, stack, context);
         // A special renderer Pomme draws as its flat sprite is placed as one,
         // not by a `base` posed for the renderer's model.
         if resolved.special && !self.item_models.contains_key(&resolved.model) {
@@ -365,49 +393,28 @@ impl BlockRenderAssets {
         Some(resolved)
     }
 
-    /// Eternal: a lazily composed definition's combination `resolved` names,
-    /// composed from its parts the first time a stack reaches it.
-    fn compose_lazy(
-        &self,
-        tree: &ItemModelTree,
-        resolved: &ResolvedItem,
-        stack: &ItemStackData,
-        context: &ItemContext,
-    ) {
-        if !tree.is_lazy()
-            || resolved.special
-            || self.item_models.contains_key(&resolved.model)
-            || self.flat_item_texture_keys.contains_key(&resolved.model)
-            || self.composed(&resolved.model).is_some()
-        {
-            return;
+    /// Eternal: a combination of a lazily composed definition, by its key
+    /// (`<definition>#c<part indices>`, from [`ItemModelTree::resolve`]):
+    /// composed from the definition's parts the first time it's asked for
+    /// and kept while it's among the [`COMPOSED_ITEMS_KEPT`] latest. One
+    /// that dropped out composes again from its key.
+    fn composed(&self, key: &str) -> Option<Arc<model::ComposedItem>> {
+        if let Some(found) = self.composed_items().get(key) {
+            return Some(found);
         }
-        let Some(parts) = resolved
-            .model
-            .split_once("#c")
-            .and_then(|(definition, _)| self.item_lazy_parts.get(definition))
-        else {
-            return;
-        };
-        let parts: Vec<_> = tree
-            .combination(stack, context)
-            .into_iter()
-            .filter_map(|leaf| parts.get(leaf).cloned())
-            .collect();
-        let composed = Arc::new(model::compose_item(&resolved.model, &parts));
-        self.item_composed
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(resolved.model.clone(), composed);
+        let (definition, ids) = key.rsplit_once("#c")?;
+        let parts = self.item_lazy_parts.get(definition)?;
+        let parts = ids
+            .split('.')
+            .map(|id| id.parse::<usize>().ok().and_then(|i| parts.get(i).cloned()))
+            .collect::<Option<Vec<_>>>()?;
+        let composed = Arc::new(model::compose_item(key, &parts));
+        self.composed_items().insert(key, composed.clone());
+        Some(composed)
     }
 
-    /// Eternal: a combination composed on demand, by key.
-    fn composed(&self, key: &str) -> Option<Arc<model::ComposedItem>> {
-        self.item_composed
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .cloned()
+    fn composed_items(&self) -> std::sync::MutexGuard<'_, ComposedItems> {
+        self.item_composed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The mesh `stack` draws with in `context`, if any.
@@ -1160,5 +1167,39 @@ mod tint_tests {
         ] {
             assert_eq!(evaluate_item_tint(&source, None, None), 0xFF112233);
         }
+    }
+}
+
+#[cfg(test)]
+mod composed_items_tests {
+    use super::*;
+
+    fn item() -> Arc<model::ComposedItem> {
+        Arc::new(model::ComposedItem {
+            model: None,
+            flat_keys: None,
+            ground_transform: None,
+            gui_transform: model::DisplayTransform::IDENTITY,
+            tints: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn composed_combinations_are_bounded_oldest_first() {
+        let mut items = ComposedItems::default();
+        for i in 0..COMPOSED_ITEMS_KEPT + 10 {
+            items.insert(&format!("tank#c{i}"), item());
+        }
+        assert_eq!(items.by_key.len(), COMPOSED_ITEMS_KEPT);
+        assert_eq!(items.order.len(), COMPOSED_ITEMS_KEPT);
+        assert!(items.get("tank#c0").is_none());
+        assert!(
+            items
+                .get(&format!("tank#c{}", COMPOSED_ITEMS_KEPT + 9))
+                .is_some()
+        );
+        // Inserting a key it has again doesn't count twice.
+        items.insert(&format!("tank#c{}", COMPOSED_ITEMS_KEPT + 9), item());
+        assert_eq!(items.order.len(), COMPOSED_ITEMS_KEPT);
     }
 }

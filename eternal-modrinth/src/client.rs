@@ -30,7 +30,7 @@ const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
 static OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Points the browser at `base` (a fixture server) for the rest of the run.
-#[cfg(any(test, feature = "test-harness"))]
+#[cfg(any(test, feature = "test-harness", feature = "test-util"))]
 pub fn set_api_base(base: Option<String>) {
     *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) =
         base.map(|b| b.trim_end_matches('/').to_owned());

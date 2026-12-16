@@ -3238,6 +3238,10 @@ impl Renderer {
         if let Some(info) = self.item_entity_pipeline.mesh_info(name) {
             return info;
         }
+        // Eternal: combination meshes this one pushes out.
+        for buffer in self.item_entity_pipeline.take_evicted() {
+            self.retired.defer(move |device| buffer.destroy(device));
+        }
         let is_block_model = if let Some(model) = self.render_assets.get_item_model(name) {
             self.item_entity_pipeline.ensure_mesh(
                 &self.ctx.device,

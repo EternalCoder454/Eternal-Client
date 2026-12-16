@@ -1389,5 +1389,17 @@ debug build): the pack loads in under 5 s and the client settles at
 the rest). Not yet supported: the pack's `paletted_permutations` atlas
 source (its `coat_*` paints draw as missing textures).
 
+Composed combinations are kept to the latest 256 (`COMPOSED_ITEMS_KEPT`);
+one that dropped out composes again from its key, which lists the parts.
+Their item meshes are capped the same way (`COMBINATION_MESHES_KEPT`):
+past 256, the least recently drawn not looked up in the last two draws are
+freed through the renderer's frames-in-flight `Retired` list. Before, a
+garage turning a tank through new turret and hull angles kept every
+combination for good, and memory crept up as long as one played.
+`perf/eternal_item_combination_churn` (600 new combinations after 80
+repeats, debug build): memory rises ~25 MB over the first ~250 and stays
+flat after. `perf/eternal_memory_revisit` (seven round trips between two
+far spots at render distance 12) holds between 450 and 500 MB with no trend.
+
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

@@ -1,0 +1,3974 @@
+# Eternal: memory over time while a held server-pack item keeps changing
+# combination, the way MineTanki's garage turns a tank's turret and hull
+# through `range_dispatch` cases. Round 1 shows 40 new combinations, round 2
+# the same 40 again (they should cost nothing), round 3 another 600, past
+# what's kept (256 composed, 256 meshes). Sample the client's RSS from
+# outside: it may rise to a bound, but not without one.
+# Needs the git-ignored `MineTanki_test.zip` fixture in
+# `fixtures/resourcepacks/`.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/clear @s"
+
+[[step]]
+option = { resource_pack = "MineTanki_test.zip" }
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+press = { key = "key.keyboard.1" }
+
+# Round 1
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+wait_ms = 8000
+
+# Round 2
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,1]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,6]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+wait_ms = 8000
+
+# Round 3
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,0]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,2]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,3]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,4]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,5]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,7]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,8]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,9]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,10]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,11]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,12]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,13]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,14]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,15]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,16]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,17]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,18]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,19]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,20]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,21]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,22]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,23]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[0,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[1,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[2,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[3,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[4,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[5,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[6,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[7,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[8,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[9,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[10,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[11,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[12,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[13,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[14,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[15,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[16,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[17,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[18,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[19,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[20,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[21,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[22,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[23,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:paper[item_model=\"minetanki:garage/hornet_m0\",custom_model_data={floats:[24,24]}]"
+
+[[step]]
+wait_ms = 120
+
+[[step]]
+wait_ms = 8000
+
+[[step]]
+screenshot = "item_combination_churn"
