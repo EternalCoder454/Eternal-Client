@@ -60,14 +60,6 @@ const MINOR_COLLISION_ANGLE: f64 = 0.139_626_339_077_949_52;
 const CLIMB_UP_VELOCITY: f64 = 0.2;
 const CLIMB_MAX_FALL_SPEED: f32 = 0.15;
 pub(crate) const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0_f32;
-const SIN_SCALE: f64 = 10_430.378_350_470_453;
-
-/// Vanilla `Mth.SIN`: 65536 samples of one turn, in its own division form.
-static SIN: std::sync::LazyLock<Box<[f32]>> = std::sync::LazyLock::new(|| {
-    (0..65536)
-        .map(|i| (f64::from(i) / SIN_SCALE).sin() as f32)
-        .collect()
-});
 
 /// The vehicle the player rides, as the sprint and flight-toggle gates see it.
 #[derive(Clone, Copy)]
@@ -2144,15 +2136,7 @@ fn mth_sqrt(value: f32) -> f32 {
     f64::from(value).sqrt() as f32
 }
 
-pub(crate) fn mth_sin(angle: f32) -> f32 {
-    let index = ((f64::from(angle) * SIN_SCALE) as i64 & 0xFFFF) as usize;
-    SIN[index]
-}
-
-pub(crate) fn mth_cos(angle: f32) -> f32 {
-    let index = ((f64::from(angle) * SIN_SCALE + 16_384.0) as i64 & 0xFFFF) as usize;
-    SIN[index]
-}
+pub(crate) use eternal_core::util::{mth_cos, mth_sin};
 
 fn vanilla_yaw_sin_cos(yaw_degrees: f32) -> (f32, f32) {
     let angle = yaw_degrees * DEG_TO_RAD;

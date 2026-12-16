@@ -3471,16 +3471,7 @@ pub fn update_walk_animation(
     *walk_pos += *walk_speed;
 }
 
-pub fn wrap_degrees(deg: f32) -> f32 {
-    let mut d = deg % 360.0;
-    if d >= 180.0 {
-        d -= 360.0;
-    }
-    if d < -180.0 {
-        d += 360.0;
-    }
-    d
-}
+pub use eternal_core::util::wrap_degrees;
 
 /// `LivingEntity.tick`'s `fallFlyTicks`: counting while gliding, else 0.
 pub fn next_fall_fly_ticks(ticks: u32, fall_flying: bool) -> u32 {
@@ -3519,14 +3510,7 @@ pub fn is_boat(kind: EntityKind) -> bool {
     s.ends_with("_boat") || s.ends_with("_raft")
 }
 
-pub fn is_raft(kind: EntityKind) -> bool {
-    kind.to_str().ends_with("_raft")
-}
-
-pub fn is_chest_boat(kind: EntityKind) -> bool {
-    let s = kind.to_str();
-    s.ends_with("_chest_boat") || s.ends_with("_chest_raft")
-}
+pub use eternal_models::entity_model::{is_chest_boat, is_raft};
 
 /// Vanilla's `ContainerEntity` implementors, the entities that are a
 /// `MenuProvider`.

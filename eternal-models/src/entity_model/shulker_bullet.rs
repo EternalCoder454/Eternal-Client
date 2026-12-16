@@ -3,10 +3,10 @@
 //! under its own `scale(-0.5, -0.5, 0.5)`, so it bakes in vanilla's literal
 //! space.
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::{EulerRot, Mat4, Vec3};
 
 use super::{BakedEntityModel, bake_model_y_up, find_part, vbox, vpart};
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `ShulkerBulletRenderer`'s `poseStack.scale(1.5)` for the translucent
 /// glow around the core.

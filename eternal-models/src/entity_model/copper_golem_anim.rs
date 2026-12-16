@@ -3,7 +3,7 @@
 
 use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
-pub(super) static COPPER_GOLEM_WALK: KfAnim = {
+pub static COPPER_GOLEM_WALK: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 0.8333,
@@ -71,7 +71,7 @@ pub(super) static COPPER_GOLEM_WALK: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_WALK_ITEM: KfAnim = {
+pub static COPPER_GOLEM_WALK_ITEM: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 0.8333,
@@ -136,7 +136,7 @@ pub(super) static COPPER_GOLEM_WALK_ITEM: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_IDLE: KfAnim = {
+pub static COPPER_GOLEM_IDLE: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 3.5,
@@ -177,7 +177,7 @@ pub(super) static COPPER_GOLEM_IDLE: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: KfAnim = {
+pub static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 3.0,
@@ -510,7 +510,7 @@ pub(super) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET: KfAnim = {
+pub static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 3.0,
@@ -789,7 +789,7 @@ pub(super) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: KfAnim = {
+pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 3.0,
@@ -1099,7 +1099,7 @@ pub(super) static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: KfAnim = {
     }
 };
 
-pub(super) static COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP: KfAnim = {
+pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP: KfAnim = {
     use Kfi::Lin;
     KfAnim {
         length: 3.0,

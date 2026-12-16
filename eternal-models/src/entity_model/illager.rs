@@ -6,6 +6,7 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::mth_cos;
 use glam::Vec3;
 
 use super::animation_utils::{
@@ -15,7 +16,6 @@ use super::{
     BakedEntityModel, ModelPose, PartAnim, bake_model, deformed, find_part, mirrored, rotated,
     vbox, vpart, zombie_arms,
 };
-use crate::physics::movement::mth_cos;
 
 /// Vanilla `AbstractIllager.IllagerArmPose`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,12 +1,12 @@
 //! Hoglin and zoglin: `HoglinModel`/`BabyHoglinModel` meshes and
 //! `HoglinModel.setupAnim`.
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::{
     BakedEntityModel, PartAnim, bake_model, deformed, mirrored, part_index, rotated, vbox, vpart,
 };
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `HoglinModel.DEFAULT_HEAD_X_ROT`.
 const DEFAULT_HEAD_X_ROT: f32 = 0.87266463;

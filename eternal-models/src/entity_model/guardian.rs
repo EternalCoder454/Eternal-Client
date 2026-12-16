@@ -2,13 +2,13 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::{DVec3, Vec3};
 
 use super::{
     BakedEntityModel, EntityPart, ModelPose, PartAnim, bake_model, bake_scaled, find_part,
     mirrored, rotated, vbox, vpart,
 };
-use crate::physics::movement::{mth_cos, mth_sin};
 
 const SPIKE_X_ROT: [f32; 12] = [
     1.75, 0.25, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 1.25, 0.75, 0.0, 0.0,

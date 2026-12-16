@@ -110,9 +110,7 @@ pub struct ChunkAABB {
     pub max: [f32; 4],
 }
 
-fn unorm_to_u16(x: f32) -> u16 {
-    (x.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16
-}
+use eternal_core::util::unorm_to_u16;
 
 fn quantize_coord(local: f32) -> u16 {
     unorm_to_u16((local + POS_BIAS) / POS_RANGE)
@@ -160,10 +158,6 @@ fn section_aabb(verts: &[TerrainVertex]) -> ChunkAABB {
         min: [mn[0], mn[1], mn[2], 0.0],
         max: [mx[0], mx[1], mx[2], 0.0],
     }
-}
-
-pub fn pack_uv(u: f32, v: f32) -> [u16; 2] {
-    [unorm_to_u16(u), unorm_to_u16(v)]
 }
 
 pub fn pack_light_tint(light: f32, tint: u32) -> u32 {

@@ -1,11 +1,8 @@
 use std::f32::consts::FRAC_PI_6;
 
+use eternal_core::util::{clamped_lerp, pack_uv};
+use eternal_rhi as rhi;
 use glam::{Mat4, Vec2, Vec3};
-
-use crate::player::PlayerModelPart;
-use crate::renderer::chunk::mesher::pack_uv;
-use crate::renderer::rhi;
-use crate::util::clamped_lerp;
 
 mod animation_utils;
 mod armadillo;
@@ -97,7 +94,7 @@ impl EntityVertex {
 }
 
 /// A unit normal as `Snorm8x4`, w unused.
-pub(crate) fn pack_normal(normal: Vec3) -> [i8; 4] {
+pub fn pack_normal(normal: Vec3) -> [i8; 4] {
     let normal = normal.normalize_or_zero();
     [
         (normal.x.clamp(-1.0, 1.0) * 127.0).round() as i8,
@@ -110,7 +107,7 @@ pub(crate) fn pack_normal(normal: Vec3) -> [i8; 4] {
 /// Vanilla `EntityModel.MODEL_Y_OFFSET` (-1.501) in model pixels: re-bases the
 /// y-down ground plane (y=24) onto the y-up origin, with a 0.001-block lift so
 /// feet don't z-fight the block top.
-pub(crate) const MODEL_REBASE_Y: f32 = 24.016;
+pub const MODEL_REBASE_Y: f32 = 24.016;
 
 #[derive(Clone, Copy)]
 pub struct ModelCube {
@@ -251,7 +248,7 @@ impl PartAnim {
 
 impl BakedEntityModel {
     /// Assemble baked parts, defaulting every part's scale to 1.0.
-    pub(crate) fn new(
+    pub fn new(
         parts: Vec<EntityPart>,
         vertices: Vec<EntityVertex>,
         part_ranges: Vec<(u32, u32)>,
@@ -266,7 +263,7 @@ impl BakedEntityModel {
         }
     }
 
-    pub(crate) fn with_convention(mut self, convention: ModelConvention) -> Self {
+    pub fn with_convention(mut self, convention: ModelConvention) -> Self {
         self.convention = convention;
         self
     }
@@ -419,7 +416,7 @@ fn retain_exact_parts(mut parts: Vec<EntityPart>, keep: &[&str]) -> Vec<EntityPa
     parts
 }
 
-pub(crate) fn bake_model_y_up(parts: Vec<EntityPart>, tex_w: u32, tex_h: u32) -> BakedEntityModel {
+pub fn bake_model_y_up(parts: Vec<EntityPart>, tex_w: u32, tex_h: u32) -> BakedEntityModel {
     bake_parts(parts, tex_w, tex_h, false).with_convention(ModelConvention::BlockYUp)
 }
 
@@ -902,7 +899,7 @@ fn retain_humanoid_armor_slot(parts: &mut [EntityPart], slot: HumanoidArmorSlot)
 }
 
 /// Vanilla `HumanoidModel.createArmorMeshSet`.
-pub(crate) fn humanoid_armor_parts(slot: HumanoidArmorSlot) -> Vec<EntityPart> {
+pub fn humanoid_armor_parts(slot: HumanoidArmorSlot) -> Vec<EntityPart> {
     armor_parts(slot, 1.9, -0.1)
 }
 
@@ -2866,12 +2863,12 @@ fn chest_parts(y: f32) -> [EntityPart; 3] {
 pub fn bake_boat(
     kind: pomme_registry::builtin::EntityKind,
 ) -> (BakedEntityModel, Option<BakedEntityModel>) {
-    let raft = crate::entity::is_raft(kind);
+    let raft = crate::entity_model::is_raft(kind);
     let mut parts = if raft { raft_parts() } else { boat_parts() };
-    if crate::entity::is_chest_boat(kind) {
+    if crate::entity_model::is_chest_boat(kind) {
         parts.extend(chest_parts(if raft { -10.1 } else { -5.0 }));
     }
-    let tex_h = if crate::entity::is_chest_boat(kind) {
+    let tex_h = if crate::entity_model::is_chest_boat(kind) {
         128
     } else {
         64
@@ -2895,7 +2892,7 @@ pub fn bake_boat(
 
 /// JOML `Matrix4f.rotate(Quaternionfc)`: the quaternion's homogeneous form,
 /// which, unlike glam's, takes an unnormalized one as it is.
-pub(crate) fn quat_matrix(q: glam::Quat) -> Mat4 {
+pub fn quat_matrix(q: glam::Quat) -> Mat4 {
     let (x, y, z, w) = (q.x, q.y, q.z, q.w);
     let (w2, x2, y2, z2) = (w * w, x * x, y * y, z * z);
     let (dzw, dxy, dxz, dyw, dyz, dxw) = (
@@ -4563,7 +4560,7 @@ fn head_rotation(head_x_rot_deg: f32, local_head_y_rot_deg: f32) -> Vec3 {
 }
 
 /// Vanilla `Mth.lerp(delta, from, to)`.
-pub(crate) fn lerp(delta: f32, from: f32, to: f32) -> f32 {
+pub fn lerp(delta: f32, from: f32, to: f32) -> f32 {
     from + delta * (to - from)
 }
 
@@ -4589,7 +4586,7 @@ fn bob_arm(age_in_ticks: f32, side: f32) -> (f32, f32) {
 fn zombie_arms(aggressive: bool, raise_arms: bool, swing: f32) -> [Vec3; 2] {
     use std::f32::consts::PI;
 
-    use crate::physics::movement::mth_sin;
+    use eternal_core::util::mth_sin;
     let arm_drop = if raise_arms {
         -PI / if aggressive { 1.5 } else { 2.25 }
     } else {
@@ -6560,7 +6557,7 @@ pub fn compute_fish_anim(
 /// vanilla NORTH, SOUTH, DOWN, UP, WEST, EAST. `mirror` swaps the minX/maxX
 /// corner labels (vanilla's UV-only mirror; `push_face` also reverses the
 /// quad).
-pub(crate) fn cube_face_positions(cube: &ModelCube, y_down: bool) -> [[[f32; 3]; 4]; 6] {
+pub fn cube_face_positions(cube: &ModelCube, y_down: bool) -> [[[f32; 3]; 4]; 6] {
     let inf = cube.deformation;
     let mut x0 = (cube.origin.x - inf) / 16.0;
     let mut x1 = (cube.origin.x + cube.size.x + inf) / 16.0;
@@ -6595,7 +6592,7 @@ pub(crate) fn cube_face_positions(cube: &ModelCube, y_down: bool) -> [[[f32; 3];
 
 /// Vanilla box-unwrap UV rectangles for [`ModelCube`], in the same face
 /// order as [`cube_face_positions`]. The maxY face intentionally reverses V.
-pub(crate) fn cube_face_uvs(cube: &ModelCube) -> [[f32; 4]; 6] {
+pub fn cube_face_uvs(cube: &ModelCube) -> [[f32; 4]; 6] {
     let u = cube.tex_offset.0 as f32;
     let v = cube.tex_offset.1 as f32;
     let w = cube.size.x;
@@ -6614,7 +6611,7 @@ pub(crate) fn cube_face_uvs(cube: &ModelCube) -> [[f32; 4]; 6] {
 /// The outward normal of [`cube_face_positions`]' face `slot`: its
 /// `ModelPart.Polygon` direction, with y negated for `y_down` and x for a
 /// mirrored cube, as the positions are.
-pub(crate) fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 4] {
+pub fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 4] {
     let x = if mirror { -1.0 } else { 1.0 };
     let y = if y_down { -1.0 } else { 1.0 };
     pack_normal(match slot {
@@ -6633,7 +6630,7 @@ pub(crate) fn cube_face_normal(slot: usize, y_down: bool, mirror: bool) -> [i8; 
 /// hands the maxY face a V-reversed rect on purpose). The visible half of
 /// vanilla's mirror is the minX/maxX swap in `cube_face_positions`; `mirror`
 /// here only reverses the quad to restore vanilla's winding parity.
-pub(crate) fn push_face(
+pub fn push_face(
     positions: &[[f32; 3]; 4],
     [u0, v0, u1, v1]: [f32; 4],
     mirror: bool,
@@ -6661,14 +6658,14 @@ pub(crate) fn push_face(
 
 /// Face-mask bits for the box emitters, by face slot (0 -Z, 1 +Z, 2 minY,
 /// 3 maxY, 4 -X, 5 +X); double-chest halves cull their seam face.
-pub(crate) const FACE_NEG_X: u8 = 1 << 4;
-pub(crate) const FACE_POS_X: u8 = 1 << 5;
-pub(crate) const FACE_ALL: u8 = 0x3F;
+pub const FACE_NEG_X: u8 = 1 << 4;
+pub const FACE_POS_X: u8 = 1 << 5;
+pub const FACE_ALL: u8 = 0x3F;
 
 /// Emits one vanilla `ModelPart.Cube` with the vanilla box unwrap. `y_down`
 /// picks the coordinate space: negated Y for entity models, literal y-up for
 /// block-entity models (chests).
-pub(crate) fn generate_cube_vertices(
+pub fn generate_cube_vertices(
     cube: &ModelCube,
     tex_w: u32,
     tex_h: u32,
@@ -6929,5 +6926,47 @@ mod tests {
                 assert!(model.part_ranges[part].1 > 0, "{name}");
             }
         }
+    }
+}
+
+/// A `DragonFlightHistory.Sample`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FlightSample {
+    pub y: f64,
+    pub y_rot: f32,
+}
+
+pub fn is_raft(kind: pomme_registry::builtin::EntityKind) -> bool {
+    kind.to_str().ends_with("_raft")
+}
+
+pub fn is_chest_boat(kind: pomme_registry::builtin::EntityKind) -> bool {
+    let s = kind.to_str();
+    s.ends_with("_chest_boat") || s.ends_with("_chest_raft")
+}
+
+/// Vanilla `PlayerModelPart`, in mask-bit order.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerModelPart {
+    Cape,
+    Jacket,
+    LeftSleeve,
+    RightSleeve,
+    LeftPantsLeg,
+    RightPantsLeg,
+    Hat,
+}
+
+impl PlayerModelPart {
+    pub fn mask(self) -> u8 {
+        1 << self as u8
+    }
+
+    /// Whether the mask `parts` shows this part.
+    pub fn shown_in(self, parts: u8) -> bool {
+        parts & self.mask() != 0
     }
 }

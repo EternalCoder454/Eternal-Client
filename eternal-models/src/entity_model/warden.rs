@@ -3,6 +3,7 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::warden_anim::*;
@@ -10,7 +11,6 @@ use super::{
     BakedEntityModel, EntityPart, KfDeltas, ModelPose, PartAnim, apply_kf_anim, bake_model,
     mirrored, part_index, retain_exact_parts, vbox, vpart,
 };
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `DEFAULT_ARM_X_Y`.
 const DEFAULT_ARM_X_Y: f32 = 13.0;

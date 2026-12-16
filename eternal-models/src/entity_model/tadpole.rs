@@ -1,10 +1,10 @@
 //! Eternal: tadpole, `TadpoleModel` and its `setupAnim`. It had no model, so
 //! tadpoles drew nothing.
 
+use eternal_core::util::mth_sin;
 use glam::Vec3;
 
 use super::{BakedEntityModel, PartAnim, bake_model, find_part, vbox, vpart};
-use crate::physics::movement::mth_sin;
 
 /// Vanilla `TadpoleModel.createBodyLayer`, 16x16: a small body and a flat
 /// tail behind it, both drawn from the sheet's corner.

@@ -1,12 +1,12 @@
 //! Phantom: `PhantomModel`, its `setupAnim`, and `PhantomRenderer`'s size
 //! scale and pitch.
 
+use eternal_core::util::mth_cos;
 use glam::{Mat4, Vec3};
 
 use super::{
     BakedEntityModel, ModelPose, PartAnim, bake_model, find_part, mirrored, rotated, vbox, vpart,
 };
-use crate::physics::movement::mth_cos;
 
 /// Vanilla `PhantomModel.createBodyLayer`, 64x64.
 pub fn bake_phantom_model() -> BakedEntityModel {

@@ -3,10 +3,10 @@
 
 use std::f32::consts::FRAC_PI_3;
 
+use eternal_core::util::mth_sin;
 use glam::{EulerRot, Quat, Vec3};
 
 use super::{BakedEntityModel, PartAnim, bake_model_y_up, find_part, vbox, vpart};
-use crate::physics::movement::mth_sin;
 
 /// `EndCrystalModel.SIN_45`: the glass tilts about this axis.
 const TILT_AXIS: Vec3 = Vec3::new(

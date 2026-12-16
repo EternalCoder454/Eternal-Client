@@ -6,8 +6,9 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
+
 use super::{ModelPose, bob_arm};
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `CrossbowItem.getChargeDuration` without Quick Charge: 1.25 s.
 // TODO: `EnchantmentHelper.modifyCrossbowChargingTime` (Quick Charge
@@ -27,7 +28,7 @@ pub struct ArmedAnims<P> {
 
 /// A model's right and left arm parts.
 #[derive(Clone, Copy)]
-pub(super) struct Arms {
+pub struct Arms {
     pub right: usize,
     pub left: usize,
 }
@@ -39,7 +40,7 @@ impl Arms {
 }
 
 /// Vanilla `AnimationUtils.bobArms`.
-pub(super) fn bob_arms(m: &mut ModelPose, arms: Arms, age_in_ticks: f32) {
+pub fn bob_arms(m: &mut ModelPose, arms: Arms, age_in_ticks: f32) {
     for (arm, side) in [(arms.right, 1.0), (arms.left, -1.0)] {
         let (x, z) = bob_arm(age_in_ticks, side);
         m.rot[arm].x += x;
@@ -48,7 +49,7 @@ pub(super) fn bob_arms(m: &mut ModelPose, arms: Arms, age_in_ticks: f32) {
 }
 
 /// Vanilla `AnimationUtils.swingWeaponDown`.
-pub(super) fn swing_weapon_down(
+pub fn swing_weapon_down(
     m: &mut ModelPose,
     arms: Arms,
     main_right: bool,
@@ -70,7 +71,7 @@ pub(super) fn swing_weapon_down(
 }
 
 /// Vanilla `AnimationUtils.animateCrossbowHold`.
-pub(super) fn animate_crossbow_hold(
+pub fn animate_crossbow_hold(
     m: &mut ModelPose,
     arms: Arms,
     head: usize,
@@ -87,7 +88,7 @@ pub(super) fn animate_crossbow_hold(
 }
 
 /// Vanilla `AnimationUtils.animateCrossbowCharge`.
-pub(super) fn animate_crossbow_charge(
+pub fn animate_crossbow_charge(
     m: &mut ModelPose,
     arms: Arms,
     ticks_using_item: f32,

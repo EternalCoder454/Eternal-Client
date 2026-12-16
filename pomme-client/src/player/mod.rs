@@ -262,31 +262,7 @@ pub(crate) fn minimum_current(velocity: glam::DVec3, impulse: glam::DVec3) -> gl
     }
 }
 
-/// Vanilla `PlayerModelPart`, in mask-bit order.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum PlayerModelPart {
-    Cape,
-    Jacket,
-    LeftSleeve,
-    RightSleeve,
-    LeftPantsLeg,
-    RightPantsLeg,
-    Hat,
-}
-
-impl PlayerModelPart {
-    pub fn mask(self) -> u8 {
-        1 << self as u8
-    }
-
-    /// Whether the mask `parts` shows this part.
-    pub fn shown_in(self, parts: u8) -> bool {
-        parts & self.mask() != 0
-    }
-}
+pub use eternal_models::entity_model::PlayerModelPart;
 
 pub struct LocalPlayer {
     pub position: Position,

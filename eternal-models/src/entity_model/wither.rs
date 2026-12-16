@@ -2,10 +2,10 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::{BakedEntityModel, PartAnim, bake_model, deformed, part_index, rotated, vbox, vpart};
-use crate::physics::movement::{mth_cos, mth_sin};
 
 const RIBCAGE_X_ROT: f32 = 0.20420352;
 

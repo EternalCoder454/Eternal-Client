@@ -4,11 +4,10 @@
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
 #![allow(clippy::approx_constant)]
 
+use eternal_core::util::{JavaRandom, mth_sin};
 use glam::Vec3;
 
 use super::{BakedEntityModel, PartAnim, bake_root_scaled, deformed, find_part, vbox, vpart};
-use crate::physics::movement::mth_sin;
-use crate::util::JavaRandom;
 
 /// `PartNames.tentacle(i)`.
 const TENTACLES: [&str; 9] = [

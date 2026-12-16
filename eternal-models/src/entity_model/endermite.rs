@@ -2,10 +2,10 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::{BakedEntityModel, PartAnim, bake_model, find_part, vbox, vpart};
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `EndermiteModel.BODY_SIZES`: each segment's width, height and depth.
 const BODY_SIZES: [[f32; 3]; 4] = [

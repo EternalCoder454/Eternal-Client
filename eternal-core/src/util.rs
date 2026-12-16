@@ -203,3 +203,47 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// Vanilla `Mth.SIN`'s scale: 65536 samples per turn.
+const SIN_SCALE: f64 = 10_430.378_350_470_453;
+
+/// Vanilla `Mth.SIN`: 65536 samples of one turn, in its own division form.
+static SIN: std::sync::LazyLock<Box<[f32]>> = std::sync::LazyLock::new(|| {
+    (0..65536)
+        .map(|i| (f64::from(i) / SIN_SCALE).sin() as f32)
+        .collect()
+});
+
+/// Vanilla `Mth.sin`, the table lookup.
+pub fn mth_sin(angle: f32) -> f32 {
+    let index = ((f64::from(angle) * SIN_SCALE) as i64 & 0xFFFF) as usize;
+    SIN[index]
+}
+
+/// Vanilla `Mth.cos`, the table lookup a quarter turn on.
+pub fn mth_cos(angle: f32) -> f32 {
+    let index = ((f64::from(angle) * SIN_SCALE + 16_384.0) as i64 & 0xFFFF) as usize;
+    SIN[index]
+}
+
+/// Vanilla `Mth.wrapDegrees` for floats: into [-180, 180).
+pub fn wrap_degrees(deg: f32) -> f32 {
+    let mut d = deg % 360.0;
+    if d >= 180.0 {
+        d -= 360.0;
+    }
+    if d < -180.0 {
+        d += 360.0;
+    }
+    d
+}
+
+/// A [0, 1] value as a 16-bit unorm.
+pub fn unorm_to_u16(x: f32) -> u16 {
+    (x.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16
+}
+
+/// A texture coordinate pair as 16-bit unorms.
+pub fn pack_uv(u: f32, v: f32) -> [u16; 2] {
+    [unorm_to_u16(u), unorm_to_u16(v)]
+}

@@ -27,12 +27,7 @@ pub struct DragonCrystal {
     pub time: i32,
 }
 
-/// A `DragonFlightHistory.Sample`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FlightSample {
-    pub y: f64,
-    pub y_rot: f32,
-}
+pub use eternal_models::entity_model::FlightSample;
 
 /// Vanilla `DragonFlightHistory`: the last 64 ticks of height and yaw.
 #[derive(Clone)]

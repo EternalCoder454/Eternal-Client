@@ -1344,6 +1344,13 @@ their old paths so callers don't change:
   `ChunkMirror = ChunkMirror<BlockEntities>`, so `store.block_entities`
   reads as before. Code in the crate that takes a store is generic over
   `E`; its own tests name `ChunkStore::<()>`.
+- **`eternal-models`**: the vanilla entity and block-entity models,
+  `renderer/entity_model.rs` (+ `entity_model/`), `block_entity_model.rs`
+  and `block_entity_model_more.rs`, re-exported at `crate::renderer::*`.
+  What they borrowed moved down: `mth_sin`/`mth_cos` (vanilla's sine
+  table), `wrap_degrees`, `unorm_to_u16`/`pack_uv` into `eternal_core::util`;
+  `FlightSample`, `is_raft`, `is_chest_boat` and `PlayerModelPart` into
+  `eternal_models::entity_model` (re-exported where they were).
 
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.

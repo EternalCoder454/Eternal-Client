@@ -1,0 +1,15 @@
+[package]
+name = "eternal-models"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's vanilla entity and block-entity models: part trees, poses and animation"
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+eternal-core = { path = "../eternal-core" }
+eternal-rhi = { path = "../eternal-rhi" }
+eternal-world = { path = "../eternal-world" }
+glam = { workspace = true }
+pomme-registry = { path = "../pomme-registry" }
+serde = { workspace = true }

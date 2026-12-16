@@ -3,14 +3,13 @@
 
 use std::f32::consts::{PI, TAU};
 
+use eternal_core::util::{mth_cos, mth_sin, wrap_degrees};
 use glam::Vec3;
 
 use super::{
     BakedEntityModel, EntityPart, PartAnim, bake_model, mirrored, part_index, rotated, vbox, vpart,
 };
-use crate::entity::ender_dragon::FlightSample;
-use crate::entity::wrap_degrees;
-use crate::physics::movement::{mth_cos, mth_sin};
+use crate::entity_model::FlightSample;
 
 const NECK_NAMES: [&str; 5] = ["neck0", "neck1", "neck2", "neck3", "neck4"];
 const TAIL_NAMES: [&str; 12] = [

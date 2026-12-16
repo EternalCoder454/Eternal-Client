@@ -8,10 +8,10 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::{BakedEntityModel, PartAnim, bake_model, find_part, head_rotation, vbox, vpart};
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `BlazeModel.getPartName(i)`.
 const RODS: [&str; 12] = [

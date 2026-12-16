@@ -3,7 +3,7 @@
 
 use super::{KfAnim, KfChannel, KfTarget, Kfi, kf};
 
-pub(super) static WARDEN_EMERGE: KfAnim = {
+pub static WARDEN_EMERGE: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 6.68,
@@ -285,7 +285,7 @@ pub(super) static WARDEN_EMERGE: KfAnim = {
     }
 };
 
-pub(super) static WARDEN_DIG: KfAnim = {
+pub static WARDEN_DIG: KfAnim = {
     use Kfi::{Cat, Lin};
     KfAnim {
         length: 5.0,
@@ -472,7 +472,7 @@ pub(super) static WARDEN_DIG: KfAnim = {
     }
 };
 
-pub(super) static WARDEN_ROAR: KfAnim = {
+pub static WARDEN_ROAR: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 4.2,
@@ -581,7 +581,7 @@ pub(super) static WARDEN_ROAR: KfAnim = {
     }
 };
 
-pub(super) static WARDEN_SNIFF: KfAnim = {
+pub static WARDEN_SNIFF: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 4.16,
@@ -640,7 +640,7 @@ pub(super) static WARDEN_SNIFF: KfAnim = {
     }
 };
 
-pub(super) static WARDEN_ATTACK: KfAnim = {
+pub static WARDEN_ATTACK: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 0.33333,
@@ -730,7 +730,7 @@ pub(super) static WARDEN_ATTACK: KfAnim = {
     }
 };
 
-pub(super) static WARDEN_SONIC_BOOM: KfAnim = {
+pub static WARDEN_SONIC_BOOM: KfAnim = {
     use Kfi::Cat;
     KfAnim {
         length: 3.0,

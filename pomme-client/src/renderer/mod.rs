@@ -1,5 +1,4 @@
-pub mod block_entity_model;
-pub mod block_entity_model_more;
+pub use eternal_models::{block_entity_model, block_entity_model_more}; // Eternal: own crate (2026-12-15)
 pub mod boot;
 pub mod camera;
 pub mod chunk;
@@ -11,7 +10,7 @@ mod gui_item_scratch;
 mod held_memo; // Eternal
 // Eternal: resource reloads build their CPU half on a worker.
 pub(crate) mod async_reload;
-pub mod entity_model;
+pub use eternal_models::entity_model;
 pub mod pack_status; // Eternal // Eternal
 // Eternal: random, emissive and custom entity textures and models.
 pub(crate) mod fog;

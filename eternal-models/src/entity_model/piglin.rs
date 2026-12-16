@@ -8,6 +8,7 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
 use super::animation_utils::{
@@ -17,7 +18,6 @@ use super::{
     BakedEntityModel, EntityPart, HumanoidArmorSlot, ModelPose, PartAnim, bake_model, deformed,
     find_part, humanoid_armor_parts, inflate, rotated, vbox, vpart, zombie_arms,
 };
-use crate::physics::movement::{mth_cos, mth_sin};
 
 /// `AbstractPiglinModel.ADULT_EAR_ANGLE_IN_DEGREES` and
 /// `BABY_EAR_ANGLE_IN_DEGREES`.

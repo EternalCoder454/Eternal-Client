@@ -1779,6 +1779,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-models"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "eternal-core",
+ "eternal-rhi",
+ "eternal-world",
+ "glam",
+ "pomme-registry",
+ "serde",
+]
+
+[[package]]
 name = "eternal-modrinth"
 version = "0.1.0"
 dependencies = [
@@ -4958,6 +4971,7 @@ dependencies = [
  "eternal-core",
  "eternal-http",
  "eternal-image",
+ "eternal-models",
  "eternal-modrinth",
  "eternal-plugin-api",
  "eternal-resources",
