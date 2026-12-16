@@ -1,0 +1,38 @@
+# Vanilla `ClientLevel.trySpawnDripParticles`: water on a stone roof drips
+# through it, the drops hanging under the stone, then falling and
+# splashing on the floor.
+
+deterministic = false
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/gamerule advance_time false"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/fill -4 -57 2 4 -57 10 minecraft:stone"
+
+[[step]]
+chat = "/fill -4 -56 2 4 -56 10 minecraft:water"
+
+[[step]]
+chat = "/tp @s 0.5 -60 6.5 0 -60"
+
+[[step]]
+expect = { synced = true }
+
+# Drops form one time in ten per sampled water block and hang 40 ticks,
+# which takes game time.
+[[step]]
+wait_ticks = 120
+
+[[step]]
+screenshot = "drops_under_roof"

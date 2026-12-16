@@ -43,9 +43,9 @@ impl super::Block for DefaultBlock {
 /// currently every name uses the default no-op animation behavior.
 pub struct BlockFactory;
 
-// Eternal: fire, torches, lava and flowing water animate their effects.
+// Eternal: fire, torches, lava and fluids animate their effects.
 #[path = "animate.rs"]
-mod animate;
+pub(crate) mod animate;
 
 impl BlockFactory {
     pub fn create(&self, name: &str, block_data: BlockData) -> Box<dyn Block> {

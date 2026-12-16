@@ -28,6 +28,8 @@ mod cull; // Eternal
 pub use cull::ViewCull;
 // Eternal: splash, bubble and lava particles.
 mod water;
+// Eternal: dripping water and lava, and the specks in water.
+mod drip;
 // Eternal: crit and enchanted hit particles, and the tracking emitter.
 mod combat;
 // Eternal: campfire smoke.
@@ -107,6 +109,11 @@ enum Kind {
     Crit,
     /// Eternal: `CampfireSmokeParticle`, see `campfire.rs`: translucent.
     CampfireSmoke,
+    /// Eternal: `DripParticle`, see `drip.rs`.
+    Drip(drip::Drip),
+    /// Eternal: `SuspendedParticle` (the underwater specks): no motion, no
+    /// collision.
+    Suspended,
 }
 
 impl Kind {
@@ -340,7 +347,9 @@ impl Particle {
             | Kind::Nautilus
             | Kind::Splash
             | Kind::Bubble
-            | Kind::CampfireSmoke => self.size,
+            | Kind::CampfireSmoke
+            | Kind::Drip(_)
+            | Kind::Suspended => self.size,
         }
     }
 
@@ -356,7 +365,9 @@ impl Particle {
             | Kind::Nautilus
             | Kind::Splash
             | Kind::Bubble
-            | Kind::CampfireSmoke => {
+            | Kind::CampfireSmoke
+            | Kind::Drip(_)
+            | Kind::Suspended => {
                 let at = self.pos.floor().as_ivec3();
                 let loaded = world
                     .chunks
@@ -479,6 +490,9 @@ impl Particle {
         if let Kind::CampfireSmoke = self.kind {
             return self.tick_campfire_smoke(chunks, block_state_table);
         }
+        if let Kind::Drip(drip) = self.kind {
+            return self.tick_drip(drip, chunks, block_state_table, sprites, spawned);
+        }
         self.prev_pos = self.pos;
         if self.age >= self.lifetime {
             return false;
@@ -501,12 +515,14 @@ impl Particle {
             }
             // EndRodParticle.move() and FlameParticle.move() skip collision
             // entirely.
-            Kind::EndRod | Kind::Flame | Kind::Crit => {
+            Kind::EndRod | Kind::Flame | Kind::Crit | Kind::Suspended => {
                 self.pos = self.box_pos.take().unwrap_or(self.pos) + self.vel;
             }
             // `HugeExplosionParticle.tick` never moves.
             Kind::Explosion | Kind::Nautilus => {}
-            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke => unreachable!(),
+            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke | Kind::Drip(_) => {
+                unreachable!()
+            }
         }
         if self.speed_up_when_y_blocked && self.pos.y == self.prev_pos.y {
             self.vel.x *= 1.1;
@@ -518,13 +534,15 @@ impl Particle {
             self.vel.z *= 0.7;
         }
         match self.kind {
-            Kind::Terrain | Kind::Flame | Kind::Nautilus => {}
+            Kind::Terrain | Kind::Flame | Kind::Nautilus | Kind::Suspended => {}
             // `CritParticle.tick`: the green and blue fade.
             Kind::Crit => {
                 self.color[1] *= 0.96;
                 self.color[2] *= 0.9;
             }
-            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke => unreachable!(),
+            Kind::Splash | Kind::Bubble | Kind::Lava | Kind::CampfireSmoke | Kind::Drip(_) => {
+                unreachable!()
+            }
             // `BaseAshSmokeParticle.tick`: `setSpriteFromAge`.
             Kind::Smoke | Kind::Poof => {
                 self.set_sprite(&sprites.generic[self.sprite_index(sprites.generic.len())])
@@ -655,6 +673,9 @@ pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
         &water::SPLASH_SPRITES,
         &campfire::BIG_SMOKE_SPRITES,
         &[
+            drip::DRIP_HANG_SPRITE,
+            drip::DRIP_FALL_SPRITE,
+            drip::DRIP_LAND_SPRITE,
             water::BUBBLE_SPRITE,
             water::LAVA_SPRITE,
             water::SOUL_FIRE_FLAME_SPRITE,
@@ -682,6 +703,9 @@ pub(crate) struct ParticleSprites {
     soul_flame: AtlasRegion,
     /// Eternal: the campfire smokes' `big_smoke`.
     big_smoke: [AtlasRegion; 12],
+    drip_hang: AtlasRegion,
+    drip_fall: AtlasRegion,
+    drip_land: AtlasRegion,
 }
 
 /// Vanilla `WeightedRandom.getTotalWeight`.
@@ -808,12 +832,20 @@ pub enum ServerParticleKind {
     /// packet carries it here.
     Nautilus,
     /// Eternal: `ParticleTypes.SPLASH`, `BUBBLE`, `LAVA` and
-    /// `SOUL_FIRE_FLAME`, which the client's own effects spawn; no packet
-    /// carries them here.
+    /// `SOUL_FIRE_FLAME`, which the client's own effects spawn; of these
+    /// only a splash is read from a packet.
     Splash,
     Bubble,
     Lava,
     SoulFireFlame,
+    /// `ParticleTypes.DRIPPING_WATER` and the rest of the drops.
+    DrippingWater,
+    FallingWater,
+    DrippingLava,
+    FallingLava,
+    LandingLava,
+    /// `ParticleTypes.UNDERWATER`.
+    Underwater,
 }
 
 impl ServerParticleKind {
@@ -831,6 +863,13 @@ impl ServerParticleKind {
             "smoke" => Some(Self::Smoke),
             "campfire_cosy_smoke" => Some(Self::CampfireCosySmoke),
             "campfire_signal_smoke" => Some(Self::CampfireSignalSmoke),
+            "dripping_water" => Some(Self::DrippingWater),
+            "falling_water" => Some(Self::FallingWater),
+            "dripping_lava" => Some(Self::DrippingLava),
+            "falling_lava" => Some(Self::FallingLava),
+            "landing_lava" => Some(Self::LandingLava),
+            "underwater" => Some(Self::Underwater),
+            "splash" => Some(Self::Splash),
             _ => None,
         }
     }
@@ -846,7 +885,13 @@ impl ServerParticleKind {
             | Self::Splash
             | Self::Bubble
             | Self::Lava
-            | Self::SoulFireFlame => false,
+            | Self::SoulFireFlame
+            | Self::DrippingWater
+            | Self::FallingWater
+            | Self::DrippingLava
+            | Self::FallingLava
+            | Self::LandingLava
+            | Self::Underwater => false,
             // `ParticleTypes.register("campfire_cosy_smoke", true)`, and the
             // signal smoke likewise.
             Self::CampfireCosySmoke | Self::CampfireSignalSmoke => true,
@@ -941,6 +986,9 @@ impl ParticleStore {
             lava: uv_map.get_region(water::LAVA_SPRITE),
             soul_flame: uv_map.get_region(water::SOUL_FIRE_FLAME_SPRITE),
             big_smoke: campfire::BIG_SMOKE_SPRITES.map(|k| uv_map.get_region(k)),
+            drip_hang: uv_map.get_region(drip::DRIP_HANG_SPRITE),
+            drip_fall: uv_map.get_region(drip::DRIP_FALL_SPRITE),
+            drip_land: uv_map.get_region(drip::DRIP_LAND_SPRITE),
         };
         Self {
             particles: Vec::new(),
@@ -1372,6 +1420,32 @@ impl ParticleStore {
             ServerParticleKind::ExplosionEmitter => {
                 self.pending_emitters.push(ExplosionEmitter { pos, age: 0 })
             }
+            ServerParticleKind::DrippingWater => self.push(Particle::dripping(
+                crate::world::block::FluidKind::Water,
+                pos,
+                &self.sprites,
+            )),
+            ServerParticleKind::DrippingLava => self.push(Particle::dripping(
+                crate::world::block::FluidKind::Lava,
+                pos,
+                &self.sprites,
+            )),
+            ServerParticleKind::FallingWater => self.push(Particle::falling(
+                crate::world::block::FluidKind::Water,
+                pos,
+                vel,
+                &self.sprites,
+            )),
+            ServerParticleKind::FallingLava => self.push(Particle::falling(
+                crate::world::block::FluidKind::Lava,
+                pos,
+                vel,
+                &self.sprites,
+            )),
+            ServerParticleKind::LandingLava => {
+                self.push(Particle::landing_lava(pos, &self.sprites))
+            }
+            ServerParticleKind::Underwater => self.push(Particle::underwater(pos, &self.sprites)),
         }
     }
 
@@ -1628,6 +1702,9 @@ mod tests {
             lava: AtlasRegion::UNIT,
             soul_flame: AtlasRegion::UNIT,
             big_smoke: [AtlasRegion::UNIT; 12],
+            drip_hang: AtlasRegion::UNIT,
+            drip_fall: AtlasRegion::UNIT,
+            drip_land: AtlasRegion::UNIT,
         }
     }
 

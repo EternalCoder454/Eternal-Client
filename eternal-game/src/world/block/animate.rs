@@ -6,11 +6,11 @@
 //! A campfire's smoke is its block entity's (`block_entity_client::
 //! campfire_particles`).
 //!
-//! TODO: the dripping water and lava particles, and the underwater
-//! particles.
+//! [`fluid_tick`] is the fluid half of `ClientLevel.doAnimateTick`: water's
+//! `animateTick` (lava's is the lava block's) and the drops under a fluid.
 
-use eternal_world::block::BlockStateData;
 use eternal_world::block::direction::Direction;
+use eternal_world::block::{BlockStateData, FluidKind};
 use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 
@@ -25,7 +25,6 @@ enum Animated {
     Torch { soul: bool },
     WallTorch { soul: bool },
     Lava,
-    Water,
     Campfire,
 }
 
@@ -44,7 +43,6 @@ pub fn create(name: &str, block_data: BlockData) -> Option<Box<dyn Block>> {
         "wall_torch" => Animated::WallTorch { soul: false },
         "soul_wall_torch" => Animated::WallTorch { soul: true },
         "lava" => Animated::Lava,
-        "water" => Animated::Water,
         "campfire" | "soul_campfire" => Animated::Campfire,
         _ => return None,
     };
@@ -84,7 +82,6 @@ impl Block for AnimatedBlock {
                 );
             }
             Animated::Lava => lava(pos, level, random),
-            Animated::Water => water(pos, data, level, random),
             Animated::Campfire => campfire(pos, data, level, random),
         }
     }
@@ -220,7 +217,85 @@ fn lava(pos: BlockPos, level: &mut LevelContext<'_>, random: &mut fastrand::Rng)
     }
 }
 
-/// `WaterFluid.animateTick`: flowing water, not falling, burbles.
+/// The fluid half of vanilla `ClientLevel.doAnimateTick` at `pos`: the
+/// fluid's `animateTick` (water's here; lava's is the lava block's), then
+/// one time in ten a drop under it (`trySpawnDripParticles`).
+pub fn fluid_tick(pos: BlockPos, level: &mut LevelContext<'_>, random: &mut fastrand::Rng) {
+    let data = level.block_data(pos);
+    let drop = match data.fluid().kind {
+        FluidKind::Empty => return,
+        FluidKind::Water => {
+            water(pos, data, level, random);
+            ServerParticleKind::DrippingWater
+        }
+        FluidKind::Lava => ServerParticleKind::DrippingLava,
+    };
+    if random.i32(0..10) != 0 {
+        return;
+    }
+    let solid = data.is_full_face_sturdy(Direction::Down).unwrap_or(false);
+    let below = pos.relative(Direction::Down);
+    let below_data = level.block_data(below);
+    if below_data.fluid().kind != FluidKind::Empty {
+        return;
+    }
+    let bounds = shape_bounds(below_data);
+    let [x, y, z] = [below.x as f64, below.y as f64, below.z as f64];
+    let mut spawn = |level: &mut LevelContext<'_>, [x0, x1, z0, z1]: [f64; 4], at_y: f64| {
+        let px = x0 + random.f64() * (x1 - x0);
+        let pz = z0 + random.f64() * (z1 - z0);
+        level.add_particle(drop, dvec3(px, at_y, pz), DVec3::ZERO);
+    };
+    let Some([min, max]) = bounds.filter(|[_, max]| max[1] >= 1.0) else {
+        // Under a low block, the drop forms on the fluid's own sturdy bottom.
+        if solid {
+            spawn(level, [x, x + 1.0, z, z + 1.0], y + 1.0 - 0.05);
+        }
+        return;
+    };
+    if is_impermeable(below_data.id()) {
+        return;
+    }
+    let under_shape = [x + min[0], x + max[0], z + min[2], z + max[2]];
+    if min[1] > 0.0 {
+        spawn(level, under_shape, y + min[1] - 0.05);
+        return;
+    }
+    // Through a full-height block, the drop forms under it if there is
+    // room.
+    let lower = level.block_data(below.relative(Direction::Down));
+    let room = shape_bounds(lower).is_none_or(|[_, max]| max[1] < 1.0);
+    if room && lower.fluid().kind == FluidKind::Empty {
+        spawn(level, under_shape, y - 0.05);
+    }
+}
+
+/// A block's collision shape's bounds (`VoxelShape.min`/`max` per axis),
+/// `None` for an empty shape.
+fn shape_bounds(data: &BlockStateData) -> Option<[[f64; 3]; 2]> {
+    let boxes = match data.collision_boxes() {
+        None => return Some([[0.0; 3], [1.0; 3]]),
+        Some(boxes) => boxes,
+    };
+    boxes.iter().fold(None, |acc, b| {
+        let (lo, hi) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
+        Some(match acc {
+            None => [lo, hi],
+            Some([min, max]) => [
+                [min[0].min(lo[0]), min[1].min(lo[1]), min[2].min(lo[2])],
+                [max[0].max(hi[0]), max[1].max(hi[1]), max[2].max(hi[2])],
+            ],
+        })
+    })
+}
+
+/// `BlockTags.IMPERMEABLE`: glass that no drop seeps through.
+fn is_impermeable(id: &str) -> bool {
+    id == "glass" || id == "tinted_glass" || id.ends_with("_stained_glass")
+}
+
+/// `WaterFluid.animateTick`: flowing water that isn't falling burbles; the
+/// rest now and then holds a speck.
 fn water(
     pos: BlockPos,
     data: &BlockStateData,
@@ -228,13 +303,22 @@ fn water(
     random: &mut fastrand::Rng,
 ) {
     let fluid = data.fluid();
-    if fluid.amount < 8 && !fluid.falling && random.i32(0..64) == 0 {
-        level.play_sound(
-            "block.water.ambient",
-            pos.center(),
-            random.f32() * 0.25 + 0.75,
-            random.f32() + 0.5,
+    if fluid.amount < 8 && !fluid.falling {
+        if random.i32(0..64) == 0 {
+            level.play_sound(
+                "block.water.ambient",
+                pos.center(),
+                random.f32() * 0.25 + 0.75,
+                random.f32() + 0.5,
+            );
+        }
+    } else if random.i32(0..10) == 0 {
+        let at = dvec3(
+            pos.x as f64 + random.f64(),
+            pos.y as f64 + random.f64(),
+            pos.z as f64 + random.f64(),
         );
+        level.add_particle(ServerParticleKind::Underwater, at, DVec3::ZERO);
     }
 }
 
@@ -399,5 +483,50 @@ mod tests {
         assert!(is_soul_fire_base("soul_sand"));
         assert!(is_soul_fire_base("soul_soil"));
         assert!(!is_soul_fire_base("netherrack"));
+    }
+}
+
+#[cfg(test)]
+mod drip_tests {
+    use super::*;
+    use crate::world::block::BlockStateTable;
+    use crate::world::chunk::ChunkStore;
+    use crate::world::level::AnimateEffect;
+
+    /// Drops spawned under water at (0, 66, 0) sitting on `ceiling` at
+    /// y 65, over 2000 ticks of that block.
+    fn drops_under(ceiling: &str) -> Vec<DVec3> {
+        let table = BlockStateTable::native();
+        let chunks = ChunkStore::with_origin_chunk();
+        chunks.set_block_state(0, 66, 0, table.find_state("water", &[]), table);
+        chunks.set_block_state(0, 65, 0, table.find_state(ceiling, &[]), table);
+        let mut level = LevelContext::new(&chunks, table);
+        let mut random = fastrand::Rng::with_seed(7);
+        for _ in 0..2000 {
+            fluid_tick(BlockPos::new(0, 66, 0), &mut level, &mut random);
+        }
+        level
+            .take_effects()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                AnimateEffect::Particle {
+                    kind: ServerParticleKind::DrippingWater,
+                    pos,
+                    ..
+                } => Some(pos),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn water_drips_through_stone_but_not_glass() {
+        let drops = drops_under("stone");
+        assert!(!drops.is_empty());
+        for at in drops {
+            assert!((at.y - 64.95).abs() < 1e-9, "{at}");
+            assert!((0.0..1.0).contains(&at.x) && (0.0..1.0).contains(&at.z));
+        }
+        assert!(drops_under("glass").is_empty());
     }
 }

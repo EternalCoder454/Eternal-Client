@@ -169,7 +169,11 @@ impl Particle {
 }
 
 /// The fluid at a point's block and the world height of its top.
-fn fluid_at(chunks: &ChunkStore, table: BlockStateTable, pos: DVec3) -> (FluidKind, f64) {
+pub(super) fn fluid_at(
+    chunks: &ChunkStore,
+    table: BlockStateTable,
+    pos: DVec3,
+) -> (FluidKind, f64) {
     let (x, y, z) = (
         pos.x.floor() as i32,
         pos.y.floor() as i32,

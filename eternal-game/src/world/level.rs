@@ -142,10 +142,8 @@ impl LevelRuntime {
 }
 
 /// Own the effect stream for this pass; all sampled callbacks borrow it.
-// TODO: the rest of `doAnimateTick`: the fluid's `animateTick` and drip
-// particles, the creative marker particle and the ambient particles. The drip
-// and ambient steps draw from the level random between samples, which
-// `sample_animation_blocks` holds for the whole pass.
+// TODO: the rest of `doAnimateTick`: the creative marker particle and the
+// biomes' ambient particles.
 fn animate_tick_with_draw(
     block_registry: &BlockRegistry,
     player_pos: DVec3,
@@ -155,6 +153,7 @@ fn animate_tick_with_draw(
 ) {
     sample_animation_blocks(player_pos, next, |pos| {
         block_registry.animate_tick(pos, level, &mut random);
+        super::block::block_registry::animate::fluid_tick(pos, level, &mut random);
     });
 }
 

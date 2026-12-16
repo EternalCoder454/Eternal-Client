@@ -270,6 +270,9 @@ mod tests {
             lava: AtlasRegion::UNIT,
             soul_flame: AtlasRegion::UNIT,
             big_smoke: [AtlasRegion::UNIT; 12],
+            drip_hang: AtlasRegion::UNIT,
+            drip_fall: AtlasRegion::UNIT,
+            drip_land: AtlasRegion::UNIT,
         }
     }
 
