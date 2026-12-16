@@ -834,7 +834,6 @@ pub enum WidgetLabel<'a> {
 }
 
 impl WidgetLabel<'_> {
-    #[cfg(feature = "test-harness")]
     fn text(&self) -> String {
         match self {
             Self::Text(text, _) => (*text).to_owned(),
