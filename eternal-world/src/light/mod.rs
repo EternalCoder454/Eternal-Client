@@ -522,7 +522,7 @@ impl LevelLightEngine {
         out: &mut LightDirty,
     ) {
         let count = (section_count + 2) as usize;
-        let changed: Vec<SectionKey> = storage.changed_sections.drain().collect();
+        let changed: Vec<SectionKey> = storage.take_changed();
         for key in changed {
             // Columns without chunk data have no ChunkLightData; their layers
             // republish via on_chunk_loaded when the chunk arrives.
@@ -551,7 +551,7 @@ impl LevelLightEngine {
                     .map(|top| top - (min_section_y - 1));
             }
         }
-        out.sections.extend(storage.affected_sections.drain());
+        out.sections.extend(storage.take_affected());
     }
 }
 

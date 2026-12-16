@@ -104,7 +104,18 @@ impl LightBlockGetter for LightWorld {
     }
 
     fn state(&self, pos: LightPos) -> BlockState {
-        let Some(chunk) = self.chunk((pos.x >> 4, pos.z >> 4)) else {
+        // Eternal: read through the cache's own handle, sparing a clone.
+        let key = (pos.x >> 4, pos.z >> 4);
+        {
+            let cache = self.cache.borrow();
+            if let Some((_, chunk)) = cache.iter().find(|(cached, _)| *cached == key) {
+                return match chunk {
+                    Some(chunk) => chunk.read().block_state(pos.x, pos.y, pos.z, self.min_y),
+                    None => self.bedrock,
+                };
+            }
+        }
+        let Some(chunk) = self.chunk(key) else {
             return self.bedrock;
         };
         let chunk = chunk.read();
