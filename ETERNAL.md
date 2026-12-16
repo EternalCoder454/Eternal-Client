@@ -588,6 +588,13 @@ Gameplay additions, each saved with the other options:
 - **Language** (Options > Language...): every language the game's assets
   carry, by name and region (`lang_names.rs`). Choosing one reloads the
   text and tells the server, as vanilla does (`ui/menu/options/language.rs`).
+- **Right-to-left text** (2026-12-16, `eternal-text/src/bidi.rs`): Hebrew,
+  Arabic and Persian draw as vanilla's `getVisualOrder` gives them: Arabic
+  letters joined into their presentation forms (lam-alef ligatures too),
+  then each line reordered by the Unicode bidirectional algorithm, its
+  direction from its first strong character, brackets mirrored. Applied in
+  `font_spans`, which every text draw goes through; text with no
+  right-to-left character only pays for the check.
 - **More video options** (Video Settings > Quality): Smooth Lighting, Leaves
   (Fancy or Fast), Biome Blend, Entity Distance, Weather Radius, Cloud Range
   and Anisotropic Filtering (off, 2x to 16x, used once mipmaps are on).

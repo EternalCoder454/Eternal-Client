@@ -16,6 +16,7 @@ pomme-registry = { path = "../pomme-registry" }
 pomme-text = { path = "../pomme-text" }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+unicode-bidi = "0.3"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

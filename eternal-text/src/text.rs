@@ -312,11 +312,19 @@ pub fn strip_formatting(text: &str) -> String {
 
 /// The spans as vanilla's `Font` draws them: legacy codes are decomposed in
 /// every string it renders, not only chat. Borrows when there are none.
+///
+/// Eternal: right-to-left text comes out in drawing order, Arabic joined
+/// ([`crate::bidi`]), as vanilla's `Font` gets it from `getVisualOrder`.
 pub fn font_spans(spans: &[TextSpan]) -> Cow<'_, [TextSpan]> {
-    if spans.iter().any(|span| span.text.contains(PREFIX_CODE)) {
+    let spans = if spans.iter().any(|span| span.text.contains(PREFIX_CODE)) {
         Cow::Owned(legacy_format_spans(spans, true))
     } else {
         Cow::Borrowed(spans)
+    };
+    if crate::bidi::has_rtl(&spans) {
+        Cow::Owned(crate::bidi::visual_spans(&spans))
+    } else {
+        spans
     }
 }
 

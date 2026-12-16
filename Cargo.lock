@@ -2164,6 +2164,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tracing",
+ "unicode-bidi",
  "uuid 1.29.3",
  "zip",
 ]
