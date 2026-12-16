@@ -15,6 +15,22 @@ use crate::app::phases::AppPhase;
 /// How long the client may take to join before the script fails.
 const JOIN_TIMEOUT: Duration = Duration::from_secs(180);
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Eternal: how long a block check waits for its chunk to arrive.
+const CHUNK_WAIT: Duration = Duration::from_secs(30);
+
+/// Eternal: whether `expect` checks a block in a chunk not loaded yet.
+fn block_unloaded(expect: &Expect, phase: &AppPhase) -> bool {
+    let Expect::Block(BlockExpect { at: [x, _, z], .. }) = expect else {
+        return false;
+    };
+    let AppPhase::InGame { game, .. } = phase else {
+        return false;
+    };
+    game.chunk_store
+        .get_chunk(&eternal_world::position::ChunkPos::new(x >> 4, z >> 4))
+        .is_none()
+}
 /// How far a channel may differ between two shots `match_screenshots` calls
 /// equal.
 const MATCH_TOLERANCE: u8 = 1;
@@ -89,6 +105,9 @@ struct StepFile {
     hover: Option<protocol::Hover>,
     cursor: Option<[f32; 2]>,
     cursor_to_button: Option<String>,
+    /// Eternal: the cursor to a container slot's centre, by its menu index,
+    /// wherever the screen's size puts it.
+    cursor_to_slot: Option<u16>,
     scroll: Option<f32>,
     text: Option<String>,
     wait_ms: Option<u64>,
@@ -133,6 +152,11 @@ enum Expect {
     Block(BlockExpect),
     Biome(BiomeExpect),
     Terrain(TerrainExpect),
+    // Eternal: the server handled everything sent so far and the terrain
+    // has caught up.
+    Synced(SyncedExpect),
+    // Eternal: a resource pack reload finished.
+    Resources(ResourcesExpect),
     // Eternal: the selected shader pack is drawing.
     ShaderPack(ShaderPackExpect),
     Distant(DistantExpect),
@@ -355,6 +379,86 @@ struct TerrainExpect {
     terrain: String,
 }
 
+/// Eternal: `synced = true`: a ping sent to the server came back, a few
+/// ticks passed for the changes the earlier commands made to arrive, and the
+/// terrain settled. In place of a guessed wait after a command.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncedExpect {
+    synced: bool,
+}
+
+/// Eternal: `resources = "ready"`: no resource reload is still building and
+/// the terrain remeshed with its result.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResourcesExpect {
+    resources: String,
+}
+
+/// The ticks a server takes to send what a handled command changed: block
+/// and entity changes go out on the next tick, after the pong.
+const SYNC_SETTLE: Duration = Duration::from_millis(150);
+
+/// The `synced` ping in flight (0: none) and when its pong came back.
+static SYNC_TOKEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static SYNC_PONG_AT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+fn check_synced(
+    connection: &crate::net::connection::ConnectionHandle,
+    game: &crate::app::phases::in_game::GameState,
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let mut token = SYNC_TOKEN.load(Ordering::Acquire);
+    if token == 0 {
+        static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0x5EED_0000);
+        token = NEXT.fetch_add(1, Ordering::Relaxed);
+        SYNC_TOKEN.store(token, Ordering::Release);
+        *SYNC_PONG_AT.lock().unwrap() = None;
+        let mut raw = Vec::with_capacity(12);
+        pomme_protocol::wire::write_varint(
+            &mut raw,
+            pomme_protocol::wire::game_serverbound_id("ping_request"),
+        );
+        raw.extend(token.to_be_bytes());
+        connection.packet_tx.send_raw(raw);
+        return Err("waiting for the server's pong".into());
+    }
+    if crate::net::handler::LAST_PONG.load(Ordering::Acquire) != token {
+        return Err("waiting for the server's pong".into());
+    }
+    let pong_at = *SYNC_PONG_AT
+        .lock()
+        .unwrap()
+        .get_or_insert_with(Instant::now);
+    if pong_at.elapsed() < SYNC_SETTLE {
+        return Err("waiting for the server's next ticks".into());
+    }
+    if let Some(pos) = game.first_unmeshed_column() {
+        return Err(format!("{pos:?} isn't meshed yet"));
+    }
+    // Right after joining, the server makes the test player an operator a
+    // moment later; a script's first commands need it. A server that never
+    // does gets a few seconds.
+    if game.player.permission_level < 2 && pong_at.elapsed() < Duration::from_secs(3) {
+        return Err("waiting for operator permissions".into());
+    }
+    // The script's first check also waits for the player to land after
+    // spawning (as the fixed wait it replaced gave time for); later ones
+    // don't, as a script may hold the player in the air on purpose.
+    static LANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let player = &game.player;
+    if !LANDED.load(Ordering::Relaxed)
+        && !(player.on_ground || player.flying || player.in_water)
+        && pong_at.elapsed() < Duration::from_secs(3)
+    {
+        return Err("waiting for the player to land".into());
+    }
+    LANDED.store(true, Ordering::Relaxed);
+    SYNC_TOKEN.store(0, Ordering::Release);
+    Ok(())
+}
+
 /// Eternal: `shader_pack = "ready"`: the selected pack built and draws (a
 /// pack that failed falls back to the plain world, which a screenshot alone
 /// doesn't show).
@@ -562,6 +666,11 @@ impl StepFile {
         }
         if let Some(label) = self.cursor_to_button {
             steps.push(Step::Run(Command::CursorToButton { label }));
+        }
+        if let Some(slot) = self.cursor_to_slot {
+            steps.push(Step::Run(Command::CursorToButton {
+                label: format!("slot:{slot}"),
+            }));
         }
         if let Some(y) = self.scroll {
             steps.push(Step::Run(Command::Scroll { y }));
@@ -884,6 +993,10 @@ impl Script {
             Step::MatchScreenshots(names, allowed) => Some(self.match_screenshots(names, *allowed)),
             Step::Expect(expect, timeout) => match check(expect, core, phase) {
                 Ok(()) => Some(Ok(())),
+                // Eternal: a block check on a chunk the server hasn't sent
+                // yet waits for it, up to [`CHUNK_WAIT`], however short its
+                // own timeout: under parallel tests chunks come slowly.
+                Err(_) if started.elapsed() < CHUNK_WAIT && block_unloaded(expect, phase) => None,
                 Err(e) if started.elapsed() > *timeout => Some(Err(e)),
                 Err(_) => None,
             },
@@ -1002,10 +1115,34 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             format!("no button {button:?} on screen")
         });
     }
-    let AppPhase::InGame { gfx, game, .. } = phase else {
+    let AppPhase::InGame {
+        gfx,
+        game,
+        connection,
+        ..
+    } = phase
+    else {
         return Err(format!("not in game ({})", exec::phase_name(phase)));
     };
     match expect {
+        Expect::Resources(ResourcesExpect { resources }) => {
+            if resources != "ready" {
+                return Err(format!("unknown resources state {resources}"));
+            }
+            if core.reload_in_flight() {
+                return Err("the resource reload is still building".into());
+            }
+            match game.first_unmeshed_column() {
+                Some(pos) => Err(format!("{pos:?} isn't meshed yet")),
+                None => Ok(()),
+            }
+        }
+        Expect::Synced(SyncedExpect { synced }) => {
+            if !synced {
+                return Err("`synced` only takes true".into());
+            }
+            check_synced(connection, game)
+        }
         Expect::Screen(_) | Expect::Button(_) => {
             unreachable!("checked before the in-game gate")
         }

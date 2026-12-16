@@ -1,6 +1,7 @@
 # Probe: do item/snowball entities draw with a shader pack, near and high up?
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/gamemode creative"
 [[step]]
@@ -28,7 +29,12 @@ press = { action = "key.toggleGui" }
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 expect = { terrain = "settled" }
 
@@ -37,13 +43,21 @@ expect = { shader_pack = "ready" }
 [[step]]
 chat = "/tp @s 71.5 -60 46.5 0 -5"
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "sh_near"
 [[step]]
 chat = "/tp @s 71.5 -60 46.5 0 -40"
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "sh_high"
 [[step]]
@@ -53,7 +67,11 @@ wait_ms = 2500
 [[step]]
 chat = "/tp @s 71.5 -60 46.5 0 -5"
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "off_near"
 [[step]]

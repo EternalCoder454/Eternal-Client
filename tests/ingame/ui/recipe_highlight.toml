@@ -2,7 +2,8 @@
 # book closed, and is marked seen once the book shows it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/recipe take @s *"

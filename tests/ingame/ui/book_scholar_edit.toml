@@ -1,7 +1,8 @@
 # Book and quill extras: undo and redo, page keys, insert and delete page, counter.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

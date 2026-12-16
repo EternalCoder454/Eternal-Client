@@ -4,7 +4,8 @@
 # translation that breaks the join itself.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -13,7 +14,8 @@ chat = "/gamemode survival"
 chat = "/tp @s -39.5 -57 -39.5 0 0"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { block = "grass_block", at = [-40, -61, -40] }

@@ -4,7 +4,8 @@
 # the shadows keep still as the camera moves.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -49,7 +50,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -65,7 +71,11 @@ screenshot = "cr_front"
 chat = "/tp @s 60.5 -60 50.5 0 -35"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "cr_clouds"
@@ -75,7 +85,11 @@ screenshot = "cr_clouds"
 chat = "/tp @s 60.5 -60 50.5 0 30"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "cr_shadow_a"
@@ -84,7 +98,11 @@ screenshot = "cr_shadow_a"
 chat = "/tp @s 60.75 -60 50.5 0 30"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "cr_shadow_b"
@@ -93,7 +111,11 @@ screenshot = "cr_shadow_b"
 chat = "/tp @s 61.25 -60 50.5 0 30"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "cr_shadow_c"
@@ -103,7 +125,11 @@ screenshot = "cr_shadow_c"
 chat = "/tp @s 60.5 -60 50.5 0 30"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "still_0"
@@ -175,7 +201,11 @@ wait_ms = 1500
 chat = "/tp @s 60.5 -60 50.5 0 -5"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "off"

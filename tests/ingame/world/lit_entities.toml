@@ -3,7 +3,8 @@
 # while a glow squid stays full bright; then the arm and an offhand torch.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -44,9 +45,9 @@ screenshot = "noon"
 chat = "/time set 18000"
 
 [[step]]
-wait_ms = 500
-
 # Monsters that spawned in the dark.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/kill @e[type=!player,tag=!lit]"
 

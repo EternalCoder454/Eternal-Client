@@ -6,7 +6,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -67,15 +68,16 @@ timeout_ms = 180000
 chat = "/scoreboard objectives add t dummy"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute store result score a t run time query gametime"
 
 [[step]]
-wait_ms = 700
-
 # Open the pause menu and leave the server alone for 3 s (60 ticks).
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 press = { action = "key.menu" }
 
@@ -96,15 +98,16 @@ expect = { menu = "none" }
 chat = "/execute store result score b t run time query gametime"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players operation b t -= a t"
 
 [[step]]
-wait_ms = 700
-
 # About 14 ticks of 700 ms waits plus resume latency; 60 more if it ran on.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/execute if score b t matches 0..40 run say PAUSE_HELD"
 
@@ -117,19 +120,22 @@ timeout_ms = 10000
 chat = "/execute store result score c t run time query gametime"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute store result score d t run time query gametime"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players operation d t -= c t"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute if score d t matches 20.. run say TICKS_RESUMED"

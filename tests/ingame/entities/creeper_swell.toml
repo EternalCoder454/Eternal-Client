@@ -2,7 +2,8 @@
 # 30 ticks; the server's long fuse keeps it from exploding first.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -29,7 +30,11 @@ screenshot = "unlit"
 chat = "/data merge entity @e[type=creeper,tag=creeper_swell,limit=1] {ignited:1b}"
 
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "swollen"

@@ -9,7 +9,8 @@
 # chest is opened, and its open lid must match too.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -40,7 +41,8 @@ timeout_ms = 30000
 chat = "/fill 7395 -60 7395 7410 -55 7404 minecraft:air"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 7395 -60 7395 7410 -55 7404 minecraft:air"

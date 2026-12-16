@@ -2,7 +2,8 @@
 # equipment); its very first frames must already show its pose, arms and armour, never the
 # defaults. The shots follow the summon with no wait between them.
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

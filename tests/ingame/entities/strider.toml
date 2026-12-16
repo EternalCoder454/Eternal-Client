@@ -4,7 +4,8 @@
 # blocks, so the cold pair spawn with AI and lose it a moment later.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -44,7 +45,8 @@ chat = '/summon minecraft:strider -3 -60 11.5 {Tags:["cold"]}'
 chat = '/summon minecraft:strider 3 -60 11.5 {Age:-24000,Tags:["cold"]}'
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute as @e[type=strider,tag=cold] run data merge entity @s {NoAI:1b}"
@@ -65,7 +67,8 @@ screenshot = "striders"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

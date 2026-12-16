@@ -7,7 +7,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -68,21 +69,23 @@ timeout_ms = 180000
 chat = "/time set 18000"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamerule spawn_mobs true"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/difficulty normal"
 
 [[step]]
-wait_ms = 700
-
 # Spawning needs 24+ blocks of distance and several chunks of loaded terrain.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 expect = { entity = "zombie" }
 timeout_ms = 120000

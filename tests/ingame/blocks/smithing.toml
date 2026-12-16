@@ -4,7 +4,8 @@
 # chestplate upgrade, worn by the preview, then carried over it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

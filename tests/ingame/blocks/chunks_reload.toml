@@ -2,10 +2,10 @@
 # once the player leaves, and they come back when it's sent again.
 
 [[step]]
-wait_ms = 2000
-
 # Loaded on the server only for the edits; the client gets them later
 # inside the chunk packet.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/forceload add 200 200"
 

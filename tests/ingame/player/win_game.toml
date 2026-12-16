@@ -3,7 +3,8 @@
 # which respawns the player in the overworld.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

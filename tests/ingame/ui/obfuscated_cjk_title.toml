@@ -3,7 +3,8 @@
 # the glyph atlas grows past its first pages while text keeps drawing.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/title @a times 0 200 0"
@@ -15,7 +16,8 @@ chat = '/title @a title {"text":"中中中中中中中中中中中中中中中�
 chat = '/title @a subtitle {"text":"中中中中中中中中中中中中中中中中中中中中","obfuscated":true}'
 
 [[step]]
-wait_ms = 6000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { font_atlas = { at_least = 32 } }

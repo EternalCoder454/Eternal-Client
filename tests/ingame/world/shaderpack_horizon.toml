@@ -5,7 +5,8 @@
 # cleared colour. Then packs off, with the same shot to compare.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -26,7 +27,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "pomme_test" }
 
 [[step]]
-wait_ms = 3000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

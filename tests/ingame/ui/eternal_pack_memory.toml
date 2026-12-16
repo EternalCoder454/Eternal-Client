@@ -9,7 +9,8 @@
 options_json = '{ "gui_scale": 0, "render_distance": 12, "simulation_distance": 12, "resource_packs": ["file/eternal_entity_features"] }'
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set noon"

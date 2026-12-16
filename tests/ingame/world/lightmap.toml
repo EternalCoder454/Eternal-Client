@@ -3,7 +3,8 @@
 # Brightness option lifts the dark.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -151,7 +152,8 @@ chat = "/fill 58 -61 54 64 -61 60 minecraft:grass_block"
 chat = "/execute in minecraft:the_nether run forceload add -16 -16 15 15"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute in minecraft:the_nether run fillbiome -15 112 -15 15 142 15 minecraft:nether_wastes"

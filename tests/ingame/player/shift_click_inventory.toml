@@ -2,7 +2,8 @@
 # hotbar's stack up into the main inventory.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -14,7 +15,8 @@ chat = "/clear @s"
 chat = "/give @s minecraft:stone 64"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.inventory" }

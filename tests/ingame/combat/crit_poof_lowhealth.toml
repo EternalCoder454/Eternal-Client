@@ -7,7 +7,8 @@ deterministic = false
 # the low-health warning tints the screen edge below 20% health.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -58,13 +59,18 @@ option = { low_health_warning = true }
 chat = "/damage @s 15 minecraft:generic"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/damage @s 2 minecraft:generic"
 
 [[step]]
-wait_ms = 600
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "low_health"

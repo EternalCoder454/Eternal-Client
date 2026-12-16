@@ -7,7 +7,8 @@
 pomme_only = true
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -37,7 +38,12 @@ expect = { player = { position = [56.5, -59.0, 46.5] } }
 option = { shader_pack = "Solas Shader V3.9.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -55,7 +61,11 @@ screenshot = "solas_room_south"
 chat = "/tp @s 56.5 -59 46.5 180 10"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "solas_room_north"

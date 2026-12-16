@@ -4,7 +4,8 @@
 # image (they weren't drawn at all with a pack before 2026-12-16).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -28,7 +29,12 @@ expect = { player = { position = [60.5, -60.0, 50.5] } }
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

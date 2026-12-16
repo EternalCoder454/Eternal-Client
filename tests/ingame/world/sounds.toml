@@ -2,7 +2,8 @@
 # one in the UI category, and a registered one from a note block.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/playsound minecraft:block.note_block.pling master @a"

@@ -3,7 +3,8 @@
 # placed as it fell (from any higher it may chip).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

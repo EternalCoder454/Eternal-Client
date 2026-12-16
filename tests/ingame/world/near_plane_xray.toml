@@ -5,7 +5,8 @@
 # the ceiling shot is full of it).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -34,12 +35,12 @@ chat = "/fill 3 -60 -8 3 -59 8 minecraft:stone"
 chat = "/fill 4 -60 -8 5 -59 8 minecraft:glowstone"
 
 [[step]]
-wait_ms = 1500
-
 # Double-tap jump for creative flight, then hold it: the player rises until
 # the top of its hitbox meets the ceiling at y -58, which leaves the eye 0.18
 # under it. Looking a little up, the top of the view reaches rays that cross
 # the ceiling closer than the near plane.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 press = { action = "key.jump" }
 
@@ -71,7 +72,11 @@ screenshot = "ceiling_up_25"
 chat = "/tp @s 0.5 -59.9 0.5 0 0"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "ceiling_level"
@@ -81,7 +86,11 @@ screenshot = "ceiling_level"
 chat = "/tp @s 2.7 -59.9 0.5 -20 0"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "wall_and_ceiling_level"
@@ -90,7 +99,11 @@ screenshot = "wall_and_ceiling_level"
 chat = "/tp @s 2.7 -59.9 0.5 -20 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "wall_and_ceiling_up"

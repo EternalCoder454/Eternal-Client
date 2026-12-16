@@ -5,7 +5,8 @@
 # blends with its back faces culled. Then packs off, with the same views.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -44,7 +45,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "pomme_test" }
 
 [[step]]
-wait_ms = 3000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -56,7 +62,11 @@ screenshot = "pack"
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_seen"
@@ -77,7 +87,11 @@ screenshot = "off_seen"
 chat = "/gamemode creative"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "off"

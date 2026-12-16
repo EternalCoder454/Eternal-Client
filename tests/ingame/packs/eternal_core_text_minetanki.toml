@@ -6,7 +6,8 @@
 # `fixtures/resourcepacks/`.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamerule send_command_feedback false"
@@ -18,7 +19,11 @@ chat = "Plain chat before the pack"
 chat = "/title @s actionbar {\"text\":\"TAGGED\",\"color\":\"#2D6EFF\"}"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "core_text_before"
@@ -28,7 +33,12 @@ keep_chat = true
 option = { resource_pack = "MineTanki_test.zip" }
 
 [[step]]
-wait_ms = 20000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "Plain chat after the pack"
@@ -37,7 +47,11 @@ chat = "Plain chat after the pack"
 chat = "/title @s actionbar {\"text\":\"TAGGED\",\"color\":\"#2D6EFF\"}"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "core_text_after"

@@ -2,7 +2,8 @@
 # to connect to the server", and its button opens the server list.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }

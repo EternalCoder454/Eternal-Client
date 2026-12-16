@@ -2,7 +2,8 @@
 # the bar's x rounded to even, the header separator either side.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }

@@ -6,7 +6,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -67,13 +68,15 @@ timeout_ms = 180000
 chat = "/fill 0 119 0 24 119 24 minecraft:stone"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 8.5 120 8.5"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { position = [8.5, 120.0, 8.5] } }
@@ -83,7 +86,8 @@ expect = { player = { position = [8.5, 120.0, 8.5] } }
 chat = "/fill 30 100 30 80 140 80 minecraft:stone"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { block = "stone", at = [80, 140, 80] }
@@ -94,19 +98,22 @@ timeout_ms = 20000
 chat = "/setblock 8 120 12 minecraft:snow_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 8 121 12 minecraft:snow_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 8 122 12 minecraft:carved_pumpkin"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { entity = "snow_golem" }
@@ -120,31 +127,36 @@ expect = { block = "air", at = [8, 121, 12] }
 chat = "/setblock 14 120 12 minecraft:iron_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 13 121 12 minecraft:iron_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 14 121 12 minecraft:iron_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 15 121 12 minecraft:iron_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 14 122 12 minecraft:jack_o_lantern"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { entity = "iron_golem" }
@@ -155,13 +167,15 @@ timeout_ms = 10000
 chat = "/setblock 20 120 12 minecraft:copper_block"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 20 121 12 minecraft:carved_pumpkin"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { entity = "copper_golem" }
@@ -171,7 +185,8 @@ timeout_ms = 10000
 chat = "/tp @s 14.5 120 6.5 0 10"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 1500

@@ -3,7 +3,8 @@
 # from frame to frame.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/title @a times 0 200 0"
@@ -12,7 +13,11 @@ chat = "/title @a times 0 200 0"
 chat = '/title @a title {"text":"","extra":[{"text":"aaaaaa","obfuscated":true},{"text":"|END"}]}'
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "frame_1"

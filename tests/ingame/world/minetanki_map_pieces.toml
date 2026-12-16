@@ -4,7 +4,8 @@
 # fixture in `fixtures/resourcepacks/`.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -20,7 +21,12 @@ timeout_ms = 30000
 option = { resource_pack = "MineTanki_test.zip" }
 
 [[step]]
-wait_ms = 20000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/summon item_display 5994 -55 6008 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
@@ -197,7 +203,11 @@ chat = "/summon item_display 6048 -59 6074 {brightness:{block:9,sky:15},item:{id
 chat = "/summon item_display 6048 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
 
 [[step]]
-wait_ms = 4000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "map_pieces"
@@ -206,7 +216,11 @@ screenshot = "map_pieces"
 chat = "/tp @s 6000 -40 5990 0 25"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "map_bright_far"

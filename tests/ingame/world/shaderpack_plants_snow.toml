@@ -4,7 +4,8 @@
 # at sunset looking toward the sun.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -67,7 +68,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -80,7 +86,11 @@ expect = { shader_pack = "ready" }
 chat = "/tp @s 60.5 -59.2 52.0 0 25"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "plants_noon"
@@ -89,7 +99,11 @@ screenshot = "plants_noon"
 chat = "/tp @s 60.5 -58.7 55.0 0 55"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "snow_noon"
@@ -114,13 +128,18 @@ chat = "/fill 54 -60 94 68 -60 94 minecraft:poppy"
 chat = "/fill 54 -60 98 68 -60 98 minecraft:dandelion"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 61.5 -59.2 62.0 0 5"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "flowers_far"
@@ -129,7 +148,11 @@ screenshot = "flowers_far"
 chat = "/tp @s 61.5 -59.2 52.0 0 3"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "flowers_farther"
@@ -139,13 +162,18 @@ screenshot = "flowers_farther"
 chat = "/time set 12400"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 66.5 -59.2 56.5 90 15"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "plants_sunset"
@@ -154,7 +182,11 @@ screenshot = "plants_sunset"
 chat = "/tp @s 60.5 -58.7 60.0 90 55"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "snow_sunset"
@@ -172,7 +204,11 @@ chat = "/time set 6000"
 chat = "/tp @s 61.5 -59.2 62.0 0 5"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "flowers_far_vanilla"

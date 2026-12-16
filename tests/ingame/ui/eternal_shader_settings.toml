@@ -10,7 +10,8 @@
 pomme_only = true
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -37,7 +38,12 @@ chat = "/fill 60 -60 56 61 -59 57 minecraft:stone_bricks"
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip", gui_scale = 2 }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

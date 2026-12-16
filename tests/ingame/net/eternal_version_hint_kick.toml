@@ -9,7 +9,8 @@
 pomme_only = true
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kick @s Outdated client! Please use 1.7.2-26.3"

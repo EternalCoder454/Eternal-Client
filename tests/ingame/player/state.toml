@@ -2,7 +2,8 @@
 # mode, weather and health.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/effect give @s minecraft:speed 30 1"

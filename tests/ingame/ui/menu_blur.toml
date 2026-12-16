@@ -2,7 +2,8 @@
 # Blur option: the default 5, nothing at 0, more at 10.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [8.0, -61.0, 8.0]

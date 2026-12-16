@@ -2,7 +2,8 @@
 # the hotbar for a right-handed player and right of it for a left-handed one.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"

@@ -3,7 +3,8 @@
 # ropes while a boat is leashed to it, and a harnessed baby.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -90,7 +91,8 @@ screenshot = "harnessed_happy_ghasts"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

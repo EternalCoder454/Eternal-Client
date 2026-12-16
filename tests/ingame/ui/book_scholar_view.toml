@@ -1,7 +1,8 @@
 # Written book extras: Ctrl+F search by text and by page number, Home/End.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

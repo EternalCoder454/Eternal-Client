@@ -3,7 +3,8 @@
 # A block high above each undead mob, out of frame, keeps the sun off it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -93,7 +94,8 @@ chat = "/kill @e[type=!player]"
 
 # Past the death animation.
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/summon minecraft:horse 996.5 -60 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
@@ -157,7 +159,8 @@ chat = "/kill @e[type=!player]"
 
 # Past the death animation.
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 995 -62 4 1006 -61 9 minecraft:water"

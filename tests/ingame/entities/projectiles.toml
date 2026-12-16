@@ -8,7 +8,8 @@
 min_version = "1.21.5"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"

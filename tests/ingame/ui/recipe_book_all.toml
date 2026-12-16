@@ -3,7 +3,8 @@
 # rest along (`just ingame-test --version 26.3 ui/recipe_book_all`).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/recipe take @s *"

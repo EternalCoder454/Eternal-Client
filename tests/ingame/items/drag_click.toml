@@ -3,7 +3,8 @@
 # release is a plain click. Slots join only as the cursor moves over them.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -26,9 +27,8 @@ click = { slot = 36, op = "pickup_left" }
 [[step]]
 expect = { slot = 36, item = "air" }
 
-# Main inventory slot 9's centre at the harness's 427x240 GUI.
 [[step]]
-cursor = [141, 129]
+cursor_to_slot = 9
 
 [[step]]
 wait_ms = 200
@@ -69,13 +69,13 @@ mouse_down = "left"
 wait_ms = 100
 
 [[step]]
-cursor = [142, 129]
+cursor_to_slot = 9
 
 [[step]]
 wait_ms = 100
 
 [[step]]
-cursor = [159, 129]
+cursor_to_slot = 10
 
 [[step]]
 wait_ms = 300

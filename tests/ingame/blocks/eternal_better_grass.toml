@@ -7,7 +7,8 @@
 # texture on every side. Screenshots: off, fancy, fast.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -119,7 +120,8 @@ chat = "/fill 5014 -60 5010 5014 -60 5013 minecraft:grass_block"
 chat = "/fill 5014 -59 5010 5014 -59 5013 minecraft:snow"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 4994 -62 5002 5016 -50 5014 minecraft:air"

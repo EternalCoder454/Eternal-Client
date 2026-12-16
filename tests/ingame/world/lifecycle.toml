@@ -1,7 +1,8 @@
 # Teleports, rotation, time and a dimension change arrive from the server.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { dimension = "overworld" } }

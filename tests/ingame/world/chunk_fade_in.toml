@@ -11,7 +11,8 @@ option = { chunk_fade = 2.0 }
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 600 -40 600 0 90"

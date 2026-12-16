@@ -1,7 +1,8 @@
 # Entity data reaches the client: a cow's variant and a dropped stack.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:cow ~ ~ ~3 {variant:"minecraft:cold",NoAI:1b}'

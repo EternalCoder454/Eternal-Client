@@ -214,6 +214,24 @@ pub fn decode_raw_game_packet(
             super::voice_wire::handle_raw_voice_packet(packet_id, payload),
         )
     })
+    // Eternal: the test harness's server round trip (`synced`).
+    .or_else(|| {
+        let table = pomme_protocol::PacketTable::native();
+        (table.name_of(
+            pomme_protocol::Phase::Game,
+            pomme_protocol::Direction::Clientbound,
+            packet_id,
+        ) == Some("pong_response"))
+        .then(|| {
+            if let Ok(bytes) = <[u8; 8]>::try_from(payload.get(..8).unwrap_or_default()) {
+                LAST_PONG.store(
+                    i64::from_be_bytes(bytes),
+                    std::sync::atomic::Ordering::Release,
+                );
+            }
+            ("pong", Ok(()))
+        })
+    })
     .or_else(|| ignored(packet_id).then_some(("ignored", Ok(()))))
     .or_else(|| {
         claimed(
@@ -281,11 +299,14 @@ const IGNORED_PACKETS: &[&str] = &[
     "low_disk_space_warning",
     "player_combat_end",
     "player_combat_enter",
-    "pong_response",
     "projectile_power",
     "tag_query",
     "test_instance_block_status",
 ];
+
+/// Eternal: the id of the last `pong_response`, which only the test
+/// harness's ping asks for.
+pub static LAST_PONG: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 fn ignored(packet_id: u32) -> bool {
     use pomme_protocol::{Direction, PacketTable, Phase};

@@ -3,7 +3,8 @@
 # editor typed into, and the text the server took copied to a second sign.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

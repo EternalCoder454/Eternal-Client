@@ -11,7 +11,8 @@ deterministic = false
 
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -167,7 +168,8 @@ screenshot = "bell_swing_c"
 chat = "/tp @s 304.5 -60 10.5 0 0"
 
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [304.5, -59.2, 12.5]
@@ -250,7 +252,8 @@ screenshot = "conduit_near"
 chat = '/summon minecraft:zombie 313.5 -57 22.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}'
 
 [[step]]
-wait_ms = 4000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 314.0 -55.7 21.0 -40 0"

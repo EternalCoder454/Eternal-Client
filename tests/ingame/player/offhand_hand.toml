@@ -3,7 +3,8 @@
 # left-handed player's bare arm is on the left.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"

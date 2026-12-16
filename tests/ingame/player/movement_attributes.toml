@@ -4,7 +4,8 @@
 # player moving at speeds it never gave it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/attribute @s minecraft:movement_speed base set 0.2"

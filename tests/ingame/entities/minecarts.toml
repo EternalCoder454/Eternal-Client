@@ -4,7 +4,8 @@
 # isn't. The TNT is primed on an activator rail and killed before it blows.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -62,7 +63,11 @@ expect = { entity = "tnt_minecart" }
 chat = "/tp @s 1501.5 -56 -8.5 0 15"
 
 [[step]]
-wait_ms = 11000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "side"
@@ -74,7 +79,11 @@ chat = "/gamemode spectator"
 chat = "/tp @s 1497.5 -58 4.5 0 90"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "above_left"
@@ -83,7 +92,11 @@ screenshot = "above_left"
 chat = "/tp @s 1505.5 -58 4.5 0 90"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "above_right"

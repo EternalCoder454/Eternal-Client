@@ -3,7 +3,8 @@
 # second one saved with Done, which stays a book and quill.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

@@ -2,7 +2,8 @@
 # the enchantment, which is taken out and put down in the inventory.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"

@@ -2,7 +2,8 @@
 # the HUD's effect icons hide while they do.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"

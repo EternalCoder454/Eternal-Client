@@ -7,7 +7,8 @@ pomme_only = true
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -94,7 +95,15 @@ screenshot = "before"
 option = { resource_pack = "pomme_test" }
 
 [[step]]
-wait_ms = 8000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack"
@@ -103,7 +112,15 @@ screenshot = "pack"
 option = { resource_pack = "-pomme_test" }
 
 [[step]]
-wait_ms = 8000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "after"

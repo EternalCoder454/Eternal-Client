@@ -2,7 +2,8 @@
 # right click on a chest and the server's answer.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 0 -60 3 minecraft:chest"

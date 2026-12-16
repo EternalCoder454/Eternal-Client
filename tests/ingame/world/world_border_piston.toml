@@ -2,7 +2,8 @@
 # the border lets them go.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -70,4 +71,5 @@ chat = "/worldborder set 59999968"
 chat = "/worldborder center 0 0"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000

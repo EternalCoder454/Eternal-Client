@@ -239,6 +239,9 @@ pub fn build_stonecutter(
     for &(index, pos, option) in &shown {
         let rect = recipe_button(pos);
         let hovering = panel.holds(cursor, rect);
+        // Eternal: for the harness's `cursor_to_button = "recipe:<index>"`.
+        #[cfg(feature = "test-harness")]
+        super::harness_buttons::note(&format!("recipe:{index}"), panel.rect(rect));
         let texture = [rect[0], rect[1] - 1.0, rect[2], rect[3]];
         // `extractButtons` asks for the hand over each drawn button.
         pointer |= panel.holds(cursor, texture);

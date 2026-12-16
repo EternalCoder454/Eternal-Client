@@ -2,7 +2,8 @@
 # lost, and the shield takes the damage instead. Let go, the next hit lands.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -77,7 +78,8 @@ expect = { player = { health = 17.0 } }
 chat = "/item replace entity @e[type=minecraft:armor_stand,limit=1,sort=nearest] weapon.mainhand with minecraft:iron_axe"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 mouse_down = "right"
@@ -124,7 +126,8 @@ expect = { player = { using_item = true } }
 chat = "/item replace entity @e[type=minecraft:armor_stand,limit=1,sort=nearest] weapon.mainhand with minecraft:iron_axe[weapon={disable_blocking_for_seconds:20}]"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/damage @s 4 minecraft:mob_attack by @e[type=minecraft:armor_stand,limit=1,sort=nearest]"

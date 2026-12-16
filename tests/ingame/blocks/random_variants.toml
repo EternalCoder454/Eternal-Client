@@ -2,7 +2,8 @@
 # and stone tops seen from above show the same rotations and mirrors.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"

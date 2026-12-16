@@ -2,7 +2,8 @@
 # setting is saved, so the script turns it back off for the scripts after it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

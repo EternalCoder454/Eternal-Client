@@ -1,7 +1,8 @@
 # The first-person hand is drawn in survival and hidden in spectator.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { hand = true } }

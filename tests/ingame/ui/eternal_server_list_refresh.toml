@@ -3,7 +3,8 @@
 # twice, then the list must still answer (Add Server opens its screen).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }

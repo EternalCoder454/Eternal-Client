@@ -5,7 +5,8 @@
 # nothing else, except to a spectator, who sees them faded.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 30.5 -60 -24.5 180 0"

@@ -6,7 +6,8 @@
 # `fixtures/resourcepacks/`.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -45,7 +46,12 @@ screenshot = "core_item_before"
 option = { resource_pack = "MineTanki_test.zip" }
 
 [[step]]
-wait_ms = 20000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [0.5, -58.8, 4.5]

@@ -2,7 +2,8 @@
 # an item in the slot.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/clear @s"

@@ -1,6 +1,7 @@
 # Eternal: hologram text and text_display plates seen against the pack's clouds, from just under the cloud layer.
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/gamemode creative"
 [[step]]
@@ -12,7 +13,8 @@ option = { fov = 110 }
 [[step]]
 chat = "/tp @s 71.5 175 46.5 0 0"
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/summon minecraft:text_display 71.5 178 50.5 {text:{text:\"#9 LEADERBOARD CLOUD\",color:\"white\"},billboard:\"center\",background:-1424062464,Tags:[\"pack\"]}"
 [[step]]
@@ -26,7 +28,12 @@ press = { action = "key.toggleGui" }
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 expect = { terrain = "settled" }
 
@@ -35,18 +42,30 @@ expect = { shader_pack = "ready" }
 [[step]]
 chat = "/tp @s 71.5 175 46.5 0 -20"
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "cloud_a"
 [[step]]
 chat = "/tp @s 71.5 175 46.5 -25 -35"
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "cloud_b"
 [[step]]
 chat = "/tp @s 71.5 179 48.5 0 -5"
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 [[step]]
 screenshot = "cloud_close"

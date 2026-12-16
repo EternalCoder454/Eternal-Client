@@ -3,7 +3,8 @@
 # texture), then 3 again. One screenshot each; every icon is drawn.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 1 }

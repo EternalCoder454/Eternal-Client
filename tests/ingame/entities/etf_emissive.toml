@@ -5,7 +5,8 @@
 # a plain dark zombie (`off`).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set midnight"
@@ -20,7 +21,12 @@ chat = "/gamerule doMobSpawning false"
 option = { resource_pack = "eternal_entity_features" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0.5 -60 0.5 0 10"

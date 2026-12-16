@@ -4,7 +4,8 @@
 # git-ignored `WynnServerPack_test` fixture.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set noon"
@@ -28,7 +29,15 @@ screenshot = "vanilla_world"
 option = { resource_pack = "WynnServerPack_test" }
 
 [[step]]
-wait_ms = 6000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_world"

@@ -4,7 +4,8 @@
 # and bob at a random time, so the glass sits differently from run to run.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

@@ -3,7 +3,8 @@
 # three leaves deep go. Compare "off" and "on".
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -25,7 +26,11 @@ option = { leaf_culling = false }
 chat = "/tp @s 4036 -57 4004 0 0"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "off"

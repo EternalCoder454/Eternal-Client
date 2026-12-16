@@ -1,6 +1,7 @@
 # Eternal: flat 100x100 ice-over-water sheet, shot back to back while fing (moving-only ice holes).
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -18,25 +19,29 @@ wait_ms = 300
 chat = "/tp @s 60.5 -56.5 8.5 0 25"
 
 [[step]]
-wait_ms = 800
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 10 -64 10 109 -62 109 minecraft:water"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 10 -61 10 109 -61 109 minecraft:ice"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 10 -60 10 109 -56 109 minecraft:air"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

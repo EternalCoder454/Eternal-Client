@@ -5,7 +5,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -66,13 +67,15 @@ timeout_ms = 180000
 chat = "/fill 0 119 0 24 119 24 minecraft:stone"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 8.5 120 8.5"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { position = [8.5, 120.0, 8.5] } }
@@ -81,37 +84,43 @@ expect = { player = { position = [8.5, 120.0, 8.5] } }
 chat = "/gamemode survival"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/difficulty normal"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set 18000"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/weather clear"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/summon enderman 8.5 120 11.5"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 8.5 120 8.5 180 0"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { entity = "enderman", creepy = false }

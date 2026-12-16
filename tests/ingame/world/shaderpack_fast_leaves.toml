@@ -2,7 +2,8 @@
 # texture is see-through (as without the pack), not clear to the sky.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -21,7 +22,8 @@ timeout_ms = 30000
 chat = "/tp @s 4036 -57 4004 0 0"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -46,7 +48,12 @@ screenshot = "fast_vanilla"
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { shader_pack = "ready" }

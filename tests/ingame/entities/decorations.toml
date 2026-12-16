@@ -5,7 +5,8 @@
 # and small without a base plate, and a hologram's floating name.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -102,7 +103,11 @@ screenshot = "decorations"
 chat = "/tp @s 509.5 -58 496.5 120 20"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "decorations_side"

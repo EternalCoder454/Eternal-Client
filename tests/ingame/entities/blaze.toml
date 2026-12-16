@@ -3,7 +3,8 @@
 # a survival player, which shows the fire overlay.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -87,7 +88,11 @@ look_at = [0.5, -57.5, 8.5]
 chat = "/gamemode survival"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "charged"
@@ -99,7 +104,8 @@ chat = "/gamemode creative"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

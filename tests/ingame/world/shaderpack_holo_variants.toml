@@ -2,7 +2,8 @@
 # 5-stack, styled text displays; day/night/rain/roof; shaders on and off.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -89,7 +90,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -101,7 +107,11 @@ expect = { shader_pack = "ready" }
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_0"
@@ -110,7 +120,11 @@ screenshot = "day_sh_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_1"
@@ -119,7 +133,11 @@ screenshot = "day_sh_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_2"
@@ -128,7 +146,11 @@ screenshot = "day_sh_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_3"
@@ -137,7 +159,11 @@ screenshot = "day_sh_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_4"
@@ -146,7 +172,11 @@ screenshot = "day_sh_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_sh_5"
@@ -161,7 +191,11 @@ wait_ms = 2500
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_0"
@@ -170,7 +204,11 @@ screenshot = "day_off_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_1"
@@ -179,7 +217,11 @@ screenshot = "day_off_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_2"
@@ -188,7 +230,11 @@ screenshot = "day_off_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_3"
@@ -197,7 +243,11 @@ screenshot = "day_off_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_4"
@@ -206,7 +256,11 @@ screenshot = "day_off_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "day_off_5"
@@ -215,13 +269,19 @@ screenshot = "day_off_5"
 chat = "/time set 18000"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -230,7 +290,11 @@ expect = { terrain = "settled" }
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_0"
@@ -239,7 +303,11 @@ screenshot = "night_sh_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_1"
@@ -248,7 +316,11 @@ screenshot = "night_sh_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_2"
@@ -257,7 +329,11 @@ screenshot = "night_sh_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_3"
@@ -266,7 +342,11 @@ screenshot = "night_sh_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_4"
@@ -275,7 +355,11 @@ screenshot = "night_sh_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_sh_5"
@@ -290,7 +374,11 @@ wait_ms = 2500
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_0"
@@ -299,7 +387,11 @@ screenshot = "night_off_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_1"
@@ -308,7 +400,11 @@ screenshot = "night_off_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_2"
@@ -317,7 +413,11 @@ screenshot = "night_off_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_3"
@@ -326,7 +426,11 @@ screenshot = "night_off_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_4"
@@ -335,7 +439,11 @@ screenshot = "night_off_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "night_off_5"
@@ -347,13 +455,19 @@ chat = "/time set 6000"
 chat = "/weather rain"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -362,7 +476,11 @@ expect = { terrain = "settled" }
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_0"
@@ -371,7 +489,11 @@ screenshot = "rain_sh_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_1"
@@ -380,7 +502,11 @@ screenshot = "rain_sh_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_2"
@@ -389,7 +515,11 @@ screenshot = "rain_sh_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_3"
@@ -398,7 +528,11 @@ screenshot = "rain_sh_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_4"
@@ -407,7 +541,11 @@ screenshot = "rain_sh_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_sh_5"
@@ -422,7 +560,11 @@ wait_ms = 2500
 chat = "/tp @s 71.5 -60 46.5 0 -30"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_0"
@@ -431,7 +573,11 @@ screenshot = "rain_off_0"
 chat = "/tp @s 71.5 -60 46.5 25 -40"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_1"
@@ -440,7 +586,11 @@ screenshot = "rain_off_1"
 chat = "/tp @s 71.5 -60 46.5 -25 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_2"
@@ -449,7 +599,11 @@ screenshot = "rain_off_2"
 chat = "/tp @s 71.5 -60 46.5 0 -55"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_3"
@@ -458,7 +612,11 @@ screenshot = "rain_off_3"
 chat = "/tp @s 71.5 -60 46.5 -40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_4"
@@ -467,7 +625,11 @@ screenshot = "rain_off_4"
 chat = "/tp @s 71.5 -60 46.5 40 -45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "rain_off_5"
@@ -479,19 +641,26 @@ chat = "/weather clear"
 chat = "/fill 69 -58 44 74 -58 48 minecraft:stone"
 
 [[step]]
-wait_ms = 800
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 71.5 -60 46.5 0 -25"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -500,7 +669,11 @@ expect = { terrain = "settled" }
 chat = "/tp @s 71.5 -60 46.5 0 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_sh_0"
@@ -509,7 +682,11 @@ screenshot = "roof_sh_0"
 chat = "/tp @s 71.5 -60 46.5 0 -10"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_sh_1"
@@ -518,7 +695,11 @@ screenshot = "roof_sh_1"
 chat = "/tp @s 71.5 -60 46.5 30 -20"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_sh_2"
@@ -533,7 +714,11 @@ wait_ms = 2500
 chat = "/tp @s 71.5 -60 46.5 0 -25"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_off_0"
@@ -542,7 +727,11 @@ screenshot = "roof_off_0"
 chat = "/tp @s 71.5 -60 46.5 0 -10"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_off_1"
@@ -551,7 +740,11 @@ screenshot = "roof_off_1"
 chat = "/tp @s 71.5 -60 46.5 30 -20"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "roof_off_2"

@@ -2,7 +2,8 @@
 # in gold armour.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -39,7 +40,8 @@ screenshot = "wither_skeletons"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

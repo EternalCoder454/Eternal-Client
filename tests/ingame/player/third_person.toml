@@ -2,7 +2,8 @@
 # the stone block gives the scale to compare against the reference client.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 90 -60 0 92 -58 2 minecraft:stone"
@@ -11,7 +12,8 @@ chat = "/fill 90 -60 0 92 -58 2 minecraft:stone"
 chat = "/tp @s 91.5 -60 8.5 180 20"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.togglePerspective" }

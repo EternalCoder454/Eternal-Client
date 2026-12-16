@@ -5,7 +5,8 @@
 # row of three, and as a floor.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -53,7 +54,11 @@ screenshot = "front"
 chat = "/tp @s 2029.0 -59.5 1.6 135 25"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "close"
@@ -62,7 +67,11 @@ screenshot = "close"
 chat = "/tp @s 2027.5 -58.4 10.6 160 45"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "floor"

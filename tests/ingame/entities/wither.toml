@@ -3,7 +3,8 @@
 # and wearing the armor swirl.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -40,7 +41,8 @@ screenshot = "withers"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

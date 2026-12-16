@@ -2,7 +2,8 @@
 # must draw in the inventory, the hotbar, in hand and on the ground.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -20,73 +21,85 @@ chat = "/clear @s"
 chat = '/give @s minecraft:shulker_box'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:red_shulker_box'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:chest'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:white_banner'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:red_banner[banner_patterns=[{pattern:"minecraft:stripe_downright",color:"white"},{pattern:"minecraft:border",color:"black"}]]'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:red_bed'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:bell'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:conduit'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:weathered_copper_golem_statue'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:blue_shulker_box'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:lime_shulker_box'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:purple_banner'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { slot = 44, item = "weathered_copper_golem_statue" }

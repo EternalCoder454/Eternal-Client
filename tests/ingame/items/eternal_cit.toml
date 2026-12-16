@@ -6,7 +6,8 @@
 # armor on the player), then each held item.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -18,49 +19,61 @@ chat = "/clear @s"
 option = { resource_pack = "eternal_cit" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.0 with minecraft:diamond_sword[custom_name=\"Fire Blade\"]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.1 with minecraft:diamond_sword"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.2 with minecraft:diamond_pickaxe[damage=1400]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.3 with minecraft:diamond_pickaxe[damage=100]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.4 with minecraft:enchanted_book[stored_enchantments={sharpness:5}]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.5 with minecraft:enchanted_book[stored_enchantments={mending:1}]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s hotbar.6 with minecraft:enchanted_book[stored_enchantments={efficiency:3}]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/item replace entity @s armor.chest with minecraft:diamond_chestplate[custom_name=\"Cit Plate\"]"
@@ -72,7 +85,8 @@ expect = { slot = 6, item = "diamond_chestplate" }
 chat = "/gamemode survival"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 open_inventory = true
@@ -90,7 +104,11 @@ close_menu = true
 chat = "/item replace entity @s weapon.mainhand with minecraft:diamond_sword[custom_name=\"Fire Blade\"]"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "held_sword"
@@ -99,7 +117,11 @@ screenshot = "held_sword"
 chat = "/item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[damage=1400]"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "held_pickaxe"

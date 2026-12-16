@@ -2,7 +2,8 @@
 # flag as a plain boolean.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:cat ~ ~ ~3 {variant:"minecraft:black",NoAI:1b}'

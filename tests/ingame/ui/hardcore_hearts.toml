@@ -3,7 +3,8 @@
 server_properties = { hardcore = true }
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -24,7 +25,11 @@ expect = { player = { health = 15 } }
 chat = "/effect give @s minecraft:absorption 1000 0 true"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "hearts"

@@ -5,7 +5,8 @@
 # the top and picked with a right click.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -67,9 +68,9 @@ wait_ms = 500
 [[step]]
 screenshot = "recipes"
 
-# The first recipe, at the harness's 427x240 GUI.
+# The first recipe.
 [[step]]
-cursor = [185, 61]
+cursor_to_button = "recipe:0"
 
 [[step]]
 wait_ms = 300

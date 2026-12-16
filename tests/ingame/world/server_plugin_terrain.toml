@@ -9,7 +9,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -151,13 +152,15 @@ expect = { block = "bedrock", at = [0, -64, 0] }
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0 150 0 0 20"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 8000
@@ -166,7 +169,8 @@ wait_ms = 8000
 chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 # The ground at the origin (leaves and plants don't count; Steel's tree
@@ -358,13 +362,15 @@ timeout_ms = 180000
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0 150 0 0 20"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 8000
@@ -373,7 +379,8 @@ wait_ms = 8000
 chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 # Example Terrain lifts land by continentalness, which is low here, so
@@ -508,13 +515,15 @@ timeout_ms = 180000
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0 150 0 0 20"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 8000
@@ -523,7 +532,8 @@ wait_ms = 8000
 chat = "/execute positioned 0 0 0 positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 # The ground at the origin (leaves and plants don't count; Steel's tree

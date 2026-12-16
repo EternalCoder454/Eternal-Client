@@ -5,7 +5,8 @@
 # teleport that put the player there.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -44,7 +45,8 @@ chat = "/fill 2017 -61 -1 2021 -61 1 powder_snow"
 chat = "/tp @s 2000.5 -60 0.5 270 0"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { position_mark = true }
@@ -79,7 +81,8 @@ chat = "/effect give @s slow_falling 60 0 true"
 chat = "/tp @s 2030.5 -20 0.5 270 0"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { position_since_mark = 1 }
@@ -102,7 +105,8 @@ chat = "/effect clear @s slow_falling"
 chat = "/effect give @s levitation 4 0 true"
 
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { position_min = [2000.0, -59.0, -3.0] } }

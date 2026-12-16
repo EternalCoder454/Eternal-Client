@@ -5,9 +5,9 @@ pomme_only = true
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
-
 # Leave the harness's vanilla server and open the fresh singleplayer world.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 press = { action = "key.menu" }
 [[step]]
@@ -107,19 +107,25 @@ wait_ms = 2000
 chat = "/place feature minecraft:oak 100 -60 100"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/place structure minecraft:igloo 100 -60 100"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/place jigsaw minecraft:village/plains/town_centers minecraft:bottom 3 100 -60 100"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "stubs"

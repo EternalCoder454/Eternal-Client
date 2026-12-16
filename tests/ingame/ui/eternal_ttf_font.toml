@@ -3,13 +3,19 @@
 # title; the chat lines have mixed-case text, digits and punctuation.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { resource_pack = "eternal_ttf_font" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/setblock 0 -60 3 minecraft:chest{CustomName:"Woodbreakers Shop 123"}'
@@ -24,7 +30,8 @@ expect = { block = "chest", at = [0, -60, 3], block_entity = "chest" }
 chat = '/tellraw @s "The quick brown fox jumps over the lazy dog 0123456789 (TTF)"'
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/tellraw @s {"text":"Bold? Yes, and italic too!","bold":true}'

@@ -3,7 +3,8 @@
 # the same spot to the last digit.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0.5 -60 0.5 0 0"

@@ -3,7 +3,8 @@
 # block atlas, and Particles and Always Sprint take their settings.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -51,7 +52,15 @@ screenshot = "packs_search"
 option = { resource_pack = "Eternal Folder/folder_test" }
 
 [[step]]
-wait_ms = 1000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "packs_selected"

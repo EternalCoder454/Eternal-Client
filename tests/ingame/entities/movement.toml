@@ -2,9 +2,9 @@
 # moves after them arrive as position deltas.
 
 [[step]]
-wait_ms = 2000
-
 # Tagged, so natural spawns can't be picked instead.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = '/summon minecraft:cow ~ ~ ~4 {NoAI:1b,Tags:["moved"]}'
 

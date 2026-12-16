@@ -2,7 +2,8 @@
 # field sprites.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/dialog show @s {type:"minecraft:notice",title:"Inputs",inputs:[{type:"minecraft:text",key:"name",label:"Name",initial:"Steve"},{type:"minecraft:text",key:"notes",label:"Notes",multiline:{max_lines:3}}]}'

@@ -1,7 +1,8 @@
 # A chiseled bookshelf: the crosshair shows the book in the slot looked at.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

@@ -2,7 +2,8 @@
 # click there gathers nothing, so no click is swallowed.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -32,7 +33,7 @@ expect = { slot = 0, item = "oak_planks", count = 4 }
 # Each click waits for the last one's planks to reach the cursor, still inside
 # the double-click time.
 [[step]]
-cursor = [287, 73]
+cursor_to_slot = 0
 
 [[step]]
 mouse_down = "left"

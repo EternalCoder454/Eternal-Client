@@ -2,7 +2,8 @@
 # steps to Enabled; cancelling leaves the list as it was.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }

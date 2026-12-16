@@ -1,7 +1,8 @@
 # A boat paddled into the world border stops against it, as the player does.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -88,4 +89,5 @@ chat = "/fill 296 -63 298 318 -61 302 minecraft:grass_block"
 chat = "/fill 296 -63 298 318 -62 302 minecraft:dirt"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000

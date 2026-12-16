@@ -8,7 +8,8 @@
 deterministic = false
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -89,7 +90,8 @@ chat = "/fill -6 -63 -3 7 -62 8 minecraft:dirt"
 chat = "/fill -6 -61 -3 7 -61 8 minecraft:grass_block"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamerule send_command_feedback true"

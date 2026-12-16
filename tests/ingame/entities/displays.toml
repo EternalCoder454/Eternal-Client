@@ -9,7 +9,8 @@
 # input, which takes the click from a held ender pearl.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -70,7 +71,11 @@ wait_ms = 500
 chat = '/data merge entity @e[type=minecraft:block_display,limit=1] {start_interpolation:0,transformation:{translation:[0f,2f,0f],left_rotation:[0f,0.7071068f,0f,0.7071068f],scale:[1f,1f,1f],right_rotation:[0f,0f,0f,1f]}}'
 
 [[step]]
-wait_ms = 5000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "display_easing"
@@ -98,7 +103,11 @@ expect = { entity = "text_display" }
 chat = "/tp @e[type=minecraft:pig,limit=1] -1.5 -60 5"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "display_riding"

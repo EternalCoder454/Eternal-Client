@@ -188,7 +188,15 @@ wait_ms = 2500
 option = { resource_pack = "Fixture-Gothic-2.0.zip" }
 
 [[step]]
-wait_ms = 2500
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_list"
@@ -197,9 +205,13 @@ screenshot = "pack_list"
 option = { resource_pack = "-Fixture-Gothic-2.0.zip", gui_scale = 2 }
 
 [[step]]
-wait_ms = 1000
-
 # The shader tab's own entry: the same browser, filtered to shaders.
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 cursor_to_button = "Done"
 

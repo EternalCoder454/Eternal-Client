@@ -4,7 +4,8 @@
 # off ("off") every block and pane keeps its own frame, as vanilla draws it.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -36,7 +37,8 @@ chat = "/fill 5004 -56 5010 5006 -54 5010 minecraft:glass_pane"
 
 # The server may still be loading the area: wait, then build again.
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 4996 -60 5010 4998 -58 5010 minecraft:glass"

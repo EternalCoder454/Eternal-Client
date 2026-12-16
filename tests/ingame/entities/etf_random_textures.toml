@@ -6,7 +6,8 @@
 # Random/Emissive Entity Textures off they are all vanilla pink (`off`).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set noon"
@@ -18,7 +19,12 @@ chat = "/gamerule doDaylightCycle false"
 option = { resource_pack = "eternal_entity_features" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0.5 -60 0.5 0 15"

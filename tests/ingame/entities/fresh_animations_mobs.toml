@@ -4,7 +4,8 @@
 # Written by a script; edit the groups there.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -517,7 +518,12 @@ wait_ticks = 2
 option = { resource_pack = "FreshAnimations_test" }
 
 [[step]]
-wait_ms = 5000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 2000.5 -58 0.5 -90 15"

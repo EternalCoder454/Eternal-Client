@@ -10,7 +10,8 @@
 # Emissive Textures off ("emissive_off").
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode spectator"
@@ -19,7 +20,12 @@ chat = "/gamemode spectator"
 option = { resource_pack = "eternal_ctm_overlay" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set midnight"
@@ -51,7 +57,8 @@ chat = "/setblock 6007 -60 6010 minecraft:diamond_ore"
 
 # The server may still be loading the area: wait, then build again.
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 5997 -60 6010 6001 -60 6010 minecraft:dirt"
@@ -108,4 +115,9 @@ option = { emissive_textures = true }
 option = { resource_pack = "-eternal_ctm_overlay" }
 
 [[step]]
-wait_ms = 2000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000

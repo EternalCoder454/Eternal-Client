@@ -7,7 +7,11 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "vanilla_before"
@@ -206,13 +210,15 @@ timeout_ms = 180000
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 0 150 0 0 20"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 8000

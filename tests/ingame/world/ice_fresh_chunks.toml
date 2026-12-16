@@ -5,7 +5,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -120,13 +121,15 @@ timeout_ms = 180000
 chat = "/gamemode spectator"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set 6000"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { shader_pack = "" }
@@ -138,7 +141,11 @@ wait_ms = 3000
 chat = "/tp @s -650.5 78 -600.5 180 40"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "arrive0"
@@ -259,7 +266,8 @@ screenshot = "settled"
 chat = "/tp @s -650.5 78 -600.5 180 40"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

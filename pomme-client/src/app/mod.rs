@@ -583,6 +583,11 @@ impl App {
         if harness.is_some() {
             self.core.pause_on_lost_focus = false;
             self.core.test_window = true;
+            // Eternal: nor wait on the compositor to present. The test lane
+            // runs several clients in one kiosk compositor, which shows only
+            // the newest window; with VSync on, a hidden one blocked in
+            // `vkQueuePresent` for good. A script can still turn it on.
+            self.core.menu.vsync = crate::renderer::vsync_mode::VsyncMode::Off;
         }
         self.harness = harness;
         self

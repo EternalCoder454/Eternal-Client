@@ -2,7 +2,8 @@
 # with a window, in the rain, with the cull off and on: each pair must match.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -35,7 +36,8 @@ expect = { terrain = "settled" }
 chat = "/tp @s 900.5 -60 897.5 0 0"
 
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { weather_culling = false }
@@ -59,7 +61,8 @@ screenshot = "room_on"
 chat = "/tp @s 900.5 -60 890.5 0 0"
 
 [[step]]
-wait_ms = 800
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { weather_culling = false }

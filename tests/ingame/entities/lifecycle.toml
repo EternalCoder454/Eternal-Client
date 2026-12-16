@@ -2,7 +2,8 @@
 # player mounts and dismounts a vehicle.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:pig ~ ~ ~2 {NoAI:1b}'

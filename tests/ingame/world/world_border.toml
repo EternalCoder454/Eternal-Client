@@ -3,7 +3,8 @@
 # timed shrink takes its time in game ticks.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -25,7 +26,11 @@ chat = "/worldborder center 300.0 300.0"
 chat = "/worldborder set 25"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "wall_ahead"
@@ -59,7 +64,8 @@ expect = { player = { position = [300.5, -60.0, 300.5] } }
 chat = "/worldborder set 45"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/worldborder set 25 200"
@@ -84,4 +90,5 @@ chat = "/worldborder set 59999968"
 chat = "/worldborder center 0 0"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000

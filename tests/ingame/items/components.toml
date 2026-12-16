@@ -2,7 +2,8 @@
 # next hotbar slot (menu slots 36 on) with all its components.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:diamond_sword[minecraft:enchantments={sharpness:3},minecraft:custom_name="Blade",minecraft:damage=10]'

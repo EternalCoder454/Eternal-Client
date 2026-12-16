@@ -5,7 +5,8 @@
 # nothing on vanilla.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -25,7 +26,8 @@ chat = "/tp @s 800.5 -60 800.5 0 20"
 
 # The old columns unload and the new ones load over a few seconds.
 [[step]]
-wait_ms = 8000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "evicted" }

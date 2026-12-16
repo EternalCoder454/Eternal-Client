@@ -4,7 +4,8 @@
 # client's own prediction counts.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -39,9 +40,8 @@ click = { slot = 37, op = "pickup_left" }
 [[step]]
 expect = { slot = 37, item = "air" }
 
-# The first hotbar slot's centre at the harness's 427x240 GUI.
 [[step]]
-cursor = [141, 187]
+cursor_to_slot = 36
 
 [[step]]
 hold_packets = true

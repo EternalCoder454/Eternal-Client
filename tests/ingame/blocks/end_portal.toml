@@ -3,7 +3,8 @@
 # through its spawning. Ticks are frozen so the layers hold still.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

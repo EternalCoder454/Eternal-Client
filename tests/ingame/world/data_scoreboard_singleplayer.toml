@@ -4,7 +4,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -66,13 +67,15 @@ timeout_ms = 180000
 chat = "/gamemode creative"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 8.5 70 -6.5 0 25"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ms = 1000
@@ -82,7 +85,8 @@ wait_ms = 1000
 chat = "/scoreboard objectives add kills dummy {\"text\":\"Kills\"}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Created new objective" }
@@ -91,7 +95,8 @@ expect = { chat = "Created new objective" }
 chat = "/scoreboard objectives add kills dummy"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "already exists" }
@@ -100,7 +105,8 @@ expect = { chat = "already exists" }
 chat = "/scoreboard objectives setdisplay sidebar kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Set display slot sidebar to show objective" }
@@ -109,25 +115,29 @@ expect = { chat = "Set display slot sidebar to show objective" }
 chat = "/scoreboard players set Alice kills 5"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players set Bob kills 12"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players set @s kills 3"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players add Alice kills 4"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Added 4 to [Kills] for Alice (now 9)" }
@@ -136,13 +146,15 @@ expect = { chat = "Added 4 to [Kills] for Alice (now 9)" }
 chat = "/scoreboard players operation Alice kills += Bob kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players get Alice kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Alice has 21 [Kills]" }
@@ -151,13 +163,15 @@ expect = { chat = "Alice has 21 [Kills]" }
 chat = "/scoreboard players remove Bob kills 20"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players get Bob kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Bob has -8 [Kills]" }
@@ -166,13 +180,15 @@ expect = { chat = "Bob has -8 [Kills]" }
 chat = "/scoreboard players operation Alice kills /= Bob kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players get Alice kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Alice has -3 [Kills]" }
@@ -191,7 +207,8 @@ expect = { hud = { sidebar = ["Tester 3", "Alice -3", "Bob -8"] } }
 chat = "/scoreboard players operation Alice kills %= Nobody kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Cannot divide by zero" }
@@ -200,13 +217,15 @@ expect = { chat = "Cannot divide by zero" }
 chat = "/scoreboard objectives add hp health"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players set Alice hp 3"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "is read-only" }
@@ -216,43 +235,50 @@ expect = { chat = "is read-only" }
 chat = "/scoreboard objectives add hearts dummy"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard objectives modify hearts rendertype hearts"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard objectives setdisplay list hearts"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players set @s hearts 14"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard objectives modify kills displayname {\"text\":\"Score Board\",\"color\":\"gold\"}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players display name Bob kills {\"text\":\"Builder Bob\",\"color\":\"aqua\"}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players display numberformat Alice kills fixed {\"text\":\"many\",\"color\":\"green\"}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 wait_ticks = 5
@@ -280,7 +306,8 @@ key_up = { action = "key.playerlist" }
 chat = "/scoreboard objectives setdisplay sidebar"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Cleared any objectives in display slot sidebar" }
@@ -289,7 +316,8 @@ expect = { chat = "Cleared any objectives in display slot sidebar" }
 chat = "/scoreboard objectives setdisplay sidebar"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "already empty" }
@@ -305,7 +333,8 @@ expect = { hud = { sidebar_title = "" } }
 chat = "/scoreboard players list Alice"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Alice has 1 score(s)" }
@@ -314,13 +343,15 @@ expect = { chat = "Alice has 1 score(s)" }
 chat = "/scoreboard players reset Alice"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players get Alice kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Can't get value of [Score Board] for Alice" }
@@ -329,13 +360,15 @@ expect = { chat = "Can't get value of [Score Board] for Alice" }
 chat = "/scoreboard objectives add t trigger"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard players enable @s t"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Enabled trigger [t] for Tester" }
@@ -344,7 +377,8 @@ expect = { chat = "Enabled trigger [t] for Tester" }
 chat = "/scoreboard players enable @s t"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "already enabled" }
@@ -353,7 +387,8 @@ expect = { chat = "already enabled" }
 chat = "/scoreboard players enable @s kills"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Enable only works on trigger-objectives" }
@@ -362,13 +397,15 @@ expect = { chat = "Enable only works on trigger-objectives" }
 chat = "/scoreboard objectives remove hearts"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/scoreboard objectives list"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "There are 3 objective(s)" }
@@ -378,7 +415,8 @@ expect = { chat = "There are 3 objective(s)" }
 chat = "/data merge storage eternal:t {a:1,list:[1,2],nested:{s:\"hello\"}}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Modified storage eternal:t" }
@@ -387,7 +425,8 @@ expect = { chat = "Modified storage eternal:t" }
 chat = "/data merge storage eternal:t {a:1}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Nothing changed" }
@@ -396,13 +435,15 @@ expect = { chat = "Nothing changed" }
 chat = "/data modify storage eternal:t list append value 3"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get storage eternal:t list"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "[1, 2, 3]" }
@@ -411,19 +452,22 @@ expect = { chat = "[1, 2, 3]" }
 chat = "/data modify storage eternal:t list insert 1 value 9"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data modify storage eternal:t list prepend value 0"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get storage eternal:t list[1]"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following contents: 1" }
@@ -432,7 +476,8 @@ expect = { chat = "has the following contents: 1" }
 chat = "/data get storage eternal:t list"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "[0, 1, 9, 2, 3]" }
@@ -441,7 +486,8 @@ expect = { chat = "[0, 1, 9, 2, 3]" }
 chat = "/data modify storage eternal:t a merge value {x:1}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Expected an object" }
@@ -450,13 +496,15 @@ expect = { chat = "Expected an object" }
 chat = "/data modify storage eternal:t cut set string storage eternal:t nested.s 1 -1"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get storage eternal:t cut"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following contents: \"ell\"" }
@@ -465,7 +513,8 @@ expect = { chat = "has the following contents: \"ell\"" }
 chat = "/data get storage eternal:t a 2.5"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "after scale factor of 2.50 is 2" }
@@ -474,13 +523,15 @@ expect = { chat = "after scale factor of 2.50 is 2" }
 chat = "/data remove storage eternal:t nested"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get storage eternal:t nested"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Found no elements matching nested" }
@@ -489,7 +540,8 @@ expect = { chat = "Found no elements matching nested" }
 chat = "/data remove storage eternal:t nested"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Nothing changed" }
@@ -499,13 +551,15 @@ expect = { chat = "Nothing changed" }
 chat = "/setblock 2 67 2 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get block 2 67 2 Items[0].count"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following block data: 3" }
@@ -514,13 +568,15 @@ expect = { chat = "has the following block data: 3" }
 chat = "/data modify block 2 67 2 Items[0].count set value 5"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data get block 2 67 2 Items[0].count"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following block data: 5" }
@@ -529,7 +585,8 @@ expect = { chat = "has the following block data: 5" }
 chat = "/data get block 3 67 3"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "The target block is not a block entity" }
@@ -538,13 +595,15 @@ expect = { chat = "The target block is not a block entity" }
 chat = "/summon pig 8.5 66 -3.5 {NoAI:1b}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/data merge entity @e[type=pig,limit=1] {Invulnerable:1b}"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Modified entity data of" }
@@ -553,7 +612,8 @@ expect = { chat = "Modified entity data of" }
 chat = "/data get entity @e[type=pig,limit=1] Invulnerable"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following entity data: 1b" }
@@ -562,7 +622,8 @@ expect = { chat = "has the following entity data: 1b" }
 chat = "/data modify entity @s Health set value 1f"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "Unable to modify player data" }
@@ -571,7 +632,8 @@ expect = { chat = "Unable to modify player data" }
 chat = "/data get entity @s Health"
 
 [[step]]
-wait_ms = 1200
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { chat = "has the following entity data" }

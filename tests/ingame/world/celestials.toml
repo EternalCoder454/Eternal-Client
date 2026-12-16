@@ -2,9 +2,9 @@
 # draws with hard edges, as the game's nearest-filtered celestials atlas does.
 
 [[step]]
-wait_ms = 2000
-
 # Spectators have no hand or hotbar over the sky.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 chat = "/gamemode spectator"
 

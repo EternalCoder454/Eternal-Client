@@ -22,6 +22,16 @@ mouse_down = "left"
 [[step]]
 mouse_up = "left"
 
+# The row sits below the General page's fold since the Settings redesign.
+[[step]]
+cursor = [300, 300]
+
+[[step]]
+scroll = -10
+
+[[step]]
+wait_ms = 100
+
 [[step]]
 cursor_to_button = "Unfocused FPS: Off"
 

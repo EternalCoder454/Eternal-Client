@@ -2,7 +2,8 @@
 # held up in front of the chest in third person; a stick is held as before.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

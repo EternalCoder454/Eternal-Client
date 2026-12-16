@@ -5,7 +5,8 @@
 deterministic = false
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -27,6 +28,11 @@ chat = "/give @s minecraft:iron_pickaxe[damage=249]"
 
 [[step]]
 expect = { slot = 36, item = "iron_pickaxe" }
+
+# The far teleport's chunk is loaded and meshed, and the stone is in it.
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { key = "key.keyboard.1" }

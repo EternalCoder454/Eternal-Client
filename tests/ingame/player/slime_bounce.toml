@@ -3,7 +3,8 @@
 # where a landing on stone leaves it on the ground.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -25,7 +26,8 @@ chat = "/tp @s 80.5 -50 80.5 0 0"
 
 # The fall takes about 1.5 s and the bounce another 2.
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/execute as @s at @s if entity @s[y=-57,dy=20] run say in the air"
@@ -40,7 +42,8 @@ chat = "/setblock 80 -61 80 minecraft:stone"
 chat = "/tp @s 80.5 -50 80.5 0 0"
 
 [[step]]
-wait_ms = 2500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { player = { position = [80.5, -60.0, 80.5] } }

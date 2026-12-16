@@ -3,7 +3,8 @@
 # R reloads and says so in chat, O opens Video Settings' Shaders tab.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -27,7 +28,12 @@ chat = "/fill 56 -55 54 60 -53 58 minecraft:oak_leaves"
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
-wait_ms = 15000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }

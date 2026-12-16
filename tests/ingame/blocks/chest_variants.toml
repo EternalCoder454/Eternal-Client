@@ -5,7 +5,8 @@
 # sheet: in the hotbar, and the trapped chest in hand.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

@@ -8,7 +8,8 @@
 # and `keybind_down`: a blue and yellow drill.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -20,7 +21,12 @@ chat = "/clear @s"
 option = { resource_pack = "eternal_custom_items" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/item replace entity @s hotbar.0 with minecraft:stick[item_model="eternal_test:drill"]'

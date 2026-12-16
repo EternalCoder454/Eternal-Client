@@ -2,7 +2,8 @@
 # The client reads them and stays in the game, with commands still working.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/reload"

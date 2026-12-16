@@ -2,7 +2,8 @@
 # drag, the toolbar's buttons and colours, Ctrl+B, and signing with the codes.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

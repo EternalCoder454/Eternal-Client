@@ -5,9 +5,9 @@
 min_version = "1.20.5"
 
 [[step]]
-wait_ms = 2000
-
 # The cursor steps are GUI px at scale 2.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 option = { gui_scale = 2 }
 
@@ -62,7 +62,8 @@ chat = "/give @s minecraft:coal 32"
 chat = "/give @s minecraft:minecraft:stick[custom_name=\"Special\"] 4"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [0.5, -59.2, 3.5]

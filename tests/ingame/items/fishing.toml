@@ -3,7 +3,8 @@
 # cast in first and third person and in the hotbar, then reeled back in.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -24,7 +25,11 @@ chat = "/fill 60 -61 4 68 -61 14 minecraft:water"
 chat = "/tp @s 64.5 -60 0.5 0 20"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "before"

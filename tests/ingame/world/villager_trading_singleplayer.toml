@@ -6,7 +6,8 @@ deterministic = false
 save = "fresh"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -70,25 +71,29 @@ option = { gui_scale = 2 }
 chat = "/fill 0 119 0 24 119 24 minecraft:stone"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 8.5 120 8.5 0 0"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/give @s minecraft:emerald 64"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:villager 8.5 120 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,VillagerData:{profession:"minecraft:armorer",level:1,type:"minecraft:plains"}}'
@@ -132,7 +137,8 @@ wait_ms = 500
 chat = "/kill @e[type=minecraft:villager]"
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:villager 8.5 120 11.5 {NoAI:1b,Silent:1b,Invulnerable:1b,VillagerData:{profession:"minecraft:librarian",level:1,type:"minecraft:snow"},Offers:{Recipes:[{buy:{id:"minecraft:emerald",count:1},sell:{id:"minecraft:bread",count:3},maxUses:12,xp:10}]}}'

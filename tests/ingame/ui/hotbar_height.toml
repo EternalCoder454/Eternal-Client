@@ -2,7 +2,8 @@
 # action bar, the offhand slot and the chat all lift by the same GUI pixels.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 3 }
@@ -42,7 +43,8 @@ chat = "/item replace entity @s hotbar.0 with minecraft:apple 5"
 chat = "/title @a actionbar \"Action bar text\""
 
 [[step]]
-wait_ms = 700
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "Chat line one"

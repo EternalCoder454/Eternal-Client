@@ -3,7 +3,8 @@
 # open_url behind the link prompt) and hover text used.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

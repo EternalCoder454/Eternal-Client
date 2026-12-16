@@ -2,7 +2,8 @@
 # Reconnect then joins the same server again.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kick @s Server closed"

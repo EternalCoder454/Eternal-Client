@@ -2,7 +2,8 @@
 # "Back to Server List" button opens the server list.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kick @s Server closed"

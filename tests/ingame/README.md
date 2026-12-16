@@ -129,6 +129,11 @@ Commands go through the same paths as the UI. Chat goes through the chat
 sender, and clicks go through the inventory's click prediction and packets, so
 a test exercises the real code.
 
+A harness client starts with VSync off. The test lane runs several clients in
+one kiosk compositor, which shows only the newest window, and with VSync on a
+hidden client waited in `vkQueuePresent` forever. A script that needs VSync
+sets it with `option`.
+
 ## Writing a script
 
 A script is a list of `[[step]]` tables, run in order once the client is in
@@ -184,6 +189,12 @@ cursor = [2, 2]                               # cursor to a point, GUI px
 [[step]]
 cursor_to_button = "Disconnect"               # cursor to the middle of the
                                               # button with this label
+[[step]]
+cursor_to_slot = 9                            # cursor to the middle of an
+                                              # open container's slot, by
+                                              # its menu index (not a fixed
+                                              # GUI position, which moves
+                                              # with the screen's size)
 
 [[step]]
 scroll = -2                                   # mouse wheel over the open

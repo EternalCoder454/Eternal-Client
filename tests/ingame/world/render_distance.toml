@@ -4,7 +4,8 @@
 # rises. The test server's view distance is 4, so 4 is the most this reaches.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

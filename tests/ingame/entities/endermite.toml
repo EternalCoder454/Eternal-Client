@@ -2,7 +2,8 @@
 # barrier, the crosshair just off it. The mob is frozen with /tick.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -52,7 +53,8 @@ chat = "/setblock 0 -59 2 air"
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[type=item]"

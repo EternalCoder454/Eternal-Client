@@ -4,7 +4,8 @@
 # unzipped).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set noon"
@@ -19,7 +20,12 @@ option = { resource_pack = "FreshAnimations_test" }
 option = { resource_pack = "FAPlayer_test" }
 
 [[step]]
-wait_ms = 4000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.togglePerspective" }

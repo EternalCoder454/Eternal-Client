@@ -5,7 +5,8 @@
 # at the stone with the GUI hidden.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 40 -61 0 46 -61 8 minecraft:stone"
@@ -62,7 +63,12 @@ expect = { menu = "none" }
 option = { resource_pack = "pomme_test" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [43.5, -61.0, 1.5]
@@ -104,7 +110,12 @@ expect = { menu = "none" }
 option = { resource_pack = "-pomme_test" }
 
 [[step]]
-wait_ms = 3000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 look_at = [43.5, -61.0, 1.5]

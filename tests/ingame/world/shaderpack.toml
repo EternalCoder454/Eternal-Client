@@ -9,7 +9,8 @@
 # off again, with the same sky shots to compare.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -42,7 +43,12 @@ press = { action = "key.toggleGui" }
 option = { shader_pack = "pomme_test" }
 
 [[step]]
-wait_ms = 3000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -58,7 +64,11 @@ screenshot = "pack"
 chat = "/tp @s 54.5 -60 58.5 180 35"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_shadow"
@@ -68,7 +78,11 @@ screenshot = "pack_shadow"
 chat = "/tp @s 60.5 -60 58.5 180 35"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_entity_shadow"
@@ -78,7 +92,11 @@ screenshot = "pack_entity_shadow"
 chat = "/tp @s 60.5 -60 50.5 0 90"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_self_shadow"
@@ -89,7 +107,11 @@ screenshot = "pack_self_shadow"
 chat = "/tp @s 60.5 -60 50.5 0 -90"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "pack_sun"
@@ -110,7 +132,8 @@ chat = "/time set 12600"
 chat = "/tp @s 60.5 -60 50.5 90 -10"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -128,15 +151,20 @@ chat = "/time set 6000"
 chat = "/tp @s 60.5 -60 50.5 0 15"
 
 [[step]]
-wait_ms = 1000
-
 # A pack with no composite or final: its gbuffers output reaches the screen
 # as it is, the sky the fog colour colortex0 clears to.
+expect = { synced = true }
+timeout_ms = 30000
 [[step]]
 option = { shader_pack = "pomme_nofinal" }
 
 [[step]]
-wait_ms = 3000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -150,7 +178,12 @@ screenshot = "no_final"
 option = { shader_pack = "pomme_prepare" }
 
 [[step]]
-wait_ms = 3000
+expect = { shader_pack = "ready" }
+timeout_ms = 90000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -175,7 +208,11 @@ screenshot = "off"
 chat = "/tp @s 60.5 -60 50.5 0 90"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "off_self"
@@ -186,7 +223,11 @@ screenshot = "off_self"
 chat = "/tp @s 60.5 -60 50.5 0 -90"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "off_sun"
@@ -207,7 +248,8 @@ chat = "/time set 12600"
 chat = "/tp @s 60.5 -60 50.5 90 -10"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 expect = { terrain = "settled" }
@@ -222,7 +264,8 @@ screenshot = "off_dusk"
 chat = "/tp @s 60.5 -60 50.5 0 15"
 
 [[step]]
-wait_ms = 1000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/kill @e[tag=pack]"

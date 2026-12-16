@@ -6,7 +6,8 @@
 # and one without a name to show, which shows neither.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -30,7 +31,8 @@ chat = "/fill 694 -60 708 707 -55 708 minecraft:white_concrete"
 
 # The server may still be loading the area: wait, then build again.
 [[step]]
-wait_ms = 3000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/fill 694 -60 708 707 -55 708 minecraft:white_concrete"

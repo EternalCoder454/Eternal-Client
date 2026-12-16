@@ -2,7 +2,8 @@
 # owner's skin, and a container slot's tooltip.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 70 -60 3 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:sharpness\":5}}},{Slot:1b,id:\"minecraft:player_head\",count:1,components:{\"minecraft:profile\":{name:\"Notch\"}}},{Slot:2b,id:\"minecraft:player_head\",count:1},{Slot:3b,id:\"minecraft:zombie_head\",count:1},{Slot:4b,id:\"minecraft:skeleton_skull\",count:1},{Slot:5b,id:\"minecraft:wither_skeleton_skull\",count:1},{Slot:6b,id:\"minecraft:creeper_head\",count:1},{Slot:7b,id:\"minecraft:piglin_head\",count:1},{Slot:8b,id:\"minecraft:dragon_head\",count:1}]}"

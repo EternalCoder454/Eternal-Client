@@ -1,7 +1,8 @@
 # Nested item components: a shulker box holding a bundle that holds diamonds.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:shulker_box[minecraft:container=[{slot:0,item:{id:"minecraft:bundle",count:1,components:{"minecraft:bundle_contents":[{id:"minecraft:diamond",count:2}]}}}]]'

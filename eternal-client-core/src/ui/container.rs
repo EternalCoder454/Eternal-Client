@@ -427,6 +427,12 @@ impl<'e> SlotCtx<'e> {
         if hovered {
             self.hovered = self.hovered.or(Some(num));
         }
+        // Eternal: for the harness's `cursor_to_slot`.
+        #[cfg(feature = "test-harness")]
+        {
+            let size = SLOT_SIZE * self.scale;
+            super::harness_buttons::note(&format!("slot:{num}"), [px, py, size, size]);
+        }
         (px, py, hovered)
     }
 

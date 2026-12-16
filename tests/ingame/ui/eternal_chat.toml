@@ -2,7 +2,8 @@
 # marked (x3); Ctrl+F searches the chat, showing only matching lines.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/tellraw @s "Repeated line"'

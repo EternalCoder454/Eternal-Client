@@ -2,7 +2,8 @@
 # death protection and a loaded crossbow (a nested item template).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/give @s minecraft:stick[minecraft:equippable={slot:"head"}]'

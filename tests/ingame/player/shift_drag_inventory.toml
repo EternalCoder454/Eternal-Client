@@ -3,7 +3,8 @@
 # were shift-clicked.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"
@@ -21,7 +22,8 @@ chat = "/item replace entity @s hotbar.1 with minecraft:dirt 32"
 chat = "/item replace entity @s hotbar.2 with minecraft:oak_planks 16"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.inventory" }

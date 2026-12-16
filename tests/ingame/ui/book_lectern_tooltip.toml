@@ -2,7 +2,8 @@
 # crosshair then shows its title and author; a dyed book tints the model.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

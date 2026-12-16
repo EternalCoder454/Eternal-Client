@@ -2,7 +2,8 @@
 # closes the screen when the chest goes away.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/setblock 0 -60 3 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}"

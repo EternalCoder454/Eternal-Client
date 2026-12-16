@@ -4,7 +4,8 @@
 # the same click breaks the stone.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -93,7 +94,8 @@ screenshot = "falling_block"
 chat = "/kill @e[tag=pick_target]"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 mouse_down = "left"

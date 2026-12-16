@@ -3,7 +3,8 @@
 # is deleted.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -18,7 +19,8 @@ chat = "/give @s minecraft:stone 64"
 chat = "/give @s minecraft:oak_log 16"
 
 [[step]]
-wait_ms = 500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.inventory" }

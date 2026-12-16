@@ -2,7 +2,8 @@
 # and a target it stays put, tumbling.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -72,4 +73,5 @@ expect = { block = "grass_block", at = [0, -61, 1] }
 chat = "/kill @e[type=!player]"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000

@@ -1,7 +1,8 @@
 # Dyed books: books with minecraft:dyed_color are tinted in the hotbar and in the hand.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { gui_scale = 2 }

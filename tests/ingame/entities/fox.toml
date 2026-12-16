@@ -3,7 +3,8 @@
 # their own 32x32 mesh, standing, sleeping (snow) and sitting.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"

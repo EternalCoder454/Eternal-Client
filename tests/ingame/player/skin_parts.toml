@@ -3,13 +3,15 @@
 # pants leg come off, the rest stay.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 91.5 -60 8.5 180 20"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { skin_parts = { jacket = false, right_sleeve = false, left_pants_leg = false } }

@@ -2,7 +2,8 @@
 # back and the side, with the culls off and on: each pair must match.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode creative"
@@ -56,7 +57,8 @@ expect = { terrain = "settled" }
 chat = "/tp @s 500.5 -60 489.5 0 10"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
@@ -80,7 +82,8 @@ screenshot = "front_on"
 chat = "/tp @s 500.5 -60 498.2 180 5"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
@@ -104,7 +107,8 @@ screenshot = "back_on"
 chat = "/tp @s 491.5 -59 498.6 -90 0"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }
@@ -128,7 +132,8 @@ screenshot = "side_on"
 chat = "/tp @s 498.5 -59 496.5 0 0"
 
 [[step]]
-wait_ms = 1500
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 option = { beam_culling = false, sign_text_culling = false, frame_culling = false, weather_culling = false }

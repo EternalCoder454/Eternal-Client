@@ -4,7 +4,8 @@
 # client's own predictions count. A finished long break would wait 5 ticks.
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/gamemode survival"

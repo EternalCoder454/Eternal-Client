@@ -4,7 +4,8 @@
 # git-ignored `FreshAnimations_test` fixture (the user's own pack, unzipped).
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/time set noon"
@@ -16,7 +17,12 @@ chat = "/gamerule doDaylightCycle false"
 option = { resource_pack = "FreshAnimations_test" }
 
 [[step]]
-wait_ms = 4000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = '/summon minecraft:villager ~-1.5 ~ ~3 {VillagerData:{type:"minecraft:snow",profession:"minecraft:librarian",level:2},NoAI:1b,Rotation:[180f,0f]}'
@@ -40,7 +46,15 @@ screenshot = "villager_fa"
 option = { resource_pack = "-FreshAnimations_test" }
 
 [[step]]
-wait_ms = 4000
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
 
 [[step]]
 screenshot = "villager_vanilla"
