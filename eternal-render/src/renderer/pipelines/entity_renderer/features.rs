@@ -676,6 +676,47 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set_bool(Param::RigOnLand, info.turtle.on_land);
     inputs.set_bool(Param::RigLayingEgg, info.turtle.laying_egg);
     inputs.set_bool(Param::RigHasEgg, info.turtle.has_egg);
+    let stand = &info.armor_stand;
+    let limbs = [
+        [
+            Param::RigPoseHeadX,
+            Param::RigPoseHeadY,
+            Param::RigPoseHeadZ,
+        ],
+        [
+            Param::RigPoseBodyX,
+            Param::RigPoseBodyY,
+            Param::RigPoseBodyZ,
+        ],
+        [
+            Param::RigPoseLeftArmX,
+            Param::RigPoseLeftArmY,
+            Param::RigPoseLeftArmZ,
+        ],
+        [
+            Param::RigPoseRightArmX,
+            Param::RigPoseRightArmY,
+            Param::RigPoseRightArmZ,
+        ],
+        [
+            Param::RigPoseLeftLegX,
+            Param::RigPoseLeftLegY,
+            Param::RigPoseLeftLegZ,
+        ],
+        [
+            Param::RigPoseRightLegX,
+            Param::RigPoseRightLegY,
+            Param::RigPoseRightLegZ,
+        ],
+    ];
+    for (pose, params) in stand.poses.iter().zip(&limbs) {
+        for (v, p) in pose.iter().zip(params) {
+            inputs.set(*p, *v);
+        }
+    }
+    inputs.set(Param::RigStandYaw, stand.y_rot_deg);
+    inputs.set_bool(Param::RigShowArms, stand.show_arms);
+    inputs.set_bool(Param::RigShowBasePlate, stand.show_base_plate);
     inputs
 }
 

@@ -56,6 +56,11 @@ const RIGS: &[(&str, &str)] = &[
     ("parrot", include_str!("../rigs/parrot.jpm")),
     ("bee", include_str!("../rigs/bee.jpm")),
     ("turtle", include_str!("../rigs/turtle.jpm")),
+    ("armor_stand", include_str!("../rigs/armor_stand.jpm")),
+    (
+        "armor_stand_armor",
+        include_str!("../rigs/armor_stand_armor.jpm"),
+    ),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -647,6 +652,78 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_armor_stand_rigs_pose_as_vanilla() {
+        let mut rng = Rng(101);
+        let models = [
+            ("armor_stand", em::bake_armor_stand_model(false)),
+            ("armor_stand", em::bake_armor_stand_model(true)),
+            (
+                "armor_stand_armor",
+                em::bake_armor_stand_armor_model(em::HumanoidArmorSlot::Chest),
+            ),
+            (
+                "armor_stand_armor",
+                em::bake_armor_stand_armor_model(em::HumanoidArmorSlot::Legs),
+            ),
+        ];
+        let limbs = [
+            [
+                Param::RigPoseHeadX,
+                Param::RigPoseHeadY,
+                Param::RigPoseHeadZ,
+            ],
+            [
+                Param::RigPoseBodyX,
+                Param::RigPoseBodyY,
+                Param::RigPoseBodyZ,
+            ],
+            [
+                Param::RigPoseLeftArmX,
+                Param::RigPoseLeftArmY,
+                Param::RigPoseLeftArmZ,
+            ],
+            [
+                Param::RigPoseRightArmX,
+                Param::RigPoseRightArmY,
+                Param::RigPoseRightArmZ,
+            ],
+            [
+                Param::RigPoseLeftLegX,
+                Param::RigPoseLeftLegY,
+                Param::RigPoseLeftLegZ,
+            ],
+            [
+                Param::RigPoseRightLegX,
+                Param::RigPoseRightLegY,
+                Param::RigPoseRightLegZ,
+            ],
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let mut poses = [[0.0; 3]; 6];
+                for (limb, params) in poses.iter_mut().zip(&limbs) {
+                    for (v, p) in limb.iter_mut().zip(params) {
+                        *v = rng.next(-180.0, 180.0);
+                        c.inputs.set(*p, *v);
+                    }
+                }
+                let stand = em::ArmorStandPose {
+                    poses,
+                    show_arms: rng.next(0.0, 1.0) > 0.5,
+                    show_base_plate: rng.next(0.0, 1.0) > 0.5,
+                    y_rot_deg: rng.next(-180.0, 180.0),
+                };
+                c.inputs.set(Param::RigStandYaw, stand.y_rot_deg);
+                c.inputs.set_bool(Param::RigShowArms, stand.show_arms);
+                c.inputs
+                    .set_bool(Param::RigShowBasePlate, stand.show_base_plate);
+                let rust = em::compute_armor_stand_anim(model, &stand);
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -679,6 +756,11 @@ mod tests {
             ("parrot", em::bake_parrot_model()),
             ("bee", em::bake_bee_model()),
             ("turtle", em::bake_turtle_model()),
+            ("armor_stand", em::bake_armor_stand_model(false)),
+            (
+                "armor_stand_armor",
+                em::bake_armor_stand_armor_model(em::HumanoidArmorSlot::Chest),
+            ),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),

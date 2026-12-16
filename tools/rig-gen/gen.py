@@ -399,3 +399,19 @@ for p in ["head", "body", "egg_belly", "right_hind_leg", "left_hind_leg", "right
     e.append((f"{p}.ty", "if(rig_has_egg, -1, 0)"))
 e += [(f"egg_belly.s{a}", "if(rig_has_egg, 1, 0)") for a in "xyz"]
 write("turtle", "Vanilla TurtleModel.setupAnim over QuadrupedModel's.", e)
+
+# Armor stand: each limb takes its pose (degrees) from the entity; the sticks
+# follow the body. The stand's own mesh also turns its base plate back to
+# face south and hides arms and plate as set; its armour has neither.
+LIMBS = ["head", "body", "left_arm", "right_arm", "left_leg", "right_leg"]
+e = []
+for limb in LIMBS:
+    e += [(f"{limb}.r{a}", f"torad(rig_pose_{limb}_{a})") for a in "xyz"]
+for stick in ["right_body_stick", "left_body_stick", "shoulder_stick"]:
+    e += [(f"{stick}.r{a}", f"torad(rig_pose_body_{a})") for a in "xyz"]
+write("armor_stand_armor", "Vanilla ArmorStandArmorModel.setupAnim.", e)
+write("armor_stand", "Vanilla ArmorStandModel.setupAnim.", e + [
+    ("base_plate.ry", "torad(-rig_stand_yaw)"),
+    ("base_plate.visible", "rig_show_base_plate"),
+    ("left_arm.visible", "rig_show_arms"), ("right_arm.visible", "rig_show_arms"),
+])

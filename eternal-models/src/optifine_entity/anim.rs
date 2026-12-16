@@ -302,9 +302,51 @@ pub enum Param {
     RigLayingEgg,
     /// Eternal, rigs only: a turtle carrying an egg.
     RigHasEgg,
+    /// Eternal, rigs only: an armor stand's head pose, x, degrees.
+    RigPoseHeadX,
+    /// Eternal, rigs only: an armor stand's head pose, y, degrees.
+    RigPoseHeadY,
+    /// Eternal, rigs only: an armor stand's head pose, z, degrees.
+    RigPoseHeadZ,
+    /// Eternal, rigs only: an armor stand's body pose, x, degrees.
+    RigPoseBodyX,
+    /// Eternal, rigs only: an armor stand's body pose, y, degrees.
+    RigPoseBodyY,
+    /// Eternal, rigs only: an armor stand's body pose, z, degrees.
+    RigPoseBodyZ,
+    /// Eternal, rigs only: an armor stand's left arm pose, x, degrees.
+    RigPoseLeftArmX,
+    /// Eternal, rigs only: an armor stand's left arm pose, y, degrees.
+    RigPoseLeftArmY,
+    /// Eternal, rigs only: an armor stand's left arm pose, z, degrees.
+    RigPoseLeftArmZ,
+    /// Eternal, rigs only: an armor stand's right arm pose, x, degrees.
+    RigPoseRightArmX,
+    /// Eternal, rigs only: an armor stand's right arm pose, y, degrees.
+    RigPoseRightArmY,
+    /// Eternal, rigs only: an armor stand's right arm pose, z, degrees.
+    RigPoseRightArmZ,
+    /// Eternal, rigs only: an armor stand's left leg pose, x, degrees.
+    RigPoseLeftLegX,
+    /// Eternal, rigs only: an armor stand's left leg pose, y, degrees.
+    RigPoseLeftLegY,
+    /// Eternal, rigs only: an armor stand's left leg pose, z, degrees.
+    RigPoseLeftLegZ,
+    /// Eternal, rigs only: an armor stand's right leg pose, x, degrees.
+    RigPoseRightLegX,
+    /// Eternal, rigs only: an armor stand's right leg pose, y, degrees.
+    RigPoseRightLegY,
+    /// Eternal, rigs only: an armor stand's right leg pose, z, degrees.
+    RigPoseRightLegZ,
+    /// Eternal, rigs only: an armor stand's yaw, which its base plate cancels.
+    RigStandYaw,
+    /// Eternal, rigs only: an armor stand shows its arms.
+    RigShowArms,
+    /// Eternal, rigs only: an armor stand shows its base plate.
+    RigShowBasePlate,
 }
 
-const PARAMS: [(&str, Param); 111] = [
+const PARAMS: [(&str, Param); 132] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -416,6 +458,27 @@ const PARAMS: [(&str, Param); 111] = [
     ("rig_on_land", Param::RigOnLand),
     ("rig_laying_egg", Param::RigLayingEgg),
     ("rig_has_egg", Param::RigHasEgg),
+    ("rig_pose_head_x", Param::RigPoseHeadX),
+    ("rig_pose_head_y", Param::RigPoseHeadY),
+    ("rig_pose_head_z", Param::RigPoseHeadZ),
+    ("rig_pose_body_x", Param::RigPoseBodyX),
+    ("rig_pose_body_y", Param::RigPoseBodyY),
+    ("rig_pose_body_z", Param::RigPoseBodyZ),
+    ("rig_pose_left_arm_x", Param::RigPoseLeftArmX),
+    ("rig_pose_left_arm_y", Param::RigPoseLeftArmY),
+    ("rig_pose_left_arm_z", Param::RigPoseLeftArmZ),
+    ("rig_pose_right_arm_x", Param::RigPoseRightArmX),
+    ("rig_pose_right_arm_y", Param::RigPoseRightArmY),
+    ("rig_pose_right_arm_z", Param::RigPoseRightArmZ),
+    ("rig_pose_left_leg_x", Param::RigPoseLeftLegX),
+    ("rig_pose_left_leg_y", Param::RigPoseLeftLegY),
+    ("rig_pose_left_leg_z", Param::RigPoseLeftLegZ),
+    ("rig_pose_right_leg_x", Param::RigPoseRightLegX),
+    ("rig_pose_right_leg_y", Param::RigPoseRightLegY),
+    ("rig_pose_right_leg_z", Param::RigPoseRightLegZ),
+    ("rig_stand_yaw", Param::RigStandYaw),
+    ("rig_show_arms", Param::RigShowArms),
+    ("rig_show_base_plate", Param::RigShowBasePlate),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.

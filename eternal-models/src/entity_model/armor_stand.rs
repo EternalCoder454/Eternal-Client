@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Armor stands: `ArmorStandModel` (the body), `ArmorStandArmorModel` (its
 //! armor), and the small layers `HumanoidModel.BABY_TRANSFORMER` bakes from
 //! them.
@@ -116,6 +119,9 @@ pub fn bake_small_armor_stand_armor_model(slot: HumanoidArmorSlot) -> BakedEntit
 /// (on the body mesh, which has the sticks and base plate): every limb takes
 /// its pose, the sticks follow the body, and the base plate cancels the yaw.
 /// `HumanoidModel.setupAnim`'s own work is all overwritten for a stand.
+/// Eternal: the reference its rigs (`rigs/armor_stand*.jpm`) are tested
+/// against.
+#[cfg(test)]
 pub fn compute_armor_stand_anim(model: &BakedEntityModel, stand: &ArmorStandPose) -> PartAnim {
     let mut pose = ModelPose::new(model);
     let radians = |deg: [f32; 3]| Vec3::from(deg.map(f32::to_radians));

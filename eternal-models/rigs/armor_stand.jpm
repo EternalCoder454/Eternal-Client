@@ -1,0 +1,38 @@
+{
+  "_comment": "Vanilla ArmorStandModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "torad(rig_pose_head_x)",
+      "head.ry": "torad(rig_pose_head_y)",
+      "head.rz": "torad(rig_pose_head_z)",
+      "body.rx": "torad(rig_pose_body_x)",
+      "body.ry": "torad(rig_pose_body_y)",
+      "body.rz": "torad(rig_pose_body_z)",
+      "left_arm.rx": "torad(rig_pose_left_arm_x)",
+      "left_arm.ry": "torad(rig_pose_left_arm_y)",
+      "left_arm.rz": "torad(rig_pose_left_arm_z)",
+      "right_arm.rx": "torad(rig_pose_right_arm_x)",
+      "right_arm.ry": "torad(rig_pose_right_arm_y)",
+      "right_arm.rz": "torad(rig_pose_right_arm_z)",
+      "left_leg.rx": "torad(rig_pose_left_leg_x)",
+      "left_leg.ry": "torad(rig_pose_left_leg_y)",
+      "left_leg.rz": "torad(rig_pose_left_leg_z)",
+      "right_leg.rx": "torad(rig_pose_right_leg_x)",
+      "right_leg.ry": "torad(rig_pose_right_leg_y)",
+      "right_leg.rz": "torad(rig_pose_right_leg_z)",
+      "right_body_stick.rx": "torad(rig_pose_body_x)",
+      "right_body_stick.ry": "torad(rig_pose_body_y)",
+      "right_body_stick.rz": "torad(rig_pose_body_z)",
+      "left_body_stick.rx": "torad(rig_pose_body_x)",
+      "left_body_stick.ry": "torad(rig_pose_body_y)",
+      "left_body_stick.rz": "torad(rig_pose_body_z)",
+      "shoulder_stick.rx": "torad(rig_pose_body_x)",
+      "shoulder_stick.ry": "torad(rig_pose_body_y)",
+      "shoulder_stick.rz": "torad(rig_pose_body_z)",
+      "base_plate.ry": "torad(-rig_stand_yaw)",
+      "base_plate.visible": "rig_show_base_plate",
+      "left_arm.visible": "rig_show_arms",
+      "right_arm.visible": "rig_show_arms"
+    }
+  ]
+}

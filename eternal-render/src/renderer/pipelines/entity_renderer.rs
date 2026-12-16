@@ -3760,8 +3760,13 @@ impl EntityRenderer {
             AnimationType::Golem => rig("iron_golem"),
             AnimationType::Boat => rig("boat"),
             AnimationType::Arrow => rig("arrow"),
+            // The stand's own mesh has the base plate; its armour doesn't.
             AnimationType::ArmorStand => {
-                entity_model::compute_armor_stand_anim(model, &info.armor_stand)
+                if model.parts.iter().any(|p| p.name == "base_plate") {
+                    rig("armor_stand")
+                } else {
+                    rig("armor_stand_armor")
+                }
             }
             AnimationType::MagmaCube => rig("magma_cube"),
             AnimationType::Static => entity_model::PartAnim::default(),
