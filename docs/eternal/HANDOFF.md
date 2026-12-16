@@ -49,6 +49,11 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
   `cursor_to_slot`, not pixel positions. A rebuild of the test client takes
   about 15 s; a full run of all ~370 scripts about 30 minutes, so run only
   the scripts that cover a change.
+  Known failures, the same before the 2026-12-16 wait rewrite:
+  `ui/recipe_highlight` (step 15), `world/server_plugin_terrain` and
+  `server_plugin_multiplayer` (saving on title), `ui/eternal_modrinth_browser`
+  (no Settings button). `blocks/stonecutter` fails at step 52: its scroller
+  drag uses pixel positions.
 - `perfbench.sh build` builds `[profile.perf]` into
   `~/.cache/eternal-dev/pomme-client-head`; copy it to `pomme-client-base`
   before a change to compare. `perfbench.sh run base|head <tag> <scripts>`
@@ -58,6 +63,12 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
   - The build compiles the work tree: don't edit source while it builds.
   - Don't compile anything while runs go; it skews CPU numbers.
   - The desktop shares the GPU, so compare GPU ms per pass, not fps.
+- CPU profiling: `samply` needs `perf_event_paranoid` <= 1 (root). Without
+  it, `eu_sample.sh <out>` samples the optimized client's main thread with
+  `eu-stack` (about 5 samples a second) during a `perfbench.sh run`, and
+  `eu_top.py <out> <seconds>` sums self and inclusive time over the last
+  seconds. For enough samples, copy the scene's script with a longer
+  `frame_times` (90 s gives about 400).
 - `stage.sh <commit>` builds a release and stages it for the launcher's
   Update button. Never stage after a failed build.
 - `winbuild.sh <commit>` makes the Windows zip (zig + cargo-zigbuild).
@@ -152,6 +163,8 @@ Splitting `app/` further isn't planned: it is the program.
    Before changing the translator, run the corpus test (`just
    shaderpack-corpus <dir>`: 258 of 258 programs compile for Complementary,
    Solas and Ethereal).
+   Open: a thin band of sky colour where the chunks end and distant terrain
+   starts under Complementary.
 3. **Architecture items left:** lazy model baking (faster start, less RAM),
    one level-of-detail system shared by distant terrain and chunks, Vulkan
    1.3 dynamic rendering / bindless. Done: 56-byte terrain quad records,
@@ -159,10 +172,16 @@ Splitting `app/` further isn't planned: it is the program.
    retained UI engine (`eternal-gui`; F3, HUD, chat, menus and Settings are
    named groups plugins edit; left: text shaping/i18n), WASM plugins, entity
    rigs as data (ender dragon and elytra still Rust).
-4. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
+4. **CPU (2026-12-16):** vanilla terrain at render distance 16 runs about
+   7,000 fps, CPU barely visible. The busy-hub scene
+   (`perf/eternal_lobby_heavy`) went 723 -> 860 fps by posing each mob once
+   (armour and held items reuse it) and sizing the render list. What's left
+   there is spread out: GPU uploads (`write_at`, ~7%), name tags (~8%),
+   building each entity's render info (~7%), arm frames for held items.
+5. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
    with private bytes first); per-world plugins in Create World (the
    owner's "Tectonic" worldgen).
-5. **Waiting on the owner:** a MineTanki F3 screenshot (the map didn't load
+6. **Waiting on the owner:** a MineTanki F3 screenshot (the map didn't load
    on the server; not reproduced locally, see
    `tests/ingame/world/minetanki_map_pieces.toml`), the Discord
    Application ID, making the Forgejo repo and releases public (for the

@@ -773,6 +773,18 @@ Performance and fixes:
     pose its wearer's skeleton again, with fresh allocations. Now a piece
     on the wearer's own skeleton takes the wearer's pose, and pieces
     sharing another skeleton share one pose.
+    Since 2026-12-16 armour on a player-model skeleton (players,
+    mannequins, NPCs) takes its wearer's transforms too: its parts are a
+    same-named subset of the wearer's, posed alike (`part_map_onto`),
+    where the player's outer-layer parts made every piece pose afresh.
+    Debug builds compare each such piece against a fresh pose.
+  - One animation per mob per frame (2026-12-16, `anim_memo`): a held
+    item or worn head runs the mob's animation first, and the body's draw
+    takes it instead of running the rig again.
+  - The frame's entity list is sized once (`in_game.rs`), not grown by
+    doubling through copies of every large entry.
+  - Together, the busy-hub scene (`perf/eternal_lobby_heavy`) went 723 to
+    860 fps and its 1% low 422 to 465 fps.
   - Holograms (`draws_nothing`): an invisible, unglowing entity with no
     layers and nothing worn is no longer animated and posed only to draw
     nothing. Servers' hologram armor stands are such entities.
