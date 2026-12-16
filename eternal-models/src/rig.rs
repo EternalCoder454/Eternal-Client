@@ -66,6 +66,8 @@ const RIGS: &[(&str, &str)] = &[
     ("piglin", include_str!("../rigs/piglin.jpm")),
     ("panda", include_str!("../rigs/panda.jpm")),
     ("equine", include_str!("../rigs/equine.jpm")),
+    ("elytra", include_str!("../rigs/elytra.jpm")),
+    ("ender_dragon", include_str!("../rigs/ender_dragon.jpm")),
     (
         "armor_stand_armor",
         include_str!("../rigs/armor_stand_armor.jpm"),
@@ -118,6 +120,77 @@ pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Anima
     program
 }
 
+/// Eternal: the `ender_dragon` rig's inputs from its render state.
+pub fn dragon_inputs(dragon: &crate::entity_model::EnderDragonAnims) -> Inputs {
+    use anim::Param;
+    const YROT: [Param; 24] = [
+        Param::RigHistYRot0,
+        Param::RigHistYRot1,
+        Param::RigHistYRot2,
+        Param::RigHistYRot3,
+        Param::RigHistYRot4,
+        Param::RigHistYRot5,
+        Param::RigHistYRot6,
+        Param::RigHistYRot7,
+        Param::RigHistYRot8,
+        Param::RigHistYRot9,
+        Param::RigHistYRot10,
+        Param::RigHistYRot11,
+        Param::RigHistYRot12,
+        Param::RigHistYRot13,
+        Param::RigHistYRot14,
+        Param::RigHistYRot15,
+        Param::RigHistYRot16,
+        Param::RigHistYRot17,
+        Param::RigHistYRot18,
+        Param::RigHistYRot19,
+        Param::RigHistYRot20,
+        Param::RigHistYRot21,
+        Param::RigHistYRot22,
+        Param::RigHistYRot23,
+    ];
+    const Y: [Param; 24] = [
+        Param::RigHistY0,
+        Param::RigHistY1,
+        Param::RigHistY2,
+        Param::RigHistY3,
+        Param::RigHistY4,
+        Param::RigHistY5,
+        Param::RigHistY6,
+        Param::RigHistY7,
+        Param::RigHistY8,
+        Param::RigHistY9,
+        Param::RigHistY10,
+        Param::RigHistY11,
+        Param::RigHistY12,
+        Param::RigHistY13,
+        Param::RigHistY14,
+        Param::RigHistY15,
+        Param::RigHistY16,
+        Param::RigHistY17,
+        Param::RigHistY18,
+        Param::RigHistY19,
+        Param::RigHistY20,
+        Param::RigHistY21,
+        Param::RigHistY22,
+        Param::RigHistY23,
+    ];
+    let mut inputs = Inputs::default();
+    inputs.set(Param::RigFlap, dragon.flap_time);
+    inputs.set(
+        Param::RigDragonLanding,
+        f32::from(u8::from(dragon.is_landing_or_taking_off)),
+    );
+    inputs.set(Param::RigSit, f32::from(u8::from(dragon.is_sitting)));
+    inputs.set(Param::RigEggDistance, dragon.distance_to_egg as f32);
+    let y0 = dragon.history[0].y;
+    for (d, sample) in dragon.history.iter().enumerate() {
+        inputs.set(YROT[d], sample.y_rot);
+        inputs.set(Y[d], (sample.y - y0) as f32);
+    }
+    inputs
+}
+
 /// `model` posed by the rig `name` with `inputs`.
 pub fn pose(name: &'static str, model: &BakedEntityModel, inputs: &Inputs) -> PartAnim {
     let mut anim = PartAnim::default();
@@ -145,11 +218,23 @@ mod tests {
     }
 
     fn assert_same(rig: &str, model: &BakedEntityModel, ours: &PartAnim, theirs: &PartAnim) {
+        assert_close(rig, model, ours, theirs, 1e-4);
+    }
+
+    /// As [`assert_same`], within `tolerance`: chains of bones, each placed
+    /// off the last (the dragon's neck and tail), gather float error.
+    fn assert_close(
+        rig: &str,
+        model: &BakedEntityModel,
+        ours: &PartAnim,
+        theirs: &PartAnim,
+        tolerance: f32,
+    ) {
         let a = model.compute_part_transforms(ours);
         let b = model.compute_part_transforms(theirs);
         for (i, (x, y)) in a.iter().zip(&b).enumerate() {
             assert!(
-                x.abs_diff_eq(*y, 1e-4),
+                x.abs_diff_eq(*y, tolerance),
                 "{rig}: part {} differs\nrig  {x:?}\nrust {y:?}",
                 model.parts[i].name
             );
@@ -236,6 +321,57 @@ mod tests {
                     &rust,
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_elytra_rig_poses_as_vanilla() {
+        let mut rng = Rng(41);
+        for model in [em::bake_elytra_model(false), em::bake_elytra_model(true)] {
+            for _ in 0..200 {
+                let rot = glam::Vec3::new(
+                    rng.next(-1.0, 1.0),
+                    rng.next(-1.0, 1.0),
+                    rng.next(-3.0, 3.0),
+                );
+                let crouching = rng.next(0.0, 1.0) > 0.5;
+                let mut inputs = Inputs::default();
+                inputs.set(Param::RigWingX, rot.x);
+                inputs.set(Param::RigWingY, rot.y);
+                inputs.set(Param::RigWingZ, rot.z);
+                inputs.set(Param::RigCrouching, f32::from(u8::from(crouching)));
+                let rust = em::compute_elytra_anim(&model, rot, crouching);
+                assert_same("elytra", &model, &pose("elytra", &model, &inputs), &rust);
+            }
+        }
+    }
+
+    #[test]
+    fn the_ender_dragon_rig_poses_as_vanilla() {
+        let model = em::bake_ender_dragon_model();
+        let mut rng = Rng(77);
+        for case in 0..300 {
+            let mut dragon = em::EnderDragonAnims {
+                flap_time: rng.next(0.0, 50.0),
+                is_landing_or_taking_off: case % 5 == 1,
+                is_sitting: case % 5 == 2,
+                distance_to_egg: f64::from(rng.next(0.0, 4000.0)),
+                ..Default::default()
+            };
+            let base_y = f64::from(rng.next(-60.0, 200.0));
+            for sample in &mut dragon.history {
+                sample.y = base_y + f64::from(rng.next(-6.0, 6.0));
+                sample.y_rot = rng.next(-400.0, 400.0);
+            }
+            let inputs = super::dragon_inputs(&dragon);
+            let rust = em::compute_ender_dragon_anim(&model, &dragon);
+            assert_close(
+                "ender_dragon",
+                &model,
+                &pose("ender_dragon", &model, &inputs),
+                &rust,
+                1e-3,
+            );
         }
     }
 
@@ -1147,6 +1283,8 @@ mod tests {
             ("piglin", em::bake_piglin_model()),
             ("panda", em::bake_panda_model()),
             ("equine", em::bake_horse_model()),
+            ("elytra", em::bake_elytra_model(false)),
+            ("ender_dragon", em::bake_ender_dragon_model()),
         ];
         assert_eq!(models.len(), RIGS.len(), "a rig without a model here");
         for (name, model) in &models {

@@ -3408,7 +3408,16 @@ impl EntityRenderer {
                 let mesh = &self.armor_meshes.elytra[v.info.is_baby as usize];
                 let layers = self.equipment_layers(chest, |asset| &asset.wings);
                 let anim = |model: &BakedEntityModel| {
-                    entity_model::compute_elytra_anim(model, v.info.elytra_rot, v.info.is_crouching)
+                    use crate::renderer::optifine_entity::anim::{Inputs, Param};
+                    let mut inputs = Inputs::default();
+                    inputs.set(Param::RigWingX, v.info.elytra_rot.x);
+                    inputs.set(Param::RigWingY, v.info.elytra_rot.y);
+                    inputs.set(Param::RigWingZ, v.info.elytra_rot.z);
+                    inputs.set(
+                        Param::RigCrouching,
+                        f32::from(u8::from(v.info.is_crouching)),
+                    );
+                    eternal_models::rig::pose("elytra", model, &inputs)
                 };
                 // Its own anim, not the wearer's: posed alone.
                 let mut own = WornPoses::default();
@@ -3421,6 +3430,7 @@ impl EntityRenderer {
                     &mut own,
                     instances,
                     &mut records,
+                // Eternal: the `elytra` rig, vanilla `ElytraModel.setupAnim`.
                 );
             }
         }
@@ -3597,9 +3607,12 @@ impl EntityRenderer {
             AnimationType::Guardian => rig("guardian"),
             AnimationType::Illager => rig("illager"),
             AnimationType::Strider => rig("strider"),
-            AnimationType::EnderDragon => {
-                entity_model::compute_ender_dragon_anim(model, &info.ender_dragon)
-            }
+            // Eternal: the `ender_dragon` rig over its flight history.
+            AnimationType::EnderDragon => eternal_models::rig::pose(
+                "ender_dragon",
+                model,
+                &eternal_models::rig::dragon_inputs(&info.ender_dragon),
+            ),
             AnimationType::Axolotl => entity_model::compute_axolotl_anim(
                 model,
                 info.is_baby,

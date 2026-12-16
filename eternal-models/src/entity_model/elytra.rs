@@ -3,9 +3,9 @@
 
 use glam::Vec3;
 
-use super::{
-    BakedEntityModel, ModelCube, PartAnim, bake_root_scaled, deformed, rotated, vbox, vpart,
-};
+#[cfg(test)]
+use super::PartAnim;
+use super::{BakedEntityModel, ModelCube, bake_root_scaled, deformed, rotated, vbox, vpart};
 
 /// Vanilla `ElytraModel.createLayer`, 64x32, scaled by `BABY_TRANSFORMER`
 /// for `ELYTRA_BABY`.
@@ -36,7 +36,9 @@ pub fn bake_elytra_model(baby: bool) -> BakedEntityModel {
 }
 
 /// Vanilla `ElytraModel.setupAnim`: the left wing at `rot`, the right one
-/// mirrored, both lowered while crouching.
+/// mirrored, both lowered while crouching. Eternal: the `elytra` rig poses
+/// it now; this stays as its parity test's reference.
+#[cfg(test)]
 pub fn compute_elytra_anim(model: &BakedEntityModel, rot: Vec3, crouching: bool) -> PartAnim {
     let mut anim = PartAnim::default();
     let lowered = Vec3::new(0.0, if crouching { 3.0 } else { 0.0 }, 0.0);

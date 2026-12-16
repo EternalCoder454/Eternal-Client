@@ -1,14 +1,16 @@
 //! Ender dragon: `EnderDragonModel`, 256x256, and its `setupAnim`, which
 //! strings the neck and tail along the dragon's flight history.
 
+#[cfg(test)]
 use std::f32::consts::{PI, TAU};
 
+#[cfg(test)]
 use eternal_core::util::{mth_cos, mth_sin, wrap_degrees};
 use glam::Vec3;
 
-use super::{
-    BakedEntityModel, EntityPart, PartAnim, bake_model, mirrored, part_index, rotated, vbox, vpart,
-};
+use super::{BakedEntityModel, EntityPart, bake_model, mirrored, rotated, vbox, vpart};
+#[cfg(test)]
+use super::{PartAnim, part_index};
 use crate::entity_model::FlightSample;
 
 const NECK_NAMES: [&str; 5] = ["neck0", "neck1", "neck2", "neck3", "neck4"];
@@ -211,6 +213,7 @@ pub struct EnderDragonAnims {
 
 impl EnderDragonAnims {
     /// `EnderDragonRenderState.getHeadPartYOffset`.
+    #[cfg(test)]
     fn head_part_y_offset(&self, part: usize, body: FlightSample, part_pos: FlightSample) -> f32 {
         (if self.is_landing_or_taking_off {
             part as f64 / (self.distance_to_egg / 4.0).max(1.0)
@@ -226,6 +229,7 @@ impl EnderDragonAnims {
 
 /// Where the next neck or tail segment hangs: 10 along this one's pitch and
 /// yaw.
+#[cfg(test)]
 fn segment_step(x_rot: f32, y_rot: f32) -> Vec3 {
     Vec3::new(
         -mth_sin(y_rot) * mth_cos(x_rot),
@@ -234,7 +238,9 @@ fn segment_step(x_rot: f32, y_rot: f32) -> Vec3 {
     ) * 10.0
 }
 
-/// Vanilla `EnderDragonModel.setupAnim`.
+/// Vanilla `EnderDragonModel.setupAnim`. Eternal: the `ender_dragon` rig
+/// poses it now; this stays as its parity test's reference.
+#[cfg(test)]
 pub fn compute_ender_dragon_anim(model: &BakedEntityModel, dragon: &EnderDragonAnims) -> PartAnim {
     let deg = PI / 180.0;
     let index = |name| part_index(&model.parts, name);

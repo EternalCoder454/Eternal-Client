@@ -196,7 +196,8 @@ language resource packs use for OptiFine CEM / Fresh Animations
 - **New functions:** `mth_sin`/`mth_cos`, Mojang's table sine, so data
   poses match vanilla bit for bit; `rem`, Java's truncating `%` (the
   language's `fmod` floors), for `Mth.triangleWave`.
-- **Ported (41 of 52):** quadruped (pig, cow, sheep...), chicken, spider,
+- **Ported (all 43 setupAnim poses; the other 9 mobs are keyframe
+  animations, below):** quadruped (pig, cow, sheep...), chicken, spider,
   silverfish, endermite, blaze, tadpole, squid, magma cube, ghast (and happy
   ghast), phantom, humanoid (players), zombie, skeleton, villager, enderman,
   iron golem, snow golem, dolphin, fish (cod, salmon, tropical, puffer),
@@ -204,7 +205,12 @@ language resource packs use for OptiFine CEM / Fresh Animations
   parrot, bee, turtle, armor stand (and its armour), wolf, cat/ocelot,
   strider, end crystal (its tilted spins as matrix entries turned back into
   angles), guardian (eye aim computed in `rig_inputs`), illagers, piglins
-  (brute, zombified), panda, horses (donkey, mule, babies).
+  (brute, zombified), panda, horses (donkey, mule, babies), elytra, and the
+  ender dragon (2026-12-16; `tools/rig-gen/dragon.py` writes it: the neck
+  and tail chains place each bone off the last, reading the flight history
+  as `rig_hist_yrot_N` and `rig_hist_y_N` inputs, heights relative to the
+  newest sample; checked over 300 flights to 1e-3, as errors add up along
+  a 12-bone chain).
 - **Checks:** each port has a parity test (`rig::tests`) comparing the full
   part transforms of the rig and the old Rust pose over 200 random inputs
   (1e-4), and `every_rig_line_compiles` fails if any line doesn't compile
@@ -226,9 +232,6 @@ language resource packs use for OptiFine CEM / Fresh Animations
   generator is `~/.cache/eternal-dev/helpers/kf_to_json.py`. Which animation
   plays when (rolling up, digging, sniffing) is still each mob's Rust state
   logic.
-- **Still Rust:** the ender dragon (neck and tail follow a 64-sample flight
-  history, entity state rather than a pose) and elytra (posed outside
-  `compute_base_anim`).
 - **Not done:** GPU skinning. Entities are already instanced per model;
   part matrices are still built on the CPU.
 

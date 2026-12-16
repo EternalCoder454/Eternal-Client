@@ -1,0 +1,15 @@
+{
+  "_comment": "Vanilla ElytraModel.setupAnim: the left wing at the wearer's elytra rotation, the right one mirrored, both lowered 3 while crouching.",
+  "animations": [
+    {
+      "left_wing.rx": "rig_wing_x",
+      "left_wing.ry": "rig_wing_y",
+      "left_wing.rz": "rig_wing_z",
+      "left_wing.ty": "if(rig_crouching, 3, 0)",
+      "right_wing.rx": "rig_wing_x",
+      "right_wing.ry": "-rig_wing_y",
+      "right_wing.rz": "-rig_wing_z",
+      "right_wing.ty": "if(rig_crouching, 3, 0)"
+    }
+  ]
+}
