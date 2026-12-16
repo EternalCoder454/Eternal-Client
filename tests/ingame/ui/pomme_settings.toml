@@ -33,7 +33,7 @@ wait_ms = 300
 screenshot = "general"
 
 [[step]]
-cursor_to_button = "VSync: ON"
+cursor_to_button = "VSync: OFF"
 
 [[step]]
 wait_ms = 300
