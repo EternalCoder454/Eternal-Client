@@ -8,6 +8,8 @@ use crate::ui::text::TextSpan;
 
 // Eternal: Video Settings in Sodium's layout, with Pomme Settings' pages.
 pub mod video_settings;
+// Eternal: on/off settings, each declared once.
+pub mod toggles;
 // Eternal: the Language screen.
 mod language;
 
@@ -1484,6 +1486,10 @@ impl MainMenu {
         sh: f32,
         key_bindings: &KeyBindings,
     ) {
+        // Eternal: on/off settings, declared in `toggles.rs`.
+        if self.apply_toggle(label, key_bindings) {
+            return;
+        }
         if label.starts_with("GUI Scale:") {
             // Capped at what Auto resolves to, as vanilla's range
             // is.
@@ -1530,90 +1536,12 @@ impl MainMenu {
             self.attack_indicator = self.attack_indicator.cycle();
             self.save_settings(key_bindings);
         }
-        if label.starts_with("View Bobbing:") {
-            self.view_bobbing = !self.view_bobbing;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Show Autosave Indicator:") {
-            self.show_autosave_indicator = !self.show_autosave_indicator;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(UPSCALE_SHARPENING) {
-            self.upscale_sharpening = !self.upscale_sharpening;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with("VSync:") {
             self.vsync = self.vsync.next();
             self.save_settings(key_bindings);
         }
-        if label.starts_with("Show Subtitles:") {
-            self.show_subtitles = !self.show_subtitles;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(FORCE_UNICODE_FONT) {
-            self.force_unicode_font = !self.force_unicode_font;
-            self.reload_fonts = true;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(JAPANESE_GLYPH_VARIANTS) {
-            self.japanese_glyph_variants = !self.japanese_glyph_variants;
-            self.reload_fonts = true;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(INVERT_MOUSE_X) {
-            self.invert_mouse_x = !self.invert_mouse_x;
-            self.save_settings(key_bindings);
-        }
-        let controls = &mut self.controls;
-        let control = [
-            (SNEAK, &mut controls.toggle_crouch),
-            (SPRINT, &mut controls.toggle_sprint),
-            (ATTACK, &mut controls.toggle_attack),
-            (USE, &mut controls.toggle_use),
-            (AUTO_JUMP, &mut controls.auto_jump),
-            (OPERATOR_ITEMS_TAB, &mut controls.operator_items_tab),
-            (ALWAYS_SPRINT, &mut controls.always_sprint),
-            // Eternal: InvMove.
-            (INV_MOVE, &mut controls.inv_move),
-            (INV_MOVE_SNEAK, &mut controls.inv_move_sneak),
-            (INV_MOVE_HYPIXEL, &mut controls.inv_move_hypixel),
-            (MT_RMB, &mut controls.mt_rmb_drag),
-            (MT_LMB, &mut controls.mt_lmb_drag),
-            (MT_SHIFT, &mut controls.mt_shift_drag),
-            (MT_WHEEL, &mut controls.mt_wheel),
-            (MT_SEARCH, &mut controls.mt_last_first),
-            (MT_ALT, &mut controls.mt_alt_drop),
-            (MT_HYPIXEL, &mut controls.mt_hypixel),
-            (BOOK_TOOLTIP, &mut controls.book_tooltip),
-        ]
-        .into_iter()
-        .find(|(prefix, _)| label.starts_with(prefix));
-        if let Some((_, value)) = control {
-            *value = !*value;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with(MT_WHEEL_DIRECTION) {
             self.controls.mt_wheel_direction = (self.controls.mt_wheel_direction + 1) % 3;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(INVERT_MOUSE_Y) {
-            self.invert_mouse_y = !self.invert_mouse_y;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Low Health Warning:") {
-            self.low_health_warning = !self.low_health_warning;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Vignette:") {
-            self.vignette = !self.vignette;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(GENERATE_DISTANT) {
-            self.generate_distant_terrain = !self.generate_distant_terrain;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(ENTITY_CULLING) {
-            self.entity_culling = !self.entity_culling;
             self.save_settings(key_bindings);
         }
         if label.starts_with(DYNAMIC_LIGHT_ENTITIES) {
@@ -1626,103 +1554,20 @@ impl MainMenu {
                     .index();
             self.save_settings(key_bindings);
         }
-        if label.starts_with(ASYNC_PARTICLES) {
-            self.async_particles = !self.async_particles;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with(LEAF_CULLING) {
             self.leaf_culling = self.leaf_culling.next();
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(BEAM_CULLING) {
-            self.beam_culling = !self.beam_culling;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(SIGN_TEXT_CULLING) {
-            self.sign_text_culling = !self.sign_text_culling;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(FRAME_CULLING) {
-            self.frame_culling = !self.frame_culling;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(WEATHER_CULLING) {
-            self.weather_culling = !self.weather_culling;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CONNECTED_TEXTURES) {
-            self.connected_textures = !self.connected_textures;
             self.save_settings(key_bindings);
         }
         if label.starts_with(BETTER_GRASS) {
             self.better_grass = (self.better_grass + 1) % 3;
             self.save_settings(key_bindings);
         }
-        if label.starts_with(CUSTOM_ANIMATIONS) {
-            self.custom_animations = !self.custom_animations;
-            crate::renderer::custom_anim::set_enabled(self.custom_animations);
-            // The textures go back to their first frame.
-            self.reload_assets = true;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CONNECTED_GLASS) {
-            self.connected_glass = !self.connected_glass;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(EMISSIVE_TEXTURES) {
-            self.emissive_textures = !self.emissive_textures;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CUSTOM_ENTITY_MODELS) {
-            self.custom_entity_models = !self.custom_entity_models;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(RANDOM_ENTITY_TEXTURES) {
-            self.random_entity_textures = !self.random_entity_textures;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CUSTOM_ITEM_TEXTURES) {
-            self.custom_item_textures = !self.custom_item_textures;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Entity Shadows:") {
-            self.entity_shadows = !self.entity_shadows;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with("Visibility:") {
             self.presence_sharing = self.presence_sharing.next();
             self.save_settings(key_bindings);
         }
-        if label.starts_with("Show Current Server:") {
-            self.show_current_server = !self.show_current_server;
-            self.save_settings(key_bindings);
-        }
         if label.starts_with(CHAT_VISIBILITY) {
             self.chat_options.visibility = self.chat_options.visibility.cycle();
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CHAT_COLORS) {
-            self.chat_options.colors = !self.chat_options.colors;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CHAT_LINKS) {
-            self.chat_options.links = !self.chat_options.links;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(CHAT_LINKS_PROMPT) {
-            self.chat_options.links_prompt = !self.chat_options.links_prompt;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(AUTO_SUGGESTIONS) {
-            self.chat_options.auto_suggestions = !self.chat_options.auto_suggestions;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(ONLY_SHOW_SECURE_CHAT) {
-            self.chat_options.only_secure = !self.chat_options.only_secure;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with(SAVE_CHAT_DRAFTS) {
-            self.chat_options.save_drafts = !self.chat_options.save_drafts;
             self.save_settings(key_bindings);
         }
         // Eternal: settings profiles.
@@ -1737,14 +1582,6 @@ impl MainMenu {
             self.choose_language(code);
         }
         // Eternal: Video Settings.
-        if label.starts_with(SMOOTH_LIGHTING) {
-            self.smooth_lighting = !self.smooth_lighting;
-            self.settings_dirty = true;
-        }
-        if label.starts_with(LEAVES) {
-            self.fast_leaves = !self.fast_leaves;
-            self.settings_dirty = true;
-        }
         if label.starts_with(ANISOTROPY) {
             self.anisotropy = match self.anisotropy {
                 1 => 2,
@@ -1758,47 +1595,6 @@ impl MainMenu {
             if crate::renderer::chunk::atlas::set_anisotropy(u32::from(self.anisotropy)) {
                 self.reload_assets = true;
             }
-        }
-        // Eternal: chat extras.
-        for (prefix, flag) in [
-            (STACK_REPEATS, &mut self.chat_options.stack_repeats),
-            (TIMESTAMPS, &mut self.chat_options.timestamps),
-            (CHAT_HEADS, &mut self.chat_options.heads),
-            (MENTION_HIGHLIGHT, &mut self.chat_options.mention_highlight),
-            (MENTION_SOUND, &mut self.chat_options.mention_sound),
-        ] {
-            if label.starts_with(prefix) {
-                *flag = !*flag;
-                self.settings_dirty = true;
-            }
-        }
-        if label.starts_with("Cape:") {
-            self.skin_cape = !self.skin_cape;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Jacket:") {
-            self.skin_jacket = !self.skin_jacket;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Left Sleeve:") {
-            self.skin_left_sleeve = !self.skin_left_sleeve;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Right Sleeve:") {
-            self.skin_right_sleeve = !self.skin_right_sleeve;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Left Pants Leg:") {
-            self.skin_left_pants = !self.skin_left_pants;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Right Pants Leg:") {
-            self.skin_right_pants = !self.skin_right_pants;
-            self.save_settings(key_bindings);
-        }
-        if label.starts_with("Hat:") {
-            self.skin_hat = !self.skin_hat;
-            self.save_settings(key_bindings);
         }
         if label.starts_with("Main Hand:") {
             self.set_main_hand_right(!self.skin_main_hand_right, key_bindings);

@@ -158,35 +158,15 @@ impl MainMenu {
                     self.sensitivity,
                     "How far the view turns as the mouse moves.",
                 ),
-                setting(
-                    format!("{INVERT_MOUSE_X} {}", on_off(self.invert_mouse_x)),
-                    "Turns the view the other way when the mouse moves sideways.",
-                ),
-                setting(
-                    format!("{INVERT_MOUSE_Y} {}", on_off(self.invert_mouse_y)),
-                    "Looks down when the mouse moves up, and up when it moves down.",
-                ),
+                self.toggle_row(&toggles::INVERT_MOUSE_X),
+                self.toggle_row(&toggles::INVERT_MOUSE_Y),
             ],
             vec![
                 header("Movement"),
-                setting(
-                    format!("{SNEAK} {}", hold_or_toggle(o.toggle_crouch)),
-                    "Hold: sneak while the key is held. Toggle: each press starts or stops \
-                     sneaking.",
-                ),
-                setting(
-                    format!("{SPRINT} {}", hold_or_toggle(o.toggle_sprint)),
-                    "Hold: sprint while the key is held. Toggle: each press starts or stops \
-                     sprinting.",
-                ),
-                setting(
-                    self.always_sprint_label(),
-                    "Sprints whenever you walk forward, as if the sprint key were held.",
-                ),
-                setting(
-                    format!("{AUTO_JUMP} {}", on_off(o.auto_jump)),
-                    "Jumps up single blocks in your way as you walk into them.",
-                ),
+                self.toggle_row(&toggles::TOGGLE_CROUCH),
+                self.toggle_row(&toggles::TOGGLE_SPRINT),
+                self.toggle_row(&toggles::ALWAYS_SPRINT),
+                self.toggle_row(&toggles::AUTO_JUMP),
                 setting_slider(
                     SPRINT_WINDOW,
                     sprint_window,
@@ -197,21 +177,9 @@ impl MainMenu {
             ],
             vec![
                 header("Actions"),
-                setting(
-                    format!("{ATTACK} {}", hold_or_toggle(o.toggle_attack)),
-                    "Hold: attack and mine while the key is held. Toggle: each press starts \
-                     or stops.",
-                ),
-                setting(
-                    format!("{USE} {}", hold_or_toggle(o.toggle_use)),
-                    "Hold: use items and place blocks while the key is held. Toggle: each \
-                     press starts or stops.",
-                ),
-                setting(
-                    format!("{OPERATOR_ITEMS_TAB} {}", on_off(o.operator_items_tab)),
-                    "Shows the Operator Utilities tab in the creative inventory, for players \
-                     with the permission to use its items.",
-                ),
+                self.toggle_row(&toggles::TOGGLE_ATTACK),
+                self.toggle_row(&toggles::TOGGLE_USE),
+                self.toggle_row(&toggles::OPERATOR_ITEMS_TAB),
             ],
             vec![
                 header("Inventory Sorting"),
@@ -233,25 +201,10 @@ impl MainMenu {
             // Eternal: Mouse Tweaks and More Mouse Tweaks.
             vec![
                 header("Mouse Tweaks"),
-                setting(
-                    format!("{MT_RMB} {}", on_off(o.mt_rmb_drag)),
-                    "Drag with the right button while carrying an item to put one into each \
-                     slot you pass over, once per slot, including slots already holding it.",
-                ),
-                setting(
-                    format!("{MT_LMB} {}", on_off(o.mt_lmb_drag)),
-                    "Drag with the left button while carrying an item to pick up the matching \
-                     stacks you pass over, when they fit. Replaces vanilla's left-drag spread.",
-                ),
-                setting(
-                    format!("{MT_SHIFT} {}", on_off(o.mt_shift_drag)),
-                    "Hold Shift and drag across slots to shift-click each one.",
-                ),
-                setting(
-                    format!("{MT_WHEEL} {}", on_off(o.mt_wheel)),
-                    "Scroll over a stack to move one item between a chest and your \
-                     inventory (or your main rows and hotbar). Needs an empty cursor.",
-                ),
+                self.toggle_row(&toggles::MT_RMB_DRAG),
+                self.toggle_row(&toggles::MT_LMB_DRAG),
+                self.toggle_row(&toggles::MT_SHIFT_DRAG),
+                self.toggle_row(&toggles::MT_WHEEL),
                 setting(
                     format!(
                         "{MT_WHEEL_DIRECTION} {}",
@@ -262,59 +215,18 @@ impl MainMenu {
                      swaps them. Position-Aware: up moves toward the other inventory when \
                      it is above the slot, and pulls from it when it is below.",
                 ),
-                setting(
-                    format!(
-                        "{MT_SEARCH} {}",
-                        if o.mt_last_first {
-                            "Last to First"
-                        } else {
-                            "First to Last"
-                        }
-                    ),
-                    "Which end of the other inventory the wheel looks at first.",
-                ),
-                setting(
-                    format!("{MT_ALT} {}", on_off(o.mt_alt_drop)),
-                    "More Mouse Tweaks: Alt + left-click drops a stack, and dragging with Alt \
-                     held drops each stack you pass over.",
-                ),
-                setting(
-                    format!("{MT_HYPIXEL} {}", on_off(o.mt_hypixel)),
-                    "The tweaks work on Hypixel too. Off by default: Hypixel does not list \
-                     Mouse Tweaks as allowed, and it sends several clicks for one mouse \
-                     action. Turn it on at your own risk.",
-                ),
+                self.toggle_row(&toggles::MT_LAST_FIRST),
+                self.toggle_row(&toggles::MT_ALT_DROP),
+                self.toggle_row(&toggles::MT_HYPIXEL),
             ],
             // Eternal: the lectern and chiseled bookshelf tooltip.
-            vec![
-                header("Books"),
-                setting(
-                    format!("{BOOK_TOOLTIP} {}", on_off(o.book_tooltip)),
-                    "Shows the book's title and author near the crosshair when you look at \
-                     a lectern's book or a slot of a chiseled bookshelf. A lectern's book is \
-                     known once you have opened it.",
-                ),
-            ],
+            vec![header("Books"), self.toggle_row(&toggles::BOOK_TOOLTIP)],
             // Eternal: InvMove (`app/input/inv_move.rs`).
             vec![
                 header("Inventory Movement"),
-                setting(
-                    format!("{INV_MOVE} {}", on_off(o.inv_move)),
-                    "Keeps the movement keys working while an inventory or container is \
-                     open: walk, strafe, jump and sprint. Typing in a text field, chat and \
-                     menus still stop you, and the mouse stays with the screen.",
-                ),
-                setting(
-                    format!("{INV_MOVE_SNEAK} {}", on_off(o.inv_move_sneak)),
-                    "Lets the sneak key sneak in inventories too. Off by default, since \
-                     shift-clicking items would also sneak.",
-                ),
-                setting(
-                    format!("{INV_MOVE_HYPIXEL} {}", on_off(o.inv_move_hypixel)),
-                    "Lets you move in inventories on Hypixel (hypixel.net). Anticheats \
-                     commonly flag moving while clicking in an inventory, so it is off \
-                     there by default. Turn it on at your own risk.",
-                ),
+                self.toggle_row(&toggles::INV_MOVE),
+                self.toggle_row(&toggles::INV_MOVE_SNEAK),
+                self.toggle_row(&toggles::INV_MOVE_HYPIXEL),
             ],
         ]
     }
@@ -328,27 +240,11 @@ impl MainMenu {
                     format!("{CHAT_VISIBILITY} {}", o.visibility.label()),
                     "Which messages show: all of them, only commands' replies, or none.",
                 ),
-                setting(
-                    format!("{CHAT_COLORS} {}", on_off(o.colors)),
-                    "Shows the colours and formatting in messages.",
-                ),
-                setting(
-                    format!("{CHAT_LINKS} {}", on_off(o.links)),
-                    "Makes web links in messages clickable.",
-                ),
-                setting(
-                    format!("{CHAT_LINKS_PROMPT} {}", on_off(o.links_prompt)),
-                    "Asks before a clicked link opens in the browser.",
-                ),
-                setting(
-                    format!("{AUTO_SUGGESTIONS} {}", on_off(o.auto_suggestions)),
-                    "Suggests commands and their arguments as you type them.",
-                ),
-                setting(
-                    format!("{ONLY_SHOW_SECURE_CHAT} {}", on_off(o.only_secure)),
-                    "Only display messages from other players that can be verified to have \
-                     been sent by that player, and have not been modified.",
-                ),
+                self.toggle_row(&toggles::COLORS),
+                self.toggle_row(&toggles::LINKS),
+                self.toggle_row(&toggles::LINKS_PROMPT),
+                self.toggle_row(&toggles::AUTO_SUGGESTIONS),
+                self.toggle_row(&toggles::ONLY_SECURE),
             ],
             vec![
                 header("Look"),
@@ -404,31 +300,12 @@ impl MainMenu {
             ],
             vec![
                 header("Extras"),
-                setting(
-                    format!("{SAVE_CHAT_DRAFTS} {}", on_off(o.save_drafts)),
-                    "Unsent messages will be saved and can be sent the next time chat is \
-                     opened.",
-                ),
-                setting(
-                    format!("{STACK_REPEATS} {}", on_off(o.stack_repeats)),
-                    "A message sent again in a row shows once, with a count beside it.",
-                ),
-                setting(
-                    format!("{TIMESTAMPS} {}", on_off(o.timestamps)),
-                    "Shows the time each message came in beside it.",
-                ),
-                setting(
-                    format!("{CHAT_HEADS} {}", on_off(o.heads)),
-                    "Shows the sender's face beside their messages.",
-                ),
-                setting(
-                    format!("{MENTION_HIGHLIGHT} {}", on_off(o.mention_highlight)),
-                    "Tints the background of a message that names you.",
-                ),
-                setting(
-                    format!("{MENTION_SOUND} {}", on_off(o.mention_sound)),
-                    "Plays a quiet ping when a message names you.",
-                ),
+                self.toggle_row(&toggles::SAVE_DRAFTS),
+                self.toggle_row(&toggles::STACK_REPEATS),
+                self.toggle_row(&toggles::TIMESTAMPS),
+                self.toggle_row(&toggles::HEADS),
+                self.toggle_row(&toggles::MENTION_HIGHLIGHT),
+                self.toggle_row(&toggles::MENTION_SOUND),
             ],
         ]
     }
@@ -450,7 +327,7 @@ impl MainMenu {
         vec![
             vec![
                 header("Motion"),
-                setting(self.view_bobbing_label(), "Sways the view as you walk."),
+                self.toggle_row(&toggles::VIEW_BOBBING),
                 setting_slider(
                     "FOV Effects:",
                     fov_effects,
@@ -466,32 +343,13 @@ impl MainMenu {
             ],
             vec![
                 header("Warnings"),
-                setting(
-                    format!("Low Health Warning: {}", on_off(self.low_health_warning)),
-                    "Pulses a subtle red edge around the screen when your health is below 20%.",
-                ),
+                self.toggle_row(&toggles::LOW_HEALTH_WARNING),
             ],
-            vec![
-                header("Sound"),
-                setting(
-                    self.show_subtitles_label(),
-                    "Shows captions for the sounds around you and where they come from.",
-                ),
-            ],
+            vec![header("Sound"), self.toggle_row(&toggles::SHOW_SUBTITLES)],
             vec![
                 header("Text"),
-                setting(
-                    format!("{FORCE_UNICODE_FONT} {}", on_off(self.force_unicode_font)),
-                    "Draws all text in the smoother Unicode font instead of the blocky \
-                     default one.",
-                ),
-                setting(
-                    format!(
-                        "{JAPANESE_GLYPH_VARIANTS} {}",
-                        on_off(self.japanese_glyph_variants)
-                    ),
-                    "Uses Japanese variants of CJK characters in the default font.",
-                ),
+                self.toggle_row(&toggles::FORCE_UNICODE_FONT),
+                self.toggle_row(&toggles::JAPANESE_GLYPH_VARIANTS),
             ],
         ]
     }

@@ -109,7 +109,7 @@ enum Control {
 pub struct Opt {
     /// The whole `Name: Value` label, as the click handler and the test
     /// harness know the option.
-    label: String,
+    pub(super) label: String,
     control: Control,
     enabled: bool,
     description: String,
@@ -123,6 +123,22 @@ fn button(label: impl Into<String>, description: impl Into<String>, impact: &'st
         enabled: true,
         description: description.into(),
         impact: Some(impact),
+    }
+}
+
+/// Eternal: a button row with an optional performance impact, for
+/// [`super::toggles::Toggle`] rows.
+pub(super) fn button_with_impact(
+    label: String,
+    description: &'static str,
+    impact: Option<&'static str>,
+) -> Opt {
+    Opt {
+        label,
+        control: Control::Button,
+        enabled: true,
+        description: description.to_owned(),
+        impact,
     }
 }
 
@@ -466,24 +482,8 @@ impl MainMenu {
                              hotbar, or not at all.",
                             "Low",
                         ),
-                        button(
-                            if self.show_autosave_indicator {
-                                "Show Autosave Indicator: ON"
-                            } else {
-                                "Show Autosave Indicator: OFF"
-                            },
-                            "Shows a small notice while singleplayer saves the world.",
-                            "Low",
-                        ),
-                        button(
-                            if self.vignette {
-                                "Vignette: ON"
-                            } else {
-                                "Vignette: OFF"
-                            },
-                            "Darkens the corners of the screen, as vanilla does.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::SHOW_AUTOSAVE_INDICATOR),
+                        self.toggle_row(&toggles::VIGNETTE),
                     ],
                 ]
             }
@@ -505,23 +505,10 @@ impl MainMenu {
                             "How many particles show: All, Decreased or Minimal.",
                             "Medium",
                         ),
-                        button(
-                            if self.entity_shadows {
-                                "Entity Shadows: ON"
-                            } else {
-                                "Entity Shadows: OFF"
-                            },
-                            "Draws the round shadows under mobs, players and items.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::ENTITY_SHADOWS),
                     ],
                     vec![
-                        button(
-                            format!("{SMOOTH_LIGHTING} {}", on_off(self.smooth_lighting)),
-                            "Shades corners and edges where blocks meet, as light would \
-                             gather there.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::SMOOTH_LIGHTING),
                         button(
                             format!(
                                 "{LEAVES} {}",
@@ -588,15 +575,7 @@ impl MainMenu {
                              are scaled too.",
                             "Varies",
                         ),
-                        button(
-                            format!(
-                                "Upscale Sharpening: {}",
-                                if self.upscale_sharpening { "ON" } else { "OFF" }
-                            ),
-                            "Sharpens the world after it is scaled to the window, with AMD \
-                             FidelityFX Contrast Adaptive Sharpening. Does nothing at 100%.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::UPSCALE_SHARPENING),
                     ],
                     vec![
                         slider(
@@ -624,32 +603,11 @@ impl MainMenu {
                     ],
                     // Eternal: connected textures (`renderer/chunk/ctm`).
                     vec![
-                        button(
-                            self.connected_textures_label(),
-                            "Joins blocks' textures across neighbours where a resource \
-                             pack gives connected textures (OptiFine's format).",
-                            "Low",
-                        ),
-                        button(
-                            self.connected_glass_label(),
-                            "Glass, stained glass and glass panes join up: the frame only \
-                             runs around the outside of a connected area.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::CONNECTED_TEXTURES),
+                        self.toggle_row(&toggles::CONNECTED_GLASS),
                         // Eternal: `renderer/custom_anim`.
-                        button(
-                            self.custom_animations_label(),
-                            "Plays the animations a resource pack gives its textures \
-                             (OptiFine's custom animations). Changing it reloads \
-                             resources.",
-                            "Low",
-                        ),
-                        button(
-                            self.emissive_textures_label(),
-                            "Resource packs' emissive textures (OptiFine's emissive.properties) \
-                             glow at full brightness, as ore does in the dark.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::CUSTOM_ANIMATIONS),
+                        self.toggle_row(&toggles::EMISSIVE_TEXTURES),
                     ],
                     // Eternal: grass, snow and their neighbours
                     // (`renderer/chunk/better_grass`).
@@ -664,25 +622,9 @@ impl MainMenu {
                     // Eternal: resource packs' entity models and textures
                     // (`renderer/optifine_entity`).
                     vec![
-                        button(
-                            self.custom_entity_models_label(),
-                            "Draws mobs with the models a resource pack gives them \
-                             (OptiFine's custom entity models).",
-                            "Low",
-                        ),
-                        button(
-                            self.random_entity_textures_label(),
-                            "Mobs wear the textures a resource pack varies by mob, name, \
-                             biome and more, with glowing (emissive) parts.",
-                            "Low",
-                        ),
-                        button(
-                            self.custom_item_textures_label(),
-                            "Items, armor and elytra wear the textures and models a resource \
-                             pack gives them by name, damage, enchantment and more \
-                             (OptiFine's custom item textures).",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::CUSTOM_ENTITY_MODELS),
+                        self.toggle_row(&toggles::RANDOM_ENTITY_TEXTURES),
+                        self.toggle_row(&toggles::CUSTOM_ITEM_TEXTURES),
                     ],
                 ]
             }
@@ -725,11 +667,7 @@ impl MainMenu {
                         ),
                     ],
                     vec![
-                        button(
-                            self.entity_culling_label(),
-                            "Skips drawing mobs and players hidden behind solid blocks.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::ENTITY_CULLING),
                         button(
                             self.dynamic_lights_label(),
                             "Held torches, dropped glowstone, burning mobs and other light \
@@ -750,32 +688,11 @@ impl MainMenu {
                              both sides, and Fast every face between two leaves.",
                             "Low",
                         ),
-                        button(
-                            self.beam_culling_label(),
-                            "Skips the parts of a beam that are off screen or behind terrain.",
-                            "Low",
-                        ),
-                        button(
-                            self.sign_text_culling_label(),
-                            "Skips sign text on the side facing away from you.",
-                            "Low",
-                        ),
-                        button(
-                            self.frame_culling_label(),
-                            "Skips item frame and painting faces and contents you can't see.",
-                            "Low",
-                        ),
-                        button(
-                            self.weather_culling_label(),
-                            "Skips rain and snow hidden behind terrain.",
-                            "Low",
-                        ),
-                        button(
-                            self.async_particles_label(),
-                            "Moves particle physics and building to other CPU cores, so big \
-                             bursts of smoke and flames cost the main thread much less.",
-                            "Low",
-                        ),
+                        self.toggle_row(&toggles::BEAM_CULLING),
+                        self.toggle_row(&toggles::SIGN_TEXT_CULLING),
+                        self.toggle_row(&toggles::FRAME_CULLING),
+                        self.toggle_row(&toggles::WEATHER_CULLING),
+                        self.toggle_row(&toggles::ASYNC_PARTICLES),
                     ],
                 ]
             }
@@ -853,14 +770,9 @@ impl MainMenu {
             VideoTab::Voice => self.voice_groups(),
             VideoTab::Discord => self.discord_groups(),
             // Eternal: options still being tried out.
-            VideoTab::Experimental => vec![vec![button(
-                self.generate_distant_label(),
-                "In singleplayer, generates the land past what you've explored from the \
-                 world's seed, so Distant Terrain shows it before you go there. \
-                 Experimental: it runs the world generator ahead of you, which costs CPU \
-                 time and disk space.",
-                "Medium",
-            )]],
+            VideoTab::Experimental => {
+                vec![vec![self.toggle_row(&toggles::GENERATE_DISTANT_TERRAIN)]]
+            }
         }
     }
 
