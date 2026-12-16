@@ -5,6 +5,9 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "The client's services outside the game: accounts, self-update, data folders, Discord presence, logging and crash reports, display modes, language names, server plugins, background file writes"
 
+[features]
+# Unit tests of crates above read a written file straight back.
+test-util = []
 
 [dependencies]
 serde = { workspace = true }

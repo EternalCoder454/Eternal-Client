@@ -39,7 +39,7 @@ fn writer() -> &'static Sender<Job> {
 /// Writes `bytes` to `path` on the writer thread, replacing it whole.
 pub fn write(path: PathBuf, bytes: Vec<u8>, what: &'static str) {
     // Unit tests read the file straight back.
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-util")) {
         write_now(&path, &bytes, what);
         return;
     }

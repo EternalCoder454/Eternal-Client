@@ -8,7 +8,7 @@ description = "The client's UI, network layer, voice, zoom, plugins, accounts an
 [features]
 default = ["singleplayer"]
 singleplayer = ["dep:pomme-singleplayer"]
-test-harness = ["dep:toml", "eternal-input/test-harness", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness"]
+test-harness = ["dep:toml", "eternal-input/test-harness", "eternal-net-client/test-harness", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness"]
 eternal-ui = ["dep:eternal-ui"]
 cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
 
@@ -36,6 +36,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 
 tracing-appender = "0.2"
 # Eternal: crates split out of this one (2026-12-15).
+eternal-net-client = { path = "../eternal-net-client" }
 eternal-input = { path = "../eternal-input" }
 eternal-client-services = { path = "../eternal-client-services" }
 eternal-shaderpack = { path = "../eternal-shaderpack" }
@@ -146,6 +147,7 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 paranoid-android = "0.2"
 
 [dev-dependencies]
+eternal-client-services = { path = "../eternal-client-services", features = ["test-util"] }
 eternal-game = { path = "../eternal-game", features = ["test-util"] }
 eternal-render = { path = "../eternal-render", features = ["test-util"] }
 eternal-net = { path = "../eternal-net", features = ["test-util"] }

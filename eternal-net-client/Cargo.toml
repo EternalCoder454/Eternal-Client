@@ -1,0 +1,67 @@
+[package]
+name = "eternal-net-client"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's server connection: transport, encryption, compression, login and configuration, packet decoding into network events, and proximity voice chat"
+
+[features]
+test-harness = ["eternal-game/test-harness", "eternal-render/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-audio/test-harness"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+rand = { workspace = true }
+rsa = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["tracing", "net", "time"] }
+reqwest = { workspace = true, features = ["blocking"] }
+tracing = { workspace = true }
+eternal-input = { path = "../eternal-input" }
+eternal-client-services = { path = "../eternal-client-services" }
+eternal-http = { path = "../eternal-http" }
+eternal-core = { path = "../eternal-core" }
+eternal-audio = { path = "../eternal-audio" }
+eternal-world = { path = "../eternal-world" }
+eternal-net = { path = "../eternal-net" }
+eternal-game = { path = "../eternal-game" }
+eternal-render = { path = "../eternal-render" }
+eternal-text = { path = "../eternal-text" }
+pomme-dirs = { path = "../pomme-dirs" }
+pomme-protocol = { path = "../pomme-protocol" }
+winit = { version = "0.30", features = ["rwh_06"] }
+glam = { workspace = true }
+parking_lot = "0.13"
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hickory-resolver = { version = "0.26.1", features = ["tokio", "system-config"] }
+aes = "0.9"
+cfb8 = "0.9"
+hkdf = "0.13"
+hmac = "0.13"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+pomme-block = { path = "../pomme-block" }
+pomme-item = { path = "../pomme-item" }
+pomme-registry = { path = "../pomme-registry" }
+uuid = { version = "1", features = ["v4"] }
+crossbeam-channel = "0.5"
+simdnbt = "0.10"
+pomme-voice = { path = "../pomme-voice" }
+fastrand = "2"
+
+[dev-dependencies]
+eternal-client-services = { path = "../eternal-client-services", features = ["test-util"] }
+eternal-game = { path = "../eternal-game", features = ["test-util"] }
+eternal-render = { path = "../eternal-render", features = ["test-util"] }
+eternal-net = { path = "../eternal-net", features = ["test-util"] }
+eternal-world = { path = "../eternal-world", features = ["test-util"] }
+eternal-audio = { path = "../eternal-audio", features = ["test-util"] }
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+pomme-protocol = { path = "../pomme-protocol", features = ["vanilla-fixtures"] }
+
+[lints]
+workspace = true
