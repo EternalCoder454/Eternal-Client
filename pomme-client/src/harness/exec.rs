@@ -467,6 +467,9 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     {
         core.menu.leaf_culling = mode;
     }
+    if let Some(on) = options.fast_leaves {
+        core.menu.fast_leaves = on;
+    }
     if let Some(on) = options.beam_culling {
         core.menu.beam_culling = on;
     }

@@ -215,6 +215,8 @@ pub struct OptionSet {
     /// Eternal: Leaf Culling's mode by name (off, depth, check, fast), and
     /// the More Culling toggles.
     pub leaf_mode: Option<String>,
+    /// Eternal: Video Settings' Leaves (Fast draws them opaque).
+    pub fast_leaves: Option<bool>,
     pub beam_culling: Option<bool>,
     pub sign_text_culling: Option<bool>,
     pub frame_culling: Option<bool>,

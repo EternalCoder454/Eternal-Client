@@ -351,6 +351,9 @@ struct MeshSink {
     /// Eternal: the block being meshed goes in the solid pass whatever its
     /// sprite (Fast leaves).
     force_solid: bool,
+    /// Eternal: the leaves sprites' opaque copies, which a forced-solid face
+    /// draws with ([`AtlasUVMap::solid_variants`]).
+    solid_variants: Arc<HashMap<u16, AtlasRegion>>,
 }
 
 impl MeshSink {
@@ -401,6 +404,19 @@ impl MeshSink {
     /// makes it translucent, else a clear one cutout, else solid.
     // TODO: vanilla reads the transparency of the quad's UV area
     // (`FaceBakery`), not the whole sprite's.
+    /// Eternal: the sprite a face with `region` draws with: a Fast leaves
+    /// face's opaque copy.
+    fn sprite_for(&self, region: AtlasRegion) -> AtlasRegion {
+        if self.force_solid && !region.opaque {
+            self.solid_variants
+                .get(&region.sprite)
+                .copied()
+                .unwrap_or(region)
+        } else {
+            region
+        }
+    }
+
     fn layer_for(&mut self, region: AtlasRegion) -> (&mut Vec<TerrainVertex>, &mut Vec<u32>) {
         let indices = if region.translucent && !self.force_solid {
             &mut self.translucent
@@ -2152,6 +2168,7 @@ fn mesh_chunk_snapshot(
     let mut sink = MeshSink {
         vertices: pool.take_scratch(),
         solid: pool.take_indices(),
+        solid_variants: uv_map.solid_variants(),
         ..MeshSink::default()
     };
     for si in range.clone() {
@@ -3274,6 +3291,7 @@ fn emit_lod_cube(
 
         let (region, tint) =
             block_face_tex_tint(state, *dir, uv_map, snapshot, registry, bx, by, bz);
+        let region = sink.sprite_for(region);
 
         let (positions, uvs) = cube_face_geometry(*dir);
         let light = VertexLight::flat(
@@ -3381,6 +3399,7 @@ fn emit_face(
     region: AtlasRegion,
     tint: u32,
 ) {
+    let region = sink.sprite_for(region);
     let (vertices, indices) = sink.layer_for(region);
     emit_face_into(
         vertices, indices, block_pos, positions, direction, uvs, lights, region, tint,

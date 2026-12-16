@@ -77,6 +77,10 @@ pub struct AtlasUVMap {
     ctm: Arc<super::ctm::CtmTable>,
     /// Eternal: Better Grass's textures and block classes.
     better_grass: Arc<super::better_grass::BetterGrassTable>,
+    /// Eternal: by a leaves sprite's index, its opaque copy (`<name>#solid`)
+    /// for Fast leaves, whose see-through texels a shader pack would
+    /// otherwise draw clear.
+    solid_variants: Arc<HashMap<u16, AtlasRegion>>,
 }
 
 impl AtlasUVMap {
@@ -100,6 +104,7 @@ impl AtlasUVMap {
             missing,
             ctm: Arc::default(),
             better_grass: Arc::default(),
+            solid_variants: Arc::default(),
         }
     }
 
@@ -113,6 +118,11 @@ impl AtlasUVMap {
     #[inline]
     pub fn ctm(&self) -> &super::ctm::CtmTable {
         &self.ctm
+    }
+
+    /// Eternal: the opaque copies of leaves sprites, by the sprite's index.
+    pub fn solid_variants(&self) -> Arc<HashMap<u16, AtlasRegion>> {
+        Arc::clone(&self.solid_variants)
     }
 
     pub fn get_region(&self, name: &str) -> AtlasRegion {
@@ -419,6 +429,46 @@ fn mix_rgba8(current: &[u8], next: &[u8], progress: f32, out: &mut Vec<u8>) {
         let mixed = f32::from(a) / 255.0 * (1.0 - progress) + f32::from(b) / 255.0 * progress;
         (mixed * 255.0).round() as u8
     }));
+}
+
+/// Eternal: the name suffix of a leaves sprite's opaque copy.
+const SOLID_SUFFIX: &str = "#solid";
+
+/// Eternal: `source`'s opaque copy if it is a still sprite mipped as
+/// `dark_cutout` (leaves): its see-through texels take the dark colour
+/// vanilla's Fast leaves show, at full alpha, so the solid pass draws it
+/// the same with or without a shader pack.
+fn solid_copy(source: &Source) -> Option<Source> {
+    let mip = source.mip_source.as_ref()?;
+    if mip.strategy != MipmapStrategy::DarkCutout
+        || source.animation.is_some()
+        || source.data.is_empty()
+    {
+        return None;
+    }
+    let mut data = source.data.clone();
+    fill_transparent_rgb_with_dark_color(&mut data, source.w, source.h);
+    for texel in data.chunks_exact_mut(4) {
+        texel[3] = 255;
+    }
+    Some(Source {
+        name: format!("{}{SOLID_SUFFIX}", source.name),
+        w: source.w,
+        h: source.h,
+        opaque: true,
+        translucent: false,
+        alpha_mask: None,
+        mip_source: Some(MipSource {
+            full_data: data.clone(),
+            full_width: source.w,
+            full_height: source.h,
+            animation: mip.animation.clone(),
+            strategy: MipmapStrategy::Mean,
+            alpha_cutoff_bias: mip.alpha_cutoff_bias,
+        }),
+        animation: None,
+        data,
+    })
 }
 
 struct MipSource {
@@ -1106,6 +1156,10 @@ impl TextureAtlas {
             source
         });
 
+        // Eternal: an opaque copy of each still leaves sprite, for Fast
+        // leaves.
+        let solid: Vec<Source> = sources.iter().filter_map(solid_copy).collect();
+        sources.extend(solid);
         let mip_level = effective_mip_level(&sources);
         let mip_align = 1 << mip_level;
         // Eternal: connected textures' tiles join the sheet.
@@ -1208,6 +1262,13 @@ impl TextureAtlas {
             }
         }
 
+        let solid_variants: HashMap<u16, AtlasRegion> = regions
+            .iter()
+            .filter_map(|(name, solid)| {
+                let base = regions.get(name.strip_suffix(SOLID_SUFFIX)?)?;
+                (solid.sprite != missing_region.sprite).then_some((base.sprite, *solid))
+            })
+            .collect();
         let mut uv_map = AtlasUVMap::new(
             regions,
             sprite_alpha_masks,
@@ -1215,6 +1276,7 @@ impl TextureAtlas {
             rects,
             missing_region,
         );
+        uv_map.solid_variants = Arc::new(solid_variants);
         // Eternal: connected textures, now their tiles have a place.
         uv_map.ctm = Arc::new(ctm_plan.resolve(&|name| {
             uv_map

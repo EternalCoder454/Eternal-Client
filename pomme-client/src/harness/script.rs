@@ -1525,6 +1525,7 @@ wait_ms = 1"
                 dynamic_light_entities: None,
                 leaf_culling: None,
                 leaf_mode: None,
+                fast_leaves: None,
                 beam_culling: None,
                 sign_text_culling: None,
                 frame_culling: None,
