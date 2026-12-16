@@ -1916,6 +1916,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-terrain"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "crossbeam-channel",
+ "eternal-bake",
+ "eternal-core",
+ "eternal-resources",
+ "eternal-rhi",
+ "eternal-world",
+ "fastrand",
+ "flate2",
+ "glam",
+ "image",
+ "parking_lot 0.13.0",
+ "png 0.17.16",
+ "pomme-block",
+ "pomme-protocol",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha1_smol",
+ "shaderc",
+ "tracing",
+ "zstd",
+]
+
+[[package]]
 name = "eternal-ui"
 version = "0.1.0"
 dependencies = [
@@ -5026,6 +5054,7 @@ dependencies = [
  "eternal-rhi",
  "eternal-server-plugin-api",
  "eternal-shaderpack",
+ "eternal-terrain",
  "eternal-ui",
  "eternal-world",
  "fastrand",

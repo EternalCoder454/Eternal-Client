@@ -13,7 +13,7 @@ use crate::physics::collision::resolve_collision;
 use crate::position::{BlockPos, ChunkPos};
 use crate::renderer::ParticleQuad;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
-use crate::renderer::chunk::block_lighter::{self, LightLevels, WorldLight};
+use crate::renderer::chunk::block_lighter::{self, LightLevels};
 use crate::renderer::chunk::mesher::{
     BiomeClimate, Colormap, blend_color, dry_foliage_color, foliage_color, grass_color,
     tint_sample_y,
@@ -21,7 +21,7 @@ use crate::renderer::chunk::mesher::{
 use crate::renderer::pipelines::particle::MAX_PARTICLE_QUADS as MAX_PARTICLES;
 use crate::world::block::BlockStateTable;
 use crate::world::block::render_assets::{BlockRenderView, Tint};
-use crate::world::chunk::ChunkStore;
+use crate::world::chunk::{ChunkStore, WorldLight};
 
 // Eternal: particles ticked and built on worker threads.
 mod asynch;

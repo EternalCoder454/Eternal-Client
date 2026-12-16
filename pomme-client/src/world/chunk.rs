@@ -18,3 +18,7 @@ impl ColumnExtra for BlockEntities {
         BlockEntities::remove_column(self, pos);
     }
 }
+
+/// The live world's light for code outside the mesher, over the client's
+/// store (Eternal: the terrain crate's is generic over the column data).
+pub type WorldLight<'a> = crate::renderer::chunk::block_lighter::WorldLight<'a, BlockEntities>;

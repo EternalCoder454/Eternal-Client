@@ -38,7 +38,7 @@ use crate::player::menu_click::{BundleClick, ContainerKind};
 use crate::player::tab_list::TabList;
 use crate::player::{LocalPlayer, is_spectator};
 use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::chunk::block_lighter::{self, LightLevels, WorldLight};
+use crate::renderer::chunk::block_lighter::{self, LightLevels};
 use crate::renderer::chunk::buffer::section_bit;
 use crate::renderer::chunk::mesh_columns::MeshColumns;
 use crate::renderer::chunk::mesh_source::MeshSource;
@@ -68,7 +68,7 @@ use crate::world::block::block_registry::{BlockDefinitions, BlockRegistry};
 use crate::world::block::item_model::{DisplayContext, ItemContext};
 use crate::world::block::model::CardinalLightType;
 use crate::world::block_entity_anim::BlockEntityAnimStore;
-use crate::world::chunk::ChunkStore;
+use crate::world::chunk::{ChunkStore, WorldLight};
 use crate::world::tick_rate::TickRateManager;
 
 /// The F3 "Mesh gate" line: among in-frustum columns, the sections drawn and

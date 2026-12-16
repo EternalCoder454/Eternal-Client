@@ -16,7 +16,10 @@ pub mod chest_items;
 pub mod condition;
 pub mod direction;
 pub mod entity_kinds;
+mod flow;
 mod render_props;
+
+pub use flow::fluid_flow;
 pub mod sound;
 
 use std::collections::{HashMap, HashSet};

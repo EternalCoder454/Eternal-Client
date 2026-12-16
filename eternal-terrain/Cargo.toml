@@ -1,0 +1,42 @@
+[package]
+name = "eternal-terrain"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Terrain rendering: the block atlas, chunk meshing and buffers, and distant terrain"
+
+[features]
+# Counters and hooks for the client's test harness.
+test-harness = ["eternal-rhi/test-harness", "eternal-world/test-harness"]
+# Accessors for the client's CPU benchmarks.
+cpu-bench = ["eternal-world/cpu-bench"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+crossbeam-channel = "0.5"
+eternal-bake = { path = "../eternal-bake" }
+eternal-core = { path = "../eternal-core" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-rhi = { path = "../eternal-rhi" }
+eternal-world = { path = "../eternal-world" }
+fastrand = "2"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+glam = { workspace = true }
+parking_lot = "0.13"
+png = "0.17"
+pomme-block = { path = "../pomme-block" }
+pomme-protocol = { path = "../pomme-protocol" }
+rayon = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1_smol = { workspace = true }
+tracing = { workspace = true }
+zstd = "0.14"
+
+[build-dependencies]
+shaderc = "0.10"
+
+[dev-dependencies]
+image = "0.25"
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+eternal-world = { path = "../eternal-world", features = ["test-util"] }

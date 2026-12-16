@@ -13,7 +13,7 @@ use super::preprocess::render_stage;
 // and build script also include.
 mod packing {
     #![allow(dead_code)]
-    include!("../../pomme-client/src/renderer/chunk/packing_consts.rs");
+    include!("../../eternal-terrain/src/chunk/packing_consts.rs");
 }
 use packing::{POS_BIAS, POS_RANGE, SPRITE_BITS, TERRAIN_UV_BITS, TERRAIN_UV_FIXED_SCALE};
 

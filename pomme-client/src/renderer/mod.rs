@@ -1,11 +1,11 @@
 pub use eternal_models::{block_entity_model, block_entity_model_more}; // Eternal: own crate (2026-12-15)
 pub mod boot;
+// Eternal: terrain (atlas, chunk meshing and buffers, distant terrain) and
+// the render helpers it shares are in eternal-terrain (2026-12-15 crate split).
+pub use eternal_terrain::{chunk, custom_anim, distant, packing, util};
 pub mod camera;
-pub mod chunk;
 pub mod dynamic_lights;
 // Eternal: OptiFine custom animations.
-pub mod custom_anim;
-pub(crate) mod distant;
 mod gui_item_scratch;
 mod held_memo; // Eternal
 // Eternal: resource reloads build their CPU half on a worker.
@@ -15,7 +15,6 @@ pub mod pack_status; // Eternal // Eternal
 // Eternal: random, emissive and custom entity textures and models.
 pub(crate) mod fog;
 pub mod optifine_entity;
-pub(crate) mod packing;
 pub mod pipelines;
 // Eternal: Entity Distance, Weather Radius and Cloud Range.
 pub(crate) use eternal_rhi as rhi; // Eternal: its own crate since the 2026-12-15 split
@@ -31,7 +30,6 @@ pub mod cull_options;
 /// smaller.
 const BIG_SCREENSHOT: [u32; 2] = [3840, 2160];
 pub(crate) mod shader;
-pub(crate) mod util;
 
 // Eternal: 2 was measured and lost 1% lows; see ETERNAL.md, "Frames in flight".
 pub(crate) use eternal_rhi::MAX_FRAMES_IN_FLIGHT;

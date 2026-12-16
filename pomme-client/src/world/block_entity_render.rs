@@ -23,7 +23,7 @@ use pomme_registry::builtin::BlockEntityKind;
 
 use crate::net::registry_holder::RegistryHolder;
 use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::chunk::block_lighter::{self, WorldLight};
+use crate::renderer::chunk::block_lighter;
 use crate::renderer::pipelines::block_entity::{
     self as pipeline, BANNER_PATTERN_BASE, BannerRender, BlockEntityRenderInfo, Pose, PotRender,
 };
@@ -34,7 +34,7 @@ use crate::world::block_entity::{
 };
 use crate::world::block_entity_anim::BlockEntityAnimStore;
 use crate::world::block_entity_render_more::{self, More, Prepared};
-use crate::world::chunk::{ChunkLightData, ChunkStore};
+use crate::world::chunk::{ChunkLightData, ChunkStore, WorldLight};
 
 /// Vanilla `BlockEntityRenderer.getViewDistance`'s default.
 pub const VIEW_DISTANCE: f64 = 64.0;

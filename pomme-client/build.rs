@@ -3,12 +3,12 @@ use std::path::Path;
 
 // Single source of truth for the vertex packing constants, shared with the
 // shaders via the generated packing.glsl.
-include!("src/renderer/chunk/packing_consts.rs");
+include!("../eternal-terrain/src/chunk/packing_consts.rs");
 
 // The same for distant terrain's sizes and markers, shared via the generated
 // distant_consts.glsl.
 mod distant_consts {
-    include!("src/renderer/distant/shader_consts.rs");
+    include!("../eternal-terrain/src/distant/shader_consts.rs");
 }
 
 /// `PackedVertex::uv` back to a sprite-local UV, for `packing.glsl`.
@@ -56,7 +56,7 @@ fn main() {
     let shader_dir = Path::new("src/renderer/shaders");
     let out_dir = std::env::var("OUT_DIR").unwrap();
 
-    println!("cargo:rerun-if-changed=src/renderer/chunk/packing_consts.rs");
+    println!("cargo:rerun-if-changed=../eternal-terrain/src/chunk/packing_consts.rs");
     fs::write(
         Path::new(&out_dir).join("packing.glsl"),
         format!(
@@ -65,7 +65,7 @@ fn main() {
     )
     .expect("failed to write packing.glsl");
 
-    println!("cargo:rerun-if-changed=src/renderer/distant/shader_consts.rs");
+    println!("cargo:rerun-if-changed=../eternal-terrain/src/distant/shader_consts.rs");
     fs::write(
         Path::new(&out_dir).join("distant_consts.glsl"),
         distant_consts_glsl(),
@@ -98,7 +98,6 @@ fn main() {
         ("distant_blit.frag", shaderc::ShaderKind::Fragment),
         ("distant_cull.vert", shaderc::ShaderKind::Vertex),
         ("distant_cull.frag", shaderc::ShaderKind::Fragment),
-        ("distant_scatter.comp", shaderc::ShaderKind::Compute),
         ("distant_prep.comp", shaderc::ShaderKind::Compute),
         ("distant_cmdgen.comp", shaderc::ShaderKind::Compute),
         ("distant_prefix_sum.comp", shaderc::ShaderKind::Compute),
@@ -124,9 +123,7 @@ fn main() {
         ("block_overlay.frag", shaderc::ShaderKind::Fragment),
         ("sky.vert", shaderc::ShaderKind::Vertex),
         ("sky.frag", shaderc::ShaderKind::Fragment),
-        ("cull.comp", shaderc::ShaderKind::Compute),
         // Eternal: the translucent draws far to near.
-        ("water_order.comp", shaderc::ShaderKind::Compute),
         ("blur.vert", shaderc::ShaderKind::Vertex),
         ("entity.vert", shaderc::ShaderKind::Vertex),
         ("custom_geometry.vert", shaderc::ShaderKind::Vertex),

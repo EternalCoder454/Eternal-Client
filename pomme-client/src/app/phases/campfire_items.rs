@@ -4,13 +4,13 @@
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::renderer::Renderer;
-use crate::renderer::chunk::block_lighter::{self, WorldLight};
+use crate::renderer::chunk::block_lighter;
 use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
 use crate::renderer::pipelines::item_entity::ItemRenderInfo;
 use crate::world::block::block_registry::BlockRegistry;
 use crate::world::block::item_model::DisplayContext;
 use crate::world::block_entity_client::ClientState;
-use crate::world::chunk::ChunkStore;
+use crate::world::chunk::{ChunkStore, WorldLight};
 
 /// `BlockEntityRenderer.getViewDistance`.
 const VIEW_DISTANCE: f64 = 64.0;

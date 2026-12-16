@@ -146,6 +146,8 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     }
 
     update::clean_up();
+    // Eternal: the block atlas packs the particles' sprites.
+    renderer::chunk::atlas::set_extra_sprites(|| particle::atlas_sprites().collect());
     // Eternal: custom item texture rules read names in the client's language.
     world::block::cit::set_plain_text(|component| {
         use chat_component::ComponentText;

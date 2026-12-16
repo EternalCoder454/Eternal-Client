@@ -15,7 +15,7 @@ use crate::entity::minecart::{is_minecart, rail_points};
 use crate::entity::non_living::{self, NonLivingEntity, PaintingShape, is_arrow, is_item_frame};
 use crate::position::BlockPos;
 use crate::renderer::Renderer;
-use crate::renderer::chunk::block_lighter::{self, LightLevels, WorldLight};
+use crate::renderer::chunk::block_lighter::{self, LightLevels};
 use crate::renderer::chunk::mesher::MeshDispatcher;
 use crate::renderer::chunk::moving_blocks::MovingBlockRender;
 use crate::renderer::pipelines::custom_geometry::{
@@ -28,6 +28,7 @@ use crate::renderer::pipelines::entity_shadow::ShadowCaster;
 use crate::renderer::pipelines::item_entity::ItemRenderInfo;
 use crate::world::block::item_model::DisplayContext;
 use crate::world::block::render_assets::BlockRenderView;
+use crate::world::chunk::WorldLight;
 
 /// The draws one frame's non-living entities add.
 #[derive(Default)]

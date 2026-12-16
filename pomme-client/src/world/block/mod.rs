@@ -8,7 +8,5 @@ pub use eternal_bake::{cit, item_model, model, render_assets};
 pub use eternal_world::block::*;
 
 pub(crate) mod block_registry;
-mod flow;
 
 pub use block_registry::Block;
-pub(crate) use flow::fluid_flow;

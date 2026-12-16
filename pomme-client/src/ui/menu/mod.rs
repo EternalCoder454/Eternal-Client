@@ -394,6 +394,9 @@ fn default_menu_background_blurriness() -> u8 {
 const MAX_CHUNK_FADE: u8 = 40;
 const DEFAULT_CHUNK_FADE: u8 = 15;
 pub const DEFAULT_CHUNK_FADE_MS: u32 = chunk_fade_ms(DEFAULT_CHUNK_FADE);
+// Eternal: the terrain buffers' default (eternal-terrain) is the same.
+const _: () =
+    assert!(DEFAULT_CHUNK_FADE_MS == crate::renderer::chunk::buffer::DEFAULT_CHUNK_FADE_MS);
 
 fn default_mipmap_levels() -> u8 {
     MAX_MIPMAP_LEVELS

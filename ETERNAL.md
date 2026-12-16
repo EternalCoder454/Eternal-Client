@@ -1379,6 +1379,21 @@ their old paths so callers don't change:
   (`cit::set_plain_text`), which the client sets at start to its translated
   text; without it, translation keys stay as they are. The client re-exports
   every moved item at its old path.
+- **`eternal-terrain`**: terrain rendering, was the client's `renderer/`
+  `chunk/` (atlas, meshing, chunk buffers, connected textures), `distant/`,
+  `custom_anim/`, `util.rs` and `packing.rs`, which reference each other.
+  It compiles its own three compute shaders (`cull.comp`,
+  `water_order.comp`, `distant_scatter.comp`, now in
+  `eternal-terrain/shaders/`); the client's build script and the shader
+  pack crate read the terrain's packing and distant-terrain constants from
+  there. To free it: `fluid_flow` went to `eternal_world::block`,
+  `apply_palette` to `chunk::paletted`, and `DEFAULT_CHUNK_FADE_MS` to
+  `chunk::buffer` (the options menu checks its own default against it at
+  compile time). The atlas packs the particles' sprites through a hook
+  (`chunk::atlas::set_extra_sprites`) the client sets at start. The mesher,
+  `WorldLight` and distant terrain's `capture` are generic over the chunk
+  store's column data; the client's `world::chunk::WorldLight` is the
+  terrain's over its block entities.
 
 ### Item models: composing large combinations on demand (2026-12-15)
 

@@ -1,10 +1,9 @@
-use std::collections::HashMap;
-
 use regex::Regex;
 use serde_json::Value;
 
 use crate::assets::{self, AssetId};
 use crate::chat_component::normalize_identifier;
+use crate::renderer::chunk::paletted::apply_palette;
 use crate::renderer::pipelines::menu_overlay::ATLAS_CELL;
 use crate::resources::{Resource, ResourceId, ResourceManager};
 
@@ -538,32 +537,6 @@ fn crop_rgba(
         out[dst..dst + len].copy_from_slice(rgba.get(src..src + len)?);
     }
     Some((out, cw, ch))
-}
-
-pub(crate) fn apply_palette(mut base: Vec<u8>, key: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut palette = HashMap::<[u8; 3], [u8; 4]>::new();
-    for (key, value) in key.as_chunks::<4>().0.iter().zip(value.as_chunks::<4>().0) {
-        if key[3] == 0 {
-            continue;
-        }
-        palette.insert(
-            [key[0], key[1], key[2]],
-            [value[0], value[1], value[2], value[3]],
-        );
-    }
-    for pixel in base.as_chunks_mut::<4>().0 {
-        if pixel[3] == 0 {
-            continue;
-        }
-        if let Some(mapped) = palette.get(&[pixel[0], pixel[1], pixel[2]]) {
-            let alpha = (u16::from(pixel[3]) * u16::from(mapped[3]) / 255) as u8;
-            pixel[0] = mapped[0];
-            pixel[1] = mapped[1];
-            pixel[2] = mapped[2];
-            pixel[3] = alpha;
-        }
-    }
-    base
 }
 
 /// Nearest-neighbour resample onto a square tile, which is how a non-square

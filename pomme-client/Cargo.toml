@@ -11,10 +11,10 @@ default = ["singleplayer"]
 singleplayer = ["dep:pomme-singleplayer"]
 # Headless CPU benchmarks (`just bench`): `--cpu-bench [filter]` runs criterion
 # over the mesher, fade rebuild and occlusion walk, then exits.
-cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench"]
+cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
 # Debug test harness (`just ingame-test`, tests/ingame/README.md): drives the client
 # from scripts or a localhost socket. Never enabled in release builds.
-test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness"]
+test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness"]
 # Eternal: GPUI-drawn menu pages (`ui/menu/eternal`). Nothing opens one yet
 # (`run_page` has no caller), so linking GPUI only costs binary size and RSS.
 eternal-ui = ["dep:eternal-ui"]
@@ -54,6 +54,7 @@ eternal-rhi = { path = "../eternal-rhi" }
 eternal-http = { path = "../eternal-http" }
 eternal-modrinth = { path = "../eternal-modrinth" }
 eternal-bake = { path = "../eternal-bake" }
+eternal-terrain = { path = "../eternal-terrain" }
 eternal-resources = { path = "../eternal-resources" }
 eternal-core = { path = "../eternal-core" }
 eternal-audio = { path = "../eternal-audio" }
