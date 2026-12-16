@@ -245,3 +245,200 @@ mod tests {
         );
     }
 }
+
+/// The attribute modifiers a stack's enchantments add, vanilla
+/// `EnchantmentHelper.forEachModifier` over each enchantment's
+/// `minecraft:attributes` effects, as `attribute_modifiers` entries (one per
+/// slot group the enchantment names). `enchantments` is the stack's
+/// `enchantments` component as JSON (name to level).
+pub fn enchantment_attribute_modifiers(
+    enchantments: &serde_json::Map<String, serde_json::Value>,
+    registries: &RegistryHolder,
+) -> Vec<serde_json::Value> {
+    use simdnbt::owned::{NbtList, NbtTag};
+
+    let Some(registry) = registries.get(&"minecraft:enchantment".into()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (name, level) in enchantments {
+        let Some(level) = level.as_i64().filter(|level| *level > 0) else {
+            continue;
+        };
+        let Some(definition) = registry.map.get(&pomme_registry::Identifier::new(name)) else {
+            continue;
+        };
+        let slots: Vec<String> = match definition.get("slots") {
+            Some(NbtTag::List(NbtList::String(slots))) => slots
+                .iter()
+                .map(|slot| slot.to_str().into_owned())
+                .collect(),
+            Some(NbtTag::String(slot)) => vec![slot.to_str().into_owned()],
+            _ => Vec::new(),
+        };
+        let effects = definition
+            .compound("effects")
+            .and_then(|effects| effects.get("minecraft:attributes"));
+        let Some(NbtTag::List(NbtList::Compound(effects))) = effects else {
+            continue;
+        };
+        for effect in effects {
+            let (Some(attribute), Some(id), Some(operation)) = (
+                effect.string("attribute"),
+                effect.string("id"),
+                effect.string("operation"),
+            ) else {
+                continue;
+            };
+            let Some(amount) = effect
+                .get("amount")
+                .and_then(|amount| level_based_value(amount, level as i32))
+            else {
+                continue;
+            };
+            for slot in &slots {
+                out.push(serde_json::json!({
+                    "type": attribute.to_str(),
+                    // `EnchantmentAttributeEffect.idForSlot`.
+                    "id": format!("{}/{slot}", id.to_str()),
+                    "amount": f64::from(amount),
+                    "operation": operation.to_str(),
+                    "slot": slot,
+                }));
+            }
+        }
+    }
+    out
+}
+
+/// Vanilla `LevelBasedValue.calculate`: a number, or one of the typed forms.
+fn level_based_value(tag: &simdnbt::owned::NbtTag, level: i32) -> Option<f32> {
+    use simdnbt::owned::{NbtList, NbtTag};
+
+    let number = |tag: &NbtTag| match tag {
+        NbtTag::Float(v) => Some(*v),
+        NbtTag::Double(v) => Some(*v as f32),
+        NbtTag::Int(v) => Some(*v as f32),
+        NbtTag::Long(v) => Some(*v as f32),
+        NbtTag::Short(v) => Some(f32::from(*v)),
+        NbtTag::Byte(v) => Some(f32::from(*v)),
+        _ => None,
+    };
+    if let Some(constant) = number(tag) {
+        return Some(constant);
+    }
+    let NbtTag::Compound(value) = tag else {
+        return None;
+    };
+    let field = |key: &str| value.get(key).and_then(|tag| level_based_value(tag, level));
+    let kind = value.string("type")?.to_str();
+    let kind = kind.strip_prefix("minecraft:").unwrap_or(&kind).to_owned();
+    let level_f = level as f32;
+    Some(match kind.as_str() {
+        "linear" => field("base")? + field("per_level_above_first")? * (level_f - 1.0),
+        "levels_squared" => level_f * level_f + field("added")?,
+        "clamped" => field("value")?.clamp(
+            value.get("min").and_then(number)?,
+            value.get("max").and_then(number)?,
+        ),
+        "fraction" => {
+            let denominator = field("denominator")?;
+            if denominator == 0.0 {
+                0.0
+            } else {
+                field("numerator")? / denominator
+            }
+        }
+        "exponent" => field("base")?.powf(field("power")?),
+        "lookup" => {
+            let values: Vec<f32> = match value.get("values") {
+                Some(NbtTag::List(NbtList::Float(values))) => values.clone(),
+                Some(NbtTag::List(NbtList::Double(values))) => {
+                    values.iter().map(|v| *v as f32).collect()
+                }
+                Some(NbtTag::List(NbtList::Int(values))) => {
+                    values.iter().map(|v| *v as f32).collect()
+                }
+                _ => Vec::new(),
+            };
+            match usize::try_from(level - 1).ok().and_then(|i| values.get(i)) {
+                Some(found) => *found,
+                None => field("fallback")?,
+            }
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod enchantment_modifier_tests {
+    use simdnbt::owned::{NbtCompound, NbtList, NbtTag};
+
+    use super::*;
+
+    fn linear(base: f32, per: f32) -> NbtTag {
+        let mut value = NbtCompound::new();
+        value.insert("type", NbtTag::String("minecraft:linear".into()));
+        value.insert("base", NbtTag::Float(base));
+        value.insert("per_level_above_first", NbtTag::Float(per));
+        NbtTag::Compound(value)
+    }
+
+    #[test]
+    fn level_based_values_follow_vanilla() {
+        let mut squared = NbtCompound::new();
+        squared.insert("type", NbtTag::String("minecraft:levels_squared".into()));
+        squared.insert("added", NbtTag::Float(1.0));
+        assert_eq!(level_based_value(&NbtTag::Compound(squared), 5), Some(26.0));
+        let mut fraction = NbtCompound::new();
+        fraction.insert("type", NbtTag::String("minecraft:fraction".into()));
+        fraction.insert("numerator", linear(1.0, 1.0));
+        fraction.insert("denominator", linear(2.0, 1.0));
+        assert_eq!(
+            level_based_value(&NbtTag::Compound(fraction), 3),
+            Some(0.75)
+        );
+        assert_eq!(level_based_value(&NbtTag::Float(2.5), 4), Some(2.5));
+    }
+
+    #[test]
+    fn an_enchantment_adds_its_modifier_per_slot() {
+        let mut effect = NbtCompound::new();
+        effect.insert(
+            "attribute",
+            NbtTag::String("minecraft:water_movement_efficiency".into()),
+        );
+        effect.insert(
+            "id",
+            NbtTag::String("minecraft:enchantment.depth_strider".into()),
+        );
+        effect.insert("operation", NbtTag::String("add_value".into()));
+        effect.insert("amount", linear(0.333_333_34, 0.333_333_34));
+        let mut effects = NbtCompound::new();
+        effects.insert(
+            "minecraft:attributes",
+            NbtTag::List(NbtList::Compound(vec![effect])),
+        );
+        let mut definition = NbtCompound::new();
+        definition.insert("slots", NbtTag::List(NbtList::String(vec!["feet".into()])));
+        definition.insert("effects", NbtTag::Compound(effects));
+        let mut holder = RegistryHolder::default();
+        holder.append(
+            "minecraft:enchantment".into(),
+            vec![(
+                pomme_registry::Identifier::new("minecraft:depth_strider"),
+                Some(definition),
+            )],
+        );
+        let mut enchantments = serde_json::Map::new();
+        enchantments.insert("minecraft:depth_strider".into(), 3.into());
+        let modifiers = enchantment_attribute_modifiers(&enchantments, &holder);
+        assert_eq!(modifiers.len(), 1);
+        assert_eq!(modifiers[0]["slot"], "feet");
+        assert_eq!(
+            modifiers[0]["id"],
+            "minecraft:enchantment.depth_strider/feet"
+        );
+        assert!((modifiers[0]["amount"].as_f64().unwrap() - 1.0).abs() < 1e-6);
+    }
+}

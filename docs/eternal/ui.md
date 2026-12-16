@@ -245,6 +245,11 @@ switches to Pomme's own Pomme and Bedrock themes. There is no narrator.
 
 ## Tooltips: scrolling and shulker box contents
 
+An item's attribute lines include the modifiers its enchantments add
+(Efficiency's mining speed, Depth Strider's water movement, Sweeping Edge),
+worked out from the server's enchantment registry like vanilla
+`EnchantmentHelper.forEachModifier` (`item_codec::enchantment_attribute_modifiers`).
+
 - A tooltip taller than the screen (a book, a heavily enchanted or modded item, long
   lore) scrolls with the mouse wheel while you hover it, two lines a notch. Shift + wheel
   scrolls one wider than the screen sideways. The wheel is only taken while the tooltip

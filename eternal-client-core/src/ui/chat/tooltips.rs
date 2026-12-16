@@ -192,14 +192,38 @@ pub fn stack_tooltip_lines(
     registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced: bool,
 ) -> Vec<TooltipLine> {
+    let mut json = eternal_game::net::item_codec::stack_json(data, registries);
+    // `EnchantmentHelper.forEachModifier` reads the enchantments' effects
+    // from the session's registry, which the JSON alone doesn't carry.
+    let enchantment_modifiers = json
+        .get("components")
+        .and_then(serde_json::Value::as_object)
+        .and_then(|components| component_value(Some(components), "enchantments"))
+        .and_then(serde_json::Value::as_object)
+        .map(|enchantments| {
+            eternal_game::net::item_codec::enchantment_attribute_modifiers(enchantments, registries)
+        })
+        .unwrap_or_default();
+    if !enchantment_modifiers.is_empty()
+        && let Some(map) = json.as_object_mut()
+    {
+        map.insert(
+            ENCHANTMENT_MODIFIERS.to_owned(),
+            serde_json::Value::Array(enchantment_modifiers),
+        );
+    }
     item_tooltip_lines_with_bindings(
-        &eternal_game::net::item_codec::stack_json(data, registries),
+        &json,
         None,
         Some(data.component_kinds().len()),
         advanced,
         KeyBindings::defaults(),
     )
 }
+
+/// Eternal: where `stack_tooltip_lines` puts the modifiers the stack's
+/// enchantments add, read after the item's own in each slot group.
+const ENCHANTMENT_MODIFIERS: &str = "eternal:enchantment_modifiers";
 
 /// `component_count` is the stack's components including its item's
 /// defaults; a hover's JSON carries only the ones it changes.
@@ -372,9 +396,14 @@ pub(super) fn item_tooltip_lines_with_bindings(
                 &defaults
             }
         };
-        if let Some(modifiers) = modifiers.as_array() {
-            lines.extend(attribute_tooltip_lines(modifiers, bindings));
+        let mut modifiers = modifiers.as_array().cloned().unwrap_or_default();
+        if let Some(extra) = map
+            .get(ENCHANTMENT_MODIFIERS)
+            .and_then(serde_json::Value::as_array)
+        {
+            modifiers.extend(extra.iter().cloned());
         }
+        lines.extend(attribute_tooltip_lines(&modifiers, bindings));
     }
 
     if tooltip_component_visible(tooltip_display, "unbreakable")
@@ -443,9 +472,8 @@ pub(super) fn item_tooltip_lines_with_bindings(
 /// `ItemStack.addAttributeTooltips` over an `attribute_modifiers` list, each
 /// slot group's modifiers under its header, as the local player reads them
 /// (`ItemAttributeModifiers.Display.Default`).
-// TODO: the modifiers enchantments add (`EnchantmentHelper.forEachModifier`),
-// which come from the enchantment registry's effects; and the player's own
-// base attack damage and speed, where a server changed them.
+// TODO: the player's own base attack damage and speed, where a server
+// changed them.
 pub(super) fn attribute_tooltip_lines(
     modifiers: &[serde_json::Value],
     bindings: &KeyBindings,
