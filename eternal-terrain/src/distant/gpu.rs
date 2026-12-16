@@ -77,6 +77,14 @@ const TARGET_REQUESTS: f64 = 4000.0;
 const MAX_ROOTS: usize = 1 << 14;
 /// The distant projection's far plane: 3000 chunks.
 pub const DISTANT_FAR: f32 = 3000.0 * 16.0;
+/// Eternal: where a bound box's hidden side faces sit in its height word
+/// (bits -X, +X, -Z, +Z): a side the neighbouring column's drawn sections
+/// cover whole can't be where a ray leaves the drawn chunks for the last
+/// time, so the bound pass needn't draw it. Each ray across the land
+/// crossed the far sides of dozens of boxes; at 4K this was most of the
+/// pass.
+pub const BOUND_HIDDEN_SHIFT: u32 = 16;
+
 /// Drawn chunk sections the bound store starts with room for.
 const BOUND_CAPACITY: u32 = 1 << 15;
 /// The box's 12 triangles as corner bits (x, y, z), every face wound
@@ -1467,7 +1475,8 @@ pub struct BoundStore {
     /// Per frame in flight, the slots changed since its buffer was written.
     dirty: [Option<(u32, u32)>; MAX_FRAMES_IN_FLIGHT],
     capacity: u32,
-    /// Each box's section coordinates and its height in sections.
+    /// Each box's section coordinates and its height in sections, with
+    /// [`BOUND_HIDDEN_SHIFT`]'s side flags above the height.
     slots: Vec<[i32; 4]>,
     /// The slot of the box starting at these section coordinates.
     index: HashMap<[i32; 3], u32>,
@@ -1601,6 +1610,46 @@ impl BoundStore {
             self.columns.remove(&pos);
         } else {
             self.columns.insert(pos, (compiled, visible));
+        }
+        if (was_compiled & was_visible) != (compiled & visible) {
+            self.reflag(pos);
+            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                self.reflag(ChunkPos::new(pos.x + dx, pos.z + dz));
+            }
+        }
+    }
+
+    /// The sections of column `pos` the chunk renderer draws.
+    fn drawn(&self, pos: ChunkPos) -> u32 {
+        match self.columns.get(&pos) {
+            Some(&(compiled, visible)) => compiled & visible,
+            None => 0,
+        }
+    }
+
+    /// Sets which sides of column `pos`'s boxes its neighbours cover.
+    fn reflag(&mut self, pos: ChunkPos) {
+        let drawn = self.drawn(pos);
+        let neighbours = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+            .map(|(dx, dz)| self.drawn(ChunkPos::new(pos.x + dx, pos.z + dz)));
+        let min_section = self.min_section;
+        for (start, height) in runs(drawn) {
+            let bits = ((1u64 << height) - 1) << start;
+            let mut hidden = 0i32;
+            for (side, &n) in neighbours.iter().enumerate() {
+                if u64::from(n) & bits == bits {
+                    hidden |= 1 << side;
+                }
+            }
+            let key = [pos.x, min_section + start, pos.z];
+            let Some(&slot) = self.index.get(&key) else {
+                continue;
+            };
+            let word = height | hidden << BOUND_HIDDEN_SHIFT;
+            if self.slots[slot as usize][3] != word {
+                self.slots[slot as usize][3] = word;
+                self.mark(slot);
+            }
         }
     }
 

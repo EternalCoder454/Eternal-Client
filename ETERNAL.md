@@ -950,6 +950,17 @@ Performance and fixes:
     chunks' water stays off them). Test: `world/distant_crossfade`.
   - Distant terrain only where the chunks show sky, the third idea taken
     from Voxy, was already Pomme's (`distant_setup.frag`).
+- **Distant terrain's bound pass, 0.25 ms to 0.09 ms at 4K** (2026-12-16).
+  The bound pass draws a box per run of drawn chunk sections so distant
+  terrain stays out of the chunks; each ray across the land crossed the far
+  sides of dozens of boxes. A box's side that the neighbouring column's
+  drawn sections cover whole can't be where the ray leaves the chunks for
+  the last time, so it isn't drawn: `BoundStore` keeps the four side flags
+  in the box's height word (`BOUND_HIDDEN_SHIFT` in `distant/gpu.rs`) and
+  `distant_bound.vert` collapses those faces, unless the neighbour is past
+  the render distance and so not drawn itself. `perf/eternal_gpu_heavy` at
+  4K and Render Scale 150%: 615 to 661 fps and 622 to 685 fps in the two
+  land views. Per-pass distant times print with `ETERNAL_PACK_STAMPS=1`.
 - **Distant terrain under a shader pack** (2026-12-16): a pack with Distant
   Horizons programs (`dh_terrain`, `dh_water`; Complementary, Solas and
   Ethereal all have them) draws distant terrain itself, as Iris does with

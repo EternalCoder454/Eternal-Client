@@ -59,7 +59,9 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
   before a change to compare. `perfbench.sh run base|head <tag> <scripts>`
   writes `~/.cache/eternal-dev/perf-results/<tag>/`. Prefix
   `RES=3840x2160` for 4K (headless gamescope) and `ETERNAL_PACK_STAMPS=1`
-  for per-pass GPU times.
+  for per-pass GPU times (pack passes, and distant terrain's `d_bound`,
+  `d_setup`, `d_draw`, `d_hiz`, `d_trav`, `d_cull`, `d_cmd`; its blit is
+  `distant`).
   - The build compiles the work tree: don't edit source while it builds.
   - Don't compile anything while runs go; it skews CPU numbers.
   - The desktop shares the GPU, so compare GPU ms per pass, not fps.

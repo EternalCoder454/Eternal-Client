@@ -1607,6 +1607,7 @@ impl Renderer {
                         pack.frame_depth(),
                         self.swapchain.extent,
                         sky.cardinal_light.table(),
+                        None,
                     );
                     let draw = pack_distant_draw(&distant.buffers, distant_eye);
                     if let Some(pass) = pack.begin_distant(
@@ -4295,6 +4296,9 @@ impl Renderer {
                             ),
                             extent,
                             sky.cardinal_light.table(),
+                            self.gpu_timer
+                                .as_mut()
+                                .filter(|_| pipelines::shaderpack::detail_stamps()),
                         );
                         pass = encoder.begin_render_pass(
                             &self.ctx.device,

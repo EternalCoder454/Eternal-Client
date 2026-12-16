@@ -12,8 +12,8 @@ use crate::renderer::camera::{Camera, CameraUniform};
 use crate::renderer::chunk::buffer::DrawCommand;
 use crate::renderer::chunk::occlusion_graph::VIS_MARGIN_RADIANS;
 use crate::renderer::distant::gpu::{
-    CLEANER_IDS_BYTES, CLEANER_KEYS_BYTES, COUNTS_BYTES, COUNTS_CULL_DRAW, CUBE_FIRST_INDEX,
-    DISTANT_FAR, DRAWS_BYTES, DistantBuffers, LIST_GROUP, NODE_VISIBILITY_BYTES, POSITIONS_BYTES,
+    CLEANER_IDS_BYTES, CLEANER_KEYS_BYTES, COUNTS_BYTES, COUNTS_CULL_DRAW, DISTANT_FAR,
+    DRAWS_BYTES, DistantBuffers, LIST_GROUP, NODE_VISIBILITY_BYTES, POSITIONS_BYTES,
     QUEUE_META_BYTES, RENDER_LIST_BYTES, REQUESTS_BYTES, Region, SCRATCH_BYTES, SECTIONS_BYTES,
     TOP_IDS_BYTES, TRANSLUCENT_BUCKETS, TRANSLUCENT_BYTES, TRAVERSAL_GROUP, VISIBILITY_BYTES,
     VISIBILITY_SETS_BYTES,
@@ -675,7 +675,14 @@ impl DistantPipeline {
         frame_depth: FrameDepth,
         extent: rhi::Extent,
         cardinal_lighting: CardinalLighting,
+        // Eternal: a stamp after each of its passes, with ETERNAL_PACK_STAMPS.
+        mut timer: Option<&mut rhi::backend::GpuTimer>,
     ) {
+        let mut stamp = |encoder: &rhi::backend::CommandEncoder, what: &'static str| {
+            if let Some(t) = timer.as_deref_mut() {
+                t.stamp(encoder, frame, what);
+            }
+        };
         let FrameDepth {
             texture: frame_depth,
             resting,
@@ -760,10 +767,11 @@ impl DistantPipeline {
             let mut push = view_proj.to_cols_array().to_vec();
             push.extend([bound_distance(render_distance), 0.0, 0.0, 0.0]);
             pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, bytemuck::cast_slice(&push));
-            pass.set_index_buffer(indices);
-            pass.draw_indexed(36, bounds.count(), CUBE_FIRST_INDEX, 0, 0);
+            // Eternal: unindexed, so the shader knows each vertex's face.
+            pass.draw(36, bounds.count(), 0, 0);
         }
         pass.end();
+        stamp(encoder, "d_bound");
         encoder.transition_textures(&[
             TextureTransition::color(bound, TextureUse::DepthAttachment, TextureUse::DepthRead),
             TextureTransition::color(frame_depth, resting, TextureUse::DepthRead),
@@ -793,9 +801,11 @@ impl DistantPipeline {
         }
         pass.set_push_constants(rhi::ShaderStages::FRAGMENT, 0, bytemuck::cast_slice(&push));
         pass.draw(3, 1, 0, 0);
+        stamp(encoder, "d_setup");
         self.bind_quads(&mut pass, frame, targets, false);
         buffers.draw(&pass, Region::Opaque);
         pass.end();
+        stamp(encoder, "d_draw");
 
         // The Hi-Z from the depth so far, the cleaner, then the traversal.
         encoder.transition_textures(&[TextureTransition::color(
@@ -804,10 +814,12 @@ impl DistantPipeline {
             TextureUse::DepthRead,
         )]);
         self.build_hiz(device, encoder, targets);
+        stamp(encoder, "d_hiz");
         self.clean(encoder, frame, frame_id, buffers);
         let top_count = buffers.record_traversal_setup(encoder, frame);
         self.traverse(encoder, frame, targets, top_count, queue_meta);
         buffers.record_request_readback(encoder, frame);
+        stamp(encoder, "d_trav");
         encoder.transition_textures(&[TextureTransition::color(
             depth,
             TextureUse::DepthRead,
@@ -857,6 +869,7 @@ impl DistantPipeline {
             encoder.transition_buffers(rhi::BufferUse::FragmentWrite, rhi::BufferUse::Storage);
         }
 
+        stamp(encoder, "d_cull");
         // `distant_cmdgen.comp`, then the translucent draws sorted far to
         // near.
         encoder.dispatch_indirect(
@@ -882,6 +895,7 @@ impl DistantPipeline {
             0,
         );
         buffers.finish_list(encoder, frame);
+        stamp(encoder, "d_cmd");
         encoder.transition_buffers_many(&[
             (rhi::BufferUse::StorageWrite, rhi::BufferUse::DrawInput),
             (rhi::BufferUse::StorageWrite, rhi::BufferUse::ShaderRead),
