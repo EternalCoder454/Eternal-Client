@@ -1148,6 +1148,10 @@ pub struct AppCore {
     pending_pack_download: Option<PendingPackDownload>,
     // Eternal: see `PendingReload`.
     pending_reload: Option<PendingReload>,
+    /// Eternal: pack toggles and reload requests made while a reload was
+    /// building, applied together once it lands (no frame waits on it).
+    pub(crate) queued_pack_toggles: Vec<(PackId, bool)>,
+    pub(crate) reload_queued: bool,
     /// Eternal: the server's `transfer`, taken by the app when it leaves this
     /// connection.
     pub(crate) pending_transfer: Option<(String, u16, crate::net::cookies::Cookies)>,
@@ -1344,6 +1348,8 @@ impl AppCore {
             pending_transfer: None,
             server_pack_queue: VecDeque::new(),
             pending_reload: None,
+            queued_pack_toggles: Vec::new(),
+            reload_queued: false,
             joined_server: None,
             pack_prompt_status: PackPromptStatus::Pending,
             audio,
@@ -1495,14 +1501,28 @@ impl AppCore {
         toggle: Option<(PackId, bool)>,
         prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
-        self.resource_repository.reload();
+        self.activate_resource_toggles(toggle.as_slice(), true, prepare)
+    }
+
+    /// Activates the selection with `toggles` applied in order. `rescan`
+    /// walks the pack folders first; the pack screen's toggles skip it, as
+    /// the screen scanned them on a worker when it opened.
+    fn activate_resource_toggles<T>(
+        &mut self,
+        toggles: &[(PackId, bool)],
+        rescan: bool,
+        prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        if rescan {
+            self.resource_repository.reload();
+        }
         self.resource_repository
             .set_enabled(&self.active_resource_ids);
-        if let Some((id, enable)) = toggle {
-            if enable {
-                self.resource_repository.select_pack(&id);
+        for (id, enable) in toggles {
+            if *enable {
+                self.resource_repository.select_pack(id);
             } else {
-                self.resource_repository.disable_pack(&id);
+                self.resource_repository.disable_pack(id);
             }
         }
         let opened = self.resource_repository.open_all_enabled();
@@ -1593,23 +1613,39 @@ impl AppCore {
 
     pub(crate) fn reload_resource_selection(
         &mut self,
-        toggle: Option<(PackId, bool)>,
+        toggles: &[(PackId, bool)],
         renderer: &mut Renderer,
         game: Option<&mut GameState>,
     ) -> std::io::Result<()> {
         // Eternal: the models and atlas build on a worker; the swap happens
-        // in `poll_reload`. A reload still building is finished first.
+        // in `poll_reload`. Callers wait for one still building
+        // (`reload_in_flight`) rather than block on it; this finishes one
+        // only if they didn't.
         self.finish_pending_reload(renderer, game);
-        let inputs = self.activate_resource_selection(toggle, Renderer::prepare_resource_inputs)?;
+        let inputs =
+            self.activate_resource_toggles(toggles, false, Renderer::prepare_resource_inputs)?;
         self.spawn_reload(inputs, ReloadFollowUp::Selection);
         Ok(())
+    }
+
+    /// Eternal: whether a reload is still building on its worker.
+    pub(crate) fn reload_in_flight(&self) -> bool {
+        self.pending_reload.is_some()
     }
 
     // Eternal: starts building the models and atlas of a reload on a worker.
     fn spawn_reload(&mut self, inputs: crate::renderer::ResourceInputs, follow: ReloadFollowUp) {
         let handle = std::thread::Builder::new()
             .name("resource-reload".to_owned())
-            .spawn(move || inputs.build())
+            .spawn(move || {
+                let started = std::time::Instant::now();
+                let built = inputs.build();
+                tracing::info!(
+                    "Resource reload built in {:.0} ms on a worker",
+                    started.elapsed().as_secs_f32() * 1000.0
+                );
+                built
+            })
             .expect("spawn resource reload thread");
         self.pending_reload = Some(PendingReload { handle, follow });
     }

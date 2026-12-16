@@ -53,11 +53,27 @@ pub fn apply_resource_pack_options(
             |id| core.is_server_resource_pack(id),
         );
     }
-    let toggle = core.menu.pack_toggle.take();
-    if std::mem::take(&mut core.menu.reload_assets) || toggle.is_some() {
-        if let Err(error) = core.reload_resource_selection(toggle, renderer, game) {
+    // Eternal (as the RRLS mod does): a reload never stops the game. Toggles
+    // made while one builds queue up and go in together when it lands, so
+    // clicking through packs never waits on a frame.
+    if let Some(toggle) = core.menu.pack_toggle.take() {
+        core.queued_pack_toggles.push(toggle);
+        core.reload_queued = true;
+    }
+    if std::mem::take(&mut core.menu.reload_assets) {
+        core.reload_queued = true;
+    }
+    if core.reload_queued && !core.reload_in_flight() {
+        core.reload_queued = false;
+        let toggles = std::mem::take(&mut core.queued_pack_toggles);
+        let started = std::time::Instant::now();
+        if let Err(error) = core.reload_resource_selection(&toggles, renderer, game) {
             tracing::warn!(%error, "Resource pack activation or asset refresh failed");
         }
+        tracing::info!(
+            "Resource reload started in {:.1} ms on the main thread",
+            started.elapsed().as_secs_f32() * 1000.0
+        );
         sync_resource_packs(core);
     }
     // Eternal: Modrinth updates keep an enabled pack enabled.

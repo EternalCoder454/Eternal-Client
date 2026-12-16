@@ -50,9 +50,24 @@ static INTERNED: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Default:
 /// lowest pack first. With no file at all (before a first-run download) the
 /// previous table stays.
 pub fn load(resources: &dyn ResourceManager) {
-    let Some(map) = read(resources) else {
+    let Some(files) = read_files(resources) else {
         return;
     };
+    // Eternal: a reload whose language files are byte for byte the ones
+    // already loaded (most pack toggles) keeps the table without parsing.
+    let digest = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        files.hash(&mut hasher);
+        hasher.finish()
+    };
+    let mut last = LAST_DIGEST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last == Some(digest) && LANG.read().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
+    let map = parse(&files);
+    *last = Some(digest);
+    drop(last);
     let mut interned = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
     let table = map
         .into_iter()
@@ -71,7 +86,25 @@ pub fn load(resources: &dyn ResourceManager) {
     *LANG.write().unwrap_or_else(|e| e.into_inner()) = Some(table);
 }
 
-fn read(resources: &dyn ResourceManager) -> Option<HashMap<String, String>> {
+/// Eternal: what the table was last built from, as a digest of its files.
+static LAST_DIGEST: Mutex<Option<u64>> = Mutex::new(None);
+
+/// Each language file, as its id and its bytes, in load order.
+type Files = Vec<(String, Vec<u8>)>;
+
+fn parse(files: &Files) -> HashMap<String, String> {
+    let mut translations = HashMap::new();
+    for (id, bytes) in files {
+        // `ClientLanguage.appendFrom`: a file that fails skips only itself.
+        match serde_json::from_slice::<HashMap<String, String>>(bytes) {
+            Ok(entries) => translations.extend(entries),
+            Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),
+        }
+    }
+    translations
+}
+
+fn read_files(resources: &dyn ResourceManager) -> Option<Files> {
     let mut namespaces: Vec<String> = match resources.get_namespaces() {
         Ok(namespaces) => namespaces.into_iter().collect(),
         Err(error) => {
@@ -82,7 +115,7 @@ fn read(resources: &dyn ResourceManager) -> Option<HashMap<String, String>> {
     // Vanilla walks a HashSet; a fixed order keeps cross-namespace overrides
     // the same from run to run.
     namespaces.sort_unstable();
-    let mut translations = HashMap::new();
+    let mut files = Files::new();
     let mut found = false;
     // Eternal: en_us first, then the chosen language over it.
     let chosen = format!("lang/{}.json", language());
@@ -103,24 +136,15 @@ fn read(resources: &dyn ResourceManager) -> Option<HashMap<String, String>> {
                 }
             };
             found |= !stack.is_empty();
-            // `ClientLanguage.appendFrom`: a file that fails skips only itself.
             for resource in stack {
-                let parsed = resource
-                    .content()
-                    .open()
-                    .map_err(|e| e.to_string())
-                    .and_then(|reader| {
-                        serde_json::from_reader::<_, HashMap<String, String>>(reader)
-                            .map_err(|e| e.to_string())
-                    });
-                match parsed {
-                    Ok(entries) => translations.extend(entries),
+                match resource.content().read_all() {
+                    Ok(bytes) => files.push((id.to_string(), bytes)),
                     Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),
                 }
             }
         }
     }
-    found.then_some(translations)
+    found.then_some(files)
 }
 
 pub fn translate(key: &str) -> Option<&'static str> {
@@ -166,7 +190,13 @@ mod tests {
     use eternal_resources::test_dir::TempDir;
     use eternal_resources::test_util::test_resources;
 
-    use super::read;
+    use super::{parse, read_files};
+
+    fn read(
+        resources: &dyn eternal_resources::ResourceManager,
+    ) -> Option<std::collections::HashMap<String, String>> {
+        read_files(resources).map(|files| parse(&files))
+    }
 
     fn write(root: &std::path::Path, namespace: &str, body: &str) {
         let lang = root.join(format!("assets/{namespace}/lang"));
