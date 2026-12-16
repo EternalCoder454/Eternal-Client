@@ -267,10 +267,6 @@ impl DiscordPresence {
         });
     }
 
-    pub fn set_in_menu(&self) {
-        self.set_state(PresenceState::InMenu);
-    }
-
     /// Applies Settings' choices at once; nothing is sent when unchanged.
     pub fn set_options(&self, options: &DiscordOptions) {
         self.update(|w| {

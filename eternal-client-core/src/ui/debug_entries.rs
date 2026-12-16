@@ -3,7 +3,7 @@
 //! Options screen and saved to `debug-profile.json`.
 //!
 //! TODO: only the FPS entry is an entry so far; the overlay's other lines
-//! (`hud::build_debug_overlay`) move onto entries one at a time.
+//! move onto entries one at a time.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

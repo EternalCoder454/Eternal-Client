@@ -86,7 +86,6 @@ pub struct LightProps {
     pub dampening: u8,
     /// Unconsumed at runtime (vanilla only folds it into `dampening` at
     /// bake time); carried for parity with the vanilla property set.
-    #[allow(dead_code)]
     pub propagates_skylight_down: bool,
     pub can_occlude: bool,
     pub use_shape_for_light_occlusion: bool,
@@ -254,15 +253,11 @@ pub struct BlockStateData {
     /// Vanilla state semantics dumped by `just stategen`, read by follow-up
     /// branches; `None` where the version lacks it (`blocksMotion` is gone in
     /// 26.3).
-    #[allow(dead_code)]
     pub blocks_motion: Option<bool>,
-    #[allow(dead_code)]
     pub legacy_solid: Option<bool>,
-    #[allow(dead_code)]
     pub replaceable: Option<bool>,
     /// Direction ordinal bits for `isFaceSturdy(..., SupportType.FULL)`.
     // TODO: CENTER/RIGID support types and the interaction shape aren't dumped.
-    #[allow(dead_code)]
     pub full_face_sturdy: Option<u8>,
     /// Vanilla `hasLargeCollisionShape`: the collision shape leaves the cell.
     pub large_collision_shape: bool,

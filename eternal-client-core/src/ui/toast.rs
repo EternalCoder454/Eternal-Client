@@ -1,5 +1,5 @@
 //! Toast popups sliding in at the top-right of the HUD (vanilla `ToastManager`
-//! plus `AdvancementToast`, `RecipeToast`, and `TutorialToast`).
+//! plus `AdvancementToast` and `RecipeToast`).
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -20,8 +20,8 @@ const SLOT_HEIGHT: i32 = 32; // Toast.SLOT_HEIGHT
 const SLOT_COUNT: usize = 5;
 const SLIDE_MS: i64 = 600; // ToastInstance.SLIDE_ANIMATION_DURATION_MS
 /// Advancement/recipe display time. Vanilla scales this by the
-/// `notificationDisplayTime` option (pomme has none, so the default 1.0
-/// applies); tutorial toasts are unscaled even in vanilla.
+/// `notificationDisplayTime` option (Eternal has none, so the default 1.0
+/// applies).
 const DISPLAY_TIME_MS: f64 = 5000.0;
 
 const PURPLE_TEXT: [f32; 4] = rgb(0x500050); // vanilla -11534256
@@ -148,68 +148,15 @@ struct RecipeToast {
     displayed_index: usize,
 }
 
-// TODO: wire to a tutorial system; render type only for now.
-#[allow(dead_code)]
-#[derive(Clone, Copy)]
-pub enum TutorialIcon {
-    MovementKeys,
-    Mouse,
-    Tree,
-    RecipeBook,
-    WoodenPlanks,
-    // Eternal: no SocialInteractions; 26.4 has no `toast/social_interactions`.
-    RightClick,
-}
-
-impl TutorialIcon {
-    fn sprite(self) -> SpriteId {
-        match self {
-            Self::MovementKeys => SpriteId::ToastMovementKeys,
-            Self::Mouse => SpriteId::ToastMouse,
-            Self::Tree => SpriteId::ToastTree,
-            Self::RecipeBook => SpriteId::ToastRecipeBook,
-            Self::WoodenPlanks => SpriteId::ToastWoodenPlanks,
-            Self::RightClick => SpriteId::ToastRightClick,
-        }
-    }
-}
-
-struct TutorialToast {
-    id: u64,
-    icon: TutorialIcon,
-    /// Pre-wrapped display lines (vanilla wraps at 126 gui px in the
-    /// constructor; callers wrap via `wrap_spans` with the title styled
-    /// `PURPLE_TEXT` and the message `BLACK_TEXT`).
-    lines: Vec<Vec<TextSpan>>,
-    progressable: bool,
-    time_to_display_ms: i64,
-    progress: f32,
-    smoothed_progress: f32,
-    last_smoothing_time: i64,
-    hidden: bool,
-}
-
-impl TutorialToast {
-    fn content_height(&self) -> i32 {
-        (self.lines.len().max(2) as i32) * 11
-    }
-
-    fn height(&self) -> i32 {
-        7 + self.content_height() + 3
-    }
-}
-
 enum ToastKind {
     Advancement(AdvancementToast),
     Recipe(RecipeToast),
-    Tutorial(TutorialToast),
 }
 
 impl ToastKind {
     fn height(&self) -> i32 {
         match self {
             Self::Advancement(_) | Self::Recipe(_) => SLOT_HEIGHT,
-            Self::Tutorial(t) => t.height(),
         }
     }
 
@@ -240,27 +187,6 @@ impl ToastKind {
                 r.displayed_index =
                     (fully_visible_for_ms as f64 / per_entry) as usize % r.entries.len();
                 if (fully_visible_for_ms - r.last_changed) as f64 >= DISPLAY_TIME_MS {
-                    Visibility::Hide
-                } else {
-                    Visibility::Show
-                }
-            }
-            Self::Tutorial(t) => {
-                if t.time_to_display_ms > 0 {
-                    t.progress =
-                        (fully_visible_for_ms as f32 / t.time_to_display_ms as f32).min(1.0);
-                    t.smoothed_progress = t.progress;
-                    t.last_smoothing_time = fully_visible_for_ms;
-                    if fully_visible_for_ms > t.time_to_display_ms {
-                        t.hidden = true;
-                    }
-                } else if t.progressable {
-                    let lerp = ((fully_visible_for_ms - t.last_smoothing_time) as f32 / 100.0)
-                        .clamp(0.0, 1.0);
-                    t.smoothed_progress += (t.progress - t.smoothed_progress) * lerp;
-                    t.last_smoothing_time = fully_visible_for_ms;
-                }
-                if t.hidden {
                     Visibility::Hide
                 } else {
                     Visibility::Show
@@ -363,7 +289,6 @@ pub struct ToastState {
     queued: Vec<ToastKind>,
     occupied: [bool; SLOT_COUNT],
     advancements: AdvancementStore,
-    next_tutorial_id: u64,
 }
 
 impl Default for ToastState {
@@ -374,7 +299,6 @@ impl Default for ToastState {
             queued: Vec::new(),
             occupied: [false; SLOT_COUNT],
             advancements: AdvancementStore::default(),
-            next_tutorial_id: 0,
         }
     }
 }
@@ -425,60 +349,6 @@ impl ToastState {
                 displayed_index: 0,
             })),
         }
-    }
-
-    /// Queues a tutorial toast, returning a handle for progress/hide updates.
-    /// `lines` are pre-wrapped at 126 gui px (see `TutorialToast::lines`).
-    #[allow(dead_code)]
-    pub fn add_tutorial(
-        &mut self,
-        icon: TutorialIcon,
-        lines: Vec<Vec<TextSpan>>,
-        progressable: bool,
-        time_to_display_ms: i64,
-    ) -> u64 {
-        let id = self.next_tutorial_id;
-        self.next_tutorial_id += 1;
-        self.queued.push(ToastKind::Tutorial(TutorialToast {
-            id,
-            icon,
-            lines,
-            progressable,
-            time_to_display_ms,
-            progress: 0.0,
-            smoothed_progress: 0.0,
-            last_smoothing_time: 0,
-            hidden: false,
-        }));
-        id
-    }
-
-    #[allow(dead_code)]
-    pub fn update_tutorial_progress(&mut self, id: u64, progress: f32) {
-        if let Some(t) = self.tutorial_mut(id) {
-            t.progress = progress;
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn hide_tutorial(&mut self, id: u64) {
-        if let Some(t) = self.tutorial_mut(id) {
-            t.hidden = true;
-        }
-    }
-
-    fn tutorial_mut(&mut self, id: u64) -> Option<&mut TutorialToast> {
-        let Self {
-            visible, queued, ..
-        } = self;
-        visible
-            .iter_mut()
-            .map(|i| &mut i.kind)
-            .chain(queued.iter_mut())
-            .find_map(|k| match k {
-                ToastKind::Tutorial(t) if t.id == id => Some(t),
-                _ => None,
-            })
     }
 
     pub fn clear(&mut self) {
@@ -571,7 +441,6 @@ impl ToastState {
                     spans_width_fn,
                 ),
                 ToastKind::Recipe(r) => build_recipe(r, elements, ox, oy, gs),
-                ToastKind::Tutorial(t) => build_tutorial(t, elements, ox, oy, gs),
             }
         }
     }
@@ -794,71 +663,4 @@ fn build_recipe(toast: &RecipeToast, elements: &mut Vec<MenuElement>, ox: f32, o
         oy + 8.0 * gs,
         16.0 * gs,
     );
-}
-
-/// Vanilla `TutorialToast.extractRenderState`.
-fn build_tutorial(
-    toast: &TutorialToast,
-    elements: &mut Vec<MenuElement>,
-    ox: f32,
-    oy: f32,
-    gs: f32,
-) {
-    let height = toast.height();
-    elements.push(MenuElement::NineSlice {
-        x: ox,
-        y: oy,
-        w: TOAST_WIDTH as f32 * gs,
-        h: height as f32 * gs,
-        sprite: SpriteId::ToastTutorial,
-        border: 3.0 * gs,
-        tint: [1.0; 4],
-    });
-    elements.push(MenuElement::Image {
-        x: ox + 6.0 * gs,
-        y: oy + 6.0 * gs,
-        w: 20.0 * gs,
-        h: 20.0 * gs,
-        sprite: toast.icon.sprite(),
-        tint: [1.0; 4],
-    });
-    let text_height = toast.lines.len() as i32 * 11;
-    let text_top = 7 + (toast.content_height() - text_height) / 2;
-    for (i, line) in toast.lines.iter().enumerate() {
-        push_spans(
-            elements,
-            ox + 30.0 * gs,
-            oy + (text_top + i as i32 * 11) as f32 * gs,
-            line.clone(),
-            gs,
-        );
-    }
-    if toast.progressable {
-        let bar_y = oy + (height - 4) as f32 * gs;
-        elements.push(MenuElement::Rect {
-            x: ox + 3.0 * gs,
-            y: bar_y,
-            w: 154.0 * gs,
-            h: 1.0 * gs,
-            corner_radius: 0.0,
-            color: [1.0; 4],
-        });
-        // Vanilla -16755456 / -11206656.
-        let color = if toast.progress >= toast.smoothed_progress {
-            rgb(0x005500)
-        } else {
-            rgb(0x550000)
-        };
-        // Vanilla fills 3..(int)(3 + 154 * smoothed): the width truncates to
-        // whole gui px.
-        let fill = ((3.0 + 154.0 * toast.smoothed_progress) as i32 - 3).max(0);
-        elements.push(MenuElement::Rect {
-            x: ox + 3.0 * gs,
-            y: bar_y,
-            w: fill as f32 * gs,
-            h: 1.0 * gs,
-            corner_radius: 0.0,
-            color,
-        });
-    }
 }

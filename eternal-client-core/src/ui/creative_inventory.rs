@@ -75,7 +75,6 @@ pub enum CreativeTab {
     NaturalBlocks,
     FunctionalBlocks,
     RedstoneBlocks,
-    #[allow(dead_code)]
     Hotbar,
     Search,
     ToolsAndUtilities,

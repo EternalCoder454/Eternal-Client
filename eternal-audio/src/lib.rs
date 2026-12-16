@@ -1,3 +1,7 @@
+//! Sound: decoding and playing the game's sounds through OpenAL, sound
+//! instances and their attenuation, the minecart and elytra loops, and voice
+//! chat's capture and playback.
+
 mod decoder;
 pub mod elytra_wind;
 pub mod embedded_openal;

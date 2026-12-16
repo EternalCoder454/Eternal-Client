@@ -9,10 +9,6 @@ use crate::renderer::pipelines::sky::SkyState;
 use crate::world::block::model::CardinalLightType;
 
 pub const DEFAULT_FOV_DEGREES: f32 = 70.0;
-#[allow(dead_code)]
-pub const MIN_FOV_DEGREES: f32 = 30.0;
-#[allow(dead_code)]
-pub const MAX_FOV_DEGREES: f32 = 110.0;
 const NEAR: f32 = 0.05; // Eternal: vanilla GameRenderer.PROJECTION_Z_NEAR
 /// Near plane of distant terrain's projection. Its nearest column is past
 /// the loaded chunks, so a near plane this far out keeps depth precise

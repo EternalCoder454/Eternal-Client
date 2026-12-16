@@ -663,10 +663,6 @@ fn to_u8(f: f32) -> u8 {
 
 struct SimplexNoise {
     perm: [u8; 256],
-    #[allow(dead_code)]
-    xo: f64,
-    #[allow(dead_code)]
-    yo: f64,
 }
 
 const GRADIENT: [[i32; 3]; 16] = [
@@ -691,9 +687,11 @@ const GRADIENT: [[i32; 3]; 16] = [
 impl SimplexNoise {
     fn new_biome_info() -> Self {
         let mut rng = JavaRng::new(2345);
-        let xo = rng.next_double() * 256.0;
-        let yo = rng.next_double() * 256.0;
-        let _zo = rng.next_double() * 256.0;
+        // Vanilla draws its x, y and z offsets first. Its 2D `getValue`
+        // never reads them, but the draws keep the permutation the same.
+        for _ in 0..3 {
+            rng.next_double();
+        }
         let mut perm = [0u8; 256];
         for (i, p) in perm.iter_mut().enumerate() {
             *p = i as u8;
@@ -702,7 +700,7 @@ impl SimplexNoise {
             let j = rng.next_int((256 - i) as i32) as usize + i;
             perm.swap(i, j);
         }
-        Self { perm, xo, yo }
+        Self { perm }
     }
 
     fn p(&self, i: i32) -> i32 {

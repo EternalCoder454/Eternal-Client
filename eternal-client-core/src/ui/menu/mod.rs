@@ -8,7 +8,6 @@ mod debug_options;
 pub mod disk_writer;
 // Eternal: GPUI pages inside the game. No screen uses them since Plugins
 // joined Settings as a Java-style tab; kept for menus still to come.
-#[allow(dead_code)]
 #[cfg(feature = "eternal-ui")]
 mod eternal;
 mod friends_layout;
@@ -1150,7 +1149,6 @@ pub struct MainMenu {
     /// The stored account `--account` asked to restore.
     pub preferred_account: Option<String>,
     /// GPUI pages' state, made the first time one shows.
-    #[allow(dead_code)]
     #[cfg(feature = "eternal-ui")]
     eternal: Option<eternal::EternalUi>,
     sign_in: Arc<parking_lot::RwLock<account::SignIn>>,
@@ -2649,6 +2647,39 @@ fn test_menu(dir: &str, key_bindings: &mut KeyBindings) -> MainMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Eternal: how long building each main screen takes, for
+    /// `cargo test -p eternal-client-core --lib menu_build_time -- --ignored
+    /// --nocapture` (the dev profile is optimized).
+    #[test]
+    #[ignore]
+    fn menu_build_time() {
+        let mut key_bindings = KeyBindings::default();
+        let mut menu = test_menu("/nonexistent-eternal-bench", &mut key_bindings);
+        let width = |text: &str, scale: f32| text.len() as f32 * scale * 6.0;
+        for (name, screen) in [
+            ("title", Screen::Main),
+            ("settings", Screen::OptionsVideo),
+            ("pause", Screen::Options),
+        ] {
+            menu.screen = screen;
+            let input = MenuInput::default();
+            for _ in 0..50 {
+                menu.build(2560.0, 1440.0, &input, &mut key_bindings, width);
+            }
+            let runs = 500;
+            let start = std::time::Instant::now();
+            let mut count = 0;
+            for _ in 0..runs {
+                count += menu
+                    .build(2560.0, 1440.0, &input, &mut key_bindings, width)
+                    .elements
+                    .len();
+            }
+            let each = start.elapsed().as_secs_f64() * 1e6 / runs as f64;
+            println!("BUILD {name}: {each:.1} us, {} elements", count / runs);
+        }
+    }
 
     #[test]
     fn the_theme_list_takes_the_clicks_over_the_buttons_beneath_it() {

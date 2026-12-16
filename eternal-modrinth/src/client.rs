@@ -253,9 +253,15 @@ pub fn search_params(params: &[(&str, String)]) -> Result<SearchResponse> {
 pub fn versions_for(id: &str, game_version: &str, loader: &str) -> Result<Vec<Version>> {
     let params = [
         ("game_versions", game_versions_param(game_version)),
-        ("loaders", serde_json::to_string(&[loader]).unwrap_or_default()),
+        (
+            "loaders",
+            serde_json::to_string(&[loader]).unwrap_or_default(),
+        ),
     ];
-    get_json(&format!("/v2/project/{}/version", path_segment(id)), &params)
+    get_json(
+        &format!("/v2/project/{}/version", path_segment(id)),
+        &params,
+    )
 }
 
 pub fn project(id: &str) -> Result<Project> {

@@ -18,14 +18,12 @@ const COLLISION_STRIPE: [f32; 4] = common::rgb(0xffff00);
 /// two 150px widgets per `Pair` (`PairLeft` for an odd trailing widget).
 pub enum OptRow<'a> {
     // Eternal: unused since Video Settings, its one user, went Sodium-style.
-    #[allow(dead_code)]
     Header(&'a str),
     Big(&'a str),
     Pair(&'a str, &'a str),
     PairLeft(&'a str),
     /// One 150px widget centred on the screen.
     // Eternal: no grid uses it since Plugins joined the last row.
-    #[allow(dead_code)]
     Center(&'a str),
 }
 
@@ -2649,90 +2647,6 @@ impl MainMenu {
             action: MenuAction::None,
             cursor_pointer: any_hovered,
             clicked_button: false,
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    // Eternal: unused since Language and Telemetry Data went.
-    #[allow(dead_code)]
-    pub fn build_options_stub(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        title: &str,
-        back: Screen,
-        footer_nav: Option<(&str, Screen)>,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        if input.escape {
-            self.set_screen(back.clone_screen(), key_bindings);
-            return empty_result();
-        }
-
-        let gs = self.gui_scale(sw, sh);
-        let cx = sw / 2.0;
-
-        let mut elements = vec![MenuElement::BlurBackground];
-        let mut any_hovered = false;
-
-        let chrome = push_screen_chrome(&mut elements, sw, sh, gs, title);
-
-        let body_fs = 10.0 * gs;
-        elements.push(MenuElement::Text {
-            x: cx,
-            y: (chrome.content_top + chrome.content_bottom) / 2.0 - body_fs / 2.0,
-            text: "Coming soon".into(),
-            scale: body_fs,
-            color: COL_DIM,
-            centered: true,
-        });
-
-        self.focus_advance(input);
-        let mut ctx = self.make_focus_ctx(input);
-        let done = if let Some((label, target)) = footer_nav {
-            // Vanilla `LanguageSelectScreen`: two buttons in the footer.
-            let (w, gap) = (FOOTER_PAIR_W * gs, FOOTER_PAIR_GAP * gs);
-            let x = cx - w - gap / 2.0;
-            let mut push = |x, label| {
-                push_footer_button(
-                    &mut elements,
-                    &mut ctx,
-                    &mut any_hovered,
-                    input,
-                    &chrome,
-                    x,
-                    w,
-                    gs,
-                    label,
-                    true,
-                )
-            };
-            if push(x, label) {
-                self.set_screen(target, key_bindings);
-            }
-            push(x + w + gap, "Done")
-        } else {
-            push_done_button(
-                &mut elements,
-                &mut ctx,
-                &mut any_hovered,
-                input,
-                &chrome,
-                cx,
-                gs,
-            )
-        };
-        if done {
-            self.set_screen(back, key_bindings);
-        }
-        self.finish_focus(&ctx);
-
-        MainMenuResult {
-            elements,
-            action: MenuAction::None,
-            cursor_pointer: any_hovered,
-            clicked_button: ctx.fired,
         }
     }
 }

@@ -39,9 +39,6 @@ pub enum Status {
 #[derive(Clone, Debug, Default)]
 struct Target {
     host: String,
-    /// The integrated server, reached through this machine.
-    #[allow(dead_code)]
-    local: bool,
 }
 
 pub struct Voice {
@@ -129,12 +126,10 @@ pub fn on_connect(transport: &crate::net::connection::Transport) {
     let target = match transport {
         crate::net::connection::Transport::Remote { server, .. } => Target {
             host: server.clone(),
-            local: false,
         },
         crate::net::connection::Transport::Memory { .. }
         | crate::net::connection::Transport::Local { .. } => Target {
             host: "127.0.0.1".to_owned(),
-            local: true,
         },
     };
     INBOX
@@ -149,7 +144,6 @@ pub struct FrameCtx<'a> {
     pub audio: &'a AudioEngine,
     pub sender: &'a PacketSender,
     pub entities: &'a crate::entity::EntityStore,
-    #[allow(dead_code)]
     pub listener: glam::DVec3,
     pub ptt_held: bool,
     pub whisper: bool,
@@ -638,7 +632,6 @@ mod tests {
         };
         let target = Target {
             host: "127.0.0.1:25565".into(),
-            local: false,
         };
         assert_eq!(
             resolve(&target, &secret("", 24454)),

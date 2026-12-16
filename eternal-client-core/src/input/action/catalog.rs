@@ -73,7 +73,6 @@ action_categories! {
         ui_order: 4,
     },
     // TODO: Remove this allowance once the remaining Creative key bindings are added.
-    #[allow(dead_code)]
     Creative => {
         translation_id: Some(StringId::new("key.category.minecraft.creative")),
         fallback: "Creative Mode",

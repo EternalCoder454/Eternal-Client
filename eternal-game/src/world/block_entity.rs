@@ -17,9 +17,7 @@ use crate::world::spawner::Spawner;
 
 #[derive(Clone)]
 pub struct StoredBlockEntity {
-    #[allow(dead_code)]
     pub kind: BlockEntityKind,
-    #[allow(dead_code)]
     pub nbt: NbtCompound,
     /// A sign's text, decoded from `nbt` as it arrives.
     pub sign: Option<Box<SignTexts>>,

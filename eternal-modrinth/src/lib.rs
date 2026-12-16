@@ -1,7 +1,7 @@
-// Eternal: an in-game browser for Modrinth's resource packs and shader packs.
-// This is the data side (the API, installs, local hashes, markdown); the
-// screens are in `ui/menu/modrinth/`. Written against Modrinth's public API v2
-// docs (docs.modrinth.com). GPL-3.0-or-later.
+//! Eternal: an in-game browser for Modrinth's resource packs and shader packs.
+//! This is the data side (the API, installs, local hashes, markdown); the
+//! screens are in `eternal-client-core`'s `ui/menu/modrinth/`. Written against
+//! Modrinth's public API v2 docs (docs.modrinth.com). GPL-3.0-or-later.
 
 pub mod api;
 pub mod client;

@@ -1,16 +1,11 @@
-use glam::DVec3;
 use pomme_item::ItemStack;
 
 use super::common::{self, FONT_SIZE, TextWidthFn, WHITE, push_item_icon_with_owner};
-use crate::entity::wrap_degrees;
-use crate::input::{Action, KeyBindings};
 use crate::mob_effect::ActiveMobEffects;
-use crate::position::BlockPos;
 // Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
 pub use crate::renderer::gui::gui_scale;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::boss_bar::BossBarState;
-use crate::ui::debug_entries::DebugColumns;
 use crate::ui::text::TextSpan;
 use crate::world::block::item_model::{ItemHolder, ItemUse};
 use crate::world::waypoints::{LocatorDot, PitchDirection, WaypointStyleId};
@@ -30,53 +25,11 @@ pub enum ContextualBarKind<'a> {
     },
 }
 
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-pub struct FrameTimings {
-    pub gpu: Vec<(&'static str, f32)>,
-    pub pace_ms: f32,
-    pub frame_ms: f32,
-    pub fence_ms: f32,
-    pub acquire_ms: f32,
-    pub cull_ms: f32,
-    pub draw_ms: f32,
-    pub present_ms: f32,
-}
-
 // Eternal: the scoreboard's data is in `crate::scoreboard` (2026-12-15 crate
 // split); the sidebar is drawn here.
 pub use crate::scoreboard::{
     CollisionRule, NameTagVisibility, ScoreNumberFormat, Scoreboard, TeamOptions,
 };
-
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-pub struct DebugInfo<'a> {
-    /// [`format_debug_keybind`] for the Debug Options key.
-    pub debug_options_key: String,
-    pub position: DVec3,
-    pub y_rot_deg: f32,
-    pub x_rot_deg: f32,
-    pub target_block: Option<(
-        BlockPos,
-        crate::world::block::model::Direction,
-        String,
-        Vec<String>,
-    )>,
-    pub chunk_count: u32,
-    pub sections_drawn: u32,
-    pub triangles_drawn: u32,
-    pub occlusion_on: bool,
-    /// Mesh-scheduling tiers (visible, margin, hidden) of loaded columns when
-    /// the visibility gate is active; `None` while it falls back to meshing
-    /// all.
-    pub mesh_gate: Option<(u32, u32, u32)>,
-    pub gpu_name: &'a str,
-    pub vulkan_version: &'a str,
-    pub screen_w: u32,
-    pub screen_h: u32,
-    pub timings: Option<FrameTimings>,
-}
 
 /// Vanilla `AttackIndicatorStatus`; the u8 values are its ordinals.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -1374,128 +1327,6 @@ fn build_vehicle_hearts(
     }
 }
 
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-/// The F3 lines not yet on debug entries, after the entries' lines.
-pub fn build_debug_overlay(columns: &mut DebugColumns, info: &DebugInfo<'_>) {
-    let pos = info.position;
-    let bx = pos.x.floor() as i32;
-    let by = pos.y.floor() as i32;
-    let bz = pos.z.floor() as i32;
-    let cx = bx.div_euclid(16);
-    let cz = bz.div_euclid(16);
-
-    let mut left_lines: Vec<String> = vec![
-        crate::APP_NAME.to_owned(),
-        String::new(),
-        format!("XYZ: {:.3} / {:.5} / {:.3}", pos.x, pos.y, pos.z),
-        format!("Block: {} {} {}", bx, by, bz),
-        format!(
-            "Chunk: {} {} in [{}, {}]",
-            bx.rem_euclid(16),
-            bz.rem_euclid(16),
-            cx,
-            cz
-        ),
-        facing_line(info.y_rot_deg, info.x_rot_deg),
-        String::new(),
-        format!("Chunks: {} loaded", info.chunk_count),
-        format!(
-            "Sections drawn: {} (occlusion {}), {}k triangles",
-            info.sections_drawn,
-            if info.occlusion_on { "on" } else { "off" },
-            info.triangles_drawn / 1000
-        ),
-        match info.mesh_gate {
-            Some((vis, margin, hidden)) => {
-                format!("Mesh gate: vis {vis} / margin {margin} / hidden {hidden}")
-            }
-            None => "Mesh gate: off (meshing all)".to_string(),
-        },
-    ];
-
-    if let Some((target, face, name, props)) = &info.target_block {
-        left_lines.push(String::new());
-        left_lines.push(format!(
-            "Targeted Block: {}, {}, {}",
-            target.x, target.y, target.z
-        ));
-        left_lines.push(format!("minecraft:{name}"));
-        left_lines.extend(props.iter().cloned());
-        left_lines.push(format!("Face: {:?}", face));
-    }
-
-    columns.left.extend(left_lines);
-
-    let mut right_lines: Vec<String> = vec![
-        info.vulkan_version.to_string(),
-        format!("GPU: {}", info.gpu_name),
-        format!("Display: {}x{}", info.screen_w, info.screen_h),
-    ];
-
-    if let Some(t) = &info.timings {
-        right_lines.push(String::new());
-        right_lines.push(format!("Pace: {:.2}ms", t.pace_ms));
-        right_lines.push(format!("Frame: {:.2}ms", t.frame_ms));
-        right_lines.push(format!("  Fence: {:.2}ms", t.fence_ms));
-        right_lines.push(format!("  Acquire: {:.2}ms", t.acquire_ms));
-        right_lines.push(format!("  Cull: {:.2}ms", t.cull_ms));
-        right_lines.push(format!("  Draw: {:.2}ms", t.draw_ms));
-        right_lines.push(format!("  Present: {:.2}ms", t.present_ms));
-        if !t.gpu.is_empty() {
-            let gpu_total: f32 = t.gpu.iter().map(|(_, ms)| ms).sum();
-            right_lines.push(format!("GPU: {gpu_total:.2}ms"));
-        }
-        for (name, ms) in &t.gpu {
-            right_lines.push(format!("  {name}: {ms:.2}ms"));
-        }
-    }
-    columns.right.extend(right_lines);
-
-    // TODO: the "Debug charts" lines before it, once Pomme has the charts.
-    columns.left.push(String::new());
-    columns
-        .left
-        .push(format!("To edit: press {}", info.debug_options_key));
-}
-
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-/// Vanilla `DebugScreenOverlay.formatKeybind`: `[F3+key]`, without the
-/// modifier when it's unbound.
-pub fn format_debug_keybind(bindings: &KeyBindings, action: Action) -> String {
-    let modifier = bindings
-        .inputs_for_action(Action::DebugModifier)
-        .next()
-        .map_or_else(String::new, |key| format!("{}+", key.display_name()));
-    format!("[{modifier}{}]", bindings.key_name(action))
-}
-
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-/// Vanilla `DebugEntryPosition`: the direction, which way it points, and
-/// both angles wrapped to [-180, 180).
-fn facing_line(y_rot_deg: f32, x_rot_deg: f32) -> String {
-    let (direction, towards) = facing(y_rot_deg);
-    format!(
-        "Facing: {direction} ({towards}) ({:.1} / {:.1})",
-        wrap_degrees(y_rot_deg),
-        wrap_degrees(x_rot_deg)
-    )
-}
-
-// Eternal: unused while the F3 cards (`eternal_debug`) replace vanilla's lines.
-#[allow(dead_code)]
-/// Vanilla `Direction.fromYRot`.
-fn facing(y_rot_deg: f32) -> (&'static str, &'static str) {
-    match ((y_rot_deg / 90.0 + 0.5).floor() as i32) & 3 {
-        0 => ("south", "Towards positive Z"),
-        1 => ("west", "Towards negative X"),
-        2 => ("north", "Towards negative Z"),
-        _ => ("east", "Towards positive X"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1540,20 +1371,6 @@ mod tests {
         let normal = heart_sprites(false, 19.0, 2);
         assert!(normal.contains(&SpriteId::HeartContainer));
         assert!(!normal.contains(&SpriteId::HeartContainerHardcore));
-    }
-
-    #[test]
-    fn facing_angles_wrap_like_vanilla() {
-        assert_eq!(
-            facing_line(400.0, 0.0),
-            "Facing: south (Towards positive Z) (40.0 / 0.0)"
-        );
-        assert_eq!(
-            facing_line(-190.0, 90.0),
-            "Facing: north (Towards negative Z) (170.0 / 90.0)"
-        );
-        assert_eq!(facing(44.9).0, "south");
-        assert_eq!(facing(45.0).0, "west");
     }
 
     #[test]

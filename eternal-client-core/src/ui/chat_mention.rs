@@ -55,7 +55,6 @@ impl Mentions {
         }
     }
 
-    #[allow(dead_code)]
     pub fn set_keywords(&mut self, keywords: Vec<String>) {
         self.keywords = keywords;
     }

@@ -117,7 +117,6 @@ impl ModelRefs {
 #[derive(Deserialize)]
 struct MultipartCase {
     apply: ModelRefs,
-    #[allow(dead_code)]
     when: Option<serde_json::Value>,
 }
 

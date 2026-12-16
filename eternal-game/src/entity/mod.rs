@@ -839,7 +839,6 @@ fn within_simulation_distance(entity: Position, player: Position, distance: u32)
 /// `black`'s slot in `CAT_VARIANT_ORDER`.
 const CAT_DEFAULT_VARIANT: u32 = 1;
 
-#[allow(dead_code)]
 pub struct LivingEntity {
     pub position: Position,
     pub prev_position: Position,

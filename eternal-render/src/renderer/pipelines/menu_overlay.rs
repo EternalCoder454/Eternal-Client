@@ -2861,7 +2861,6 @@ pub fn item_icon_atlas_key(item_name: &str, item_tints: &[u32]) -> String {
     key
 }
 
-#[allow(dead_code)]
 #[derive(Clone)]
 pub enum MenuElement {
     ScissorPush {

@@ -14,10 +14,14 @@ serde_json = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 tracing = { workspace = true }
+# Only the fixture server builds zips.
+zip = { workspace = true, optional = true }
+
+[dev-dependencies]
 zip = { workspace = true }
 
 [features]
 # The local Modrinth fixture server, for the client's test harness.
-test-harness = []
+test-harness = ["dep:zip"]
 # Fixture helpers for the client's unit tests.
-test-util = []
+test-util = ["dep:zip"]

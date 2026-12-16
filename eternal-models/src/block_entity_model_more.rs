@@ -65,7 +65,6 @@ pub fn bake_bell_model() -> BakedEntityModel {
 pub mod book_part {
     pub const LEFT_LID: usize = 0;
     pub const RIGHT_LID: usize = 1;
-    #[allow(dead_code)]
     pub const SEAM: usize = 2;
     pub const LEFT_PAGES: usize = 3;
     pub const RIGHT_PAGES: usize = 4;
