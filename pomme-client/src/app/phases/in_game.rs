@@ -4208,6 +4208,8 @@ pub fn update_game(
     let sw = gfx.renderer.screen_width() as f32;
     let sh = gfx.renderer.screen_height() as f32;
     let gs = core.menu.gui_scale(sw, sh);
+    gfx.renderer
+        .set_core_gui(gs, game.sky_state.game_time as i64);
 
     let mut elements: Vec<MenuElement> = Vec::new();
 

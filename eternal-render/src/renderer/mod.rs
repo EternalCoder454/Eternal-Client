@@ -1107,6 +1107,19 @@ impl Renderer {
         self.menu_blur_radius = radius;
     }
 
+    /// Eternal: the GUI scale and world time a resource pack's core shaders
+    /// read, set each frame before drawing (`game_time` in ticks; 0 with no
+    /// world).
+    pub fn set_core_gui(&mut self, gui_scale: f32, game_time: i64) {
+        self.menu_pipeline
+            .set_core_gui(pipelines::menu_overlay::CoreGui {
+                gui_scale,
+                // Vanilla `GameTime`: the tick within the day, as a fraction.
+                game_time: game_time.rem_euclid(24000) as f32 / 24000.0,
+                menu_blur_radius: i32::from(self.menu_blur_radius),
+            });
+    }
+
     /// Eternal: whether the cull's counts are read back (F3, harness report).
     pub fn set_cull_stats(&mut self, wanted: bool) {
         self.chunk_buffers.set_cull_stats(wanted);

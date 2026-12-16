@@ -149,6 +149,11 @@ pub fn update_menu(
     // next session's atlas.
     gfx.renderer.drain_drawn_inline_objects();
 
+    let gs = core.menu.gui_scale(
+        gfx.renderer.screen_width() as f32,
+        gfx.renderer.screen_height() as f32,
+    );
+    gfx.renderer.set_core_gui(gs, 0);
     if let Err(e) = gfx.renderer.render_menu(
         &gfx.window,
         panorama.scroll(),

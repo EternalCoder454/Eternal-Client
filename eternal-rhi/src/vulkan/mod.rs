@@ -311,6 +311,45 @@ impl Device {
         BindGroup { raw, pool }
     }
 
+    /// Eternal: a 2D view of `layer` of `texture`'s array image (its first
+    /// level), for a program that samples one layer as a `sampler2D`, as a
+    /// resource pack's core text shader samples one font page. The caller
+    /// destroys it with [`Self::destroy_layer_view`] once the GPU is done
+    /// with it.
+    pub fn create_layer_view(
+        &self,
+        texture: TextureHandle,
+        format: TextureFormat,
+        layer: u32,
+    ) -> Result<TextureHandle, String> {
+        let info = vk::ImageViewCreateInfo {
+            image: texture.image,
+            view_type: vk::ImageViewType::Type2D,
+            format: texture_format(format),
+            subresource_range: vk::ImageSubresourceRange {
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: layer,
+                layer_count: 1,
+                ..subresource_range(format)
+            },
+            ..Default::default()
+        };
+        let view = self
+            .raw
+            .create_image_view(&info, None)
+            .map_err(|error| format!("failed to create a layer view: {error}"))?;
+        Ok(TextureHandle {
+            image: texture.image,
+            view,
+        })
+    }
+
+    /// Destroys a view made by [`Self::create_layer_view`].
+    pub fn destroy_layer_view(&self, view: TextureHandle) {
+        self.raw.destroy_image_view(view.view, None);
+    }
+
     /// Eternal: writes the pipeline cache to disk, as the device goes and
     /// once the game has made its pipelines, in case it never closes
     /// cleanly.
@@ -1862,6 +1901,12 @@ impl RenderPassEncoder {
 
     pub fn set_vertex_buffer(&self, slot: u32, buffer: BufferHandle) {
         self.cmd.bind_vertex_buffers(slot, &[buffer.0], &[0]);
+    }
+
+    /// Eternal: binds `buffer` from byte `offset`, so a draw's vertices start
+    /// at index 0 (a core shader's `gl_VertexID` counts from its draw).
+    pub fn set_vertex_buffer_at(&self, slot: u32, buffer: BufferHandle, offset: u64) {
+        self.cmd.bind_vertex_buffers(slot, &[buffer.0], &[offset]);
     }
 
     /// Binds `buffer` as `u32` indices.

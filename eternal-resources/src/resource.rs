@@ -16,6 +16,13 @@ pub struct ResourceOrigin {
     pub(super) name: String,
 }
 
+impl ResourceOrigin {
+    /// The pack's ID (`vanilla` for the game's own assets).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 #[cfg(any(test, feature = "test-util"))]
 impl ResourceOrigin {
     pub fn test(name: &str) -> Self {

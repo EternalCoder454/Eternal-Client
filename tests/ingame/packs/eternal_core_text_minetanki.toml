@@ -1,0 +1,44 @@
+# Eternal: a resource pack's core text shader drawing the GUI's text.
+# MineTanki's server pack lays its HUD out in `text.vsh`: a glyph whose
+# colour is one of its tags moves (here (45, 110, 255): every glyph of the
+# action bar stretched over one tile at the right of the screen), and plain
+# text, the chat here, draws as vanilla's. Needs the git-ignored `MineTanki_test.zip` fixture in
+# `fixtures/resourcepacks/`.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamerule send_command_feedback false"
+
+[[step]]
+chat = "Plain chat before the pack"
+
+[[step]]
+chat = "/title @s actionbar {\"text\":\"TAGGED\",\"color\":\"#2D6EFF\"}"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "core_text_before"
+keep_chat = true
+
+[[step]]
+option = { resource_pack = "MineTanki_test.zip" }
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+chat = "Plain chat after the pack"
+
+[[step]]
+chat = "/title @s actionbar {\"text\":\"TAGGED\",\"color\":\"#2D6EFF\"}"
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "core_text_after"
+keep_chat = true

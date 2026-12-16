@@ -290,6 +290,7 @@ pub fn draw_status(
     let sw = gfx.renderer.screen_width() as f32;
     let sh = gfx.renderer.screen_height() as f32;
     let gs = core.menu.gui_scale(sw, sh);
+    gfx.renderer.set_core_gui(gs, 0);
     let fs = common::FONT_SIZE * gs;
     let cx = sw / 2.0;
     let cy = sh / 2.0;

@@ -7,6 +7,7 @@ use eternal_text::text::{InlineObject, PREFIX_CODE, TextSpan, font_spans};
 
 use crate::assets::load_resource_image;
 use crate::player::default_skin;
+use crate::renderer::pipelines::core_text;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, packing, rhi, shader, util};
 use crate::resources::pack_resources::{POMME_ICON, POMME_ICONS_FONT, POMME_UI_FONT};
 use crate::resources::{ResourceError, ResourceId, ResourceManager, resource_id};
@@ -1891,6 +1892,31 @@ pub struct MenuOverlayPipeline {
     favicon_atlas_size: u32,
     overlay: TextureResources,
     underwater: TextureResources,
+    /// Eternal: a resource pack's core text shader, drawing the GUI's
+    /// glyphs in its place ([`core_text`]), and what it needs: the targets
+    /// to build it for and the GUI's scale and time.
+    core_text: Option<core_text::CoreText>,
+    targets: rhi::backend::PipelineTargets,
+    core_gui: CoreGui,
+}
+
+/// The frame's GUI values a pack's core shaders read.
+#[derive(Clone, Copy, Debug)]
+pub struct CoreGui {
+    pub gui_scale: f32,
+    /// Vanilla's `GameTime`: the day's fraction of 24000 ticks.
+    pub game_time: f32,
+    pub menu_blur_radius: i32,
+}
+
+impl Default for CoreGui {
+    fn default() -> Self {
+        Self {
+            gui_scale: 2.0,
+            game_time: 0.0,
+            menu_blur_radius: 0,
+        }
+    }
 }
 
 impl MenuOverlayPipeline {
@@ -2051,6 +2077,9 @@ impl MenuOverlayPipeline {
             favicon_atlas_size: 1,
             overlay,
             underwater,
+            core_text: core_text::CoreText::load(device, targets, resources),
+            targets,
+            core_gui: CoreGui::default(),
         })
     }
 
@@ -2292,6 +2321,32 @@ impl MenuOverlayPipeline {
             height: screen_h as u32,
         });
 
+        if let Some(core_text) = &mut self.core_text {
+            if vertex_base == 0 {
+                core_text.begin_frame(device, frame);
+            }
+            core_text.write_blocks(
+                frame,
+                &core_text::GuiFrame {
+                    screen: [screen_w, screen_h],
+                    gui_scale: self.core_gui.gui_scale,
+                    game_time: self.core_gui.game_time,
+                    menu_blur_radius: self.core_gui.menu_blur_radius,
+                },
+            );
+            self.draw_ops_with_core_text(
+                device,
+                pass,
+                frame,
+                &vertices,
+                &draw_ops,
+                vertex_base,
+                vertex_buffer,
+                default_scissor,
+            );
+            return end as u32;
+        }
+
         let pipeline_for = |blend: OverlayBlend| self.pipelines[blend as usize];
         // Bind groups and vertex buffer stay valid across pipeline switches
         // (the pipelines share the layout).
@@ -2319,6 +2374,103 @@ impl MenuOverlayPipeline {
         }
         pass.set_scissor_rect(default_scissor);
         end as u32
+    }
+
+    /// [`Self::draw_prepared`]'s draws with a pack's core text shader: each
+    /// op's runs of glyph quads from one page go through it in vanilla's
+    /// format, the rest through the overlay as usual, in the same order.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_ops_with_core_text(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        vertices: &[Vertex],
+        draw_ops: &[DrawOp],
+        vertex_base: u32,
+        vertex_buffer: rhi::backend::BufferHandle,
+        default_scissor: rhi::Rect,
+    ) {
+        let Some(core_text) = &mut self.core_text else {
+            return;
+        };
+        let arrays = [
+            (self.mc_font.texture.handle(), self.mc_font.sampler),
+            (
+                self.mc_font_color.texture.handle(),
+                self.mc_font_color.sampler,
+            ),
+        ];
+        let mut bound: Option<OverlayBlend> = None;
+        let mut core_vertices = Vec::new();
+        for op in draw_ops {
+            let rect = if let Some(s) = op.scissor {
+                rhi::Rect {
+                    x: s[0] as u32,
+                    y: s[1] as u32,
+                    width: s[2] as u32,
+                    height: s[3] as u32,
+                }
+            } else {
+                default_scissor
+            };
+            pass.set_scissor_rect(rect);
+            let draw_overlay = |pass: &mut rhi::backend::RenderPassEncoder,
+                                bound: &mut Option<OverlayBlend>,
+                                from: u32,
+                                to: u32| {
+                if to <= from {
+                    return;
+                }
+                if *bound != Some(op.blend) {
+                    pass.set_pipeline(&self.pipelines[op.blend as usize]);
+                    pass.set_bind_groups(0, &[self.globals_sets[frame], self.tex_set]);
+                    pass.set_vertex_buffer(0, vertex_buffer);
+                    *bound = Some(op.blend);
+                }
+                pass.draw(to - from, 1, vertex_base + from, 0);
+            };
+            let end = op.start + op.count;
+            let (mut i, mut segment) = (op.start, op.start);
+            while i < end {
+                let v = &vertices[i as usize];
+                if !is_glyph(v) || i + 6 > end {
+                    i += 1;
+                    continue;
+                }
+                draw_overlay(pass, &mut bound, segment, i);
+                let (mode, layer) = (v.mode, v.rect_size[0]);
+                let run = i;
+                while i + 6 <= end
+                    && vertices[i as usize].mode == mode
+                    && vertices[i as usize].rect_size[0] == layer
+                {
+                    i += 6;
+                }
+                core_vertices.clear();
+                core_glyph_vertices(
+                    &vertices[run as usize..i as usize],
+                    self.core_gui.gui_scale,
+                    &mut core_vertices,
+                );
+                let colored = mode == GLYPH_COLORED;
+                let (array, sampler) = arrays[usize::from(colored)];
+                core_text.draw(
+                    device,
+                    pass,
+                    frame,
+                    colored,
+                    layer as u32,
+                    array,
+                    sampler,
+                    &core_vertices,
+                );
+                bound = None;
+                segment = i;
+            }
+            draw_overlay(pass, &mut bound, segment, end);
+        }
+        pass.set_scissor_rect(default_scissor);
     }
 
     pub fn set_item_atlas(
@@ -2438,6 +2590,26 @@ impl MenuOverlayPipeline {
         let (atlas, sprites) = build_sprite_atlas(resources, pomme_logo.as_ref());
         self.publish_sprite_atlas(device, atlas, sprites);
         self.pomme_logo = pomme_logo;
+        self.reload_core_shaders(resources, device);
+    }
+
+    /// Eternal: (re)loads a resource pack's core shaders after a resource
+    /// reload; the device is idle.
+    fn reload_core_shaders(
+        &mut self,
+        resources: &dyn ResourceManager,
+        device: &rhi::backend::Device,
+    ) {
+        if let Some(old) = self.core_text.take() {
+            old.destroy(device);
+        }
+        self.core_text = core_text::CoreText::load(device, self.targets, resources);
+    }
+
+    /// Eternal: the GUI scale and time a pack's core shaders read this
+    /// frame.
+    pub fn set_core_gui(&mut self, gui: CoreGui) {
+        self.core_gui = gui;
     }
 
     /// Rebuilds the sprite atlas alone, keeping the current logo, for sprites
@@ -2541,6 +2713,10 @@ impl MenuOverlayPipeline {
             pipeline.destroy(device);
         }
         self.pipelines = create_pipelines(device, targets, self.pipeline_layout);
+        self.targets = targets;
+        if let Some(core_text) = &mut self.core_text {
+            core_text.recreate_pipelines(device, targets);
+        }
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
@@ -2574,6 +2750,9 @@ impl MenuOverlayPipeline {
         self.tex_set.destroy(device);
         self.globals_layout.destroy(device);
         self.tex_layout.destroy(device);
+        if let Some(core_text) = self.core_text.take() {
+            core_text.destroy(device);
+        }
     }
 }
 
@@ -6661,18 +6840,28 @@ fn push_mc_glyph_quads(
     let quad = GlyphQuad {
         w: (gi.draw_w * px_scale).round(),
         h: (gi.draw_h * px_scale).round(),
+        exact_size: [gi.draw_w * px_scale, gi.draw_h * px_scale],
         layer: gi.atlas_layer,
         uv: gi.uv_bounds(),
         colored: gi.colored,
         shear,
     };
-    let sx = (origin[0] + gi.left * px_scale).round();
-    let sy = (origin[1] + gi.top * px_scale).round();
+    let ex = origin[0] + gi.left * px_scale;
+    let ey = origin[1] + gi.top * px_scale;
+    let (sx, sy) = (ex.round(), ey.round());
     let bold = span.bold.then_some(gi.bold_offset * px_scale);
     let mut draw = |offset: f32, color: [f32; 4]| {
-        push_mc_glyph(verts, &quad, sx + offset, sy + offset, color);
+        let exact = [ex + offset, ey + offset];
+        push_mc_glyph(verts, &quad, [sx + offset, sy + offset], exact, color);
         if let Some(bold) = bold {
-            push_mc_glyph(verts, &quad, sx + offset + bold, sy + offset, color);
+            let exact = [exact[0] + bold, exact[1]];
+            push_mc_glyph(
+                verts,
+                &quad,
+                [sx + offset + bold, sy + offset],
+                exact,
+                color,
+            );
         }
     };
     if let Some(shadow_color) = shadow_color {
@@ -6723,6 +6912,8 @@ fn push_mc_fill(verts: &mut Vec<Vertex>, x: f32, y: f32, w: f32, h: f32, color: 
 struct GlyphQuad {
     w: f32,
     h: f32,
+    /// The size before rounding to pixels, for a pack's core text shader.
+    exact_size: [f32; 2],
     layer: u32,
     uv: [f32; 4],
     colored: bool,
@@ -6730,33 +6921,75 @@ struct GlyphQuad {
     shear: [f32; 2],
 }
 
-fn push_mc_glyph(verts: &mut Vec<Vertex>, quad: &GlyphQuad, x: f32, y: f32, color: [f32; 4]) {
+/// A glyph quad's six vertices: top left, top right, bottom left, top
+/// right, bottom right, bottom left. Each also carries its corner before
+/// rounding to pixels, in `rect_size[1]` and `corner_radius`, which glyphs
+/// don't otherwise use: a pack's core text shader gets vanilla's exact GUI
+/// positions from them ([`MenuOverlayPipeline::draw_prepared`]).
+fn push_mc_glyph(
+    verts: &mut Vec<Vertex>,
+    quad: &GlyphQuad,
+    [x, y]: [f32; 2],
+    [ex, ey]: [f32; 2],
+    color: [f32; 4],
+) {
     let GlyphQuad {
         w,
         h,
+        exact_size: [ew, eh],
         layer,
         uv: [u0, v0, u1, v1],
         colored,
         shear: [top, bottom],
     } = *quad;
-    let positions = [
-        [x + top, y],
-        [x + w + top, y],
-        [x + bottom, y + h],
-        [x + w + top, y],
-        [x + w + bottom, y + h],
-        [x + bottom, y + h],
-    ];
+    let corners = |x: f32, y: f32, w: f32, h: f32| {
+        [
+            [x + top, y],
+            [x + w + top, y],
+            [x + bottom, y + h],
+            [x + w + top, y],
+            [x + w + bottom, y + h],
+            [x + bottom, y + h],
+        ]
+    };
+    let positions = corners(x, y, w, h);
+    let exact = corners(ex, ey, ew, eh);
     let uvs = [[u0, v0], [u1, v0], [u0, v1], [u1, v0], [u1, v1], [u0, v1]];
     for i in 0..6 {
         verts.push(Vertex {
             pos: positions[i],
             uv: uvs[i],
             color,
-            mode: if colored { 4.25 } else { 4.0 },
-            rect_size: [layer as f32, 0.0],
-            corner_radius: 0.0,
+            mode: if colored { GLYPH_COLORED } else { GLYPH_GRAY },
+            rect_size: [layer as f32, exact[i][0]],
+            corner_radius: exact[i][1],
         });
+    }
+}
+
+/// The modes of a gray and a colored glyph's vertices (the fragment
+/// shader's 4.0 and 4.25), which only [`push_mc_glyph`] writes.
+const GLYPH_GRAY: f32 = 4.0;
+const GLYPH_COLORED: f32 = 4.25;
+
+fn is_glyph(vertex: &Vertex) -> bool {
+    vertex.mode == GLYPH_GRAY || vertex.mode == GLYPH_COLORED
+}
+
+/// A run of glyph vertices `vertices` (six per quad, [`push_mc_glyph`]'s
+/// order) as vanilla's (four per quad: top left, bottom left, bottom right,
+/// top right) in GUI units.
+fn core_glyph_vertices(vertices: &[Vertex], gui_scale: f32, out: &mut Vec<core_text::CoreVertex>) {
+    let scale = gui_scale.max(1.0);
+    for quad in vertices.chunks_exact(6) {
+        for &i in &[0, 2, 4, 1] {
+            let v = &quad[i];
+            out.push(core_text::CoreVertex {
+                pos: [v.rect_size[1] / scale, v.corner_radius / scale, 0.0],
+                color: v.color,
+                uv: v.uv,
+            });
+        }
     }
 }
 
