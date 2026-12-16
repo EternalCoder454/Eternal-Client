@@ -8,10 +8,10 @@ pub(crate) mod bundle;
 pub(crate) mod capture;
 pub(crate) mod chat;
 pub(crate) mod chat_security;
-pub(crate) mod chat_verify;
+pub use eternal_game::net::chat_verify; // Eternal: in eternal-game (2026-12-15)
 pub mod chunk_batch;
 pub(crate) mod chunk_wire;
-pub(crate) mod server_event;
+pub use eternal_game::net::server_event; // Eternal: in eternal-game (2026-12-15)
 pub use eternal_net::commands; // Eternal: own crate (2026-12-15)
 mod commands_wire;
 mod config_wire;
@@ -28,7 +28,7 @@ pub mod frame;
 pub mod handler;
 pub(crate) use eternal_http as http; // Eternal: its own crate (2026-12-15)
 mod hud_wire;
-pub mod item_codec;
+pub use eternal_game::net::item_codec; // Eternal: in eternal-game (2026-12-15)
 pub mod known_packs;
 mod legacy_biome_colors; // Eternal: sky colours for pre-26 servers
 pub(crate) mod level_shape; // Eternal: chunk parse state shared with the game thread
@@ -39,11 +39,11 @@ mod player_info_wire;
 mod player_wire;
 pub mod protocol_hint; // Eternal: per-server protocol preferences
 mod recipe_wire;
-pub mod registry_holder;
+pub use eternal_game::net::registry_holder; // Eternal: in eternal-game (2026-12-15)
 pub mod resolve;
 mod resource_pack_wire;
 mod scoreboard_wire;
-pub mod sender;
+pub use eternal_game::net::sender; // Eternal: in eternal-game (2026-12-15)
 pub mod server_separator;
 mod session;
 mod session_keys;

@@ -23,11 +23,11 @@ mod chat_component;
 mod cpu_bench;
 mod dirs;
 mod discord;
-mod entity;
+use eternal_game::entity; // Eternal: in eternal-game (2026-12-15)
 #[cfg(feature = "test-harness")]
 mod harness;
 mod headless;
-mod lang;
+use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
 // Eternal: the languages the Language screen offers.
 mod lang_names;
 // Eternal: crash reports, offered on the next launch.
@@ -38,16 +38,16 @@ use eternal_core::mob_effect; // Eternal: in eternal-core (2026-12-15)
 use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
 mod net;
 mod online; // Eternal
-mod particle;
+use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
 // Eternal: main-thread particle timing for test builds.
 mod particle_probe;
-mod physics;
-mod player;
+use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::player; // Eternal: in eternal-game (2026-12-15)
 mod plugins;
-mod scoreboard; // Eternal
-mod text_span; // Eternal
-use eternal_world::position; // Eternal: in eternal-world (2026-12-15)
-mod recipe;
+use eternal_game::recipe;
+use eternal_game::scoreboard; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::text_span; // Eternal: in eternal-game (2026-12-15)
+use eternal_world::position; // Eternal: in eternal-world (2026-12-15) // Eternal: in eternal-game (2026-12-15)
 mod renderer;
 pub(crate) use eternal_resources as resources; // Eternal: its own crate (2026-12-15)
 mod zoom;
@@ -61,11 +61,11 @@ mod singleplayer;
 mod sky_probe; // Eternal
 #[cfg(test)]
 mod test_util;
-mod tool;
-mod trade;
+use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::trade; // Eternal: in eternal-game (2026-12-15)
 mod ui;
 mod update;
-mod user;
+use eternal_game::user; // Eternal: in eternal-game (2026-12-15)
 mod util;
 use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
 mod voice; // Eternal

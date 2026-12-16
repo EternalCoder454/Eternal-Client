@@ -32,6 +32,7 @@ members = [
     "eternal-net",
     "eternal-bake",
     "eternal-terrain",
+    "eternal-game",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

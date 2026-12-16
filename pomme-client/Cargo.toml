@@ -14,7 +14,7 @@ singleplayer = ["dep:pomme-singleplayer"]
 cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
 # Debug test harness (`just ingame-test`, tests/ingame/README.md): drives the client
 # from scripts or a localhost socket. Never enabled in release builds.
-test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness"]
+test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness"]
 # Eternal: GPUI-drawn menu pages (`ui/menu/eternal`). Nothing opens one yet
 # (`run_page` has no caller), so linking GPUI only costs binary size and RSS.
 eternal-ui = ["dep:eternal-ui"]
@@ -61,6 +61,7 @@ eternal-audio = { path = "../eternal-audio" }
 eternal-world = { path = "../eternal-world" }
 eternal-models = { path = "../eternal-models" }
 eternal-net = { path = "../eternal-net" }
+eternal-game = { path = "../eternal-game" }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and
 # stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).
@@ -161,6 +162,7 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 paranoid-android = "0.2"
 
 [dev-dependencies]
+eternal-game = { path = "../eternal-game", features = ["test-util"] }
 eternal-net = { path = "../eternal-net", features = ["test-util"] }
 eternal-world = { path = "../eternal-world", features = ["test-util"] }
 eternal-audio = { path = "../eternal-audio", features = ["test-util"] }

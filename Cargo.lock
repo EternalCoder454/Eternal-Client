@@ -1784,6 +1784,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-game"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "eternal-audio",
+ "eternal-bake",
+ "eternal-core",
+ "eternal-http",
+ "eternal-models",
+ "eternal-net",
+ "eternal-resources",
+ "eternal-terrain",
+ "eternal-world",
+ "fastrand",
+ "glam",
+ "image",
+ "indexmap",
+ "md-5",
+ "pomme-auth",
+ "pomme-block",
+ "pomme-item",
+ "pomme-protocol",
+ "pomme-registry",
+ "pomme-text",
+ "rayon",
+ "reqwest",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2",
+ "simdnbt",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "eternal-http"
 version = "0.1.0"
 dependencies = [
@@ -5044,6 +5082,7 @@ dependencies = [
  "eternal-audio",
  "eternal-bake",
  "eternal-core",
+ "eternal-game",
  "eternal-http",
  "eternal-image",
  "eternal-models",

@@ -1,0 +1,53 @@
+[package]
+name = "eternal-game"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Game state: entities, physics, the player, the world, recipes, trades and particles"
+
+[features]
+# Counters and hooks for the client's test harness.
+test-harness = ["eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-core/test-harness", "eternal-audio/test-harness"]
+# Constructors for the client's unit tests.
+test-util = []
+
+[dependencies]
+base64 = { workspace = true }
+eternal-audio = { path = "../eternal-audio" }
+eternal-bake = { path = "../eternal-bake" }
+eternal-core = { path = "../eternal-core" }
+eternal-http = { path = "../eternal-http" }
+eternal-models = { path = "../eternal-models" }
+eternal-net = { path = "../eternal-net" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-terrain = { path = "../eternal-terrain" }
+eternal-world = { path = "../eternal-world" }
+fastrand = "2"
+glam = { workspace = true }
+image = "0.25"
+indexmap = "2"
+md-5 = "0.11"
+pomme-auth = { path = "../pomme-auth" }
+pomme-block = { path = "../pomme-block" }
+pomme-item = { path = "../pomme-item" }
+pomme-protocol = { path = "../pomme-protocol" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-text = { path = "../pomme-text" }
+rayon = "1"
+reqwest = { workspace = true, features = ["blocking"] }
+rsa = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+simdnbt = "0.10"
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+tokio = { workspace = true, features = ["tracing", "net", "time"] }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+eternal-audio = { path = "../eternal-audio", features = ["test-util"] }
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+eternal-world = { path = "../eternal-world", features = ["test-util"] }
+eternal-net = { path = "../eternal-net", features = ["test-util"] }
+pomme-protocol = { path = "../pomme-protocol", features = ["vanilla-fixtures"] }
