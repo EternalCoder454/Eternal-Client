@@ -16,6 +16,7 @@ members = [
     "pomme-protocol",
     "pomme-singleplayer",
     "pomme-voice",
+    "eternal-friends-proto",
     "eternal-plugin-api",
     "eternal-server-plugin-api",
     "eternal-gui",

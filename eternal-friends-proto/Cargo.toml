@@ -1,0 +1,21 @@
+[package]
+name = "eternal-friends-proto"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Eternal Friends' wire types, shared by the client and the eternal-friends server: auth requests, WebSocket messages, presence, invites and relay tickets"
+
+[features]
+# Signing and checking relay tickets: the friends server and relays.
+sign = ["dep:ed25519-dalek"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+ed25519-dalek = { version = "2", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+
+[lints]
+workspace = true
