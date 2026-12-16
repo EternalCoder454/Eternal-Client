@@ -1,7 +1,7 @@
 //! A boss bar change as the server sends it (Eternal: from the boss bar
 //! overlay, 2026-12-15 crate split).
 
-use eternal_text::text::TextSpan;
+use eternal_text::text_span::TextSpan;
 use pomme_protocol::hud::BossFlags;
 
 /// A decoded `ClientboundBossEvent` operation, mirroring the packet's

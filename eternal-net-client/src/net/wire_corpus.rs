@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::io::Read;
 
-use eternal_game::world::block::BlockStateTable;
+use eternal_world::block::BlockStateTable;
 use pomme_protocol::chunk::ChunkPacket;
 use pomme_protocol::configuration::ConfigPacket;
 use pomme_protocol::section::Section;

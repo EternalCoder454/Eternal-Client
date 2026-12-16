@@ -112,7 +112,7 @@ pub fn pack(solid: FaceQuads, cutout: FaceQuads) -> [u32; 6] {
 
 #[cfg(test)]
 mod tests {
-    use eternal_bake::model::Direction;
+    use eternal_world::block::direction::Direction;
 
     use super::*;
     use crate::chunk::mesher::cube_face_geometry;

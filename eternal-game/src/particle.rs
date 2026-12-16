@@ -5,21 +5,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use eternal_bake::render_assets::{BlockRenderView, Tint};
+use eternal_world::block::BlockStateTable;
+use eternal_world::block_shape::{self, CollisionContext, LocalBox};
+use eternal_world::position::{BlockPos, ChunkPos};
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
 
 use self::MAX_PARTICLE_QUADS as MAX_PARTICLES;
-use crate::physics::block_shape::{self, CollisionContext, LocalBox};
 use crate::physics::collision::resolve_collision;
-use crate::position::{BlockPos, ChunkPos};
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
 use crate::renderer::chunk::block_lighter::{self, LightLevels};
 use crate::renderer::chunk::mesher::{
     BiomeClimate, Colormap, blend_color, dry_foliage_color, foliage_color, grass_color,
     tint_sample_y,
 };
-use crate::world::block::BlockStateTable;
-use crate::world::block::render_assets::{BlockRenderView, Tint};
 use crate::world::chunk::{ChunkStore, WorldLight};
 
 // Eternal: particles ticked and built on worker threads.
@@ -980,13 +980,13 @@ impl ParticleStore {
     pub fn add_crack_effect(
         &mut self,
         pos: BlockPos,
-        face: crate::world::block::model::Direction,
+        face: eternal_world::block::direction::Direction,
         state: BlockState,
         registry: BlockRenderView<'_>,
         chunks: &ChunkStore,
         biome_climate: &HashMap<u32, BiomeClimate>,
     ) {
-        use crate::world::block::model::Direction;
+        use eternal_world::block::direction::Direction;
         if !shown_at_status() {
             return;
         }
@@ -1177,7 +1177,7 @@ impl ParticleStore {
         &mut self,
         texture: &str,
         pos: DVec3,
-        look: crate::entity::components::LookDirection,
+        look: eternal_core::components::LookDirection,
         camera_pos: DVec3,
     ) {
         let Some(region) = self.item_region(texture) else {

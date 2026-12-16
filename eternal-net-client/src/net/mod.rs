@@ -65,8 +65,8 @@ mod wire_tests;
 
 use std::sync::Arc;
 
+use eternal_core::components::Position;
 use eternal_game::entity::MetaValue;
-use eternal_game::entity::components::Position;
 use eternal_game::entity::villager::{VillagerKind, VillagerProfession};
 use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
@@ -84,10 +84,10 @@ use simdnbt::owned::NbtCompound;
 pub struct PacketLightData {
     pub sky_updates: Arc<Box<[Box<[u8]>]>>,
     pub block_updates: Arc<Box<[Box<[u8]>]>>,
-    pub sky_y_mask: eternal_game::world::light::BitSet,
-    pub block_y_mask: eternal_game::world::light::BitSet,
-    pub empty_sky_y_mask: eternal_game::world::light::BitSet,
-    pub empty_block_y_mask: eternal_game::world::light::BitSet,
+    pub sky_y_mask: eternal_world::light::BitSet,
+    pub block_y_mask: eternal_world::light::BitSet,
+    pub empty_sky_y_mask: eternal_world::light::BitSet,
+    pub empty_block_y_mask: eternal_world::light::BitSet,
 }
 
 /// A pomme-protocol `read`: decodes packet `name`, or `None` if it isn't one
@@ -167,7 +167,7 @@ pub enum NetworkEvent {
     /// Login is done: configuration starts, or play where there is none.
     LoggedIn,
     Connected,
-    Registries(Arc<crate::net::registry_holder::RegistryHolder>),
+    Registries(Arc<eternal_game::net::registry_holder::RegistryHolder>),
     /// The `minecraft:dialog` registry with its tags, sent with `Registries`
     /// and again whenever a tag update replaces the dialog tags.
     DialogRegistry(Arc<eternal_game::dialog::DialogRegistry>),
@@ -192,7 +192,7 @@ pub enum NetworkEvent {
     ChunkLoaded {
         pos: ChunkPos,
         /// Eternal: parsed on the network thread, in packet order.
-        chunk: Box<eternal_game::world::chunk::Chunk>,
+        chunk: Box<eternal_world::chunk::Chunk>,
         light: PacketLightData,
     },
     /// Standalone server light correction (`ClientboundLightUpdate`).
@@ -304,7 +304,7 @@ pub enum NetworkEvent {
         menu_type: pomme_registry::builtin::MenuKind,
         title: String,
         /// Eternal: the title's styled runs (fonts, colours, objects).
-        title_spans: Vec<eternal_text::text::TextSpan>,
+        title_spans: Vec<eternal_text::text_span::TextSpan>,
     },
     // Eternal: `ClientboundMountScreenOpenPacket`.
     MountScreenOpen {
@@ -338,14 +338,14 @@ pub enum NetworkEvent {
     ChatMessage {
         /// Preserves keybind references for resolution using the app's current
         /// bindings.
-        component: Box<eternal_input::chat_component::Component>,
+        component: Box<eternal_text::chat_component::Component>,
         /// Same bound chat type decorated from the signed body with unsigned
         /// content removed, for Vanilla's `onlyShowSecureChat` path.
-        secure_component: Option<Box<eternal_input::chat_component::Component>>,
-        missing_profile_component: Option<Box<eternal_input::chat_component::Component>>,
+        secure_component: Option<Box<eternal_text::chat_component::Component>>,
+        missing_profile_component: Option<Box<eternal_text::chat_component::Component>>,
         signature: Option<[u8; 256]>,
         sender_uuid: Option<uuid::Uuid>,
-        signed_body: Option<crate::net::chat_security::SignedChatBody>,
+        signed_body: Option<eternal_game::net::chat_verify::SignedChatBody>,
         source: eternal_game::chat::ChatMessageSource,
         tag: Option<eternal_game::chat::ChatMessageTag>,
     },
@@ -353,7 +353,7 @@ pub enum NetworkEvent {
         signature: [u8; 256],
     },
     ActionBar {
-        component: eternal_input::chat_component::Component,
+        component: eternal_text::chat_component::Component,
     },
     ServerLinks {
         links: Vec<eternal_game::dialog::ServerLink>,
@@ -383,10 +383,10 @@ pub enum NetworkEvent {
         entries: Vec<eternal_game::advancement::RecipeToastEntry>,
     },
     TitleText {
-        spans: Vec<eternal_text::text::TextSpan>,
+        spans: Vec<eternal_text::text_span::TextSpan>,
     },
     SubtitleText {
-        spans: Vec<eternal_text::text::TextSpan>,
+        spans: Vec<eternal_text::text_span::TextSpan>,
     },
     TitlesAnimation {
         fade_in: i32,
@@ -398,7 +398,7 @@ pub enum NetworkEvent {
     },
     ScoreboardObjective {
         name: String,
-        display: Option<Vec<eternal_text::text::TextSpan>>,
+        display: Option<Vec<eternal_text::text_span::TextSpan>>,
         number_format: Option<eternal_game::scoreboard::ScoreNumberFormat>,
     },
     ScoreboardDisplay {
@@ -408,7 +408,7 @@ pub enum NetworkEvent {
         owner: String,
         objective: String,
         score: i32,
-        display: Option<Vec<eternal_text::text::TextSpan>>,
+        display: Option<Vec<eternal_text::text_span::TextSpan>>,
         number_format: Option<eternal_game::scoreboard::ScoreNumberFormat>,
     },
     ScoreboardReset {
@@ -417,9 +417,9 @@ pub enum NetworkEvent {
     },
     ScoreboardTeam {
         name: String,
-        display_name: Vec<eternal_text::text::TextSpan>,
-        prefix: Vec<eternal_text::text::TextSpan>,
-        suffix: Vec<eternal_text::text::TextSpan>,
+        display_name: Vec<eternal_text::text_span::TextSpan>,
+        prefix: Vec<eternal_text::text_span::TextSpan>,
+        suffix: Vec<eternal_text::text_span::TextSpan>,
         color: [f32; 4],
         fill_color: Option<u32>,
         collision_rule: eternal_game::scoreboard::CollisionRule,
@@ -436,7 +436,7 @@ pub enum NetworkEvent {
         name: String,
     },
     CommandTree {
-        tree: Arc<crate::net::commands::CommandTree>,
+        tree: Arc<eternal_net::commands::CommandTree>,
     },
     CommandSuggestions {
         id: u32,
@@ -760,7 +760,7 @@ pub enum NetworkEvent {
     /// `TextDisplay.DATA_TEXT_ID`, styled.
     DisplayText {
         id: i32,
-        spans: Vec<eternal_text::text::TextSpan>,
+        spans: Vec<eternal_text::text_span::TextSpan>,
     },
     /// Entity event 4: iron golem punch.
     GolemPunch {
@@ -786,7 +786,7 @@ pub enum NetworkEvent {
     EntityCustomName {
         id: i32,
         name: Option<String>,
-        spans: Option<Vec<eternal_text::text::TextSpan>>,
+        spans: Option<Vec<eternal_text::text_span::TextSpan>>,
     },
     /// Eternal: `Mannequin.DATA_PROFILE`; `None` for one unreadable.
     MannequinProfile {
@@ -796,7 +796,7 @@ pub enum NetworkEvent {
     /// Eternal: `Mannequin.DATA_DESCRIPTION`; `None` when hidden.
     MannequinDescription {
         id: i32,
-        spans: Option<Vec<eternal_text::text::TextSpan>>,
+        spans: Option<Vec<eternal_text::text_span::TextSpan>>,
     },
     EntitySwing {
         id: i32,
@@ -870,7 +870,7 @@ pub enum NetworkEvent {
         hash: String,
         required: bool,
         /// The server's message for the prompt.
-        prompt: Option<eternal_input::chat_component::Component>,
+        prompt: Option<eternal_text::chat_component::Component>,
     },
     ResourcePackPop {
         id: Option<uuid::Uuid>,
@@ -896,8 +896,8 @@ pub enum NetworkEvent {
         uuids: Vec<uuid::Uuid>,
     },
     TabListHeaderFooter {
-        header: Vec<eternal_text::text::TextSpan>,
-        footer: Vec<eternal_text::text::TextSpan>,
+        header: Vec<eternal_text::text_span::TextSpan>,
+        footer: Vec<eternal_text::text_span::TextSpan>,
     },
 }
 
@@ -911,7 +911,7 @@ pub fn client_information(
 ) -> pomme_protocol::serverbound::ClientInformation {
     pomme_protocol::serverbound::ClientInformation {
         // Eternal: the chosen language, which servers may answer in.
-        language: eternal_game::lang::language(),
+        language: eternal_text::lang::language(),
         view_distance,
         chat_visibility: match chat_options.visibility {
             eternal_game::client_options::ChatVisibilitySetting::Full => 0,

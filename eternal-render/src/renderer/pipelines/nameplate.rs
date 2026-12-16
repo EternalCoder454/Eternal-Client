@@ -1,8 +1,8 @@
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use eternal_text::font::{GlyphInfo, GlyphMap};
 use eternal_text::text::{TextSpan, font_spans};
 use glam::DVec3;
 
-use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::pipelines::world_text::{MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_quad};
 
 pub const NAME_TAG_SCALE: f32 = 0.025;

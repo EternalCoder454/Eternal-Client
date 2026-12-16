@@ -1,12 +1,12 @@
 use std::f32::consts::{FRAC_PI_4, TAU};
 
+use eternal_game::world::block::model::CardinalLightType;
+use eternal_game::world::environment::{EnvAttributes, Skybox};
+use eternal_resources::{ResourceManager, resource_id};
 use glam::{Mat4, Vec3, Vec4};
 
 use crate::renderer::camera::Camera;
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceManager, resource_id};
-use crate::world::block::model::CardinalLightType;
-use crate::world::environment::{EnvAttributes, Skybox};
 
 const STAR_COUNT: u32 = 1500;
 const SUN_SIZE: f32 = 30.0;
@@ -829,7 +829,7 @@ mod tests {
 
     #[test]
     fn stages_are_iris_render_stages() {
-        use crate::shaderpack::preprocess::render_stage;
+        use eternal_shaderpack::preprocess::render_stage;
         for (stage, name) in [
             (SkyStage::Sky, "SKY"),
             (SkyStage::Sunset, "SUNSET"),

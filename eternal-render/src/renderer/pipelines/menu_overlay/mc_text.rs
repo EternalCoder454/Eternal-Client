@@ -113,7 +113,7 @@ pub(super) struct BundleImage<'a> {
     pub(super) items: &'a [pomme_item::ItemStack],
     pub(super) item_icons: &'a [ItemIcon],
     pub(super) selected: i32,
-    pub(super) weight: crate::player::bundle::Frac,
+    pub(super) weight: eternal_game::player::bundle::Frac,
     pub(super) footer: &'a [TooltipLine],
 }
 

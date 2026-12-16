@@ -1,11 +1,11 @@
 use std::time::Instant;
 
+use eternal_game::world::border::BorderRenderState;
+use eternal_resources::{ResourceManager, resource_id};
 use glam::DVec3;
 
 use crate::renderer::camera::{Camera, CameraUniform};
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceManager, resource_id};
-use crate::world::border::BorderRenderState;
 
 /// `WorldBorderRenderer.RENDERING_OFFSET`: the walls sit this far inside.
 const RENDERING_OFFSET: f64 = 0.01;

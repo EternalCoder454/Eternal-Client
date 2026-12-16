@@ -3,7 +3,7 @@
 //! and only `block_entity_data`'s type needs a registry remap.
 
 use crossbeam_channel::Sender;
-use eternal_game::world::block::BlockStateTable;
+use eternal_world::block::BlockStateTable;
 use eternal_world::position::BlockPos;
 use pomme_block::BlockState;
 use pomme_protocol::block::{self, BlockPacket};

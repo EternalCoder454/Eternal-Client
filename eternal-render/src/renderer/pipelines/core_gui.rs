@@ -15,9 +15,10 @@
 
 use std::collections::HashMap;
 
+use eternal_resources::{ResourceId, ResourceManager};
+use eternal_shaderpack::core_shader::{self, Adapter, BLOCKS, CoreProgram, EXTRA_BLOCK_BASE};
+
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, util};
-use crate::resources::{ResourceId, ResourceManager};
-use crate::shaderpack::core_shader::{self, Adapter, BLOCKS, CoreProgram, EXTRA_BLOCK_BASE};
 
 /// Vanilla's GUI vertex: `POSITION_COLOR` for fills, `POSITION_TEX_COLOR`
 /// for sprites and `POSITION_COLOR_TEX_LIGHTMAP` for text (the lightmap only

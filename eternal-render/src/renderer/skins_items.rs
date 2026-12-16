@@ -28,11 +28,11 @@ impl Renderer {
     // does for other players' skins, so the renderer needs no runtime.
     pub fn load_player_skin(
         &mut self,
-        user: &crate::user::UserData,
+        user: &eternal_game::user::UserData,
         resources: &dyn ResourceManager,
         rt: &tokio::runtime::Runtime,
     ) {
-        self.default_skin = crate::player::default_skin::index(&user.uuid);
+        self.default_skin = eternal_game::player::default_skin::index(&user.uuid);
         self.pending_skin = None;
         self.show_default_skin(resources);
         if !user.has_profile {
@@ -153,7 +153,7 @@ impl Renderer {
     /// The inline objects the menu text drew since the last call.
     pub fn drain_drawn_inline_objects(
         &mut self,
-    ) -> std::collections::hash_map::Drain<'_, String, eternal_text::text::InlineObject> {
+    ) -> std::collections::hash_map::Drain<'_, String, eternal_text::text_span::InlineObject> {
         self.menu_pipeline.geometry.drain_drawn_inline_objects()
     }
 
@@ -210,7 +210,7 @@ impl Renderer {
             model,
             item_tints,
             has_3d_model,
-            charged_crossbow: crate::player::interaction::is_charged_crossbow(stack),
+            charged_crossbow: eternal_game::player::interaction::is_charged_crossbow(stack),
             shield: stack.kind == pomme_registry::builtin::ItemKind::Shield,
             glint: pipelines::item_glint::has_foil(stack),
         })
@@ -322,7 +322,7 @@ impl Renderer {
         stack: &pomme_item::ItemStackData,
         model: String,
     ) -> String {
-        crate::player::head_profile::HeadProfile::of_stack(stack)
+        eternal_game::player::head_profile::HeadProfile::of_stack(stack)
             .and_then(|profile| {
                 profile
                     .skin_keys()
@@ -338,12 +338,12 @@ impl Renderer {
         self.menu_pipeline.geometry.mc_text_width_sga(text, scale)
     }
 
-    pub fn menu_spans_width(&self, spans: &[eternal_text::text::TextSpan], scale: f32) -> f32 {
+    pub fn menu_spans_width(&self, spans: &[eternal_text::text_span::TextSpan], scale: f32) -> f32 {
         self.menu_pipeline.geometry.spans_width(spans, scale)
     }
 
     /// Eternal: uploads the maps that are new or changed.
-    pub fn sync_maps(&mut self, maps: &crate::world::map::MapStore) {
+    pub fn sync_maps(&mut self, maps: &eternal_game::world::map::MapStore) {
         self.map_pipeline
             .sync(&self.ctx.device, maps, &mut self.retired);
     }
@@ -500,7 +500,7 @@ impl Renderer {
         let data = table.block_state_data(state);
         // Eternal: every single chest, in its item's mesh (see
         // `world::block::chest_items`); upstream drew only the normal one.
-        if let Some(kind) = crate::world::block_entity::rendered_kind(data.id())
+        if let Some(kind) = eternal_world::block::entity_kinds::rendered_kind(data.id())
             && matches!(
                 kind,
                 pomme_registry::builtin::BlockEntityKind::Chest
@@ -513,7 +513,7 @@ impl Renderer {
             return Some(self.chest_model(data.id(), y_rot));
         }
         let mesh: Arc<str> = format!("block_state/{}/{}", table.version(), state.id()).into();
-        let seed = crate::world::block::render_assets::ModelSeed::Fixed(42);
+        let seed = eternal_game::world::block::render_assets::ModelSeed::Fixed(42);
         let quads = view.model_quads(state, seed)?;
         self.item_entity_pipeline.ensure_quads_mesh(
             &self.ctx.device,
@@ -574,7 +574,7 @@ impl Renderer {
         if let Some(model) = self.item_entity_pipeline.draw_memo().frame(glow, map) {
             return model;
         }
-        let mesh = crate::world::block::model::item_frame_model_key(glow, map);
+        let mesh = eternal_game::world::block::model::item_frame_model_key(glow, map);
         self.ensure_item_mesh(mesh);
         let model = pipelines::item_entity::BlockModel {
             mesh: mesh.into(),

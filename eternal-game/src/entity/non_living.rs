@@ -9,6 +9,8 @@
 
 use std::collections::HashMap;
 
+use eternal_world::block_shape::CollisionContext;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_item::ItemStackData;
 use pomme_protocol::entity::MinecartStep;
@@ -21,10 +23,8 @@ use super::dimensions::EntityDimensions;
 use super::minecart::{MinecartState, PRIME_FUSE_EVENT, PRIMED_FUSE, is_minecart, is_on_rails};
 use super::minecart_lerp::MinecartLerp;
 use crate::physics::aabb::Aabb;
-use crate::physics::block_shape::CollisionContext;
 use crate::physics::collision::{CollisionWorld, resolve_collision};
 use crate::physics::movement::mth_equal;
-use crate::position::BlockPos;
 pub use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateTable, BlockTags};
 use crate::world::chunk::ChunkStore;
@@ -1086,7 +1086,7 @@ impl NonLivingStore {
     }
 
     /// `TextDisplay.DATA_TEXT_ID`, styled.
-    pub fn set_display_text(&mut self, id: i32, text: Vec<crate::text_span::TextSpan>) {
+    pub fn set_display_text(&mut self, id: i32, text: Vec<eternal_text::text_span::TextSpan>) {
         if let Some(e) = self.entities.get_mut(&id)
             && e.kind == EntityKind::TextDisplay
             && let Some(display) = &mut e.display
@@ -1304,7 +1304,8 @@ fn tick_trident_return(e: &mut NonLivingEntity, world: &TickWorld<'_>) -> bool {
     e.arrow_flags |= FLAG_NO_PHYSICS;
     let loyalty = f64::from(e.trident_loyalty);
     e.position.y += to_owner.y * 0.015 * loyalty;
-    e.velocity = e.velocity * 0.95 + crate::util::java_normalize(to_owner) * (0.05 * loyalty);
+    e.velocity =
+        e.velocity * 0.95 + eternal_core::util::java_normalize(to_owner) * (0.05 * loyalty);
     true
 }
 
@@ -1396,7 +1397,7 @@ fn step_move_and_hit(
             e.position = Position::from(to);
             if block.is_some() {
                 // `onHitBlock`: back off the face, stop and quiver.
-                e.position -= crate::util::java_signum(movement) * f64::from(0.05f32);
+                e.position -= eternal_core::util::java_signum(movement) * f64::from(0.05f32);
                 e.velocity = DVec3::ZERO;
                 e.set_in_ground(true);
                 e.shake_time = SHAKE_TIME;
@@ -1591,7 +1592,8 @@ fn tick_thrown(e: &mut NonLivingEntity, id: i32, world: &TickWorld<'_>) {
         EntityKind::Fireball | EntityKind::SmallFireball => {
             // `accelerationPower` stays its default on the client.
             let inertia = f64::from(if in_water { 0.8f32 } else { 0.95 });
-            e.velocity = (e.velocity + crate::util::java_normalize(e.velocity) * 0.1) * inertia;
+            e.velocity =
+                (e.velocity + eternal_core::util::java_normalize(e.velocity) * 0.1) * inertia;
         }
         kind => {
             let gravity = match kind {
@@ -1936,7 +1938,7 @@ fn tick_orb(e: &mut NonLivingEntity, world: &TickWorld<'_>) {
     if let Some(player) = followed {
         let delta = player.position + DVec3::Y * (player.eye_height / 2.0) - *e.position;
         let power = 1.0 - delta.length() / 8.0;
-        e.velocity += crate::util::java_normalize(delta) * (power * power * 0.1);
+        e.velocity += eternal_core::util::java_normalize(delta) * (power * power * 0.1);
     }
     let fall_speed = e.velocity.y;
     move_self(e, world, SIZE);

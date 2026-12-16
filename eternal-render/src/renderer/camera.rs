@@ -1,12 +1,12 @@
 use std::cell::Cell;
 
+use eternal_core::components::{LookDirection, Position};
+use eternal_game::entity::HURT_DURATION;
+use eternal_game::world::block::model::CardinalLightType;
 use glam::camera::rh::{proj, view};
 use glam::{DVec3, FloatExt, Mat4, Vec2, Vec3};
 
-use crate::entity::HURT_DURATION;
-use crate::entity::components::{LookDirection, Position};
 use crate::renderer::pipelines::sky::SkyState;
-use crate::world::block::model::CardinalLightType;
 
 pub const DEFAULT_FOV_DEGREES: f32 = 70.0;
 const NEAR: f32 = 0.05; // Eternal: vanilla GameRenderer.PROJECTION_Z_NEAR
@@ -19,7 +19,7 @@ const DISTANT_NEAR: f32 = 16.0;
 pub const MIN_FAR: f32 = 1000.0;
 /// Controller look speed in degrees per second, scaled by frame delta.
 const CONTROLLER_SENSITIVITY: f32 = 150.0;
-// Eternal: in `crate::player` (2026-12-15 crate split).
+// Eternal: in `eternal_game::player` (2026-12-15 crate split).
 pub use crate::player::THIRD_PERSON_DISTANCE;
 
 fn death_duration(death_time: f32) -> f32 {

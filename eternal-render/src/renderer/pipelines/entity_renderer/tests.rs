@@ -31,7 +31,7 @@ fn llama_body_layers_resolve_their_own_texture_dir() {
     let layers = armor_layer_defs(&info.layers["llama_body"], "llama_body");
     assert_eq!(
         layers[0].texture_key,
-        crate::resources::resource_id!(
+        eternal_resources::resource_id!(
             "minecraft:textures/entity/equipment/llama_body/trader_llama.png"
         )
     );
@@ -141,7 +141,7 @@ fn equipment_layers_preserve_order_dye_defaults_and_resource_ids() {
     assert_eq!(layers.len(), 2);
     assert_eq!(
         layers[0].texture_key,
-        crate::resources::resource_id!("minecraft:textures/entity/equipment/humanoid/leather.png")
+        eternal_resources::resource_id!("minecraft:textures/entity/equipment/humanoid/leather.png")
     );
     assert_eq!(
         layers[0].dye,
@@ -151,7 +151,7 @@ fn equipment_layers_preserve_order_dye_defaults_and_resource_ids() {
     );
     assert_eq!(
         layers[1].texture_key,
-        crate::resources::resource_id!("example:textures/entity/equipment/humanoid/overlay.png")
+        eternal_resources::resource_id!("example:textures/entity/equipment/humanoid/overlay.png")
     );
     assert_eq!(layers[1].dye, ArmorDye::None);
 }
@@ -201,8 +201,8 @@ fn player_matrix_applies_vanilla_avatar_scale() {
 
 #[test]
 fn sleeping_player_matrix_uses_bed_facing_and_standing_eye_offset() {
-    use crate::entity::components::Position;
-    use crate::world::block::BedDirection;
+    use eternal_core::components::Position;
+    use eternal_world::block::BedDirection;
 
     let cases = [
         BedDirection::North,
@@ -257,8 +257,8 @@ fn sleeping_player_matrix_uses_bed_facing_and_standing_eye_offset() {
 
 #[test]
 fn dying_sleeper_takes_the_death_fall_not_the_bed_rotation() {
-    use crate::entity::components::Position;
-    use crate::world::block::BedDirection;
+    use eternal_core::components::Position;
+    use eternal_world::block::BedDirection;
 
     let info = EntityRenderInfo {
         position: Position::new(2.0, 3.0, 4.0),
@@ -291,7 +291,7 @@ fn dying_sleeper_takes_the_death_fall_not_the_bed_rotation() {
 
 #[test]
 fn sleeping_matrix_falls_back_to_body_yaw_without_bed_direction() {
-    use crate::entity::components::Position;
+    use eternal_core::components::Position;
 
     let info = EntityRenderInfo {
         position: Position::new(2.0, 3.0, 4.0),

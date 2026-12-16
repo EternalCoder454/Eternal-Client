@@ -6,13 +6,13 @@
 //! TODO: the dripping water and lava particles, the underwater and campfire
 //! smoke particles, and a lava pop's smoke trail.
 
+use eternal_world::block::BlockStateData;
+use eternal_world::block::direction::Direction;
+use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 
 use super::{Block, BlockData};
 use crate::particle::ServerParticleKind;
-use crate::position::BlockPos;
-use crate::world::block::BlockStateData;
-use crate::world::block::model::Direction;
 use crate::world::level::LevelContext;
 
 #[derive(Clone, Copy)]

@@ -3497,8 +3497,8 @@ mod linear_quad_tests {
 
 #[cfg(test)]
 mod face_tests {
-    use eternal_bake::model::Direction;
     use eternal_world::block::BlockStateTable;
+    use eternal_world::block::direction::Direction;
 
     use super::should_render_face;
 
@@ -3544,8 +3544,8 @@ mod face_tests {
 
 #[cfg(test)]
 mod fluid_height_tests {
-    use eternal_bake::model::Direction;
     use eternal_world::block::BlockStateTable;
+    use eternal_world::block::direction::Direction;
 
     use super::{
         average_fluid_corner_height, fluid_face_occluded_by_self, fluid_face_occluded_by_state,

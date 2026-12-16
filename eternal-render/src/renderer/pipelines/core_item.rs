@@ -12,10 +12,11 @@
 //! vanilla's world values: the view as `ModelViewMat`, the projection, the
 //! fog, the level's light directions and the camera's block and offset.
 
+use eternal_resources::ResourceManager;
+use eternal_shaderpack::core_shader::{Adapter, BLOCKS, CoreProgram, EXTRA_BLOCK_BASE};
+
 use crate::renderer::pipelines::core_gui::{self, ZERO_BYTES};
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, util};
-use crate::resources::ResourceManager;
-use crate::shaderpack::core_shader::{Adapter, BLOCKS, CoreProgram, EXTRA_BLOCK_BASE};
 
 /// The item mesh's vertex and instance inputs, as `item_entity.rs` lays them
 /// out ([`super::item_entity::ITEM_VERTEX_BUFFERS`]); the tint palette in set

@@ -1,6 +1,7 @@
 //! Conceptual equivalent to Vanilla ClientLevel/Level.  Provides access to
 //! resources other game systems need, without exposing internals of GameState
 //! generally.
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_block::BlockState;
 
@@ -8,7 +9,6 @@ use super::block::block_registry::BlockRegistry;
 use super::block::{BlockStateData, BlockStateTable};
 use super::chunk::ChunkStore;
 use crate::particle::ServerParticleKind;
-use crate::position::BlockPos;
 
 /// Eternal: what a block's `animateTick` asked for, for the caller to play
 /// and spawn once the pass is done.
@@ -33,7 +33,7 @@ impl AnimateEffect {
     /// and `playLocalSound` do for a block's own effects.
     pub fn apply(
         self,
-        audio: &crate::audio::AudioEngine,
+        audio: &eternal_audio::AudioEngine,
         particles: &mut crate::particle::ParticleStore,
         camera: DVec3,
     ) {
@@ -44,9 +44,9 @@ impl AnimateEffect {
                 volume,
                 pitch,
             } => audio.play_world_sound(
-                &crate::audio::SoundRef::event(event),
-                crate::audio::CATEGORY_BLOCKS,
-                crate::entity::components::Position::new(pos.x, pos.y, pos.z),
+                &eternal_audio::SoundRef::event(event),
+                eternal_audio::CATEGORY_BLOCKS,
+                eternal_core::components::Position::new(pos.x, pos.y, pos.z),
                 volume,
                 pitch,
                 fastrand::u64(..),

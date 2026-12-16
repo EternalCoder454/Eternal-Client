@@ -5,8 +5,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use eternal_world::position::BlockPos;
+
 use crate::net::server_event::{CompletionAction, RespawnData, ServerEvent};
-use crate::position::BlockPos;
 
 /// Vanilla `LevelRenderer.tick` drops a block's progress that long
 /// (`ticks - updatedRenderTick > 400`) after its last update, checked every

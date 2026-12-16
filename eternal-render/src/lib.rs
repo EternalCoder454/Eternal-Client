@@ -22,14 +22,9 @@ pub mod particle_probe;
 pub mod renderer;
 pub mod shaderpack;
 
-pub use eternal_core::{attribute, mob_effect, util, version};
 pub use eternal_game::{
     entity, item_display, particle, physics, player, recipe, trade, user, world,
 };
-pub use eternal_resources as resources;
-pub use eternal_resources::assets;
-pub use eternal_text::{chat_component, lang, text_span};
-pub use eternal_world::position;
 
 /// The network layer's game state the renderer reads.
 pub mod net {

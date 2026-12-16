@@ -1,19 +1,19 @@
+use eternal_game::world::block::item_model::DisplayContext;
+use eternal_game::world::block::model::{CardinalLightType, ModelInputs};
+use eternal_rhi as rhi;
+use eternal_terrain::chunk::atlas::TextureAtlas;
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{Mat3, Mat4, Vec3};
 
-// Eternal: in `crate::player::hand_anim` (2026-12-15 crate split).
+// Eternal: in `eternal_game::player::hand_anim` (2026-12-15 crate split).
 pub use crate::player::hand_anim::{EatAnim, HandRenderSelection, UseAnim};
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::atlas::TextureAtlas;
-use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::pipelines::hand;
 use crate::renderer::pipelines::item_display::{DisplayKeys, DisplayResolver, DisplayTransform};
 use crate::renderer::pipelines::item_entity::{
     self, ItemEntityPipeline, ItemMarks, ItemPipelineShared,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
-use crate::renderer::rhi;
-use crate::world::block::item_model::DisplayContext;
-use crate::world::block::model::{CardinalLightType, ModelInputs};
 
 pub struct HeldItemInfo {
     /// The item model whose `display` places it.

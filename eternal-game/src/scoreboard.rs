@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::text_span::TextSpan;
+use eternal_text::text_span::TextSpan;
 
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 

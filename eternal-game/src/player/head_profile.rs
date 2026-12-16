@@ -21,7 +21,7 @@ impl HeadProfile {
     /// A player head item's `profile` component.
     pub fn of_stack(data: &ItemStackData) -> Option<Self> {
         // The `player_head` definition's `head` special model reads it.
-        let definition = crate::world::block::render_assets::item_definition(data);
+        let definition = eternal_bake::render_assets::item_definition(data);
         if definition.as_deref() != Some("player_head") {
             return None;
         }

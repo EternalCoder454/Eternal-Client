@@ -33,7 +33,7 @@ impl Renderer {
         nameplates: &[NameplateRenderInfo],
         signs: &[SignRenderInfo],
         weather: &[WeatherColumn],
-        world_border: &crate::world::border::BorderRenderState,
+        world_border: &eternal_game::world::border::BorderRenderState,
         cloud_mode: CloudMode,
         render_distance: u32,
         distant_terrain: u32,
@@ -47,7 +47,7 @@ impl Renderer {
         let hands_held = held_items.each_ref().map(Option::is_some);
         let held_maps = held_items
             .each_ref()
-            .map(|stack| stack.as_ref().and_then(crate::world::map::map_id));
+            .map(|stack| stack.as_ref().and_then(eternal_game::world::map::map_id));
         let hands = PlayerHands {
             stacks: &held_items,
             uses: item_uses,

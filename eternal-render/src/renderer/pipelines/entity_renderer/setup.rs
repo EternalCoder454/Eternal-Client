@@ -63,7 +63,7 @@ impl EntityRenderer {
         let armor_assets = load_armor_assets(device, texture_layout, texture_sampler, resources);
         let armor_meshes = build_armor_meshes(device);
 
-        let mut mobs = crate::world::light::fast_hash::Map::default();
+        let mut mobs = eternal_world::light::fast_hash::Map::default();
 
         for def in defs {
             let mut build = |v: VariantDef| {
@@ -249,7 +249,7 @@ impl EntityRenderer {
         &mut self,
         device: &rhi::backend::Device,
         uuid: &uuid::Uuid,
-        skin: &crate::player::skin::SkinData,
+        skin: &eternal_game::player::skin::SkinData,
         retired: &mut util::Retired,
     ) {
         if !self.player_skins.contains_key(uuid) && self.player_skins.len() >= MAX_PLAYER_SKINS {

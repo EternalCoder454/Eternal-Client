@@ -60,7 +60,7 @@ mod tests {
             &component, [1.0; 4], &bindings,
         );
         assert_eq!(
-            eternal_text::text::span_text(&spans),
+            eternal_text::text_span::span_text(&spans),
             "Press J or Right Button"
         );
         assert!(spans.iter().all(|span| span.bold));
@@ -97,7 +97,7 @@ mod tests {
             let component = Component::new(Content::Keybind(key.into()));
             assert_eq!(
                 component.plain_text(),
-                eternal_game::lang::translate(key).unwrap_or(key)
+                eternal_text::lang::translate(key).unwrap_or(key)
             );
         }
     }

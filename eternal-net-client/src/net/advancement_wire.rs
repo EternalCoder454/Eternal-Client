@@ -8,7 +8,7 @@ use crossbeam_channel::Sender;
 use eternal_game::advancement::{
     AdvancementData, AdvancementDisplay, AdvancementFrame, AdvancementsUpdate,
 };
-use eternal_input::chat_component::Component;
+use eternal_text::chat_component::Component;
 use eternal_text::text::format_component_spans;
 use pomme_protocol::ClientRegistry;
 use pomme_protocol::codec::{DecodeResult, MAX_STRING_LENGTH, Reader};

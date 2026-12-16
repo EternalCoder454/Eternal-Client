@@ -1,19 +1,19 @@
 //! The boot screen: the loading splash on a bare GPU context, before any game
 //! asset exists to build the full `Renderer` from.
 
+use eternal_resources::ResourceManager;
 use eternal_text::font::FontSources;
 use winit::window::Window;
 
 use super::pipelines::menu_overlay::MenuOverlayPipeline;
 use super::{RendererError, rhi};
-use crate::resources::ResourceManager;
 
 const PARTS_TAKEN: &str = "boot screen parts are taken only by `into_parts`";
 
 pub struct BootScreen {
     /// Taken by [`Self::into_parts`] when the renderer is built on them.
     parts: Option<BootParts>,
-    vsync: crate::renderer::vsync_mode::VsyncMode,
+    vsync: eternal_rhi::vsync_mode::VsyncMode,
 }
 
 pub struct BootParts {
@@ -28,7 +28,7 @@ impl BootScreen {
         window: &Window,
         resources: &dyn ResourceManager,
         font_sources: FontSources<'_>,
-        vsync: crate::renderer::vsync_mode::VsyncMode,
+        vsync: eternal_rhi::vsync_mode::VsyncMode,
     ) -> Result<Self, RendererError> {
         let (ctx, swapchain, frames, menu) = bring_up(window, resources, font_sources, vsync)?;
         Ok(Self {
@@ -72,7 +72,7 @@ impl BootScreen {
         )
     }
 
-    pub fn vsync(&self) -> crate::renderer::vsync_mode::VsyncMode {
+    pub fn vsync(&self) -> eternal_rhi::vsync_mode::VsyncMode {
         self.vsync
     }
 
@@ -93,7 +93,7 @@ pub fn bring_up(
     window: &Window,
     resources: &dyn ResourceManager,
     font_sources: FontSources<'_>,
-    vsync: crate::renderer::vsync_mode::VsyncMode,
+    vsync: eternal_rhi::vsync_mode::VsyncMode,
 ) -> Result<
     (
         rhi::backend::Context,

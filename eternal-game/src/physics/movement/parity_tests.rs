@@ -2,10 +2,10 @@
 //! from vanilla's `LivingEntity.travelInLava` / `travelInWater` / `travelInAir`
 //! and `Entity.move` (26.4), in the same float and double operations.
 
+use eternal_core::mob_effect::{MOB_EFFECTS, MobEffectInstance};
 use glam::dvec3;
 
 use super::*;
-use crate::mob_effect::{MOB_EFFECTS, MobEffectInstance};
 use crate::world::block_entity_anim::BlockEntityAnimStore;
 use crate::world::border::{WorldBorder, WorldBorderInit};
 

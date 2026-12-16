@@ -6,13 +6,14 @@
 //! while the game keeps drawing. The GPU upload and swap stay on the main
 //! thread (`Renderer::reload_assets`).
 
+use eternal_game::world::block::model::ModelInputs;
+use eternal_game::world::block::render_assets::BlockRenderAssets;
+use eternal_resources::ResourceManager;
+use eternal_shaderpack::ShaderPack;
+
 use super::pipelines::menu_overlay::PreparedFontAtlas;
 use super::pipelines::shaderpack::PackPrograms;
 use super::{PreparedResources, chunk};
-use crate::resources::ResourceManager;
-use crate::shaderpack::ShaderPack;
-use crate::world::block::model::ModelInputs;
-use crate::world::block::render_assets::BlockRenderAssets;
 
 /// What a reload reads from the resource view; owns everything, so it can move
 /// to another thread.

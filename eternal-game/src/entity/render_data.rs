@@ -32,7 +32,7 @@ pub fn equipment_render_info(item: &ItemStack) -> Option<ArmorRenderInfo> {
     // Eternal: a custom item texture rule's armor or elytra asset.
     let asset_id = item
         .as_present()
-        .and_then(crate::world::block::cit::armor_asset_for)
+        .and_then(eternal_bake::cit::armor_asset_for)
         .map_or(asset_id, Into::into);
     let dyed_color = item
         .component::<DyedColor>()

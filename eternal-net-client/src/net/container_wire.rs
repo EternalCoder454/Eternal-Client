@@ -3,7 +3,7 @@
 //! menu ids are remapped from the wire version's.
 
 use crossbeam_channel::Sender;
-use eternal_input::chat_component::ComponentText;
+use eternal_text::chat_component::ComponentText;
 use pomme_item::ItemStack;
 use pomme_item::components::EquipmentSlot;
 use pomme_protocol::codec::DecodeResult;

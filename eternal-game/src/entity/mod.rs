@@ -30,6 +30,10 @@ pub mod wither;
 use std::collections::HashMap;
 
 use dimensions::EntityDimensions;
+use eternal_core::attribute::AttributeMap;
+use eternal_core::components::{LookDirection, Position};
+use eternal_world::block_shape::CollisionContext;
+use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
 use pomme_item::ItemStack;
 use pomme_item::components::{EquipmentSlot, nbt_int};
@@ -39,17 +43,13 @@ use pomme_registry::builtin::{EntityKind, ItemKind};
 use rare::{Equipment, Rare, SnifferSim};
 use simdnbt::owned::NbtCompound;
 
-use crate::attribute::AttributeMap;
-use crate::entity::components::{LookDirection, Position};
 use crate::entity::render_data::{ARMOR_SLOTS, ArmorRenderInfo, armor_render_info};
 use crate::entity::variants::named_variant_index;
 use crate::entity::villager::{VillagerKind, VillagerProfession};
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::physics::aabb::Aabb;
-use crate::physics::block_shape::CollisionContext;
 use crate::physics::collision::resolve_collision;
-use crate::position::{BlockPos, ChunkPos};
 use crate::world::block::{BlockStateTable, FluidKind};
 use crate::world::chunk::ChunkStore;
 
@@ -774,7 +774,7 @@ fn is_baby_kind(kind: EntityKind) -> bool {
 /// every subclass index up by one; older wire versions are lifted to the
 /// 26.x numbering so `apply_entity_data` matches one index per field.
 fn normalize_ageable_index(kind: EntityKind, index: u8) -> u8 {
-    normalize_ageable_index_at(kind, index, crate::version::session_protocol())
+    normalize_ageable_index_at(kind, index, eternal_core::version::session_protocol())
 }
 
 fn normalize_ageable_index_at(kind: EntityKind, index: u8, protocol: i32) -> u8 {
@@ -799,7 +799,7 @@ fn normalize_ageable_index_at(kind: EntityKind, index: u8, protocol: i32) -> u8 
 /// translator strips them). Older wire versions are lifted to the 26.x
 /// numbering so `apply_entity_data` matches one index per field.
 pub fn normalize_player_index(kind: EntityKind, index: u8) -> u8 {
-    normalize_player_index_at(kind, index, crate::version::session_protocol())
+    normalize_player_index_at(kind, index, eternal_core::version::session_protocol())
 }
 
 fn normalize_player_index_at(kind: EntityKind, index: u8, protocol: i32) -> u8 {
@@ -1066,7 +1066,7 @@ pub struct LivingEntity {
     pub death_time: u32,
     pub age_in_ticks: u32,
     pub custom_name: Option<String>,
-    pub custom_name_spans: Option<Vec<crate::text_span::TextSpan>>,
+    pub custom_name_spans: Option<Vec<eternal_text::text_span::TextSpan>>,
     pub custom_name_visible: bool,
     /// Mob is targeting/attacking (metadata mob-flags bit 0x04). Raises
     /// zombie/skeleton arms.
@@ -1835,7 +1835,7 @@ impl LivingEntity {
         };
         let scale = self
             .attributes
-            .value(crate::attribute::AttributeKind::Scale)
+            .value(eternal_core::attribute::AttributeKind::Scale)
             .unwrap_or(1.0);
         height * scale as f32
     }
@@ -2535,7 +2535,7 @@ impl ItemEntityStore {
     pub fn tick(
         &mut self,
         chunk_store: &ChunkStore,
-        block_state_table: crate::world::block::BlockStateTable,
+        block_state_table: eternal_world::block::BlockStateTable,
     ) {
         for (&id, entity) in self.items.iter_mut() {
             entity.prev_position = entity.position;
@@ -2601,7 +2601,7 @@ fn tick_item_physics(
     id: i32,
     entity: &mut ItemEntity,
     chunk_store: &ChunkStore,
-    block_state_table: crate::world::block::BlockStateTable,
+    block_state_table: eternal_world::block::BlockStateTable,
 ) {
     // Don't simulate (and fall) through unloaded terrain.
     if !chunk_loaded(chunk_store, *entity.position) {
@@ -2728,7 +2728,7 @@ impl EntityStore {
         };
         entity.sleeping_pos = pos;
         if let Some(pos) = pos {
-            entity.position = crate::world::block::sleeping_position(pos).into();
+            entity.position = eternal_world::block::sleeping_position(pos).into();
         }
     }
 
@@ -3080,7 +3080,7 @@ impl EntityStore {
         &mut self,
         id: i32,
         name: Option<String>,
-        spans: Option<Vec<crate::text_span::TextSpan>>,
+        spans: Option<Vec<eternal_text::text_span::TextSpan>>,
     ) {
         if let Some(entity) = self.living.get_mut(&id) {
             entity.custom_name = name;

@@ -2,20 +2,20 @@
 //! tick every boat runs on the client, and the buoyancy, steering and move a
 //! boat runs on the client of the player steering it.
 
+use eternal_core::util::clamped_lerp;
+use eternal_world::block_shape::{CollisionContext, collision_shape};
+use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 
 use crate::entity::LivingEntity;
 use crate::entity::dimensions::EntityDimensions;
 use crate::physics::aabb::Aabb;
-use crate::physics::block_shape::{CollisionContext, collision_shape};
 use crate::physics::collision::{CollisionWorld, no_collision, resolve_collision};
 use crate::physics::movement::{
     Bouncer, DEG_TO_RAD, block_bounce, check_supporting_block, collided_axes,
     entity_block_speed_factor, mth_cos, mth_sin, on_pos_of, restitute_after_collisions,
 };
 use crate::player::{is_water_block, water_contact};
-use crate::position::BlockPos;
-use crate::util::clamped_lerp;
 use crate::world::block::{BlockStateTable, BlockTags, FluidKind};
 use crate::world::chunk::ChunkStore;
 
@@ -113,12 +113,12 @@ pub fn passenger_attachment(
     passenger_is_animal: bool,
 ) -> DVec3 {
     let height = EntityDimensions::of(boat.entity_type).height;
-    let ride_height = if crate::entity::is_raft(boat.entity_type) {
+    let ride_height = if eternal_models::entity_model::is_raft(boat.entity_type) {
         height * 0.888_888_9
     } else {
         height / 3.0
     };
-    let mut offset = if crate::entity::is_chest_boat(boat.entity_type) {
+    let mut offset = if eternal_models::entity_model::is_chest_boat(boat.entity_type) {
         0.15
     } else {
         0.0
@@ -134,7 +134,7 @@ pub fn passenger_attachment(
 
 /// Vanilla `AbstractBoat.getMaxPassengers`.
 pub fn max_passengers(kind: pomme_registry::builtin::EntityKind) -> usize {
-    if crate::entity::is_chest_boat(kind) {
+    if eternal_models::entity_model::is_chest_boat(kind) {
         1
     } else {
         2
@@ -486,7 +486,7 @@ fn control_boat(boat: &mut LivingEntity) {
     let yaw = boat.body_y_rot_deg + sim.delta_rotation;
     boat.body_y_rot_deg = yaw;
     boat.head_y_rot_deg = yaw;
-    boat.look_dir = crate::entity::components::LookDirection::new(yaw, boat.look_dir.x_rot_deg());
+    boat.look_dir = eternal_core::components::LookDirection::new(yaw, boat.look_dir.x_rot_deg());
     if up {
         acceleration += 0.04;
     }
@@ -569,9 +569,10 @@ fn move_boat(boat: &mut LivingEntity, world: CollisionWorld<'_>, tags: &BlockTag
 
 #[cfg(test)]
 mod tests {
+    use eternal_core::components::{LookDirection, Position};
+
     use super::*;
     use crate::entity::EntityKind;
-    use crate::entity::components::{LookDirection, Position};
 
     fn floor(block: &str, water_layers: i32) -> (ChunkStore, BlockStateTable) {
         let table = BlockStateTable::native();

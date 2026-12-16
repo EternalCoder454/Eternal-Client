@@ -4,9 +4,11 @@
 //! with a one-instance origin per block, like vanilla's `solidMovingBlock`,
 //! `cutoutMovingBlock` and `translucentMovingBlock` render types.
 
+use eternal_rhi as rhi;
+
 use super::buffer::{ChunkMeta, Layer};
 use super::mesher::{MovingBlockMesh, PackedQuad};
-use crate::{MAX_FRAMES_IN_FLIGHT, rhi};
+use crate::MAX_FRAMES_IN_FLIGHT;
 
 /// One moving block's mesh and the cell its vertices are relative to.
 pub struct MovingBlockRender {

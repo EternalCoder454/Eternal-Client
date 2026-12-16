@@ -6,12 +6,12 @@
 
 use std::collections::HashMap;
 
+use eternal_world::block::direction::Direction;
+use eternal_world::position::BlockPos;
 use pomme_block::BlockState;
 use simdnbt::owned::NbtCompound;
 
-use crate::position::BlockPos;
 use crate::world::block::block_registry::BlockRegistry;
-use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateTable, PushReaction};
 
 /// Vanilla `PistonStructureResolver.MAX_PUSH_DEPTH`.

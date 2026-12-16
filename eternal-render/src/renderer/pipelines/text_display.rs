@@ -1,12 +1,12 @@
 //! Text displays: vanilla `DisplayRenderer.TextDisplayRenderer.submitInner`,
 //! the text wrapped to its line width, centred over its background.
 
+use eternal_game::entity::display::Align;
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use eternal_text::font::GlyphMap;
 use eternal_text::text::{TextSpan, font_spans};
 use glam::{Mat4, Vec3};
 
-use crate::entity::display::Align;
-use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::pipelines::world_text::{
     WorldTextVertices, push_quad, push_spans, spans_advance, spans_width,
 };

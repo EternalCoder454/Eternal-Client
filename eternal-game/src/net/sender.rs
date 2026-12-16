@@ -82,9 +82,9 @@ impl PacketSender {
         recipe_display_id: RecipeDisplayId,
         use_max_items: bool,
     ) -> bool {
-        if crate::version::session_protocol() < 768 {
+        if eternal_core::version::session_protocol() < 768 {
             tracing::warn!(
-                protocol = crate::version::session_protocol(),
+                protocol = eternal_core::version::session_protocol(),
                 "recipe placement is unavailable on pre-1.21.2 recipe protocol"
             );
             return false;
@@ -116,9 +116,9 @@ impl PacketSender {
     }
 
     pub fn recipe_book_seen_recipe(&self, recipe_display_id: RecipeDisplayId) -> bool {
-        if crate::version::session_protocol() < 768 {
+        if eternal_core::version::session_protocol() < 768 {
             tracing::warn!(
-                protocol = crate::version::session_protocol(),
+                protocol = eternal_core::version::session_protocol(),
                 "recipe-book seen action is unavailable on pre-1.21.2 recipe protocol"
             );
             return false;

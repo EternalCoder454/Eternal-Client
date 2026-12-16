@@ -31,12 +31,6 @@ pub mod trade;
 pub mod user;
 pub mod world;
 
-pub use eternal_audio as audio;
-pub use eternal_core::{attribute, mob_effect, shrink, util, version};
-pub use eternal_resources as resources;
-pub use eternal_text::{lang, text_span};
-pub use eternal_world::position;
-
 /// The renderer crates the game state reads: terrain lighting and the entity
 /// and block entity models.
 pub mod renderer {

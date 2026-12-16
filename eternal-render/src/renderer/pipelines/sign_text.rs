@@ -1,16 +1,16 @@
 //! Sign text: vanilla `AbstractSignRenderer.submitSignText` with
 //! `StandingSignRenderer`'s and `HangingSignRenderer`'s text transforms.
 
+use eternal_game::world::block_entity::{SignBlock, SignText};
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use eternal_text::font::GlyphMap;
 use eternal_text::text::{TextSpan, font_spans, format_component_spans, rgb};
+use eternal_world::position::BlockPos;
 use glam::{DVec3, Mat4, Vec3};
 
-use crate::position::BlockPos;
-use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::pipelines::world_text::{
     MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_spans, spans_advance, spans_width,
 };
-use crate::world::block_entity::{SignBlock, SignText};
 
 /// A sign to draw (vanilla `SignRenderState`).
 pub struct SignRenderInfo {

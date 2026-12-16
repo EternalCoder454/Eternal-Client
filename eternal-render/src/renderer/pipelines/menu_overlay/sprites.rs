@@ -557,7 +557,7 @@ pub fn bedrock_ui_aliases() -> std::collections::BTreeMap<ResourceId, std::path:
 /// texels. Only the single-number form is read; anything else is unsliced.
 pub(super) fn bedrock_nine_slice(resources: &dyn ResourceManager, stem: &str) -> f32 {
     let id = bedrock_ui_id(stem, "json");
-    crate::assets::resource_content(resources, &id)
+    eternal_resources::assets::resource_content(resources, &id)
         .ok()
         .and_then(|content| content.open().ok())
         .and_then(|json| serde_json::from_reader::<_, serde_json::Value>(json).ok())

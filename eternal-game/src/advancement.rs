@@ -9,7 +9,7 @@ const HEADER_COLOR_CHALLENGE: [f32; 4] = rgb(0xFF88FF); // vanilla -30465
 const HEADER_COLOR_NORMAL: [f32; 4] = rgb(0xFFFF00); // vanilla -256
 
 fn translate(key: &'static str) -> &'static str {
-    crate::lang::translate(key).unwrap_or(key)
+    eternal_text::lang::translate(key).unwrap_or(key)
 }
 
 #[derive(Clone, Copy, PartialEq)]

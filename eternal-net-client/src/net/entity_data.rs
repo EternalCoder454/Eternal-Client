@@ -4,7 +4,8 @@
 use crossbeam_channel::Sender;
 use eternal_game::entity::MetaValue;
 use eternal_game::entity::villager::{VillagerKind, VillagerProfession};
-use eternal_input::chat_component::ComponentText;
+use eternal_game::net::registry_holder::RegistryHolder;
+use eternal_text::chat_component::ComponentText;
 use eternal_world::position::BlockPos;
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_protocol::codec::{DecodeResult, Reader};
@@ -16,7 +17,6 @@ use pomme_registry::builtin::EntityKind;
 use super::handler::{send_ordered, variant_index};
 use super::translate::Translation;
 use super::{NetworkEvent, item_codec};
-use crate::net::registry_holder::RegistryHolder;
 
 /// Decodes a `set_entity_data`; `None` for any other packet.
 pub fn handle_raw_entity_data(
@@ -223,7 +223,7 @@ fn send_data_value(
 
 /// A text component's NBT as plain text and white-based styled spans, its
 /// legacy `§` codes applied as `Font` applies them.
-fn styled_text(nbt: &[u8]) -> Result<(String, Vec<eternal_text::text::TextSpan>), String> {
+fn styled_text(nbt: &[u8]) -> Result<(String, Vec<eternal_text::text_span::TextSpan>), String> {
     let component = super::chat::read_component(nbt, &mut 0)?;
     let spans = eternal_text::text::format_component_spans(&component, [1.0, 1.0, 1.0, 1.0]);
     Ok((

@@ -38,7 +38,7 @@ async fn fetch_profile<T: serde::de::DeserializeOwned>(
     url: impl reqwest::IntoUrl,
     who: &str,
 ) -> Result<T, String> {
-    let response = crate::net::http::get(url)
+    let response = eternal_http::get(url)
         .await
         .map_err(pomme_auth::error_chain)?;
     if matches!(
@@ -190,7 +190,7 @@ fn is_allowed_texture_url(url: &str) -> bool {
 }
 
 async fn fetch_skin_image(skin_url: &str) -> Result<(Vec<u8>, u32, u32), String> {
-    let skin_bytes = crate::net::http::get(skin_url)
+    let skin_bytes = eternal_http::get(skin_url)
         .await
         .map_err(pomme_auth::error_chain)?
         .error_for_status()

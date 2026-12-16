@@ -3,13 +3,14 @@ use std::mem::offset_of;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use eternal_rhi as rhi;
+use eternal_rhi::IndirectDrawFeatures;
 use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
 
 use super::mesher::{ChunkAABB, ChunkMeshData, PackedQuad, SectionMesh};
 use super::tlsf::Tlsf;
-use crate::rhi::IndirectDrawFeatures;
-use crate::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
+use crate::{MAX_FRAMES_IN_FLIGHT, shader, util};
 
 /// An arena: half of vanilla's 128 MiB vertex heap (`UberGpuBuffer`) at the
 /// vanilla format's 16-byte vertex. Eternal: the arenas fill one at a time and

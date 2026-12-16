@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use eternal_rhi as rhi;
+use eternal_rhi::IndirectDrawFeatures;
 use eternal_world::position::ChunkPos;
 use glam::DVec3;
 
@@ -20,8 +22,7 @@ use super::section::{LEVELS, SIDE, SectionKey};
 use super::worker::DistantUpdate;
 use crate::chunk::buffer::DrawCommand;
 use crate::chunk::tlsf::Tlsf;
-use crate::rhi::IndirectDrawFeatures;
-use crate::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
+use crate::{MAX_FRAMES_IN_FLIGHT, shader, util};
 
 /// The sizes and markers the shaders share.
 pub mod consts {

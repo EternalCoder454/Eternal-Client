@@ -13,10 +13,9 @@ impl Renderer {
         frame: usize,
         mode: &RenderMode,
     ) -> bool {
+        use eternal_shaderpack::programs::Stage;
         use pipelines::entity_renderer::PackLayer;
         use pipelines::shaderpack::{PackFrame, PackGeometry, PackRenderer};
-
-        use crate::shaderpack::programs::Stage;
         let RenderMode::World {
             sky,
             moving_blocks,
@@ -50,9 +49,9 @@ impl Renderer {
             self.swapchain.extent.height as f32,
         ];
         let dimension = match sky.skybox {
-            crate::world::environment::Skybox::Overworld => "minecraft:overworld",
-            crate::world::environment::Skybox::End => "minecraft:the_end",
-            crate::world::environment::Skybox::None => "minecraft:the_nether",
+            eternal_game::world::environment::Skybox::Overworld => "minecraft:overworld",
+            eternal_game::world::environment::Skybox::End => "minecraft:the_end",
+            eternal_game::world::environment::Skybox::None => "minecraft:the_nether",
         };
         let Some((files, built)) = &mut self.shader_pack else {
             return false;

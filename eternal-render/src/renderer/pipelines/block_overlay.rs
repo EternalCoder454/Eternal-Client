@@ -1,17 +1,17 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use eternal_game::world::block::model::{BakedQuad, Direction, direction_from_positions};
+use eternal_game::world::block::render_assets::{BlockRenderView, ModelSeed};
+use eternal_models::entity_model::EntityVertex;
+use eternal_resources::{ResourceId, ResourceManager, resource_id};
+use eternal_terrain::chunk::mesher::{CUBE_FACE_DIRS, cube_face_geometry};
+use eternal_world::block::BlockStateData;
+use eternal_world::position::BlockPos;
 use glam::{Quat, Vec3};
 use pomme_block::BlockState;
 
-use crate::position::BlockPos;
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::mesher::{CUBE_FACE_DIRS, cube_face_geometry};
-use crate::renderer::entity_model::EntityVertex;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
-use crate::resources::{ResourceId, ResourceManager, resource_id};
-use crate::world::block::BlockStateData;
-use crate::world::block::model::{BakedQuad, Direction, direction_from_positions};
-use crate::world::block::render_assets::{BlockRenderView, ModelSeed};
 
 const STAGE_COUNT: u32 = 10;
 /// Vertex-buffer capacity (a multiple of 6). Block models stay well under this;
@@ -274,7 +274,7 @@ fn pack_overlay_vertices(built: &[OverlayVertex]) -> Vec<EntityVertex> {
                 .fold([f32::MAX; 2], |m, v| [m[0].min(v.uv[0]), m[1].min(v.uv[1])]);
             let tile = min.map(|m| (m + 1e-4).floor());
             let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(face[i.min(face.len() - 1)].position));
-            let normal = crate::renderer::entity_model::pack_normal((b - a).cross(c - a));
+            let normal = eternal_models::entity_model::pack_normal((b - a).cross(c - a));
             face.iter().map(move |v| {
                 let u = (v.uv[0] - tile[0]).clamp(0.0, 1.0);
                 let w = (v.uv[1] - tile[1]).clamp(0.0, 1.0) / STAGE_COUNT as f32;
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn randomized_model_offset_moves_destroy_overlay_with_bamboo() {
-        let block_state_table = crate::world::block::BlockStateTable::native();
+        let block_state_table = eternal_world::block::BlockStateTable::native();
         let bamboo = block_state_table.find_state("bamboo", &[]);
         let block_state_data = block_state_table.block_state_data(bamboo);
         let pos = BlockPos::new(5, 64, -7);

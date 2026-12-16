@@ -7,7 +7,7 @@ use crossbeam_channel::Sender;
 use eternal_core::attribute::{
     AttributeKind, AttributeModifier, AttributeModifierOperation, AttributeSnapshot,
 };
-use eternal_input::chat_component::ComponentText;
+use eternal_text::chat_component::ComponentText;
 use pomme_protocol::codec::DecodeResult;
 use pomme_protocol::player::{self, PlayerPacket};
 

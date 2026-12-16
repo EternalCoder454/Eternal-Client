@@ -1,6 +1,7 @@
 use eternal_resources::{ResourceId, ResourceManager};
+use eternal_rhi as rhi;
 
-use super::{MAX_FRAMES_IN_FLIGHT, rhi};
+use super::MAX_FRAMES_IN_FLIGHT;
 
 /// A texture holding `pixels`, ready for shaders to read.
 pub fn create_sampled_texture(

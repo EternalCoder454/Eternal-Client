@@ -3,6 +3,8 @@
 // each as the 26.4 wire stack the harness wrote; it goes through the same
 // 26.4-to-native item translation a joined server's stacks do.
 
+use eternal_game::net::item_codec::hashed_stack;
+use eternal_game::net::registry_holder::RegistryHolder;
 use pomme_item::ItemStack;
 use pomme_protocol::codec::Reader;
 use pomme_protocol::item::ItemCodec;
@@ -10,8 +12,6 @@ use pomme_registry::Identifier;
 use pomme_registry::builtin::DataComponentKind;
 
 use super::item_hash_vanilla_data::{CASES, REGISTRIES};
-use crate::net::item_codec::hashed_stack;
-use crate::net::registry_holder::RegistryHolder;
 
 fn holder() -> RegistryHolder {
     let mut holder = RegistryHolder::default();

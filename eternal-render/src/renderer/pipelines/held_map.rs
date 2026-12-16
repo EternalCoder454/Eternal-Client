@@ -5,11 +5,11 @@
 
 use std::f32::consts::PI;
 
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{Mat4, Vec3};
 
 use super::hand::{arm_invert, arm_part, player_arm_model};
 use super::map::{MapPipeline, MapQuad, MapTexture, MapVertex};
-use crate::renderer::chunk::block_lighter::LightLevels;
 
 /// An arm to draw for a held map: its model matrix, the arm's part pose
 /// included.

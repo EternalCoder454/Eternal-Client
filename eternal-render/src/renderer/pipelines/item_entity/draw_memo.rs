@@ -13,13 +13,13 @@
 // frame.
 use std::sync::Arc;
 
+use eternal_game::world::block::item_model::DisplayContext;
 use foldhash::HashMap;
 use glam::Mat4;
 use pomme_item::ItemStackData;
 use pomme_registry::builtin::ItemKind;
 
 use super::BlockModel;
-use crate::world::block::item_model::DisplayContext;
 
 /// `Renderer::item_context_draw`'s answer: mesh key, tints, display
 /// transform; `None` when the stack draws nothing.
@@ -170,7 +170,7 @@ mod tests {
         let mut memo = ItemDrawMemo::default();
         let model = BlockModel {
             mesh: "glow_map".into(),
-            emitted: crate::renderer::chunk::block_lighter::LightLevels::new(0, 0),
+            emitted: eternal_terrain::chunk::block_lighter::LightLevels::new(0, 0),
             tints: Arc::from([]),
             transform: Mat4::IDENTITY,
         };

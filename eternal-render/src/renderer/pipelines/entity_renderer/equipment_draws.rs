@@ -135,7 +135,7 @@ impl EntityRenderer {
                 let layers = self.equipment_layers(chest, |asset| &asset.wings);
                 // Eternal: the `elytra` rig, vanilla `ElytraModel.setupAnim`.
                 let anim = |model: &BakedEntityModel| {
-                    use crate::renderer::optifine_entity::anim::{Inputs, Param};
+                    use eternal_models::optifine_entity::anim::{Inputs, Param};
                     let mut inputs = Inputs::default();
                     inputs.set(Param::RigWingX, v.info.elytra_rot.x);
                     inputs.set(Param::RigWingY, v.info.elytra_rot.y);

@@ -1,9 +1,9 @@
 //! Vanilla `EntityRenderer.getPackedLightCoords`: an entity's light, read at
 //! its light probe (the eye), with each renderer's `getBlockLightLevel`.
 
+use eternal_core::components::Position;
 use pomme_registry::builtin::EntityKind;
 
-use crate::entity::components::Position;
 use crate::renderer::chunk::block_lighter::{LightLevels, LightSource};
 
 /// The light an entity of `kind` renders with, its eye at `eye`. `on_fire` is
@@ -80,8 +80,9 @@ fn block_light_level(kind: EntityKind, block: u8, dark_ticks: i32) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use eternal_world::block::BlockStateData;
+
     use super::*;
-    use crate::world::block::BlockStateData;
 
     /// Sky 12 and block 3 everywhere but y = 0, which is sky 0 and block 9.
     struct Levels;

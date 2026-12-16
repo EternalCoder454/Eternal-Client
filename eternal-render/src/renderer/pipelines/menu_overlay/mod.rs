@@ -2,16 +2,16 @@ use std::collections::HashMap;
 use std::io::{self, Read};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use eternal_game::player::default_skin;
+use eternal_game::world::block::item_model::ItemHolder;
+use eternal_resources::assets::load_resource_image;
+use eternal_resources::pack_resources::{POMME_ICON, POMME_ICONS_FONT, POMME_UI_FONT};
+use eternal_resources::{ResourceError, ResourceId, ResourceManager, resource_id};
 use eternal_text::font::{FontSources, GLYPH_ATLAS_SIZE, GlyphInfo, GlyphMap};
 use eternal_text::text::{InlineObject, PREFIX_CODE, TextSpan, font_spans};
 
-use crate::assets::load_resource_image;
-use crate::player::default_skin;
 use crate::renderer::pipelines::core_gui;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, packing, rhi, shader, util};
-use crate::resources::pack_resources::{POMME_ICON, POMME_ICONS_FONT, POMME_UI_FONT};
-use crate::resources::{ResourceError, ResourceId, ResourceManager, resource_id};
-use crate::world::block::item_model::ItemHolder;
 
 mod font_atlas;
 #[allow(unused_imports)]

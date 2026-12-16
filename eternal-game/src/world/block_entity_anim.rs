@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::position::BlockPos;
+use eternal_world::position::BlockPos;
 
 /// Open/close animation for containers whose lid swings (chest) or translates
 /// (shulker box). One instance per BE position; the same shape is reused for

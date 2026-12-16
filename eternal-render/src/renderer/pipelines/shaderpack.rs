@@ -8,11 +8,21 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use eternal_models::entity_model::EntityVertex;
+use eternal_shaderpack::alpha_test::AlphaTest;
+use eternal_shaderpack::compute::CompiledCompute;
+use eternal_shaderpack::directives::{
+    BufferSettings, ShadowSettings, TargetSettings, buffer_index, shadow_buffer_index,
+};
+use eternal_shaderpack::expr::Value;
+use eternal_shaderpack::glsl::translate::{SamplerKind, Translated, UniformType};
+use eternal_shaderpack::prelude::Geometry;
+use eternal_shaderpack::programs::{Gbuffers, Stage};
+use eternal_shaderpack::uniforms::CustomUniforms;
+use eternal_terrain::chunk::atlas::TextureAtlas;
+use eternal_terrain::chunk::buffer::CHUNK_VERTEX_BUFFERS;
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3, Vec4};
 
-use crate::renderer::chunk::atlas::TextureAtlas;
-use crate::renderer::chunk::buffer::CHUNK_VERTEX_BUFFERS;
-use crate::renderer::entity_model::EntityVertex;
 use crate::renderer::pipelines::entity_renderer::{PackShadow, SWIRL_BLEND};
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::pipelines::particle::ParticleVertex;
@@ -21,16 +31,6 @@ use crate::renderer::pipelines::sky::{
 };
 use crate::renderer::rhi::{self, TextureTransition, TextureUse};
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, util};
-use crate::shaderpack::alpha_test::AlphaTest;
-use crate::shaderpack::compute::CompiledCompute;
-use crate::shaderpack::directives::{
-    BufferSettings, ShadowSettings, TargetSettings, buffer_index, shadow_buffer_index,
-};
-use crate::shaderpack::expr::Value;
-use crate::shaderpack::glsl::translate::{SamplerKind, Translated, UniformType};
-use crate::shaderpack::prelude::Geometry;
-use crate::shaderpack::programs::{Gbuffers, Stage};
-use crate::shaderpack::uniforms::CustomUniforms;
 use crate::shaderpack::{self, CompiledProgram, PackError, ProgramText, ShaderPack};
 
 /// Buffers a pack can name, `colortex0` to `colortex31`.
@@ -1367,7 +1367,7 @@ impl PackRenderer {
         let ids = states.states();
         let ids = &ids[..ids
             .len()
-            .min(crate::renderer::chunk::mesher::MAX_BLOCK_STATES)];
+            .min(eternal_terrain::chunk::mesher::MAX_BLOCK_STATES)];
         buffer.write(bytemuck::bytes_of(&[states.up_shade, 0.0f32, 0.0, 0.0]));
         buffer.write_at(16, bytemuck::cast_slice(ids));
     }
@@ -1483,7 +1483,7 @@ impl PackRenderer {
             // Eternal: the terrain layer's alpha reference.
             Some(g) if g.drawn() == PackGeometry::Terrain => Some(rhi::PushConstants {
                 visibility: rhi::ShaderStages::FRAGMENT,
-                size: crate::shaderpack::alpha_test::LAYER_PUSH_SIZE,
+                size: eternal_shaderpack::alpha_test::LAYER_PUSH_SIZE,
             }),
             _ if sky => Some(rhi::PushConstants {
                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT,
@@ -1614,7 +1614,7 @@ impl PackRenderer {
         // pass: measured at 4K it cost 0.2 ms more there.
         let early_fragment = match geometry {
             Some(PackGeometry::Terrain) => {
-                crate::shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
+                eternal_shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
             }
             _ => None,
         };
@@ -2893,7 +2893,7 @@ fn buffer_clear(settings: &BufferSettings, index: u8, default: Clear) -> Clear {
 /// `PommeFrame`'s buffer for each frame in flight.
 /// [`PackRenderer::block_states`]' size: a `vec4` header (x the up-face
 /// shade), then a `uint` per block state the terrain vertex can name.
-const BLOCK_STATES_BYTES: u64 = (16 + 4 * crate::renderer::chunk::mesher::MAX_BLOCK_STATES) as u64;
+const BLOCK_STATES_BYTES: u64 = (16 + 4 * eternal_terrain::chunk::mesher::MAX_BLOCK_STATES) as u64;
 
 fn create_frame_buffers(device: &rhi::backend::Device) -> Vec<rhi::backend::Buffer> {
     util::create_per_frame_host_buffers(
@@ -3204,7 +3204,7 @@ fn create_noise(device: &rhi::backend::Device) -> rhi::backend::Texture {
 fn upload_pack_image(
     device: &rhi::backend::Device,
     label: &str,
-    image: &crate::shaderpack::custom_textures::PackImage,
+    image: &eternal_shaderpack::custom_textures::PackImage,
 ) -> rhi::backend::Texture {
     util::create_sampled_texture(device, label, &image.rgba, image.width, image.height)
 }

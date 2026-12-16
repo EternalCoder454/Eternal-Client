@@ -8,12 +8,11 @@
 //! pass that writes one and the next that reads it only need a memory
 //! barrier between them ([`PackImages::barrier`]).
 
+use eternal_rhi as rhi;
+use eternal_rhi::backend::BindingResource;
 pub use eternal_shaderpack::glsl::translate::IMAGE_SET;
 use eternal_shaderpack::images::ImageDecl;
 use rhi::{TextureTransition, TextureUse};
-
-use crate::renderer::rhi;
-use crate::renderer::rhi::backend::BindingResource;
 
 /// One declared image on the GPU.
 struct Image {
@@ -228,7 +227,7 @@ impl PackImages {
 
     fn release(&mut self, device: &rhi::backend::Device) {
         if let Some(group) = self.group.take() {
-            crate::renderer::util::destroy_bind_groups(device, [group]);
+            eternal_terrain::util::destroy_bind_groups(device, [group]);
         }
         for image in self.images.drain(..) {
             image.texture.destroy(device);
@@ -368,9 +367,9 @@ impl PackBuffers {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         if let Some(group) = self.group.take() {
-            crate::renderer::util::destroy_bind_groups(device, [group]);
+            eternal_terrain::util::destroy_bind_groups(device, [group]);
         }
-        crate::renderer::util::destroy_buffers(device, &mut self.buffers);
+        eternal_terrain::util::destroy_buffers(device, &mut self.buffers);
         self.layout.destroy(device);
     }
 }

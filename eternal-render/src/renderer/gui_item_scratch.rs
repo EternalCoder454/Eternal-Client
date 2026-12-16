@@ -3,9 +3,10 @@
 
 use std::collections::HashMap;
 
+use eternal_game::world::block::model::DisplayTransform;
+
 use super::pipelines::gui_item_atlas::Slot;
 use super::pipelines::menu_overlay::ItemIcon;
-use crate::world::block::model::DisplayTransform;
 
 /// One icon to bake this frame.
 pub struct BakeJob {

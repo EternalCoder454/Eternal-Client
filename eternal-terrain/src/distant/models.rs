@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use eternal_bake::model::Direction;
 use eternal_bake::render_assets::{BlockRenderView, Tint};
+use eternal_world::block::direction::Direction;
 use eternal_world::block::{BlockStateData, FluidKind};
 use pomme_block::BlockState;
 

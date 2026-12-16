@@ -2,7 +2,8 @@
 //! through `RenderTypes.linesTranslucent()`, each of the outline shape's
 //! edges a screen-space quad (`rendertype_lines`).
 
-use crate::physics::block_shape::outline_edges;
+use eternal_world::block_shape::outline_edges;
+
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
@@ -55,7 +56,7 @@ pub struct BlockOutlinePipeline {
 /// Eternal: the outline's edges at `origin` (anchor-relative), six vertices
 /// each.
 fn outline_vertices(
-    boxes: &[crate::physics::block_shape::LocalBox],
+    boxes: &[eternal_world::block_shape::LocalBox],
     origin: glam::Vec3,
 ) -> Vec<LineVertex> {
     let mut vertices = Vec::new();
@@ -146,7 +147,7 @@ impl BlockOutlinePipeline {
         &mut self,
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
-        boxes: &[crate::physics::block_shape::LocalBox],
+        boxes: &[eternal_world::block_shape::LocalBox],
         origin: glam::Vec3,
         screen_size: [f32; 2],
     ) {
@@ -171,7 +172,7 @@ impl BlockOutlinePipeline {
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
         pipeline: rhi::backend::RenderPipeline,
-        boxes: &[crate::physics::block_shape::LocalBox],
+        boxes: &[eternal_world::block_shape::LocalBox],
         origin: glam::Vec3,
         screen_size: [f32; 2],
     ) {

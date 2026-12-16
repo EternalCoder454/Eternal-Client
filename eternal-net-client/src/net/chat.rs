@@ -716,7 +716,7 @@ fn read_packed_signature(raw: &[u8], pos: &mut usize) -> Result<PackedSignature,
 fn component_has_non_default_font(component: &Component) -> bool {
     let mut modified = false;
     component.visit_text(
-        &eternal_input::chat_component::ResolvedStyle::default(),
+        &eternal_text::chat_component::ResolvedStyle::default(),
         &mut |_, style| {
             modified |= style.inline_object.is_some()
                 || style.font.as_ref().is_some_and(|font| {
@@ -836,8 +836,8 @@ pub fn ensure_end(raw: &[u8], pos: usize, packet: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use eternal_input::chat_component::ClickEvent;
-    use eternal_text::text::TextSpan;
+    use eternal_text::chat_component::ClickEvent;
+    use eternal_text::text_span::TextSpan;
     use pomme_protocol::version::{NATIVE, VERSIONS};
     use simdnbt::owned::{NbtCompound, NbtList};
 
@@ -948,7 +948,7 @@ mod tests {
     fn style_of<'a>(
         spans: &'a [TextSpan],
         text: &str,
-    ) -> &'a eternal_input::chat_component::ResolvedStyle {
+    ) -> &'a eternal_text::chat_component::ResolvedStyle {
         spans
             .iter()
             .find(|s| s.text == text)
@@ -1652,7 +1652,7 @@ mod tests {
         root.insert(
             "extra",
             NbtTag::List(NbtList::from(vec![
-                eternal_input::chat_component::wrapped(NbtTag::String("[C02 COLORS] ".into())),
+                eternal_text::chat_component::wrapped(NbtTag::String("[C02 COLORS] ".into())),
                 NbtTag::Compound(name),
             ])),
         );
@@ -1715,7 +1715,7 @@ mod tests {
 pub fn accepted_player_chat_tag(
     local_sender: bool,
     signed: bool,
-    body: &crate::net::chat_security::SignedChatBody,
+    body: &eternal_game::net::chat_verify::SignedChatBody,
     now_ms: u64,
     only_secure: bool,
     bindings: &eternal_input::input::KeyBindings,

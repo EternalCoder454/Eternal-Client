@@ -1,5 +1,14 @@
 use std::collections::HashMap;
 
+use eternal_audio::{AudioEngine, CATEGORY_BLOCKS, CATEGORY_PLAYERS, SoundRef};
+use eternal_bake::render_assets::BlockRenderView;
+use eternal_core::attribute::{AttributeKind, AttributeMap};
+use eternal_core::components::{LookDirection, Position};
+use eternal_core::mob_effect::{ActiveMobEffects, MINING_FATIGUE};
+use eternal_world::block::direction::Direction;
+use eternal_world::block::sound::{BlockSounds, block_sounds_for_id};
+use eternal_world::block_shape::{self, LocalBox};
+use eternal_world::position::BlockPos;
 use glam::{DVec3, Vec3};
 use pomme_block::BlockState;
 use pomme_item::ItemStackData;
@@ -13,27 +22,18 @@ use pomme_protocol::wire;
 use pomme_registry::HolderSet;
 use pomme_registry::builtin::{DataComponentKind, EntityKind, ItemKind};
 
-use crate::attribute::{AttributeKind, AttributeMap};
-use crate::audio::{AudioEngine, CATEGORY_BLOCKS, CATEGORY_PLAYERS, SoundRef};
-use crate::entity::components::{LookDirection, Position};
 use crate::entity::{EntityStore, living_entity_aabb};
-use crate::mob_effect::{ActiveMobEffects, MINING_FATIGUE};
 use crate::net::sender::PacketSender;
 use crate::particle::ParticleStore;
 use crate::physics::aabb::{self, Aabb, Axis, Face};
-use crate::physics::block_shape::{self, LocalBox};
 use crate::physics::controls::{Control, PlayerControls};
 use crate::player::entity_interact::{self, Clicker, Taken, Target};
 use crate::player::hand_anim::{EatAnim, HandRenderSelection, UseAnim};
 use crate::player::inventory::item_resource_name;
 use crate::player::item_cooldowns::ItemCooldowns;
-use crate::position::BlockPos;
 use crate::recipe::ItemTags;
 use crate::tool::{LegacyMiningEnchantments, stack_tool, sword_instantly_mines_legacy};
 use crate::world::block::block_registry::BlockRegistry;
-use crate::world::block::model::Direction;
-use crate::world::block::render_assets::BlockRenderView;
-use crate::world::block::sound::{BlockSounds, block_sounds_for_id};
 use crate::world::block::{BlockStateData, BlockStateTable};
 use crate::world::chunk::ChunkStore;
 
@@ -1788,15 +1788,12 @@ impl InteractionState {
     }
 
     /// The use of `hand`'s stack, as its item model reads it.
-    pub fn item_use(
-        &self,
-        hand: InteractionHand,
-    ) -> Option<crate::world::block::item_model::ItemUse> {
+    pub fn item_use(&self, hand: InteractionHand) -> Option<eternal_bake::item_model::ItemUse> {
         let active = self
             .using_item
             .as_ref()
             .filter(|active| active.hand == hand)?;
-        Some(crate::world::block::item_model::ItemUse {
+        Some(eternal_bake::item_model::ItemUse {
             duration: active.duration,
             remaining: active.remaining,
         })
@@ -2190,7 +2187,7 @@ fn interaction_ranges(attributes: &AttributeMap, creative: bool, protocol: i32) 
 /// Vanilla `Player.isWithinBlockInteractionRange`.
 pub fn within_block_interaction_range(
     eye: DVec3,
-    pos: crate::position::BlockPos,
+    pos: eternal_world::position::BlockPos,
     attributes: &AttributeMap,
     creative: bool,
     protocol: i32,
@@ -3027,12 +3024,12 @@ mod tests {
         }
     }
 
+    use eternal_core::attribute::AttributeSnapshot;
+    use eternal_core::mob_effect::{CONDUIT_POWER, HASTE, MobEffectInstance};
     use glam::dvec3;
     use pomme_protocol::version::NATIVE;
 
     use super::*;
-    use crate::attribute::AttributeSnapshot;
-    use crate::mob_effect::{CONDUIT_POWER, HASTE, MobEffectInstance};
     use crate::world::block::{BlockTags, block_tags_for_test};
 
     #[test]
@@ -3616,8 +3613,8 @@ mod tests {
     }
 
     /// The server's tags the item placements read.
-    fn place_tags(table: BlockStateTable) -> crate::world::block::BlockTags {
-        crate::world::block::block_tags_for_test(
+    fn place_tags(table: BlockStateTable) -> eternal_world::block::BlockTags {
+        eternal_world::block::block_tags_for_test(
             table,
             &[
                 (

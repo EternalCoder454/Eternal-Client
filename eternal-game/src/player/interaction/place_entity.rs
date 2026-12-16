@@ -7,6 +7,9 @@
 // `mayUseItemAt` (adventure mode's `can_place_on`); the `fixed` flag of a
 // frame's entity data.
 
+use eternal_world::block::direction::Direction;
+use eternal_world::block_shape::{self, CollisionContext, LocalBox};
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_item::ItemStackData;
 use pomme_registry::builtin::EntityKind;
@@ -19,10 +22,7 @@ use crate::entity::dimensions::EntityDimensions;
 use crate::entity::minecart::{adjusted_to_rails, rail_shape_at};
 use crate::entity::{EntityStore, LivingEntity, boat, is_boat, is_pushable, living_entity_aabb};
 use crate::physics::aabb::Aabb;
-use crate::physics::block_shape::{self, CollisionContext, LocalBox};
 use crate::physics::collision::{self, CollisionWorld};
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateData, BlockStateTable, BlockTags, FluidKind};
 
 /// Vanilla `ItemFrame.createBoundingBox` without a framed map.

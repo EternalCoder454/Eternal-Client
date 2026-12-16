@@ -1,8 +1,9 @@
+use eternal_resources::{ResourceManager, resource_id};
+
 use crate::renderer::camera::{Camera, CameraUniform, CloudMode, MIN_FAR};
 use crate::renderer::pipelines::sky::SkyState;
 use crate::renderer::rhi::{self, VertexFormat};
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, shader, util};
-use crate::resources::{ResourceManager, resource_id};
 
 /// Vertical thickness of the cloud layer in blocks.
 const CLOUD_THICKNESS: f32 = 4.0;
@@ -470,8 +471,9 @@ fn build_extruded_cell(
 /// vanilla colours clouds purely from the uniform tint times the face shade.
 fn load_cloud_grid(resources: &dyn ResourceManager) -> Option<CloudGrid> {
     let key = resource_id!("minecraft:textures/environment/clouds.png");
-    let (pixels, w, h) =
-        util::load_cpu_resource_png(&crate::assets::resource_content(resources, &key).ok()?)?;
+    let (pixels, w, h) = util::load_cpu_resource_png(
+        &eternal_resources::assets::resource_content(resources, &key).ok()?,
+    )?;
     let width = w as usize;
     let height = h as usize;
 

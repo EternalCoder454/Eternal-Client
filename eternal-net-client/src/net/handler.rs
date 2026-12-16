@@ -1,17 +1,17 @@
 use crossbeam_channel::{Sender, TrySendError};
 use eternal_audio::CATEGORY_BLOCKS;
-use eternal_game::entity::components::Position;
+use eternal_core::components::Position;
 // Eternal: in `eternal_game::entity::variants` (2026-12-15 crate split).
 pub use eternal_game::entity::variants::variant_index;
+use eternal_game::net::registry_holder::RegistryHolder;
 use eternal_game::particle::{ExplosionBlockParticle, ServerParticleKind, TrackedExplosion};
-use eternal_game::world::block::BlockStateTable;
+use eternal_world::block::BlockStateTable;
 use pomme_protocol::codec::{DecodeResult, Reader};
 
 use super::NetworkEvent;
 use super::commands::SharedCommandTree;
 use super::sender::PacketSender;
 use crate::net::chunk_batch::ChunkBatchSizeCalculator;
-use crate::net::registry_holder::RegistryHolder;
 
 /// Queues an event the game thread must not lose. The connection's queue is
 /// unbounded, so this never waits on the game thread; the block below only
@@ -325,7 +325,7 @@ pub fn handle_raw_for_test(
     event_tx: &Sender<NetworkEvent>,
 ) -> (
     bool,
-    tokio::sync::mpsc::UnboundedReceiver<crate::net::sender::Outbound>,
+    tokio::sync::mpsc::UnboundedReceiver<eternal_game::net::sender::Outbound>,
 ) {
     let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel();
     let took = handle_raw_game_packet(
@@ -680,7 +680,7 @@ mod tests {
         assert!(took);
         assert!(matches!(
             out_rx.try_recv(),
-            Ok(crate::net::sender::Outbound::Packet(packet))
+            Ok(eternal_game::net::sender::Outbound::Packet(packet))
                 if matches!(*packet, GamePacket::ChunkBatchReceived { .. })
         ));
     }

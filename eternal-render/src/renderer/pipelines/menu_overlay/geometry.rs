@@ -966,8 +966,9 @@ impl MenuGeometry {
         let items = image.items;
         let rows = items.len().min(12).div_ceil(4) as i32;
         let empty_lines = if items.is_empty() {
-            let description = crate::lang::translate("item.minecraft.bundle.empty.description")
-                .unwrap_or("Can hold a mixed stack of items");
+            let description =
+                eternal_text::lang::translate("item.minecraft.bundle.empty.description")
+                    .unwrap_or("Can hold a mixed stack of items");
             self.wrap_tooltip_text(description, scale, 96.0 * px)
         } else {
             Vec::new()
@@ -1047,7 +1048,7 @@ impl MenuGeometry {
                 );
             }
         } else {
-            let shown_items = &items[..crate::player::bundle::shown_count(items.len())];
+            let shown_items = &items[..eternal_game::player::bundle::shown_count(items.len())];
             let mut slot_number = 1;
             for row in 1..=rows {
                 for col in 1..=4 {
@@ -1167,9 +1168,9 @@ impl MenuGeometry {
             );
         }
         let label = if image.weight.0 == 0 {
-            crate::lang::translate("item.minecraft.bundle.empty")
+            eternal_text::lang::translate("item.minecraft.bundle.empty")
         } else if image.weight.is_full() {
-            crate::lang::translate("item.minecraft.bundle.full")
+            eternal_text::lang::translate("item.minecraft.bundle.full")
         } else {
             None
         };

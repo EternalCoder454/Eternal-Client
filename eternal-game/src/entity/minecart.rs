@@ -1,14 +1,14 @@
 //! `AbstractMinecart`'s client side: the kinds, the state its synched data
 //! carries, and the rail geometry `OldMinecartBehavior` draws it on.
 
+use eternal_world::block::BlockStateTable;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_block::BlockState;
 use pomme_registry::builtin::EntityKind;
 
 use super::minecart_lerp::MinecartLerp;
 use super::vehicle::VehicleHurt;
-use crate::position::BlockPos;
-use crate::world::block::BlockStateTable;
 use crate::world::chunk::ChunkStore;
 
 /// `AbstractMinecart.DATA_ID_DISPLAY_OFFSET`'s default.

@@ -2,11 +2,11 @@
 //! flap clock, `DragonFlightHistory`, which poses the neck and tail, and the
 //! `EnderDragonPart`s the player hits it through.
 
+use eternal_core::util::wrap_degrees;
 use glam::DVec3;
 use pomme_registry::builtin::EntityKind;
 
 use crate::entity::dimensions::EntityDimensions;
-use crate::entity::wrap_degrees;
 use crate::physics::aabb::Aabb;
 use crate::physics::movement::{DEG_TO_RAD as DEG, mth_cos, mth_sin};
 

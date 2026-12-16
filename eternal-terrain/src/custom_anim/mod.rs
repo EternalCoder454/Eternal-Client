@@ -30,10 +30,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eternal_resources::{ResourceContent, ResourceId, ResourceManager};
+use eternal_rhi as rhi;
 use properties::AnimProps;
 pub use target::Target;
-
-use crate::rhi;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static TICK: AtomicU64 = AtomicU64::new(0);
@@ -114,7 +113,8 @@ impl Inputs {
     pub fn build(&self) -> Defs {
         let mut defs = Defs::default();
         for (props, content) in &self.files {
-            let Some((rgba, width, height)) = crate::util::load_resource_png(content) else {
+            let Some((rgba, width, height)) = eternal_resources::png::load_resource_png(content)
+            else {
                 tracing::warn!("Custom animation image {} won't load", props.from.path);
                 continue;
             };

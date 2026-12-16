@@ -4,7 +4,7 @@
 
 use crossbeam_channel::Sender;
 use eternal_audio::SoundRef;
-use eternal_game::entity::components::Position;
+use eternal_core::components::Position;
 use pomme_protocol::codec::DecodeResult;
 use pomme_protocol::sound::{self, SoundEvent, SoundPacket};
 use pomme_protocol::{ClientRegistry, RegistryTable};

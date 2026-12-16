@@ -58,7 +58,18 @@ use chunk::buffer::{ChunkBufferStore, Layer, View};
 use chunk::mesh_source::MeshSource;
 use chunk::mesher::ChunkMeshData;
 use chunk::moving_blocks::{MovingBlockBuffers, MovingBlockRender};
+use eternal_core::components::{LookDirection, Position};
+use eternal_game::player::skin::{SkinData, fetch_skin_texture};
+use eternal_game::world::block::item_model::{DisplayContext, ItemContext, ItemHolder, ItemUse};
+use eternal_game::world::block::render_assets::{
+    BlockRenderAssets, BlockRenderView, LoadProgress, LoadStage,
+};
+use eternal_models::entity_model::{HumanoidArmPose, PlayerModelPart};
+use eternal_resources::ResourceManager;
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use eternal_text::font::{FontOptions, FontSources};
+use eternal_world::block_shape::LocalBox;
+use eternal_world::position::{BlockPos, ChunkPos};
 use glam::{Mat4, Vec3, dvec3};
 pub use pipelines::block_entity::BlockEntityList;
 use pipelines::block_entity::BlockEntityPipeline;
@@ -89,21 +100,9 @@ use thiserror::Error;
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
 
-use crate::entity::components::{LookDirection, Position};
-use crate::physics::block_shape::LocalBox;
-use crate::player::PlayerModelPart;
-use crate::player::skin::{SkinData, fetch_skin_texture};
-use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::HumanoidArmPose;
 use crate::renderer::pipelines::chunk_borders::ChunkBorderPipeline;
 use crate::renderer::pipelines::held_item::{HandRenderSelection, HeldHand, PreviewHand, UseAnim};
 use crate::renderer::pipelines::item_entity::ItemEntityPipeline;
-use crate::resources::ResourceManager;
-use crate::world::block::item_model::{DisplayContext, ItemContext, ItemHolder, ItemUse};
-use crate::world::block::render_assets::{
-    BlockRenderAssets, BlockRenderView, LoadProgress, LoadStage,
-};
 
 mod frame_begin;
 #[allow(unused_imports)]
@@ -135,7 +134,7 @@ pub use render_frame::*;
 pub struct PreparedResources {
     menu_fonts: PreparedFontAtlas,
     render_assets: BlockRenderAssets,
-    model_inputs: crate::world::block::model::ModelInputs,
+    model_inputs: eternal_game::world::block::model::ModelInputs,
     atlas: chunk::atlas::AtlasCpu,
 }
 
@@ -358,7 +357,7 @@ enum RenderMode<'a> {
         nameplates: &'a [NameplateRenderInfo],
         signs: &'a [SignRenderInfo],
         weather: &'a [WeatherColumn],
-        world_border: &'a crate::world::border::BorderRenderState,
+        world_border: &'a eternal_game::world::border::BorderRenderState,
         cloud_mode: CloudMode,
         render_distance: u32,
         /// How far distant terrain draws, in chunks; 0 for none.
@@ -500,7 +499,7 @@ pub struct Renderer {
     block_entity_pipeline: BlockEntityPipeline,
     /// The selected shader pack, and its render path once built.
     shader_pack: Option<(
-        Arc<crate::shaderpack::ShaderPack>,
+        Arc<eternal_shaderpack::ShaderPack>,
         Option<pipelines::shaderpack::PackRenderer>,
     )>,
     /// Eternal: the pack's programs compiling on a worker.
@@ -529,7 +528,7 @@ pub struct Renderer {
     /// The native window is gone (Android backgrounded the app), and with it
     /// the surface and swapchain; nothing renders until `resume`.
     suspended: bool,
-    vsync: crate::renderer::vsync_mode::VsyncMode,
+    vsync: eternal_rhi::vsync_mode::VsyncMode,
     width: u32,
     height: u32,
     last_timings: RenderTimings,
@@ -557,7 +556,7 @@ const LOADING_SHARE: f32 = 0.5;
 pub struct RendererBoot {
     screen: boot::BootScreen,
     loaded: std::thread::JoinHandle<(BlockRenderAssets, chunk::atlas::AtlasCpu)>,
-    model_inputs: Arc<crate::world::block::model::ModelInputs>,
+    model_inputs: Arc<eternal_game::world::block::model::ModelInputs>,
     progress: Arc<LoadProgress>,
     /// The bar as drawn, eased towards `progress` each frame.
     shown: f32,
@@ -659,7 +658,7 @@ fn warm_item_meshes(
 /// items).
 fn is_skull(kind: pomme_registry::builtin::ItemKind) -> bool {
     matches!(
-        crate::player::inventory::item_resource_name(kind).as_str(),
+        eternal_game::player::inventory::item_resource_name(kind).as_str(),
         "skeleton_skull"
             | "wither_skeleton_skull"
             | "zombie_head"
@@ -759,10 +758,9 @@ mod gui_icon_cache {
     use std::collections::HashMap;
     use std::hash::{Hash, Hasher};
 
+    use eternal_game::world::block::item_model::ItemHolder;
+    use eternal_game::world::block::render_assets::BlockRenderAssets;
     use pomme_item::ItemStackData;
-
-    use crate::world::block::item_model::ItemHolder;
-    use crate::world::block::render_assets::BlockRenderAssets;
 
     /// Entries past which the cache starts over, as a long session sees
     /// many stacks once.

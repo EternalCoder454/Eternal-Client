@@ -114,7 +114,7 @@ pub fn load_palette(resources: &dyn ResourceManager, palette: &str) -> Option<(V
 
 fn load(resources: &dyn ResourceManager, id: &ResourceId) -> Option<(Vec<u8>, u32, u32)> {
     let resource = resources.get_resource(id).ok()??;
-    crate::util::load_cpu_resource_png(resource.content())
+    eternal_resources::png::load_cpu_resource_png(resource.content())
 }
 
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {

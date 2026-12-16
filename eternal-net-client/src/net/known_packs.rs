@@ -94,7 +94,7 @@ fn json_to_nbt(value: &serde_json::Value) -> Option<NbtTag> {
 pub fn filled_holder(
     protocol: i32,
     registry: &str,
-) -> Result<crate::net::registry_holder::RegistryHolder, RegistryError> {
+) -> Result<eternal_game::net::registry_holder::RegistryHolder, RegistryError> {
     let registry_id = Identifier::new(format!("minecraft:{registry}"));
     let sent = KnownPackTable::for_protocol(protocol)
         .expect("embedded table")
@@ -105,7 +105,7 @@ pub fn filled_holder(
         .map(|(id, _)| (Identifier::new(format!("minecraft:{id}")), None))
         .collect();
     let filled = fill_known_entries(protocol, &registry_id, sent)?;
-    let mut holder = crate::net::registry_holder::RegistryHolder::default();
+    let mut holder = eternal_game::net::registry_holder::RegistryHolder::default();
     holder.append(registry_id, filled);
     Ok(holder)
 }

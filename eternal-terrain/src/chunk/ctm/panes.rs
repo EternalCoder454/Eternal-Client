@@ -3,8 +3,8 @@
 //! top and bottom edges, and two panes joined side by side the edges
 //! between them.
 
-use eternal_bake::model::Direction;
 use eternal_world::block::BlockStateData;
+use eternal_world::block::direction::Direction;
 
 /// Whether a pane or bars block's face toward `direction` hides against
 /// `neighbour`. Only called with the same block on both sides.

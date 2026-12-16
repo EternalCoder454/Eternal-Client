@@ -26,7 +26,7 @@ pub(crate) struct MobVariant {
     /// Eternal: the model it isn't drawing, vanilla's or the pack's.
     pub(super) cem: Option<Box<features::VariantCem>>,
     /// Eternal: the animations of the custom model it draws now.
-    pub(super) cem_anim: Option<std::sync::Arc<crate::renderer::optifine_entity::anim::Animations>>,
+    pub(super) cem_anim: Option<std::sync::Arc<eternal_models::optifine_entity::anim::Animations>>,
 }
 
 pub(super) struct MobEntry {
@@ -327,7 +327,7 @@ pub(super) fn load_armor_asset_defs(
     let mut defs = load_vanilla_armor_asset_defs(resources);
     // Eternal: custom item texture rules' armor and elytra assets, which keep
     // the item's own layers where the rule has none.
-    let specs = crate::world::block::cit::load_armor(resources, |kind| {
+    let specs = eternal_game::world::block::cit::load_armor(resources, |kind| {
         pomme_item::defaults::component::<Equippable>(kind)
             .and_then(|e| e.asset_id)
             .map(|id| id.to_string())

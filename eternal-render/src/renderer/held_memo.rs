@@ -8,12 +8,12 @@
 // frame.
 use std::sync::Arc;
 
+use eternal_game::world::block::item_model::{DisplayContext, ItemContext};
 use foldhash::HashMap;
 use glam::Mat4;
 use pomme_item::ItemStackData;
 
 use super::{Renderer, is_skull, pipelines};
-use crate::world::block::item_model::{DisplayContext, ItemContext};
 
 /// Past this many stacks the memo starts over, so a stack that changes every
 /// tick (a count-down name, a durability bar) can't grow it forever.
@@ -109,7 +109,7 @@ impl Renderer {
     fn resolve_entry(&mut self, stack: &ItemStackData, context: &ItemContext) -> Option<Entry> {
         let item = self.held_item(stack, context, None)?;
         // Not through `with_head_skin`: the skin is looked for each frame.
-        let skin_keys = crate::player::head_profile::HeadProfile::of_stack(stack)
+        let skin_keys = eternal_game::player::head_profile::HeadProfile::of_stack(stack)
             .map(|profile| profile.skin_keys().collect())
             .unwrap_or_default();
         let display = match context.display {

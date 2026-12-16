@@ -17,5 +17,4 @@ pub mod packing;
 pub(crate) mod shader;
 pub mod util;
 
-pub(crate) use eternal_rhi as rhi;
 pub use eternal_rhi::MAX_FRAMES_IN_FLIGHT;

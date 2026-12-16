@@ -14,7 +14,7 @@ impl Renderer {
     /// it for the item pipelines; without one, nothing glints.
     pub(super) fn reload_glint(&mut self, resources: &dyn ResourceManager) {
         let device = &self.ctx.device;
-        let id = crate::assets::AssetId::parse("minecraft:misc/enchanted_glint_item")
+        let id = eternal_resources::assets::AssetId::parse("minecraft:misc/enchanted_glint_item")
             .resource_id("textures", ".png")
             .ok();
         let pixels = id.and_then(|id| util::load_asset_png(resources, &id));
@@ -158,7 +158,7 @@ impl Renderer {
         self.swapchain.enter_scaled()
     }
 
-    pub fn set_vsync(&mut self, vsync: crate::renderer::vsync_mode::VsyncMode) {
+    pub fn set_vsync(&mut self, vsync: eternal_rhi::vsync_mode::VsyncMode) {
         if self.vsync != vsync {
             self.vsync = vsync;
             self.swapchain_dirty = true;
@@ -288,7 +288,7 @@ impl Renderer {
         let Some(path) = path else {
             return Ok(());
         };
-        let pack = Arc::new(crate::shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?);
+        let pack = Arc::new(eternal_shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?);
         // Eternal: the overworld's programs compile now, on a worker, so they
         // are ready by the first world frame.
         self.pack_compile = Some(async_reload::PackCompile::spawn(

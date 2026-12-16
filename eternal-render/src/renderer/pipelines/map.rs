@@ -6,14 +6,14 @@
 
 use std::collections::HashMap;
 
+use eternal_game::world::map::{DECORATION_TYPES, MAP_SIZE, MapDecoration, MapStore};
+use eternal_resources::{ResourceId, ResourceManager};
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{Mat4, Vec3};
 
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceId, ResourceManager};
-use crate::world::map::{DECORATION_TYPES, MAP_SIZE, MapDecoration, MapStore};
 
 /// What a quad samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -175,10 +175,10 @@ impl MapPipeline {
             world_runs: Vec::new(),
             hand_runs: Vec::new(),
             vertex_scratch: Vec::new(),
-            index_buffers: (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+            index_buffers: (0..eternal_rhi::MAX_FRAMES_IN_FLIGHT)
                 .map(|_| None)
                 .collect(),
-            index_quads: vec![0; crate::renderer::MAX_FRAMES_IN_FLIGHT],
+            index_quads: vec![0; eternal_rhi::MAX_FRAMES_IN_FLIGHT],
         };
         pipeline.reload_textures(device, resources);
         pipeline

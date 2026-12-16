@@ -113,7 +113,7 @@ impl Builder<'_> {
             Some(content) => content.clone(),
             None => (self.read_texture)(&id)?,
         };
-        let (mut rgba, width, mut height) = crate::util::load_resource_png(&content)?;
+        let (mut rgba, width, mut height) = eternal_resources::png::load_resource_png(&content)?;
         // An animation strip: its first frame.
         if height > width && height % width == 0 {
             height = width;

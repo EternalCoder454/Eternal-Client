@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use eternal_game::net::registry_holder::RegistryHolder;
 use eternal_game::world::environment::{
     Argument, AttributeLayers, AttributeValue, Ease, EnvAttribute, Environment, Modifier,
     ModifierOp, Skybox, Track,
@@ -11,8 +12,6 @@ use eternal_game::world::environment::{
 use glam::{Vec3, Vec4};
 use pomme_registry::identifier::Identifier;
 use simdnbt::owned::{NbtCompound, NbtList, NbtTag};
-
-use crate::net::registry_holder::RegistryHolder;
 
 pub const TIMELINE_REGISTRY: &str = "minecraft:timeline";
 pub const DIMENSION_TYPE_REGISTRY: &str = "minecraft:dimension_type";

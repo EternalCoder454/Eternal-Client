@@ -453,7 +453,7 @@ fn read_u8(cur: &mut Cursor<&[u8]>) -> Result<u8, String> {
 fn read_identifier(cur: &mut Cursor<&[u8]>) -> Result<String, String> {
     read(cur, |r| {
         r.identifier()
-            .map(eternal_input::chat_component::normalize_identifier)
+            .map(eternal_text::chat_component::normalize_identifier)
     })
 }
 
@@ -461,7 +461,7 @@ fn read_identifier(cur: &mut Cursor<&[u8]>) -> Result<String, String> {
 /// (`ComponentSerialization.STREAM_CODEC`).
 fn read_component(
     cur: &mut Cursor<&[u8]>,
-) -> Result<eternal_input::chat_component::Component, String> {
+) -> Result<eternal_text::chat_component::Component, String> {
     let mut pos = cur.position() as usize;
     let component = super::chat::read_component(cur.get_ref(), &mut pos)?;
     cur.set_position(pos as u64);
@@ -491,7 +491,7 @@ fn read<'a, T>(
 
 #[cfg(test)]
 mod tests {
-    use eternal_input::chat_component::ComponentText;
+    use eternal_text::chat_component::ComponentText;
     use pomme_protocol::wire;
 
     use super::*;

@@ -164,7 +164,7 @@ pub struct SkinOptions {
 impl SkinOptions {
     /// The `PlayerModelPart` mask of the parts shown.
     pub fn model_parts(self) -> u8 {
-        use crate::player::PlayerModelPart::*;
+        use eternal_models::entity_model::PlayerModelPart::*;
         [
             (Cape, self.cape),
             (Jacket, self.jacket),

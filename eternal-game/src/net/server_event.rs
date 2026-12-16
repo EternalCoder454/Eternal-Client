@@ -1,7 +1,7 @@
 //! What the server tells the client outside the game's own packets: the
 //! events `misc_wire` decodes (Eternal, 2026-12-15 crate split).
 
-use crate::position::BlockPos;
+use eternal_world::position::BlockPos;
 
 /// Where `player_look_at` aims.
 #[derive(Clone, Debug, PartialEq)]

@@ -3,9 +3,9 @@
 //! carries its block entities with each column.
 
 pub use eternal_world::chunk::*;
+use eternal_world::position::ChunkPos;
 
 use super::block_entity::BlockEntities;
-use crate::position::ChunkPos;
 
 /// The client's chunk store: columns with their block entities.
 pub type ChunkStore = eternal_world::chunk::ChunkStore<BlockEntities>;

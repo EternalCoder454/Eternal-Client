@@ -119,8 +119,8 @@ mod tests {
 mod edge_tests {
     use std::sync::Arc;
 
-    use eternal_bake::model::CardinalLighting;
     use eternal_world::block::BlockStateTable;
+    use eternal_world::block::direction::CardinalLighting;
     use eternal_world::chunk::Chunk;
 
     use super::super::{ChunkStoreSnapshot, Colormap};

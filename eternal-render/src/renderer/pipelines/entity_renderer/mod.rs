@@ -2,31 +2,31 @@
 // frame.
 use std::sync::Arc;
 
+use eternal_core::components::Position;
+use eternal_core::entity_kinds::MINECART_KINDS;
+use eternal_game::player::default_skin;
+use eternal_models::entity_model::{BakedEntityModel, EntityVertex};
+use eternal_resources::managers::ResourceManager;
+use eternal_resources::{ResourceContent, ResourceId, resource_id};
+use eternal_terrain::chunk::block_lighter::{LightLevels, UNLIT_LANE};
+use eternal_world::block::BedDirection;
 use foldhash::{HashMap, HashMapExt};
 use pomme_item::components::Equippable;
 use pomme_registry::builtin::{EntityKind, ItemKind};
 use serde::Deserialize;
 
-use crate::entity::components::Position;
-use crate::entity::minecart::MINECART_KINDS;
-// Eternal: in `crate::entity::render_data` (2026-12-15 crate split).
+// Eternal: in `eternal_game::entity::render_data` (2026-12-15 crate split).
 pub use crate::entity::render_data::{
     ARMOR_SLOTS, ArmorRenderInfo, CAT_VARIANT_ORDER, armor_render_info, armor_render_infos,
     entity_bounds, equipment_render_info, standing_eye_height,
 };
 pub use crate::entity::variants::{CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER};
-use crate::player::default_skin;
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::block_lighter::{LightLevels, UNLIT_LANE};
-use crate::renderer::entity_model::{BakedEntityModel, EntityVertex};
 use crate::renderer::pipelines::held_item;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::pipelines::shaderpack::PackGeometry;
 use crate::renderer::rhi::{self, VertexFormat};
 use crate::renderer::{entity_model, shader, util};
-use crate::resources::managers::ResourceManager;
-use crate::resources::{ResourceContent, ResourceId, resource_id};
-use crate::world::block::BedDirection;
 
 mod equipment;
 #[allow(unused_imports)]
@@ -151,7 +151,7 @@ impl FallFlyingPose {
         prev_velocity: glam::DVec3,
         velocity: glam::DVec3,
     ) -> Self {
-        let look = crate::physics::movement::view_vector(x_rot_deg, y_rot_deg);
+        let look = eternal_game::physics::movement::view_vector(x_rot_deg, y_rot_deg);
         // `Vec3.lerp`.
         let movement = prev_velocity + (velocity - prev_velocity) * f64::from(partial_tick);
         let horizontal = |v: glam::DVec3| glam::DVec3::new(v.x, 0.0, v.z);
@@ -357,13 +357,13 @@ pub struct EntityRenderInfo {
     pub light: LightLevels,
     /// `EntityRenderState.displayFireAnimation`: the box a burning entity's
     /// flames fit.
-    pub flame: Option<crate::entity::dimensions::EntityDimensions>,
+    pub flame: Option<eternal_game::entity::dimensions::EntityDimensions>,
     pub pack_shadow: PackShadow,
     /// Eternal: the random texture it chose for each of its kind's
     /// randomised textures (`optifine_entity::EntityChoices`).
     pub etf_choices: Option<Arc<[u8]>>,
     /// Eternal: what custom model animations read besides the rest.
-    pub cem_live: crate::renderer::optifine_entity::anim::CemLive,
+    pub cem_live: eternal_models::optifine_entity::anim::CemLive,
 }
 
 /// Everything inert: mob-family animation inputs zeroed, no overlays, white
@@ -389,7 +389,7 @@ impl Default for EntityRenderInfo {
             body_y_rot_deg: 0.0,
             is_sleeping: false,
             sleeping_direction: None,
-            sleeping_eye_height: crate::player::STANDING_EYE_HEIGHT,
+            sleeping_eye_height: eternal_game::player::STANDING_EYE_HEIGHT,
             is_baby: false,
             skin_parts: 0,
             is_crouching: false,
@@ -614,10 +614,10 @@ pub struct EntityRenderer {
     /// REPEAT-wrap sampler for the scrolling swirl overlay.
     texture_sampler_repeat: rhi::backend::Sampler,
     // Eternal: quick-hashed, looked up per drawn entity each frame.
-    mobs: crate::world::light::fast_hash::Map<EntityKind, MobEntry>,
+    mobs: eternal_world::light::fast_hash::Map<EntityKind, MobEntry>,
     armor_assets: HashMap<String, ArmorAsset>,
     armor_meshes: ArmorMeshes,
-    player_skins: crate::world::light::fast_hash::Map<uuid::Uuid, PlayerSkinTexture>,
+    player_skins: eternal_world::light::fast_hash::Map<uuid::Uuid, PlayerSkinTexture>,
     /// Eternal: the pack's entity features.
     features: features::FeatureState,
 }

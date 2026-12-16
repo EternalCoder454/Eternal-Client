@@ -1,7 +1,7 @@
 use crossbeam_channel::Sender;
 use eternal_game::dialog::DialogRegistry;
-use eternal_game::world::block::BlockStateTable;
-use eternal_input::chat_component::ComponentText;
+use eternal_text::chat_component::ComponentText;
+use eternal_world::block::BlockStateTable;
 use pomme_protocol::configuration::{ConfigPacket, ServerboundConfig};
 use pomme_protocol::lifecycle::LifecyclePacket;
 use pomme_protocol::login::{self, LoginPacket, ServerboundLogin};
@@ -48,7 +48,7 @@ pub enum ConnectionError {
     Encryption(String),
 
     /// A client-side disconnect with a vanilla translation key.
-    #[error("{}", eternal_game::lang::translate(.0).unwrap_or(.0))]
+    #[error("{}", eternal_text::lang::translate(.0).unwrap_or(.0))]
     ClientDisconnect(&'static str),
 
     #[error("joining {0} servers is not supported yet")]
@@ -369,7 +369,7 @@ struct Joined {
 
 /// What a configuration phase leaves the session with.
 struct Configured {
-    registries: std::sync::Arc<crate::net::registry_holder::RegistryHolder>,
+    registries: std::sync::Arc<eternal_game::net::registry_holder::RegistryHolder>,
     dialogs: std::sync::Arc<DialogRegistry>,
 }
 
@@ -484,7 +484,7 @@ fn remember_protocol(server: &ServerAddr, protocol: i32) {
 /// Publish the adopted wire identity before either transport starts login.
 fn select_block_protocol(event_tx: &Sender<NetworkEvent>, protocol: i32) {
     // Builds the table here, so the game thread only switches to it.
-    let _ = eternal_game::world::block::BlockStateTable::for_protocol(protocol);
+    let _ = eternal_world::block::BlockStateTable::for_protocol(protocol);
     send_ordered(event_tx, NetworkEvent::ProtocolSelected { protocol });
 }
 
@@ -958,7 +958,7 @@ async fn config_sequence(
 
 /// Eternal: the synced enchantment names by protocol id, for custom item
 /// texture rules that name enchantments.
-fn publish_enchantment_names(holder: &crate::net::registry_holder::RegistryHolder) {
+fn publish_enchantment_names(holder: &eternal_game::net::registry_holder::RegistryHolder) {
     let id = pomme_registry::identifier::Identifier::new(crate::net::ENCHANTMENT_REGISTRY);
     if let Some(registry) = holder.get(&id) {
         eternal_game::world::block::cit::set_enchantment_names(
@@ -969,20 +969,20 @@ fn publish_enchantment_names(holder: &crate::net::registry_holder::RegistryHolde
 
 /// The synced biome registry, in protocol-id order.
 pub fn biome_registry(
-    holder: &crate::net::registry_holder::RegistryHolder,
-) -> Option<&crate::net::registry_holder::Registry> {
+    holder: &eternal_game::net::registry_holder::RegistryHolder,
+) -> Option<&eternal_game::net::registry_holder::Registry> {
     holder.get(&pomme_registry::identifier::Identifier::new(
         "minecraft:worldgen/biome",
     ))
 }
 
 /// How many biomes chunk sections can name.
-pub fn biome_count(holder: &crate::net::registry_holder::RegistryHolder) -> usize {
+pub fn biome_count(holder: &eternal_game::net::registry_holder::RegistryHolder) -> usize {
     biome_registry(holder).map_or(0, |registry| registry.map.len())
 }
 
 fn extract_biome_climate(
-    holder: &crate::net::registry_holder::RegistryHolder,
+    holder: &eternal_game::net::registry_holder::RegistryHolder,
 ) -> std::collections::HashMap<u32, eternal_render::renderer::chunk::mesher::BiomeClimate> {
     use eternal_render::renderer::chunk::mesher::{BiomeClimate, GrassColorModifier, int_to_rgb};
 
@@ -1067,7 +1067,7 @@ fn nbt_color_from_compound(compound: &simdnbt::owned::NbtCompound, key: &str) ->
 }
 
 pub fn chat_types_from_registry_holder(
-    holder: &crate::net::registry_holder::RegistryHolder,
+    holder: &eternal_game::net::registry_holder::RegistryHolder,
 ) -> super::chat::ChatTypeRegistry {
     let key: pomme_registry::identifier::Identifier = "minecraft:chat_type".into();
     let entries = holder
@@ -1087,7 +1087,7 @@ fn dialog_registry_key() -> pomme_registry::identifier::Identifier {
 }
 
 fn dialog_registry(
-    holder: &crate::net::registry_holder::RegistryHolder,
+    holder: &eternal_game::net::registry_holder::RegistryHolder,
     tags: std::collections::HashMap<String, Vec<usize>>,
 ) -> DialogRegistry {
     let entries = holder
@@ -1199,7 +1199,7 @@ async fn game_loop(
     let mut chat_types = chat_types_from_registry_holder(&configured.registries);
     let sender = PacketSender::new(outbound_tx);
     let mut batch_size_calculator = super::chunk_batch::ChunkBatchSizeCalculator::default();
-    let shared_tree: crate::net::commands::SharedCommandTree =
+    let shared_tree: eternal_net::commands::SharedCommandTree =
         std::sync::Arc::new(parking_lot::Mutex::new(None));
 
     // Share the registries with the game loop for hashing predicted container
@@ -1440,7 +1440,7 @@ fn queue_outbound(
     out: Outbound,
     translation: Option<&super::translate::TranslationSession>,
     chat: &mut ChatSender,
-    tree: &crate::net::commands::SharedCommandTree,
+    tree: &eternal_net::commands::SharedCommandTree,
 ) -> Result<(), ConnectionError> {
     if let Outbound::UseSwing(hand) = out {
         // Already the wire version's frame: the native one has no such packet.
@@ -1460,7 +1460,7 @@ fn outbound_frame(
     out: Outbound,
     translation: Option<&super::translate::TranslationSession>,
     chat: &mut ChatSender,
-    tree: &crate::net::commands::SharedCommandTree,
+    tree: &eternal_net::commands::SharedCommandTree,
 ) -> Result<Option<Vec<u8>>, ConnectionError> {
     Ok(match out {
         Outbound::Packet(mut packet) => {
@@ -1701,7 +1701,7 @@ mod tests {
         // Launched as the newest listed version, which need not be native.
         let latest = pomme_protocol::version::LATEST.protocol;
         assert_eq!(resolve_wire(Some(native), latest), Ok(native));
-        if crate::net::translate::joinable(latest) {
+        if pomme_protocol::version::joinable(latest) {
             assert_eq!(resolve_wire(None, latest), Ok(latest));
         }
         // An untranslated launched version is refused whatever the probe
@@ -1714,7 +1714,7 @@ mod tests {
         // joinable.
         for v in pomme_protocol::version::VERSIONS {
             if pomme_protocol::PacketTable::for_protocol(v.protocol).is_some()
-                && !crate::net::translate::joinable(v.protocol)
+                && !pomme_protocol::version::joinable(v.protocol)
             {
                 assert_eq!(
                     resolve_wire(Some(v.protocol), native),

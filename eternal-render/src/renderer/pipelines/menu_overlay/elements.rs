@@ -86,7 +86,7 @@ pub enum MenuElement {
     TextSpans {
         x: f32,
         y: f32,
-        spans: Vec<eternal_text::text::TextSpan>,
+        spans: Vec<eternal_text::text_span::TextSpan>,
         scale: f32,
         centered: bool,
     },
@@ -161,7 +161,7 @@ pub enum MenuElement {
         x: f32,
         y: f32,
         scale: f32,
-        group: crate::player::item_cooldowns::CooldownGroup,
+        group: eternal_game::player::item_cooldowns::CooldownGroup,
     },
     McText {
         x: f32,
@@ -221,7 +221,7 @@ pub enum MenuElement {
         /// Per-item icons, parallel to `items`; filled by the renderer.
         item_icons: Vec<ItemIcon>,
         selected: i32,
-        weight: crate::player::bundle::Frac,
+        weight: eternal_game::player::bundle::Frac,
         /// The tooltip's lines after its name, which follow the image.
         footer: Vec<TooltipLine>,
         scale: f32,

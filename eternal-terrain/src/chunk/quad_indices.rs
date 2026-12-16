@@ -7,7 +7,7 @@
 //! section. Sections no longer store indices of their own, which were about a
 //! quarter of terrain memory and upload bandwidth.
 
-use crate::rhi;
+use eternal_rhi as rhi;
 
 /// Each quad's two triangles over its four vertices.
 pub const PATTERN: [u32; 6] = [0, 1, 2, 2, 3, 0];

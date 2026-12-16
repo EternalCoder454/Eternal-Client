@@ -1,11 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
-use crate::resources::{ResourceContent, ResourceId};
-pub use crate::world::block::model::DisplayTransform;
-use crate::world::block::model::{
+use eternal_game::world::block::model::{
     MISSING_MODEL, ModelInputs, parse_display_transform, read_model_json, strip_mc_prefix,
 };
+use eternal_resources::{ResourceContent, ResourceId};
+
+pub use crate::world::block::model::DisplayTransform;
 
 const MODEL_PARENT_LIMIT: u32 = 16;
 
@@ -77,7 +78,7 @@ fn resolve_display(
         }
         depth += 1;
 
-        let id = crate::assets::AssetId::parse(&path)
+        let id = eternal_resources::assets::AssetId::parse(&path)
             .resource_id("models", ".json")
             .ok()?;
         let json = read_json(models.get(&id)?)?;

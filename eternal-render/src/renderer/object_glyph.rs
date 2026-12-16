@@ -1,11 +1,11 @@
+use eternal_resources::assets::{self, AssetId};
+use eternal_resources::{Resource, ResourceId, ResourceManager};
+use eternal_terrain::chunk::paletted::apply_palette;
+use pomme_text::normalize_identifier;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::assets::{self, AssetId};
-use crate::chat_component::normalize_identifier;
-use crate::renderer::chunk::paletted::apply_palette;
 use crate::renderer::pipelines::menu_overlay::ATLAS_CELL;
-use crate::resources::{Resource, ResourceId, ResourceManager};
 
 #[derive(Clone, Debug)]
 enum Recipe {
@@ -52,7 +52,7 @@ impl AssetLookup<'_> {
 
     fn load_texture(&self, id: &ResourceId) -> Option<(Vec<u8>, u32, u32)> {
         let resource = self.resolve(id).ok()??;
-        crate::renderer::util::load_resource_png(resource.content())
+        eternal_resources::png::load_resource_png(resource.content())
     }
 
     /// Every copy of the atlas definition, base assets first, so later packs'
@@ -66,7 +66,7 @@ impl AssetLookup<'_> {
     /// otherwise (`SpriteContents`).
     fn load_direct_sprite(&self, id: &ResourceId) -> Option<SpriteFrames> {
         let resource = self.resolve(id).ok()??;
-        let (rgba, w, h) = crate::renderer::util::load_resource_png(resource.content())?;
+        let (rgba, w, h) = eternal_resources::png::load_resource_png(resource.content())?;
         let animation = self.animation_meta(&resource);
         let (frame_w, frame_h) = match &animation {
             Some(animation) => animation.frame_size(w, h),
@@ -324,9 +324,9 @@ pub fn load_atlas_sprite(
             let (base, w, h) = lookup.load_texture(&texture_id(&texture)?)?;
             // Eternal: palettes resolve under `textures/palettes/` (26.x).
             let (key, kw, kh) =
-                crate::renderer::chunk::paletted::load_palette(resources, &palette_key)?;
+                eternal_terrain::chunk::paletted::load_palette(resources, &palette_key)?;
             let (value, vw, vh) =
-                crate::renderer::chunk::paletted::load_palette(resources, &palette_value)?;
+                eternal_terrain::chunk::paletted::load_palette(resources, &palette_value)?;
             if kw != vw || kh != vh {
                 tracing::warn!(
                     "Inline-object palette dimensions differ for {palette_key} and {palette_value}"

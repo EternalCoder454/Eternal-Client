@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use base64::Engine;
 use chrono::{DateTime, Utc};
+use eternal_game::net::sender::ChatMark;
+use eternal_net::commands::CommandTree;
 use parking_lot::Mutex;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs1v15::Pkcs1v15Sign;
@@ -20,8 +22,6 @@ use super::chat_verify::verify_player_message;
 use super::chat_verify::{SignedBody, signed_payload};
 // Eternal: the checking half is in chat_verify (2026-12-15 crate split).
 pub use super::chat_verify::{SignedChatBody, ValidatedChatSession};
-use crate::net::commands::CommandTree;
-use crate::net::sender::ChatMark;
 
 const SERVICES_PUBLIC_KEYS_URL: &str = "https://api.minecraftservices.com/publickeys";
 const PLAYER_CERTIFICATES_URL: &str = "https://api.minecraftservices.com/player/certificates";
@@ -760,10 +760,8 @@ L59jqlQpPBBT3EAbN66KEao=
             salt: -4,
             last_seen: last_seen.to_vec(),
             message_index: 3,
-            decorated_content: Box::new(eternal_input::chat_component::Component::text("hi")),
-            decorated_signed_content: Box::new(eternal_input::chat_component::Component::text(
-                "hi",
-            )),
+            decorated_content: Box::new(eternal_text::chat_component::Component::text("hi")),
+            decorated_signed_content: Box::new(eternal_text::chat_component::Component::text("hi")),
             modified_style: false,
             fully_filtered: false,
         };

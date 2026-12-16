@@ -3,7 +3,7 @@
 //! (`pomme_protocol::vanilla_fixtures`).
 
 use eternal_game::particle::ServerParticleKind;
-use eternal_input::chat_component::ComponentText;
+use eternal_text::chat_component::ComponentText;
 use glam::DVec3;
 use pomme_protocol::chunk::{self, ChunkPacket};
 use pomme_protocol::container::{self, ContainerPacket};
@@ -107,8 +107,8 @@ fn chat_encoders_match_the_game() {
 /// The wire translation under test for one protocol; the old-layout frames
 /// in the tests below are hand-built from that version's decompiled
 /// reference codecs (`reference/<version>/decompiled/.../network/`).
-fn translation_for(protocol: i32) -> crate::net::translate::TranslationSession {
-    crate::net::translate::TranslationSession::for_protocol(protocol).expect("translation data")
+fn translation_for(protocol: i32) -> eternal_net::translate::TranslationSession {
+    eternal_net::translate::TranslationSession::for_protocol(protocol).expect("translation data")
 }
 
 fn old_id(protocol: i32, dir: Direction, name: &str) -> u32 {
@@ -172,7 +172,7 @@ fn fixture_events(name: &str, case: &str) -> impl Iterator<Item = NetworkEvent> 
     let (tx, rx) = crossbeam_channel::unbounded();
     let (took, _) = crate::net::handler::handle_raw_for_test(
         &fixture_frame(name, case),
-        eternal_game::world::block::BlockStateTable::native(),
+        eternal_world::block::BlockStateTable::native(),
         &tx,
     );
     assert!(took, "{case}");
@@ -240,14 +240,14 @@ fn no_translation_without_coverage() {
     use pomme_protocol::version::{NATIVE, VERSIONS};
     for v in VERSIONS {
         assert_eq!(
-            crate::net::translate::TranslationSession::for_protocol(v.protocol).is_some(),
-            crate::net::translate::joinable(v.protocol) && v.protocol != NATIVE.protocol,
+            eternal_net::translate::TranslationSession::for_protocol(v.protocol).is_some(),
+            pomme_protocol::version::joinable(v.protocol) && v.protocol != NATIVE.protocol,
             "{}",
             v.name
         );
     }
     assert!(PacketTable::for_protocol(762).is_none());
-    assert!(crate::net::translate::TranslationSession::for_protocol(762).is_none());
+    assert!(eternal_net::translate::TranslationSession::for_protocol(762).is_none());
 }
 
 /// 26.2 appended a trailing session-id UUID to login_finished
@@ -1186,7 +1186,7 @@ fn translated_explode_plays_the_explosion_sound() {
         let (tx, rx) = crossbeam_channel::unbounded();
         let (took, _) = crate::net::handler::handle_raw_for_test(
             &translated,
-            eternal_game::world::block::BlockStateTable::native(),
+            eternal_world::block::BlockStateTable::native(),
             &tx,
         );
         assert!(took, "{protocol}");
@@ -2868,7 +2868,7 @@ fn translate_set_player_team_764() {
     assert!(
         crate::net::handler::handle_raw_for_test(
             &translated,
-            eternal_game::world::block::BlockStateTable::for_protocol(764),
+            eternal_world::block::BlockStateTable::for_protocol(764),
             &tx
         )
         .0
@@ -3474,7 +3474,7 @@ fn translate_add_player_763() {
 
 /// The native kind of a wire entity type, as the entity reader resolves it.
 fn native_entity_kind(
-    translation: &crate::net::translate::TranslationSession,
+    translation: &eternal_net::translate::TranslationSession,
     wire_type: u32,
 ) -> Option<pomme_registry::builtin::EntityKind> {
     translation
@@ -4400,7 +4400,7 @@ fn lifted_index(protocol: i32, kind: &str, index: u8) -> u8 {
 }
 
 /// A connection on which entity 9 spawned as `kind`.
-fn spawned_nine(protocol: i32, kind: &str) -> crate::net::translate::TranslationSession {
+fn spawned_nine(protocol: i32, kind: &str) -> eternal_net::translate::TranslationSession {
     let session = translation_for(protocol);
     session
         .translate_game_frame(old_add_entity(protocol, kind).into_boxed_slice())
@@ -4410,7 +4410,7 @@ fn spawned_nine(protocol: i32, kind: &str) -> crate::net::translate::Translation
 
 /// The index entity 9's int value at `index` reaches 26.3 at on `session`.
 fn entity_nine_index(
-    session: &crate::net::translate::TranslationSession,
+    session: &eternal_net::translate::TranslationSession,
     protocol: i32,
     index: u8,
 ) -> u8 {
@@ -4439,7 +4439,7 @@ fn older_entity_data_indices_lift_by_kind() {
 /// Entity 9's `set_entity_data` entries (`entries`, then the end marker)
 /// as they reach 26.3 on `session`.
 fn entity_nine_data(
-    session: &crate::net::translate::TranslationSession,
+    session: &eternal_net::translate::TranslationSession,
     protocol: i32,
     entries: &[u8],
 ) -> Vec<u8> {

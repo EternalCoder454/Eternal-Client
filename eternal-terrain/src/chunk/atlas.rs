@@ -6,9 +6,10 @@ use eternal_bake::render_assets::{BlockRenderAssets, LoadProgress, LoadStage};
 use eternal_resources::assets::AssetId;
 use eternal_resources::managers::ResourceManager;
 use eternal_resources::{ResourceContent, ResourceId};
+use eternal_rhi as rhi;
 use eternal_world::block::FluidModel;
 
-use crate::{packing, rhi, util};
+use crate::{packing, util};
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasRegion {

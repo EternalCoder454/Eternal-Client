@@ -1,12 +1,12 @@
 use std::f32::consts::PI;
 
-use glam::camera::rh::{proj, view};
-use glam::{Mat3, Mat4, Vec2, Vec3};
-
-use crate::renderer::entity_model::{
+use eternal_models::entity_model::{
     HumanoidArmPose, HumanoidArmorSlot, ModelCube, cube_face_positions, cube_face_uvs,
     humanoid_armor_parts,
 };
+use glam::camera::rh::{proj, view};
+use glam::{Mat3, Mat4, Vec2, Vec3};
+
 use crate::renderer::pipelines::entity_renderer::{
     ARMOR_ALPHA_CUTOFF, ARMOR_SUBMIT_ORDER, EntityRenderer, WHITE_TINT,
 };

@@ -1830,7 +1830,7 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
     }));
     defs.extend(BOATS.into_iter().map(|(kind, tex)| {
         let (model, water_patch) = entity_model::bake_boat(kind);
-        let tex_size = if crate::entity::is_chest_boat(kind) {
+        let tex_size = if eternal_models::entity_model::is_chest_boat(kind) {
             128
         } else {
             64

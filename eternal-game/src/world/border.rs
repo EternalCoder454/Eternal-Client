@@ -1,10 +1,10 @@
 //! Vanilla `WorldBorder`: the square the server keeps players in, which the
 //! client collides with, draws and warns about.
 
+use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 
 use crate::physics::aabb::Aabb;
-use crate::position::BlockPos;
 
 /// How far the collision boxes reach past the border, standing in for
 /// vanilla's infinite shape.
@@ -463,10 +463,11 @@ mod tests {
 
     #[test]
     fn the_border_stops_a_move_out_and_lets_one_back_in() {
-        use crate::entity::components::Velocity;
-        use crate::physics::block_shape::CollisionContext;
+        use eternal_core::components::Velocity;
+        use eternal_world::block::BlockStateTable;
+        use eternal_world::block_shape::CollisionContext;
+
         use crate::physics::collision::{CollisionWorld, resolve_collision};
-        use crate::world::block::BlockStateTable;
         use crate::world::chunk::ChunkStore;
 
         let border = border((0.0, 0.0), 25.0);

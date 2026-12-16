@@ -1,17 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
+use eternal_game::world::block::model::DisplayTransform;
+use eternal_terrain::chunk::atlas::TextureAtlas;
+use eternal_terrain::chunk::block_lighter::UNLIT_LANE;
 use glam::camera::rh::proj;
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::atlas::TextureAtlas;
-use crate::renderer::chunk::block_lighter::UNLIT_LANE;
 use crate::renderer::pipelines::item_entity::{
     self, ItemEntityPipeline, ItemMarks, ItemPipelineShared,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, util};
-use crate::world::block::model::DisplayTransform;
 
 pub struct GuiItemPipeline {
     pipeline: rhi::backend::RenderPipeline,

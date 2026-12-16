@@ -3,9 +3,8 @@
 
 use std::sync::Arc;
 
+use eternal_game::world::block::{BlockStateTable, BlockTags};
 pub use eternal_shaderpack::block_ids::*;
-
-use crate::world::block::{BlockStateTable, BlockTags};
 
 /// Each state's id, by state id ([`Matcher::id`]).
 fn state_ids(ids: &BlockIds, table: BlockStateTable, tags: &BlockTags) -> Vec<i32> {

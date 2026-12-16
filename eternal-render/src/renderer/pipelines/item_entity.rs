@@ -5,20 +5,20 @@ pub mod draw_memo;
 // frame.
 use std::sync::Arc;
 
+use eternal_game::world::block::model::{
+    BakedModel, BakedQuad, Direction, TextureId, direction_from_positions,
+};
+use eternal_models::entity_model::pack_normal;
+use eternal_terrain::chunk::atlas::{AtlasRegion, AtlasUVMap, SpriteAlphaMask, TextureAtlas};
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use foldhash::{HashMap, HashMapExt};
 use glam::{Mat3, Mat4};
 
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap, SpriteAlphaMask, TextureAtlas};
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::pack_normal;
 use crate::renderer::pipelines::core_item;
 use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
-use crate::world::block::model::{
-    BakedModel, BakedQuad, Direction, TextureId, direction_from_positions,
-};
 
 /// Item-only vertex format. Vanilla's ENTITY item format keeps UV0 as floats
 /// and carries a baked face normal; both matter here because generated sprite
@@ -784,7 +784,7 @@ impl ItemEntityPipeline {
     pub fn reload_core_shaders(
         &mut self,
         device: &rhi::backend::Device,
-        resources: &dyn crate::resources::ResourceManager,
+        resources: &dyn eternal_resources::ResourceManager,
     ) {
         if let Some(old) = self.core.take() {
             old.destroy(device);
@@ -1320,9 +1320,9 @@ fn build_item_mesh<'q>(
                 // Held/GUI item rendering still consumes the baked shade byte.
                 // The dropped-item world shader ignores it and instead uses
                 // the baked cardinal normal, matching vanilla's item shader.
-                light_tint: crate::renderer::chunk::mesher::pack_light_tint(
+                light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
                     quad.shade_light,
-                    crate::renderer::chunk::mesher::PACKED_WHITE_SHIFTED,
+                    eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
                 ),
                 normal,
                 tint_index,
@@ -1381,9 +1381,9 @@ fn build_extruded_item_mask(
         vertices.push(ItemVertex {
             position: front[i],
             tex_coords: front_uvs[i],
-            light_tint: crate::renderer::chunk::mesher::pack_light_tint(
+            light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
                 1.0,
-                crate::renderer::chunk::mesher::PACKED_WHITE_SHIFTED,
+                eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
             ),
             normal: pack_normal(glam::Vec3::Z),
             tint_index,
@@ -1415,9 +1415,9 @@ fn build_extruded_item_mask(
         vertices.push(ItemVertex {
             position: back[i],
             tex_coords: back_uvs[i],
-            light_tint: crate::renderer::chunk::mesher::pack_light_tint(
+            light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
                 1.0,
-                crate::renderer::chunk::mesher::PACKED_WHITE_SHIFTED,
+                eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
             ),
             normal: pack_normal(glam::Vec3::NEG_Z),
             tint_index,
@@ -1525,9 +1525,9 @@ fn push_side_quad(
         vertices.push(ItemVertex {
             position: positions[i],
             tex_coords: uvs[i],
-            light_tint: crate::renderer::chunk::mesher::pack_light_tint(
+            light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
                 light,
-                crate::renderer::chunk::mesher::PACKED_WHITE_SHIFTED,
+                eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
             ),
             normal,
             tint_index,
@@ -1560,9 +1560,9 @@ fn build_flat_quad(region: AtlasRegion, tint_index: Option<u32>) -> Vec<ItemVert
         .map(|(p, uv)| ItemVertex {
             position: *p,
             tex_coords: *uv,
-            light_tint: crate::renderer::chunk::mesher::pack_light_tint(
+            light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
                 1.0,
-                crate::renderer::chunk::mesher::PACKED_WHITE_SHIFTED,
+                eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
             ),
             normal: pack_normal(glam::Vec3::Z),
             tint_index,
@@ -1831,7 +1831,7 @@ mod tests {
 
         // Ensure the synthetic winding points along the intended oblique
         // normal.
-        if crate::world::block::model::quad_normal(&positions)
+        if eternal_game::world::block::model::quad_normal(&positions)
             .unwrap()
             .dot(normal)
             < 0.0

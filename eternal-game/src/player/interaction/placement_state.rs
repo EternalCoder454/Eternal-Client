@@ -12,6 +12,10 @@
 // door beyond the first ring of neighbours, and adventure mode's
 // `mayUseItemAt`.
 
+use eternal_audio::AudioEngine;
+use eternal_world::block::direction::Direction;
+use eternal_world::block::sound::block_sounds_for_id;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_block::BlockState;
 use pomme_item::ItemStackData;
@@ -22,11 +26,7 @@ use super::{
     BlockHitResult, ChunkStore, HitResult, InteractionState, LookDirection, UseResult,
     nearest_looking_directions, play_block_sound, play_placed_or_broken,
 };
-use crate::audio::AudioEngine;
 use crate::physics::aabb::Aabb;
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
-use crate::world::block::sound::block_sounds_for_id;
 use crate::world::block::{BlockStateData, BlockStateTable, BlockTags};
 
 const HORIZONTAL: [Direction; 4] = [
@@ -916,8 +916,9 @@ fn fire_state(world: &PlaceWorld, hit: BlockHitResult) -> Option<BlockState> {
 mod tests {
     use std::collections::HashMap;
 
+    use eternal_world::block::block_tags_for_test;
+
     use super::*;
-    use crate::world::block::block_tags_for_test;
 
     struct World {
         table: BlockStateTable,

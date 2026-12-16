@@ -18,9 +18,9 @@ impl Renderer {
         let mut screen = boot::BootScreen::new(window, resources, font_sources, vsync)?;
         let _ = screen.draw(0.0, "Loading block models...");
         let model_inputs = Arc::new(
-            crate::world::block::model::ModelInputs::prepare(resources).map_err(|error| {
-                RendererError::Atlas(format!("prepare model resources: {error}"))
-            })?,
+            eternal_game::world::block::model::ModelInputs::prepare(resources).map_err(
+                |error| RendererError::Atlas(format!("prepare model resources: {error}")),
+            )?,
         );
         let atlas_inputs = chunk::atlas::AtlasInputs::prepare(resources)
             .map_err(|error| RendererError::Atlas(format!("prepare texture resources: {error}")))?;
@@ -203,7 +203,7 @@ impl Renderer {
         let hitbox_pipeline = pipelines::chunk_borders::ChunkBorderPipeline::with_capacity(
             &ctx.device,
             swapchain_state.targets(),
-            crate::entity::hitbox_debug::MAX_LINES * 2,
+            eternal_game::entity::hitbox_debug::MAX_LINES * 2,
         );
 
         let chunk_buffers = ChunkBufferStore::new(&ctx.device, ctx.indirect_draw);
@@ -335,7 +335,7 @@ impl Renderer {
             width: swapchain_extent.width,
             height: swapchain_extent.height,
             last_timings: RenderTimings::default(),
-            default_skin: crate::player::default_skin::STEVE,
+            default_skin: eternal_game::player::default_skin::STEVE,
             pending_skin: None,
             retired: util::Retired::default(),
             glint_texture: None,

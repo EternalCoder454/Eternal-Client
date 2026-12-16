@@ -77,7 +77,7 @@ impl Lightmap {
         let layout = rhi::backend::create_bind_group_layout(device, SAMPLED_LAYOUT);
         let group = device.create_bind_group(
             layout,
-            &crate::renderer::util::texture_binding(texture.handle(), sampler),
+            &eternal_terrain::util::texture_binding(texture.handle(), sampler),
         );
         Self {
             texture,

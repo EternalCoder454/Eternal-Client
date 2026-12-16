@@ -29,7 +29,7 @@ impl EntityRenderer {
         // Eternal: Settings' Custom Entity Models.
         self.sync_entity_features();
         let emissive_on = self.features.any_emissive()
-            && crate::renderer::optifine_entity::random_textures_enabled();
+            && eternal_models::optifine_entity::random_textures_enabled();
 
         // Build the per-frame instance buffer + draw records on the CPU
         // (immutable reads of self.mobs), grouped by variant so each (variant,

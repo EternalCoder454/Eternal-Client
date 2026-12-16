@@ -61,8 +61,9 @@ pub fn void_darkness(eye_y: f64, min_y: i32, flat: bool) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use eternal_game::world::environment::rgb_hex;
+
     use super::*;
-    use crate::world::environment::rgb_hex;
 
     fn noon() -> SkyState {
         let mut sky = SkyState::default_day();

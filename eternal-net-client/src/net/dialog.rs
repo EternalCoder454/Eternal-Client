@@ -4,7 +4,7 @@
 
 use crossbeam_channel::Sender;
 use eternal_game::dialog::{DialogReference, ServerLink};
-use eternal_input::chat_component::Component;
+use eternal_text::chat_component::Component;
 use pomme_protocol::wire::read_varint;
 use pomme_protocol::{Direction, PacketTable, Phase};
 use simdnbt::owned::NbtTag;
@@ -88,7 +88,7 @@ fn parse_server_links(raw: &[u8], pos: &mut usize) -> Result<Vec<ServerLink>, St
 }
 
 fn validated_server_link_url(url: &str) -> Option<String> {
-    eternal_input::chat_component::parse_untrusted_url(url.to_owned())
+    eternal_text::chat_component::parse_untrusted_url(url.to_owned())
         .map_err(|error| tracing::warn!("Ignoring invalid server link `{url}`: {error}"))
         .ok()
 }
@@ -234,7 +234,7 @@ mod tests {
         let [NetworkEvent::ShowDialog { dialog }] = events.as_slice() else {
             panic!("expected one show_dialog event");
         };
-        let DialogReference::Holder(eternal_input::chat_component::DialogHolder::Nbt(tag)) = dialog
+        let DialogReference::Holder(eternal_text::chat_component::DialogHolder::Nbt(tag)) = dialog
         else {
             panic!("expected an inline dialog");
         };
@@ -260,7 +260,7 @@ mod tests {
         let [NetworkEvent::ShowDialog { dialog }] = events.as_slice() else {
             panic!("expected one show_dialog event");
         };
-        let DialogReference::Holder(eternal_input::chat_component::DialogHolder::Nbt(
+        let DialogReference::Holder(eternal_text::chat_component::DialogHolder::Nbt(
             NbtTag::Compound(nbt),
         )) = dialog
         else {

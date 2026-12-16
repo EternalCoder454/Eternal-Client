@@ -2,11 +2,11 @@
 //! its durability or bundle bar (Eternal: from the UI's common helpers,
 //! 2026-12-15 crate split).
 
-use eternal_text::chat_component::Component;
 use eternal_text::text::{WHITE, rgb};
 use pomme_item::ItemStackData;
 use pomme_item::components::{CustomName, ItemName};
 use pomme_registry::tags::items::BUNDLES;
+use pomme_text::Component;
 
 use crate::player::bundle::Frac;
 
@@ -20,7 +20,7 @@ pub fn item_hover_component(data: &ItemStackData) -> Option<Component> {
 
 /// Vanilla `ItemStack.getStyledHoverName`: the hover name in its rarity color,
 /// italic when custom. The name's own styling wins where it sets one.
-pub fn styled_hover_name(data: &ItemStackData) -> Vec<eternal_text::text::TextSpan> {
+pub fn styled_hover_name(data: &ItemStackData) -> Vec<eternal_text::text_span::TextSpan> {
     use pomme_item::components::Rarity;
     // Default-component rarities aren't synced; absent means common.
     let color = match data.component::<Rarity>() {
@@ -46,12 +46,12 @@ pub fn styled_hover_name(data: &ItemStackData) -> Vec<eternal_text::text::TextSp
 pub fn item_display_spans(
     data: &ItemStackData,
     base_color: [f32; 4],
-) -> Vec<eternal_text::text::TextSpan> {
+) -> Vec<eternal_text::text_span::TextSpan> {
     item_hover_component(data)
         .map(|name| eternal_text::text::format_component_spans(&name, base_color))
         .unwrap_or_else(|| {
-            vec![eternal_text::text::TextSpan::new(
-                crate::lang::item_display_name(data.kind),
+            vec![eternal_text::text_span::TextSpan::new(
+                eternal_text::lang::item_display_name(data.kind),
                 base_color,
             )]
         })

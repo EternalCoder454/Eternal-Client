@@ -1,5 +1,6 @@
+use eternal_resources::{ResourceContent, ResourceId, ResourceManager};
+
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceContent, ResourceId, ResourceManager};
 
 // Minecraft panorama face order differs from Vulkan cubemap layer order
 const FACE_TO_LAYER: [u32; 6] = [4, 1, 5, 0, 2, 3];
@@ -176,7 +177,7 @@ impl PanoramaPipeline {
 pub fn resolve_panorama_faces(resources: &dyn ResourceManager) -> Option<[ResourceContent; 6]> {
     (0..6)
         .map(|face| {
-            crate::assets::resource_content(
+            eternal_resources::assets::resource_content(
                 resources,
                 &ResourceId::from_parts(
                     "minecraft",

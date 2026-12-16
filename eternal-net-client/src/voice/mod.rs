@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use eternal_audio::AudioEngine;
 use eternal_audio::voice_out::VoiceChunk;
+use eternal_game::net::sender::PacketSender;
 use pomme_voice::client::{Event, Params, Sound, VoiceClient};
 use pomme_voice::proto::{self, PlayerState, SecretMsg, channel};
 use pomme_voice::receiver::SpeakerBank;
@@ -21,7 +22,6 @@ use uuid::Uuid;
 
 use self::capture::{Capture, Shared, SourceKind};
 pub use self::settings::{Mode, Settings};
-use crate::net::sender::PacketSender;
 
 /// How long a head icon stays after the last audio.
 const SPEAKING_HOLD: Duration = Duration::from_millis(350);

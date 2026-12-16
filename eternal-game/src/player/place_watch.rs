@@ -8,7 +8,7 @@
 //! plays the new block's place sound for the first one to go from air or a
 //! replaceable block to something solid.
 
-use crate::position::BlockPos;
+use eternal_world::position::BlockPos;
 
 /// Ticks a watch outlives its `BlockChangedAck`, for servers that send the
 /// update after the ack.

@@ -1360,7 +1360,7 @@ pub(super) fn build_sprite_atlas(
         ),
     ];
 
-    let effect_icons = crate::mob_effect::MOB_EFFECTS
+    let effect_icons = eternal_core::mob_effect::MOB_EFFECTS
         .iter()
         .enumerate()
         .map(|(i, info)| {
@@ -1374,7 +1374,7 @@ pub(super) fn build_sprite_atlas(
                 0.0,
             )
         });
-    let banner_patterns = crate::player::menu_rules::BANNER_PATTERN_ASSETS
+    let banner_patterns = eternal_game::player::menu_rules::BANNER_PATTERN_ASSETS
         .iter()
         .enumerate()
         .map(|(i, name)| {
@@ -1412,7 +1412,7 @@ pub(super) fn build_sprite_atlas(
         boss_bar_sprite(SpriteId::BossBarNotchedProgress(i as u8), name, "progress");
     }
     let mut images: Vec<(SpriteId, Vec<u8>, u32, u32, f32)> = Vec::new();
-    let sign_sprites = crate::world::block_entity::SIGN_WOOD_NAMES
+    let sign_sprites = eternal_game::world::block_entity::SIGN_WOOD_NAMES
         .iter()
         .enumerate()
         .flat_map(|(i, name)| {

@@ -2,16 +2,16 @@
 //! `ShadowFeatureRenderer` (26.2), one quad per lit, full block under an
 //! entity.
 
+use eternal_game::world::block::{BlockStateData, BlockStateTable};
+use eternal_game::world::chunk::ChunkStore;
+use eternal_resources::{ResourceManager, resource_id};
+use eternal_world::block::entity_kinds::is_invisible_block;
+use eternal_world::block_shape::{LocalBox, is_collision_shape_full_block, outline_shape};
+use eternal_world::light::lightmap_brightness;
 use glam::{DVec3, Vec3};
 
-use crate::physics::block_shape::{LocalBox, is_collision_shape_full_block, outline_shape};
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceManager, resource_id};
-use crate::world::block::{BlockStateData, BlockStateTable};
-use crate::world::block_entity::is_invisible_block;
-use crate::world::chunk::ChunkStore;
-use crate::world::light::lightmap_brightness;
 
 /// Something that casts a shadow, with vanilla's `getShadowRadius` and
 /// `getShadowStrength`; radius 0 casts none.

@@ -1,10 +1,11 @@
+use eternal_resources::{ResourceManager, resource_id};
+use eternal_terrain::chunk::block_lighter::LightLevels;
+use eternal_terrain::chunk::mesher::BiomeClimate;
+
 use crate::renderer::camera::{Camera, CameraUniform};
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::chunk::mesher::BiomeClimate;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::pipelines::sky::SkyState;
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceManager, resource_id};
 
 /// Block radius of the rain/snow grid sampled around the camera (vanilla
 /// `weatherRadius`). Also used for the per-column distance alpha falloff.

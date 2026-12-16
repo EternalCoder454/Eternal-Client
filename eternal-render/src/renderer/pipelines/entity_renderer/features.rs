@@ -7,15 +7,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use eternal_models::entity_model::{BakedEntityModel, EntityVertex};
+use eternal_models::optifine_entity::anim::{Animations, Inputs, Param};
+use eternal_resources::ResourceId;
+use eternal_resources::managers::ResourceManager;
 use pomme_registry::builtin::EntityKind;
 
 use super::{EntityRenderInfo, EntityRenderer, ItemKind, MobVariant, OverlayKind};
-use crate::renderer::entity_model::{BakedEntityModel, EntityVertex};
-use crate::renderer::optifine_entity::anim::{Animations, Inputs, Param};
 use crate::renderer::optifine_entity::{self as features, KindRules, PackFiles};
 use crate::renderer::{rhi, util};
-use crate::resources::ResourceId;
-use crate::resources::managers::ResourceManager;
 
 pub struct GpuTexture {
     texture: rhi::backend::Texture,
@@ -334,7 +334,7 @@ impl EntityRenderer {
         anim_type: super::AnimationType,
         variant: &MobVariant,
         info: &EntityRenderInfo,
-    ) -> crate::renderer::entity_model::PartAnim {
+    ) -> eternal_models::entity_model::PartAnim {
         // Eternal: one set of inputs for the vanilla rig and the pack's own
         // animations, built only if either runs.
         let inputs = PoseInputs::new(info);
@@ -377,8 +377,8 @@ impl EntityRenderer {
 /// pack reading `left_chest.visible` (Fresh Animations draws its own chests
 /// by it) would see them shown. Hide the empty ones.
 fn hide_missing_chests(
-    vanilla: &crate::renderer::entity_model::BakedEntityModel,
-    anim: &mut crate::renderer::entity_model::PartAnim,
+    vanilla: &eternal_models::entity_model::BakedEntityModel,
+    anim: &mut eternal_models::entity_model::PartAnim,
 ) {
     for (i, part) in vanilla.parts.iter().enumerate() {
         if matches!(part.name.as_str(), "left_chest" | "right_chest")
@@ -798,13 +798,13 @@ fn anim_inputs(info: &EntityRenderInfo) -> Inputs {
     i.set(Param::Age, info.age_in_ticks);
     i.set(
         Param::HeadYaw,
-        crate::entity::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg),
+        eternal_core::util::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg),
     );
     i.set(Param::HeadPitch, info.head_x_rot_deg);
     // Eternal: radians and continuous, as Fresh Animations' turn speeds need.
     i.set(
         Param::RotY,
-        crate::renderer::optifine_entity::rot::rot_y_radians(
+        eternal_models::optifine_entity::rot::rot_y_radians(
             info.cull_id.unwrap_or(i32::MIN),
             info.body_y_rot_deg,
         ),
@@ -846,7 +846,7 @@ fn anim_inputs(info: &EntityRenderInfo) -> Inputs {
 fn set_player_inputs(
     i: &mut Inputs,
     info: &EntityRenderInfo,
-    p: &crate::renderer::optifine_entity::anim::PlayerLive,
+    p: &eternal_models::optifine_entity::anim::PlayerLive,
 ) {
     let kind_has = |slot: usize, name: &str| {
         info.held_items

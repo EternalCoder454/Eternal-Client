@@ -4,6 +4,8 @@
 //! each frame and written to a per-frame vertex buffer; the uniform holds the
 //! screen-space projection.
 
+use eternal_resources::assets::load_resource_image;
+use eternal_resources::{ResourceManager, resource_id};
 use glam::{Mat4, Vec3, Vec4};
 
 use super::entity_renderer::WHITE_TINT;
@@ -11,9 +13,7 @@ use super::skin_preview::{
     PREVIEW_ALPHA_CUTOFF, Uniform, Vertex, create_book_pipeline, preview_push_constant_range,
     push_preview_style, write_uniform,
 };
-use crate::assets::load_resource_image;
 use crate::renderer::{BookPreview, rhi, util};
-use crate::resources::{ResourceManager, resource_id};
 
 /// Base mesh of one book part, posed per frame.
 struct Part {

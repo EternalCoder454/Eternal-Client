@@ -1,10 +1,10 @@
 //! Vanilla entity shadow sizes: each `EntityRenderer` subclass's
 //! `shadowRadius`/`shadowStrength` (26.2), with the overrides that scale them.
 
+use eternal_core::attribute::{AttributeKind, AttributeMap};
 use pomme_registry::builtin::EntityKind;
 
 use super::LivingEntity;
-use crate::attribute::{AttributeKind, AttributeMap};
 
 /// `ItemEntityRenderer`: radius 0.15, strength 0.75.
 pub const ITEM: (f32, f32) = (0.15, 0.75);

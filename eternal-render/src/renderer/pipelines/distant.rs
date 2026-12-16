@@ -6,26 +6,26 @@
 //! built from the ones that showed and the newly seen drawn after; then the
 //! image blitted into the frame with its depth carried over.
 
-use glam::{DVec3, Mat4};
-
-use crate::renderer::camera::{Camera, CameraUniform};
-use crate::renderer::chunk::buffer::DrawCommand;
-use crate::renderer::chunk::occlusion_graph::VIS_MARGIN_RADIANS;
-use crate::renderer::distant::gpu::{
+use eternal_game::world::block::model::{CardinalLighting, Direction};
+use eternal_rhi::TextureUse;
+use eternal_rhi::backend::TextureTransition;
+use eternal_terrain::chunk::buffer::DrawCommand;
+use eternal_terrain::chunk::occlusion_graph::VIS_MARGIN_RADIANS;
+use eternal_terrain::distant::gpu::{
     CLEANER_IDS_BYTES, CLEANER_KEYS_BYTES, COUNTS_BYTES, COUNTS_CULL_DRAW, DISTANT_FAR,
     DRAWS_BYTES, DistantBuffers, LIST_GROUP, NODE_VISIBILITY_BYTES, POSITIONS_BYTES,
     QUEUE_META_BYTES, RENDER_LIST_BYTES, REQUESTS_BYTES, Region, SCRATCH_BYTES, SECTIONS_BYTES,
     TOP_IDS_BYTES, TRANSLUCENT_BUCKETS, TRANSLUCENT_BYTES, TRAVERSAL_GROUP, VISIBILITY_BYTES,
     VISIBILITY_SETS_BYTES,
 };
-use crate::renderer::distant::nodes::NODE_BYTES;
-use crate::renderer::distant::section::LEVELS;
+use eternal_terrain::distant::nodes::NODE_BYTES;
+use eternal_terrain::distant::section::LEVELS;
+use eternal_terrain::util::{storage_binding, uniform_binding};
+use glam::{DVec3, Mat4};
+
+use crate::renderer::camera::{Camera, CameraUniform};
 use crate::renderer::pipelines::lightmap::Lightmap;
-use crate::renderer::rhi::TextureUse;
-use crate::renderer::rhi::backend::TextureTransition;
-use crate::renderer::util::{storage_binding, uniform_binding};
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
-use crate::world::block::model::{CardinalLighting, Direction};
 
 /// Distant terrain's image: plain RGBA8, lit as the quads draw.
 const FORMAT: rhi::TextureFormat = rhi::TextureFormat::Rgba8Unorm;

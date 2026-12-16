@@ -166,7 +166,7 @@ impl ChunkBorderPipeline {
     // here; an empty slice clears them.
     pub fn set_world_lines(
         &mut self,
-        lines: &[crate::entity::hitbox_debug::Line],
+        lines: &[eternal_game::entity::hitbox_debug::Line],
         eye: glam::DVec3,
     ) {
         if lines.is_empty() && self.lines.is_empty() {

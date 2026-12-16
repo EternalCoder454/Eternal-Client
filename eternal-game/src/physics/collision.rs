@@ -1,11 +1,11 @@
+use eternal_core::components::Velocity;
+use eternal_world::block::direction::Direction;
+use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
 
 use super::aabb::Aabb;
 use super::block_shape::{self, CollisionContext};
-use crate::entity::components::Velocity;
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateData, BlockStateTable, SpecialCollision};
 use crate::world::block_entity_anim::BlockEntityAnimStore;
 use crate::world::chunk::ChunkStore;
@@ -188,7 +188,7 @@ impl CollisionWorld<'_> {
         ctx: &CollisionContext,
         visit: impl FnMut(BlockPos, &[Aabb]),
     ) {
-        let reader = crate::world::chunk_reader::BlockReader::new(self.chunks);
+        let reader = eternal_world::chunk_reader::BlockReader::new(self.chunks);
         for_each_block_collision(
             self.block_state_table,
             region,
@@ -406,7 +406,7 @@ pub fn traverse_blocks<T>(
         return Some(hit);
     }
     let delta = end - start;
-    let sign = crate::util::java_signum(delta).as_ivec3();
+    let sign = eternal_core::util::java_signum(delta).as_ivec3();
     let t_delta = DVec3::select(
         sign.cmpeq(glam::IVec3::ZERO),
         DVec3::splat(f64::MAX),
@@ -692,7 +692,8 @@ mod tests {
 
     #[test]
     fn moving_pistons_collide_where_their_block_has_got_to() {
-        use crate::world::block::model::Direction;
+        use eternal_world::block::direction::Direction;
+
         use crate::world::piston::MovingPiston;
         let pos = BlockPos::new(4, 64, 4);
         let moving = BlockStateTable::native()

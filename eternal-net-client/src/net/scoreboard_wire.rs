@@ -132,7 +132,7 @@ fn number_format(format: NumberFormat) -> Option<ScoreNumberFormat> {
 fn styled_color(nbt: &[u8]) -> Option<[f32; 4]> {
     let style = super::chat::read_nbt_tag(nbt, &mut 0)
         .ok()
-        .and_then(|tag| eternal_input::chat_component::Style::from_nbt_tag(&tag).ok());
+        .and_then(|tag| eternal_text::chat_component::Style::from_nbt_tag(&tag).ok());
     let Some(style) = style else {
         tracing::debug!("Ignoring a scoreboard packet with an unreadable number style");
         return None;

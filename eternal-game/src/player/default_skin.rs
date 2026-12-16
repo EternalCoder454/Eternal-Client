@@ -1,7 +1,7 @@
 //! Vanilla `DefaultPlayerSkin`: the skin a player without one of their own
 //! draws, picked by profile id.
 
-use crate::resources::{ResourceId, resource_id};
+use eternal_resources::{ResourceId, resource_id};
 
 macro_rules! default_skins {
     ($($model:literal / $name:literal),+ $(,)?) => {

@@ -1,11 +1,11 @@
 use std::ops::Range;
 
+use eternal_terrain::chunk::atlas::TextureAtlas;
 use glam::Vec3;
 
-// Eternal: in `crate::particle` (2026-12-15 crate split).
+// Eternal: in `eternal_game::particle` (2026-12-15 crate split).
 pub use crate::particle::{MAX_PARTICLE_QUADS, ParticleQuad};
 use crate::renderer::camera::{Camera, CameraUniform};
-use crate::renderer::chunk::atlas::TextureAtlas;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
 
@@ -120,7 +120,7 @@ impl ParticlePipeline {
 
         let (right, up) = camera.billboard_axes();
         // Eternal: Async Particles builds big stores' vertices across threads.
-        if quads.len() >= PARALLEL_FROM && crate::particle::async_enabled() {
+        if quads.len() >= PARALLEL_FROM && eternal_game::particle::async_enabled() {
             self.prepare_parallel(frame, right, up, quads);
             return;
         }

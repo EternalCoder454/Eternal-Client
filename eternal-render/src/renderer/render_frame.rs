@@ -222,7 +222,7 @@ impl Renderer {
                     // that has arrived.
                     if let Some(profile) = item_stack
                         .as_ref()
-                        .and_then(crate::player::head_profile::HeadProfile::of_stack)
+                        .and_then(eternal_game::player::head_profile::HeadProfile::of_stack)
                         && let Some(key) = profile
                             .skin_keys()
                             .find(|key| self.gui_item_pipeline.has_head_skin(key))

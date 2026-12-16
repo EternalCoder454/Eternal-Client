@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::renderer::rhi;
+use eternal_rhi as rhi;
 
 // Target capacity per atlas page in slots. The atlas is sized to fit this many
 // at the active slot size, clamped to MIN_ATLAS_PX so very small slots still

@@ -229,7 +229,7 @@ impl Renderer {
         &mut self,
         block_render: BlockRenderView<'_>,
         eye_pos: Position,
-        chunks: &crate::world::chunk::ChunkStore,
+        chunks: &eternal_game::world::chunk::ChunkStore,
         max_distance: f32,
     ) {
         if self.camera.mode == camera::CameraMode::FirstPerson || self.camera.top_down().is_some() {
@@ -247,11 +247,11 @@ impl Renderer {
             -fwd
         };
         let eye: glam::DVec3 = eye_pos.into();
-        let world = crate::physics::collision::CollisionWorld::new(
+        let world = eternal_game::physics::collision::CollisionWorld::new(
             chunks,
             block_render.block_state_table(),
         );
-        let ctx = crate::physics::block_shape::CollisionContext::EMPTY;
+        let ctx = eternal_world::block_shape::CollisionContext::EMPTY;
         let table = block_render.block_state_table();
         // Eternal: each state's answer is looked up once, and each cell read
         // once; a ray no longer than the nearest hit so far can't improve on
@@ -264,7 +264,7 @@ impl Renderer {
             let from = eye + dvec3(corner(0), corner(1), corner(2));
             // The corner sits at most 0.1 * sqrt(3) from the eye.
             let to = from + dir * (dist + 0.2).min(max);
-            let hit = crate::physics::collision::traverse_blocks(from, to, |pos| {
+            let hit = eternal_game::physics::collision::traverse_blocks(from, to, |pos| {
                 let state = chunks.get_block_state(pos.x, pos.y, pos.z);
                 let see_through = *passes
                     .entry(state)
@@ -277,7 +277,7 @@ impl Renderer {
                     .iter()
                     .map(|b| [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])
                     .collect();
-                crate::player::interaction::clip_shape(from, to, glam::DVec3::ZERO, &boxes)
+                eternal_game::player::interaction::clip_shape(from, to, glam::DVec3::ZERO, &boxes)
                     .map(|(hit, _)| hit)
             });
             if let Some(hit) = hit {

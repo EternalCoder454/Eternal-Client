@@ -1,6 +1,7 @@
+use eternal_terrain::chunk::atlas::TextureAtlas;
+use eternal_terrain::chunk::buffer::CHUNK_VERTEX_BUFFERS;
+
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::atlas::TextureAtlas;
-use crate::renderer::chunk::buffer::CHUNK_VERTEX_BUFFERS;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
 

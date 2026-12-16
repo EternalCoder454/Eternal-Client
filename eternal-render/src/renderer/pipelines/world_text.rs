@@ -3,7 +3,7 @@
 //! quads with [`push_spans`] and draw through one [`WorldTextPipeline`].
 
 use eternal_text::font::GlyphMap;
-use eternal_text::text::TextSpan;
+use eternal_text::text_span::TextSpan;
 use glam::Vec3;
 
 use crate::renderer::camera::CameraUniform;
@@ -467,8 +467,9 @@ pub fn spans_advance(spans: &[TextSpan], glyph_map: &GlyphMap) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use eternal_terrain::chunk::block_lighter::LightLevels;
+
     use super::*;
-    use crate::renderer::chunk::block_lighter::LightLevels;
 
     #[test]
     fn flags_round_trip_light_and_select() {

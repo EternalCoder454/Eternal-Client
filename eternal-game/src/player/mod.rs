@@ -25,14 +25,14 @@ pub const THIRD_PERSON_DISTANCE: f32 = 4.0;
 /// Vanilla's double-tap sprint window, in ticks: Controls' default.
 pub const DEFAULT_SPRINT_WINDOW: u32 = 7;
 
+use eternal_core::attribute::{AttributeKind, AttributeMap};
+use eternal_core::components::{LookDirection, Position, Velocity};
+use eternal_world::block::direction::Direction;
 use glam::{dvec2, dvec3};
 use inventory::Inventory;
 
-use crate::attribute::{AttributeKind, AttributeMap};
 use crate::entity::HURT_DURATION;
-use crate::entity::components::{LookDirection, Position, Velocity};
 use crate::physics::aabb::Aabb;
-use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateTable, BlockTags, Fluid, FluidKind, fluid_flow};
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
@@ -222,7 +222,7 @@ pub fn fluid_columns_loaded(
     (z0..=z1).all(|cz| {
         (x0..=x1).all(|cx| {
             chunks
-                .get_chunk(&crate::position::ChunkPos::new(cx, cz))
+                .get_chunk(&eternal_world::position::ChunkPos::new(cx, cz))
                 .is_some()
         })
     })
@@ -246,7 +246,7 @@ impl WaterContact {
         let impulse = if average {
             self.current * (1.0 / f64::from(self.count))
         } else {
-            crate::util::java_normalize(self.current)
+            eternal_core::util::java_normalize(self.current)
         };
         impulse * flow_scale
     }
@@ -264,7 +264,7 @@ pub fn minimum_current(velocity: glam::DVec3, impulse: glam::DVec3) -> glam::DVe
     let length = impulse.length();
     if horizontal < 9.0e-6 && length > f64::from(1.0e-5_f32) && length < 0.004_500_000_000_000_000_5
     {
-        crate::util::java_normalize(impulse) * 0.004_500_000_000_000_000_5
+        eternal_core::util::java_normalize(impulse) * 0.004_500_000_000_000_000_5
     } else {
         impulse
     }
@@ -338,7 +338,7 @@ pub struct LocalPlayer {
     /// Vanilla `Entity.minorHorizontalCollision`.
     pub minor_horizontal_collision: bool,
     /// Vanilla `Entity.mainSupportingBlockPos`.
-    pub main_supporting_block_pos: Option<crate::position::BlockPos>,
+    pub main_supporting_block_pos: Option<eternal_world::position::BlockPos>,
     /// Vanilla `Entity.onGroundNoBlocks`.
     pub on_ground_no_blocks: bool,
     /// Vanilla `Entity.pistonDeltas`: this game tick's piston movement per
@@ -409,7 +409,7 @@ pub struct LocalPlayer {
     pub portal_effect_intensity: f32,
     pub prev_portal_effect_intensity: f32,
     /// Vanilla LivingEntity SLEEPING_POS metadata: Some while in a bed.
-    pub sleeping_pos: Option<crate::position::BlockPos>,
+    pub sleeping_pos: Option<eternal_world::position::BlockPos>,
     /// Vanilla Player.sleepCounter: drives the sleep overlay fade.
     pub sleep_counter: u32,
     pub game_mode: u8,
@@ -420,7 +420,7 @@ pub struct LocalPlayer {
     pub entity_id: i32,
     pub experience_level: i32,
     pub experience_progress: f32,
-    pub effects: crate::mob_effect::ActiveMobEffects,
+    pub effects: eternal_core::mob_effect::ActiveMobEffects,
     /// Vanilla `LocalPlayer.dropSpamThrottler`, gating creative drops.
     pub drop_spam: DropThrottle,
     pub movement_sounds: crate::physics::movement_sound::MovementSounds,
@@ -571,7 +571,7 @@ impl LocalPlayer {
             entity_id: -1,
             experience_level: 0,
             experience_progress: 0.0,
-            effects: crate::mob_effect::ActiveMobEffects::default(),
+            effects: eternal_core::mob_effect::ActiveMobEffects::default(),
             drop_spam: DropThrottle::default(),
             movement_sounds: Default::default(),
         }
@@ -603,7 +603,7 @@ impl LocalPlayer {
 
         self.death_time = 0;
         self.reset_hurt_state();
-        self.effects = crate::mob_effect::ActiveMobEffects::default();
+        self.effects = eternal_core::mob_effect::ActiveMobEffects::default();
         self.inventory = Inventory::new();
         self.food = 20;
         self.armor = 0;
@@ -1069,10 +1069,10 @@ impl LocalPlayer {
     /// `LivingEntity.onSyncedDataUpdated(SLEEPING_POS)`: `setPosToBed` moves
     /// only the current position, so the camera lerps in. The sleep counter
     /// is left alone; only the server's `startSleepInBed` zeroes it.
-    pub fn set_sleeping_pos(&mut self, pos: Option<crate::position::BlockPos>) {
+    pub fn set_sleeping_pos(&mut self, pos: Option<eternal_world::position::BlockPos>) {
         self.sleeping_pos = pos;
         if let Some(pos) = pos {
-            self.position = crate::world::block::sleeping_position(pos).into();
+            self.position = eternal_world::block::sleeping_position(pos).into();
         }
     }
 
@@ -1180,7 +1180,7 @@ mod tests {
         player.eyes_in_water = true;
         player.swimming = true;
         player.air_supply = 12;
-        player.sleeping_pos = Some(crate::position::BlockPos::new(1, 64, 1));
+        player.sleeping_pos = Some(eternal_world::position::BlockPos::new(1, 64, 1));
         player.sleep_counter = 100;
 
         player.reset_for_respawn(false);
@@ -1235,7 +1235,7 @@ mod tests {
         player.swimming_pose = true;
         player.air_supply = 87;
         player.skin_parts = 0x7f;
-        player.sleeping_pos = Some(crate::position::BlockPos::new(1, 64, 1));
+        player.sleeping_pos = Some(eternal_world::position::BlockPos::new(1, 64, 1));
         player.food = 4;
         player.experience_level = 17;
         player.experience_progress = 0.75;
@@ -1264,7 +1264,7 @@ mod tests {
         assert_eq!(player.skin_parts, 0x7f);
         assert_eq!(
             player.sleeping_pos,
-            Some(crate::position::BlockPos::new(1, 64, 1))
+            Some(eternal_world::position::BlockPos::new(1, 64, 1))
         );
         assert_eq!(player.food, 20);
         assert_eq!(player.experience_level, 0);
@@ -1286,7 +1286,7 @@ mod tests {
         player.prev_walk_dist = 2.75;
         player.bob = 0.1;
         player.prev_bob = 0.04;
-        player.velocity = crate::entity::components::Velocity::new(0.2, 0.0, 0.0);
+        player.velocity = eternal_core::components::Velocity::new(0.2, 0.0, 0.0);
         player.on_ground = true;
 
         player.tick_bob(0.0, 0.0, true);
@@ -1312,7 +1312,7 @@ mod tests {
     #[test]
     fn sleeping_pos_moves_to_bed_and_keeps_the_fade_counter() {
         let mut player = LocalPlayer::new();
-        let bed = crate::position::BlockPos::new(1, 64, 1);
+        let bed = eternal_world::position::BlockPos::new(1, 64, 1);
 
         player.position = Position::new(8.0, 70.0, -3.0);
         player.prev_position = Position::new(7.0, 70.0, -3.0);
@@ -1334,7 +1334,7 @@ mod tests {
 
         // A changed SLEEPING_POS still has Vanilla's synced-data repositioning
         // semantics even without an intervening wake.
-        let other_bed = crate::position::BlockPos::new(-4, 72, 9);
+        let other_bed = eternal_world::position::BlockPos::new(-4, 72, 9);
         player.set_sleeping_pos(Some(other_bed));
         assert_eq!(player.sleep_counter, 40);
         assert_eq!(player.position, Position::new(-3.5, 72.6875, 9.5));
@@ -1353,7 +1353,7 @@ mod tests {
     #[test]
     fn sleeping_eye_height_uses_vanilla_camera_smoothing_target() {
         let mut player = LocalPlayer::new();
-        player.sleeping_pos = Some(crate::position::BlockPos::new(0, 64, 0));
+        player.sleeping_pos = Some(eternal_world::position::BlockPos::new(0, 64, 0));
         player.tick_eye_height();
         assert_eq!(player.prev_eye_height, STANDING_EYE_HEIGHT);
         assert!((player.eye_height - 0.91).abs() < 1e-6);
@@ -1367,7 +1367,7 @@ mod tests {
     #[test]
     fn reconfiguration_sleep_reset_keeps_the_camera_eye_height() {
         let mut player = LocalPlayer::new();
-        player.sleeping_pos = Some(crate::position::BlockPos::new(1, 64, 1));
+        player.sleeping_pos = Some(eternal_world::position::BlockPos::new(1, 64, 1));
         player.sleep_counter = 87;
         player.eye_height = 0.3;
         player.reset_sleep_for_level_teardown();

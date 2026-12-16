@@ -4,11 +4,11 @@
 
 use std::cell::Cell;
 
+use eternal_text::text_span::TextSpan;
 use glam::{Mat4, Quat, Vec3};
 use pomme_registry::builtin::EntityKind;
 
 use super::MetaValue;
-use crate::text_span::TextSpan;
 
 /// `Display.TextDisplay.FLAG_*`.
 pub const FLAG_SHADOW: u8 = 1;

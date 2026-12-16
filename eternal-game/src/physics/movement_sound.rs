@@ -11,14 +11,14 @@
 //! TODO: the client's other sounds for its own player: underwater ambience
 //! and the honey block's wall slide.
 
+use eternal_core::attribute::AttributeKind;
+use eternal_world::block::sound::block_sounds_for_id;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 
 use super::collision::CollisionWorld;
 use super::movement::{is_climbable_state, on_pos};
-use crate::attribute::AttributeKind;
 use crate::player::LocalPlayer;
-use crate::position::BlockPos;
-use crate::world::block::sound::block_sounds_for_id;
 use crate::world::block::{BlockStateData, BlockStateTable, BlockTags};
 
 /// `Player.getFallSounds`.
@@ -405,10 +405,10 @@ fn is_state_climbable(state: &BlockStateData, tags: &BlockTags) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use eternal_world::block::block_tags_for_test;
     use glam::dvec3;
 
     use super::*;
-    use crate::world::block::block_tags_for_test;
     use crate::world::chunk::ChunkStore;
 
     fn tags() -> BlockTags {

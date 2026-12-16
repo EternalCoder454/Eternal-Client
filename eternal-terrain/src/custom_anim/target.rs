@@ -2,9 +2,11 @@
 //! mip level the rectangle's alignment allows, and the upload that copies the
 //! shown one in.
 
+use eternal_rhi as rhi;
+
 use super::Decoded;
 use super::timing::{BLEND_STEPS, Pose, Schedule, frame_list};
-use crate::{rhi, util};
+use crate::util;
 
 pub struct Target {
     /// Level-0 rectangle in the texture.

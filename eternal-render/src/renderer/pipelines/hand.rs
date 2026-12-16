@@ -1,14 +1,14 @@
+use eternal_game::player::default_skin;
+use eternal_game::player::skin::SkinData;
+use eternal_game::world::block::model::CardinalLightType;
+use eternal_models::entity_model::pack_normal;
+use eternal_resources::ResourceManager;
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::camera::rh::proj;
 use glam::{Mat3, Mat4, Vec3};
 
-use crate::player::default_skin;
-use crate::player::skin::SkinData;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::pack_normal;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
-use crate::resources::ResourceManager;
-use crate::world::block::model::CardinalLightType;
 
 const NEAR: f32 = 0.05;
 const FAR: f32 = 10.0;

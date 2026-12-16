@@ -37,10 +37,11 @@ impl EntityRenderer {
     ) -> entity_model::PartAnim {
         // Vanilla `wrapDegrees(headRot - bodyRot)`; matters once a model
         // clamps it (equine +-20).
-        let local_head_y = crate::entity::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg);
+        let local_head_y =
+            eternal_core::util::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg);
         // Eternal: poses written as data (`eternal_models::rig`), run on the
         // same expression engine as a resource pack's.
-        use crate::renderer::optifine_entity::anim::{Inputs, Param};
+        use eternal_models::optifine_entity::anim::{Inputs, Param};
         // A copy, for the few poses that read an input their own way.
         let rig_with = |name: &'static str, edit: &dyn Fn(&mut Inputs)| {
             let mut own = inputs.get().clone();

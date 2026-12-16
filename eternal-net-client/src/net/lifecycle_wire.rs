@@ -4,8 +4,9 @@
 //! registries.
 
 use crossbeam_channel::Sender;
+use eternal_game::net::registry_holder::RegistryHolder;
 use eternal_game::world::block::model::CardinalLightType;
-use eternal_input::chat_component::ComponentText;
+use eternal_text::chat_component::ComponentText;
 use pomme_protocol::codec::{DecodeResult, Reader};
 use pomme_protocol::lifecycle::{self, LifecyclePacket, Login, SpawnInfo};
 use pomme_protocol::serverbound::GamePacket;
@@ -17,7 +18,6 @@ use super::chat_security::ProfileKeyServices;
 use super::handler::send_ordered;
 use super::sender::PacketSender;
 use super::{DimensionInfo, NetworkEvent};
-use crate::net::registry_holder::RegistryHolder;
 
 /// Decodes a lifecycle packet other than `login`, which the game loop reads
 /// itself; `None` for any other packet.
@@ -454,7 +454,7 @@ mod tests {
             }
             let mut answered = Vec::new();
             while let Ok(out) = out_rx.try_recv() {
-                if let crate::net::sender::Outbound::Packet(packet) = out
+                if let eternal_game::net::sender::Outbound::Packet(packet) = out
                     && let GamePacket::KeepAlive { id } = *packet
                 {
                     answered.push(id);

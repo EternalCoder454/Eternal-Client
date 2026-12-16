@@ -1,19 +1,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use eternal_models::entity_model::{BakedEntityModel, EntityVertex, ModelConvention, PartAnim};
+use eternal_resources::{ResourceId, ResourceManager, resource_id};
+use eternal_terrain::chunk::block_lighter::LightLevels;
+use eternal_world::block::entity_kinds::DYE_COLOR_NAMES;
+use eternal_world::position::BlockPos;
 use pomme_registry::builtin::BlockEntityKind;
 
-use crate::position::BlockPos;
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::{BakedEntityModel, EntityVertex, ModelConvention, PartAnim};
 use crate::renderer::pipelines::entity_renderer::{
     BlendMode, ENTITY_ALPHA_CUTOFF, ModelInput, WHITE_TINT, create_pipeline, fallback_texture,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{block_entity_model, block_entity_model_more, rhi, util};
-use crate::resources::{ResourceId, ResourceManager, resource_id};
-use crate::world::block_entity::DYE_COLOR_NAMES;
 
 #[derive(Clone)]
 pub struct BlockEntityRenderInfo {
@@ -427,7 +427,7 @@ fn book_anim(open: f32, flip1: f32, flip2: f32) -> PartAnim {
     use block_entity_model_more::book_part as part;
 
     let turn = |index, angle| (index, glam::Vec3::new(0.0, angle, 0.0));
-    let x = crate::physics::movement::mth_sin(open);
+    let x = eternal_core::util::mth_sin(open);
     let shift = |index| (index, glam::Vec3::new(x, 0.0, 0.0));
     PartAnim {
         rotation: vec![
@@ -462,7 +462,7 @@ fn flag_anim(model: &BakedEntityModel, phase: f32) -> PartAnim {
     let Some(flag) = flag_part(model) else {
         return PartAnim::default();
     };
-    let x_rot = (-0.0125 + 0.01 * crate::physics::movement::mth_cos(PI * 2.0 * phase)) * PI;
+    let x_rot = (-0.0125 + 0.01 * eternal_core::util::mth_cos(PI * 2.0 * phase)) * PI;
     PartAnim {
         rotation: vec![(flag, glam::Vec3::new(x_rot, 0.0, 0.0))],
         ..Default::default()
@@ -499,7 +499,7 @@ fn lid_anim(kind: BlockEntityKind, openness: f32) -> PartAnim {
 pub fn variant_for_block(
     kind: BlockEntityKind,
     name: &str,
-    props: &crate::world::block::PropMap,
+    props: &eternal_world::block::PropMap,
 ) -> u32 {
     match kind {
         // Ender chests have no `type` property and fall through to 0.
@@ -525,7 +525,7 @@ pub fn variant_for_block(
             .and_then(|s| name_index(&DYE_COLOR_NAMES, s))
             .unwrap_or(16),
         BlockEntityKind::Sign | BlockEntityKind::HangingSign => {
-            crate::world::block_entity::SignBlock::of(name, props)
+            eternal_game::world::block_entity::SignBlock::of(name, props)
                 .map_or(0, |sign| sign.wood as u32)
         }
         _ => 0,
@@ -552,7 +552,7 @@ pub fn chest_partner_offset(facing: &str, chest_type: &str) -> Option<(i32, i32)
 
 /// Values mirror vanilla's `direction.toYRot()`; the draw code applies
 /// `rotY(180 - yaw)` for y-down models and `rotY(-yaw)` for y-up ones.
-pub fn yaw_for_block(kind: BlockEntityKind, props: &crate::world::block::PropMap) -> f32 {
+pub fn yaw_for_block(kind: BlockEntityKind, props: &eternal_world::block::PropMap) -> f32 {
     match kind {
         BlockEntityKind::Chest
         | BlockEntityKind::TrappedChest

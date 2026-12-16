@@ -110,7 +110,7 @@ fn brewing_may_place(recipes: &RecipeBookState, s: usize, item: &ItemStackData) 
             Some(set) => set.contains(&id),
             None => {
                 REAGENTS_26_2.contains(&item.kind)
-                    && (crate::version::session_protocol() >= 767
+                    && (eternal_core::version::session_protocol() >= 767
                         || !REAGENTS_SINCE_1_21.contains(&item.kind))
             }
         },

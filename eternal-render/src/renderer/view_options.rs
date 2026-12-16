@@ -3,8 +3,8 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
-// Eternal: Entity Distance is in `crate::entity::view_distance` (2026-12-15
-// crate split), which the entities read.
+// Eternal: Entity Distance is in `eternal_game::entity::view_distance`
+// (2026-12-15 crate split), which the entities read.
 pub use crate::entity::view_distance::entity_distance;
 /// Vanilla's Weather Radius range, in blocks; the most is the default.
 pub const WEATHER_RADIUS_RANGE: (i32, i32) =
@@ -36,7 +36,7 @@ pub fn cloud_reach_blocks() -> f32 {
 
 /// Sets them all, each clamped to its range.
 pub fn set(entity_distance: f32, weather_radius: i32, cloud_range: i32) {
-    crate::entity::view_distance::set_entity_distance(entity_distance);
+    eternal_game::entity::view_distance::set_entity_distance(entity_distance);
     let (lo, hi) = WEATHER_RADIUS_RANGE;
     WEATHER_RADIUS.store(weather_radius.clamp(lo, hi), Ordering::Relaxed);
     CLOUD_RANGE.store(cloud_range, Ordering::Relaxed);

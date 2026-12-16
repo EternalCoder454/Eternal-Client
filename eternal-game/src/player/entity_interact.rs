@@ -14,6 +14,7 @@
 // - a pig's saddle before 1.21.5, which was a synced flag and isn't read, so a
 //   saddled pig there passes an empty hand.
 
+use eternal_core::entity_kinds::is_minecart;
 use glam::DVec3;
 use pomme_item::ItemStackData;
 use pomme_item::components::{CustomName, Damage, Dye, EquipmentSlot, Equippable};
@@ -22,7 +23,6 @@ use pomme_registry::builtin::{EntityKind, ItemKind};
 use pomme_registry::tags;
 
 use super::interaction::can_be_equipped_by;
-use crate::entity::minecart::is_minecart;
 use crate::entity::non_living::{NonLivingEntity, is_item_frame};
 use crate::entity::{LivingEntity, is_ageable_mob, is_boat, is_chest_boat, is_equine, is_llama};
 use crate::recipe::ItemTags;
@@ -587,10 +587,10 @@ fn horse_interact(target: Target, clicker: Clicker) -> Option<Taken> {
 
 #[cfg(test)]
 mod tests {
+    use eternal_core::components::{LookDirection, Position};
     use pomme_registry::builtin::{EntityKind as E, ItemKind as I};
 
     use super::*;
-    use crate::entity::components::{LookDirection, Position};
 
     fn entity(kind: EntityKind) -> LivingEntity {
         let mut entity = LivingEntity::new(
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(click(&villager, Some(I::Shield)), SWING);
         villager.is_baby = true;
         assert_eq!(click(&villager, None), SWING);
-        villager.sleeping_pos = Some(crate::position::BlockPos::new(0, 0, 0));
+        villager.sleeping_pos = Some(eternal_world::position::BlockPos::new(0, 0, 0));
         assert_eq!(click(&villager, None), None);
         assert_eq!(click(&entity(E::WanderingTrader), None), QUIET);
     }

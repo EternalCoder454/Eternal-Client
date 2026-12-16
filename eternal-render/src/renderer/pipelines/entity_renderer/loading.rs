@@ -195,7 +195,7 @@ pub fn load_entity_texture(
     let texture = util::create_sampled_texture(device, "entity_texture", &pixels, width, height);
     // Eternal: a pack's custom animation of this texture.
     if let Some(key) = loaded_key {
-        crate::renderer::custom_anim::attach(device, key, &texture, width, height);
+        eternal_terrain::custom_anim::attach(device, key, &texture, width, height);
     }
     texture
 }
@@ -324,7 +324,7 @@ pub(super) fn create_outline_pipeline(
 ) -> rhi::backend::RenderPipeline {
     rhi::backend::create_render_pipeline(
         device,
-        crate::renderer::pipelines::entity_outline::targets(),
+        crate::renderer::pipelines::post::targets(),
         layout,
         &rhi::RenderPipelineDesc {
             cull_mode,

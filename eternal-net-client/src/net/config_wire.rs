@@ -1,6 +1,7 @@
 //! Configuration-phase frames, decoded by pomme, and the registries collected
 //! from them.
 
+use eternal_game::net::registry_holder::RegistryHolder;
 use pomme_protocol::codec::{DecodeResult, Reader};
 use pomme_protocol::configuration::{self, ConfigPacket, RegistryData};
 use pomme_protocol::lifecycle::{self, LifecyclePacket};
@@ -9,8 +10,6 @@ use pomme_protocol::tags::{self, Tags};
 use pomme_protocol::{Direction, KnownPack, PacketTable, Phase};
 use pomme_registry::identifier::Identifier;
 use simdnbt::owned::NbtTag;
-
-use crate::net::registry_holder::RegistryHolder;
 
 /// A configuration packet pomme acts on, by the module that reads it.
 #[derive(Debug)]

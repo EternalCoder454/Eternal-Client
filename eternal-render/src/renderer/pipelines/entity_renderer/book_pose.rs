@@ -4,11 +4,11 @@
 //! screen open (seen from F5) also scribbles a little. Our own pose, applied
 //! to the vanilla model's arm; a custom (CEM) player model is left alone.
 
+use eternal_models::entity_model::PartAnim;
 use glam::Vec3;
 use pomme_registry::builtin::ItemKind;
 
 use super::EntityRenderInfo;
-use crate::renderer::entity_model::PartAnim;
 
 /// How far the book arm rises, forward (negative is up and forward).
 const RAISE: f32 = -0.72;
@@ -81,7 +81,7 @@ impl super::EntityRenderer {
     /// Poses the book arm of `anim`, a vanilla player's.
     pub fn pose_book_arm(
         &self,
-        model: &crate::renderer::entity_model::BakedEntityModel,
+        model: &eternal_models::entity_model::BakedEntityModel,
         info: &EntityRenderInfo,
         anim: &mut PartAnim,
     ) {
@@ -93,7 +93,7 @@ impl super::EntityRenderer {
 
 /// Poses `anim`'s book arm, if `info` holds a book to read.
 pub fn apply(
-    model: &crate::renderer::entity_model::BakedEntityModel,
+    model: &eternal_models::entity_model::BakedEntityModel,
     info: &EntityRenderInfo,
     anim: &mut PartAnim,
 ) {

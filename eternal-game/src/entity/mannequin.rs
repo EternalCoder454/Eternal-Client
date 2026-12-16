@@ -8,10 +8,10 @@
 //! and model parts (16), then `DATA_PROFILE` (17), `DATA_IMMOVABLE` (18) and
 //! `DATA_DESCRIPTION` (19).
 
+use eternal_text::text_span::TextSpan;
 use pomme_registry::builtin::EntityKind;
 
 use crate::player::head_profile::HeadProfile;
-use crate::text_span::TextSpan;
 
 /// `Mannequin.DATA_PROFILE`'s index.
 pub const PROFILE_INDEX: u8 = 17;
@@ -95,7 +95,7 @@ impl Mannequin {
         match self.description.as_ref()? {
             Some(spans) => Some(spans.clone()),
             None => {
-                let label = crate::lang::translate(DEFAULT_DESCRIPTION_KEY).unwrap_or("NPC");
+                let label = eternal_text::lang::translate(DEFAULT_DESCRIPTION_KEY).unwrap_or("NPC");
                 Some(vec![TextSpan::new(label.to_owned(), [1.0; 4])])
             }
         }

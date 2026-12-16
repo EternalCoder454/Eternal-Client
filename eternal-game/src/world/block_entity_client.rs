@@ -7,6 +7,8 @@
 //! clientTick`); [`tick`] does the same, once a game tick, from state a block
 //! entity carries ([`ClientState`]).
 
+use eternal_core::util::mth_sin;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_item::ItemStackData;
 use pomme_item::components::{Component, Profile};
@@ -15,9 +17,7 @@ use simdnbt::owned::NbtCompound;
 
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
-use crate::physics::movement::mth_sin;
 use crate::player::head_profile::HeadProfile;
-use crate::position::BlockPos;
 use crate::world::block::block_registry::BlockRegistry;
 use crate::world::chunk::ChunkStore;
 
@@ -406,7 +406,7 @@ fn conduit_frame_blocks(
     blocks: &BlockRegistry,
     pos: BlockPos,
 ) -> Vec<BlockPos> {
-    use crate::world::block::FluidKind;
+    use eternal_world::block::FluidKind;
     let state_at = |dx: i32, dy: i32, dz: i32| {
         let state = chunks.get_block_state(pos.x + dx, pos.y + dy, pos.z + dz);
         blocks.block_state_data(state)

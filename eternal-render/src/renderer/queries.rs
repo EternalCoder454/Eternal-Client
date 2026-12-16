@@ -106,7 +106,7 @@ impl Renderer {
 
     /// See [`ChunkBufferStore::starved_column`].
     #[cfg(feature = "test-harness")]
-    pub fn starved_chunk_column(&self) -> Option<crate::position::ChunkPos> {
+    pub fn starved_chunk_column(&self) -> Option<eternal_world::position::ChunkPos> {
         self.chunk_buffers.starved_column(&self.ctx.device)
     }
 
@@ -386,7 +386,7 @@ impl Renderer {
 
     /// The block ids to mesh terrain for: the shader pack's while one can
     /// draw the world, else none for vanilla.
-    pub fn pack_block_ids(&self) -> Option<Arc<crate::shaderpack::block_ids::BlockIds>> {
+    pub fn pack_block_ids(&self) -> Option<Arc<eternal_shaderpack::block_ids::BlockIds>> {
         self.shader_pack
             .as_ref()
             .filter(|_| self.camera.top_down().is_none())
@@ -421,7 +421,7 @@ impl Renderer {
     }
 
     /// Eternal: the F3+B hitbox lines for this frame; empty clears them.
-    pub fn set_hitbox_lines(&mut self, lines: &[crate::entity::hitbox_debug::Line]) {
+    pub fn set_hitbox_lines(&mut self, lines: &[eternal_game::entity::hitbox_debug::Line]) {
         let eye = self.camera_render_position();
         self.hitbox_pipeline.set_world_lines(lines, eye);
     }

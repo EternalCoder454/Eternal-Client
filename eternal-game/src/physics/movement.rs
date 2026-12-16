@@ -2,6 +2,11 @@
 // on ground impact; Player.causeFallDamage returns false when may_fly, and
 // fall distance resets every tick while flying
 
+use eternal_core::attribute::AttributeKind;
+use eternal_core::components::Velocity;
+use eternal_core::mob_effect::JUMP_BOOST;
+use eternal_world::block::direction::Direction;
+use eternal_world::position::BlockPos;
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
 
@@ -12,12 +17,7 @@ use super::collision::{
 };
 use super::controls::{Control, HeldControls, PlayerControls, STICK_MOVEMENT_THRESHOLD};
 use super::movement_sound;
-use crate::attribute::AttributeKind;
-use crate::entity::components::Velocity;
-use crate::mob_effect::JUMP_BOOST;
 use crate::player::{CROUCH_HEIGHT, LocalPlayer, PLAYER_HALF_WIDTH, STANDING_HEIGHT, is_spectator};
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
 use crate::world::block::{BlockStateData, BlockStateTable, BlockTags, FluidKind};
 use crate::world::chunk::ChunkStore;
 use crate::world::piston::{self, MovingPiston};
@@ -722,7 +722,7 @@ fn tick_land(
         player.velocity.y += (0.05 * f64::from(amplifier + 1) - player.velocity.y) * 0.2;
     } else if world
         .chunks
-        .get_chunk(&crate::position::ChunkPos::new(
+        .get_chunk(&eternal_world::position::ChunkPos::new(
             below_pos.x.div_euclid(16),
             below_pos.z.div_euclid(16),
         ))
@@ -1458,7 +1458,7 @@ pub fn restitute_after_collisions(
     if y {
         if let Some(block_bounce) = landing {
             // 26.3 (777) stopped bouncing a landing at exactly gravity's speed.
-            let too_slow = if crate::version::session_protocol() >= 777 {
+            let too_slow = if eternal_core::version::session_protocol() >= 777 {
                 -current.y <= bouncer.gravity
             } else {
                 -current.y < bouncer.gravity
@@ -2528,7 +2528,7 @@ mod tests {
 
     #[test]
     fn climbable_membership_comes_from_synchronized_tags() {
-        let tags = crate::world::block::block_tags_for_test(
+        let tags = eternal_world::block::block_tags_for_test(
             BlockStateTable::native(),
             &[("climbable", &["stone"])],
         );
@@ -2752,7 +2752,7 @@ mod tests {
 
     #[test]
     fn a_server_update_replaces_the_speed_and_the_sprint_modifier() {
-        use crate::attribute::AttributeSnapshot;
+        use eternal_core::attribute::AttributeSnapshot;
 
         let mut player = LocalPlayer::new();
         player.set_sprinting(true);
@@ -2990,7 +2990,7 @@ mod tests {
         let mut player = LocalPlayer::new();
         player.position = dvec3(8.5, 64.0, 8.5).into();
         player.velocity.y = f64::from(LIQUID_JUMP_ACCELERATION) + 0.001;
-        player.look_dir = crate::entity::components::LookDirection::new(0.0, -38.0);
+        player.look_dir = eternal_core::components::LookDirection::new(0.0, -38.0);
         player.set_sprinting(true);
         player.swimming = true;
         player.swimming_pose = true;
@@ -3384,7 +3384,7 @@ mod tests {
     fn auto_jump_ignores_a_step_behind_the_way_the_player_faces() {
         let (chunks, mut player, input) = auto_jump_scene();
         place(&chunks, "stone", (8, 64, 9));
-        player.look_dir = crate::entity::components::LookDirection::new(180.0, 0.0);
+        player.look_dir = eternal_core::components::LookDirection::new(180.0, 0.0);
         assert!(!starts_auto_jump(&chunks, &mut player, &input));
     }
 
@@ -3528,7 +3528,7 @@ mod tests {
     #[test]
     fn sleeping_player_is_immobile_without_freezing_travel() {
         let mut player = LocalPlayer::new();
-        player.sleeping_pos = Some(crate::position::BlockPos::new(0, 64, 0));
+        player.sleeping_pos = Some(eternal_world::position::BlockPos::new(0, 64, 0));
 
         let mut forward = 0.75;
         let mut strafe = -0.25;
@@ -3557,7 +3557,7 @@ mod tests {
     fn dead_player_keeps_zero_input_air_travel() {
         let mut player = LocalPlayer::new();
         player.position = dvec3(0.0, 80.0, 0.0).into();
-        player.velocity = crate::entity::components::Velocity::new(0.25, 0.0, -0.1);
+        player.velocity = eternal_core::components::Velocity::new(0.25, 0.0, -0.1);
         player.set_sprinting(true);
         player.crouching = true;
         player.eye_height = 1.27;
@@ -3796,7 +3796,7 @@ mod tests {
     #[test]
     fn on_pos_keeps_a_tagged_fence_or_wall_as_the_block_underfoot() {
         let table = BlockStateTable::native();
-        let tags = crate::world::block::block_tags_for_test(
+        let tags = eternal_world::block::block_tags_for_test(
             table,
             &[("fences", &["oak_fence"]), ("walls", &["cobblestone_wall"])],
         );
@@ -3897,13 +3897,15 @@ mod tests {
     fn jump_velocity(amplifier: Option<i32>) -> f64 {
         let mut player = LocalPlayer::new();
         if let Some(amplifier) = amplifier {
-            player.effects.update(crate::mob_effect::MobEffectInstance {
-                effect_id: JUMP_BOOST,
-                amplifier,
-                duration: 600,
-                ambient: false,
-                show_icon: true,
-            });
+            player
+                .effects
+                .update(eternal_core::mob_effect::MobEffectInstance {
+                    effect_id: JUMP_BOOST,
+                    amplifier,
+                    duration: 600,
+                    ambient: false,
+                    show_icon: true,
+                });
         }
         let chunks = ChunkStore::new(2);
         jump_from_ground(
@@ -3987,7 +3989,7 @@ mod tests {
             ),
         ] {
             let mut player = LocalPlayer::new();
-            player.look_dir = crate::entity::components::LookDirection::new(y_rot, x_rot);
+            player.look_dir = eternal_core::components::LookDirection::new(y_rot, x_rot);
             let mut movement = dvec3(0.2, -0.3, 0.6);
             for _ in 0..30 {
                 movement = fall_flying_movement(&player, movement);
@@ -3999,7 +4001,7 @@ mod tests {
     #[test]
     fn a_rocket_boosts_only_a_glider_as_vanilla_does() {
         let mut player = LocalPlayer::new();
-        player.look_dir = crate::entity::components::LookDirection::new(-70.0, -25.0);
+        player.look_dir = eternal_core::components::LookDirection::new(-70.0, -25.0);
         player.velocity = Velocity::new(0.2, -0.3, 0.6);
         player.firework_boost();
         assert_eq!(*player.velocity, dvec3(0.2, -0.3, 0.6));
@@ -4029,12 +4031,12 @@ mod tests {
             tick_in(&mut player, &chunks, tags, false);
             player.fall_flying
         };
-        let climbable = crate::world::block::block_tags_for_test(
+        let climbable = eternal_world::block::block_tags_for_test(
             BlockStateTable::native(),
             &[("climbable", &["ladder"])],
         );
         assert!(!glide(&climbable));
-        let glide_through = crate::world::block::block_tags_for_test(
+        let glide_through = eternal_world::block::block_tags_for_test(
             BlockStateTable::native(),
             &[
                 ("climbable", &["ladder"]),

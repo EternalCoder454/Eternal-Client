@@ -1,8 +1,9 @@
 //! Shared plumbing for vanilla's post chains (`post_effect/*.json`):
 //! screen-size targets and the full-screen passes between them.
 
-use crate::renderer::rhi::TextureUse;
-use crate::renderer::rhi::backend::TextureTransition;
+use eternal_rhi::TextureUse;
+use eternal_rhi::backend::TextureTransition;
+
 use crate::renderer::{rhi, shader, util};
 
 /// Vanilla's post targets are plain RGBA8, so the chains work on the same

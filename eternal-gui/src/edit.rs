@@ -10,9 +10,9 @@
 
 use std::sync::Mutex;
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use serde::{Deserialize, Serialize};
 
-use crate::MenuElement;
 use crate::tree::{Color, Content, Node, SpanSpec};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

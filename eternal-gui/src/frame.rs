@@ -4,9 +4,9 @@
 
 use std::cell::RefCell;
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use serde::Serialize;
 
-use crate::MenuElement;
 use crate::tree::Placed;
 
 /// What layout reads of the screen and the font.

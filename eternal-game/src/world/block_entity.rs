@@ -1,5 +1,8 @@
 // Eternal: foldhash, not SipHash; these maps are looked up per entity per
 // frame.
+use eternal_bake::model::pottery_pattern;
+use eternal_core::util::mth_sin;
+use eternal_world::position::{BlockPos, ChunkPos};
 use foldhash::HashMap;
 use glam::{Mat4, Vec3};
 use pomme_item::{ItemStack, ItemStackData};
@@ -10,9 +13,6 @@ use simdnbt::owned::{NbtCompound, NbtTag};
 
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
-use crate::physics::movement::mth_sin;
-use crate::position::{BlockPos, ChunkPos};
-use crate::world::block::model::pottery_pattern;
 use crate::world::block::{BlockStateData, PropMap};
 use crate::world::spawner::Spawner;
 
@@ -178,12 +178,12 @@ impl VaultDisplay {
     /// `updateDisplayItemSpin`.
     pub fn tick(&mut self) {
         self.prev_spin = self.spin;
-        self.spin = crate::entity::wrap_degrees(self.spin + Self::ROTATION_SPEED);
+        self.spin = eternal_core::util::wrap_degrees(self.spin + Self::ROTATION_SPEED);
     }
 
     /// `Mth.rotLerp(partialTicks, previousSpin, currentSpin)`, in degrees.
     pub fn spin(&self, partial_tick: f32) -> f32 {
-        let delta = crate::entity::wrap_degrees(self.spin - self.prev_spin);
+        let delta = eternal_core::util::wrap_degrees(self.spin - self.prev_spin);
         self.prev_spin + partial_tick * delta
     }
 }
@@ -381,8 +381,8 @@ impl BlockEntities {
         self.columns.remove(&column);
         self.stamps.remove(&column);
         // Eternal: a teleport leaves the maps at their peak size.
-        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.columns);
-        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.stamps);
+        eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.columns);
+        eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.stamps);
     }
 
     /// Eternal: marks `column`'s block entities changed.
@@ -510,7 +510,7 @@ pub struct SignBlock {
 }
 
 impl SignBlock {
-    pub fn of(name: &str, props: &crate::world::block::PropMap) -> Option<Self> {
+    pub fn of(name: &str, props: &eternal_world::block::PropMap) -> Option<Self> {
         let (wood, hanging, wall) = [
             ("_wall_hanging_sign", true, true),
             ("_hanging_sign", true, false),
@@ -576,7 +576,7 @@ impl SignBlock {
 
 /// The yaw a wall block faces out along, `facing.toYRot()`, or a standing
 /// one's `RotationSegment.convertToDegrees(rotation)`, in degrees.
-fn attachment_angle(wall: bool, props: &crate::world::block::PropMap) -> Option<f32> {
+fn attachment_angle(wall: bool, props: &eternal_world::block::PropMap) -> Option<f32> {
     if wall {
         Some(match props.get("facing")? {
             "south" => 0.0,
@@ -599,7 +599,7 @@ pub struct BannerBlock {
 }
 
 impl BannerBlock {
-    pub fn of(name: &str, props: &crate::world::block::PropMap) -> Option<Self> {
+    pub fn of(name: &str, props: &eternal_world::block::PropMap) -> Option<Self> {
         let (color, wall) = match name.strip_suffix("_wall_banner") {
             Some(color) => (color, true),
             None => (name.strip_suffix("_banner")?, false),
@@ -936,14 +936,8 @@ mod tests {
         );
         let texts = SignTexts::from_nbt(&nbt);
         let front = &texts.front;
-        assert_eq!(
-            crate::world::block::cit::plain_text(&front.messages[0]),
-            "Hello"
-        );
-        assert_eq!(
-            crate::world::block::cit::plain_text(&front.messages[1]),
-            "Gold"
-        );
+        assert_eq!(eternal_bake::cit::plain_text(&front.messages[0]), "Hello");
+        assert_eq!(eternal_bake::cit::plain_text(&front.messages[1]), "Gold");
         assert_eq!(front.text_color(), 0xFF0000);
         assert!(front.has_glowing_text);
         assert_eq!(front.ink_color(), 0xFF0000);
@@ -953,7 +947,7 @@ mod tests {
                 .back
                 .messages
                 .iter()
-                .all(|m| crate::world::block::cit::plain_text(&m).is_empty())
+                .all(|m| eternal_bake::cit::plain_text(&m).is_empty())
         );
         assert!(texts.back.is_black());
     }
@@ -967,8 +961,8 @@ mod tests {
         let unknown_dye = face(vec![string("a"); 4], vec![("color", string("teal"))]);
         nbt.insert("back_text", NbtTag::Compound(unknown_dye));
         let texts = SignTexts::from_nbt(&nbt);
-        assert!(crate::world::block::cit::plain_text(&texts.front.messages[0]).is_empty());
-        assert!(crate::world::block::cit::plain_text(&texts.back.messages[0]).is_empty());
+        assert!(eternal_bake::cit::plain_text(&texts.front.messages[0]).is_empty());
+        assert!(eternal_bake::cit::plain_text(&texts.back.messages[0]).is_empty());
     }
 
     #[test]
@@ -989,7 +983,7 @@ mod tests {
 
     #[test]
     fn banner_blocks_by_name() {
-        let props = |pairs| crate::world::block::PropMap::from_pairs(pairs);
+        let props = |pairs| eternal_world::block::PropMap::from_pairs(pairs);
         let standing = BannerBlock::of("light_blue_banner", &props(vec![("rotation", "6")]));
         let standing = standing.unwrap();
         assert_eq!(
@@ -1052,7 +1046,7 @@ mod tests {
 
     #[test]
     fn a_decorated_pot_turns_about_its_center_to_face_away() {
-        let props = |facing| crate::world::block::PropMap::from_pairs(vec![("facing", facing)]);
+        let props = |facing| eternal_world::block::PropMap::from_pairs(vec![("facing", facing)]);
         let turn = |facing| decorated_pot_transformation(&props(facing), None).unwrap();
         let center = Vec3::splat(0.5);
         for facing in ["north", "east", "south", "west"] {
@@ -1143,7 +1137,7 @@ mod tests {
 
     #[test]
     fn sign_blocks_by_name() {
-        let props = |pairs| crate::world::block::PropMap::from_pairs(pairs);
+        let props = |pairs| eternal_world::block::PropMap::from_pairs(pairs);
         let standing = SignBlock::of("dark_oak_sign", &props(vec![("rotation", "4")])).unwrap();
         assert_eq!(
             standing,
@@ -1182,7 +1176,7 @@ mod tests {
     #[test]
     fn a_sign_picks_its_old_model_and_where_it_goes() {
         let sign = |name, pairs| {
-            SignBlock::of(name, &crate::world::block::PropMap::from_pairs(pairs)).unwrap()
+            SignBlock::of(name, &eternal_world::block::PropMap::from_pairs(pairs)).unwrap()
         };
         let models = [
             ("oak_sign", vec![("rotation", "0")], 0),
@@ -1225,7 +1219,7 @@ mod tests {
 
     #[test]
     fn a_placed_sign_gets_an_empty_entry_until_its_data_arrives() {
-        let table = crate::world::block::BlockStateTable::native();
+        let table = eternal_world::block::BlockStateTable::native();
         let mut map = BlockEntities::default();
         let pos = BlockPos::new(0, 0, 0);
         let state = table.find_state("oak_sign", &[("rotation", "0")]);
@@ -1269,7 +1263,7 @@ mod tests {
     /// unloading; nothing else moves a column's stamp.
     #[test]
     fn block_entity_changes_move_their_columns_stamp() {
-        let table = crate::world::block::BlockStateTable::native();
+        let table = eternal_world::block::BlockStateTable::native();
         let entity = || StoredBlockEntity::new(BlockEntityKind::Chest, NbtCompound::default());
         let pos = BlockPos::new(3, 70, 3);
         let column = ChunkPos::containing(pos);

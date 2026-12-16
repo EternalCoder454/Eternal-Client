@@ -2,8 +2,8 @@
 //! and command suggestions (Eternal: from the chat screen, 2026-12-15 crate
 //! split).
 
-use eternal_text::chat_component::Component;
 use eternal_text::text as common;
+use pomme_text::Component;
 
 /// `component` with its style's color set to `rgb`.
 fn colored(mut component: Component, rgb: u32) -> Component {

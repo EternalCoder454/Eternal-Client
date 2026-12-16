@@ -425,7 +425,7 @@ mod tests {
     use super::*;
 
     fn test_tags() -> BlockTags {
-        crate::world::block::block_tags_for_test(
+        eternal_world::block::block_tags_for_test(
             BlockStateTable::native(),
             &[
                 ("mineable/pickaxe", &["stone", "obsidian"]),
@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn legacy_tiers_use_needs_tool_tags_before_1_20_5() {
-        let tags = crate::world::block::block_tags_for_test(
+        let tags = eternal_world::block::block_tags_for_test(
             BlockStateTable::for_protocol(765),
             &[
                 (
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn shears_use_leaves_and_wool_tags_before_26_2() {
-        let tags = crate::world::block::block_tags_for_test(
+        let tags = eternal_world::block::block_tags_for_test(
             BlockStateTable::for_protocol(775),
             &[("leaves", &["oak_leaves"]), ("wool", &["white_wool"])],
         );

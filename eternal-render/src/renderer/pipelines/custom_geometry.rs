@@ -11,11 +11,12 @@
 
 use std::collections::HashMap;
 
+use eternal_resources::{ResourceManager, resource_id};
+use eternal_terrain::chunk::atlas::TextureAtlas;
+
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::chunk::atlas::TextureAtlas;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
-use crate::resources::{ResourceManager, resource_id};
 
 /// The textures the geometry samples. Paintings key theirs by sprite id
 /// (`minecraft:kebab`), as `AtlasIds.PAINTINGS` does.
