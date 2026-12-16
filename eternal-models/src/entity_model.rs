@@ -4403,6 +4403,8 @@ impl HumanoidArmPose {
     }
 }
 
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_humanoid_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -4507,6 +4509,8 @@ pub fn compute_quadruped_anim(
 /// Chicken (`ChickenModel.setupAnim` + `AdultChickenModel.setupAnim`). The
 /// baby model has no head part, so its match arm never fires there (vanilla
 /// babies don't turn their heads either).
+/// Eternal: the reference the rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_chicken_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -4609,6 +4613,8 @@ fn zombie_arms(aggressive: bool, raise_arms: bool, swing: f32) -> [Vec3; 2] {
 // TODO: the `super.setupAttackAnimation` swing it runs first (body twist,
 // shoulder shift); `piglin.rs` has it as `humanoid_attack`.
 #[allow(clippy::too_many_arguments)]
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_zombie_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -4853,6 +4859,8 @@ pub fn compute_copper_golem_anim(
 // arm. `HumanoidModel.setupAttackAnimation`'s swing (body twist, shoulder
 // shift) is missing.
 #[allow(clippy::too_many_arguments)]
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_skeleton_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -4915,6 +4923,8 @@ pub fn compute_skeleton_anim(
 /// Spider: head tracking plus the eight-leg gait from `SpiderModel.setupAnim`.
 /// Each leg's final rotation is its base pose (`default_rotation`) plus a swing
 /// (yRot) and step (zRot) term; four phase offsets stagger the legs.
+/// Eternal: the reference the rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_spider_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -6278,6 +6288,8 @@ pub fn compute_equine_anim(
 
 /// Squid (`SquidModel.setupAnim`): every tentacle pitches by the stroke
 /// angle on top of its baked yaw.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_squid_anim(model: &BakedEntityModel, tentacle_angle: f32) -> PartAnim {
     let mut anim = PartAnim::default();
     for (i, part) in model.parts.iter().enumerate() {

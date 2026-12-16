@@ -1,0 +1,380 @@
+//! Eternal: entity rigs, vanilla poses as data.
+//!
+//! A model is a rig of named bones ([`EntityPart`]s: pivot, rest rotation,
+//! parent, cubes). A pose is a program over those bones in the expression
+//! language resource packs use for custom entity models (OptiFine CEM, as
+//! Fresh Animations writes it): `part.rx = expression`. Vanilla's own poses
+//! live in `rigs/*.jpm` and run on the same engine as a pack's, so a mob's
+//! pose is one pipeline: its vanilla rig program, then any pack program
+//! over it. A new mob, or a pose fix, is a data file, not renderer code.
+//!
+//! In a rig, `tx ty tz` move a part from its rest pivot (in model units,
+//! as vanilla's `ModelPart.x += ...`), unlike a pack's, which place it in
+//! the pack's frames. Reading a part gives its rest, or what an earlier
+//! line wrote. Besides the CEM inputs, rigs read `rig_head_pitch`,
+//! `rig_head_y_offset`, `rig_flap` and `rig_flap_speed`.
+//!
+//! Each rig file is checked against the Rust pose it replaced (tests below)
+//! for random inputs: the same part transforms, to float precision.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use crate::entity_model::{BakedEntityModel, PartAnim};
+use crate::optifine_entity::anim::{self, Animations, Inputs};
+
+/// The rigs, by name, as shipped.
+const RIGS: &[(&str, &str)] = &[
+    ("quadruped", include_str!("../rigs/quadruped.jpm")),
+    ("chicken", include_str!("../rigs/chicken.jpm")),
+    ("spider", include_str!("../rigs/spider.jpm")),
+    ("silverfish", include_str!("../rigs/silverfish.jpm")),
+    ("endermite", include_str!("../rigs/endermite.jpm")),
+    ("blaze", include_str!("../rigs/blaze.jpm")),
+    ("tadpole", include_str!("../rigs/tadpole.jpm")),
+    ("squid", include_str!("../rigs/squid.jpm")),
+    ("magma_cube", include_str!("../rigs/magma_cube.jpm")),
+    ("ghast", include_str!("../rigs/ghast.jpm")),
+    ("phantom", include_str!("../rigs/phantom.jpm")),
+    ("humanoid", include_str!("../rigs/humanoid.jpm")),
+    ("zombie", include_str!("../rigs/zombie.jpm")),
+    ("skeleton", include_str!("../rigs/skeleton.jpm")),
+];
+
+fn entries(name: &str) -> Option<Vec<(String, String)>> {
+    let text = RIGS.iter().find(|(n, _)| *n == name)?.1;
+    Some(
+        anim::read_animations(text)
+            .into_iter()
+            .flat_map(|block| block.entries)
+            .collect(),
+    )
+}
+
+struct Cached {
+    program: Option<Arc<Animations>>,
+    /// The model's part names when compiled: a model freed and another
+    /// made at its address is told apart by them.
+    names: Vec<String>,
+}
+
+type Key = (&'static str, usize, usize);
+
+static CACHE: Mutex<Option<HashMap<Key, Cached>>> = Mutex::new(None);
+
+/// The rig `name`'s program for `model`, compiled once per model.
+pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Animations>> {
+    let key = (name, model.parts.as_ptr() as usize, model.parts.len());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    let same = |c: &Cached| c.names.iter().zip(&model.parts).all(|(a, b)| *a == b.name);
+    if let Some(c) = cache.get(&key)
+        && same(c)
+    {
+        return c.program.clone();
+    }
+    let program = entries(name).and_then(|e| anim::compile_rig(&e, model));
+    if cache.len() > 512 {
+        cache.clear();
+    }
+    cache.insert(
+        key,
+        Cached {
+            program: program.clone(),
+            names: model.parts.iter().map(|p| p.name.clone()).collect(),
+        },
+    );
+    program
+}
+
+/// `model` posed by the rig `name` with `inputs`.
+pub fn pose(name: &'static str, model: &BakedEntityModel, inputs: &Inputs) -> PartAnim {
+    let mut anim = PartAnim::default();
+    if let Some(program) = program(name, model) {
+        program.apply_local(model, &mut anim, inputs);
+    }
+    anim
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity_model as em;
+    use crate::optifine_entity::anim::Param;
+
+    /// A small deterministic generator for the inputs.
+    struct Rng(u32);
+    impl Rng {
+        fn next(&mut self, lo: f32, hi: f32) -> f32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            lo + (self.0 as f32 / u32::MAX as f32) * (hi - lo)
+        }
+    }
+
+    fn assert_same(rig: &str, model: &BakedEntityModel, ours: &PartAnim, theirs: &PartAnim) {
+        let a = model.compute_part_transforms(ours);
+        let b = model.compute_part_transforms(theirs);
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            assert!(
+                x.abs_diff_eq(*y, 1e-4),
+                "{rig}: part {} differs\nrig  {x:?}\nrust {y:?}",
+                model.parts[i].name
+            );
+        }
+    }
+
+    struct Case {
+        pitch: f32,
+        yaw: f32,
+        swing: f32,
+        speed: f32,
+        inputs: Inputs,
+    }
+
+    fn cases() -> Vec<Case> {
+        let mut rng = Rng(0x1234_5678);
+        (0..200)
+            .map(|_| {
+                let (pitch, yaw) = (rng.next(-90.0, 90.0), rng.next(-75.0, 75.0));
+                let (swing, speed) = (rng.next(0.0, 500.0), rng.next(0.0, 1.0));
+                let mut inputs = Inputs::default();
+                inputs.set(Param::HeadPitch, pitch);
+                inputs.set(Param::RigHeadPitch, pitch);
+                inputs.set(Param::HeadYaw, yaw);
+                inputs.set(Param::LimbSwing, swing);
+                inputs.set(Param::LimbSpeed, speed);
+                Case {
+                    pitch,
+                    yaw,
+                    swing,
+                    speed,
+                    inputs,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_quadruped_rig_poses_as_vanilla() {
+        let mut rng = Rng(99);
+        for model in [
+            em::bake_pig_model(),
+            em::bake_cow_model(),
+            em::bake_sheep_model(),
+            em::bake_baby_pig_model(),
+        ] {
+            for mut c in cases() {
+                let eat = (rng.next(0.0, 1.0) > 0.5).then(|| rng.next(-40.0, 40.0));
+                let y_off = if eat.is_some() {
+                    rng.next(0.0, 9.0)
+                } else {
+                    0.0
+                };
+                c.inputs.set(Param::RigHeadPitch, eat.unwrap_or(c.pitch));
+                c.inputs.set(Param::RigHeadYOffset, y_off);
+                let rust = em::compute_quadruped_anim(
+                    &model, c.pitch, c.yaw, c.swing, c.speed, y_off, eat,
+                );
+                assert_same(
+                    "quadruped",
+                    &model,
+                    &pose("quadruped", &model, &c.inputs),
+                    &rust,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_chicken_rig_poses_as_vanilla() {
+        let mut rng = Rng(7);
+        for model in [em::bake_chicken_model(), em::bake_baby_chicken_model()] {
+            for mut c in cases() {
+                let (flap, flap_speed) = (rng.next(0.0, 100.0), rng.next(0.0, 1.0));
+                c.inputs.set(Param::RigFlap, flap);
+                c.inputs.set(Param::RigFlapSpeed, flap_speed);
+                let rust = em::compute_chicken_anim(
+                    &model, c.pitch, c.yaw, c.swing, c.speed, flap, flap_speed,
+                );
+                assert_same(
+                    "chicken",
+                    &model,
+                    &pose("chicken", &model, &c.inputs),
+                    &rust,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_spider_rig_poses_as_vanilla() {
+        for model in [em::bake_spider_model(), em::bake_cave_spider_model()] {
+            for c in cases() {
+                let rust = em::compute_spider_anim(&model, c.pitch, c.yaw, c.swing, c.speed);
+                assert_same("spider", &model, &pose("spider", &model, &c.inputs), &rust);
+            }
+        }
+    }
+
+    #[test]
+    fn the_segmented_rigs_pose_as_vanilla() {
+        let mut rng = Rng(3);
+        let models = [
+            ("silverfish", em::bake_silverfish_model()),
+            ("endermite", em::bake_endermite_model()),
+            ("blaze", em::bake_blaze_model()),
+            ("tadpole", em::bake_tadpole_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let water = rng.next(0.0, 1.0) > 0.5;
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::IsInWater, water);
+                let rust = match *name {
+                    "silverfish" => em::compute_silverfish_anim(model, age),
+                    "endermite" => em::compute_endermite_anim(model, age),
+                    "blaze" => em::compute_blaze_anim(model, c.pitch, c.yaw, age),
+                    _ => em::compute_tadpole_anim(model, age, water),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
+    #[test]
+    fn the_second_batch_poses_as_vanilla() {
+        let mut rng = Rng(11);
+        let models = [
+            ("squid", em::bake_squid_model()),
+            ("magma_cube", em::bake_magma_cube_model()),
+            ("ghast", em::bake_ghast_model()),
+            ("ghast", em::bake_happy_ghast_model()),
+            ("ghast", em::bake_happy_ghast_harness_model(false)),
+            ("phantom", em::bake_phantom_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let (age, x) = (rng.next(0.0, 24000.0), rng.next(-1.5, 2.0));
+                let (item, ridden) = (rng.next(0.0, 1.0) > 0.5, rng.next(0.0, 1.0) > 0.5);
+                c.inputs.set(Param::Age, age);
+                c.inputs.set(Param::RigTentacleAngle, x);
+                c.inputs.set(Param::RigSquish, x);
+                c.inputs.set(Param::RigFlap, age);
+                c.inputs.set_bool(Param::RigBodyItem, item);
+                c.inputs.set_bool(Param::RigRidden, ridden);
+                let rust = match *name {
+                    "squid" => em::compute_squid_anim(model, x),
+                    "magma_cube" => em::compute_magma_cube_anim(model, x),
+                    "ghast" => em::compute_ghast_anim(
+                        model,
+                        age,
+                        &em::HappyGhastAnims {
+                            has_body_item: item,
+                            is_ridden: ridden,
+                        },
+                    ),
+                    _ => em::compute_phantom_anim(model, age),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
+    #[test]
+    fn the_humanoid_rigs_pose_as_vanilla() {
+        let mut rng = Rng(23);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        let models = [
+            ("humanoid", em::bake_player_model(false)),
+            ("humanoid", em::bake_player_model(true)),
+            ("humanoid", em::bake_zombie_model()),
+            ("zombie", em::bake_zombie_model()),
+            ("zombie", em::bake_husk_model()),
+            ("skeleton", em::bake_skeleton_model()),
+            ("skeleton", em::bake_bogged_model(false)),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let (age, attack) = (rng.next(0.0, 24000.0), rng.next(0.0, 1.0));
+                let (crouch, ride, aggro, raise, bow) = (
+                    flip(&mut rng),
+                    flip(&mut rng),
+                    flip(&mut rng),
+                    flip(&mut rng),
+                    flip(&mut rng),
+                );
+                c.inputs.set(Param::Age, age);
+                c.inputs.set(Param::RigLimbSpeed, c.speed);
+                c.inputs.set(Param::RigAttack, attack);
+                c.inputs.set_bool(Param::RigCrouching, crouch);
+                c.inputs.set_bool(Param::RigPassenger, ride);
+                c.inputs.set_bool(Param::RigAggressive, aggro);
+                c.inputs.set_bool(Param::RigRaiseArms, raise);
+                c.inputs.set_bool(Param::RigHoldingBow, bow);
+                let rust = match *name {
+                    "humanoid" => em::compute_humanoid_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, crouch, ride,
+                    ),
+                    "zombie" => em::compute_zombie_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, aggro, raise, age, attack,
+                    ),
+                    _ => em::compute_skeleton_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, aggro, bow, age, attack,
+                    ),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
+    /// Every line of every rig compiles against the model it poses: a typo
+    /// would otherwise only show as a part that stopped moving.
+    #[test]
+    fn every_rig_line_compiles() {
+        let models = [
+            ("squid", em::bake_squid_model()),
+            ("magma_cube", em::bake_magma_cube_model()),
+            ("ghast", em::bake_ghast_model()),
+            ("phantom", em::bake_phantom_model()),
+            ("humanoid", em::bake_player_model(false)),
+            ("zombie", em::bake_zombie_model()),
+            ("skeleton", em::bake_skeleton_model()),
+            ("quadruped", em::bake_pig_model()),
+            ("chicken", em::bake_chicken_model()),
+            ("spider", em::bake_spider_model()),
+            ("silverfish", em::bake_silverfish_model()),
+            ("endermite", em::bake_endermite_model()),
+            ("blaze", em::bake_blaze_model()),
+            ("tadpole", em::bake_tadpole_model()),
+        ];
+        assert_eq!(models.len(), RIGS.len(), "a rig without a model here");
+        for (name, model) in &models {
+            // Lines for parts this model lacks are left out on purpose.
+            let lines = entries(name)
+                .unwrap()
+                .into_iter()
+                .filter(|(key, _)| {
+                    let part = key.rsplit_once('.').map_or("", |(part, _)| part);
+                    part == "var" || model.parts.iter().any(|p| p.name == part)
+                })
+                .count();
+            let program = program(name, model).unwrap();
+            assert_eq!(program.step_count(), lines, "{name}: a line didn't compile");
+        }
+    }
+
+    #[test]
+    fn every_rig_compiles() {
+        let model = em::bake_spider_model();
+        for (name, _) in RIGS {
+            assert!(
+                entries(name).is_some_and(|e| !e.is_empty()),
+                "{name} has no lines"
+            );
+        }
+        assert!(program("spider", &model).is_some());
+    }
+}

@@ -1,0 +1,31 @@
+{
+  "_comment": "Vanilla AbstractZombieModel.setupAnim (AnimationUtils.animateZombieArms, bobArms).",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.drop": "if(rig_raise_arms, -pi / if(rig_aggressive, 1.5, 2.25), 0)",
+      "var.ay": "if(rig_raise_arms, 1, -1) * mth_sin(rig_attack * pi)",
+      "var.ax": "mth_sin((1 - (1 - rig_attack) * (1 - rig_attack)) * pi)",
+      "var.xr": "var.drop + var.ay * 1.2 - var.ax * 0.4",
+      "var.yr": "0.1 - var.ay * 0.6",
+      "var.side": "if(rig_raise_arms, 1, -1)",
+      "var.bxr": "1 * sin(age * 0.067) * 0.05",
+      "var.bzr": "1 * (cos(age * 0.09) * 0.05 + 0.05)",
+      "var.bxl": "-1 * sin(age * 0.067) * 0.05",
+      "var.bzl": "-1 * (cos(age * 0.09) * 0.05 + 0.05)",
+      "right_arm.rx": "var.xr + var.bxr",
+      "right_arm.ry": "-var.side * var.yr + 0",
+      "right_arm.rz": "0 + var.bzr",
+      "left_arm.rx": "var.xr + var.bxl",
+      "left_arm.ry": "var.side * var.yr + 0",
+      "left_arm.rz": "0 + var.bzl",
+      "right_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0",
+      "left_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0"
+    }
+  ]
+}

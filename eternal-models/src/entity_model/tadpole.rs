@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Eternal: tadpole, `TadpoleModel` and its `setupAnim`. It had no model, so
 //! tadpoles drew nothing.
 
@@ -27,6 +30,8 @@ pub fn bake_tadpole_model() -> BakedEntityModel {
 }
 
 /// Vanilla `TadpoleModel.setupAnim`: the tail sways, harder out of water.
+/// Eternal: the reference the rig (`rigs/tadpole.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_tadpole_anim(
     model: &BakedEntityModel,
     age_in_ticks: f32,

@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Endermite: `EndermiteModel` and its `setupAnim`.
 
 use std::f32::consts::PI;
@@ -44,6 +47,8 @@ pub fn bake_endermite_model() -> BakedEntityModel {
 
 /// Vanilla `EndermiteModel.setupAnim`: each segment swings and slides
 /// sideways, further from segment 2.
+/// Eternal: the reference the rig (`rigs/endermite.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_endermite_anim(model: &BakedEntityModel, age_in_ticks: f32) -> PartAnim {
     let mut anim = PartAnim::default();
     for i in 0..BODY_SIZES.len() {

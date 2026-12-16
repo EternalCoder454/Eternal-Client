@@ -1,0 +1,16 @@
+{
+  "_comment": "Vanilla PhantomModel.setupAnim.",
+  "animations": [
+    {
+      "var.a": "rig_flap * 7.448451 * (pi / 180)",
+      "var.wing": "mth_cos(var.a) * 16 * (pi / 180)",
+      "var.tail": "-(5 + mth_cos(var.a * 2) * 5) * (pi / 180)",
+      "left_wing_base.rz": "var.wing",
+      "left_wing_tip.rz": "var.wing",
+      "right_wing_base.rz": "-var.wing",
+      "right_wing_tip.rz": "-var.wing",
+      "tail_base.rx": "var.tail",
+      "tail_tip.rx": "var.tail"
+    }
+  ]
+}

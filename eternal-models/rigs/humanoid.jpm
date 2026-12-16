@@ -1,0 +1,30 @@
+{
+  "_comment": "Vanilla HumanoidModel.setupAnim's walk, crouch and riding pose.",
+  "animations": [
+    {
+      "head.rx": "torad(rig_head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "head.ty": "if(rig_crouching, 4.2, 0)",
+      "body.rx": "if(rig_crouching, 0.5, body.rx)",
+      "body.ry": "if(rig_crouching, 0, body.ry)",
+      "body.rz": "if(rig_crouching, 0, body.rz)",
+      "body.ty": "if(rig_crouching, 3.2, 0)",
+      "right_arm.rx": "cos(limb_swing * 0.6662 + pi) * 2 * rig_limb_speed * 0.5 + if(rig_crouching, 0.4, 0) + if(rig_passenger, -0.62831855, 0)",
+      "right_arm.ry": "0",
+      "right_arm.rz": "0",
+      "right_arm.ty": "if(rig_crouching, 3.2, 0)",
+      "left_arm.rx": "cos(limb_swing * 0.6662) * 2 * rig_limb_speed * 0.5 + if(rig_crouching, 0.4, 0) + if(rig_passenger, -0.62831855, 0)",
+      "left_arm.ry": "0",
+      "left_arm.rz": "0",
+      "left_arm.ty": "if(rig_crouching, 3.2, 0)",
+      "right_leg.rx": "if(rig_passenger, -1.4137167, cos(limb_swing * 0.6662) * 1.4 * rig_limb_speed)",
+      "right_leg.ry": "if(rig_passenger, 0.31415927, 0)",
+      "right_leg.rz": "if(rig_passenger, 0.07853982, 0)",
+      "right_leg.tz": "if(rig_crouching, 4, 0)",
+      "left_leg.rx": "if(rig_passenger, -1.4137167, cos(limb_swing * 0.6662 + pi) * 1.4 * rig_limb_speed)",
+      "left_leg.ry": "if(rig_passenger, -0.31415927, 0)",
+      "left_leg.rz": "if(rig_passenger, -0.07853982, 0)",
+      "left_leg.tz": "if(rig_crouching, 4, 0)"
+    }
+  ]
+}

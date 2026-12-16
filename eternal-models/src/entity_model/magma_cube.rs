@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Magma cube: `MagmaCubeModel` and its `setupAnim`.
 
 use glam::Vec3;
@@ -39,6 +42,8 @@ pub fn bake_magma_cube_model() -> BakedEntityModel {
 
 /// Vanilla `MagmaCubeModel.setupAnim`: while stretched in the air, the
 /// slices spread apart around the middle.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_magma_cube_anim(model: &BakedEntityModel, squish: f32) -> PartAnim {
     let squish = squish.max(0.0);
     let mut anim = PartAnim::default();

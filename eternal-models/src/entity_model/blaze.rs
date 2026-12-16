@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Blaze: `BlazeModel` and its `setupAnim`.
 
 // TODO: `Blaze.aiStep`'s client-side LARGE_SMOKE particles (no client-spawned
@@ -74,6 +77,8 @@ pub fn bake_blaze_model() -> BakedEntityModel {
 
 /// Vanilla `BlazeModel.setupAnim`: the rods circle and bob with age, the
 /// head looks.
+/// Eternal: the reference the rig (`rigs/blaze.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_blaze_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Phantom: `PhantomModel`, its `setupAnim`, and `PhantomRenderer`'s size
 //! scale and pitch.
 
@@ -88,6 +91,8 @@ pub fn bake_phantom_model() -> BakedEntityModel {
 /// Vanilla `PhantomModel.setupAnim` at `flap_time`
 /// (`getUniqueFlapTickOffset` plus the age): the wings beat and the tail
 /// sways at twice their rate.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_phantom_anim(model: &BakedEntityModel, flap_time: f32) -> PartAnim {
     let mut m = ModelPose::new(model);
     let anim = flap_time * 7.448451 * (std::f32::consts::PI / 180.0);

@@ -203,9 +203,41 @@ pub enum Param {
     OffSpear,
     /// Eternal: player state, read as OptiFine's `nbt_off_map`.
     OffMap,
+    /// Eternal, rigs only: the head pitch vanilla's model uses (degrees),
+    /// which an eating sheep or a gliding player overrides.
+    RigHeadPitch,
+    /// Eternal, rigs only: how far vanilla lowers the head (a grazing
+    /// sheep), in model units.
+    RigHeadYOffset,
+    /// Eternal, rigs only: a chicken's wing flap and its speed.
+    RigFlap,
+    RigFlapSpeed,
+    /// Eternal, rigs only: a squid's tentacle stroke angle.
+    RigTentacleAngle,
+    /// Eternal, rigs only: a magma cube's squish.
+    RigSquish,
+    /// Eternal, rigs only: a happy ghast wears a body item; is ridden.
+    RigBodyItem,
+    RigRidden,
+    /// Eternal, rigs only: the walk swing's speed as the model uses it (a
+    /// gliding player's is scaled down).
+    RigLimbSpeed,
+    /// Eternal, rigs only: crouching.
+    RigCrouching,
+    /// Eternal, rigs only: riding something.
+    RigPassenger,
+    /// Eternal, rigs only: aggressive.
+    RigAggressive,
+    /// Eternal, rigs only: a zombie's arms raised (an adult, or a baby with an
+    /// empty hand).
+    RigRaiseArms,
+    /// Eternal, rigs only: the attack swing, 0 to 1.
+    RigAttack,
+    /// Eternal, rigs only: holding a bow.
+    RigHoldingBow,
 }
 
-const PARAMS: [(&str, Param); 63] = [
+const PARAMS: [(&str, Param); 78] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -269,6 +301,21 @@ const PARAMS: [(&str, Param); 63] = [
     ("nbt_off_shield", Param::OffShield),
     ("nbt_off_spear", Param::OffSpear),
     ("nbt_off_map", Param::OffMap),
+    ("rig_head_pitch", Param::RigHeadPitch),
+    ("rig_head_y_offset", Param::RigHeadYOffset),
+    ("rig_flap", Param::RigFlap),
+    ("rig_flap_speed", Param::RigFlapSpeed),
+    ("rig_tentacle_angle", Param::RigTentacleAngle),
+    ("rig_squish", Param::RigSquish),
+    ("rig_body_item", Param::RigBodyItem),
+    ("rig_ridden", Param::RigRidden),
+    ("rig_limb_speed", Param::RigLimbSpeed),
+    ("rig_crouching", Param::RigCrouching),
+    ("rig_passenger", Param::RigPassenger),
+    ("rig_aggressive", Param::RigAggressive),
+    ("rig_raise_arms", Param::RigRaiseArms),
+    ("rig_attack", Param::RigAttack),
+    ("rig_holding_bow", Param::RigHoldingBow),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.
@@ -391,10 +438,12 @@ enum Func {
     Between,
     Equals,
     In,
+    MthSin,
+    MthCos,
 }
 
 /// Name, function, fewest and most arguments.
-const FUNCS: [(&str, Func, usize, usize); 32] = [
+const FUNCS: [(&str, Func, usize, usize); 34] = [
     ("sin", Func::Sin, 1, 1),
     ("cos", Func::Cos, 1, 1),
     ("tan", Func::Tan, 1, 1),
@@ -427,6 +476,9 @@ const FUNCS: [(&str, Func, usize, usize); 32] = [
     ("between", Func::Between, 3, 3),
     ("equals", Func::Equals, 3, 3),
     ("in", Func::In, 2, 16),
+    // Eternal: Mojang's table sine and cosine (`Mth.sin`), for rigs.
+    ("mth_sin", Func::MthSin, 1, 1),
+    ("mth_cos", Func::MthCos, 1, 1),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1287,6 +1339,104 @@ impl Animations {
     }
 }
 
+/// Eternal: a vanilla pose as data (`crate::rig`): `part.prop = expression`
+/// entries, compiled against `model`'s part names. Parts a model lacks are
+/// skipped, as vanilla's models skip them.
+pub fn compile_rig(
+    entries: &[(String, String)],
+    model: &BakedEntityModel,
+) -> Option<std::sync::Arc<Animations>> {
+    let kept = entries
+        .iter()
+        .filter(|(key, _)| {
+            let part = key.rsplit_once('.').map_or("", |(part, _)| part);
+            part == "var" || model.parts.iter().any(|p| p.name == part)
+        })
+        .cloned()
+        .collect();
+    let jem = JemModel {
+        texture: None,
+        texture_size: None,
+        parts: Vec::new(),
+        animations: vec![RawAnimations {
+            id: None,
+            part: None,
+            entries: kept,
+        }],
+    };
+    compile_over(&jem, model, None)
+}
+
+impl Animations {
+    /// Eternal: how many lines compiled.
+    pub fn step_count(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Eternal: runs a rig's steps over `anim`, each part's `rx ry rz` its
+    /// rotation, `tx ty tz` its own offset from its rest pivot (as
+    /// [`PartAnim::translation`]), `sx sy sz` and `visible` its scale.
+    /// Reading a part gives its rest, or what an earlier step wrote.
+    pub fn apply_local(&self, model: &BakedEntityModel, anim: &mut PartAnim, inputs: &Inputs) {
+        let mut state: Vec<PartState> = self
+            .touched
+            .iter()
+            .map(|&i| {
+                let rot = anim
+                    .rotation
+                    .iter()
+                    .find(|r| r.0 == i)
+                    .map_or(model.parts[i].default_rotation, |r| r.1);
+                let pos = anim
+                    .translation
+                    .iter()
+                    .find(|t| t.0 == i)
+                    .map_or(Vec3::ZERO, |t| t.1);
+                let scale = anim.scale.iter().find(|x| x.0 == i).map(|x| x.1);
+                PartState {
+                    rot,
+                    pos,
+                    scale: scale.filter(|s| *s != Vec3::ZERO).unwrap_or(Vec3::ONE),
+                    visible: scale != Some(Vec3::ZERO),
+                    dirty: 0,
+                }
+            })
+            .collect();
+        let mut vars = vec![0.0; self.vars];
+        let mut rng = (inputs.0[Param::Id as usize] as i32 as u32).wrapping_mul(0x9E37_79B9);
+        for step in &self.steps {
+            let v = run(&step.code, inputs, &vars, &state, &mut rng);
+            match step.target {
+                Target::Var(slot) => vars[slot] = v,
+                Target::Ignore => {}
+                Target::Part(slot, p) => write(&mut state[slot], p, v),
+            }
+        }
+        for (slot, &i) in self.touched.iter().enumerate() {
+            let s = &state[slot];
+            if s.dirty & D_ROT != 0 {
+                match anim.rotation.iter_mut().find(|r| r.0 == i) {
+                    Some(r) => r.1 = s.rot,
+                    None => anim.rotation.push((i, s.rot)),
+                }
+            }
+            if s.dirty & D_POS != 0 {
+                match anim.translation.iter_mut().find(|t| t.0 == i) {
+                    Some(t) => t.1 = s.pos,
+                    None => anim.translation.push((i, s.pos)),
+                }
+            }
+            if s.dirty & D_SCALE != 0 {
+                let sc = if s.visible { s.scale } else { Vec3::ZERO };
+                match anim.scale.iter_mut().find(|x| x.0 == i) {
+                    Some(x) => x.1 = sc,
+                    None => anim.scale.push((i, sc)),
+                }
+            }
+        }
+    }
+}
+
 /// Eternal: where a top-level part's `tx ty tz` are measured from: the
 /// model origin, or the place of the `root` it hangs from. A horse's,
 /// donkey's or mule's vanilla `root` sits off the origin to scale the model
@@ -1403,6 +1553,8 @@ fn run(code: &[Op], inputs: &Inputs, vars: &[f32], parts: &[PartState], rng: &mu
 fn call(f: Func, a: &[f32], rng: &mut u32) -> f32 {
     match f {
         Func::Sin => a[0].sin(),
+        Func::MthSin => eternal_core::util::mth_sin(a[0]),
+        Func::MthCos => eternal_core::util::mth_cos(a[0]),
         Func::Cos => a[0].cos(),
         Func::Tan => a[0].tan(),
         Func::Asin => a[0].asin(),

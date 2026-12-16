@@ -1,0 +1,15 @@
+{
+  "_comment": "Vanilla ChickenModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.leg": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "var.flap": "(sin(rig_flap) + 1) * rig_flap_speed",
+      "right_leg.rx": "var.leg",
+      "left_leg.rx": "-var.leg",
+      "right_wing.rz": "var.flap",
+      "left_wing.rz": "-var.flap"
+    }
+  ]
+}

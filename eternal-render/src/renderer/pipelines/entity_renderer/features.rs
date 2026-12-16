@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use pomme_registry::builtin::EntityKind;
 
-use super::{EntityRenderInfo, EntityRenderer, MobVariant, OverlayKind};
+use super::{EntityRenderInfo, EntityRenderer, ItemKind, MobVariant, OverlayKind};
 use crate::renderer::entity_model::{BakedEntityModel, EntityVertex};
 use crate::renderer::optifine_entity::anim::{Animations, Inputs, Param};
 use crate::renderer::optifine_entity::{self as features, KindRules, PackFiles};
@@ -335,6 +335,9 @@ impl EntityRenderer {
         variant: &MobVariant,
         info: &EntityRenderInfo,
     ) -> crate::renderer::entity_model::PartAnim {
+        // Eternal: one set of inputs for the vanilla rig and the pack's own
+        // animations, built only if either runs.
+        let inputs = PoseInputs::new(info);
         let mut anim = match variant.cem.as_deref() {
             // The custom model is drawn, and `cem.model` is vanilla's: pose
             // that, and move each part by how far vanilla turned it from its
@@ -343,7 +346,7 @@ impl EntityRenderer {
             // part's own rest rotation.
             Some(cem) if self.features.cem_shown => {
                 let vanilla = &cem.model;
-                let mut anim = self.compute_anim(anim_type, vanilla, info);
+                let mut anim = self.compute_anim(anim_type, vanilla, info, &inputs);
                 hide_missing_chests(vanilla, &mut anim);
                 for (i, r) in &mut anim.rotation {
                     if let (Some(v), Some(c)) = (vanilla.parts.get(*i), variant.model.parts.get(*i))
@@ -353,10 +356,10 @@ impl EntityRenderer {
                 }
                 anim
             }
-            _ => self.compute_anim(anim_type, &variant.model, info),
+            _ => self.compute_anim(anim_type, &variant.model, info, &inputs),
         };
         if let Some(animations) = &variant.cem_anim {
-            animations.apply(&variant.model, &mut anim, &anim_inputs(info));
+            animations.apply(&variant.model, &mut anim, inputs.get());
         }
         anim
     }
@@ -581,6 +584,55 @@ fn tick_frame() {
 fn frame_clock() -> (f32, u32) {
     let f = FRAME.lock().unwrap_or_else(|e| e.into_inner());
     (f.1, f.2)
+}
+
+/// Eternal: an entity's expression inputs, built on first use and shared by
+/// its vanilla rig (`eternal_models::rig`), its worn layers and a pack's
+/// animations: one engine, one set of inputs.
+pub(crate) struct PoseInputs<'a> {
+    info: &'a EntityRenderInfo,
+    cell: std::cell::OnceCell<Inputs>,
+}
+
+impl<'a> PoseInputs<'a> {
+    pub(crate) fn new(info: &'a EntityRenderInfo) -> Self {
+        Self {
+            info,
+            cell: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn get(&self) -> &Inputs {
+        self.cell.get_or_init(|| rig_inputs(self.info))
+    }
+}
+
+/// [`anim_inputs`] plus the `rig_*` values only vanilla rigs read.
+fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
+    let mut inputs = anim_inputs(info);
+    inputs.set(
+        Param::RigHeadPitch,
+        info.head_x_rot_deg_override.unwrap_or(info.head_x_rot_deg),
+    );
+    inputs.set(Param::RigHeadYOffset, info.head_y_offset);
+    inputs.set(Param::RigFlap, info.flap);
+    inputs.set(Param::RigFlapSpeed, info.flap_speed);
+    inputs.set(Param::RigTentacleAngle, info.tentacle_angle);
+    inputs.set(Param::RigSquish, info.squish);
+    inputs.set_bool(Param::RigBodyItem, info.happy_ghast.has_body_item);
+    inputs.set_bool(Param::RigRidden, info.happy_ghast.is_ridden);
+    inputs.set(Param::RigLimbSpeed, info.walk_anim_speed);
+    inputs.set(Param::RigAttack, info.attack_time);
+    inputs.set_bool(Param::RigCrouching, info.is_crouching);
+    inputs.set_bool(Param::RigPassenger, info.is_passenger);
+    inputs.set_bool(Param::RigAggressive, info.aggressive);
+    inputs.set_bool(Param::RigHoldingBow, info.main_hand == Some(ItemKind::Bow));
+    // `getMainHandItemStack() == ItemStack.EMPTY`.
+    inputs.set_bool(
+        Param::RigRaiseArms,
+        !info.is_baby || info.main_hand.is_none_or(|kind| kind == ItemKind::Air),
+    );
+    inputs
 }
 
 /// What an expression reads of `info`'s entity.

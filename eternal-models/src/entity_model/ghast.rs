@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Ghast and happy ghast: `GhastModel`, `HappyGhastModel` (also the ropes
 //! layer's mesh) and `HappyGhastHarnessModel`, with their `setupAnim`s.
 
@@ -152,6 +155,8 @@ pub struct HappyGhastAnims {
 /// Vanilla `GhastModel.animateTentacles`, plus `HappyGhastModel.setupAnim`'s
 /// body squeeze under a body item and `HappyGhastHarnessModel.setupAnim`'s
 /// goggles, on whichever of those parts `model` has.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_ghast_anim(
     model: &BakedEntityModel,
     age_in_ticks: f32,

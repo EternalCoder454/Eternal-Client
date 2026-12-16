@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Silverfish: `SilverfishModel` and its `setupAnim`.
 
 use std::f32::consts::PI;
@@ -32,7 +35,9 @@ struct Layer {
     segment: usize,
     /// The segment whose depth centres the box: `segment`, except `layer2`'s.
     centred_on: usize,
-    /// Whether it also copies the segment's sideways slide.
+    /// Whether it also copies the segment's sideways slide (the rig
+    /// writes it out; the test reference reads it here).
+    #[cfg_attr(not(test), allow(dead_code))]
     slides: bool,
 }
 
@@ -117,6 +122,8 @@ pub fn bake_silverfish_model() -> BakedEntityModel {
 
 /// Vanilla `SilverfishModel.setupAnim`: each segment swings and slides
 /// sideways, further from segment 2, and the fur layers follow theirs.
+/// Eternal: the reference the rig (`rigs/silverfish.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_silverfish_anim(model: &BakedEntityModel, age_in_ticks: f32) -> PartAnim {
     let mut anim = PartAnim::default();
     let mut segments = [(0.0, 0.0); 7];

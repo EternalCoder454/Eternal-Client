@@ -159,6 +159,52 @@ through `ui::edit` (the `eternal-gui` crate does the work):
   stops. `ui::surfaces()` lists what the last frame drew, with ids, texts
   and places.
 
+### Entity rigs as data (2026-12-16)
+
+Vanilla mob poses are moving from Rust (`compute_*_anim` in
+`eternal-models/src/entity_model*`) to data files in the same expression
+language resource packs use for OptiFine CEM / Fresh Animations
+(`.jpm`), run by the same engine (`optifine_entity::anim`):
+
+- **Files:** `eternal-models/rigs/<name>.jpm`, embedded at build time
+  (`rig::RIGS`). Repetitive ones are written by `tools/rig-gen/gen.py`;
+  quadruped, chicken and spider are hand-written.
+- **Engine:** `anim::compile_rig` compiles a rig against one model (lines for
+  parts it lacks are skipped), and `Animations::apply_local` writes `rx/ry/rz`
+  as the part's rotation and `tx/ty/tz` straight into its translation, the
+  vanilla `PartAnim` convention, so nothing downstream changed. Compiled
+  programs are cached per rig and model.
+- **Inputs:** everything a pack can read, plus `rig_*` values only vanilla
+  poses need (head pitch with overrides, flap, squish, tentacle angle,
+  crouching, riding, aggression, raised arms, attack swing, bow, happy-ghast
+  state). The renderer builds them once per entity per frame
+  (`features::PoseInputs`) and shares them between the vanilla rig, worn
+  armour layers and the pack's animations.
+- **New functions:** `mth_sin`/`mth_cos`, Mojang's table sine, so data
+  poses match vanilla bit for bit.
+- **Ported (14):** quadruped (pig, cow, sheep...), chicken, spider,
+  silverfish, endermite, blaze, tadpole, squid, magma cube, ghast (and happy
+  ghast), phantom, humanoid (players), zombie, skeleton.
+- **Checks:** each port has a parity test (`rig::tests`) comparing the full
+  part transforms of the rig and the old Rust pose over 200 random inputs
+  (1e-4), and `every_rig_line_compiles` fails if any line doesn't compile
+  (a typo would otherwise show only as a part that stopped moving). The Rust
+  poses stay, `#[cfg(test)]`, as those tests' references.
+- **To port another:** write the rig (or add it to `gen.py`), add it to
+  `RIGS`, add a parity test, switch its `AnimationType` arm in
+  `compute_base_anim` to `rig("name")`, and mark the Rust function
+  `#[cfg(test)]`. Add a `rig_*` input in `anim.rs` (`Param` and `PARAMS`) and
+  `features::rig_inputs` when the pose reads something new.
+- **Not ported yet (38):** keyframe-table poses (bat, armadillo, warden,
+  camel, sniffer, frog, breeze, creaking, allay...) need keyframe tables
+  as data first; the rest (villager, illagers, piglin, equine, wolf, cat,
+  fox, bee, axolotl, llama, goat, turtle, polar bear, parrot, dolphin, fish,
+  iron and snow golem, enderman, end crystal, guardian, shulker, wither,
+  dragon, strider, hoglin, ravager, rabbit, panda, slime...) are plain
+  expressions and port like the 14 above.
+- **Not done:** GPU skinning. Entities are already instanced per model;
+  part matrices are still built on the CPU.
+
 ### Zoom
 
 Zoom is part of the game, after the Ok Zoomer mod's options, with the Zume

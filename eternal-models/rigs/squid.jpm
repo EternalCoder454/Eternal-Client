@@ -1,0 +1,31 @@
+{
+  "_comment": "Vanilla SquidModel.setupAnim.",
+  "animations": [
+    {
+      "tentacle0.rx": "rig_tentacle_angle",
+      "tentacle0.ry": "tentacle0.ry",
+      "tentacle0.rz": "0",
+      "tentacle1.rx": "rig_tentacle_angle",
+      "tentacle1.ry": "tentacle1.ry",
+      "tentacle1.rz": "0",
+      "tentacle2.rx": "rig_tentacle_angle",
+      "tentacle2.ry": "tentacle2.ry",
+      "tentacle2.rz": "0",
+      "tentacle3.rx": "rig_tentacle_angle",
+      "tentacle3.ry": "tentacle3.ry",
+      "tentacle3.rz": "0",
+      "tentacle4.rx": "rig_tentacle_angle",
+      "tentacle4.ry": "tentacle4.ry",
+      "tentacle4.rz": "0",
+      "tentacle5.rx": "rig_tentacle_angle",
+      "tentacle5.ry": "tentacle5.ry",
+      "tentacle5.rz": "0",
+      "tentacle6.rx": "rig_tentacle_angle",
+      "tentacle6.ry": "tentacle6.ry",
+      "tentacle6.rz": "0",
+      "tentacle7.rx": "rig_tentacle_angle",
+      "tentacle7.ry": "tentacle7.ry",
+      "tentacle7.rz": "0"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "_comment": "Vanilla SpiderModel.setupAnim: each leg pair swings (yaw) and steps (roll) a quarter turn apart; right legs add to their rest, left legs subtract.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.p": "limb_swing * 0.6662",
+      "var.s0": "-(cos(var.p * 2) * 0.4) * limb_speed",
+      "var.s1": "-(cos(var.p * 2 + pi) * 0.4) * limb_speed",
+      "var.s2": "-(cos(var.p * 2 + pi / 2) * 0.4) * limb_speed",
+      "var.s3": "-(cos(var.p * 2 + pi * 3 / 2) * 0.4) * limb_speed",
+      "var.t0": "abs(sin(var.p) * 0.4) * limb_speed",
+      "var.t1": "abs(sin(var.p + pi) * 0.4) * limb_speed",
+      "var.t2": "abs(sin(var.p + pi / 2) * 0.4) * limb_speed",
+      "var.t3": "abs(sin(var.p + pi * 3 / 2) * 0.4) * limb_speed",
+      "right_hind_leg.rx": "0",
+      "right_hind_leg.ry": "right_hind_leg.ry + var.s0",
+      "right_hind_leg.rz": "right_hind_leg.rz + var.t0",
+      "left_hind_leg.rx": "0",
+      "left_hind_leg.ry": "left_hind_leg.ry - var.s0",
+      "left_hind_leg.rz": "left_hind_leg.rz - var.t0",
+      "right_middle_hind_leg.rx": "0",
+      "right_middle_hind_leg.ry": "right_middle_hind_leg.ry + var.s1",
+      "right_middle_hind_leg.rz": "right_middle_hind_leg.rz + var.t1",
+      "left_middle_hind_leg.rx": "0",
+      "left_middle_hind_leg.ry": "left_middle_hind_leg.ry - var.s1",
+      "left_middle_hind_leg.rz": "left_middle_hind_leg.rz - var.t1",
+      "right_middle_front_leg.rx": "0",
+      "right_middle_front_leg.ry": "right_middle_front_leg.ry + var.s2",
+      "right_middle_front_leg.rz": "right_middle_front_leg.rz + var.t2",
+      "left_middle_front_leg.rx": "0",
+      "left_middle_front_leg.ry": "left_middle_front_leg.ry - var.s2",
+      "left_middle_front_leg.rz": "left_middle_front_leg.rz - var.t2",
+      "right_front_leg.rx": "0",
+      "right_front_leg.ry": "right_front_leg.ry + var.s3",
+      "right_front_leg.rz": "right_front_leg.rz + var.t3",
+      "left_front_leg.rx": "0",
+      "left_front_leg.ry": "left_front_leg.ry - var.s3",
+      "left_front_leg.rz": "left_front_leg.rz - var.t3"
+    }
+  ]
+}

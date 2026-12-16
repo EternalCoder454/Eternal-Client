@@ -6,3 +6,4 @@ pub mod block_entity_model;
 pub mod block_entity_model_more;
 pub mod entity_model;
 pub mod optifine_entity;
+pub mod rig; // Eternal: vanilla poses as data

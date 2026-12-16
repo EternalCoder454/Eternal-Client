@@ -1,0 +1,15 @@
+{
+  "_comment": "Vanilla MagmaCubeModel.setupAnim.",
+  "animations": [
+    {
+      "cube0.ty": "-(4) * max(rig_squish, 0) * 1.7",
+      "cube1.ty": "-(3) * max(rig_squish, 0) * 1.7",
+      "cube2.ty": "-(2) * max(rig_squish, 0) * 1.7",
+      "cube3.ty": "-(1) * max(rig_squish, 0) * 1.7",
+      "cube4.ty": "-(0) * max(rig_squish, 0) * 1.7",
+      "cube5.ty": "-(-1) * max(rig_squish, 0) * 1.7",
+      "cube6.ty": "-(-2) * max(rig_squish, 0) * 1.7",
+      "cube7.ty": "-(-3) * max(rig_squish, 0) * 1.7"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "_comment": "Vanilla SkeletonModel.setupAnim (poseRightArm BOW_AND_ARROW, the melee swing, bobArms).",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.hx": "torad(head_pitch)",
+      "var.hy": "torad(head_yaw)",
+      "var.s2": "sin(rig_attack * pi)",
+      "var.s": "sin((1 - (1 - rig_attack) * (1 - rig_attack)) * pi)",
+      "var.mx": "-(pi / 2) - (var.s2 * 1.2 - var.s * 0.4)",
+      "var.my": "0.1 - var.s2 * 0.6",
+      "var.bow": "rig_aggressive && rig_holding_bow",
+      "var.bxr": "1 * sin(age * 0.067) * 0.05",
+      "var.bzr": "1 * (cos(age * 0.09) * 0.05 + 0.05)",
+      "var.bxl": "-1 * sin(age * 0.067) * 0.05",
+      "var.bzl": "-1 * (cos(age * 0.09) * 0.05 + 0.05)",
+      "right_arm.rx": "if(var.bow, -(pi / 2) + var.hx, rig_aggressive, var.mx, cos(limb_swing * 0.6662 + pi) * limb_speed) + var.bxr",
+      "right_arm.ry": "if(var.bow, -0.1 + var.hy, rig_aggressive, -var.my, 0) + 0",
+      "right_arm.rz": "0 + var.bzr",
+      "left_arm.rx": "if(var.bow, -(pi / 2) + var.hx, rig_aggressive, var.mx, cos(limb_swing * 0.6662) * limb_speed) + var.bxl",
+      "left_arm.ry": "if(var.bow, 0.1 + var.hy + 0.4, rig_aggressive, var.my, 0) + 0",
+      "left_arm.rz": "0 + var.bzl",
+      "right_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0",
+      "left_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0"
+    }
+  ]
+}

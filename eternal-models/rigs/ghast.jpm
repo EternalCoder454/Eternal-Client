@@ -1,0 +1,21 @@
+{
+  "_comment": "Vanilla GhastModel.animateTentacles, HappyGhastModel and HappyGhastHarnessModel.setupAnim.",
+  "animations": [
+    {
+      "tentacle0.rx": "0.2 * mth_sin(age * 0.3 + 0) + 0.4",
+      "tentacle1.rx": "0.2 * mth_sin(age * 0.3 + 1) + 0.4",
+      "tentacle2.rx": "0.2 * mth_sin(age * 0.3 + 2) + 0.4",
+      "tentacle3.rx": "0.2 * mth_sin(age * 0.3 + 3) + 0.4",
+      "tentacle4.rx": "0.2 * mth_sin(age * 0.3 + 4) + 0.4",
+      "tentacle5.rx": "0.2 * mth_sin(age * 0.3 + 5) + 0.4",
+      "tentacle6.rx": "0.2 * mth_sin(age * 0.3 + 6) + 0.4",
+      "tentacle7.rx": "0.2 * mth_sin(age * 0.3 + 7) + 0.4",
+      "tentacle8.rx": "0.2 * mth_sin(age * 0.3 + 8) + 0.4",
+      "body.sx": "if(rig_body_item, 0.9375, 1)",
+      "body.sy": "if(rig_body_item, 0.9375, 1)",
+      "body.sz": "if(rig_body_item, 0.9375, 1)",
+      "goggles.rx": "if(rig_ridden, goggles.rx, -0.7854)",
+      "goggles.ty": "if(rig_ridden, 0, -5)"
+    }
+  ]
+}

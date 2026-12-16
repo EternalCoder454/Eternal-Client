@@ -1,0 +1,10 @@
+{
+  "_comment": "Vanilla TadpoleModel.setupAnim.",
+  "animations": [
+    {
+      "tail.rx": "0",
+      "tail.ry": "-if(is_in_water, 1, 1.5) * 0.25 * mth_sin(0.3 * age)",
+      "tail.rz": "0"
+    }
+  ]
+}

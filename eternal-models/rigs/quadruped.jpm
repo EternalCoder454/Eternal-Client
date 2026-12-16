@@ -1,0 +1,14 @@
+{
+  "_comment": "Vanilla QuadrupedModel.setupAnim (pig, cow, sheep, mooshroom...). rig_head_pitch is the head pitch, or a grazing sheep's.",
+  "animations": [
+    {
+      "head.rx": "torad(rig_head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "head.ty": "rig_head_y_offset",
+      "right_hind_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "left_hind_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "right_front_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "left_front_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed"
+    }
+  ]
+}

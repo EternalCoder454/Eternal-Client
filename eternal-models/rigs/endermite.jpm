@@ -1,0 +1,27 @@
+{
+  "_comment": "Vanilla EndermiteModel.setupAnim.",
+  "animations": [
+    {
+      "var.ph0": "age * 0.9 + 0 * 0.15 * pi",
+      "segment0.rx": "0",
+      "segment0.ry": "mth_cos(var.ph0) * pi * 0.01 * (1 + 2)",
+      "segment0.rz": "0",
+      "segment0.tx": "mth_sin(var.ph0) * pi * 0.1 * 2",
+      "var.ph1": "age * 0.9 + 1 * 0.15 * pi",
+      "segment1.rx": "0",
+      "segment1.ry": "mth_cos(var.ph1) * pi * 0.01 * (1 + 1)",
+      "segment1.rz": "0",
+      "segment1.tx": "mth_sin(var.ph1) * pi * 0.1 * 1",
+      "var.ph2": "age * 0.9 + 2 * 0.15 * pi",
+      "segment2.rx": "0",
+      "segment2.ry": "mth_cos(var.ph2) * pi * 0.01 * (1 + 0)",
+      "segment2.rz": "0",
+      "segment2.tx": "mth_sin(var.ph2) * pi * 0.1 * 0",
+      "var.ph3": "age * 0.9 + 3 * 0.15 * pi",
+      "segment3.rx": "0",
+      "segment3.ry": "mth_cos(var.ph3) * pi * 0.01 * (1 + 1)",
+      "segment3.rz": "0",
+      "segment3.tx": "mth_sin(var.ph3) * pi * 0.1 * 1"
+    }
+  ]
+}

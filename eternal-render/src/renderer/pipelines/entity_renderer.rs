@@ -3330,7 +3330,9 @@ impl EntityRenderer {
         for (vi, v) in vis.iter().enumerate() {
             poses.next_wearer();
             // Equipment moves with the wearer's own animation.
-            let worn = |model: &BakedEntityModel| self.compute_anim(v.entry.anim, model, v.info);
+            let inputs = features::PoseInputs::new(v.info);
+            let worn =
+                |model: &BakedEntityModel| self.compute_anim(v.entry.anim, model, v.info, &inputs);
             if let Some(decor) = &v.info.llama_decor {
                 let mesh = if v.info.is_baby {
                     &self.armor_meshes.baby_llama_decor
@@ -3479,8 +3481,9 @@ impl EntityRenderer {
         anim_type: AnimationType,
         model: &BakedEntityModel,
         info: &EntityRenderInfo,
+        inputs: &features::PoseInputs,
     ) -> entity_model::PartAnim {
-        let mut anim = self.compute_base_anim(anim_type, model, info);
+        let mut anim = self.compute_base_anim(anim_type, model, info, inputs);
         if info.entity_kind == EntityKind::Player {
             // `PlayerModel.setupAnim`: an overlay part is only visible when
             // its `PlayerModelPart` is shown.
@@ -3502,39 +3505,35 @@ impl EntityRenderer {
         anim_type: AnimationType,
         model: &BakedEntityModel,
         info: &EntityRenderInfo,
+        inputs: &features::PoseInputs,
     ) -> entity_model::PartAnim {
         // Vanilla `wrapDegrees(headRot - bodyRot)`; matters once a model
         // clamps it (equine +-20).
         let local_head_y = crate::entity::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg);
+        // Eternal: poses written as data (`eternal_models::rig`), run on the
+        // same expression engine as a resource pack's.
+        use crate::renderer::optifine_entity::anim::{Inputs, Param};
+        // A copy, for the few poses that read an input their own way.
+        let rig_with = |name: &'static str, edit: &dyn Fn(&mut Inputs)| {
+            let mut own = inputs.get().clone();
+            edit(&mut own);
+            eternal_models::rig::pose(name, model, &own)
+        };
+        let rig = |name: &'static str| eternal_models::rig::pose(name, model, inputs.get());
         match anim_type {
-            AnimationType::Quadruped => entity_model::compute_quadruped_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.head_y_offset,
-                info.head_x_rot_deg_override,
-            ),
-            AnimationType::Chicken => entity_model::compute_chicken_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.flap,
-                info.flap_speed,
-            ),
-            AnimationType::Humanoid => entity_model::compute_humanoid_anim(
-                model,
+            AnimationType::Quadruped => rig("quadruped"),
+            AnimationType::Chicken => rig("chicken"),
+            AnimationType::Humanoid => rig_with("humanoid", &|inputs| {
                 // `HumanoidModel.setupAnim` pins a glider's head at -45.
-                info.fall_flying.map_or(info.head_x_rot_deg, |_| -45.0),
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed / info.fall_flying.map_or(1.0, |glide| glide.speed_value),
-                info.is_crouching,
-                info.is_passenger,
-            ),
+                inputs.set(
+                    Param::RigHeadPitch,
+                    info.fall_flying.map_or(info.head_x_rot_deg, |_| -45.0),
+                );
+                inputs.set(
+                    Param::RigLimbSpeed,
+                    info.walk_anim_speed / info.fall_flying.map_or(1.0, |glide| glide.speed_value),
+                );
+            }),
             AnimationType::Enderman => entity_model::compute_enderman_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3545,50 +3544,17 @@ impl EntityRenderer {
                 info.is_creepy,
                 info.layer_block.is_some(),
             ),
-            AnimationType::Zombie => entity_model::compute_zombie_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.aggressive,
-                // `getMainHandItemStack() == ItemStack.EMPTY`.
-                !info.is_baby || info.main_hand.is_none_or(|kind| kind == ItemKind::Air),
-                info.age_in_ticks,
-                info.attack_time,
-            ),
-            AnimationType::Skeleton => entity_model::compute_skeleton_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.aggressive,
-                info.main_hand == Some(ItemKind::Bow),
-                info.age_in_ticks,
-                info.attack_time,
-            ),
-            AnimationType::Spider => entity_model::compute_spider_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-            ),
+            AnimationType::Zombie => rig("zombie"),
+            AnimationType::Skeleton => rig("skeleton"),
+            AnimationType::Spider => rig("spider"),
             AnimationType::EndCrystal => entity_model::compute_end_crystal_anim(
                 model,
                 info.age_in_ticks,
                 info.crystal_shows_bottom,
             ),
-            AnimationType::Endermite => {
-                entity_model::compute_endermite_anim(model, info.age_in_ticks)
-            }
-            AnimationType::Tadpole => {
-                entity_model::compute_tadpole_anim(model, info.age_in_ticks, info.is_in_water)
-            }
-            AnimationType::Silverfish => {
-                entity_model::compute_silverfish_anim(model, info.age_in_ticks)
-            }
+            AnimationType::Endermite => rig("endermite"),
+            AnimationType::Tadpole => rig("tadpole"),
+            AnimationType::Silverfish => rig("silverfish"),
             AnimationType::Villager => entity_model::compute_villager_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3667,7 +3633,7 @@ impl EntityRenderer {
                     animate_tail: info.animate_tail,
                 },
             ),
-            AnimationType::Squid => entity_model::compute_squid_anim(model, info.tentacle_angle),
+            AnimationType::Squid => rig("squid"),
             AnimationType::Bat => entity_model::compute_bat_anim(
                 model,
                 local_head_y,
@@ -3708,15 +3674,8 @@ impl EntityRenderer {
                 info.age_in_ticks,
                 &info.wither,
             ),
-            AnimationType::Blaze => entity_model::compute_blaze_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.age_in_ticks,
-            ),
-            AnimationType::Ghast => {
-                entity_model::compute_ghast_anim(model, info.age_in_ticks, &info.happy_ghast)
-            }
+            AnimationType::Blaze => rig("blaze"),
+            AnimationType::Ghast => rig("ghast"),
             AnimationType::Piglin => entity_model::compute_piglin_anim(
                 model,
                 &entity_model::PiglinState {
@@ -3737,7 +3696,7 @@ impl EntityRenderer {
                     piglin: info.piglin,
                 },
             ),
-            AnimationType::Phantom => entity_model::compute_phantom_anim(model, info.flap),
+            AnimationType::Phantom => rig("phantom"),
             AnimationType::Warden => entity_model::compute_warden_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3910,7 +3869,7 @@ impl EntityRenderer {
             AnimationType::ArmorStand => {
                 entity_model::compute_armor_stand_anim(model, &info.armor_stand)
             }
-            AnimationType::MagmaCube => entity_model::compute_magma_cube_anim(model, info.squish),
+            AnimationType::MagmaCube => rig("magma_cube"),
             AnimationType::Static => entity_model::PartAnim::default(),
         }
     }
