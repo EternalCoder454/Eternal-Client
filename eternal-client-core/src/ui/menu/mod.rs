@@ -8,8 +8,6 @@ mod debug_options;
 pub use eternal_client_services::disk_writer; // Eternal: in eternal-client-services (2026-12-16)
 // Eternal: GPUI pages inside the game. No screen uses them since Plugins
 // joined Settings as a Java-style tab; kept for menus still to come.
-#[cfg(feature = "eternal-ui")]
-mod eternal;
 mod friends_layout;
 mod friends_screen;
 pub mod helpers;
@@ -1152,9 +1150,6 @@ pub struct MainMenu {
     account_store: Arc<dyn pomme_auth::SecretStore>,
     /// The stored account `--account` asked to restore.
     pub preferred_account: Option<String>,
-    /// GPUI pages' state, made the first time one shows.
-    #[cfg(feature = "eternal-ui")]
-    eternal: Option<eternal::EternalUi>,
     sign_in: Arc<parking_lot::RwLock<account::SignIn>>,
     sign_in_task: Option<tokio::task::JoinHandle<()>>,
     /// The newest sign-in attempt; see `SignInProgress`.
@@ -1496,8 +1491,6 @@ impl MainMenu {
             pending_remove: None,
             account_store: Arc::from(eternal_client_services::account::store(game_dir)),
             preferred_account: None,
-            #[cfg(feature = "eternal-ui")]
-            eternal: None,
             sign_in: Default::default(),
             sign_in_task: None,
             sign_in_attempt: Default::default(),

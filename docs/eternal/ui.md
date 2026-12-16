@@ -305,33 +305,11 @@ switches to Pomme's own Pomme and Bedrock themes. There is no narrator.
   - Server packets are vanilla's throughout.
   - **Reading pose** (`renderer/pipelines/entity_renderer/book_pose.rs`, hook in `compute_anim`): a player holding a written book or book and quill in the main hand raises it in front of the chest, only when not mid-swing and the other hand isn't using a bow, shield or similar; armor follows; skipped when a CEM (Fresh Animations) player model is shown; the local player in F5 with a book and quill open also scribbles. Book tooltip (`ui/book_tooltip.rs`, `app/phases/book_hover.rs`; Options > Controls > Books > Book Tooltip): the book's title and author near the crosshair on a lectern. Vanilla servers never send a lectern's book, so it is learned when you open the lectern and kept on that block until it loses its book. Chiseled bookshelf items aren't sent either, so an occupied slot shows "Book" (the item path stays for servers that do send them). A lectern's book takes `dyed_color` once known (`BlockEntityRenderInfo.tint`). Tests: `player/book_pose`, `ui/book_lectern_tooltip`, `ui/book_shelf_tooltip`. Not done: a singleplayer dye recipe for books.
 
-## GPUI inside the game
+## GPUI inside the game (removed)
 
-GPUI is an optional cargo feature (`eternal-ui`), off by default because no
-screen uses it (see "GPUI off" under Memory in
-[performance.md](performance.md#memory)).
-
-Menus can be written with GPUI, Zed's UI framework: a declarative tree of
-`div()`s with flexbox layout, styles, hover and focus states, and animation.
-GPUI runs inside the game, with no second window. The game owns the window,
-the renderer and the run loop:
-
-- `eternal-ui` gives GPUI an embedded platform (`Application::run_embedded`).
-  Each frame the game passes in its input and gets back GPUI's scene as draw
-  commands, which become ordinary menu elements for the game's renderer.
-- Text is laid out by GPUI but drawn in the Minecraft font, with the game's
-  own glyph advances. Font family `Minecraft` draws with vanilla's drop
-  shadow; `Minecraft Flat` draws without it.
-- Images can stand for game textures: `eternal_ui::sprites::sprite(tag)`
-  returns a stand-in image, and the game draws its own texture for that tag
-  in its place. Give these images `object_fit(ObjectFit::Fill)`.
-
-The page engine in `pomme-client/src/ui/menu/eternal/page.rs` draws menus
-this way: a screen describes itself each frame as a `Page` (sections,
-settings rows, buttons, sliders, tabs and a footer), and one GPUI view lays
-it out and reports clicks by id. No screen uses it since 2026-12-13, when
-Plugins and Zoom's settings moved into Settings as Java-style tabs; it is
-kept for menus still to come.
-
-Not supported yet in embedded GPUI: gradients (drawn as their first colour), SVG and decoded
-images, and path drawing. Blurred shadows are drawn as three layers.
+The game once embedded GPUI, Zed's UI framework, as an optional feature
+(`eternal-ui`, with a page engine in `ui/menu/eternal/`). No screen used it
+after Plugins and Zoom's settings joined Settings on 2026-12-13, so the
+crate and its glue were removed on 2026-12-16; they are in git history
+before that date. In-game menus use the retained node tree (`eternal-gui`).
+The launcher is still a GPUI app, in its own workspace.

@@ -18,7 +18,6 @@ members = [
     "pomme-voice",
     "eternal-plugin-api",
     "eternal-server-plugin-api",
-    "eternal-ui",
     "eternal-gui",
     "eternal-wasm",
     "eternal-wasm-sdk",

@@ -19,8 +19,6 @@ mean `eternal-shaderpack/src/...`.
 | `eternal-plugin-api/` | The crate plugins build against: the C ABI and the safe `Plugin` trait. |
 | `pomme-client/src/plugins.rs` | The plugin loader, and the game's side of the ABI. |
 | `plugins/example-hud/` | The example plugin. |
-| `eternal-ui/` | GPUI embedded in the game: the platform, the Minecraft-font text system, and the scene-to-draw-commands converter. |
-| `pomme-client/src/ui/menu/eternal/` | The GPUI page engine (unused since Plugins joined Settings). |
 | `pomme-client/src/ui/eternal_debug.rs` | The F3 screen's cards. |
 | `packaging/eternal/` | The desktop entry and icon. |
 

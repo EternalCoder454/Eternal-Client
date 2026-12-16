@@ -41,9 +41,12 @@ the linked docs.
   removed at the user's request; the menus use the Java theme, and a saved
   setting that picked the Eternal theme opens the Java theme
   ([ui.md](ui.md#menus-and-theme)). The GPUI page engine stayed, unused
-  ([ui.md](ui.md#gpui-inside-the-game)).
+  ([ui.md](ui.md#gpui-inside-the-game-removed)).
 - **Plugins and Zoom's GPUI settings pages (2026-12-13):** moved into
   Settings as Java-style tabs.
+- **GPUI inside the game removed (2026-12-16):** the unused `eternal-ui`
+  crate and page engine; menus use `eternal-gui`
+  ([ui.md](ui.md#gpui-inside-the-game-removed)).
 - **Zoom (2026-12-15):** was a built-in plugin, now part of the game
   ([gameplay.md](gameplay.md#zoom)).
 - **Generate Distant Terrain:** was under Video Settings > Performance; the

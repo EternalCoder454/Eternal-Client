@@ -29,7 +29,7 @@ the thing, so less recompiles.
 | | `eternal-terrain` | chunk meshing, terrain drawing, distant terrain (`distant/`) |
 | | `eternal-shaderpack` | OptiFine/Iris pack parsing, GLSL preludes per geometry, program fallbacks |
 | | `eternal-rhi`, `pomme-gpu-allocator` | the Vulkan layer and its memory |
-| | `eternal-gui`, `eternal-ui` | the retained UI node tree (plugins can edit every surface); GPUI (`eternal-ui`, an optional feature no screen uses) |
+| | `eternal-gui` | the retained UI node tree (plugins can edit every surface) |
 | Game | `eternal-game` | entities, the local player, physics, interaction, inventory clicks, options data |
 | | `eternal-models` | vanilla entity and block-entity models; poses as data in `rigs/*.jpm` run by `rig.rs` |
 | | `eternal-bake` | block and item model baking |

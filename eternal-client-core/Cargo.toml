@@ -9,7 +9,6 @@ description = "The client's UI, network layer, voice, zoom, plugins, accounts an
 default = ["singleplayer"]
 singleplayer = ["dep:pomme-singleplayer"]
 test-harness = ["dep:toml", "eternal-input/test-harness", "eternal-net-client/test-harness", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness"]
-eternal-ui = ["dep:eternal-ui"]
 cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
 
 [dependencies]
@@ -103,8 +102,6 @@ libloading = "0.9"
 eternal-plugin-api = { path = "../eternal-plugin-api" }
 # Eternal: Simple Voice Chat protocol, Opus and the UDP session (proximity voice).
 pomme-voice = { path = "../pomme-voice" }
-# Eternal: GPUI is large and no screen uses it yet; see the `eternal-ui` feature.
-eternal-ui = { path = "../eternal-ui", optional = true }
 open = { workspace = true }
 discord-rich-presence = "1.1"
 criterion = { version = "=0.8.2", default-features = false, optional = true }
