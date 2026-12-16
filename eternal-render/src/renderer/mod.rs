@@ -447,6 +447,10 @@ pub struct Renderer {
     world_text_pipeline: WorldTextPipeline,
     /// Eternal: this frame's shader pack drew the block-break cracks.
     pack_drew_cracks: bool,
+    /// Eternal: the pack's `gbuffers_line` drew this frame's block outline.
+    pack_drew_outline: bool,
+    /// Eternal: the pack's `gbuffers_clouds` drew this frame's clouds.
+    pack_drew_clouds: bool,
     /// Eternal: the world text lists, kept for their room between frames.
     world_text_scratch: WorldTextVertices,
     /// Eternal: what mobs' held and worn items resolve to.
@@ -893,6 +897,8 @@ impl Renderer {
             cloud_pipeline,
             world_text_pipeline,
             pack_drew_cracks: false,
+            pack_drew_outline: false,
+            pack_drew_clouds: false,
             world_text_scratch: WorldTextVertices::default(),
             held_memo: Default::default(),
             dynamic_lights: Default::default(),
@@ -1257,6 +1263,9 @@ impl Renderer {
             item_entities,
             destroy_info,
             block_render,
+            block_outline,
+            cloud_mode,
+            distant_terrain,
             ..
         } = mode
         else {
@@ -1265,6 +1274,15 @@ impl Renderer {
         if self.camera.top_down().is_some() {
             return false;
         }
+        let outline = shown_outline(
+            &self.camera,
+            self.core_lines_hide_camera_block,
+            *block_outline,
+        );
+        let screen = [
+            self.swapchain.extent.width as f32,
+            self.swapchain.extent.height as f32,
+        ];
         let dimension = match sky.skybox {
             crate::world::environment::Skybox::Overworld => "minecraft:overworld",
             crate::world::environment::Skybox::End => "minecraft:the_end",
@@ -1332,7 +1350,18 @@ impl Renderer {
 
         let device = &self.ctx.device;
         let (view, projection) = self.camera.pack_matrices();
-        let (near, far) = self.camera.planes();
+        let (near, _) = self.camera.planes();
+        // Eternal: distant terrain through the pack's `dh_terrain`.
+        let distant_on = *distant_terrain > 0 && self.distant.is_some() && pack.has_distant();
+        let (dh_projection, dh_near) = self
+            .camera
+            .pack_distant_projection(eternal_terrain::distant::gpu::DISTANT_FAR);
+        let pack_distant = distant_on.then_some(pipelines::shaderpack::PackDistant {
+            projection: dh_projection,
+            near: dh_near,
+            far: eternal_terrain::distant::gpu::DISTANT_FAR,
+            render_distance: (*distant_terrain * 16) as f32,
+        });
         let anchor = self.camera.anchor();
         let eye = self.camera_render_position();
         let attributes = &sky.attributes;
@@ -1352,7 +1381,12 @@ impl Renderer {
                 sky_color: attributes.sky_color,
                 fog: [attributes.fog_start_distance, attributes.fog_end_distance],
                 near,
-                far,
+                // Iris's `far` is vanilla `GameRenderer.getRenderDistance`,
+                // the render distance in blocks, not the depth's far plane
+                // (four times that, or more here): packs fog the chunks'
+                // edge with it, and Complementary's `dh_terrain` discards
+                // distant terrain nearer than 0.4 of it.
+                far: (*render_distance * 16) as f32,
                 eye_light: [
                     f32::from(hand_light.block()) * 16.0,
                     f32::from(hand_light.sky()) * 16.0,
@@ -1362,6 +1396,7 @@ impl Renderer {
                 atlas_size: self.atlas.size,
                 world: self.pack_world.clone(),
                 cloud_height: attributes.cloud_height, // Eternal:
+                distant: pack_distant,
             },
         );
         pack.clear(encoder, sky.fog_color);
@@ -1552,6 +1587,46 @@ impl Renderer {
         if !sky_first {
             pack.draw_sky(device, encoder, frame, &self.sky_pipeline, &draws);
         }
+        // Eternal: distant terrain culled against the pack's depth, then its
+        // opaque sections through `dh_terrain` into the pack's targets and
+        // its own depth, where the chunks drew nothing.
+        let distant_eye = eye;
+        let distant_drew = match self.distant.as_mut().filter(|_| distant_on) {
+            Some(distant) => {
+                distant.buffers.update_roots(distant_eye);
+                let drew = distant.buffers.top_count() > 0;
+                if drew {
+                    distant.pipeline.render(
+                        device,
+                        encoder,
+                        frame,
+                        &mut distant.buffers,
+                        &self.camera,
+                        distant_eye,
+                        *render_distance,
+                        pack.frame_depth(),
+                        self.swapchain.extent,
+                        sky.cardinal_light.table(),
+                    );
+                    let draw = pack_distant_draw(&distant.buffers, distant_eye);
+                    if let Some(pass) = pack.begin_distant(
+                        device,
+                        encoder,
+                        frame,
+                        PackGeometry::Distant,
+                        &draw,
+                        dh_projection,
+                    ) {
+                        use eternal_terrain::distant::gpu::Region;
+                        // This frame's list, built by the render above.
+                        distant.buffers.draw_listed(&pass, Region::Opaque);
+                        pack.end_geometry(encoder, pass, PackGeometry::Distant, frame);
+                    }
+                }
+                drew
+            }
+            None => false,
+        };
         draw_entities(
             &mut pack,
             PackGeometry::Entities,
@@ -1597,6 +1672,14 @@ impl Renderer {
             if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
             {
                 entity_renderer.pack_binding = Some(binding);
+                // Eternal: entity textures' own LabPBR maps.
+                entity_renderer.pack_pbr_sets = entity_renderer
+                    .pbr_textures()
+                    .into_iter()
+                    .filter_map(|maps| {
+                        Some((maps[0], pack.pbr_sampler_set(device, geometry, maps)?))
+                    })
+                    .collect();
                 entity_renderer.draw_pack_layer(&mut pass, frame, layer);
                 entity_renderer.pack_binding = None;
                 pack.end_geometry(encoder, pass, geometry, frame);
@@ -1605,6 +1688,23 @@ impl Renderer {
         draw_particles(&mut pack, false);
         pack.copy_opaque_depth(encoder, false);
         pack.run_full_screen(device, encoder, frame, Stage::Deferred);
+        // Eternal: distant water through `dh_water`, farther than any chunk's.
+        if distant_drew && let Some(distant) = &self.distant {
+            let draw = pack_distant_draw(&distant.buffers, distant_eye);
+            if let Some(pass) = pack.begin_distant(
+                device,
+                encoder,
+                frame,
+                PackGeometry::DistantWater,
+                &draw,
+                dh_projection,
+            ) {
+                distant
+                    .buffers
+                    .draw_bound(&pass, eternal_terrain::distant::gpu::Region::Translucent);
+                pack.end_geometry(encoder, pass, PackGeometry::DistantWater, frame);
+            }
+        }
         water(&mut pack, PackGeometry::Water, View::Camera);
         draw_particles(&mut pack, true);
         // Eternal: rain and snow through `gbuffers_weather`, after the
@@ -1614,6 +1714,44 @@ impl Renderer {
             self.weather_pipeline
                 .draw_pack(&pass, frame, &self.camera, sky, weather);
             pack.end_geometry(encoder, pass, PackGeometry::Weather, frame);
+        }
+        // Eternal: vanilla's clouds through `gbuffers_clouds`, as Iris draws
+        // them, into the pack's buffers rather than over its final image.
+        self.pack_drew_clouds = false;
+        if pack.vanilla_clouds()
+            && !*eyes_in_water
+            && let Some((mut pass, binding)) =
+                pack.begin_geometry(device, encoder, frame, PackGeometry::Clouds)
+        {
+            pass.set_bind_group(3, pack.white_group);
+            self.pack_drew_clouds = self.cloud_pipeline.draw_pack(
+                &mut pass,
+                frame,
+                binding.pipeline,
+                &self.camera,
+                sky,
+                *cloud_mode,
+            );
+            pack.end_geometry(encoder, pass, PackGeometry::Clouds, frame);
+        }
+        // Eternal: the block outline through `gbuffers_line`, as Iris draws
+        // it, so it takes the pack's fog and lighting.
+        self.pack_drew_outline = false;
+        if let Some((origin, boxes)) = outline
+            && let Some((mut pass, binding)) =
+                pack.begin_geometry(device, encoder, frame, PackGeometry::Lines)
+        {
+            pass.set_bind_group(3, pack.white_group);
+            self.block_outline_pipeline.draw_pack(
+                &mut pass,
+                frame,
+                binding.pipeline,
+                boxes,
+                origin,
+                screen,
+            );
+            self.pack_drew_outline = true;
+            pack.end_geometry(encoder, pass, PackGeometry::Lines, frame);
         }
         pack.run_full_screen(device, encoder, frame, Stage::Composite);
         // TODO: weather, clouds, dropped items, thrown items, item frames,
@@ -2365,10 +2503,14 @@ impl Renderer {
         self.menu_pipeline.font_atlas_layers()
     }
 
-    /// Whether the vanilla terrain path draws, not a shader pack's: distant
-    /// terrain's GPU state is only worth holding while it does.
+    /// Whether distant terrain can draw: on the vanilla terrain path, or
+    /// (Eternal) through a shader pack's `dh_terrain`. Its GPU state is only
+    /// worth holding while it can.
     pub fn distant_terrain_path(&self) -> bool {
-        self.shader_pack.is_none()
+        match &self.shader_pack {
+            None => true,
+            Some((_, built)) => built.as_ref().is_some_and(|p| p.has_distant()),
+        }
     }
 
     /// Whether distant terrain out to `chunks` draws this frame: on, the
@@ -3999,7 +4141,7 @@ impl Renderer {
                     }
                     // Eternal: packs that don't turn them off get vanilla's
                     // clouds, as with Iris.
-                    if vanilla_clouds && !*eyes_in_water {
+                    if vanilla_clouds && !*eyes_in_water && !self.pack_drew_clouds {
                         self.cloud_pipeline.update_and_draw(
                             &mut pass,
                             frame,
@@ -4012,16 +4154,13 @@ impl Renderer {
                     // image against its depth (Iris draws these through
                     // `gbuffers_line` and `gbuffers_weather`): the block
                     // outline, rain and snow, chunk borders, hitboxes.
-                    let anchor = self.camera.anchor();
-                    let hidden = block_outline.as_ref().is_some_and(|(origin, _)| {
-                        self.core_lines_hide_camera_block && {
-                            let eye = self.camera.eye_from_anchor() - (*origin - anchor).as_vec3();
-                            eye.cmpge(glam::Vec3::splat(-0.001)).all()
-                                && eye.cmple(glam::Vec3::splat(1.001)).all()
-                        }
-                    });
-                    if let Some((origin, boxes)) = block_outline.as_ref().filter(|_| !hidden) {
-                        let origin = (*origin - anchor).as_vec3();
+                    let outline = shown_outline(
+                        &self.camera,
+                        self.core_lines_hide_camera_block,
+                        *block_outline,
+                    )
+                    .filter(|_| !self.pack_drew_outline);
+                    if let Some((origin, boxes)) = outline {
                         let screen = [
                             self.swapchain.extent.width as f32,
                             self.swapchain.extent.height as f32,
@@ -4150,7 +4289,9 @@ impl Renderer {
                             &self.camera,
                             eye,
                             *render_distance,
-                            self.swapchain.depth.handle(),
+                            pipelines::distant::FrameDepth::swapchain(
+                                self.swapchain.depth.handle(),
+                            ),
                             extent,
                             sky.cardinal_light.table(),
                         );
@@ -4893,5 +5034,36 @@ mod gui_icon_cache {
             });
         });
         resolved
+    }
+}
+
+/// Eternal: the block outline to draw, at its anchor-relative origin: none
+/// while the camera is inside the block and a pack's `rendertype_lines`
+/// asks for that (MineTanki's core shader does).
+fn shown_outline(
+    camera: &camera::Camera,
+    hide_camera_block: bool,
+    block_outline: Option<(glam::DVec3, &'static [LocalBox])>,
+) -> Option<(glam::Vec3, &'static [LocalBox])> {
+    let (origin, boxes) = block_outline?;
+    let origin = (origin - camera.anchor()).as_vec3();
+    let eye = camera.eye_from_anchor() - origin;
+    let inside =
+        eye.cmpge(glam::Vec3::splat(-0.001)).all() && eye.cmple(glam::Vec3::splat(1.001)).all();
+    (!(hide_camera_block && inside)).then_some((origin, boxes))
+}
+
+/// Eternal: what a shader pack's distant programs draw with: the buffers,
+/// and the camera's 32-block section and place in it, as the distant
+/// pipeline's scene uniform has them.
+fn pack_distant_draw(
+    buffers: &distant::gpu::DistantBuffers,
+    eye: glam::DVec3,
+) -> pipelines::shaderpack::PackDistantDraw<'_> {
+    let section = (eye / 32.0).floor();
+    pipelines::shaderpack::PackDistantDraw {
+        inputs: buffers.pack_inputs(),
+        camera_section: section.as_ivec3(),
+        sub_pos: (eye - section * 32.0).as_vec3(),
     }
 }

@@ -1,0 +1,97 @@
+# Distant terrain through a shader pack's `dh_terrain` (Complementary
+# Reimagined, a pack the user supplies, git-ignored in fixtures/shaderpacks):
+# a tall tower kept by distant terrain shows on the horizon past Render
+# Distance 2 with the pack on, and is gone with the option off. Pomme-only.
+
+pomme_only = true
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/fill 0 -60 0 6 -10 6 minecraft:stone"
+
+[[step]]
+expect = { block = "stone", at = [3, -10, 3] }
+
+[[step]]
+option = { render_distance = 2, distant_terrain = 32 }
+
+[[step]]
+expect = { distant_terrain = { at = [3, 3] } }
+timeout_ms = 20000
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+timeout_ms = 60000
+
+# Far enough that the tower's chunks unload; distant terrain keeps it.
+[[step]]
+chat = "/tp @s 160.5 -50 3.5"
+
+[[step]]
+expect = { player = { position = [160.5, -50.0, 3.5] } }
+timeout_ms = 20000
+
+[[step]]
+look_at = [3.5, -30.0, 3.5]
+
+[[step]]
+expect = { distant_terrain = { at = [3, 3] } }
+timeout_ms = 20000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+look_at = [3.5, -30.0, 3.5]
+
+# A frame for the pack's temporal passes to settle.
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "on"
+
+[[step]]
+option = { distant_terrain = 0 }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "off"
+
+# The tower is past render distance 2, so only distant terrain draws it
+# (about 14,800 pixels differ with it; about 700, the pack's own noise,
+# without).
+[[step]]
+differ_screenshots = ["on", "off"]
+min_differing_pixels = 5000
+
+[[step]]
+option = { shader_pack = "" }
+
+[[step]]
+chat = "/tp @s 3.5 -50 12.5"
+
+[[step]]
+expect = { player = { position = [3.5, -50.0, 12.5] } }
+timeout_ms = 20000
+
+[[step]]
+chat = "/fill 0 -60 0 6 -10 6 minecraft:air"

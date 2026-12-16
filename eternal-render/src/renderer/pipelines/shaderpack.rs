@@ -68,6 +68,50 @@ pub enum PackGeometry {
     Items,
     /// Eternal: the block-break cracks (`gbuffers_damagedblock`).
     DamagedBlock,
+    /// Eternal: the block outline, chunk borders and hitboxes
+    /// (`gbuffers_line`, else `gbuffers_basic`), after translucents.
+    Lines,
+    /// Eternal: vanilla's clouds (`gbuffers_clouds`, else
+    /// `gbuffers_textured`), after translucents, when the pack keeps them.
+    Clouds,
+    /// Eternal: distant terrain's opaque sections (`dh_terrain`), after
+    /// opaque terrain, into the pack's own distant depth (`dhDepthTex`).
+    Distant,
+    /// Eternal: distant terrain's translucent sections (`dh_water`, else
+    /// `dh_terrain`), with the water.
+    DistantWater,
+}
+
+/// Eternal: what distant terrain draws through a pack with: its buffers,
+/// the camera's 32-block section and its place in it, and its projection
+/// (`dhProjection`).
+pub struct PackDistantDraw<'a> {
+    pub inputs: eternal_terrain::distant::gpu::DistantPackInputs<'a>,
+    pub camera_section: glam::IVec3,
+    pub sub_pos: Vec3,
+}
+
+/// Eternal: distant terrain's projection and reach, for the `dh*`
+/// uniforms.
+#[derive(Clone, Copy)]
+pub struct PackDistant {
+    /// `dhProjection`, in OpenGL's clip conventions.
+    pub projection: Mat4,
+    pub near: f32,
+    pub far: f32,
+    /// `dhRenderDistance`, in blocks.
+    pub render_distance: f32,
+}
+
+/// Eternal: the push constants of [`PackGeometry::Distant`]: the projection,
+/// the camera's section and its place in it (`DISTANT_PUSH` in the
+/// prelude).
+const DISTANT_PUSH_SIZE: u32 = 96;
+
+/// Eternal: a new identity for each pack depth texture ([`FrameDepth::key`]).
+fn next_depth_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Eternal: whether `ETERNAL_PACK_STAMPS` asks for a GPU stamp after each
@@ -113,6 +157,10 @@ impl PackGeometry {
             Self::Weather => "pack geo weather",
             Self::Items => "pack geo items",
             Self::DamagedBlock => "pack geo damaged block",
+            Self::Lines => "pack geo lines",
+            Self::Clouds => "pack geo clouds",
+            Self::Distant => "pack geo distant",
+            Self::DistantWater => "pack geo distant water",
         }
     }
 
@@ -135,6 +183,11 @@ impl PackGeometry {
     /// Whether it draws chunk sections, which read the sprite rectangles.
     fn terrain(self) -> bool {
         matches!(self.drawn(), Self::Terrain | Self::Water)
+    }
+
+    /// Eternal: whether it draws distant terrain.
+    pub fn distant(self) -> bool {
+        matches!(self, Self::Distant | Self::DistantWater)
     }
 
     /// Whether it draws the translucent water sections.
@@ -162,6 +215,10 @@ impl PackGeometry {
             Self::Weather => Gbuffers::Weather,
             Self::Items => Gbuffers::Entities,
             Self::DamagedBlock => Gbuffers::DamagedBlock,
+            Self::Lines => Gbuffers::Line,
+            Self::Clouds => Gbuffers::Clouds,
+            Self::Distant => Gbuffers::DhTerrain,
+            Self::DistantWater => Gbuffers::DhWater,
         })
     }
 
@@ -191,7 +248,9 @@ impl PackGeometry {
             // shares the sky's program.
             // Eternal: cutout terrain tests at half alpha, solid not at all.
             Self::ShadowTerrain | Self::Terrain => AlphaTest::TERRAIN_LAYER,
-            Self::SkyBasic | Self::SkyTextured => AlphaTest::OFF,
+            Self::SkyBasic | Self::SkyTextured | Self::Distant | Self::DistantWater => {
+                AlphaTest::OFF
+            }
             Self::EntityEyes => AlphaTest::NON_ZERO,
             // `ENTITIES_CUTOUT`, most entities' render type.
             // TODO: `ENTITIES_SOLID` ones aren't tested.
@@ -305,6 +364,8 @@ pub struct PackFrame {
     pub world: PackWorld,
     /// Eternal: `cloudHeight`, the cloud layer's altitude.
     pub cloud_height: f32,
+    /// Eternal: distant terrain's projection and reach while it draws.
+    pub distant: Option<PackDistant>,
 }
 
 /// The player's surroundings as Iris reports them, from the game state.
@@ -534,6 +595,15 @@ pub struct PackRenderer {
     depth: rhi::backend::Texture,
     /// `depthtex1`: `depthtex0` copied before translucents.
     depth_opaque: rhi::backend::Texture,
+    /// Eternal: distant terrain's depth (`dhDepthTex`), drawn by
+    /// [`PackGeometry::Distant`], and the identity of `depth`
+    /// ([`FrameDepth::key`]).
+    dh_depth: rhi::backend::Texture,
+    depth_key: u64,
+    /// Eternal: set 2 of the distant programs, by the arena's generation and
+    /// `depth_key`, with the frame it was last bound in.
+    distant_sets: std::collections::HashMap<(u64, u64), (rhi::backend::BindGroup, u32)>,
+    distant_layout: rhi::backend::BindGroupLayout,
     noise: rhi::backend::Texture,
     // Eternal: the pack's `texture.<stage>.<sampler>` images, and a repeating
     // linear sampler for them and `noisetex`.
@@ -587,6 +657,9 @@ pub struct PackRenderer {
     albedo_layout: rhi::backend::BindGroupLayout,
     /// The atlas as a set-3 albedo group, for terrain.
     pub atlas_group: rhi::backend::BindGroup,
+    /// Eternal: a white texture as `gtexture`, for untextured geometry
+    /// (vanilla's clouds).
+    pub white_group: rhi::backend::BindGroup,
     geometry: BTreeMap<PackGeometry, Program>,
     /// Each stage's full-screen programs, by `Stage`.
     full_screen: [Vec<Program>; Stage::ALL.len()],
@@ -701,6 +774,10 @@ impl PackPrograms {
             PackGeometry::Weather,
             PackGeometry::Items,
             PackGeometry::DamagedBlock,
+            PackGeometry::Lines,
+            PackGeometry::Clouds,
+            PackGeometry::Distant,
+            PackGeometry::DistantWater,
         ]
         .into_iter()
         .filter(|&g| shadow_casters.draws(g))
@@ -749,7 +826,6 @@ impl PackPrograms {
 impl PackRenderer {
     /// Compiles `pack`'s milestone-1 programs for `dimension` and builds
     /// their targets; an error disables the pack.
-    #[allow(dead_code)]
     pub fn new(
         device: &rhi::backend::Device,
         pack: &ShaderPack,
@@ -874,6 +950,21 @@ impl PackRenderer {
         let shadow_nearest = compare(rhi::SamplerDesc::NEAREST);
         let empty_layout = rhi::backend::create_bind_group_layout(device, &[]);
         let empty_group = device.create_bind_group(empty_layout, &[]);
+        // Eternal: distant terrain's quads, models, tints, draw positions and
+        // model atlas, then the chunks' depth the fragments give way to.
+        let distant_layout = rhi::backend::create_bind_group_layout(
+            device,
+            &[
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::texture(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::VERTEX),
+                rhi::BindGroupLayoutEntry::texture(rhi::ShaderStages::FRAGMENT),
+                rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::FRAGMENT),
+            ],
+        );
         let sprite_layout = rhi::backend::create_bind_group_layout(
             device,
             &[
@@ -922,6 +1013,13 @@ impl PackRenderer {
             atlas.texture.handle(),
             atlas.sampler,
         );
+        let white_texture = create_white(device);
+        let white_group = util::create_texture_group(
+            device,
+            albedo_layout,
+            white_texture.handle(),
+            atlas.sampler,
+        );
         let frame_buffers = create_frame_buffers(device);
 
         let mut this = Self {
@@ -932,6 +1030,10 @@ impl PackRenderer {
             buffers: BTreeMap::new(),
             depth: create_depth(device, extent),
             depth_opaque: create_depth(device, extent),
+            dh_depth: create_depth(device, extent),
+            depth_key: next_depth_key(),
+            distant_sets: Default::default(),
+            distant_layout,
             noise: custom_textures.noise.as_ref().map_or_else(
                 || create_noise(device),
                 |i| upload_pack_image(device, "pack_noise", i),
@@ -948,7 +1050,7 @@ impl PackRenderer {
                 })
                 .collect(),
             linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
-            white: create_white(device),
+            white: white_texture,
             zero_volume: create_zero_volume(device),
             flat_normal: util::create_sampled_texture(
                 device,
@@ -983,6 +1085,7 @@ impl PackRenderer {
             block_states: Some(block_states),
             albedo_layout,
             atlas_group,
+            white_group,
             geometry: BTreeMap::new(),
             full_screen: Default::default(),
             final_pass: None,
@@ -1190,7 +1293,7 @@ impl PackRenderer {
             .to_owned();
         for i in 0..count {
             let p = &self.compute[name][i];
-            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, false);
+            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, None);
             let groups = p.compiled.work_groups.count(
                 p.compiled.local_size,
                 self.extent.width,
@@ -1355,6 +1458,8 @@ impl PackRenderer {
         let sampler_layout = rhi::backend::create_bind_group_layout(device, &sampler_entries);
         let resources = if geometry.is_some_and(PackGeometry::terrain) {
             self.sprite_layout
+        } else if geometry.is_some_and(PackGeometry::distant) {
+            self.distant_layout
         } else {
             self.empty_layout
         };
@@ -1384,6 +1489,20 @@ impl PackRenderer {
                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT,
                 size: SKY_PUSH_SIZE,
             }),
+            // Eternal: the line's colour, screen size and width.
+            Some(PackGeometry::Lines) => Some(rhi::PushConstants {
+                visibility: rhi::ShaderStages::VERTEX,
+                size: super::block_outline::LINE_PUSH_SIZE,
+            }),
+            // Eternal: the cloud tint and grid offset.
+            Some(PackGeometry::Clouds) => Some(rhi::PushConstants {
+                visibility: rhi::ShaderStages::VERTEX,
+                size: super::clouds::CLOUD_PUSH_SIZE,
+            }),
+            Some(g) if g.distant() => Some(rhi::PushConstants {
+                visibility: rhi::ShaderStages::VERTEX_FRAGMENT,
+                size: DISTANT_PUSH_SIZE,
+            }),
             _ => None,
         };
         // Eternal: the pack's storage images, set 4 of every program when
@@ -1403,6 +1522,8 @@ impl PackRenderer {
         let item_buffers = [super::item_entity::ITEM_VERTEX_BUFFER];
         let sky_buffers = [SkyVertex::BUFFER];
         let particle_buffers = [ParticleVertex::BUFFER];
+        let line_buffers = [super::block_outline::LINE_VERTEX_BUFFER];
+        let cloud_buffers = [super::clouds::CLOUD_FACE_BUFFER];
         let vertex_buffers: &[rhi::VertexBufferLayout] = match geometry.map(PackGeometry::drawn) {
             Some(PackGeometry::SkyBasic | PackGeometry::SkyTextured) => &sky_buffers,
             Some(PackGeometry::Terrain | PackGeometry::Water) => &CHUNK_VERTEX_BUFFERS,
@@ -1418,6 +1539,10 @@ impl PackRenderer {
                 | PackGeometry::ParticlesTranslucent
                 | PackGeometry::Weather,
             ) => &particle_buffers,
+            Some(PackGeometry::Lines) => &line_buffers,
+            Some(PackGeometry::Clouds) => &cloud_buffers,
+            // Eternal: distant quads are read from storage by vertex index.
+            Some(PackGeometry::Distant | PackGeometry::DistantWater) => &[],
             Some(_) => unreachable!("drawn geometries aren't shadow ones"),
             None => &[],
         };
@@ -1442,7 +1567,12 @@ impl PackRenderer {
                         }),
                         ..rhi::DepthState::READ_ONLY
                     }
-                } else if sky || matches!(g, PackGeometry::EntityEyes | PackGeometry::Weather) {
+                } else if sky
+                    || matches!(
+                        g,
+                        PackGeometry::EntityEyes | PackGeometry::Weather | PackGeometry::Lines
+                    )
+                {
                     rhi::DepthState::READ_ONLY
                 } else {
                     rhi::DepthState::WRITE
@@ -1466,6 +1596,9 @@ impl PackRenderer {
                             PackGeometry::EntitiesTranslucent
                                 | PackGeometry::ParticlesTranslucent
                                 | PackGeometry::Weather
+                                | PackGeometry::Lines
+                                | PackGeometry::Clouds
+                                | PackGeometry::DistantWater
                         ) =>
                 {
                     Some(rhi::BlendState::TRANSLUCENT)
@@ -1626,10 +1759,11 @@ impl PackRenderer {
         mipmapped: &[u8],
         full_screen: bool,
         stage: &str,
-        // Eternal: the program draws with the block atlas, so `normals` and
-        // `specular` are its LabPBR atlases (Iris binds the bound texture's
-        // `_n` / `_s`; other textures have none here).
-        block_atlas: bool,
+        // Eternal: the bound texture's LabPBR `_n` / `_s` maps, which
+        // `normals` and `specular` read (as Iris binds them): the block
+        // atlas's, or an entity texture's; flat normals and no specular
+        // without.
+        pbr: Option<[rhi::backend::TextureHandle; 2]>,
     ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
@@ -1672,15 +1806,23 @@ impl PackRenderer {
                     "depthtex0" | "gdepthtex" | "depthtex1" | "depthtex2" => {
                         (self.depth_opaque.handle(), self.nearest)
                     }
+                    // Eternal: distant terrain's depth, after its passes;
+                    // the far plane in the geometry passes.
+                    "dhDepthTex" | "dhDepthTex0" | "dhDepthTex1" if full_screen => {
+                        (self.dh_depth.handle(), self.nearest)
+                    }
+                    "dhDepthTex" | "dhDepthTex0" | "dhDepthTex1" => {
+                        (self.far_depth.handle(), self.nearest)
+                    }
                     "lightmap" => self.lightmap,
                     "noisetex" => (self.noise.handle(), self.linear_repeat),
                     // Eternal: the resource packs' LabPBR atlases, else flat
                     // normals and no specular, as Iris binds then.
-                    "normals" => match self.pbr_atlas.filter(|_| block_atlas) {
+                    "normals" => match pbr {
                         Some([normal, _]) => (normal, self.nearest),
                         None => (self.flat_normal.handle(), self.nearest),
                     },
-                    "specular" => match self.pbr_atlas.filter(|_| block_atlas) {
+                    "specular" => match pbr {
                         Some([_, specular]) => (specular, self.nearest),
                         None => (self.black.handle(), self.nearest),
                     },
@@ -1856,6 +1998,8 @@ impl PackRenderer {
         device: &rhi::backend::Device,
         program: ProgramRef,
         full_screen: bool,
+        // Eternal: a texture's own `_n` / `_s` maps, over the block atlas's.
+        texture_pbr: Option<[rhi::backend::TextureHandle; 2]>,
     ) -> Option<rhi::backend::BindGroup> {
         let stage = match program {
             ProgramRef::Geometry(g) if g.shadow() => "shadow",
@@ -1877,15 +2021,11 @@ impl PackRenderer {
                     | PackGeometry::Items
             )
         );
+        let pbr = texture_pbr.or(self.pbr_atlas.filter(|_| block_atlas));
         let p = self.program_ref(program)?;
         let mipmapped: &[u8] = if full_screen { &p.mipmapped } else { &[] };
-        let bindings = self.sampler_bindings(
-            &p.compiled.interface,
-            mipmapped,
-            full_screen,
-            stage,
-            block_atlas,
-        );
+        let bindings =
+            self.sampler_bindings(&p.compiled.interface, mipmapped, full_screen, stage, pbr);
         let program = self.program_mut(program)?;
         let layout = program.sampler_layout;
         Some(cached_set(
@@ -1945,7 +2085,7 @@ impl PackRenderer {
                 ))
             })
             .collect();
-        let depths: Vec<_> = [&self.depth, &self.depth_opaque]
+        let depths: Vec<_> = [&self.depth, &self.depth_opaque, &self.dh_depth]
             .into_iter()
             .chain(shadow.into_iter().flat_map(|s| [&s.depth, &s.depth_opaque]))
             .map(|d| d.handle())
@@ -2134,7 +2274,8 @@ impl PackRenderer {
         frame: usize,
         geometry: PackGeometry,
     ) -> Option<(rhi::backend::RenderPassEncoder, PackBinding)> {
-        let sampler_set = self.bind_samplers(device, ProgramRef::Geometry(geometry), false)?;
+        let sampler_set =
+            self.bind_samplers(device, ProgramRef::Geometry(geometry), false, None)?;
         let program = self.program_ref(ProgramRef::Geometry(geometry))?;
         let resources = if geometry.terrain() {
             self.sprite_group
@@ -2154,6 +2295,100 @@ impl PackRenderer {
         pass.set_bind_groups(0, &binding.sets);
         self.bind_images(&mut pass);
         Some((pass, binding))
+    }
+
+    /// Eternal: a pass of `geometry`, distant terrain, into the pack's
+    /// targets and its distant depth, with `draw`'s buffers bound and its
+    /// push constants set; the caller issues the region's draws.
+    pub fn begin_distant(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+        geometry: PackGeometry,
+        draw: &PackDistantDraw<'_>,
+        projection: Mat4,
+    ) -> Option<rhi::backend::RenderPassEncoder> {
+        let sampler_set =
+            self.bind_samplers(device, ProgramRef::Geometry(geometry), false, None)?;
+        let key = (draw.inputs.arena_generation, self.depth_key);
+        let now = self.frame_counter;
+        let set = match self.distant_sets.get_mut(&key) {
+            Some(entry) => {
+                entry.1 = now;
+                entry.0
+            }
+            None => {
+                use rhi::backend::BindingResource as R;
+                let inputs = &draw.inputs;
+                let group = device.create_bind_group(
+                    self.distant_layout,
+                    &[
+                        (0, R::storage(inputs.quads.0, inputs.quads.1)),
+                        (1, R::storage(inputs.models, inputs.models.size())),
+                        (2, R::storage(inputs.tints, inputs.tints.size())),
+                        (3, R::storage(inputs.positions, inputs.positions.size())),
+                        (4, R::Texture(inputs.model_atlas)),
+                        (5, R::Sampler(self.linear_mipped)),
+                        (6, R::Texture(self.depth.handle())),
+                        (7, R::Sampler(self.nearest)),
+                    ],
+                );
+                self.distant_sets.insert(key, (group, now));
+                group
+            }
+        };
+        let program = self.program_ref(ProgramRef::Geometry(geometry))?;
+        let (pipeline, uniforms, draw_buffers) = (
+            program.pipeline,
+            program.uniform_sets[frame],
+            program.draw_buffers.clone(),
+        );
+        let attachments = self.attachments(&draw_buffers, false);
+        let depth = self.dh_depth.handle();
+        self.transition(encoder, &attachments, Some(depth), true);
+        let mut pass = self.begin(device, encoder, attachments, Some(depth), self.extent);
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_groups(0, &[uniforms, sampler_set, set]);
+        self.bind_images(&mut pass);
+        let mut push = projection.to_cols_array().to_vec();
+        let section = draw.camera_section;
+        push.extend([section.x, section.y, section.z, 0].map(|v| f32::from_bits(v as u32)));
+        push.extend(draw.sub_pos.extend(0.0).to_array());
+        pass.set_push_constants(
+            rhi::ShaderStages::VERTEX_FRAGMENT,
+            0,
+            bytemuck::cast_slice(&push),
+        );
+        Some(pass)
+    }
+
+    /// Eternal: whether the pack draws distant terrain (`dh_terrain`).
+    pub fn has_distant(&self) -> bool {
+        self.geometry.contains_key(&PackGeometry::Distant)
+    }
+
+    /// Eternal: the pack's depth after the chunks, for distant terrain's
+    /// setup pass.
+    pub fn frame_depth(&self) -> super::distant::FrameDepth {
+        super::distant::FrameDepth {
+            texture: self.depth.handle(),
+            resting: TextureUse::DepthRead,
+            flipped: true,
+            key: self.depth_key,
+        }
+    }
+
+    /// Eternal: `geometry`'s sampler set with a texture's own LabPBR maps as
+    /// `normals` and `specular`, for an entity texture that has them; made
+    /// once per texture.
+    pub fn pbr_sampler_set(
+        &mut self,
+        device: &rhi::backend::Device,
+        geometry: PackGeometry,
+        pbr: [rhi::backend::TextureHandle; 2],
+    ) -> Option<rhi::backend::BindGroup> {
+        self.bind_samplers(device, ProgramRef::Geometry(geometry), false, Some(pbr))
     }
 
     /// Eternal: binds set 2 with the arena `id`'s vertices, for terrain's
@@ -2213,6 +2448,18 @@ impl PackRenderer {
                 util::destroy_bind_groups(device, [group]);
             }
         }
+        // Eternal: and the distant sets over an arena or depth since replaced.
+        let stale: Vec<_> = self
+            .distant_sets
+            .iter()
+            .filter(|(_, (_, last))| now.wrapping_sub(*last) > ARENA_SET_FRAMES)
+            .map(|(&key, _)| key)
+            .collect();
+        for key in stale {
+            if let Some((group, _)) = self.distant_sets.remove(&key) {
+                util::destroy_bind_groups(device, [group]);
+            }
+        }
     }
 
     /// Eternal: binds the pack's storage images at their set, when it has
@@ -2259,7 +2506,10 @@ impl PackRenderer {
     ) {
         pass.end();
         if let Some(program) = self.program_ref(ProgramRef::Geometry(geometry)) {
-            let (attachments, depth, _) = self.geometry_targets(program, geometry.shadow());
+            let (attachments, mut depth, _) = self.geometry_targets(program, geometry.shadow());
+            if geometry.distant() {
+                depth = self.dh_depth.handle();
+            }
             self.transition(encoder, &attachments, Some(depth), false);
         }
         // Eternal: what it stored in the pack's images, for the next pass.
@@ -2371,7 +2621,7 @@ impl PackRenderer {
     ) {
         {
             let program = ProgramRef::FullScreen(stage, i);
-            let Some(sampler_set) = self.bind_samplers(device, program, true) else {
+            let Some(sampler_set) = self.bind_samplers(device, program, true, None) else {
                 return;
             };
             let Some(p) = self.program_ref(program) else {
@@ -2454,7 +2704,7 @@ impl PackRenderer {
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
     ) {
-        let Some(sampler_set) = self.bind_samplers(device, ProgramRef::Final, true) else {
+        let Some(sampler_set) = self.bind_samplers(device, ProgramRef::Final, true, None) else {
             return;
         };
         let Some(program) = self.program_ref(ProgramRef::Final) else {
@@ -2480,9 +2730,10 @@ impl PackRenderer {
             return;
         }
         self.extent = extent;
-        for depth in [&mut self.depth, &mut self.depth_opaque] {
+        for depth in [&mut self.depth, &mut self.depth_opaque, &mut self.dh_depth] {
             std::mem::replace(depth, create_depth(device, extent)).destroy(device);
         }
+        self.depth_key = next_depth_key();
         for buffer in self.buffers.values_mut() {
             let size = buffer.size.extent(extent);
             let mipped = buffer.mips > 1;
@@ -2547,9 +2798,17 @@ impl PackRenderer {
             }
             util::destroy_buffers(device, &mut targets.frame_buffers);
         }
+        util::destroy_bind_groups(
+            device,
+            std::mem::take(&mut self.distant_sets)
+                .into_values()
+                .map(|(group, _)| group),
+        );
+        self.distant_layout.destroy(device);
         for texture in [
             &mut self.depth,
             &mut self.depth_opaque,
+            &mut self.dh_depth,
             &mut self.noise,
             &mut self.white,
             &mut self.zero_volume,
@@ -2597,6 +2856,7 @@ impl PackRenderer {
             buffer.destroy(device);
         }
         self.atlas_group.destroy(device);
+        self.white_group.destroy(device);
         self.empty_layout.destroy(device);
         self.sprite_layout.destroy(device);
         self.albedo_layout.destroy(device);
@@ -3073,6 +3333,26 @@ impl UniformValues {
         set("aspectRatio", Value::Float(w / h.max(1.0)));
         set("near", Value::Float(data.near));
         set("far", Value::Float(data.far));
+        // Eternal: Distant Horizons' uniforms; without distant terrain the
+        // chunks' own, so a pack's distant code paths change nothing.
+        let distant = data.distant.unwrap_or(PackDistant {
+            projection: data.projection,
+            near: data.near,
+            far: data.far,
+            render_distance: data.far,
+        });
+        set("dhProjection", Value::Mat4(distant.projection));
+        set(
+            "dhProjectionInverse",
+            Value::Mat4(distant.projection.inverse()),
+        );
+        set("dhPreviousProjection", Value::Mat4(distant.projection));
+        set("dhNearPlane", Value::Float(distant.near));
+        set("dhFarPlane", Value::Float(distant.far));
+        set(
+            "dhRenderDistance",
+            Value::Int(distant.render_distance as i32),
+        );
         set("fogColor", Value::Vec3(data.fog_color));
         set("skyColor", Value::Vec3(data.sky_color));
         set("fogStart", Value::Float(data.fog[0]));

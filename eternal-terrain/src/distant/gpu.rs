@@ -191,6 +191,18 @@ pub struct DrawBuffers<'a> {
     pub cleaner_keys: &'a rhi::backend::Buffer,
 }
 
+/// Eternal: what a shader pack's `dh_terrain` and `dh_water` read
+/// ([`DistantBuffers::pack_inputs`]); `arena_generation` changes when the
+/// quad arena is replaced, so a set made over it is remade.
+pub struct DistantPackInputs<'a> {
+    pub quads: (&'a rhi::backend::Buffer, u64),
+    pub models: &'a rhi::backend::Buffer,
+    pub tints: &'a rhi::backend::Buffer,
+    pub positions: &'a rhi::backend::Buffer,
+    pub model_atlas: rhi::backend::TextureHandle,
+    pub arena_generation: u64,
+}
+
 pub struct DistantBuffers {
     layout: rhi::backend::BindGroupLayout,
     /// Set 1: the quads, models, tints and the model atlas.
@@ -200,6 +212,8 @@ pub struct DistantBuffers {
     quads: Tlsf,
     /// Eternal: the arena's size now, and the most it grows to.
     arena_bytes: u64,
+    /// Eternal: how many times the arena has grown ([`DistantPackInputs`]).
+    arena_generation: u64,
     max_arena_bytes: u64,
     /// Eternal: outgrown arenas and their groups, freed at the frame from
     /// which none in flight can draw from them.
@@ -493,6 +507,7 @@ impl DistantBuffers {
             quads: Tlsf::new((arena_bytes / 8) as u32),
             arena,
             arena_bytes,
+            arena_generation: 0,
             max_arena_bytes,
             retired_arenas: VecDeque::new(),
             sections,
@@ -608,6 +623,18 @@ impl DistantBuffers {
     }
 
     /// The quads' indices, then the cube's from [`CUBE_FIRST_INDEX`].
+    /// Eternal: the buffers and atlas a shader pack's distant programs read.
+    pub fn pack_inputs(&self) -> DistantPackInputs<'_> {
+        DistantPackInputs {
+            quads: (&self.arena, self.arena_bytes),
+            models: &self.models,
+            tints: &self.tints,
+            positions: &self.positions,
+            model_atlas: self.model_atlas.handle(),
+            arena_generation: self.arena_generation,
+        }
+    }
+
     pub fn index_buffer(&self) -> rhi::backend::BufferHandle {
         self.index_buffer.handle()
     }
@@ -923,6 +950,7 @@ impl DistantBuffers {
         ));
         tracing::info!("Grew the distant quad arena to {} MiB", bytes >> 20);
         self.arena_bytes = bytes;
+        self.arena_generation += 1;
         self.quads.grow((bytes / 8) as u32);
         self.place_waiting();
     }
@@ -1260,6 +1288,13 @@ impl DistantBuffers {
     /// multi-draw. The caller has bound the matching distant pipeline and its
     /// sets.
     pub fn draw(&self, pass: &rhi::backend::RenderPassEncoder, region: Region) {
+        pass.set_bind_group(1, self.group);
+        self.draw_bound(pass, region);
+    }
+
+    /// Eternal: [`Self::draw`] with the caller's own sets bound, a shader
+    /// pack's ([`Self::pack_inputs`]).
+    pub fn draw_bound(&self, pass: &rhi::backend::RenderPassEncoder, region: Region) {
         // The opaque region is last frame's list, of no use after a clear or
         // a frame that built none.
         if matches!(region, Region::Opaque)
@@ -1269,8 +1304,23 @@ impl DistantBuffers {
         {
             return;
         }
+        self.draw_region(pass, region);
+    }
+
+    /// Eternal: draws `region` as its list stands, with the pipeline and set
+    /// 1 bound by the caller. After this frame's command generation
+    /// ([`Self::finish_list`]) the opaque region is this frame's whole
+    /// visible list, temporal sections included: a shader pack's
+    /// `dh_terrain` pass, drawn after it, draws that alone.
+    pub fn draw_listed(&self, pass: &rhi::backend::RenderPassEncoder, region: Region) {
+        if matches!(region, Region::Opaque) && self.list_frame != Some(self.recorded_frames) {
+            return;
+        }
+        self.draw_region(pass, region);
+    }
+
+    fn draw_region(&self, pass: &rhi::backend::RenderPassEncoder, region: Region) {
         let (first, count_offset, max_draws) = region.layout();
-        pass.set_bind_group(1, self.group);
         pass.set_index_buffer(self.index_buffer.handle());
         let stride = size_of::<DrawCommand>() as u32;
         let draws = self.draws.handle();

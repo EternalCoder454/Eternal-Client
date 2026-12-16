@@ -50,6 +50,18 @@ pub enum Geometry {
     /// Eternal: rain and snow columns, in `ParticleVertex`'s layout, at
     /// Iris's `RAIN_SNOW` stage.
     Weather,
+    /// Eternal: lines (the block outline, chunk borders, hitboxes): each
+    /// edge's corners with its direction and side, widened on screen after
+    /// the pack's vertex shader as vanilla's `rendertype_lines` does, at
+    /// Iris's `OUTLINE` stage.
+    Line,
+    /// Eternal: vanilla's cloud faces, one instance each, expanded to quads
+    /// eye-relative, at Iris's `CLOUDS` stage.
+    Clouds,
+    /// Eternal: distant terrain's 8-byte quads (`distant.vert`), for a
+    /// pack's `dh_terrain` and `dh_water`: each face in its average colour,
+    /// as Distant Horizons gives it, and nothing where the chunks drew.
+    Distant,
     /// A full-screen triangle (`deferred`, `composite`).
     FullScreen,
     /// `final`, flipped onto the upright swapchain.
@@ -165,6 +177,42 @@ pub struct Preludes {
     fragment_main: String,
 }
 
+/// Eternal: Iris's core-profile names a line program may read undeclared
+/// (`modelViewMatrix`, `projectionMatrix`, `vaPosition`, `vaNormal`,
+/// `vaColor`), set from the line's vertex; `gl_VertexID`, renamed to
+/// `pomme_line_vertex_id`, is even on the side the line widens toward.
+const CORE_LINE_NAMES: &str = "
+mat4 modelViewMatrix;
+mat4 projectionMatrix;
+vec3 vaPosition;
+vec3 vaNormal;
+vec4 vaColor;
+int pomme_line_vertex_id;
+
+void pomme_core_line_names() {
+    modelViewMatrix = pomme_ModelViewMatrix;
+    projectionMatrix = pomme_ProjectionMatrix;
+    vaPosition = pomme_in_position;
+    vaNormal = pomme_in_direction;
+    vaColor = pomme_Color;
+    pomme_line_vertex_id = pomme_in_side > 0.0 ? 0 : 1;
+}
+";
+
+impl Preludes {
+    /// Eternal: for a line program that widens its lines itself from Iris's
+    /// core-profile names: those names, and no widening of ours on top.
+    pub fn with_core_line_names(mut self) -> Self {
+        self.vertex_decls.push_str(CORE_LINE_NAMES);
+        self.vertex_main = self.vertex_main.replace(LINE_WIDEN, "").replacen(
+            "    pack_main();",
+            "    pomme_core_line_names();\n    pack_main();",
+            1,
+        );
+        self
+    }
+}
+
 impl Geometry {
     /// Whether a `gbuffers_*` program draws it, rather than a full-screen pass.
     pub fn is_geometry(self) -> bool {
@@ -203,6 +251,21 @@ impl Preludes {
                 PARTICLE_SETUP.to_owned(),
                 "pomme_view * pomme_eye_offset()",
             ),
+            Geometry::Line => (
+                LINE_INPUTS.to_owned(),
+                LINE_SETUP.to_owned(),
+                "pomme_view * pomme_eye_offset()",
+            ),
+            Geometry::Clouds => (
+                CLOUD_INPUTS.to_owned(),
+                CLOUD_SETUP.to_owned(),
+                "pomme_view",
+            ),
+            Geometry::Distant => (
+                DISTANT_INPUTS.replace("DISTANT_PUSH_BLOCK", DISTANT_PUSH),
+                DISTANT_SETUP.to_owned(),
+                "pomme_view",
+            ),
             Geometry::FullScreen | Geometry::Final => {
                 (String::new(), FULL_SCREEN_SETUP.to_owned(), "mat4(1.0)")
             }
@@ -218,17 +281,28 @@ impl Preludes {
                 Geometry::BlockEntity => "BLOCK_ENTITIES",
                 Geometry::Particle => "PARTICLES",
                 Geometry::Weather => "RAIN_SNOW",
+                Geometry::Line => "OUTLINE",
+                Geometry::Clouds => "CLOUDS",
                 _ => "NONE",
             })
             .to_string(),
         };
         let stage = format!("    pomme_render_stage = {stage};\n");
-        let fragment_inputs = if geometry == Geometry::Sky {
-            SKY_DRAW
+        let distant_fragment = DISTANT_FRAGMENT_INPUTS.replace("DISTANT_PUSH_BLOCK", DISTANT_PUSH);
+        let fragment_inputs = match geometry {
+            Geometry::Sky => SKY_DRAW,
+            Geometry::Distant => &distant_fragment,
+            _ => "",
+        };
+        // Eternal: distant terrain only where the chunks drew nothing.
+        let fragment_guard = if geometry == Geometry::Distant {
+            DISTANT_FRAGMENT_GUARD
         } else {
             ""
         };
-        let (fragment_view, projection) = if geometry.is_geometry() {
+        let (fragment_view, projection) = if geometry == Geometry::Distant {
+            ("pomme_view", "pomme_distant_projection")
+        } else if geometry.is_geometry() {
             ("pomme_view", "pomme_projection")
         } else {
             ("mat4(1.0)", "pomme_screen_projection")
@@ -240,6 +314,12 @@ impl Preludes {
             // already covers (the sky writes no depth either way).
             Geometry::Sky => "    gl_Position.z = gl_Position.w;\n",
             _ => "",
+        };
+        // Eternal: a line widened to a quad on screen, in GL clip space.
+        let widen = if geometry == Geometry::Line {
+            LINE_WIDEN
+        } else {
+            ""
         };
         Self {
             vertex_decls: format!(
@@ -253,7 +333,7 @@ impl Preludes {
             ),
             // Iris reads the lightmap coordinate as TexCoord2 too.
             vertex_main: format!(
-                "\nvoid main() {{\n{stage}{setup}    pomme_MultiTexCoord2 = pomme_MultiTexCoord1;\n    pomme_matrices({model_view}, {projection});\n    pomme_attributes();\n    pack_main();\n{GL_DEPTH}{flip}}}\n"
+                "\nvoid main() {{\n{stage}{setup}    pomme_MultiTexCoord2 = pomme_MultiTexCoord1;\n    pomme_matrices({model_view}, {projection});\n    pomme_attributes();\n    pack_main();\n{widen}{GL_DEPTH}{flip}}}\n"
             ),
             attributes: if matches!(geometry, Geometry::Terrain | Geometry::Water) {
                 // Eternal: the tangent and sprite centre packs' parallax reads.
@@ -271,7 +351,7 @@ impl Preludes {
             },
             fragment_decls: format!("{FRAME}{MATRICES}{POLYFILLS}{fragment_inputs}"),
             fragment_main: format!(
-                "\nvoid main() {{\n{stage}    pomme_matrices({fragment_view}, {projection});\n    pack_main();\n    pomme_alpha_test();\n}}\n"
+                "\nvoid main() {{\n{stage}{fragment_guard}    pomme_matrices({fragment_view}, {projection});\n    pack_main();\n    pomme_alpha_test();\n}}\n"
             ),
         }
     }
@@ -581,6 +661,240 @@ const PARTICLE_SETUP: &str = "
     pomme_Color = pomme_in_color;
     pomme_MultiTexCoord0 = vec4(pomme_in_tex_coords, 0.0, 1.0);
     pomme_MultiTexCoord1 = pomme_light_coords(pomme_in_light);
+";
+
+/// Eternal: the line push block, both stages: `LinePush` on the Rust side.
+const LINE_INPUTS: &str = "
+layout(push_constant) uniform PommeLine {
+    vec4 pomme_line_color;
+    vec2 pomme_line_screen;
+    float pomme_line_width;
+};
+layout(location = 0) in vec3 pomme_in_position;
+layout(location = 1) in vec3 pomme_in_direction;
+layout(location = 2) in float pomme_in_side;
+";
+
+const LINE_SETUP: &str = "
+    pomme_Vertex = vec4(pomme_in_position, 1.0);
+    pomme_Normal = pomme_in_direction;
+    pomme_Color = pomme_line_color;
+    pomme_MultiTexCoord0 = vec4(0.0, 0.0, 0.0, 1.0);
+    pomme_MultiTexCoord1 = vec4(240.0, 240.0, 0.0, 1.0);
+";
+
+/// Vanilla `rendertype_lines.vsh` on the pack's position: the edge's far
+/// end through the same matrices, then the corner pushed sideways on
+/// screen, pulled a little towards the eye as `VIEW_SHRINK` does.
+const LINE_WIDEN: &str = "    {
+        vec4 pomme_line_end = pomme_ModelViewProjectionMatrix * vec4(pomme_in_position + pomme_in_direction, 1.0);
+        vec2 pomme_a = gl_Position.xy / gl_Position.w;
+        vec2 pomme_b = pomme_line_end.xy / pomme_line_end.w;
+        vec2 pomme_dir = normalize((pomme_b - pomme_a) * pomme_line_screen);
+        vec2 pomme_offset = vec2(-pomme_dir.y, pomme_dir.x) * pomme_line_width / pomme_line_screen;
+        if (pomme_offset.x < 0.0) {
+            pomme_offset = -pomme_offset;
+        }
+        gl_Position.xy += pomme_offset * pomme_in_side * gl_Position.w;
+        gl_Position.z -= 0.0005 * gl_Position.w;
+    }
+";
+
+/// Eternal: the cloud push block (`CloudPush` on the Rust side) and a face
+/// instance (`CloudFace`), as `clouds.vert` reads them.
+const CLOUD_INPUTS: &str = "
+layout(push_constant) uniform PommeCloud {
+    vec4 pomme_cloud_tint;
+    vec4 pomme_cloud_offset;
+};
+layout(location = 0) in ivec2 pomme_in_cell;
+layout(location = 1) in uvec2 pomme_in_dir_flags;
+
+const vec3 POMME_CLOUD_CORNERS[24] = vec3[](
+    vec3(1, 0, 0), vec3(1, 0, 1), vec3(0, 0, 1), vec3(0, 0, 0),
+    vec3(0, 1, 0), vec3(0, 1, 1), vec3(1, 1, 1), vec3(1, 1, 0),
+    vec3(0, 0, 0), vec3(0, 1, 0), vec3(1, 1, 0), vec3(1, 0, 0),
+    vec3(1, 0, 1), vec3(1, 1, 1), vec3(0, 1, 1), vec3(0, 0, 1),
+    vec3(0, 0, 1), vec3(0, 1, 1), vec3(0, 1, 0), vec3(0, 0, 0),
+    vec3(1, 0, 0), vec3(1, 1, 0), vec3(1, 1, 1), vec3(1, 0, 1));
+const vec3 POMME_CLOUD_NORMALS[6] = vec3[](
+    vec3(0, -1, 0), vec3(0, 1, 0), vec3(0, 0, -1),
+    vec3(0, 0, 1), vec3(-1, 0, 0), vec3(1, 0, 0));
+const float POMME_CLOUD_SHADES[6] = float[](0.7, 1.0, 0.8, 0.8, 0.9, 0.9);
+const int POMME_CLOUD_QUAD[6] = int[](0, 1, 2, 0, 2, 3);
+";
+
+/// Vanilla `rendertype_clouds.vsh`: a 12 x 4 x 12 cell face, shaded by its
+/// direction and tinted by the sky's cloud colour.
+const CLOUD_SETUP: &str = "
+    int pomme_dir = int(pomme_in_dir_flags.x);
+    bool pomme_inside = (pomme_in_dir_flags.y & 16u) != 0u;
+    bool pomme_top = (pomme_in_dir_flags.y & 32u) != 0u;
+    int pomme_corner = POMME_CLOUD_QUAD[gl_VertexIndex];
+    vec3 pomme_cell_corner =
+        POMME_CLOUD_CORNERS[pomme_dir * 4 + (pomme_inside ? 3 - pomme_corner : pomme_corner)];
+    vec3 pomme_cell = vec3(12.0, 4.0, 12.0);
+    vec3 pomme_pos = (pomme_cell_corner + vec3(float(pomme_in_cell.x), 0.0, float(pomme_in_cell.y)))
+        * pomme_cell + pomme_cloud_offset.xyz;
+    pomme_Vertex = vec4(pomme_pos, 1.0);
+    pomme_Normal = POMME_CLOUD_NORMALS[pomme_dir] * (pomme_inside ? -1.0 : 1.0);
+    float pomme_shade = pomme_top ? 1.0 : POMME_CLOUD_SHADES[pomme_dir];
+    pomme_Color = vec4(pomme_cloud_tint.rgb * pomme_shade, pomme_cloud_tint.a);
+    pomme_MultiTexCoord0 = vec4(0.5, 0.5, 0.0, 1.0);
+    pomme_MultiTexCoord1 = vec4(240.0, 240.0, 0.0, 1.0);
+";
+
+/// Eternal: distant terrain's buffers (set 2, `DistantPackSet` on the Rust
+/// side) and the camera's section (push constants), as `distant.vert` and
+/// `distant_section.glsl` read them.
+const DISTANT_INPUTS: &str = "
+struct PommeDistantModel {
+    uint face_data[6];
+    uint flags;
+    uint tint;
+};
+layout(std430, set = 2, binding = 0) readonly buffer PommeDistantQuads {
+    uvec2 pomme_distant_quads[];
+};
+layout(std430, set = 2, binding = 1) readonly buffer PommeDistantModels {
+    PommeDistantModel pomme_distant_models[];
+};
+layout(std430, set = 2, binding = 2) readonly buffer PommeDistantTints {
+    uint pomme_distant_tints[];
+};
+layout(std430, set = 2, binding = 3) readonly buffer PommeDistantPositions {
+    uvec2 pomme_distant_positions[];
+};
+layout(set = 2, binding = 4) uniform texture2D pomme_distant_atlas;
+layout(set = 2, binding = 5) uniform sampler pomme_distant_sampler;
+DISTANT_PUSH_BLOCK
+// Distant Horizons' material id, which its programs read.
+int pomme_dh_material;
+#define dhMaterialId pomme_dh_material
+
+uint pomme_distant_field(uvec2 quad, uint bits, uint shift) {
+    uint word = shift < 32u ? quad.x : quad.y;
+    return (word >> (shift & 31u)) & ((1u << bits) - 1u);
+}
+
+vec3 pomme_distant_swizzle(uint axis, vec3 data) {
+    return axis == 0u ? data.xzy : (axis == 1u ? data : data.zxy);
+}
+
+ivec3 pomme_distant_lod_position(uvec2 pos) {
+    int y = (int(pos.x) << 4) >> 24;
+    int x = (int(pos.y) << 4) >> 8;
+    int z = int((pos.x & ((1u << 20u) - 1u)) << 4u);
+    z |= int(pos.y >> 28u);
+    z <<= 8;
+    z >>= 8;
+    return ivec3(x, y, z);
+}
+
+// `Direction` order (down, up, north, south, west, east).
+const vec3 POMME_DISTANT_NORMALS[6] = vec3[6](
+    vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0),
+    vec3(0.0, 0.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
+";
+
+/// Eternal: a distant quad's corner, eye-relative, as `distant.vert` places
+/// it; its colour the face's average (the model atlas's 16-texel face at
+/// last mip), tinted, with Distant Horizons' material by the model's tint.
+const DISTANT_SETUP: &str = "
+    uvec2 pomme_pos = pomme_distant_positions[gl_InstanceIndex];
+    uint pomme_lod = pomme_pos.x >> 28u;
+    ivec3 pomme_base = (pomme_distant_lod_position(pomme_pos) << pomme_lod) - pomme_distant_section.xyz;
+    float pomme_scale = float(1u << pomme_lod);
+    uvec2 pomme_quad = pomme_distant_quads[uint(gl_VertexIndex) >> 2u];
+    uint pomme_corner = uint(gl_VertexIndex) & 3u;
+    uint pomme_face = pomme_distant_field(pomme_quad, 3u, 0u);
+    uint pomme_axis = pomme_face >> 1u;
+    uint pomme_model_id = pomme_distant_field(pomme_quad, 6u, 26u) | pomme_distant_field(pomme_quad, 14u, 32u) << 6u;
+    PommeDistantModel pomme_model = pomme_distant_models[pomme_model_id];
+    uint pomme_face_data = pomme_model.face_data[pomme_face];
+    vec2 pomme_size = vec2(pomme_distant_field(pomme_quad, 4u, 3u), pomme_distant_field(pomme_quad, 4u, 7u)) + 1.0;
+    vec4 pomme_bounds = vec4(pomme_face_data & 0xFu, pomme_face_data >> 4u & 0xFu,
+        pomme_face_data >> 8u & 0xFu, pomme_face_data >> 12u & 0xFu) / 16.0
+        + vec4(0.0, 1.0 / 16.0, 0.0, 1.0 / 16.0);
+    pomme_bounds.xz -= 0.00005;
+    pomme_bounds.yw -= pomme_bounds.xz;
+    uint pomme_inset = pomme_face_data >> 16u & 63u;
+    pomme_inset += uint(pomme_inset == 63u);
+    float pomme_depth = float(pomme_inset) / 64.0;
+    vec3 pomme_start = vec3(pomme_distant_field(pomme_quad, 5u, 21u), pomme_distant_field(pomme_quad, 5u, 16u),
+        pomme_distant_field(pomme_quad, 5u, 11u));
+    pomme_start += pomme_distant_swizzle(pomme_axis,
+        vec3(pomme_bounds.xz, mix(pomme_depth, 1.0 - pomme_depth, float(pomme_face & 1u))));
+    vec2 pomme_extent = pomme_bounds.yw + pomme_size - 1.0;
+    vec2 pomme_mask = vec2(pomme_corner >> 1u & 1u, pomme_corner & 1u);
+    vec3 pomme_point = vec3(pomme_base << 5)
+        + (pomme_start + pomme_distant_swizzle(pomme_axis, vec3(pomme_extent * pomme_mask, 0.0))) * pomme_scale;
+    pomme_Vertex = vec4(pomme_point - pomme_distant_sub.xyz, 1.0);
+    pomme_Normal = POMME_DISTANT_NORMALS[min(pomme_face, 5u)];
+
+    // The face's average (its 2 x 2 last mip, filtered at the centre):
+    // models.rs lays each model's six faces two rows of
+    // three 16-texel squares in a 48 x 32 tile, 64 tiles a row.
+    vec2 pomme_atlas_size = vec2(64.0 * 48.0, 32.0 * 32.0);
+    vec2 pomme_face_origin = vec2(pomme_model_id % 64u, pomme_model_id / 64u) * vec2(48.0, 32.0)
+        + vec2(pomme_face >> 1u, pomme_face & 1u) * 16.0;
+    vec3 pomme_albedo = textureLod(sampler2D(pomme_distant_atlas, pomme_distant_sampler),
+        (pomme_face_origin + 8.0) / pomme_atlas_size, 3.0).rgb;
+    uint pomme_tint = pomme_model.tint;
+    bool pomme_biome = (pomme_model.flags & 2u) != 0u;
+    if (pomme_biome) {
+        pomme_tint = pomme_distant_tints[pomme_tint * 512u + pomme_distant_field(pomme_quad, 9u, 46u)];
+    }
+    // Tint state 2 tints the whole face, 1 only its grey texels (a grass
+    // block's side): the average tints when it is grey.
+    uint pomme_tint_state = pomme_face_data >> 24u & 3u;
+    float pomme_grey = 1.0 - step(0.08, max(max(pomme_albedo.r, pomme_albedo.g), pomme_albedo.b)
+        - min(min(pomme_albedo.r, pomme_albedo.g), pomme_albedo.b));
+    if (pomme_tint_state == 2u || (pomme_tint_state == 1u && pomme_grey > 0.5)) {
+        pomme_albedo *= unpackUnorm4x8(pomme_tint).rgb;
+    }
+    pomme_Color = vec4(pomme_albedo, 1.0);
+    // The quad's light: block high nibble, sky low, to 0..240 coordinates.
+    uint pomme_light = pomme_distant_field(pomme_quad, 8u, 55u);
+    pomme_MultiTexCoord0 = vec4(0.5, 0.5, 0.0, 1.0);
+    pomme_MultiTexCoord1 = vec4(float(pomme_light >> 4u) * 16.0, float(pomme_light & 0xFu) * 16.0, 0.0, 1.0);
+    // The biome tint kind (`ModelTint`: grass, foliage, dry foliage, water)
+    // gives Distant Horizons' material; translucent models are water too.
+    uint pomme_kind = pomme_model.tint;
+    if (pomme_biome && pomme_kind == 3u || (pomme_model.flags & 4u) != 0u) {
+        pomme_dh_material = 12;
+    } else if (pomme_biome && pomme_kind == 0u) {
+        pomme_dh_material = 13;
+    } else if (pomme_biome) {
+        pomme_dh_material = 1;
+    } else if ((pomme_light >> 4u) >= 14u) {
+        pomme_dh_material = 15;
+    } else {
+        pomme_dh_material = 2;
+    }
+";
+
+/// Eternal: distant terrain's push constants, both stages: its projection
+/// (`dhProjection`, out to its far plane), the camera's 32-block section and
+/// its place within it.
+const DISTANT_PUSH: &str = "
+layout(push_constant) uniform PommeDistant {
+    mat4 pomme_distant_projection;
+    ivec4 pomme_distant_section;
+    vec4 pomme_distant_sub;
+};
+";
+
+/// Eternal: the frame's depth after the chunks, to leave their pixels to
+/// them.
+const DISTANT_FRAGMENT_INPUTS: &str = "DISTANT_PUSH_BLOCK
+layout(set = 2, binding = 6) uniform texture2D pomme_distant_chunk_depth;
+layout(set = 2, binding = 7) uniform sampler pomme_distant_depth_sampler;
+";
+
+const DISTANT_FRAGMENT_GUARD: &str = "    if (texelFetch(sampler2D(pomme_distant_chunk_depth, pomme_distant_depth_sampler), ivec2(gl_FragCoord.xy), 0).r < 1.0) {
+        discard;
+    }
 ";
 
 const FULL_SCREEN_SETUP: &str = "

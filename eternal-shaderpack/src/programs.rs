@@ -22,6 +22,16 @@ pub enum Gbuffers {
     Weather,
     /// Eternal: the block-break cracks.
     DamagedBlock,
+    /// Eternal: the block outline, chunk borders and hitboxes.
+    Line,
+    /// Eternal: vanilla's clouds.
+    Clouds,
+    /// Eternal: distant terrain, as Iris draws Distant Horizons' opaque
+    /// terrain. Nothing falls back to it, and it to nothing: a pack without
+    /// it draws no distant terrain.
+    DhTerrain,
+    /// Eternal: distant terrain's water, else [`Self::DhTerrain`].
+    DhWater,
 }
 
 impl Gbuffers {
@@ -42,6 +52,10 @@ impl Gbuffers {
             Self::ParticlesTrans => "gbuffers_particles_translucent",
             Self::Weather => "gbuffers_weather",
             Self::DamagedBlock => "gbuffers_damagedblock",
+            Self::Line => "gbuffers_line",
+            Self::Clouds => "gbuffers_clouds",
+            Self::DhTerrain => "dh_terrain",
+            Self::DhWater => "dh_water",
         }
     }
 
@@ -49,9 +63,12 @@ impl Gbuffers {
     /// missing or disabled.
     pub fn fallback(self) -> Option<Self> {
         Some(match self {
-            Self::Basic => return None,
-            Self::Textured | Self::SkyBasic => Self::Basic,
-            Self::TexturedLit | Self::SkyTextured | Self::SpiderEyes => Self::Textured,
+            Self::Basic | Self::DhTerrain => return None,
+            Self::DhWater => Self::DhTerrain,
+            Self::Textured | Self::SkyBasic | Self::Line => Self::Basic,
+            Self::TexturedLit | Self::SkyTextured | Self::SpiderEyes | Self::Clouds => {
+                Self::Textured
+            }
             Self::Terrain | Self::Entities | Self::Particles | Self::Weather => Self::TexturedLit,
             Self::EntitiesTrans => Self::Entities,
             Self::ParticlesTrans => Self::Particles,

@@ -21,6 +21,14 @@ struct LineVertex {
     side: f32,
 }
 
+/// Eternal: the line vertices' layout, which a shader pack's
+/// `gbuffers_line` reads too.
+pub const LINE_VERTEX_BUFFER: rhi::VertexBufferLayout =
+    rhi::vertex_buffer!(LineVertex, [Float32x3, Float32x3, Float32]);
+
+/// Eternal: [`LinePush`]'s size, the pack line program's push block.
+pub const LINE_PUSH_SIZE: u32 = size_of::<LinePush>() as u32;
+
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct LinePush {
@@ -40,6 +48,47 @@ pub struct BlockOutlinePipeline {
     camera_sets: Vec<rhi::backend::BindGroup>,
     camera_buffers: Vec<rhi::backend::Buffer>,
     vertex_buffers: Vec<rhi::backend::Buffer>,
+    /// Eternal: the frame's outline for a shader pack's `gbuffers_line`.
+    pack_vertex_buffers: Vec<rhi::backend::Buffer>,
+}
+
+/// Eternal: the outline's edges at `origin` (anchor-relative), six vertices
+/// each.
+fn outline_vertices(
+    boxes: &[crate::physics::block_shape::LocalBox],
+    origin: glam::Vec3,
+) -> Vec<LineVertex> {
+    let mut vertices = Vec::new();
+    for (start, end) in outline_edges(boxes) {
+        let start = origin + glam::DVec3::from(start).as_vec3();
+        let end = origin + glam::DVec3::from(end).as_vec3();
+        let normal = (end - start).normalize().to_array();
+        let vertex = |p: glam::Vec3, side| LineVertex {
+            position: p.to_array(),
+            normal,
+            side,
+        };
+        vertices.extend([
+            vertex(start, 1.0),
+            vertex(start, -1.0),
+            vertex(end, 1.0),
+            vertex(end, 1.0),
+            vertex(start, -1.0),
+            vertex(end, -1.0),
+        ]);
+    }
+    vertices.truncate(MAX_OUTLINE_VERTS);
+    vertices
+}
+
+/// `Window.getAppropriateLineWidth`.
+fn line_push(screen_size: [f32; 2]) -> LinePush {
+    LinePush {
+        color: OUTLINE_COLOR,
+        screen_size,
+        line_width: (screen_size[0] / 1920.0 * 2.5).max(2.5),
+        _pad: 0.0,
+    }
 }
 
 impl BlockOutlinePipeline {
@@ -62,16 +111,20 @@ impl BlockOutlinePipeline {
         );
         let placeholder: [LineVertex; MAX_OUTLINE_VERTS] =
             [bytemuck::Zeroable::zeroed(); MAX_OUTLINE_VERTS];
-        let vertex_buffers = (0..MAX_FRAMES_IN_FLIGHT)
-            .map(|_| {
-                rhi::backend::Buffer::with_data(
-                    device,
-                    "block_outline_vertices",
-                    bytemuck::cast_slice(&placeholder),
-                    rhi::BufferUsages::VERTEX,
-                )
-            })
-            .collect();
+        let buffers = |label| {
+            (0..MAX_FRAMES_IN_FLIGHT)
+                .map(|_| {
+                    rhi::backend::Buffer::with_data(
+                        device,
+                        label,
+                        bytemuck::cast_slice(&placeholder),
+                        rhi::BufferUsages::VERTEX,
+                    )
+                })
+                .collect()
+        };
+        let vertex_buffers = buffers("block_outline_vertices");
+        let pack_vertex_buffers = buffers("block_outline_pack_vertices");
         Self {
             pipeline,
             pipeline_layout,
@@ -79,6 +132,7 @@ impl BlockOutlinePipeline {
             camera_sets,
             camera_buffers,
             vertex_buffers,
+            pack_vertex_buffers,
         }
     }
 
@@ -96,41 +150,40 @@ impl BlockOutlinePipeline {
         origin: glam::Vec3,
         screen_size: [f32; 2],
     ) {
-        let mut vertices = Vec::new();
-        for (start, end) in outline_edges(boxes) {
-            let start = origin + glam::DVec3::from(start).as_vec3();
-            let end = origin + glam::DVec3::from(end).as_vec3();
-            let normal = (end - start).normalize().to_array();
-            let vertex = |p: glam::Vec3, side| LineVertex {
-                position: p.to_array(),
-                normal,
-                side,
-            };
-            vertices.extend([
-                vertex(start, 1.0),
-                vertex(start, -1.0),
-                vertex(end, 1.0),
-                vertex(end, 1.0),
-                vertex(start, -1.0),
-                vertex(end, -1.0),
-            ]);
-        }
+        let vertices = outline_vertices(boxes, origin);
         if vertices.is_empty() {
             return;
         }
-        vertices.truncate(MAX_OUTLINE_VERTS);
         self.vertex_buffers[frame].write(bytemuck::cast_slice(&vertices));
 
-        let push = LinePush {
-            color: OUTLINE_COLOR,
-            screen_size,
-            line_width: (screen_size[0] / 1920.0 * 2.5).max(2.5),
-            _pad: 0.0,
-        };
+        let push = line_push(screen_size);
         pass.set_pipeline(&self.pipeline);
         pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, bytemuck::bytes_of(&push));
         pass.set_bind_groups(0, &[self.camera_sets[frame]]);
         pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
+        pass.draw(vertices.len() as u32, 1, 0, 0);
+    }
+
+    /// Eternal: the outline through a shader pack's line program, whose
+    /// pass `pipeline` is bound with the pack's sets.
+    pub fn draw_pack(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        pipeline: rhi::backend::RenderPipeline,
+        boxes: &[crate::physics::block_shape::LocalBox],
+        origin: glam::Vec3,
+        screen_size: [f32; 2],
+    ) {
+        let vertices = outline_vertices(boxes, origin);
+        if vertices.is_empty() {
+            return;
+        }
+        self.pack_vertex_buffers[frame].write(bytemuck::cast_slice(&vertices));
+        pass.set_pipeline(&pipeline);
+        let push = line_push(screen_size);
+        pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, bytemuck::bytes_of(&push));
+        pass.set_vertex_buffer(0, self.pack_vertex_buffers[frame].handle());
         pass.draw(vertices.len() as u32, 1, 0, 0);
     }
 
@@ -146,6 +199,7 @@ impl BlockOutlinePipeline {
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.camera_buffers);
         util::destroy_buffers(device, &mut self.vertex_buffers);
+        util::destroy_buffers(device, &mut self.pack_vertex_buffers);
         self.pipeline.destroy(device);
         self.pipeline_layout.destroy(device);
         util::destroy_bind_groups(device, self.camera_sets.drain(..));
@@ -171,10 +225,7 @@ fn create_pipeline(
                 "block outline",
                 shader::include_shader!("block_outline.vert"),
                 shader::include_shader!("block_outline.frag"),
-                &[rhi::vertex_buffer!(
-                    LineVertex,
-                    [Float32x3, Float32x3, Float32]
-                )],
+                &[LINE_VERTEX_BUFFER],
             )
         },
     )

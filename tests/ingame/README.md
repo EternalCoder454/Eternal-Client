@@ -304,6 +304,11 @@ max_differing_pixels = 100                    # but for this many pixels
                                               # (default 0)
 
 [[step]]
+differ_screenshots = ["on", "off"]            # fails unless two shots differ
+min_differing_pixels = 5000                   # in at least this many pixels
+                                              # (default 1000)
+
+[[step]]
 expect = { slot = 6, item = "iron_chestplate" }
 timeout_ms = 5000                             # how long to retry (default 5 s)
 ```

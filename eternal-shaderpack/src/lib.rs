@@ -296,7 +296,22 @@ fn translate(
     geometry: Geometry,
     alpha_test: AlphaTest,
 ) -> Result<Translated, PackError> {
-    let preludes = Preludes::new(geometry, program.lighting);
+    let mut preludes = Preludes::new(geometry, program.lighting);
+    // Eternal: a line program on Iris's core-profile names widens its lines
+    // itself, by vertex parity.
+    let core_line = geometry == Geometry::Line
+        && program.vertex.contains("vaPosition")
+        && !program.vertex.contains("vec3 vaPosition");
+    let renamed;
+    let vertex = if core_line {
+        preludes = preludes.with_core_line_names();
+        renamed = program
+            .vertex
+            .replace("gl_VertexID", "pomme_line_vertex_id");
+        renamed.as_str()
+    } else {
+        program.vertex.as_str()
+    };
     let alpha_test = if geometry.is_geometry() {
         program.alpha_test.unwrap_or(alpha_test)
     } else {
@@ -304,7 +319,7 @@ fn translate(
     };
     translate::translate(
         ProgramSource {
-            vertex: &program.vertex,
+            vertex,
             fragment: &program.fragment,
         },
         preludes.vertex(),
@@ -388,6 +403,9 @@ pub fn gbuffers_geometry(program: Gbuffers) -> Geometry {
         Gbuffers::SkyBasic | Gbuffers::SkyTextured => Geometry::Sky,
         Gbuffers::Particles | Gbuffers::ParticlesTrans => Geometry::Particle,
         Gbuffers::Weather => Geometry::Weather,
+        Gbuffers::Line => Geometry::Line,
+        Gbuffers::Clouds => Geometry::Clouds,
+        Gbuffers::DhTerrain | Gbuffers::DhWater => Geometry::Distant,
         _ => Geometry::Terrain,
     }
 }
@@ -415,6 +433,12 @@ mod corpus {
             Gbuffers::Block,
             Gbuffers::Particles,
             Gbuffers::ParticlesTrans,
+            Gbuffers::DhTerrain,
+            Gbuffers::DhWater,
+            Gbuffers::Weather,
+            Gbuffers::DamagedBlock,
+            Gbuffers::Line,
+            Gbuffers::Clouds,
         ] {
             match pack.gbuffers(dimension, program) {
                 Ok(Some(text)) => out.push((text, gbuffers_geometry(program))),

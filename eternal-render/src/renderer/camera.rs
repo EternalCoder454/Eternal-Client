@@ -714,6 +714,18 @@ impl Camera {
         (view, projection)
     }
 
+    /// Eternal: what a shader pack sees as `dhProjection`, an OpenGL
+    /// projection out to distant terrain's `far`, with its near plane.
+    pub fn pack_distant_projection(&self, far: f32) -> (Mat4, f32) {
+        let projection = proj::opengl::perspective(
+            self.fov_radians(self.render_partial_tick),
+            self.aspect_ratio,
+            DISTANT_NEAR,
+            far,
+        );
+        (projection, DISTANT_NEAR)
+    }
+
     /// The near and far planes, in blocks.
     pub fn planes(&self) -> (f32, f32) {
         (NEAR, self.depth_far)

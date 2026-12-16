@@ -117,6 +117,11 @@ struct StepFile {
     /// Leaves chat in a `screenshot`, which otherwise clears it first.
     keep_chat: Option<bool>,
     match_screenshots: Option<[String; 2]>,
+    /// Two of the script's screenshots that must differ in at least
+    /// `min_differing_pixels` pixels (default 1000): something drew in one
+    /// and not the other.
+    differ_screenshots: Option<[String; 2]>,
+    min_differing_pixels: Option<usize>,
     expect: Option<Expect>,
     timeout_ms: Option<u64>,
     /// How many pixels `match_screenshots` lets differ (default 0).
@@ -576,6 +581,7 @@ enum Step {
     /// Two of the script's screenshots, which must match pixel for pixel to
     /// within [`MATCH_TOLERANCE`], but for at most this many pixels.
     MatchScreenshots([String; 2], usize),
+    DifferScreenshots([String; 2], usize),
     Expect(Expect, Duration),
 }
 
@@ -697,6 +703,12 @@ impl StepFile {
             steps.push(Step::MatchScreenshots(
                 names,
                 self.max_differing_pixels.unwrap_or(0),
+            ));
+        }
+        if let Some(names) = self.differ_screenshots {
+            steps.push(Step::DifferScreenshots(
+                names,
+                self.min_differing_pixels.unwrap_or(1000),
             ));
         }
         if let Some(expect) = self.expect {
@@ -991,6 +1003,7 @@ impl Script {
                 exec::screenshot_progress(phase, &path, started)
             }
             Step::MatchScreenshots(names, allowed) => Some(self.match_screenshots(names, *allowed)),
+            Step::DifferScreenshots(names, least) => Some(self.differ_screenshots(names, *least)),
             Step::Expect(expect, timeout) => match check(expect, core, phase) {
                 Ok(()) => Some(Ok(())),
                 // Eternal: a block check on a chunk the server hasn't sent
@@ -1031,7 +1044,24 @@ impl Script {
     // `world/deterministic`'s grass beside the magma block flips one shade of
     // red between shots about one run in four (not the camera, the light, a
     // remesh or the atlas upload), where vanilla holds it.
-    fn match_screenshots(&self, [a, b]: &[String; 2], allowed: usize) -> Result<(), String> {
+    fn match_screenshots(&self, names: &[String; 2], allowed: usize) -> Result<(), String> {
+        let differing = self.differing_pixels(names)?;
+        ensure(differing <= allowed, || {
+            format!("{} and {} differ in {differing} pixels", names[0], names[1])
+        })
+    }
+
+    fn differ_screenshots(&self, names: &[String; 2], least: usize) -> Result<(), String> {
+        let differing = self.differing_pixels(names)?;
+        ensure(differing >= least, || {
+            format!(
+                "{} and {} differ in only {differing} pixels (want {least})",
+                names[0], names[1]
+            )
+        })
+    }
+
+    fn differing_pixels(&self, [a, b]: &[String; 2]) -> Result<usize, String> {
         let load = |name: &String| {
             image::open(self.shot_path(name))
                 .map(|image| image.into_rgba8())
@@ -1041,7 +1071,7 @@ impl Script {
         if first.dimensions() != second.dimensions() {
             return Err(format!("{a} and {b} differ in size"));
         }
-        let differing = first
+        Ok(first
             .pixels()
             .zip(second.pixels())
             .filter(|(p, q)| {
@@ -1049,10 +1079,7 @@ impl Script {
                     .zip(q.0)
                     .any(|(c, d)| c.abs_diff(d) > MATCH_TOLERANCE)
             })
-            .count();
-        ensure(differing <= allowed, || {
-            format!("{a} and {b} differ in {differing} pixels")
-        })
+            .count())
     }
 
     fn fail(&mut self, error: String) -> i32 {

@@ -534,6 +534,9 @@ pub(crate) struct MobVariant {
     vertex_buffer: rhi::backend::Buffer,
     texture: rhi::backend::Texture,
     texture_set: rhi::backend::BindGroup,
+    /// Eternal: the resource pack's LabPBR `_n` and `_s` maps of its
+    /// texture, which a shader pack reads as `normals` and `specular`.
+    pbr: Option<[rhi::backend::Texture; 2]>,
     overlay_kind: OverlayKind,
     /// A layer that leaves its outline while its mob is invisible and glows
     /// (vanilla `SheepWoolLayer`, `SlimeOuterLayer`).
@@ -1099,6 +1102,9 @@ pub struct EntityRenderer {
     /// in `draw`, which keeps the [`PackLayer`]s for their own programs, or
     /// a shadow one, which draws every layer. The texture binds at set 3.
     pub pack_binding: Option<super::shaderpack::PackBinding>,
+    /// Eternal: the pack program's sampler sets for textures with LabPBR
+    /// maps, by normal map; set before a pack layer draws.
+    pub pack_pbr_sets: Vec<(rhi::backend::TextureHandle, rhi::backend::BindGroup)>,
     /// Per-instance vertex buffer (bound at binding 1), one per frame in
     /// flight.
     instance_buffers: Vec<rhi::backend::Buffer>,
@@ -3109,6 +3115,7 @@ impl EntityRenderer {
             camera_buffers,
             lightmap_set: lightmap.group,
             pack_binding: None,
+            pack_pbr_sets: Vec::new(),
             instance_buffers,
             shadow_instance_buffers,
             gui_camera_sets,
@@ -3170,6 +3177,13 @@ impl EntityRenderer {
                     &util::texture_binding(texture.handle(), sampler),
                 );
                 std::mem::replace(&mut variant.texture, texture).destroy(device);
+                let pbr = load_entity_pbr(device, resources, variant.texture_keys);
+                for old in std::mem::replace(&mut variant.pbr, pbr)
+                    .into_iter()
+                    .flatten()
+                {
+                    old.destroy(device);
+                }
             }
         }
         self.load_entity_features(device, resources);
@@ -3407,6 +3421,7 @@ impl EntityRenderer {
             {
                 let mesh = &self.armor_meshes.elytra[v.info.is_baby as usize];
                 let layers = self.equipment_layers(chest, |asset| &asset.wings);
+                // Eternal: the `elytra` rig, vanilla `ElytraModel.setupAnim`.
                 let anim = |model: &BakedEntityModel| {
                     use crate::renderer::optifine_entity::anim::{Inputs, Param};
                     let mut inputs = Inputs::default();
@@ -3430,7 +3445,6 @@ impl EntityRenderer {
                     &mut own,
                     instances,
                     &mut records,
-                // Eternal: the `elytra` rig, vanilla `ElytraModel.setupAnim`.
                 );
             }
         }
@@ -3476,6 +3490,7 @@ impl EntityRenderer {
                 );
                 records.push(DrawRecord {
                     texture_set,
+                    pbr: None,
                     vertex_buffer: mesh.vertex_buffer.handle(),
                     part_start: *start,
                     part_count: *part_count,
@@ -4326,6 +4341,15 @@ impl EntityRenderer {
                     Some(pack) => {
                         pass.set_bind_groups(0, &pack.sets);
                         pass.set_bind_group(3, r.texture_set);
+                        // Eternal: the texture's own `normals` and `specular`.
+                        if let Some(set) = r.pbr.and_then(|normal| {
+                            self.pack_pbr_sets
+                                .iter()
+                                .find(|(n, _)| *n == normal)
+                                .map(|&(_, set)| set)
+                        }) {
+                            pass.set_bind_group(1, set);
+                        }
                     }
                     None => pass.set_bind_groups(0, &[camera, r.texture_set, self.lightmap_set]),
                 }
@@ -4340,6 +4364,22 @@ impl EntityRenderer {
                 r.first_instance,
             );
         }
+    }
+
+    /// Eternal: every mob texture's LabPBR maps, normal then specular.
+    pub fn pbr_textures(&self) -> Vec<[rhi::backend::TextureHandle; 2]> {
+        self.mobs
+            .values()
+            .flat_map(|entry| {
+                entry
+                    .adult_variants
+                    .iter()
+                    .chain(entry.baby_variants.iter().flatten())
+                    .chain(entry.adult_overlays.iter().flatten())
+                    .chain(entry.baby_overlays.iter().flatten())
+            })
+            .filter_map(|v| v.pbr.as_ref().map(|[n, s]| [n.handle(), s.handle()]))
+            .collect()
     }
 
     pub fn recreate_pipeline(
@@ -4418,6 +4458,9 @@ impl EntityRenderer {
                 std::mem::take(&mut v.vertex_buffer).destroy(device);
                 std::mem::take(&mut v.texture).destroy(device);
                 v.texture_set.destroy(device);
+                for map in v.pbr.take().into_iter().flatten() {
+                    map.destroy(device);
+                }
             }
         }
         for (_, skin) in self.player_skins.drain() {
@@ -4481,6 +4524,9 @@ struct VisEntity<'a> {
 #[derive(Clone, Copy)]
 struct DrawRecord {
     texture_set: rhi::backend::BindGroup,
+    /// Eternal: the texture's LabPBR normal map, which keys its shader pack
+    /// sampler set in [`EntityRenderer::pack_pbr_sets`].
+    pbr: Option<rhi::backend::TextureHandle>,
     vertex_buffer: rhi::backend::BufferHandle,
     part_start: u32,
     part_count: u32,
@@ -4638,6 +4684,12 @@ impl<'a> VariantGroups<'a> {
                 }
                 records.push(DrawRecord {
                     texture_set: *texture_set,
+                    // Eternal: only the variant's own texture has its maps.
+                    pbr: variant
+                        .pbr
+                        .as_ref()
+                        .filter(|_| *texture_set == variant.texture_set)
+                        .map(|[normal, _]| normal.handle()),
                     vertex_buffer: variant.vertex_buffer.handle(),
                     part_start: *start,
                     part_count: *part_count,
@@ -4930,6 +4982,7 @@ fn build_variants(
             );
 
             let texture = load_entity_texture(device, resources, tex_keys, tex_size);
+            let pbr = load_entity_pbr(device, resources, tex_keys);
 
             let texture_set =
                 util::create_texture_group(device, texture_layout, texture.handle(), sampler);
@@ -4941,6 +4994,7 @@ fn build_variants(
                 vertex_buffer,
                 texture,
                 texture_set,
+                pbr,
                 overlay_kind,
                 invisible_outline,
                 own_pivots: false,
@@ -4980,6 +5034,37 @@ pub fn load_entity_texture(
         crate::renderer::custom_anim::attach(device, key, &texture, width, height);
     }
     texture
+}
+
+/// Eternal: the LabPBR maps beside the entity texture `asset_keys` resolve
+/// to, `<texture>_n.png` and `<texture>_s.png`, as Iris reads them; `None`
+/// when the resource packs have neither. A missing one reads flat (normal)
+/// or zero (specular).
+pub fn load_entity_pbr(
+    device: &rhi::backend::Device,
+    resources: &dyn ResourceManager,
+    asset_keys: &[ResourceId],
+) -> Option<[rhi::backend::Texture; 2]> {
+    let key = asset_keys
+        .iter()
+        .find(|key| util::load_asset_png(resources, key).is_some())?;
+    let stem = key.path().strip_suffix(".png")?;
+    let map = |suffix: &str| {
+        let id = ResourceId::from_parts(key.namespace(), &format!("{stem}{suffix}.png")).ok()?;
+        util::load_asset_png(resources, &id)
+    };
+    let (normal, specular) = (map("_n"), map("_s"));
+    if normal.is_none() && specular.is_none() {
+        return None;
+    }
+    let texture = |label, png: Option<(Vec<u8>, u32, u32)>, flat: [u8; 4]| {
+        let (pixels, width, height) = png.unwrap_or_else(|| (flat.to_vec(), 1, 1));
+        util::create_sampled_texture(device, label, &pixels, width, height)
+    };
+    Some([
+        texture("entity_normal", normal, [128, 128, 255, 255]),
+        texture("entity_specular", specular, [0, 0, 0, 0]),
+    ])
 }
 
 // TODO: frames in flight may still read a replaced, removed or cleared skin;

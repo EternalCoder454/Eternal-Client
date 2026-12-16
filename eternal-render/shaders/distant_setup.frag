@@ -11,7 +11,8 @@
 layout(push_constant) uniform SetupPc {
     // The inverse of the camera's view projection.
     mat4 inverse_view_proj;
-    // The crossfade: where it starts and ends across, 0 for none.
+    // The crossfade: where it starts and ends across, 0 for none; z: 1 when
+    // the depth's rows run bottom-up (Eternal: a shader pack's).
     vec4 crossfade;
 };
 
@@ -29,7 +30,11 @@ float bayer(ivec2 pixel) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    float depth = texelFetch(sampler2D(frame_depth, depth_sampler), pixel, 0).r;
+    ivec2 source = pixel;
+    if (crossfade.z > 0.5) {
+        source.y = textureSize(sampler2D(frame_depth, depth_sampler), 0).y - 1 - pixel.y;
+    }
+    float depth = texelFetch(sampler2D(frame_depth, depth_sampler), source, 0).r;
     if (depth == 1.0) {
         discard;
     }

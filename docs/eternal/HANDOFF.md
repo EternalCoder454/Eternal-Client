@@ -1,4 +1,4 @@
-# Eternal Client: handoff (2026-12-15)
+# Eternal Client: handoff (2026-12-16)
 
 For whoever continues this work (a person, or another AI agent). Read this,
 then `ETERNAL.md` (what the client does and why) and
@@ -9,10 +9,12 @@ then `ETERNAL.md` (what the client does and why) and
 Eternal Client is a Minecraft Java 26.4 client written in Rust with a Vulkan
 renderer, started from PommeMC/Client and now its own project (Pomme's code
 is reference only; keep its GPL notices; our license is GPL-3.0-or-later).
-Singleplayer runs an embedded SteelMC server. Goals: vanilla-faithful, fast
+Singleplayer runs a downloaded server in its own process (Fabric by default;
+Paper, Pumpkin or SteelMC per world). Goals: vanilla-faithful, fast
 (Linux and Windows), not a PvP client. Shader packs are real Iris/OptiFine
 packs from Modrinth (the built-in shader was removed on 2026-12-15). Branch
-`eternal-client`, commits are local only (never pushed).
+`eternal-client`, pushed to the owner's Forgejo (`origin`,
+`repository.eterneon.net`); never push to `upstream` (Pomme's GitHub).
 
 ## Rules the owner set (keep them)
 
@@ -22,8 +24,12 @@ packs from Modrinth (the built-in shader was removed on 2026-12-15). Branch
 - Test runs are headless (cage, or gamescope for 4K) and muted
   (`ALSOFT_DRIVERS=null`); never open a window on the owner's desktop.
 - Never use the owner's real Minecraft account; tests use "Tester".
-- Commit locally by feature, by explicit paths; never push. `cargo fmt`
-  reformats unrelated files: restore those before committing.
+- Commit by feature, by explicit paths; push only to `origin` (key
+  `~/.ssh/eterneon_ed25519`; push the SteelMC submodule first if it
+  changed). `cargo fmt` reformats unrelated files: restore those before
+  committing.
+- Out of scope (owner, 2026-12-16): Fresh Animations, free hosting, LAN,
+  anything SteelMC.
 - Ideas that were measured and dropped go in `PERF_DECISIONS.md`, with the
   code in `docs/eternal/reverted/*.diff`.
 - Machine limits: 31 GB RAM, one heavy build at a time,
@@ -35,7 +41,14 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
 
 - `runit.sh <script ...>` runs in-game test scripts from `tests/ingame/`
   (without `.toml`) headless and prints PASS/FAIL. Logs and screenshots:
-  `target/ingame/26.4/<script>/`.
+  `target/ingame/26.4/<script>/`. Six clients share one cage; harness
+  clients start with VSync off (a hidden window with VSync on blocked in
+  `vkQueuePresent`). Scripts wait with `expect = { synced = true }` and
+  `resources = "ready"`, not guessed sleeps (2026-12-16: about 1,750 s of
+  sleeps removed across 348 scripts), and point at slots with
+  `cursor_to_slot`, not pixel positions. A rebuild of the test client takes
+  about 15 s; a full run of all ~370 scripts about 30 minutes, so run only
+  the scripts that cover a change.
 - `perfbench.sh build` builds `[profile.perf]` into
   `~/.cache/eternal-dev/pomme-client-head`; copy it to `pomme-client-base`
   before a change to compare. `perfbench.sh run base|head <tag> <scripts>`
@@ -124,47 +137,33 @@ Splitting `app/` further isn't planned: it is the program.
 ## What to do next, in order
 
 1. **Pack speed, toward Iris's ~4.2 ms.**
-   - Remove `copy_depth_flipped` (a full 4K depth copy) by drawing items,
-     name tags and block cracks through the pack's own `gbuffers_*`.
+   - Remove `copy_depth_flipped` (a full 4K depth copy): items and cracks
+     now draw through the pack (2026-12-16); name tags
+     (`gbuffers_entities_translucent`) are what still need it.
    - Composite #1 (0.61 ms) and deferred: profile with RGP/RADV to see
      whether it's ALU or bandwidth.
    - Compare terrain draw counts with Sodium's in the same view; two-phase
      Hi-Z culling only if ours is higher.
-2. **Pack compatibility (Iris parity):** the outline, weather, clouds,
-   cracks and name tags draw over the pack's image; next is drawing them
-   through `gbuffers_line`, `_clouds`, `_damagedblock` (weather is done),
-   `_entities_translucent` (each needs its vertex format as a pack geometry
-   and its own texture in the sampler set). Entities' LabPBR maps. Programs
-   naga rejects already fall back to glslang.
-   Before changing the translator, run the `fixture_packs` test (ETERNAL.md
-   "Shader packs: custom images...").
-3. **First review's remaining items** (checked against the code in memory
-   `arch-review-plan`): compact per-quad terrain format and bitmask mesher
-   (high render distances: done 2026-12-16 as 56-byte quad records, see ETERNAL.md "Terrain quad records"), Starlight-style light engine (lookups sped up instead, see "Light engine lookups"), lazy model
-   baking, unified LOD for distant terrain, Vulkan 1.3 dynamic rendering /
-   bindless.
-4. **Second review (platform rewrites), verify against the code first:**
-   crate split (done, 90%), protocol engine (done: 26.4 native, see
-   ETERNAL.md "Protocol engine"), retained UI engine (started
-   2026-12-16: `eternal-gui` has surfaces, a node tree with layout and a
-   per-surface cache, and edits; F3 is built as nodes; HUD pieces, chat
-   parts, every menu button and slider, and Settings rows and tabs are
-   named groups plugins edit by id; next: text shaping/i18n), WASM plugins
-   (done: `eternal-wasm` + `eternal-wasm-sdk`, see ETERNAL.md "WebAssembly
-   plugins"),
-   data-driven entity rigs (2026-12-16: 41 of 52 vanilla poses are
-   `eternal-models/rigs/*.jpm` run by the CEM expression engine, each
-   tested equal to the old Rust pose; the keyframe mobs' 44 animations are
-   JSON in `eternal-models/rigs/keyframes`; only the ender dragon and elytra
-   are still Rust; see ETERNAL.md "Entity rigs as data"), sandboxed plugins,
-   out-of-process singleplayer, native audio mixer.
-5. **Backlog (still open):** hosting a world for friends without a paid
-   server (UPnP first, playit.gg fallback; the owner rejected a paid VPS);
-   Windows RAM (1.8 GB vs 600 MB on Linux: compare working set with private
-   bytes first); Fresh Animations parrot, allay, mooshroom and sheep;
-   per-world singleplayer plugins in Create World (the owner's own
-   "Tectonic" worldgen, via the native plugin API).
-   Already built (don't redo): chat separator per server, Packet Fixer
-   limits, Hotbar Height (Raised), book tools (Scholar), Mouse Tweaks
-   gestures, Client Sort planning, voice chat (Simple Voice Chat protocol),
-   tadpole model, Friends/LAN with `EC-` invite codes.
+2. **Pack compatibility (Iris parity):** done 2026-12-16: `gbuffers_line`
+   (block outline, including Iris core-profile names), `gbuffers_clouds`,
+   `gbuffers_damagedblock`, weather, entity LabPBR maps, and distant terrain
+   through `dh_terrain` / `dh_water` (ETERNAL.md "Distant terrain under a
+   shader pack"). Left: name tags through `gbuffers_entities_translucent`.
+   Before changing the translator, run the corpus test (`just
+   shaderpack-corpus <dir>`: 258 of 258 programs compile for Complementary,
+   Solas and Ethereal).
+3. **Architecture items left:** lazy model baking (faster start, less RAM),
+   one level-of-detail system shared by distant terrain and chunks, Vulkan
+   1.3 dynamic rendering / bindless. Done: 56-byte terrain quad records,
+   light engine lookups, crate split (90%), protocol engine (26.4 native),
+   retained UI engine (`eternal-gui`; F3, HUD, chat, menus and Settings are
+   named groups plugins edit; left: text shaping/i18n), WASM plugins, entity
+   rigs as data (ender dragon and elytra still Rust).
+4. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
+   with private bytes first); per-world plugins in Create World (the
+   owner's "Tectonic" worldgen).
+5. **Waiting on the owner:** a MineTanki F3 screenshot (the map didn't load
+   on the server; not reproduced locally, see
+   `tests/ingame/world/minetanki_map_pieces.toml`), the Discord
+   Application ID, making the Forgejo repo and releases public (for the
+   updater), the friend's feedback on the Windows MSI.

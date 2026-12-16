@@ -84,6 +84,25 @@ pub fn standard_macros() -> Vec<(String, String)> {
         ("IRIS_FEATURE_COMPUTE_SHADERS", ""),
         // Eternal: `bufferObject.*` storage buffers.
         ("IRIS_FEATURE_SSBO", ""),
+        // Eternal: distant terrain through a pack's `dh_terrain` and
+        // `dh_water`, with Distant Horizons' material ids (`dhMaterialId`).
+        ("DISTANT_HORIZONS", ""),
+        ("DH_BLOCK_UNKNOWN", "0"),
+        ("DH_BLOCK_LEAVES", "1"),
+        ("DH_BLOCK_STONE", "2"),
+        ("DH_BLOCK_WOOD", "3"),
+        ("DH_BLOCK_METAL", "4"),
+        ("DH_BLOCK_DIRT", "5"),
+        ("DH_BLOCK_LAVA", "6"),
+        ("DH_BLOCK_DEEPSLATE", "7"),
+        ("DH_BLOCK_SNOW", "8"),
+        ("DH_BLOCK_SAND", "9"),
+        ("DH_BLOCK_TERRACOTTA", "10"),
+        ("DH_BLOCK_NETHER_STONE", "11"),
+        ("DH_BLOCK_WATER", "12"),
+        ("DH_BLOCK_GRASS", "13"),
+        ("DH_BLOCK_AIR", "14"),
+        ("DH_BLOCK_ILLUMINATED", "15"),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()));
     let stages = RENDER_STAGES

@@ -203,7 +203,35 @@ struct Targets {
     /// The draw positions with the depth bound.
     draw_set: rhi::backend::BindGroup,
     setup_set: rhi::backend::BindGroup,
+    /// Eternal: setup sets over shader packs' depths, by texture; kept until
+    /// the targets go, a set per pack reload at most.
+    pack_setup_sets: Vec<(u64, rhi::backend::BindGroup)>,
     blit_set: rhi::backend::BindGroup,
+}
+
+/// The depth the chunks drew, which the setup pass reads: the swapchain's,
+/// or (Eternal) a shader pack's, whose rows run bottom-up and which rests
+/// readable between passes.
+#[derive(Clone, Copy)]
+pub struct FrameDepth {
+    pub texture: rhi::backend::TextureHandle,
+    pub resting: TextureUse,
+    pub flipped: bool,
+    /// A shader pack's depth's identity, new with each texture it makes, so
+    /// a set over a destroyed one isn't reused for a texture that took its
+    /// handle.
+    pub key: u64,
+}
+
+impl FrameDepth {
+    pub fn swapchain(texture: rhi::backend::TextureHandle) -> Self {
+        Self {
+            texture,
+            resting: TextureUse::DepthAttachment,
+            flipped: false,
+            key: 0,
+        }
+    }
 }
 
 impl Targets {
@@ -612,6 +640,7 @@ impl DistantPipeline {
         );
         self.targets = Some(Targets {
             setup_set: texture_set(frame_depth),
+            pack_setup_sets: Vec::new(),
             color,
             depth,
             bound,
@@ -643,11 +672,32 @@ impl DistantPipeline {
         camera: &Camera,
         eye: DVec3,
         render_distance: u32,
-        frame_depth: rhi::backend::TextureHandle,
+        frame_depth: FrameDepth,
         extent: rhi::Extent,
         cardinal_lighting: CardinalLighting,
     ) {
+        let FrameDepth {
+            texture: frame_depth,
+            resting,
+            flipped,
+            key,
+        } = frame_depth;
         self.ensure_targets(device, extent, frame_depth, buffers);
+        // Eternal: a shader pack's depth gets a setup set of its own.
+        let setup_set = if flipped {
+            let (layout, sampler) = (self.texture_layout, self.sampler);
+            let targets = self.targets.as_mut().expect("made above");
+            match targets.pack_setup_sets.iter().find(|(k, _)| *k == key) {
+                Some((_, set)) => *set,
+                None => {
+                    let set = util::create_texture_group(device, layout, frame_depth, sampler);
+                    targets.pack_setup_sets.push((key, set));
+                    set
+                }
+            }
+        } else {
+            self.targets.as_ref().expect("made above").setup_set
+        };
         let targets = self.targets.as_ref().expect("made above");
         let (color, depth, bound) = (
             targets.color.handle(),
@@ -716,11 +766,7 @@ impl DistantPipeline {
         pass.end();
         encoder.transition_textures(&[
             TextureTransition::color(bound, TextureUse::DepthAttachment, TextureUse::DepthRead),
-            TextureTransition::color(
-                frame_depth,
-                TextureUse::DepthAttachment,
-                TextureUse::DepthRead,
-            ),
+            TextureTransition::color(frame_depth, resting, TextureUse::DepthRead),
             TextureTransition::color(color, TextureUse::ShaderRead, TextureUse::ColorAttachment),
             TextureTransition::color(depth, TextureUse::DepthRead, TextureUse::DepthAttachment),
         ]);
@@ -729,7 +775,7 @@ impl DistantPipeline {
         // the draw list built last frame.
         let mut pass = self.begin_image_pass(device, encoder, targets, extent, true);
         pass.set_pipeline(&self.setup);
-        pass.set_bind_group(0, targets.setup_set);
+        pass.set_bind_group(0, setup_set);
         // Eternal: where the chunks give way to distant terrain.
         let mut push = camera
             .view_projection()
@@ -738,7 +784,13 @@ impl DistantPipeline {
             .as_mat4()
             .to_cols_array()
             .to_vec();
-        push.extend(crossfade_constants((render_distance * 16) as f32));
+        // Eternal: a shader pack draws its chunks whole, so nothing fades;
+        // its depth's rows run bottom-up.
+        if flipped {
+            push.extend([0.0, 0.0, 1.0, 0.0]);
+        } else {
+            push.extend(crossfade_constants((render_distance * 16) as f32));
+        }
         pass.set_push_constants(rhi::ShaderStages::FRAGMENT, 0, bytemuck::cast_slice(&push));
         pass.draw(3, 1, 0, 0);
         self.bind_quads(&mut pass, frame, targets, false);
@@ -844,11 +896,7 @@ impl DistantPipeline {
         buffers.draw(&pass, Region::Translucent);
         pass.end();
         encoder.transition_textures(&[
-            TextureTransition::color(
-                frame_depth,
-                TextureUse::DepthRead,
-                TextureUse::DepthAttachment,
-            ),
+            TextureTransition::color(frame_depth, TextureUse::DepthRead, resting),
             TextureTransition::color(color, TextureUse::ColorAttachment, TextureUse::ShaderRead),
             TextureTransition::color(depth, TextureUse::DepthAttachment, TextureUse::DepthRead),
         ]);
@@ -1103,6 +1151,7 @@ impl DistantPipeline {
             .drain(..)
             .chain(targets.traversal_sets.drain(..))
             .chain([targets.draw_set, targets.setup_set, targets.blit_set])
+            .chain(targets.pack_setup_sets.drain(..).map(|(_, set)| set))
         {
             set.destroy(device);
         }

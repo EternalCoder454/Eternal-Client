@@ -68,6 +68,21 @@ struct CloudFace {
     flags: u8,
 }
 
+/// Eternal: [`CloudPush`]'s size, the pack cloud program's push block.
+pub const CLOUD_PUSH_SIZE: u32 = size_of::<CloudPush>() as u32;
+
+/// Eternal: the face instances' attributes.
+const CLOUD_FACE_ATTRIBUTES: [rhi::VertexAttribute; 2] =
+    rhi::packed_attributes(0, [VertexFormat::Sint16x2, VertexFormat::Uint8x2]);
+
+/// Eternal: the face instances' layout, which a shader pack's
+/// `gbuffers_clouds` reads too.
+pub const CLOUD_FACE_BUFFER: rhi::VertexBufferLayout<'static> = rhi::VertexBufferLayout {
+    stride: size_of::<CloudFace>() as u32,
+    step_mode: rhi::VertexStepMode::Instance,
+    attributes: &CLOUD_FACE_ATTRIBUTES,
+};
+
 /// Push constants shared by both stages: cloud tint (rgba) and the camera-
 /// relative grid offset (xyz) plus the fog-fade end (w). Layout must match
 /// `clouds.vert`/`clouds.frag`.
@@ -202,12 +217,60 @@ impl CloudPipeline {
         sky: &SkyState,
         mode: CloudMode,
     ) {
-        if mode == CloudMode::Off {
-            return;
-        }
-        let Some(grid) = self.grid.as_ref() else {
+        let Some(push) = self.prepare(frame, camera, sky, mode) else {
             return;
         };
+        let pipeline = if mode == CloudMode::Fancy {
+            self.fancy_pipeline
+        } else {
+            self.flat_pipeline
+        };
+        pass.set_pipeline(&pipeline);
+        pass.set_vertex_buffer(0, self.instance_buffers[frame].handle());
+        pass.set_bind_group(0, self.camera_sets[frame]);
+        pass.set_push_constants(
+            rhi::ShaderStages::VERTEX_FRAGMENT,
+            0,
+            bytemuck::bytes_of(&push),
+        );
+        // Six vertices (two triangles) per face, one instance per face.
+        pass.draw(6, self.faces.len() as u32, 0, 0);
+    }
+
+    /// Eternal: the clouds through a shader pack's `gbuffers_clouds`, whose
+    /// pass `pipeline` is bound with the pack's sets.
+    pub fn draw_pack(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        pipeline: rhi::backend::RenderPipeline,
+        camera: &Camera,
+        sky: &SkyState,
+        mode: CloudMode,
+    ) -> bool {
+        let Some(push) = self.prepare(frame, camera, sky, mode) else {
+            return false;
+        };
+        pass.set_pipeline(&pipeline);
+        pass.set_vertex_buffer(0, self.instance_buffers[frame].handle());
+        pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, bytemuck::bytes_of(&push));
+        pass.draw(6, self.faces.len() as u32, 0, 0);
+        true
+    }
+
+    /// The frame's cloud faces written and their push block, `None` when
+    /// there are none to draw.
+    fn prepare(
+        &mut self,
+        frame: usize,
+        camera: &Camera,
+        sky: &SkyState,
+        mode: CloudMode,
+    ) -> Option<CloudPush> {
+        if mode == CloudMode::Off {
+            return None;
+        }
+        let grid = self.grid.as_ref()?;
 
         // Stay in f64 until the values are camera-relative so the cell phase
         // and layer height keep precision at extreme coordinates.
@@ -262,7 +325,7 @@ impl CloudPipeline {
         }
 
         if self.faces.is_empty() {
-            return;
+            return None;
         }
 
         if self.dirty[frame] {
@@ -275,27 +338,11 @@ impl CloudPipeline {
         // offset.w carries the fog-fade end (blocks): the fragment shader fades
         // cloud alpha to zero by this distance so the field melts into the sky
         // instead of ending at a hard circle.
-        let push = CloudPush {
+        Some(CloudPush {
             tint,
             // Eternal: faded out by Video Settings' Cloud Range.
             offset: [-x_in_cell, relative_bottom_y, -z_in_cell, fade_end()],
-        };
-
-        let pipeline = if mode == CloudMode::Fancy {
-            self.fancy_pipeline
-        } else {
-            self.flat_pipeline
-        };
-        pass.set_pipeline(&pipeline);
-        pass.set_vertex_buffer(0, self.instance_buffers[frame].handle());
-        pass.set_bind_group(0, self.camera_sets[frame]);
-        pass.set_push_constants(
-            rhi::ShaderStages::VERTEX_FRAGMENT,
-            0,
-            bytemuck::bytes_of(&push),
-        );
-        // Six vertices (two triangles) per face, one instance per face.
-        pass.draw(6, self.faces.len() as u32, 0, 0);
+        })
     }
 
     fn build_mesh(&mut self, cell_x: i32, cell_z: i32, mode: CloudMode, rel: RelativePos) {
@@ -498,14 +545,7 @@ fn create_pipeline(
                 "clouds",
                 shader::include_shader!("clouds.vert"),
                 shader::include_shader!("clouds.frag"),
-                &[rhi::VertexBufferLayout {
-                    stride: size_of::<CloudFace>() as u32,
-                    step_mode: rhi::VertexStepMode::Instance,
-                    attributes: &rhi::packed_attributes(
-                        0,
-                        [VertexFormat::Sint16x2, VertexFormat::Uint8x2],
-                    ),
-                }],
+                &[CLOUD_FACE_BUFFER],
             )
         },
     )

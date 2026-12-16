@@ -938,6 +938,42 @@ Performance and fixes:
     chunks' water stays off them). Test: `world/distant_crossfade`.
   - Distant terrain only where the chunks show sky, the third idea taken
     from Voxy, was already Pomme's (`distant_setup.frag`).
+- **Distant terrain under a shader pack** (2026-12-16): a pack with Distant
+  Horizons programs (`dh_terrain`, `dh_water`; Complementary, Solas and
+  Ethereal all have them) draws distant terrain itself, as Iris does with
+  Distant Horizons. Before, distant terrain was off whenever a pack was on.
+  - Culling runs as without a pack, against the pack's depth after its
+    opaque terrain (`FrameDepth` in `pipelines/distant.rs`: the pack's rows
+    run bottom-up, so `distant_setup.frag` flips its read). Then the drawn
+    sections go through the pack's `dh_terrain` after opaque terrain, and
+    the translucent ones through `dh_water` before chunk water
+    (`render_pack_world` in `renderer/mod.rs`).
+  - The programs read our 8-byte quads straight from distant terrain's
+    buffers (`Geometry::Distant` in `eternal-shaderpack/src/prelude.rs`).
+    Each face draws in its texture's average colour, tinted by biome, as
+    Distant Horizons gives packs flat colour. Its `dhMaterialId` comes from
+    the tint (grass, leaves, water), light (glowing) or else stone.
+  - They draw into a depth of their own, `dhDepthTex` to later passes, with
+    their own projection out to distant terrain's far plane: `dhProjection`,
+    `dhNearPlane`, `dhFarPlane`, `dhRenderDistance`. Fragments where the
+    chunks drew are dropped.
+  - `DISTANT_HORIZONS` and the `DH_BLOCK_*` ids are always defined, since
+    programs compile once per pack. Without distant terrain the `dh*`
+    uniforms read the chunks' own values and `dhDepthTex` stays at the far
+    plane, so a pack's distant code changes nothing.
+  - The pack's draw uses this frame's list (`DistantBuffers::draw_listed`):
+    by then the distant render has already rebuilt it, so the usual
+    "last frame's opaque list" check would skip every opaque draw.
+  - Packs now get Iris's `far`: the render distance in blocks
+    (`GameRenderer.getRenderDistance`), not our depth far plane (four times
+    that, at least 1000). Complementary's `dh_terrain` discards distant
+    terrain nearer than 0.4 of `far`, so none showed within 400 blocks; its
+    border fog at the chunks' edge was also missing for the same reason.
+  - Left: a thin band of sky colour where the chunks end and distant
+    terrain begins under Complementary.
+  - Test: `world/shaderpack_distant`: a tower past render distance 2 must
+    show with distant terrain on (`differ_screenshots` on the `on` and
+    `off` shots).
 - **Third-person camera** (F5): it stops where vanilla's does, 8 rays from
   the eye against block shapes with no minimum distance, so backing into a
   wall no longer puts it inside the wall (`update_third_person_distance` in
@@ -1382,10 +1418,33 @@ zero.
   Packs whose `shaders.properties` doesn't say `clouds=off` also get
   vanilla's clouds there, as with Iris.
 
-Not built yet: drawing these through the pack's own `gbuffers_line`,
-`gbuffers_clouds`, `gbuffers_damagedblock` and
-`gbuffers_entities_translucent` (so they get its lighting and fog), and
-entities' own LabPBR maps.
+Since 2026-12-16 (cracks earlier the same day):
+
+- **Block outline** through `gbuffers_line` (fallback `gbuffers_basic`,
+  Iris's `OUTLINE` stage), after the translucents
+  (`PackGeometry::Lines`, `Geometry::Line`). The vertices are the vanilla
+  outline's (corner, edge direction, side); the prelude widens each edge on
+  screen after the pack's vertex shader, as `rendertype_lines.vsh` does,
+  and pulls it slightly towards the eye. A resource pack's
+  `rendertype_lines` rule (no outline on the block the camera is in) still
+  applies (`shown_outline`).
+- **Vanilla clouds** through `gbuffers_clouds` (fallback
+  `gbuffers_textured`, `CLOUDS` stage), into the pack's buffers before
+  `composite`, for packs that keep them (`PackGeometry::Clouds`,
+  `Geometry::Clouds`, `CloudPipeline::draw_pack`). The prelude expands the
+  same face instances as `clouds.vert`; `gtexture` is white.
+- **Entities' LabPBR maps:** a mob texture's `<texture>_n.png` and
+  `_s.png` from the resource packs load with it (`load_entity_pbr`) and a
+  pack's `normals` / `specular` read them while that texture draws
+  (`PackRenderer::pbr_sampler_set`, one sampler set per texture, cached).
+  A missing one of the pair reads flat / zero, as Iris binds then. Random
+  (ETF) textures and armour don't carry maps yet.
+
+Still drawn over the pack's final image, against its depth: name tags and
+sign text (their font is a texture array, which a pack's `sampler2D`
+`gtexture` can't read), translucent-sheet items, skinned heads, glint,
+chunk borders, hitboxes and the world border. While any of these remain,
+the full-screen depth copy (`copy_depth_to`) stays.
 
 ## GPU profile: small BAR, Reflex, Anti-Lag
 
@@ -1760,6 +1819,16 @@ bundled: the server and the Java it needs are downloaded on first use into
   and Modrinth add-ons (`addons.rs`: server-side mods for Fabric,
   `server_side` required/optional and `client_side` optional/unsupported;
   plugins for Paper).
+- **spark preinstalled** (2026-12-16): a Fabric world's first start puts in
+  spark (the profiler, `/spark`) and the Fabric API it needs from Modrinth
+  (`addons::install_defaults`). It's recorded in `eternal-server.json`
+  (`defaults_installed`) once both went in, so one the player removes later
+  stays removed; a failed one (offline) is tried again at the next start.
+  Paper bundles its own spark, and Pumpkin and SteelMC run no Java mods.
+  Until this date no server mod or plugin installed at all: the Modrinth
+  downloader (`eternal_modrinth::install`) took only `.zip` names, written
+  for resource packs; add-ons now download with `download_with(.., ".jar")`,
+  and a stored add-on's file is deleted only if its name is a plain `.jar`.
 - **Where files live:** the server runs in `<world>/.server/`; the world stays
   in the save folder (Fabric `--universe`/`--world`, Paper
   `--world-container`/`--level-name`), so the world list, backups and
