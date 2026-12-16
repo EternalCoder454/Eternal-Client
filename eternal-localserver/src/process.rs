@@ -10,6 +10,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -61,6 +62,11 @@ pub struct ServerProcess {
     pub port: u16,
     log: Arc<Mutex<VecDeque<String>>>,
     ready: bool,
+    /// Eternal: a vanilla-based server (Fabric, Paper) printed its `Done
+    /// (...)!` line. It listens before its spawn is prepared, and a login
+    /// then is closed at once, so its port alone isn't ready.
+    done: Arc<AtomicBool>,
+    wait_for_done: bool,
 }
 
 /// Lines of the server's output kept for errors and the progress line.
@@ -100,6 +106,7 @@ impl ServerProcess {
             .spawn()
             .map_err(|e| format!("Could not start the server: {e}"))?;
         let log = Arc::new(Mutex::new(VecDeque::new()));
+        let done = Arc::new(AtomicBool::new(false));
         for out in [
             child
                 .stdout
@@ -114,11 +121,15 @@ impl ServerProcess {
         .flatten()
         {
             let log = log.clone();
+            let done = done.clone();
             std::thread::Builder::new()
                 .name("local-server-log".into())
                 .spawn(move || {
                     for line in BufReader::new(out).lines().map_while(Result::ok) {
                         tracing::info!(target: "local_server", "{line}");
+                        if is_done_line(&line) {
+                            done.store(true, Ordering::Relaxed);
+                        }
                         let mut log = log.lock().unwrap();
                         if log.len() == LOG_LINES {
                             log.pop_front();
@@ -134,6 +145,8 @@ impl ServerProcess {
             port,
             log,
             ready: false,
+            done,
+            wait_for_done: matches!(spec.kind, ServerKind::Fabric | ServerKind::Paper),
         })
     }
 
@@ -147,7 +160,7 @@ impl ServerProcess {
                 tail.join("\n")
             ));
         }
-        if !self.ready {
+        if !self.ready && (!self.wait_for_done || self.done.load(Ordering::Relaxed)) {
             let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
             self.ready = TcpStream::connect_timeout(&addr, Duration::from_millis(50)).is_ok();
         }
@@ -205,6 +218,15 @@ fn free_port() -> Result<u16, String> {
 }
 
 /// The useful part of a progress line (`Preparing spawn area: 42%`).
+/// Vanilla `DedicatedServer.initServer`'s last line, `Done (1.234s)! For
+/// help, type "help"`, behind the log's `[time] [thread/INFO]: ` prefix.
+fn is_done_line(line: &str) -> bool {
+    line.split_once("]: ")
+        .map_or(line, |(_, message)| message)
+        .starts_with("Done (")
+        && line.contains("For help")
+}
+
 fn progress_line(line: &str) -> Option<String> {
     let text = line.rsplit("]: ").next().unwrap_or(line).trim();
     let wanted = [
@@ -388,6 +410,17 @@ fn set_toml(text: &str, key: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_done_line_is_vanillas_last() {
+        assert!(is_done_line(
+            "[09:09:40] [Server thread/INFO]: Done (2.104s)! For help, type \"help\""
+        ));
+        assert!(!is_done_line(
+            "[09:09:38] [Server thread/INFO]: Preparing level \"w\""
+        ));
+        assert!(!is_done_line("<Tester> Done (x)"));
+    }
 
     fn spec(world: &Path) -> LaunchSpec {
         LaunchSpec {

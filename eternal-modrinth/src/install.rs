@@ -62,13 +62,19 @@ impl Expected {
 
 /// A file name that stays in the folder: no path, nothing hidden, `.zip`.
 pub fn safe_file_name(name: &str) -> Result<String> {
+    safe_file_name_with(name, ".zip")
+}
+
+/// Eternal: [`safe_file_name`] for a file ending in `extension` (`.jar`
+/// for a server's mods and plugins).
+pub fn safe_file_name_with(name: &str, extension: &str) -> Result<String> {
     let name = name.trim();
     let bad = name.is_empty()
         || name.starts_with('.')
         || name.len() > 150
         || name.contains(['/', '\\', ':', '\0'])
         || name.chars().any(char::is_control)
-        || !name.to_ascii_lowercase().ends_with(".zip");
+        || !name.to_ascii_lowercase().ends_with(extension);
     if bad {
         Err(format!("refusing the file name {name:?}"))
     } else {
@@ -170,9 +176,19 @@ pub fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
-/// Downloads `file` into `folder`, returning where it ended up.
+/// Downloads `file` (a `.zip`) into `folder`, returning where it ended up.
 pub fn download(file: &VersionFile, folder: &Path, progress: &Arc<Progress>) -> Result<PathBuf> {
-    let name = safe_file_name(&file.filename)?;
+    download_with(file, folder, progress, ".zip")
+}
+
+/// Eternal: [`download`] for a file ending in `extension`.
+pub fn download_with(
+    file: &VersionFile,
+    folder: &Path,
+    progress: &Arc<Progress>,
+    extension: &str,
+) -> Result<PathBuf> {
+    let name = safe_file_name_with(&file.filename, extension)?;
     let expected = Expected::of(file)?;
     if file.size > MAX_BYTES {
         return Err("This file is larger than the 500 MB limit".into());
@@ -342,6 +358,13 @@ mod tests {
         ] {
             assert!(safe_file_name(bad).is_err(), "{bad:?}");
         }
+        // A server's mods: `+` in a version is fine, a zip isn't.
+        assert_eq!(
+            safe_file_name_with("fabric-api-0.169.4+26.4.1.jar", ".jar").unwrap(),
+            "fabric-api-0.169.4+26.4.1.jar"
+        );
+        assert!(safe_file_name_with("x.zip", ".jar").is_err());
+        assert!(safe_file_name_with("../x.jar", ".jar").is_err());
     }
 
     #[test]

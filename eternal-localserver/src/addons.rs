@@ -77,10 +77,13 @@ pub fn install(
         .primary_file()
         .ok_or_else(|| format!("{title} has no file"))?;
     // A replaced add-on's old file goes.
-    if let Some(old) = world.addons.iter().find(|a| a.project_id == project_id) {
-        let _ = std::fs::remove_file(folder.join(&old.file_name));
+    if let Some(old) = world.addons.iter().find(|a| a.project_id == project_id)
+        && let Ok(name) = eternal_modrinth::install::safe_file_name_with(&old.file_name, ".jar")
+    {
+        let _ = std::fs::remove_file(folder.join(name));
     }
-    let path = eternal_modrinth::install::download(file, &folder, progress)?;
+    // Mods and plugins are jars.
+    let path = eternal_modrinth::install::download_with(file, &folder, progress, ".jar")?;
     world.add(Addon {
         project_id: project_id.to_owned(),
         version_id: version.id.clone(),
@@ -94,11 +97,44 @@ pub fn install(
     Ok(())
 }
 
+/// Eternal: what a new Fabric world's server comes with, as Modrinth
+/// project id and title: spark (the profiler, `/spark`) and the Fabric API
+/// it needs.
+pub const DEFAULTS: [(&str, &str); 2] = [("P7dR8mSH", "Fabric API"), ("l6YH9Als", "spark")];
+
+/// Eternal: installs [`DEFAULTS`] the first time a Fabric world's server
+/// starts, recording that in `world` (saved by the caller) once all went
+/// in. One that failed (offline, or no build for this version) is tried
+/// again at the next start; the rest stay.
+pub fn install_defaults(
+    world: &mut WorldServer,
+    world_dir: &Path,
+    progress: &Arc<Progress>,
+) -> Vec<String> {
+    if world.defaults_installed || world.kind != ServerKind::Fabric {
+        return Vec::new();
+    }
+    let mut failed = Vec::new();
+    for (project_id, title) in DEFAULTS {
+        if world.addons.iter().any(|a| a.project_id == project_id) {
+            continue;
+        }
+        if let Err(e) = install(world, world_dir, project_id, title, progress) {
+            failed.push(format!("{title}: {e}"));
+        }
+    }
+    world.defaults_installed = failed.is_empty();
+    failed
+}
+
 /// Removes an add-on's file and its record.
 pub fn remove(world: &mut WorldServer, world_dir: &Path, project_id: &str) {
     let folder = server_dir(world_dir).join(world.kind.addon_dir().unwrap_or("mods"));
-    if let Some(a) = world.addons.iter().find(|a| a.project_id == project_id) {
-        let _ = std::fs::remove_file(folder.join(&a.file_name));
+    // Eternal: only a plain jar name from `eternal-server.json` is deleted.
+    if let Some(a) = world.addons.iter().find(|a| a.project_id == project_id)
+        && let Ok(name) = eternal_modrinth::install::safe_file_name_with(&a.file_name, ".jar")
+    {
+        let _ = std::fs::remove_file(folder.join(name));
     }
     world.addons.retain(|a| a.project_id != project_id);
 }
@@ -106,6 +142,28 @@ pub fn remove(world: &mut WorldServer, world_dir: &Path, project_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_fabric_worlds_get_the_defaults() {
+        let dir = std::env::temp_dir().join("eternal-defaults-test");
+        let progress = Arc::new(Progress::default());
+        for kind in [ServerKind::Paper, ServerKind::Steel] {
+            let mut world = WorldServer {
+                kind,
+                ..WorldServer::default()
+            };
+            assert!(install_defaults(&mut world, &dir, &progress).is_empty());
+            assert!(world.addons.is_empty() && !world.defaults_installed);
+        }
+        // Once in, never again, even with one removed since.
+        let mut world = WorldServer {
+            kind: ServerKind::Fabric,
+            defaults_installed: true,
+            ..WorldServer::default()
+        };
+        assert!(install_defaults(&mut world, &dir, &progress).is_empty());
+        assert!(world.addons.is_empty());
+    }
 
     #[test]
     fn asks_for_server_side_mods_only() {

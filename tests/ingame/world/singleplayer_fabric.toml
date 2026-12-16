@@ -1,11 +1,13 @@
 # Eternal: a singleplayer world on a downloaded Fabric server. The client
 # downloads the server and Java (first run), starts it in its own process,
 # joins it, and a command lands: the world runs on vanilla, not SteelMC.
+# spark answers `/spark`, put in on the world's first start. Needs network.
 pomme_only = true
 save = "fresh_fabric"
 
 [[step]]
-wait_ms = 2000
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 press = { action = "key.menu" }
@@ -75,6 +77,16 @@ chat = "/tp @s 8.5 120 8.5"
 
 [[step]]
 expect = { player = { position = [8.5, 120.0, 8.5] } }
+timeout_ms = 10000
+
+# A new Fabric world comes with spark (and the Fabric API it needs).
+[[step]]
+chat = "/spark"
+
+# spark's own reply names its version ("spark v1.10..."), not the unknown
+# command error's "spark<--[HERE]".
+[[step]]
+expect = { chat = "spark v" }
 timeout_ms = 10000
 
 [[step]]

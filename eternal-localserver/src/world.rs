@@ -25,6 +25,10 @@ pub struct WorldServer {
     pub java_args: String,
     /// Server-side add-ons installed from Modrinth.
     pub addons: Vec<Addon>,
+    /// Eternal: the default add-ons ([`crate::addons::DEFAULTS`]) were put
+    /// in once; one removed later stays removed.
+    #[serde(default)]
+    pub defaults_installed: bool,
 }
 
 impl Default for WorldServer {
@@ -34,6 +38,7 @@ impl Default for WorldServer {
             version: STEEL_VERSION.to_owned(),
             java_args: DEFAULT_JAVA_ARGS.to_owned(),
             addons: Vec::new(),
+            defaults_installed: false,
         }
     }
 }
