@@ -268,15 +268,11 @@ mod pack_resources_tests {
             &[
                 (
                     resource_id!("pomme:font/ui.ttf"),
-                    include_bytes!(
-                        "../../fonts/Montserrat-Medium.ttf"
-                    )
-                    .to_vec(),
+                    include_bytes!("../../fonts/Montserrat-Medium.ttf").to_vec(),
                 ),
                 (
                     resource_id!("pomme:font/icons.ttf"),
-                    include_bytes!("../../fonts/fa-solid-900.ttf")
-                        .to_vec(),
+                    include_bytes!("../../fonts/fa-solid-900.ttf").to_vec(),
                 ),
             ],
         );

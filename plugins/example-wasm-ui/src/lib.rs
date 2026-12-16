@@ -64,11 +64,7 @@ impl Restyle {
             ui::Target::Id("hud/hotbar".into()),
             ui::Action::Move { dx: 0.0, dy: -12.0 },
         );
-        ui::edit(
-            "hud",
-            ui::Target::Id("hud/food".into()),
-            ui::Action::Hide,
-        );
+        ui::edit("hud", ui::Target::Id("hud/food".into()), ui::Action::Hide);
         // And a label of the plugin's own at the top of the HUD.
         ui::insert(
             "hud",

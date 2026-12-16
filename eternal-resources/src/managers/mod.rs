@@ -73,10 +73,8 @@ mod tests {
             use crate::resource_id;
 
             const ICON: &[u8] = include_bytes!("../../../pomme-client/assets/icon.png");
-            const UI_FONT: &[u8] =
-                include_bytes!("../../fonts/Montserrat-Medium.ttf");
-            const ICONS_FONT: &[u8] =
-                include_bytes!("../../fonts/fa-solid-900.ttf");
+            const UI_FONT: &[u8] = include_bytes!("../../fonts/Montserrat-Medium.ttf");
+            const ICONS_FONT: &[u8] = include_bytes!("../../fonts/fa-solid-900.ttf");
 
             #[test]
             fn test_get_resource() {
