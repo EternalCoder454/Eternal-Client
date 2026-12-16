@@ -14,14 +14,9 @@ impl MainMenu {
         if !self.presence_poster.due(status, std::time::Instant::now()) {
             return;
         }
-        let Some(token) = self.access_token.clone() else {
-            return;
-        };
-        #[cfg(feature = "test-harness")]
-        if crate::ui::friends::fake::kind(&token).is_some() {
-            return;
+        if let Some(friends) = self.friends_provider() {
+            friends.post_status(status);
         }
-        crate::ui::friends::post_presence(&self.rt, token, status);
     }
 }
 

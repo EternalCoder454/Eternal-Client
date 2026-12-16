@@ -10,9 +10,7 @@
 
 use super::friends_layout::{self as layout, ACTION, FACE, FIELD_GAP, FIELD_H, ROW_H};
 use super::*;
-use crate::ui::friends::{
-    FriendAction, FriendLists, FriendStatus, FriendView, FriendsState, UpdateType,
-};
+use crate::ui::friends::{FriendLists, FriendStatus, FriendView, FriendsState};
 
 /// `ChatFormatting.GREEN`, for anyone online and for a request that went
 /// through.
@@ -174,7 +172,7 @@ impl MainMenu {
                 // The confirm screen's focus ring isn't the list's.
                 self.focus = None;
                 if remove {
-                    self.friend_mutate(FriendAction::ById(uuid, UpdateType::Remove));
+                    self.friend_mutate(FriendOp::Remove(uuid));
                 }
             }
             return result;
@@ -770,10 +768,9 @@ impl MainMenu {
             let uuid = person.uuid.clone();
             match action {
                 RowAction::Remove => self.pending_remove = Some((uuid, person.name.clone())),
-                RowAction::Accept => self.friend_mutate(FriendAction::ById(uuid, UpdateType::Add)),
-                RowAction::Decline | RowAction::Cancel => {
-                    self.friend_mutate(FriendAction::ById(uuid, UpdateType::Remove));
-                }
+                RowAction::Accept => self.friend_mutate(FriendOp::Accept(uuid)),
+                RowAction::Decline => self.friend_mutate(FriendOp::Decline(uuid)),
+                RowAction::Cancel => self.friend_mutate(FriendOp::Cancel(uuid)),
             }
         }
     }
@@ -855,7 +852,7 @@ impl MainMenu {
         if (send || (self.focused_field == Some(0) && input.enter)) && !name.is_empty() {
             self.add_friend_name.clear();
             self.friends_ui.sent_to = Some(name.clone());
-            self.friend_mutate(FriendAction::AddByName(name));
+            self.friend_mutate(FriendOp::Request(name));
         }
         y += btn_h + f.px(8.0);
 
@@ -1039,60 +1036,61 @@ impl MainMenu {
         if max_scroll > 0.0 { 8.0 * gs } else { 0.0 }
     }
 
-    fn friend_mutate(&mut self, action: FriendAction) {
-        #[cfg(feature = "test-harness")]
-        if self.fake_friends_kind().is_some() {
-            let mut state = self.friends_data.write();
-            if let FriendsState::Loaded(lists) = &mut *state {
-                *self.action_error.write() = friends::fake::apply(lists, &action).err();
-            }
+    fn friend_mutate(&mut self, op: FriendOp) {
+        let Some(friends) = self.friends_provider() else {
             return;
-        }
-        if let Some(token) = self.access_token.clone() {
-            friends::friend_action(
-                std::sync::Arc::clone(&self.rt),
-                token,
-                action,
-                &self.friends_data,
-                &self.face_cache,
-                &self.action_error,
-            );
+        };
+        *self.action_error.write() = None;
+        match op {
+            FriendOp::Request(name) => friends.send_request(name),
+            FriendOp::Accept(uuid) => friends.accept_request(uuid),
+            FriendOp::Decline(uuid) => friends.decline_request(uuid),
+            FriendOp::Cancel(uuid) => friends.cancel_request(uuid),
+            FriendOp::Remove(uuid) => friends.remove_friend(uuid),
         }
     }
 
     /// Re-fetch the friends list + faces (no-op without a signed-in account).
     pub fn refresh_friends_now(&mut self) {
-        #[cfg(feature = "test-harness")]
-        if let Some(kind) = self.fake_friends_kind() {
-            *self.friends_data.write() = friends::fake::state(&kind);
-            return;
+        if let Some(friends) = self.friends_provider() {
+            friends.refresh();
         }
-        if let Some(token) = self.access_token.clone() {
-            friends::refresh_friends(
-                std::sync::Arc::clone(&self.rt),
-                token,
-                &self.friends_data,
-                &self.face_cache,
-            );
-        }
+    }
+
+    /// Eternal: the selected friends service for the signed-in account.
+    pub(super) fn friends_provider(&self) -> Option<Box<dyn crate::friends::FriendsProvider>> {
+        crate::friends::provider_for(
+            self.friends_backend,
+            self.access_token.as_deref(),
+            &self.rt,
+            &crate::friends::FriendsShared {
+                data: std::sync::Arc::clone(&self.friends_data),
+                faces: std::sync::Arc::clone(&self.face_cache),
+                error: std::sync::Arc::clone(&self.action_error),
+            },
+        )
     }
 }
 
-/// Eternal: the in-game tests' made-up friends (`ui::friends::fake`).
+/// Eternal: what a Friends screen button asks the service to do.
+enum FriendOp {
+    Request(String),
+    Accept(String),
+    Decline(String),
+    Cancel(String),
+    Remove(String),
+}
+
+/// Eternal: the in-game tests' made-up friends (`crate::friends::fake_lists`).
 #[cfg(feature = "test-harness")]
 impl MainMenu {
     /// Signs the menu in to the made-up lists `kind` names, as if a
     /// Microsoft account were signed in, so the title screen's Friends
     /// button opens the screen.
     pub fn set_fake_friends(&mut self, kind: &str) -> Result<(), String> {
-        self.access_token = Some(friends::fake::token(kind)?);
-        *self.friends_data.write() = friends::fake::state(kind);
+        self.access_token = Some(crate::friends::fake_lists::token(kind)?);
+        *self.friends_data.write() = crate::friends::fake_lists::state(kind);
         Ok(())
-    }
-
-    fn fake_friends_kind(&self) -> Option<String> {
-        let token = self.access_token.as_deref()?;
-        friends::fake::kind(token).map(str::to_owned)
     }
 }
 

@@ -225,6 +225,9 @@ struct Settings {
     /// Eternal: Online Options > Visibility.
     #[serde(default)]
     presence_sharing: crate::online::PresenceSharing,
+    /// Eternal: which friends service (`crate::friends`).
+    #[serde(default)]
+    friends_backend: crate::friends::FriendsBackend,
     #[serde(default = "default_true")]
     show_current_server: bool,
     #[serde(default = "default_true")]
@@ -569,6 +572,7 @@ impl Default for Settings {
             unfocused_fps: UnfocusedFps::default(),
             show_online_status: true,
             presence_sharing: crate::online::PresenceSharing::default(),
+            friends_backend: crate::friends::FriendsBackend::default(),
             show_current_server: true,
             skin_cape: true,
             skin_jacket: true,
@@ -1329,6 +1333,8 @@ pub struct MainMenu {
     /// Eternal: what friends may see; see `presence.rs`.
     pub presence_sharing: crate::online::PresenceSharing,
     presence_poster: crate::online::PresencePoster,
+    /// Eternal: `friends_backend` in `options.json`.
+    pub friends_backend: crate::friends::FriendsBackend,
     pub show_current_server: bool,
     pub master_volume: f32,
     pub music_volume: f32,
@@ -1615,6 +1621,7 @@ impl MainMenu {
             show_online_status: settings.show_online_status,
             presence_sharing: settings.presence_sharing,
             presence_poster: crate::online::PresencePoster::default(),
+            friends_backend: settings.friends_backend,
             show_current_server: settings.show_current_server,
             master_volume: settings.master_volume,
             music_volume: settings.music_volume,
@@ -1988,6 +1995,7 @@ impl MainMenu {
                 unfocused_fps: self.unfocused_fps,
                 show_online_status: self.show_online_status,
                 presence_sharing: self.presence_sharing,
+                friends_backend: self.friends_backend,
                 show_current_server: self.show_current_server,
                 master_volume: self.master_volume,
                 music_volume: self.music_volume,

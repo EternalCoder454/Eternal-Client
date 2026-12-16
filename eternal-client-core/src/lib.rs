@@ -20,6 +20,7 @@ pub mod benchmark;
 pub mod chat_component; // Eternal: in eternal-text (2026-12-15), plus the client's key names
 pub mod dirs;
 pub mod discord;
+pub mod friends; // Eternal: friends services behind one trait
 pub use eternal_game::entity; // Eternal: in eternal-game (2026-12-15)
 pub use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
 // Eternal: the languages the Language screen offers.

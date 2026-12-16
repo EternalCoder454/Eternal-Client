@@ -4,7 +4,9 @@
 //! Friends screen then reads and changes these lists in place of the
 //! friends service, and nothing goes over the network.
 
-use super::{FriendAction, FriendLists, FriendStatus, FriendView, FriendsState, UpdateType};
+use crate::ui::friends::{
+    FriendAction, FriendLists, FriendStatus, FriendView, FriendsState, UpdateType, sort_friends,
+};
 
 const TOKEN_PREFIX: &str = "eternal-test-friends:";
 
@@ -55,7 +57,7 @@ pub fn state(kind: &str) -> FriendsState {
             incoming: incoming.iter().map(|name| request(name)).collect(),
             outgoing: outgoing.iter().map(|name| request(name)).collect(),
         };
-        super::sort_friends(&mut lists.friends);
+        sort_friends(&mut lists.friends);
         lists
     };
     match kind {
@@ -100,7 +102,7 @@ fn accept(lists: &mut FriendLists, incoming: usize) {
     let mut friend = lists.incoming.remove(incoming);
     friend.status = FriendStatus::Online;
     lists.friends.push(friend);
-    super::sort_friends(&mut lists.friends);
+    sort_friends(&mut lists.friends);
 }
 
 fn view(name: &str, status: FriendStatus) -> FriendView {
