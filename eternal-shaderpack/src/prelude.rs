@@ -108,8 +108,18 @@ const mat4 pomme_screen_projection = mat4(
     vec4(-1.0, -1.0, 0.0, 1.0));
 ";
 
-/// Built-in functions naga's GLSL frontend lacks, both stages.
-const POLYFILLS: &str = "
+/// Built-in functions naga's GLSL frontend lacks, every stage. The mixed
+/// `uint`/`int` `min`, `max` and `clamp` are what GLSL's implicit int-to-uint
+/// conversion picks; naga calls them ambiguous (Solas: `max(id - 1, 1)`), and
+/// an exact overload wins.
+pub(crate) const POLYFILLS: &str = "
+#ifndef POMME_GLSLANG
+uint max(uint a, int b) { return max(a, uint(b)); }
+uint max(int a, uint b) { return max(uint(a), b); }
+uint min(uint a, int b) { return min(a, uint(b)); }
+uint min(int a, uint b) { return min(uint(a), b); }
+uint clamp(uint x, int a, int b) { return clamp(x, uint(a), uint(b)); }
+#endif
 float pomme_modf(float x, out float i) { i = trunc(x); return x - i; }
 vec2 pomme_modf(vec2 x, out vec2 i) { i = trunc(x); return x - i; }
 vec3 pomme_modf(vec3 x, out vec3 i) { i = trunc(x); return x - i; }
@@ -207,14 +217,23 @@ impl Preludes {
         } else {
             ("mat4(1.0)", "pomme_screen_projection")
         };
-        let flip = if geometry == Geometry::Final {
-            "    gl_Position.y = -gl_Position.y;\n"
-        } else {
-            ""
+        let flip = match geometry {
+            Geometry::Final => "    gl_Position.y = -gl_Position.y;\n",
+            // Eternal: the sky sits on the far plane, so it can draw after
+            // opaque terrain and the depth test skips every pixel terrain
+            // already covers (the sky writes no depth either way).
+            Geometry::Sky => "    gl_Position.z = gl_Position.w;\n",
+            _ => "",
         };
         Self {
             vertex_decls: format!(
-                "{FRAME}{MATRICES}{POLYFILLS}{VERTEX_INPUTS}{EYE_OFFSET}{inputs}"
+                "{FRAME}{MATRICES}{POLYFILLS}{VERTEX_INPUTS}{EYE_OFFSET}{inputs}{}",
+                // Iris's value outside terrain programs.
+                if matches!(geometry, Geometry::Terrain | Geometry::Water) {
+                    ""
+                } else {
+                    "#define mc_chunkFade (-1.0)\n"
+                }
             ),
             // Iris reads the lightmap coordinate as TexCoord2 too.
             vertex_main: format!(
@@ -227,6 +246,9 @@ impl Preludes {
                     ("at_tangent", "pomme_at_tangent"),
                     ("mc_midTexCoord", "pomme_mc_midTexCoord"),
                     ("at_midBlock", "pomme_at_midBlock"),
+                    // Iris's `IRIS_FEATURE_FADE_VARIABLE`: how far the
+                    // section has faded in (0-1).
+                    ("mc_chunkFade", "pomme_mc_chunkFade"),
                 ]
             } else {
                 &[]
@@ -299,6 +321,9 @@ vec4 pomme_mc_Entity;
 vec4 pomme_at_tangent; // Eternal
 vec4 pomme_mc_midTexCoord; // Eternal
 vec4 pomme_at_midBlock; // Eternal
+float pomme_mc_chunkFade; // Eternal
+// Iris provides `mc_chunkFade` without the pack declaring it.
+#define mc_chunkFade pomme_mc_chunkFade
 {TERRAIN_ORIGIN}
 // Level-0 sprite rectangles in atlas texels, as the atlas uploads them.
 layout(std430, set = 2, binding = 0) readonly buffer PommeSprites {{
@@ -312,6 +337,30 @@ layout(std430, set = 2, binding = 1) readonly buffer PommeBlockStates {{
     vec4 pomme_block_header;
     uint pomme_block_states[];
 }};
+
+// Eternal: the arena's packed vertices (20 bytes, five words, each), read
+// for the four corners of this vertex's quad: Iris's `at_midBlock` points
+// from the vertex to the centre of the block the quad belongs to.
+layout(std430, set = 2, binding = 2) readonly buffer PommeArenaVertices {{
+    uint pomme_arena_words[];
+}};
+
+vec3 pomme_mid_block(vec3 local, vec3 normal, bool faced) {{
+    uint first = uint(gl_VertexIndex) & ~3u;
+    if ((first + 4u) * 5u > uint(pomme_arena_words.length())) {{
+        return vec3(0.0);
+    }}
+    vec3 sum = vec3(0.0);
+    for (uint i = 0u; i < 4u; i++) {{
+        uint w0 = pomme_arena_words[(first + i) * 5u];
+        uint w1 = pomme_arena_words[(first + i) * 5u + 1u];
+        sum += vec3(float(w0 & 0xFFFFu), float(w0 >> 16u), float(w1 & 0xFFFFu));
+    }}
+    vec3 centre = sum * (0.25 / 65535.0) * POMME_POS_RANGE - POMME_POS_BIAS;
+    // A face on the block's side sits on its boundary: step inwards.
+    vec3 block = floor(centre - (faced ? normal * 0.25 : vec3(0.0))) + 0.5;
+    return (block - local) * 64.0;
+}}
 
 // `Direction` order (down, up, north, south, west, east), after 0 = none.
 const vec3 POMME_FACE_NORMALS[7] = vec3[7](
@@ -356,8 +405,12 @@ const TERRAIN_SETUP: &str = "
     uint pomme_block_entry = pomme_block_states[pomme_in_block >> 16u];
     uint pomme_entity = pomme_block_entry & 0x0FFFFFFFu;
     bool pomme_fluid = (pomme_entity & 1u) != 0u;
-    // Iris's `at_midBlock.w`: the light the block emits (0-15).
-    pomme_at_midBlock = vec4(0.0, 0.0, 0.0, float(pomme_block_entry >> 28u));
+    // Iris's `at_midBlock`: to the block's centre in 64ths, then the light
+    // it emits (0-15).
+    pomme_at_midBlock = vec4(
+        pomme_mid_block(local, pomme_Normal, (pomme_in_sprite >> POMME_SPRITE_BITS) != 0u),
+        float(pomme_block_entry >> 28u));
+    pomme_mc_chunkFade = pomme_in_visibility;
     pomme_mc_Entity = vec4(float(int(pomme_entity >> 1u) - 1), float(pomme_entity & 1u), 0.0, 1.0);
     // Iris's face shade with directional shading off: the up face's, or 1 for
     // a fluid.

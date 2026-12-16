@@ -1,0 +1,61 @@
+# Solas 3.9 (a pack the user supplies, git-ignored in fixtures/shaderpacks):
+# its coloured block light. The shadow pass voxelizes light sources into
+# `voxel_img` (a uimage3D written from the vertex shader at `at_midBlock`),
+# and `shadowcomp.csh` floods their light through `floodfill_img`. At night
+# in a stone room, glowstone and a soul lantern should tint the walls warm
+# and blue; the log must show the compute program loading.
+pomme_only = true
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 18000"
+
+[[step]]
+chat = "/fill 50 -60 40 62 -54 52 minecraft:stone_bricks hollow"
+
+[[step]]
+chat = "/setblock 52 -59 42 minecraft:glowstone"
+
+[[step]]
+chat = "/setblock 60 -59 50 minecraft:soul_lantern"
+
+[[step]]
+chat = "/setblock 52 -59 50 minecraft:redstone_lamp[lit=true]"
+
+[[step]]
+chat = "/tp @s 56.5 -59 46.5 0 10"
+
+[[step]]
+expect = { player = { position = [56.5, -59.0, 46.5] } }
+
+[[step]]
+option = { shader_pack = "Solas Shader V3.9.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+screenshot = "solas_room_south"
+
+[[step]]
+chat = "/tp @s 56.5 -59 46.5 180 10"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "solas_room_north"

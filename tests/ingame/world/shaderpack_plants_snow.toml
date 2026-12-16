@@ -72,6 +72,9 @@ wait_ms = 15000
 [[step]]
 expect = { terrain = "settled" }
 
+[[step]]
+expect = { shader_pack = "ready" }
+
 # Noon, close at the plants.
 [[step]]
 chat = "/tp @s 60.5 -59.2 52.0 0 25"

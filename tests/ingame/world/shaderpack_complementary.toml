@@ -55,6 +55,9 @@ wait_ms = 15000
 expect = { terrain = "settled" }
 
 [[step]]
+expect = { shader_pack = "ready" }
+
+[[step]]
 screenshot = "cr_front"
 
 # Clouds: look up.

@@ -13,6 +13,9 @@ glam = { workspace = true }
 # naga 30's `glsl-in` doesn't build without `wgsl-in`.
 glsl-lang = { version = "0.8.1", features = ["lexer-full"] }
 naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in", "spv-out"] }
+# Programs naga's GLSL front end rejects (atomics, image compare-exchange)
+# are compiled by glslang, built statically from source.
+glslang = "0.9"
 regex = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

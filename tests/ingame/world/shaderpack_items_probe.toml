@@ -27,6 +27,9 @@ option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 wait_ms = 15000
 [[step]]
 expect = { terrain = "settled" }
+
+[[step]]
+expect = { shader_pack = "ready" }
 [[step]]
 chat = "/tp @s 71.5 -60 46.5 0 -5"
 [[step]]

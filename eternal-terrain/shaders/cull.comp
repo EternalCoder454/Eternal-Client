@@ -67,18 +67,18 @@ layout(set = 0, binding = 1) uniform FrustumBuf {
     // Eternal: above 0, sections wholly farther than this from the eye on
     // an axis are culled (a shader pack's `shadowDistanceRenderMul`).
     float box_extent;
-    // Eternal: which `view_planes` a shadow view culls by.
-    uint view_plane_mask;
+    // Eternal: how many `view_planes` a shadow view culls by.
+    uint view_plane_count;
     // Per arena, where its segment of meta slots and draws starts and how
     // many sections it holds; the rest of the segment is headroom.
     uvec4 arena_base[64];
     uvec4 arena_len[64];
     // Eternal: a shadow view's direction towards the light (w 1), else w 0.
     vec4 light;
-    // Eternal: a shadow view's camera frustum (Iris's shadow culling): a
-    // section wholly outside a plane whose inside faces the light casts no
-    // shadow into view.
-    vec4 view_planes[6];
+    // Eternal: a shadow view's camera frustum extruded towards the light
+    // (Iris's shadow culling): a section wholly outside one of these planes
+    // casts no shadow into view.
+    vec4 view_planes[16];
 };
 
 layout(set = 0, binding = 2) writeonly buffer IndirectBuf {
@@ -225,8 +225,7 @@ void main() {
         return;
     }
 
-    for (int i = 0; i < 6; i++) {
-        if ((view_plane_mask & (1u << i)) == 0u) continue;
+    for (uint i = 0u; i < view_plane_count; i++) {
         vec4 p = view_planes[i];
         float d = p.x * (p.x >= 0.0 ? mx.x : mn.x)
                 + p.y * (p.y >= 0.0 ? mx.y : mn.y)

@@ -46,6 +46,7 @@ terrain ideas below were dropped.
 | `LivingEntity` 3136 to 1168 bytes (audit 5) | Rare per-mob state boxed behind `entity::rare::Rare<T>`; equipment is a boxed slot array. | `entity/rare.rs`, test `living_entity_size` |
 | Mesher snapshot as fixed arrays (audit 5) | 2-5% faster meshing where it moved (caves 1.16 to 1.13 ms, glass 1.90 to 1.80 ms); mesh hashes unchanged. | `renderer/chunk/mesher.rs` |
 | Particle culling, Unfocused FPS (audit 6) | See ETERNAL.md. | `particle/cull.rs`, `ui/menu/unfocused_fps.rs` |
+| Shader pack 4K batch (audit 10, 2026-12-15) | Complementary at 4K with the user's settings, two runs each, each change switched off alone with `ETERNAL_PERF_OFF`: all on 194.7 fps / 5.03 ms GPU, all off 181.1 fps / 5.38 ms (the session's starting point was 179.1 fps / 5.58 ms). Sky after opaque terrain: sky 0.19 to 0.06 ms. Cutout depth pre-pass then early-Z shading: terrain 1.67 to 1.54 ms. Extruded view-frustum shadow culling (the camera frustum's light-facing planes plus its silhouette edges pushed along the light, honouring `shadow.culling`): shadow terrain 0.60 to 0.53 ms. Narrow colortex formats as the pack asks: no measurable time here, kept for the VRAM. Screenshots on vs off differ less than two identical runs do (the pack's sky and water move). | `eternal-terrain/shaders/cull.comp`, `chunk/buffer.rs` (`extruded_view_planes`), `pipelines/shaderpack.rs` (`buffer_format`, the cutout pair), `renderer/mod.rs` (late sky) |
 
 ## Dropped, with reasons
 

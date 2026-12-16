@@ -77,6 +77,13 @@ pub fn standard_macros() -> Vec<(String, String)> {
         // Eternal: `at_midBlock.w`, the block's light emission (terrain and
         // water); `xyz` reads zero.
         ("IRIS_FEATURE_BLOCK_EMISSION_ATTRIBUTE", ""),
+        // Eternal: `mc_chunkFade` in terrain and water programs.
+        ("IRIS_FEATURE_FADE_VARIABLE", ""),
+        // Eternal: `image.*` storage images and `*.csh` compute programs.
+        ("IRIS_FEATURE_CUSTOM_IMAGES", ""),
+        ("IRIS_FEATURE_COMPUTE_SHADERS", ""),
+        // Eternal: `bufferObject.*` storage buffers.
+        ("IRIS_FEATURE_SSBO", ""),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()));
     let stages = RENDER_STAGES

@@ -32,6 +32,9 @@ wait_ms = 3000
 expect = { terrain = "settled" }
 
 [[step]]
+expect = { shader_pack = "ready" }
+
+[[step]]
 expect = { player = { position = [0.5, -20.0, 0.5] } }
 
 [[step]]

@@ -133,6 +133,8 @@ enum Expect {
     Block(BlockExpect),
     Biome(BiomeExpect),
     Terrain(TerrainExpect),
+    // Eternal: the selected shader pack is drawing.
+    ShaderPack(ShaderPackExpect),
     Distant(DistantExpect),
     FontAtlas(FontAtlasExpect),
     Menu(MenuExpect),
@@ -351,6 +353,15 @@ struct BiomeExpect {
 #[serde(deny_unknown_fields)]
 struct TerrainExpect {
     terrain: String,
+}
+
+/// Eternal: `shader_pack = "ready"`: the selected pack built and draws (a
+/// pack that failed falls back to the plain world, which a screenshot alone
+/// doesn't show).
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShaderPackExpect {
+    shader_pack: String,
 }
 
 /// Distant terrain is drawn at a block column, `{ at = [x, z] }`: the
@@ -1262,6 +1273,17 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                 !compacted || !gfx.renderer.chunk_arenas_compacting(),
                 || "the chunk arenas are still compacting".into(),
             )
+        }
+        Expect::ShaderPack(ShaderPackExpect { shader_pack }) => {
+            use crate::renderer::pack_status::PackStatus;
+            match (shader_pack.as_str(), gfx.renderer.pack_status()) {
+                ("ready", PackStatus::Ready) => Ok(()),
+                ("ready", PackStatus::Failed(error)) => {
+                    Err(format!("the shader pack failed: {error}"))
+                }
+                ("ready", PackStatus::Pending) => Err("the shader pack is still building".into()),
+                (other, _) => Err(format!("unknown shader pack state {other}")),
+            }
         }
         Expect::Distant(DistantExpect {
             distant_terrain: DistantAt { at: [x, z], gone },

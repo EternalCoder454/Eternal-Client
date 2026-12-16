@@ -389,9 +389,9 @@ struct FrustumData {
     /// Eternal: above 0, sections wholly farther than this from the eye on
     /// an axis are culled (a shader pack's `shadowDistanceRenderMul`).
     box_extent: f32,
-    /// Eternal: which of `view_planes` a shadow view culls by (bit per
-    /// plane); 0 for none.
-    view_plane_mask: u32,
+    /// Eternal: how many of `view_planes` a shadow view culls by; 0 for
+    /// none.
+    view_plane_count: u32,
     /// Per arena, where its segment starts and how many sections it holds,
     /// four to a row as std140 lays `uint` arrays out.
     arena_base: [[u32; 4]; MAX_ARENAS / 4],
@@ -401,7 +401,7 @@ struct FrustumData {
     light: [f32; 4],
     /// Eternal: a shadow view's camera frustum: a section wholly outside a
     /// plane whose inside faces the light can't shade anything in view.
-    view_planes: [[f32; 4]; 6],
+    view_planes: [[f32; 4]; 16],
 }
 
 /// Eternal: the most runs one section's opaque layer draws in once the
@@ -411,7 +411,7 @@ const FACE_RUNS: usize = 4;
 
 // The sizes `cull.comp` lays these out at.
 const _: () = assert!(size_of::<ChunkMeta>() == 112);
-const _: () = assert!(size_of::<FrustumData>() == 2208 + 96);
+const _: () = assert!(size_of::<FrustumData>() == 2208 + 256);
 
 /// The columns with uploaded sections, each in a slot the visibility masks
 /// and the metas refer to it by.
@@ -1319,6 +1319,10 @@ impl Waitlist {
 /// from the shared allocator, on integrated GPUs.
 struct Arena {
     vertex_buffer: rhi::backend::Buffer,
+    /// Eternal: never reused, so a shader pack's set for this arena's
+    /// vertices (see [`ChunkBufferStore::draw_indirect_with`]) can be kept
+    /// by it.
+    id: u64,
     vertices: Tlsf,
     /// Eternal: always empty (see [`ArenaSize::new`]).
     indices: Tlsf,
@@ -1339,9 +1343,13 @@ impl Arena {
             use_staging,
             "vertex_arena",
             u64::from(size.vertices) * VERTEX_SIZE,
-            rhi::BufferUsages::VERTEX,
+            // Eternal: a shader pack's terrain reads its quads' corners
+            // (`at_midBlock`).
+            rhi::BufferUsages::VERTEX | rhi::BufferUsages::STORAGE,
         )?;
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Ok(Self {
+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             vertex_buffer,
             vertices: Tlsf::new(size.vertices),
             indices: Tlsf::new(size.indices),
@@ -2986,14 +2994,24 @@ impl ChunkBufferStore {
         box_extent: f32,
         view: Option<&[[f32; 4]; 6]>,
     ) -> FrustumData {
-        // Eternal: the camera planes moving away from the light only leaves.
-        let view_plane_mask = match (view, light) {
-            (Some(view), Some(l)) => view
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p[0] * l[0] + p[1] * l[1] + p[2] * l[2] >= 0.0)
-                .fold(0u32, |mask, (i, _)| mask | 1 << i),
-            _ => 0,
+        let (view_planes, view_plane_count) = match (view, light) {
+            (Some(view), Some(l)) if !rhi::perf_off("shadow_extrude") => {
+                extruded_view_planes(view, l)
+            }
+            (Some(view), Some(l)) => {
+                // The light-facing camera planes alone (Audit 9's cull).
+                let mut out = [[0.0; 4]; 16];
+                let mut n = 0;
+                for p in view
+                    .iter()
+                    .filter(|p| p[0] * l[0] + p[1] * l[1] + p[2] * l[2] >= 0.0)
+                {
+                    out[n] = *p;
+                    n += 1;
+                }
+                (out, n as u32)
+            }
+            _ => ([[0.0; 4]; 16], 0),
         };
         let mut data = FrustumData {
             planes: *frustum,
@@ -3004,11 +3022,11 @@ impl ChunkBufferStore {
             use_visibility: u32::from(use_visibility),
             fade_ms: self.fade_ms,
             box_extent,
-            view_plane_mask,
+            view_plane_count,
             arena_base: [[0; 4]; MAX_ARENAS / 4],
             arena_len: [[0; 4]; MAX_ARENAS / 4],
             light: light.map_or([0.0; 4], |l| [l[0], l[1], l[2], 1.0]), // Eternal:
-            view_planes: view.copied().unwrap_or([[0.0; 4]; 6]),
+            view_planes,
         };
         for (id, segment) in self.lists.segments.iter().enumerate() {
             data.arena_base[id / 4][id % 4] = segment.base;
@@ -3139,7 +3157,7 @@ impl ChunkBufferStore {
         eye: DVec3,
         toward_light: [f32; 3], // Eternal:
         box_extent: Option<f32>,
-        view: &[[f32; 4]; 6],
+        view: Option<&[[f32; 4]; 6]>,
     ) {
         if self.lists.columns.is_empty() {
             return;
@@ -3151,7 +3169,7 @@ impl ChunkBufferStore {
             false,
             Some(toward_light),
             box_extent.unwrap_or(0.0),
-            Some(view),
+            view,
         );
         // Both culls write the sections' fade.
         encoder.transition_buffers(rhi::BufferUse::StorageWrite, rhi::BufferUse::StorageWrite);
@@ -3190,6 +3208,20 @@ impl ChunkBufferStore {
         layer: Layer,
         view: View,
     ) {
+        self.draw_indirect_with(pass, frame, layer, view, &mut |_, _| {});
+    }
+
+    /// Eternal: [`Self::draw_indirect`], calling `on_arena` with each
+    /// arena's id and vertex buffer before its draws, for a shader pack to
+    /// bind the vertices its terrain reads.
+    pub fn draw_indirect_with(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        frame: usize,
+        layer: Layer,
+        view: View,
+        on_arena: &mut dyn FnMut(u64, &rhi::backend::Buffer),
+    ) {
         if self.lists.columns.is_empty() {
             return;
         }
@@ -3205,7 +3237,7 @@ impl ChunkBufferStore {
         pass.set_vertex_buffer(1, self.meta_buffers[frame].handle());
         let stride = size_of::<DrawCommand>() as u32;
         if layer == Layer::Translucent {
-            self.draw_water_runs(pass, indirect, count);
+            self.draw_water_runs(pass, indirect, count, on_arena);
             return;
         }
         for (id, (slot, segment)) in self.arenas.iter().zip(&self.lists.segments).enumerate() {
@@ -3213,6 +3245,7 @@ impl ChunkBufferStore {
                 continue;
             };
             // Binding 0: the arena's packed vertices.
+            on_arena(arena.id, &arena.vertex_buffer);
             pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
             pass.set_index_buffer(self.quad_indices.handle());
             // Eternal: an opaque layer's section draws in up to
@@ -3251,6 +3284,7 @@ impl ChunkBufferStore {
         pass: &rhi::backend::RenderPassEncoder,
         indirect: rhi::backend::BufferHandle,
         count: rhi::backend::BufferHandle,
+        on_arena: &mut dyn FnMut(u64, &rhi::backend::Buffer),
     ) {
         let stride = size_of::<DrawCommand>() as u32;
         let mut bound = None;
@@ -3259,6 +3293,7 @@ impl ChunkBufferStore {
                 continue;
             };
             if bound != Some(id) {
+                on_arena(arena.id, &arena.vertex_buffer);
                 pass.set_vertex_buffer(0, arena.vertex_buffer.handle());
                 pass.set_index_buffer(self.quad_indices.handle());
                 bound = Some(id);
@@ -3848,6 +3883,68 @@ mod tests {
     use std::collections::hash_map::Entry;
 
     use super::*;
+
+    /// Eternal: a caster whose shadow reaches into view stays inside every
+    /// extruded plane; one off to the side of the view is cut.
+    #[test]
+    fn the_extruded_frustum_keeps_casters_that_shadow_the_view() {
+        use glam::{Mat4, Vec3, Vec4};
+        // A right-handed perspective (0..1 depth) looking along `dir`.
+        let (near, far, f, aspect) = (0.05f32, 200.0f32, 1.0 / 0.6f32.tan(), 16.0f32 / 9.0);
+        let proj = Mat4::from_cols(
+            Vec4::new(f / aspect, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, f, 0.0, 0.0),
+            Vec4::new(0.0, 0.0, far / (near - far), -1.0),
+            Vec4::new(0.0, 0.0, near * far / (near - far), 0.0),
+        );
+        let dir = Vec3::new(0.3, -0.2, -1.0).normalize();
+        let side = dir.cross(Vec3::Y).normalize();
+        let up = side.cross(dir);
+        let view = Mat4::from_cols(
+            Vec4::new(side.x, up.x, -dir.x, 0.0),
+            Vec4::new(side.y, up.y, -dir.y, 0.0),
+            Vec4::new(side.z, up.z, -dir.z, 0.0),
+            Vec4::W,
+        );
+        let m = proj * view;
+        let r = |i: usize| m.row(i);
+        let planes: [[f32; 4]; 6] = [
+            r(3) + r(0),
+            r(3) - r(0),
+            r(3) + r(1),
+            r(3) - r(1),
+            r(2),
+            r(3) - r(2),
+        ]
+        .map(|p: Vec4| (p / p.truncate().length()).to_array());
+        let inside = |planes: &[[f32; 4]], x: Vec3| {
+            planes
+                .iter()
+                .all(|p| p[0] * x.x + p[1] * x.y + p[2] * x.z + p[3] >= -1e-3)
+        };
+        let mut seed = 7u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        for _ in 0..40 {
+            let light = Vec3::new(next() - 0.5, next() * 0.9 + 0.1, next() - 0.5).normalize();
+            let (out, n) = super::extruded_view_planes(&planes, light.to_array());
+            let out = &out[..n as usize];
+            for _ in 0..400 {
+                let receiver = Vec3::new(next() - 0.5, next() - 0.5, next() - 0.5) * 300.0;
+                if !inside(&planes, receiver) {
+                    continue;
+                }
+                let caster = receiver + light * next() * 300.0;
+                assert!(inside(out, caster), "{caster} shadows {receiver}");
+            }
+        }
+        // Light straight above, camera looking along -z: a block far to the
+        // side shadows nothing in view.
+        let (out, n) = super::extruded_view_planes(&planes, [0.0, 1.0, 0.0]);
+        assert!(!inside(&out[..n as usize], Vec3::new(500.0, 20.0, 0.0)));
+    }
 
     #[test]
     fn a_batch_may_upload_for_a_quarter_of_the_gap_between_frames() {
@@ -4754,4 +4851,43 @@ mod tests {
         assert!(waiting.is_empty());
         assert!(!waiting.beyond(far, eye));
     }
+}
+
+/// Eternal: the camera frustum swept away from the light, as planes a shadow
+/// caster must be inside of to shadow anything in view (Iris's shadow
+/// culling). The camera planes facing the light hold as they are; each pair
+/// of one facing it and one turned away adds the plane through both that
+/// runs along the light, the frustum's silhouette swept out. Any blend of
+/// two planes with non-negative weights keeps the whole frustum inside, so
+/// every such pair is safe to cull by, adjacent or not.
+fn extruded_view_planes(view: &[[f32; 4]; 6], light: [f32; 3]) -> ([[f32; 4]; 16], u32) {
+    let facing = |p: &[f32; 4]| p[0] * light[0] + p[1] * light[1] + p[2] * light[2];
+    let mut out = [[0.0; 4]; 16];
+    let mut n = 0;
+    for p in view {
+        if facing(p) >= 0.0 {
+            out[n] = *p;
+            n += 1;
+        }
+    }
+    for a in view {
+        let fa = facing(a);
+        if fa < 0.0 {
+            continue;
+        }
+        for b in view {
+            let fb = facing(b);
+            if fb >= 0.0 || n == out.len() {
+                continue;
+            }
+            // -fb * a + fa * b: both weights >= 0, normal across the light.
+            let plane: [f32; 4] = std::array::from_fn(|k| -fb * a[k] + fa * b[k]);
+            let len = (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]).sqrt();
+            if len > 1e-6 {
+                out[n] = plane.map(|v| v / len);
+                n += 1;
+            }
+        }
+    }
+    (out, n as u32)
 }

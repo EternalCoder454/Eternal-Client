@@ -46,6 +46,9 @@ wait_ms = 200
 
 [[step]]
 expect = { terrain = "kept" }
+
+[[step]]
+expect = { shader_pack = "ready" }
 timeout_ms = 300
 
 [[step]]

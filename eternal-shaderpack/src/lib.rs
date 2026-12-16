@@ -4,6 +4,7 @@
 
 pub mod alpha_test;
 pub mod block_ids;
+pub mod compute; // Eternal: `*.csh` compute programs
 pub mod core_shader; // Eternal: resource packs' core shader overrides
 pub mod custom_textures; // Eternal: `texture.*` in shaders.properties
 pub mod directives;
@@ -46,8 +47,8 @@ pub struct ShaderPack {
     pub custom_uniforms: CustomUniforms,
     /// `block.properties`, for terrain's `mc_Entity`.
     pub block_ids: Arc<block_ids::BlockIds>,
-    /// Eternal: the `image.*` declarations; no storage behind them yet.
-    #[allow(dead_code)] // read once images have storage
+    /// Eternal: the `image.*` declarations, the storage images a program
+    /// binds at their index (`glsl::translate::IMAGE_SET`).
     pub images: Vec<images::ImageDecl>,
 }
 
@@ -83,6 +84,9 @@ pub struct ProgramText {
     pub lighting: TerrainLighting,
     /// The pack's `alphaTest.<program>`, over the geometry's own.
     pub alpha_test: Option<AlphaTest>,
+    /// Eternal: the pack's `image.*` declarations, which its image
+    /// uniforms bind by.
+    pub images: Vec<images::ImageDecl>,
 }
 
 /// A compiled program: SPIR-V and the interface the renderer binds.
@@ -130,10 +134,7 @@ impl ShaderPack {
             });
         let images = images::parse(&ordered);
         if !images.is_empty() {
-            tracing::info!(
-                "Shader pack {name}: {} custom images, read as zero and never written",
-                images.len()
-            );
+            tracing::info!("Shader pack {name}: {} custom images", images.len());
         }
         Ok(Self {
             name,
@@ -182,7 +183,34 @@ impl ShaderPack {
                 .properties
                 .get(&format!("alphaTest.{name}"))
                 .and_then(|v| AlphaTest::parse(v)),
+            images: self.images.clone(),
         }))
+    }
+
+    /// Eternal: the compute programs that run with `name` (`shadowcomp`,
+    /// `deferred1`, ...): `name.csh`, then `name_a.csh` to `name_z.csh`, as
+    /// Iris runs them, translated and compiled. A program that doesn't
+    /// compile is left out with a warning.
+    pub fn compute_programs(&self, dimension: &str, name: &str) -> Vec<compute::CompiledCompute> {
+        let folder = properties::dimension_folder(&self.dimensions, dimension);
+        let base = if self.source.has_folder(&folder) {
+            format!("{folder}/{name}")
+        } else {
+            name.to_owned()
+        };
+        std::iter::once(base.clone())
+            .chain(('a'..='z').map(|c| format!("{base}_{c}")))
+            .filter(|path| self.source.exists(&format!("{path}.csh")) && !self.disabled(path))
+            .filter_map(|path| {
+                let text = include::expand(&self.source, &format!("{path}.csh"))
+                    .map_err(|error| tracing::warn!("Shader pack {path}.csh: {error}"))
+                    .ok()?;
+                let text = preprocess::prepare(&text, &self.overrides);
+                compute::compile(&path, &text, &self.images)
+                    .map_err(|error| tracing::warn!("Shader pack {path}.csh: {error}"))
+                    .ok()
+            })
+            .collect()
     }
 
     /// `program` or the first program down its fallback chain the pack has.
@@ -204,6 +232,30 @@ impl ShaderPack {
     /// Eternal: a `shaders.properties` value, as read with the pack's options.
     pub fn property(&self, name: &str) -> Option<&str> {
         self.properties.get(name).map(String::as_str)
+    }
+
+    /// Eternal: Iris's `bufferObject.<n> = <bytes>` storage buffers, by
+    /// index, with their size in bytes; `bufferObject.<n> = <bytes per
+    /// pixel> true <x> <y>` scales with the screen (`extent`).
+    pub fn buffer_objects(&self, width: u32, height: u32) -> BTreeMap<u32, u64> {
+        self.properties
+            .iter()
+            .filter_map(|(key, value)| {
+                let index = key.strip_prefix("bufferObject.")?.trim().parse().ok()?;
+                let mut parts = value.split_whitespace();
+                let bytes: u64 = parts.next()?.parse().ok()?;
+                let size = match parts.next() {
+                    Some("true") => {
+                        let x: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+                        let y: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+                        let pixels = (f64::from(width) * x).ceil() * (f64::from(height) * y).ceil();
+                        bytes * pixels as u64
+                    }
+                    _ => bytes,
+                };
+                Some((index, size.max(16)))
+            })
+            .collect()
     }
 
     /// A `shaders.properties` switch, `default` when it's unset or not
@@ -249,6 +301,7 @@ fn translate(
         preludes.fragment(),
         geometry.is_geometry(),
         alpha_test,
+        &program.images,
     )
     .map_err(|error| PackError::Translate {
         program: program.path.clone(),
@@ -311,6 +364,7 @@ void main() {
         .to_owned(),
         lighting: TerrainLighting::default(),
         alpha_test: None,
+        images: Vec::new(),
     }
 }
 
@@ -479,6 +533,7 @@ void main() { gl_FragData[0] = vec4(renderStage == 4 ? 1.0 : 0.0); }
             .to_owned(),
             lighting: TerrainLighting::default(),
             alpha_test: None,
+            images: Vec::new(),
         };
         let compiled = compile(&program, Geometry::Sky, AlphaTest::OFF).unwrap();
         assert!(
@@ -511,6 +566,7 @@ void main() { gl_FragData[0] = renderStage == 19 ? color : vec4(0.0); }
             .to_owned(),
             lighting: TerrainLighting::default(),
             alpha_test: None,
+            images: Vec::new(),
         };
         compile(
             &program,
@@ -584,5 +640,82 @@ void main",
             .unwrap()
             .unwrap();
         assert_eq!(text.alpha_test, Some(AlphaTest::OFF));
+    }
+}
+
+/// Eternal: every program of each shader pack in the in-game test fixtures,
+/// compiled as the game does; lists the ones that fail.
+/// `cargo test -p eternal-shaderpack --lib fixture_packs -- --ignored
+/// --nocapture`
+#[cfg(test)]
+mod fixture_packs {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs the packs in tests/ingame/fixtures/shaderpacks"]
+    fn fixture_packs_compile() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/ingame/fixtures/shaderpacks");
+        let mut failed = 0;
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Ok(pack) = ShaderPack::open(&path) else {
+                continue;
+            };
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let mut ok = 0;
+            use prelude::Geometry as G;
+            let mut programs: Vec<(String, Geometry)> = [
+                ("gbuffers_basic", G::Entity),
+                ("gbuffers_textured", G::Particle),
+                ("gbuffers_terrain", G::Terrain),
+                ("gbuffers_water", G::Water),
+                ("gbuffers_entities", G::Entity),
+                ("gbuffers_block", G::BlockEntity),
+                ("gbuffers_skybasic", G::Sky),
+                ("gbuffers_skytextured", G::Sky),
+                ("shadow", G::Terrain),
+                ("final", G::Final),
+            ]
+            .into_iter()
+            .map(|(n, g)| (n.to_owned(), g))
+            .collect();
+            for stage in ["prepare", "deferred", "composite"] {
+                for n in std::iter::once(String::new()).chain((1..=15).map(|i| i.to_string())) {
+                    programs.push((format!("{stage}{n}"), G::FullScreen));
+                }
+            }
+            for (program, geometry) in &programs {
+                let Ok(Some(text)) = pack.program("", program) else {
+                    continue;
+                };
+                match compile(&text, *geometry, AlphaTest::OFF) {
+                    Ok(_) => ok += 1,
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("{name}: {program}: {}", first_lines(&e.to_string()));
+                    }
+                }
+            }
+            for stage in [
+                "setup",
+                "begin",
+                "shadowcomp",
+                "prepare",
+                "deferred",
+                "composite",
+            ] {
+                for n in std::iter::once(String::new()).chain((1..=15).map(|i| i.to_string())) {
+                    let csh = format!("{stage}{n}");
+                    ok += pack.compute_programs("", &csh).len();
+                }
+            }
+            eprintln!("{name}: {ok} programs compiled");
+        }
+        eprintln!("{failed} failed");
+    }
+
+    fn first_lines(s: &str) -> String {
+        s.lines().take(4).collect::<Vec<_>>().join(" | ")
     }
 }

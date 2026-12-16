@@ -1362,6 +1362,7 @@ impl Renderer {
             .upload(device, frame, moving_blocks);
         let terrain_box = pack.shadow_settings().terrain_box();
         let view_planes = self.camera.frustum_planes();
+        let view_cull = pack.shadow_view_cull();
         let shadow_planes = pack.shadow_view_projection().map(|shadow| {
             let planes = Camera::planes_from_view_projection(shadow);
             let light =
@@ -1375,13 +1376,14 @@ impl Renderer {
                 eye,
                 light,
                 terrain_box,
-                &view_planes,
+                view_cull.then_some(&view_planes),
             );
             planes
         });
 
         let chunks = &self.chunk_buffers;
         let moving_blocks = &self.moving_block_buffers;
+        let cutout_prepass = !rhi::perf_off("cutout_prepass");
         let terrain = |pack: &mut PackRenderer, geometry, view| {
             if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
             {
@@ -1403,7 +1405,28 @@ impl Renderer {
                         0,
                         bytemuck::bytes_of(&reference),
                     );
-                    chunks.draw_indirect(&pass, frame, layer, view);
+                    // Eternal: cutout's depth first, then shading over it
+                    // (`Program::cutout`).
+                    if layer == Layer::Cutout
+                        && let Some((pre, _)) = binding.cutout.filter(|_| cutout_prepass)
+                    {
+                        pass.set_pipeline(&pre);
+                        chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
+                            pack.bind_arena(device, &pass, id, v)
+                        });
+                        pass.set_bind_group(2, pack.sprite_group());
+                        moving_blocks.draw(&pass, frame, layer);
+                    }
+                    if layer == Layer::Cutout
+                        && let Some((_, main)) = binding.cutout.filter(|_| cutout_prepass)
+                    {
+                        pass.set_pipeline(&main);
+                    }
+                    // Eternal: each arena's vertices bound for `at_midBlock`.
+                    chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
+                        pack.bind_arena(device, &pass, id, v)
+                    });
+                    pass.set_bind_group(2, pack.sprite_group());
                     moving_blocks.draw(&pass, frame, layer);
                 }
                 pack.end_geometry(encoder, pass, geometry, frame);
@@ -1412,7 +1435,10 @@ impl Renderer {
         let water = |pack: &mut PackRenderer, geometry, view| {
             if let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, geometry) {
                 pass.set_bind_group(3, pack.atlas_group);
-                chunks.draw_indirect(&pass, frame, Layer::Translucent, view);
+                chunks.draw_indirect_with(&pass, frame, Layer::Translucent, view, &mut |id, v| {
+                    pack.bind_arena(device, &pass, id, v)
+                });
+                pass.set_bind_group(2, pack.sprite_group());
                 moving_blocks.draw(&pass, frame, Layer::Translucent);
                 pack.end_geometry(encoder, pass, geometry, frame);
             }
@@ -1480,6 +1506,8 @@ impl Renderer {
         // Iris's shadow pass: terrain, entities and block entities from the
         // sun or moon, `shadowtex1` copied before its translucents.
         // TODO: `shadowDistanceRenderMul` and `entityShadowDistanceMul`.
+        // Eternal: the pack's `setup` and `begin` compute programs.
+        pack.begin_compute(device, encoder, frame);
         if let Some(planes) = shadow_planes {
             terrain(&mut pack, PackGeometry::ShadowTerrain, View::Shadow);
             let casters = DrawTarget::Shadow(pack.shadow_casters);
@@ -1502,10 +1530,18 @@ impl Renderer {
                     .draws(&self.camera, sky, pack.sun_path_rotation()),
             )
             .collect();
-        pack.draw_sky(device, encoder, frame, &self.sky_pipeline, &draws);
+        let sky_first = rhi::perf_off("sky_late");
+        if sky_first {
+            pack.draw_sky(device, encoder, frame, &self.sky_pipeline, &draws);
+        }
 
         let frustum = self.camera.frustum_planes();
         terrain(&mut pack, PackGeometry::Terrain, View::Camera);
+        // Eternal: the sky after opaque terrain, on the far plane: the depth
+        // test skips every pixel terrain covers.
+        if !sky_first {
+            pack.draw_sky(device, encoder, frame, &self.sky_pipeline, &draws);
+        }
         draw_entities(
             &mut pack,
             PackGeometry::Entities,

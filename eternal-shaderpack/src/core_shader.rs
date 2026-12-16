@@ -243,6 +243,7 @@ pub fn compile_core(
         },
         false,
         AlphaTest::OFF,
+        &[],
     )?;
     Ok(CoreProgram {
         vertex: compile::compile(ShaderStage::Vertex, &translated.vertex)?,

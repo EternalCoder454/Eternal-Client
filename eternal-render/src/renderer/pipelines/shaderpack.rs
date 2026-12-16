@@ -22,11 +22,12 @@ use crate::renderer::pipelines::sky::{
 use crate::renderer::rhi::{self, TextureTransition, TextureUse};
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, util};
 use crate::shaderpack::alpha_test::AlphaTest;
+use crate::shaderpack::compute::CompiledCompute;
 use crate::shaderpack::directives::{
     BufferSettings, ShadowSettings, TargetSettings, buffer_index, shadow_buffer_index,
 };
 use crate::shaderpack::expr::Value;
-use crate::shaderpack::glsl::translate::{SamplerKind, UniformType};
+use crate::shaderpack::glsl::translate::{SamplerKind, Translated, UniformType};
 use crate::shaderpack::prelude::Geometry;
 use crate::shaderpack::programs::{Gbuffers, Stage};
 use crate::shaderpack::uniforms::CustomUniforms;
@@ -252,6 +253,9 @@ pub struct PackBinding {
     pub pipeline: rhi::backend::RenderPipeline,
     /// The program's second pipeline state, if it has one.
     pub variant: Option<rhi::backend::RenderPipeline>,
+    /// Eternal: cutout terrain's depth pre-pass and its shading pass over
+    /// that depth ([`Program::cutout`]).
+    pub cutout: Option<(rhi::backend::RenderPipeline, rhi::backend::RenderPipeline)>,
     pub sets: [rhi::backend::BindGroup; 3],
 }
 
@@ -338,6 +342,12 @@ struct Program {
     /// `gbuffers_entities_translucent`'s back-face culled one for
     /// `entityTranslucentCull`.
     variant: Option<rhi::backend::RenderPipeline>,
+    /// Eternal: `gbuffers_terrain`'s cutout pair. The first draws depth only
+    /// (no colour written, so the driver drops the shading and keeps the
+    /// alpha test); the second, with early depth tests and no depth write,
+    /// then shades each visible leaf pixel once instead of every stacked
+    /// layer of leaves.
+    cutout: Option<(rhi::backend::RenderPipeline, rhi::backend::RenderPipeline)>,
     layout: rhi::backend::PipelineLayout,
     uniform_layout: rhi::backend::BindGroupLayout,
     sampler_layout: rhi::backend::BindGroupLayout,
@@ -362,6 +372,40 @@ impl Program {
     fn destroy_sampler_sets(&mut self, device: &rhi::backend::Device) {
         util::destroy_bind_groups(device, self.sampler_sets.drain(..).map(|(_, set)| set));
     }
+}
+
+/// Eternal: frames an arena's set may go unbound before it's freed, well
+/// past the frames in flight.
+const ARENA_SET_FRAMES: u32 = 16;
+
+/// Eternal: one compiled compute program on the GPU.
+struct ComputeProgram {
+    pipeline: rhi::backend::ComputePipeline,
+    layout: rhi::backend::PipelineLayout,
+    uniform_layout: rhi::backend::BindGroupLayout,
+    sampler_layout: rhi::backend::BindGroupLayout,
+    uniform_buffers: Vec<rhi::backend::Buffer>,
+    uniform_sets: Vec<rhi::backend::BindGroup>,
+    sampler_sets: Vec<(SamplerBindings, rhi::backend::BindGroup)>,
+    compiled: CompiledCompute,
+}
+
+/// Eternal: a program's name without its folder (`world0/deferred1` →
+/// `deferred1`).
+fn program_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Eternal: the names compute programs run under, besides the stages':
+/// `setup` once, `begin` every frame and `shadowcomp` after the shadow
+/// pass, each with its numbered followers.
+fn compute_names() -> impl Iterator<Item = String> {
+    ["setup", "begin", "shadowcomp"]
+        .into_iter()
+        .flat_map(|base| {
+            std::iter::once(base.to_owned()).chain((1..100).map(move |i| format!("{base}{i}")))
+        })
+        .chain(Stage::ALL.into_iter().flat_map(Stage::names))
 }
 
 /// The shadow pass's targets, when the pack has a `shadow` program.
@@ -483,6 +527,23 @@ pub struct PackRenderer {
     /// Eternal: a 1x1x1 zero volume, what 3D samplers (a pack's custom
     /// images, which have no storage yet) read.
     zero_volume: rhi::backend::Texture,
+    /// Eternal: `normals` and `specular` without LabPBR maps.
+    flat_normal: rhi::backend::Texture,
+    black: rhi::backend::Texture,
+    /// Eternal: the pack's `image.*` storage images.
+    images: super::shaderpack_images::PackImages,
+    /// Eternal: the pack's `bufferObject.*` storage buffers.
+    buffer_objects: super::shaderpack_images::PackBuffers,
+    /// Eternal: the pack's compute programs, by the name they run under.
+    compute: BTreeMap<String, Vec<ComputeProgram>>,
+    /// Eternal: the `setup` compute programs have run.
+    setup_done: bool,
+    /// Eternal: set 2 for each terrain arena, by its id: the sprites, block
+    /// states and that arena's vertices, with the frame it was last bound
+    /// in. One unused for [`ARENA_SET_FRAMES`] frames is freed.
+    arena_sets: std::collections::HashMap<u64, (rhi::backend::BindGroup, u32)>,
+    /// Eternal: the atlas's sprite rectangles, binding 0 of set 2.
+    sprite_rects: rhi::backend::BindingResource,
     far_depth: rhi::backend::Texture,
     nearest: rhi::backend::Sampler,
     linear: rhi::backend::Sampler,
@@ -509,6 +570,10 @@ pub struct PackRenderer {
     final_pass: Option<Program>,
     lightmap: (rhi::backend::TextureHandle, rhi::backend::Sampler),
     shadow_settings: ShadowSettings,
+    /// Eternal: `shadow.culling`: whether the shadow pass may skip what
+    /// can't shadow the camera's view. A pack that voxelizes its shadow pass
+    /// (colored light behind the camera) turns it off.
+    shadow_view_cull: bool,
     pub shadow_casters: ShadowCasters,
     /// Iris's `sky` directive: whether the sky starts with the horizon.
     pub horizon: bool,
@@ -539,9 +604,17 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
     // Signed-normalised formats aren't always renderable in Vulkan; a float
     // format of the same channels keeps their sign.
     // TODO: integer formats, which also need integer samplers.
+    let narrow = |f| rhi::backend::color_renderable(f) && !rhi::perf_off("formats");
     match name.unwrap_or("RGBA8") {
         "R8" => F::R8Unorm,
         "RG8" => F::Rg8Unorm,
+        // Eternal: the narrow formats as the pack asked, where the device
+        // renders them; every later pass reads them, so at 4K the bytes per
+        // pixel are most of their cost.
+        "R16" if narrow(F::R16Unorm) => F::R16Unorm,
+        "RG16" if narrow(F::Rg16Unorm) => F::Rg16Unorm,
+        "R8_SNORM" if narrow(F::R8Snorm) => F::R8Snorm,
+        "RG8_SNORM" if narrow(F::Rg8Snorm) => F::Rg8Snorm,
         "RGBA16" | "RGB16" | "RGBA12" | "RGB12" | "RG16" | "R16" => F::Rgba16Unorm,
         "RGB10_A2" => F::Rgb10a2Unorm,
         "R16F" | "R8_SNORM" | "R16_SNORM" => F::R16Float,
@@ -556,6 +629,19 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
         "RG32F" => F::Rg32Float,
         "RGBA32F" | "RGB32F" => F::Rgba32Float,
         "R11F_G11F_B10F" => F::Rg11b10Float,
+        // Eternal: integer buffers; the narrower signed ones widen.
+        "R8UI" => F::R8Uint,
+        "RG8UI" => F::Rg8Uint,
+        "RGBA8UI" | "RGB8UI" => F::Rgba8Uint,
+        "R16UI" => F::R16Uint,
+        "RG16UI" => F::Rg16Uint,
+        "RGBA16UI" | "RGB16UI" => F::Rgba16Uint,
+        "R32UI" => F::R32Uint,
+        "RG32UI" => F::Rg32Uint,
+        "RGBA32UI" | "RGB32UI" => F::Rgba32Uint,
+        "R8I" | "R16I" | "R32I" => F::R32Sint,
+        "RG8I" | "RG16I" | "RG32I" => F::Rg32Sint,
+        "RGBA8I" | "RGB8I" | "RGBA16I" | "RGB16I" | "RGBA32I" | "RGB32I" => F::Rgba32Sint,
         _ => F::Rgba8Unorm,
     }
 }
@@ -567,6 +653,8 @@ pub struct PackPrograms {
     gbuffers: Vec<(PackGeometry, CompiledProgram)>,
     full_screen: [Vec<CompiledProgram>; Stage::ALL.len()],
     final_pass: CompiledProgram,
+    /// Eternal: the compute programs, by the name they run under.
+    compute: Vec<(String, Vec<CompiledCompute>)>,
 }
 
 impl PackPrograms {
@@ -615,11 +703,19 @@ impl PackPrograms {
             .and_then(|t| shaderpack::compile(&t, Geometry::Final, AlphaTest::OFF))
             .map_err(|e| e.to_string())?;
 
+        let compute = compute_names()
+            .map(|name| {
+                let programs = pack.compute_programs(dimension, &name);
+                (name, programs)
+            })
+            .filter(|(_, programs)| !programs.is_empty())
+            .collect();
         Ok(Self {
             shadow_casters,
             gbuffers,
             full_screen,
             final_pass,
+            compute,
         })
     }
 }
@@ -669,6 +765,7 @@ impl PackRenderer {
             gbuffers,
             full_screen,
             final_pass,
+            compute,
         } = programs;
         // Targets: every buffer a program writes or reads, set up by the
         // `const` settings across all of them.
@@ -756,6 +853,9 @@ impl PackRenderer {
             &[
                 rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
                 rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+                // Eternal: the arena's vertices, which `at_midBlock` finds
+                // each quad's block from.
+                rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
             ],
         );
         let mut block_states = rhi::backend::Buffer::new(
@@ -768,6 +868,8 @@ impl PackRenderer {
         // Until the game hands over the table: no ids, full shade.
         block_states.zero();
         block_states.write(bytemuck::bytes_of(&[1.0f32, 0.0, 0.0, 0.0]));
+        let sprite_rects =
+            rhi::backend::BindingResource::storage(&atlas.sprite_rects, atlas.sprite_rects_bytes());
         let sprite_group = device.create_bind_group(
             sprite_layout,
             &[
@@ -782,6 +884,9 @@ impl PackRenderer {
                     1,
                     rhi::backend::BindingResource::storage(&block_states, BLOCK_STATES_BYTES),
                 ),
+                // Eternal: no arena: too short for a quad, so `at_midBlock`
+                // reads zero (moving blocks, before the first arena).
+                (2, rhi::backend::BindingResource::storage(&block_states, 16)),
             ],
         );
         let albedo_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
@@ -819,6 +924,23 @@ impl PackRenderer {
             linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
             white: create_white(device),
             zero_volume: create_zero_volume(device),
+            flat_normal: util::create_sampled_texture(
+                device,
+                "pack_flat_normal",
+                &[127, 127, 255, 255],
+                1,
+                1,
+            ),
+            black: util::create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
+            images: super::shaderpack_images::PackImages::new(device, &pack.images, extent),
+            buffer_objects: super::shaderpack_images::PackBuffers::new(
+                device,
+                pack.buffer_objects(extent.width, extent.height),
+            ),
+            compute: BTreeMap::new(),
+            setup_done: false,
+            arena_sets: Default::default(),
+            sprite_rects,
             far_depth: create_far_depth(device),
             nearest,
             linear,
@@ -838,6 +960,7 @@ impl PackRenderer {
             final_pass: None,
             lightmap: lightmap.texture(),
             shadow_settings: settings.shadow.clone(),
+            shadow_view_cull: shadow_view_cull(pack.property("shadow.culling")),
             shadow_casters,
             horizon: pack.property_bool("sky", true),
             shadow_targets,
@@ -857,7 +980,8 @@ impl PackRenderer {
             if size != BufferSize::Screen {
                 tracing::info!("Shader pack buffer colortex{index}: size {size:?}");
             }
-            let mipped = mipmapped.contains(&index);
+            // Eternal: integer buffers can't be filtered into mips.
+            let mipped = mipmapped.contains(&index) && !format.is_integer();
             let clear = buffer_clear(
                 colortex,
                 index,
@@ -885,7 +1009,10 @@ impl PackRenderer {
             );
         }
 
-        match this.build_programs(device, gbuffers, full_screen, final_pass) {
+        match this
+            .build_programs(device, gbuffers, full_screen, final_pass)
+            .and_then(|()| this.build_compute(device, compute))
+        {
             Ok(()) => {
                 tracing::info!(
                     "Shader pack programs built; {} KB of SPIR-V and source freed",
@@ -928,6 +1055,161 @@ impl PackRenderer {
         self.final_pass =
             Some(self.build(device, final_pass, self.swapchain_targets, None, vec![0])?);
         Ok(())
+    }
+
+    /// Eternal: the compute programs' pipelines. One that can't be made is
+    /// left out with a warning, as Iris skips a program that fails.
+    fn build_compute(
+        &mut self,
+        device: &rhi::backend::Device,
+        compute: Vec<(String, Vec<CompiledCompute>)>,
+    ) -> Result<(), String> {
+        for (name, programs) in compute {
+            let built: Vec<_> = programs
+                .into_iter()
+                .map(|compiled| self.compute_program(device, compiled))
+                .collect();
+            if !built.is_empty() {
+                tracing::info!("Shader pack: {} compute program(s) for {name}", built.len());
+                self.compute.insert(name, built);
+            }
+        }
+        Ok(())
+    }
+
+    fn compute_program(
+        &self,
+        device: &rhi::backend::Device,
+        compiled: CompiledCompute,
+    ) -> ComputeProgram {
+        let uniform_layout = rhi::backend::create_bind_group_layout(
+            device,
+            &[rhi::BindGroupLayoutEntry::uniform(
+                rhi::ShaderStages::COMPUTE,
+            )],
+        );
+        let sampler_entries: Vec<_> = compiled
+            .interface
+            .samplers
+            .iter()
+            .flat_map(|_| {
+                [
+                    rhi::BindGroupLayoutEntry::texture(rhi::ShaderStages::COMPUTE),
+                    rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::COMPUTE),
+                ]
+            })
+            .collect();
+        let sampler_layout = rhi::backend::create_bind_group_layout(device, &sampler_entries);
+        let mut sets = vec![
+            uniform_layout,
+            sampler_layout,
+            self.empty_layout,
+            self.empty_layout,
+        ];
+        sets.extend(self.storage_layouts());
+        let layout = rhi::backend::create_pipeline_layout(device, &sets, None);
+        let pipeline = rhi::backend::create_compute_pipeline(
+            device,
+            layout,
+            &compiled.path,
+            bytemuck::cast_slice(&compiled.spirv),
+        );
+        let uniform_size = u64::from(compiled.interface.uniform_size);
+        let uniform_buffers = util::create_per_frame_host_buffers(
+            device,
+            uniform_size,
+            rhi::BufferUsages::UNIFORM,
+            "pack_compute_uniforms",
+        );
+        let uniform_sets = uniform_buffers
+            .iter()
+            .map(|buffer| {
+                device.create_bind_group(
+                    uniform_layout,
+                    &[(
+                        0,
+                        rhi::backend::BindingResource::uniform(buffer, uniform_size),
+                    )],
+                )
+            })
+            .collect();
+        ComputeProgram {
+            pipeline,
+            layout,
+            uniform_layout,
+            sampler_layout,
+            uniform_buffers,
+            uniform_sets,
+            sampler_sets: Vec::new(),
+            compiled,
+        }
+    }
+
+    /// Eternal: runs the compute programs under `name`, each after what was
+    /// drawn and stored before it.
+    fn run_compute(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+        name: &str,
+    ) {
+        let Some(count) = self.compute.get(name).map(Vec::len) else {
+            return;
+        };
+        let stage = name
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_owned();
+        for i in 0..count {
+            let p = &self.compute[name][i];
+            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage);
+            let groups = p.compiled.work_groups.count(
+                p.compiled.local_size,
+                self.extent.width,
+                self.extent.height,
+            );
+            let storage = self.storage_groups();
+            let empty = self.empty_group;
+            let p = &mut self.compute.get_mut(name).expect("counted")[i];
+            let layout = p.sampler_layout;
+            let sampler_set = cached_set(&mut p.sampler_sets, bindings, |bindings| {
+                device.create_bind_group(layout, bindings)
+            });
+            let mut sets = vec![p.uniform_sets[frame], sampler_set, empty, empty];
+            sets.extend(storage);
+            // What the passes before drew or stored, read here.
+            encoder.transition_buffers_many(&[
+                (rhi::BufferUse::ColorOutput, rhi::BufferUse::AnyShader),
+                (rhi::BufferUse::AnyShader, rhi::BufferUse::AnyShader),
+            ]);
+            encoder.dispatch_sets(&p.pipeline, &sets, groups);
+        }
+        self.images.barrier(encoder);
+    }
+
+    /// Eternal: the compute programs that open a frame: `setup` on the
+    /// first, `begin` on every one. Called before the shadow pass.
+    pub fn begin_compute(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+    ) {
+        self.prune_arena_sets(device);
+        if self.compute.is_empty() {
+            return;
+        }
+        if !std::mem::replace(&mut self.setup_done, true) {
+            for name in compute_names().take_while(|n| n.starts_with("setup")) {
+                self.run_compute(device, encoder, frame, &name);
+            }
+        }
+        for name in compute_names()
+            .skip_while(|n| !n.starts_with("begin"))
+            .take_while(|n| n.starts_with("begin"))
+        {
+            self.run_compute(device, encoder, frame, &name);
+        }
     }
 
     /// Eternal: the table terrain looks `mc_Entity` and the flat shade up
@@ -1049,16 +1331,16 @@ impl PackRenderer {
             }),
             _ => None,
         };
-        let layout = rhi::backend::create_pipeline_layout(
-            device,
-            &[
-                uniform_layout,
-                sampler_layout,
-                resources,
-                self.albedo_layout,
-            ],
-            push_constants,
-        );
+        // Eternal: the pack's storage images, set 4 of every program when
+        // the pack has any, so one bind serves them all.
+        let mut sets = vec![
+            uniform_layout,
+            sampler_layout,
+            resources,
+            self.albedo_layout,
+        ];
+        sets.extend(self.storage_layouts());
+        let layout = rhi::backend::create_pipeline_layout(device, &sets, push_constants);
         let vertex = bytemuck::cast_slice(&compiled.vertex);
         let fragment = bytemuck::cast_slice(&compiled.fragment);
         let entity_buffers = crate::renderer::pipelines::entity_renderer::INSTANCED_BUFFERS;
@@ -1143,6 +1425,20 @@ impl PackRenderer {
             }),
             _ => None,
         };
+        // Eternal: cutout terrain's depth pre-pass and shading pass.
+        let cutout = early_fragment.as_deref().map(|early| {
+            (
+                rhi::RenderPipelineDesc {
+                    write_color: false,
+                    ..desc
+                },
+                rhi::RenderPipelineDesc {
+                    fragment_shader: bytemuck::cast_slice(early),
+                    depth: Some(rhi::DepthState::READ_ONLY),
+                    ..desc
+                },
+            )
+        });
         let pipelines = rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
             .and_then(|pipeline| {
                 let variant = variant
@@ -1151,9 +1447,23 @@ impl PackRenderer {
                     })
                     .transpose()
                     .inspect_err(|_| pipeline.destroy(device))?;
-                Ok((pipeline, variant))
+                // A device that can't make the pair just shades cutout the
+                // usual way.
+                let cutout = cutout.and_then(|(pre, main)| {
+                    let pre =
+                        rhi::backend::try_create_render_pipeline(device, targets, layout, &pre)
+                            .ok()?;
+                    match rhi::backend::try_create_render_pipeline(device, targets, layout, &main) {
+                        Ok(main) => Some((pre, main)),
+                        Err(_) => {
+                            pre.destroy(device);
+                            None
+                        }
+                    }
+                });
+                Ok((pipeline, variant, cutout))
             });
-        let (pipeline, variant) = match pipelines {
+        let (pipeline, variant, cutout) = match pipelines {
             Ok(pipelines) => pipelines,
             Err(e) => {
                 layout.destroy(device);
@@ -1199,6 +1509,7 @@ impl PackRenderer {
         Ok(Program {
             pipeline,
             variant,
+            cutout,
             layout,
             uniform_layout,
             sampler_layout,
@@ -1230,19 +1541,15 @@ impl PackRenderer {
     /// What each of a program's samplers reads, by Iris's names.
     fn sampler_bindings(
         &self,
-        compiled: &CompiledProgram,
+        interface: &Translated,
         mipmapped: &[u8],
         full_screen: bool,
         stage: &str,
     ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
-        let watershadow = compiled
-            .interface
-            .samplers
-            .iter()
-            .any(|s| s.name == "watershadow");
-        for s in &compiled.interface.samplers {
+        let watershadow = interface.samplers.iter().any(|s| s.name == "watershadow");
+        for s in &interface.samplers {
             let name = s.name.as_str();
             let colortex = buffer_index(name)
                 .or((full_screen && matches!(name, "tex" | "texture")).then_some(0));
@@ -1256,7 +1563,9 @@ impl PackRenderer {
                 (texture.handle(), self.linear_repeat)
             } else if let Some(buffer) = colortex.and_then(|i| self.buffers.get(&i)) {
                 // Eternal: through its mips where the program asks for them.
-                let sampler = if buffer.mips > 1 && mipmapped.contains(&colortex.unwrap_or(0)) {
+                let sampler = if buffer.format.is_integer() {
+                    self.nearest // Eternal: integer formats can't be filtered
+                } else if buffer.mips > 1 && mipmapped.contains(&colortex.unwrap_or(0)) {
                     self.linear_mipped
                 } else {
                     self.linear
@@ -1264,6 +1573,12 @@ impl PackRenderer {
                 (buffer.textures[buffer.current].handle(), sampler)
             } else if let Some(shadow) = self.shadow_map(name, watershadow) {
                 shadow
+            } else if let Some((texture, integer)) = self.images.sampled(name) {
+                // Eternal: a pack image, read in the layout it stays in.
+                let sampler = if integer { self.nearest } else { self.linear };
+                bindings.push((s.binding, R::TextureGeneral(texture)));
+                bindings.push((s.binding + 1, R::Sampler(sampler)));
+                continue;
             } else {
                 match name {
                     // Geometry passes draw into `depthtex0`, so they read
@@ -1274,6 +1589,10 @@ impl PackRenderer {
                     }
                     "lightmap" => self.lightmap,
                     "noisetex" => (self.noise.handle(), self.linear_repeat),
+                    // Eternal: no LabPBR maps in the resource pack: flat
+                    // normals and no specular, as Iris binds then.
+                    "normals" => (self.flat_normal.handle(), self.nearest),
+                    "specular" => (self.black.handle(), self.nearest),
                     // Eternal: custom images read zero.
                     _ if matches!(
                         s.kind,
@@ -1285,8 +1604,8 @@ impl PackRenderer {
                     _ if s.kind == SamplerKind::Tex2DShadow => {
                         (self.far_depth.handle(), self.shadow)
                     }
-                    // TODO: normals/specular atlases and custom textures;
-                    // they read white until then.
+                    // TODO: the resource pack's LabPBR atlases and custom
+                    // textures; they read white until then.
                     _ => (self.white.handle(), self.nearest),
                 }
             };
@@ -1330,7 +1649,8 @@ impl PackRenderer {
             _ => {
                 let i = shadow_buffer_index(name)?;
                 let color = targets.colors.get(&i)?;
-                let nearest = settings.color_nearest.get(usize::from(i)) == Some(&true);
+                let nearest = settings.color_nearest.get(usize::from(i)) == Some(&true)
+                    || color.format.is_integer();
                 (color.texture.handle(), filter(nearest))
             }
         })
@@ -1346,6 +1666,12 @@ impl PackRenderer {
     /// Eternal: the pack's shadow settings (distances, resolution).
     pub fn shadow_settings(&self) -> &ShadowSettings {
         &self.shadow_settings
+    }
+
+    /// Whether the shadow cull also drops sections that can't shadow the
+    /// camera's view (`shadow.culling`).
+    pub fn shadow_view_cull(&self) -> bool {
+        self.shadow_view_cull
     }
 
     pub fn shadow_view_projection(&self) -> Option<Mat4> {
@@ -1421,7 +1747,11 @@ impl PackRenderer {
             .chain(self.full_screen.iter_mut().flatten())
             .chain(&mut self.final_pass)
         {
-            let bytes = values.block(&program.compiled, &self.custom);
+            let bytes = values.block(&program.compiled.interface, &self.custom);
+            program.uniform_buffers[frame].write(&bytes);
+        }
+        for program in self.compute.values_mut().flatten() {
+            let bytes = values.block(&program.compiled.interface, &self.custom);
             program.uniform_buffers[frame].write(&bytes);
         }
         self.previous = Some(current);
@@ -1446,7 +1776,7 @@ impl PackRenderer {
         };
         let p = self.program_ref(program)?;
         let mipmapped: &[u8] = if full_screen { &p.mipmapped } else { &[] };
-        let bindings = self.sampler_bindings(&p.compiled, mipmapped, full_screen, stage);
+        let bindings = self.sampler_bindings(&p.compiled.interface, mipmapped, full_screen, stage);
         let program = self.program_mut(program)?;
         let layout = program.sampler_layout;
         Some(cached_set(
@@ -1475,6 +1805,8 @@ impl PackRenderer {
     /// Clears both textures of the buffers that clear each frame, the
     /// shadow buffers that do, and the depth targets.
     pub fn clear(&mut self, encoder: &rhi::backend::CommandEncoder, fog_color: Vec3) {
+        self.images.begin_frame(encoder);
+        self.buffer_objects.begin_frame(encoder);
         let color = |clear| match clear {
             Clear::Keep => None,
             Clear::FogColor => Some(fog_color.extend(1.0).to_array()),
@@ -1484,13 +1816,25 @@ impl PackRenderer {
         let cleared: Vec<(rhi::backend::TextureHandle, [f32; 4])> = self
             .buffers
             .values()
-            .flat_map(|b| b.textures.iter().map(move |t| (t, b.clear)))
+            .flat_map(|b| b.textures.iter().map(move |t| (t, b.clear, b.format)))
             .chain(
                 shadow
                     .into_iter()
-                    .flat_map(|s| s.colors.values().map(|c| (&c.texture, c.clear))),
+                    .flat_map(|s| s.colors.values().map(|c| (&c.texture, c.clear, c.format))),
             )
-            .filter_map(|(t, clear)| Some((t.handle(), color(clear)?)))
+            .filter_map(|(t, clear, format)| {
+                let color = color(clear)?;
+                // Eternal: an integer target reads the clear's bits as
+                // integers.
+                Some((
+                    t.handle(),
+                    if format.is_integer() {
+                        color.map(|c| f32::from_bits(c as i32 as u32))
+                    } else {
+                        color
+                    },
+                ))
+            })
             .collect();
         let depths: Vec<_> = [&self.depth, &self.depth_opaque]
             .into_iter()
@@ -1691,6 +2035,7 @@ impl PackRenderer {
         let binding = PackBinding {
             pipeline: program.pipeline,
             variant: program.variant,
+            cutout: program.cutout,
             sets: [program.uniform_sets[frame], sampler_set, resources],
         };
         let (attachments, depth, extent) = self.geometry_targets(program, geometry.shadow());
@@ -1698,7 +2043,101 @@ impl PackRenderer {
         let mut pass = self.begin(device, encoder, attachments, Some(depth), extent);
         pass.set_pipeline(&binding.pipeline);
         pass.set_bind_groups(0, &binding.sets);
+        self.bind_images(&mut pass);
         Some((pass, binding))
+    }
+
+    /// Eternal: binds set 2 with the arena `id`'s vertices, for terrain's
+    /// `at_midBlock`.
+    pub fn bind_arena(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &rhi::backend::RenderPassEncoder,
+        id: u64,
+        vertices: &rhi::backend::Buffer,
+    ) {
+        let Some(states) = &self.block_states else {
+            return;
+        };
+        let frame = self.frame_counter;
+        let layout = self.sprite_layout;
+        let sprites = self.sprite_rects;
+        let entry = self.arena_sets.entry(id).or_insert_with(|| {
+            let group = device.create_bind_group(
+                layout,
+                &[
+                    (0, sprites),
+                    (
+                        1,
+                        rhi::backend::BindingResource::storage(states, BLOCK_STATES_BYTES),
+                    ),
+                    (
+                        2,
+                        rhi::backend::BindingResource::storage(vertices, vertices.size()),
+                    ),
+                ],
+            );
+            (group, frame)
+        });
+        entry.1 = frame;
+        pass.set_bind_group(2, entry.0);
+    }
+
+    /// Eternal: set 2 with no arena's vertices, for what isn't arena
+    /// terrain (moving blocks).
+    pub fn sprite_group(&self) -> rhi::backend::BindGroup {
+        self.sprite_group
+    }
+
+    /// Eternal: frees the arena sets no frame has bound for a while (their
+    /// arena gone), once no frame in flight can still use them.
+    fn prune_arena_sets(&mut self, device: &rhi::backend::Device) {
+        let now = self.frame_counter;
+        let stale: Vec<u64> = self
+            .arena_sets
+            .iter()
+            .filter(|(_, (_, last))| now.wrapping_sub(*last) > ARENA_SET_FRAMES)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in stale {
+            if let Some((group, _)) = self.arena_sets.remove(&id) {
+                util::destroy_bind_groups(device, [group]);
+            }
+        }
+    }
+
+    /// Eternal: binds the pack's storage images at their set, when it has
+    /// any (every program's layout has the set then).
+    fn bind_images(&self, pass: &mut rhi::backend::RenderPassEncoder) {
+        let groups = self.storage_groups();
+        if !groups.is_empty() {
+            pass.set_bind_groups(super::shaderpack_images::IMAGE_SET, &groups);
+        }
+    }
+
+    /// Eternal: the layouts after set 3: the images' (set 4) when the pack
+    /// has images or buffers, then the buffers' (set 5) when it has those.
+    fn storage_layouts(&self) -> Vec<rhi::backend::BindGroupLayout> {
+        let mut layouts = Vec::new();
+        if self.images.any() || self.buffer_objects.any() {
+            layouts.push(self.images.layout);
+        }
+        if self.buffer_objects.any() {
+            layouts.push(self.buffer_objects.layout);
+        }
+        layouts
+    }
+
+    /// Eternal: the sets for [`Self::storage_layouts`].
+    fn storage_groups(&self) -> Vec<rhi::backend::BindGroup> {
+        let mut groups = Vec::new();
+        if self.images.any() || self.buffer_objects.any() {
+            groups.extend(self.images.group());
+        }
+        if self.buffer_objects.any() {
+            groups.extend(self.buffer_objects.group());
+        }
+        groups
     }
 
     /// Ends a [`Self::begin_geometry`] pass, leaving its targets readable.
@@ -1714,6 +2153,8 @@ impl PackRenderer {
             let (attachments, depth, _) = self.geometry_targets(program, geometry.shadow());
             self.transition(encoder, &attachments, Some(depth), false);
         }
+        // Eternal: what it stored in the pack's images, for the next pass.
+        self.images.barrier(encoder);
         // Eternal: ETERNAL_PACK_STAMPS=1 times each geometry pass.
         if detail_stamps()
             && let Some(timer) = &mut self.gpu_timer
@@ -1769,6 +2210,15 @@ impl PackRenderer {
         if let Some(timer) = &mut self.gpu_timer {
             timer.stamp(encoder, frame, before);
         }
+        // Eternal: `shadowcomp` runs after the shadow pass, before prepare.
+        if stage == Stage::Prepare && !self.compute.is_empty() {
+            for name in compute_names()
+                .skip_while(|n| !n.starts_with("shadowcomp"))
+                .take_while(|n| n.starts_with("shadowcomp"))
+            {
+                self.run_compute(device, encoder, frame, &name);
+            }
+        }
         self.run_stage_passes(device, encoder, frame, stage);
         if let Some(timer) = &mut self.gpu_timer {
             timer.stamp(encoder, frame, after);
@@ -1782,13 +2232,41 @@ impl PackRenderer {
         frame: usize,
         stage: Stage,
     ) {
-        for i in 0..self.full_screen[stage as usize].len() {
-            let program = ProgramRef::FullScreen(stage, i);
-            let Some(sampler_set) = self.bind_samplers(device, program, true) else {
+        // Eternal: each name's compute programs (`deferred1.csh`), then its
+        // full-screen one (`deferred1.fsh`), in Iris's order.
+        let mut next = 0;
+        for name in stage.names() {
+            self.run_compute(device, encoder, frame, &name);
+            let Some(p) = self.full_screen[stage as usize].get(next) else {
+                if self.compute.is_empty() {
+                    break;
+                }
                 continue;
             };
-            let Some(p) = self.program_ref(program) else {
+            if program_name(&p.compiled.path) != name {
                 continue;
+            }
+            self.run_full_screen_program(device, encoder, frame, stage, next);
+            next += 1;
+        }
+    }
+
+    /// Eternal: one full-screen program of `stage`'s, the `i`th it has.
+    fn run_full_screen_program(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+        stage: Stage,
+        i: usize,
+    ) {
+        {
+            let program = ProgramRef::FullScreen(stage, i);
+            let Some(sampler_set) = self.bind_samplers(device, program, true) else {
+                return;
+            };
+            let Some(p) = self.program_ref(program) else {
+                return;
             };
             let (pipeline, uniform_set, written, scale) = (
                 p.pipeline,
@@ -1841,9 +2319,11 @@ impl PackRenderer {
                 0,
                 &[uniform_set, sampler_set, self.empty_group, self.atlas_group],
             );
+            self.bind_images(&mut pass);
             pass.draw(3, 1, 0, 0);
             pass.end();
             self.transition(encoder, &attachments, None, false);
+            self.images.barrier(encoder);
             // Eternal: ETERNAL_PACK_STAMPS=1 times each full-screen program.
             if detail_stamps()
                 && let Some(timer) = &mut self.gpu_timer
@@ -1881,6 +2361,7 @@ impl PackRenderer {
                 self.atlas_group,
             ],
         );
+        self.bind_images(pass);
         pass.draw(3, 1, 0, 0);
     }
 
@@ -1904,6 +2385,8 @@ impl PackRenderer {
             buffer.current = 0;
         }
         self.previous = None;
+        // Eternal: screen-relative pack images follow the screen.
+        self.images.resize(device, extent);
         // The sets point at the textures just replaced.
         for program in self
             .geometry
@@ -1912,6 +2395,9 @@ impl PackRenderer {
             .chain(&mut self.final_pass)
         {
             program.destroy_sampler_sets(device);
+        }
+        for program in self.compute.values_mut().flatten() {
+            util::destroy_bind_groups(device, program.sampler_sets.drain(..).map(|(_, set)| set));
         }
     }
 
@@ -1926,6 +2412,10 @@ impl PackRenderer {
             program.pipeline.destroy(device);
             if let Some(variant) = program.variant {
                 variant.destroy(device);
+            }
+            if let Some((pre, main)) = program.cutout {
+                pre.destroy(device);
+                main.destroy(device);
             }
             program.layout.destroy(device);
             util::destroy_buffers(device, &mut program.uniform_buffers);
@@ -1954,6 +2444,8 @@ impl PackRenderer {
             &mut self.noise,
             &mut self.white,
             &mut self.zero_volume,
+            &mut self.flat_normal,
+            &mut self.black,
             &mut self.far_depth,
         ] {
             std::mem::take(texture).destroy(device);
@@ -1961,6 +2453,24 @@ impl PackRenderer {
         for (_, _, texture) in std::mem::take(&mut self.stage_textures) {
             texture.destroy(device);
         }
+        util::destroy_bind_groups(
+            device,
+            std::mem::take(&mut self.arena_sets)
+                .into_values()
+                .map(|(group, _)| group),
+        );
+        for program in std::mem::take(&mut self.compute).into_values().flatten() {
+            program.pipeline.destroy(device);
+            program.layout.destroy(device);
+            let mut buffers = program.uniform_buffers;
+            util::destroy_buffers(device, &mut buffers);
+            util::destroy_bind_groups(device, program.uniform_sets);
+            util::destroy_bind_groups(device, program.sampler_sets.into_iter().map(|(_, s)| s));
+            program.uniform_layout.destroy(device);
+            program.sampler_layout.destroy(device);
+        }
+        self.images.destroy(device);
+        self.buffer_objects.destroy(device);
         for sampler in [
             self.nearest,
             self.linear,
@@ -2532,9 +3042,9 @@ impl UniformValues {
 
     /// `compiled`'s uniforms block, std140, from the values it declares:
     /// the pack's custom uniforms first, then the built-in ones.
-    fn block(&self, compiled: &CompiledProgram, custom: &CustomUniforms) -> Vec<u8> {
-        let mut bytes = vec![0u8; compiled.interface.uniform_size as usize];
-        for uniform in &compiled.interface.uniforms {
+    fn block(&self, interface: &Translated, custom: &CustomUniforms) -> Vec<u8> {
+        let mut bytes = vec![0u8; interface.uniform_size as usize];
+        for uniform in &interface.uniforms {
             let name = uniform.name.as_str();
             let Some(value) = custom.get(name).or_else(|| self.get(name)) else {
                 continue;
@@ -2731,5 +3241,27 @@ mod tests {
             m.model_view.transform_point3(Vec3::ZERO),
             Mat4::from_rotation_x(90f32.to_radians()).transform_point3(offset),
         );
+    }
+}
+
+/// Iris's `shadow.culling`: `true` (the default) culls the shadow pass
+/// against the camera's view too; `false`, `distance` and `reversed` keep
+/// everything the shadow camera sees (`reversed` is drawn as `false`).
+fn shadow_view_cull(value: Option<&str>) -> bool {
+    !matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("false" | "distance" | "reversed")
+    )
+}
+
+#[cfg(test)]
+mod shadow_culling_tests {
+    #[test]
+    fn reads_shadow_culling() {
+        assert!(super::shadow_view_cull(None));
+        assert!(super::shadow_view_cull(Some("true")));
+        assert!(!super::shadow_view_cull(Some("false")));
+        assert!(!super::shadow_view_cull(Some(" distance")));
+        assert!(!super::shadow_view_cull(Some("reversed")));
     }
 }

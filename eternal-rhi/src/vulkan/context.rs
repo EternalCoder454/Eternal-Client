@@ -219,6 +219,10 @@ impl Context {
             count: supports_draw_indirect_count(&physical_device),
             multi_draw: physical_device.get_features().multi_draw_indirect == vk::TRUE,
             fragment_stores: physical_device.get_features().fragment_stores_and_atomics == vk::TRUE,
+            vertex_stores: physical_device
+                .get_features()
+                .vertex_pipeline_stores_and_atomics
+                == vk::TRUE,
         };
         tracing::info!("Indirect draws: {indirect_draw:?}");
         // Eternal: anisotropic filtering, for Video Settings.
@@ -244,24 +248,31 @@ impl Context {
                 && features.contains(vk::FormatFeatureFlags::BlitDst)
         };
         super::DEPTH_BLIT.store(depth_blit, std::sync::atomic::Ordering::Relaxed);
-        let snorm8 = {
-            let features = physical_device
-                .get_format_properties(vk::Format::R8G8B8A8Snorm)
-                .optimal_tiling_features;
-            features.contains(
-                vk::FormatFeatureFlags::ColorAttachment
-                    | vk::FormatFeatureFlags::ColorAttachmentBlend
-                    | vk::FormatFeatureFlags::SampledImage
-                    | vk::FormatFeatureFlags::SampledImageFilterLinear,
-            )
-        };
-        super::SNORM8_RENDERABLE.store(snorm8, std::sync::atomic::Ordering::Relaxed);
+        let renderable = super::OPTIONAL_COLOR_FORMATS
+            .iter()
+            .enumerate()
+            .filter(|(_, format)| {
+                physical_device
+                    .get_format_properties(super::texture_format(**format))
+                    .optimal_tiling_features
+                    .contains(
+                        vk::FormatFeatureFlags::ColorAttachment
+                            | vk::FormatFeatureFlags::ColorAttachmentBlend
+                            | vk::FormatFeatureFlags::SampledImage
+                            | vk::FormatFeatureFlags::SampledImageFilterLinear,
+                    )
+            })
+            .fold(0u32, |mask, (bit, _)| mask | 1 << bit);
+        super::set_renderable(renderable);
         let enabled_features = vk::PhysicalDeviceFeatures {
             sampler_anisotropy: anisotropy.into(),
             multi_draw_indirect: indirect_draw.multi_draw.into(),
             draw_indirect_first_instance: vk::TRUE,
             depth_clamp: physical_device.get_features().depth_clamp,
             fragment_stores_and_atomics: indirect_draw.fragment_stores.into(),
+            // Eternal: a shader pack's shadow vertex shader writes its
+            // voxel image (Solas, Rethinking Voxels).
+            vertex_pipeline_stores_and_atomics: indirect_draw.vertex_stores.into(),
             ..Default::default()
         };
         let mut vk12_features = vk::PhysicalDeviceVulkan12Features {

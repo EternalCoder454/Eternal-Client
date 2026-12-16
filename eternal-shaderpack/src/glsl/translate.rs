@@ -29,6 +29,111 @@ pub const SAMPLER_SET: u32 = 1;
 pub const ALBEDO_SET: u32 = 3;
 /// The albedo texture's names in a geometry program.
 const ALBEDO_NAMES: &[&str] = &["gtexture", "texture", "tex"];
+/// Eternal: the pack's storage images (`image.*`), each at its index among
+/// the pack's declarations, so every program shares one layout.
+pub const IMAGE_SET: u32 = 4;
+
+/// Eternal: the pack's storage buffers (`bufferObject.<n>`), each at its
+/// index `n`, the `binding` its `buffer` blocks give.
+pub const BUFFER_SET: u32 = 5;
+
+/// Eternal: moves every `buffer` block to [`BUFFER_SET`], at its own
+/// binding; returns those bindings. A block without one stays as written.
+fn place_buffer_blocks(tu: &mut ast::TranslationUnit) -> BTreeSet<u32> {
+    use ast::{DeclarationData, LayoutQualifierSpecData as L};
+    let mut bindings = BTreeSet::new();
+    for decl in &mut tu.0 {
+        let ExternalDeclarationData::Declaration(d) = &mut decl.content else {
+            continue;
+        };
+        let DeclarationData::Block(block) = &mut d.content else {
+            continue;
+        };
+        let qualifiers = &mut block.content.qualifier.content.qualifiers;
+        let is_buffer = qualifiers.iter().any(|q| {
+            matches!(&q.content, TypeQualifierSpecData::Storage(s)
+                if s.content == StorageQualifierData::Buffer)
+        });
+        if !is_buffer {
+            continue;
+        }
+        for q in qualifiers.iter_mut() {
+            let TypeQualifierSpecData::Layout(layout) = &mut q.content else {
+                continue;
+            };
+            let ids = &mut layout.content.ids;
+            let binding = ids.iter().find_map(|id| match &id.content {
+                L::Identifier(name, Some(value)) if name.0.as_str() == "binding" => {
+                    match &value.content {
+                        ExprData::IntConst(n) => u32::try_from(*n).ok(),
+                        ExprData::UIntConst(n) => Some(*n),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            });
+            let Some(binding) = binding else {
+                continue;
+            };
+            ids.retain(
+                |id| !matches!(&id.content, L::Identifier(name, _) if name.0.as_str() == "set"),
+            );
+            ids.push(
+                L::Identifier(
+                    ast::IdentifierData::from("set").into(),
+                    Some(Box::new(ExprData::IntConst(BUFFER_SET as i32).into())),
+                )
+                .into(),
+            );
+            bindings.insert(binding);
+        }
+    }
+    bindings
+}
+
+/// Eternal: the storage formats a `layout(...)` qualifier and naga take, as
+/// `shaders.properties` spells them.
+const IMAGE_FORMATS: &[&str] = &[
+    "r8",
+    "r8_snorm",
+    "r8ui",
+    "r8i",
+    "rg8",
+    "rg8_snorm",
+    "rg8ui",
+    "rg8i",
+    "rgba8",
+    "rgba8_snorm",
+    "rgba8ui",
+    "rgba8i",
+    "r16",
+    "r16_snorm",
+    "r16ui",
+    "r16i",
+    "r16f",
+    "rg16",
+    "rg16_snorm",
+    "rg16ui",
+    "rg16i",
+    "rg16f",
+    "rgba16",
+    "rgba16_snorm",
+    "rgba16ui",
+    "rgba16i",
+    "rgba16f",
+    "r32ui",
+    "r32i",
+    "r32f",
+    "rg32ui",
+    "rg32i",
+    "rg32f",
+    "rgba32ui",
+    "rgba32i",
+    "rgba32f",
+    "rgb10_a2",
+    "rgb10_a2ui",
+    "r11f_g11f_b10f",
+];
 
 /// One stage's GLSL, already preprocessed.
 pub struct ProgramSource<'a> {
@@ -196,6 +301,20 @@ pub enum ImageKind {
 }
 
 impl ImageKind {
+    /// The GLSL type's name (`uimage3D`).
+    fn type_name(ty: &TypeSpecifierNonArrayData) -> Option<&'static str> {
+        use TypeSpecifierNonArrayData as T;
+        Some(match ty {
+            T::Image2D => "image2D",
+            T::Image3D => "image3D",
+            T::IImage2D => "iimage2D",
+            T::IImage3D => "iimage3D",
+            T::UImage2D => "uimage2D",
+            T::UImage3D => "uimage3D",
+            _ => return None,
+        })
+    }
+
     fn of(ty: &TypeSpecifierNonArrayData) -> Option<Self> {
         use TypeSpecifierNonArrayData as T;
         Some(match ty {
@@ -256,6 +375,12 @@ pub struct Translated {
     pub samplers: Vec<Sampler>,
     /// Fragment outputs, as `location` indices `0..outputs`.
     pub outputs: u32,
+    /// Eternal: whether the program binds the pack's storage images
+    /// ([`IMAGE_SET`]).
+    pub uses_images: bool,
+    /// Eternal: the pack storage buffers its `buffer` blocks bind
+    /// ([`BUFFER_SET`]), by index.
+    pub buffers: BTreeSet<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -333,8 +458,9 @@ struct Globals {
     varyings: Vec<Decl>,
     uniforms: Vec<Decl>,
     samplers: Vec<(String, SamplerKind)>,
-    /// Eternal: Iris custom image uniforms (`image3D`, `uimage2D`, ...).
-    images: Vec<(String, ImageKind)>,
+    /// Eternal: Iris custom image uniforms (`image3D`, `uimage2D`, ...),
+    /// with their GLSL type.
+    images: Vec<(String, ImageKind, &'static str)>,
     /// Fragment `out`s, with their explicit location if any.
     outputs: Vec<(Decl, Option<u32>)>,
 }
@@ -360,9 +486,12 @@ pub fn translate(
     fragment_prelude: Prelude,
     geometry: bool,
     alpha_test: AlphaTest,
+    images: &[crate::images::ImageDecl],
 ) -> Result<Translated, TranslateError> {
     let mut vertex = parse(ShaderStage::Vertex, source.vertex)?;
     let mut fragment = parse(ShaderStage::Fragment, source.fragment)?;
+    let mut buffers = place_buffer_blocks(&mut vertex);
+    buffers.extend(place_buffer_blocks(&mut fragment));
     let mut vertex_globals = lift_globals(ShaderStage::Vertex, &mut vertex)?;
     let mut fragment_globals = lift_globals(ShaderStage::Fragment, &mut fragment)?;
     for varying in builtin_varyings(source) {
@@ -395,14 +524,31 @@ pub fn translate(
         .map(|u| u.name.clone())
         .collect();
 
-    let vertex_outputs = rewrite(ShaderStage::Vertex, &mut vertex, &sampler_names, &bools);
-    let fragment_outputs = rewrite(ShaderStage::Fragment, &mut fragment, &sampler_names, &bools);
+    let (image_text, stubbed) = image_decls(
+        vertex_globals.images.iter().chain(&fragment_globals.images),
+        images,
+    );
+    let uses_images = vertex_globals.images.len() + fragment_globals.images.len() > stubbed.len();
+    let vertex_outputs = rewrite(
+        ShaderStage::Vertex,
+        &mut vertex,
+        &sampler_names,
+        &bools,
+        &stubbed,
+    );
+    let fragment_outputs = rewrite(
+        ShaderStage::Fragment,
+        &mut fragment,
+        &sampler_names,
+        &bools,
+        &stubbed,
+    );
     debug_assert!(vertex_outputs.is_empty());
 
     // Fragment-only varyings go after every slot the vertex ones take.
     let (locations, mut next) = varying_locations(&vertex_globals.varyings);
     let mut shared = shared_decls(&uniforms, uniform_size, &samplers, albedo);
-    shared.push_str(&image_stubs(&vertex_globals, &fragment_globals));
+    shared.push_str(&image_text);
 
     let mut vs = header(vertex_prelude.decls, &shared);
     // The prelude's `main` calls `pomme_attributes` before the pack's.
@@ -472,6 +618,61 @@ pub fn translate(
         uniform_size,
         samplers,
         outputs,
+        uses_images,
+        buffers,
+    })
+}
+
+/// Eternal: a pack's compute program (`shadowcomp.csh`, ...) as Vulkan
+/// GLSL: the same uniforms block, samplers and storage images a graphics
+/// program gets, and its own `layout(local_size_*) in;`. The result's
+/// `vertex` holds the compute source.
+pub fn translate_compute(
+    source: &str,
+    images: &[crate::images::ImageDecl],
+) -> Result<Translated, TranslateError> {
+    let mut tu = parse(ShaderStage::Compute, source)?;
+    let buffers = place_buffer_blocks(&mut tu);
+    let globals = lift_globals(ShaderStage::Compute, &mut tu)?;
+    hoist_global_initializers(&mut tu);
+    drop_unreachable(&mut tu);
+    define_before_use(&mut tu);
+    let none = Globals::default();
+    let (uniforms, uniform_size) = layout_uniforms(&globals, &none);
+    let (samplers, _) = sampler_bindings(&globals, &none, false);
+    let sampler_names: BTreeMap<String, (String, SamplerKind)> = samplers
+        .iter()
+        .map(|s| (s.name.clone(), (s.name.clone(), s.kind)))
+        .collect();
+    let bools: BTreeSet<String> = uniforms
+        .iter()
+        .filter(|u| u.ty == UniformType::Bool)
+        .map(|u| u.name.clone())
+        .collect();
+    let (image_text, stubbed) = image_decls(globals.images.iter(), images);
+    let uses_images = globals.images.len() > stubbed.len();
+    rewrite(
+        ShaderStage::Compute,
+        &mut tu,
+        &sampler_names,
+        &bools,
+        &stubbed,
+    );
+    let mut shared = shared_decls(&uniforms, uniform_size, &samplers, false);
+    shared.push_str(&image_text);
+    shared.push_str(crate::prelude::POLYFILLS);
+    let mut cs = header("", &shared);
+    cs.push_str(&show(&tu));
+    cs.push_str("\nvoid main() {\n    pack_main();\n}\n");
+    Ok(Translated {
+        vertex: cs,
+        fragment: String::new(),
+        uniforms,
+        uniform_size,
+        samplers,
+        outputs: 0,
+        uses_images,
+        buffers,
     })
 }
 
@@ -588,16 +789,38 @@ fn sampler_bindings(vertex: &Globals, fragment: &Globals, geometry: bool) -> (Ve
     (samplers, albedo)
 }
 
-/// Eternal: the stand-ins for both stages' image uniforms, by element type.
-fn image_stubs(vertex: &Globals, fragment: &Globals) -> String {
-    let mut by_kind: BTreeMap<ImageKind, BTreeSet<&str>> = BTreeMap::new();
-    for (name, kind) in vertex.images.iter().chain(&fragment.images) {
-        by_kind.entry(*kind).or_default().insert(name);
+/// Eternal: both stages' image uniforms: a storage image for each the pack
+/// declares (`image.<name>`) in a format a shader takes, a stand-in for the
+/// rest. Returns the declarations and the stand-ins' names.
+fn image_decls<'a>(
+    globals: impl Iterator<Item = &'a (String, ImageKind, &'static str)>,
+    declared: &[crate::images::ImageDecl],
+) -> (String, BTreeSet<String>) {
+    let mut out = String::new();
+    let mut seen = BTreeSet::new();
+    let mut stubbed: BTreeMap<ImageKind, BTreeSet<String>> = BTreeMap::new();
+    for (name, kind, type_name) in globals {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let found = declared.iter().enumerate().find(|(_, d)| d.name == *name);
+        let format = found.map(|(_, d)| d.internal_format.to_ascii_lowercase());
+        match (found, format) {
+            (Some((binding, _)), Some(format)) if IMAGE_FORMATS.contains(&format.as_str()) => {
+                out.push_str(&format!(
+                    "layout(set = {IMAGE_SET}, binding = {binding}, {format}) uniform {type_name} {name};\n"
+                ));
+            }
+            _ => {
+                stubbed.entry(*kind).or_default().insert(name.clone());
+            }
+        }
     }
-    by_kind
-        .into_iter()
-        .map(|(kind, names)| kind.stubs(&names.into_iter().collect::<Vec<_>>()))
-        .collect()
+    let names: BTreeSet<String> = stubbed.values().flatten().cloned().collect();
+    for (kind, names) in stubbed {
+        out.push_str(&kind.stubs(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    }
+    (out, names)
 }
 
 /// The uniforms block and sampler bindings, identical in both stages.
@@ -799,8 +1022,9 @@ fn lift_list(
         }
         (StorageQualifierData::Uniform, _) => {
             if let Some(kind) = ImageKind::of(&ty.ty.content) {
+                let type_name = ImageKind::type_name(&ty.ty.content).unwrap_or("image2D");
                 for (n, _) in names {
-                    globals.images.push((n, kind));
+                    globals.images.push((n, kind, type_name));
                 }
             } else if let Some(kind) = SamplerKind::of(&ty.ty.content) {
                 for (n, _) in names {
@@ -1114,11 +1338,13 @@ fn rewrite(
     tu: &mut ast::TranslationUnit,
     samplers: &BTreeMap<String, (String, SamplerKind)>,
     bools: &BTreeSet<String>,
+    stubbed_images: &BTreeSet<String>,
 ) -> BTreeSet<u32> {
     let mut rewriter = Rewriter {
         stage,
         samplers,
         bools,
+        stubbed_images,
         frag_data: BTreeSet::new(),
         sampler_functions: sampler_parameter_positions(tu),
         params: BTreeMap::new(),
@@ -1133,6 +1359,8 @@ struct Rewriter<'a> {
     /// Each sampler name's binding name and kind.
     samplers: &'a BTreeMap<String, (String, SamplerKind)>,
     bools: &'a BTreeSet<String>,
+    /// Eternal: image uniforms with no storage, whose stores are dropped.
+    stubbed_images: &'a BTreeSet<String>,
     frag_data: BTreeSet<u32>,
     /// Functions taking samplers, and those parameters' positions.
     sampler_functions: BTreeMap<String, Vec<usize>>,
@@ -1342,9 +1570,14 @@ impl VisitorMut for Rewriter<'_> {
                         args.splice(position..=position, parts);
                     }
                 }
-            } else if name == "imageStore" {
-                // Eternal: custom images have no storage yet (see
-                // `ImageKind`), so a store is dropped, its operands with it.
+            } else if name == "imageStore"
+                && args.first().is_none_or(|a| match &a.content {
+                    ExprData::Variable(v) => self.stubbed_images.contains(v.0.as_str()),
+                    _ => true,
+                })
+            {
+                // Eternal: a store to an image with no storage (see
+                // `ImageKind`) is dropped, its operands with it.
                 *expr = ExprData::IntConst(0).into();
             } else if name.starts_with("shadow2D") {
                 // `shadow2D` returned a vec4; `texture` on a shadow sampler
@@ -1495,6 +1728,7 @@ mod tests {
             FS_PRELUDE,
             true,
             alpha_test,
+            &[],
         )
         .unwrap();
         for (stage, src) in [
@@ -1524,6 +1758,7 @@ mod tests {
             FS_PRELUDE,
             true,
             AlphaTest::OFF,
+            &[],
         )
         .unwrap();
         assert!(

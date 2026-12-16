@@ -805,6 +805,22 @@ pub fn texture_format(format: TextureFormat) -> vk::Format {
         TextureFormat::Rg8Unorm => vk::Format::R8G8Unorm,
         TextureFormat::Rgba8Unorm => vk::Format::R8G8B8A8Unorm,
         TextureFormat::Rgba8Snorm => vk::Format::R8G8B8A8Snorm,
+        TextureFormat::R8Snorm => vk::Format::R8Snorm,
+        TextureFormat::Rg8Snorm => vk::Format::R8G8Snorm,
+        TextureFormat::R16Unorm => vk::Format::R16Unorm,
+        TextureFormat::Rg16Unorm => vk::Format::R16G16Unorm,
+        TextureFormat::R8Uint => vk::Format::R8Uint,
+        TextureFormat::Rg8Uint => vk::Format::R8G8Uint,
+        TextureFormat::Rgba8Uint => vk::Format::R8G8B8A8Uint,
+        TextureFormat::R16Uint => vk::Format::R16Uint,
+        TextureFormat::Rg16Uint => vk::Format::R16G16Uint,
+        TextureFormat::Rgba16Uint => vk::Format::R16G16B16A16Uint,
+        TextureFormat::R32Uint => vk::Format::R32Uint,
+        TextureFormat::Rg32Uint => vk::Format::R32G32Uint,
+        TextureFormat::Rgba32Uint => vk::Format::R32G32B32A32Uint,
+        TextureFormat::R32Sint => vk::Format::R32Sint,
+        TextureFormat::Rg32Sint => vk::Format::R32G32Sint,
+        TextureFormat::Rgba32Sint => vk::Format::R32G32B32A32Sint,
         TextureFormat::Rgba16Unorm => vk::Format::R16G16B16A16Unorm,
         TextureFormat::Rgb10a2Unorm => vk::Format::A2B10G10R10UnormPack32,
         TextureFormat::R16Float => vk::Format::R16Sfloat,
@@ -837,6 +853,7 @@ fn texture_usage_flags(usage: TextureUsages, format: TextureFormat) -> vk::Image
             (TextureUsages::COPY_SRC, vk::ImageUsageFlags::TransferSrc),
             (TextureUsages::COPY_DST, vk::ImageUsageFlags::TransferDst),
             (TextureUsages::TEXTURE_BINDING, vk::ImageUsageFlags::Sampled),
+            (TextureUsages::STORAGE_BINDING, vk::ImageUsageFlags::Storage),
             (TextureUsages::RENDER_ATTACHMENT, attachment),
         ],
         |bit| usage.contains(bit),
@@ -858,14 +875,39 @@ pub(crate) static MAX_ANISOTROPY: std::sync::atomic::AtomicU32 =
 pub(crate) static DEPTH_BLIT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Eternal: whether `R8G8B8A8_SNORM` is a blendable, filterable colour
-/// attachment here. Set as the device is made.
-static SNORM8_RENDERABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Eternal: the optional formats that are blendable, filterable colour
+/// attachments here, a bit each ([`OPTIONAL_COLOR_FORMATS`]). Set as the
+/// device is made.
+static RENDERABLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Eternal: the colour formats Vulkan doesn't promise to render to, which
+/// shader packs may still ask for.
+pub(crate) const OPTIONAL_COLOR_FORMATS: [TextureFormat; 5] = [
+    TextureFormat::Rgba8Snorm,
+    TextureFormat::R8Snorm,
+    TextureFormat::Rg8Snorm,
+    TextureFormat::R16Unorm,
+    TextureFormat::Rg16Unorm,
+];
+
+pub(crate) fn set_renderable(mask: u32) {
+    RENDERABLE.store(mask, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Eternal: whether `format` can be a shader pack's colour buffer on this
+/// device (render, blend, sample, filter). Formats Vulkan requires are
+/// always true.
+pub fn color_renderable(format: TextureFormat) -> bool {
+    match OPTIONAL_COLOR_FORMATS.iter().position(|f| *f == format) {
+        Some(bit) => RENDERABLE.load(std::sync::atomic::Ordering::Relaxed) & (1 << bit) != 0,
+        None => true,
+    }
+}
 
 /// Eternal: whether [`TextureFormat::Rgba8Snorm`] can be a shader pack's
 /// colour buffer on this device.
 pub fn snorm8_renderable() -> bool {
-    SNORM8_RENDERABLE.load(std::sync::atomic::Ordering::Relaxed)
+    color_renderable(TextureFormat::Rgba8Snorm)
 }
 
 pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler, String> {
@@ -918,10 +960,20 @@ pub fn try_create_sampler(device: &Device, desc: &SamplerDesc) -> Result<Sampler
 /// `ShaderReadOnlyOptimal` layout.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BindingResource {
-    UniformBuffer { buffer: BufferHandle, size: u64 },
-    StorageBuffer { buffer: BufferHandle, size: u64 },
+    UniformBuffer {
+        buffer: BufferHandle,
+        size: u64,
+    },
+    StorageBuffer {
+        buffer: BufferHandle,
+        size: u64,
+    },
     Texture(TextureHandle),
     Sampler(Sampler),
+    /// Eternal: a storage image, bound for `imageLoad` / `imageStore`.
+    StorageImage(TextureHandle),
+    /// Eternal: a storage image sampled where it stays (`General` layout).
+    TextureGeneral(TextureHandle),
 }
 
 impl BindingResource {
@@ -943,8 +995,9 @@ impl BindingResource {
         match self {
             Self::UniformBuffer { .. } => BindingType::UniformBuffer,
             Self::StorageBuffer { .. } => BindingType::StorageBuffer,
-            Self::Texture(_) => BindingType::Texture,
+            Self::Texture(_) | Self::TextureGeneral(_) => BindingType::Texture,
             Self::Sampler(_) => BindingType::Sampler,
+            Self::StorageImage(_) => BindingType::StorageImage,
         }
     }
 }
@@ -959,6 +1012,11 @@ fn write_bind_group(
         sampler,
         image_view,
         image_layout: vk::ImageLayout::ShaderReadOnlyOptimal,
+    };
+    let general = |image_view| vk::DescriptorImageInfo {
+        sampler: vk::Sampler::null(),
+        image_view,
+        image_layout: vk::ImageLayout::General,
     };
     // Every write gets both infos so their addresses are fixed before the
     // writes point at them.
@@ -982,6 +1040,9 @@ fn write_bind_group(
                 vk::DescriptorBufferInfo::default(),
                 image(vk::ImageView::null(), sampler.0),
             ),
+            BindingResource::StorageImage(texture) | BindingResource::TextureGeneral(texture) => {
+                (vk::DescriptorBufferInfo::default(), general(texture.view))
+            }
         })
         .collect();
     let writes: Vec<_> = bindings
@@ -1248,9 +1309,24 @@ pub fn try_create_render_pipeline(
         .into_iter()
         .chain(targets.extra_colors.iter().flatten().copied())
         .map(|format| {
+            // Eternal: nor integer targets, which can't blend at all.
             let blendable = !matches!(
                 format,
-                vk::Format::R32Sfloat | vk::Format::R32G32Sfloat | vk::Format::R32G32B32A32Sfloat
+                vk::Format::R32Sfloat
+                    | vk::Format::R32G32Sfloat
+                    | vk::Format::R32G32B32A32Sfloat
+                    | vk::Format::R8Uint
+                    | vk::Format::R8G8Uint
+                    | vk::Format::R8G8B8A8Uint
+                    | vk::Format::R16Uint
+                    | vk::Format::R16G16Uint
+                    | vk::Format::R16G16B16A16Uint
+                    | vk::Format::R32Uint
+                    | vk::Format::R32G32Uint
+                    | vk::Format::R32G32B32A32Uint
+                    | vk::Format::R32Sint
+                    | vk::Format::R32G32Sint
+                    | vk::Format::R32G32B32A32Sint
             );
             color_blend_attachment(desc.blend.filter(|_| blendable), desc.write_color)
         })
@@ -1314,6 +1390,7 @@ impl TextureUse {
             Self::Present => vk::ImageLayout::PresentSrcKHR,
             Self::DepthAttachment => vk::ImageLayout::DepthStencilAttachmentOptimal,
             Self::DepthRead => vk::ImageLayout::ShaderReadOnlyOptimal,
+            Self::Storage => vk::ImageLayout::General,
         }
     }
 
@@ -1356,6 +1433,12 @@ impl TextureUse {
             Self::ComputeRead => (
                 vk::AccessFlags::ShaderRead,
                 vk::PipelineStageFlags::ComputeShader,
+            ),
+            Self::Storage => (
+                vk::AccessFlags::ShaderRead | vk::AccessFlags::ShaderWrite,
+                vk::PipelineStageFlags::VertexShader
+                    | vk::PipelineStageFlags::FragmentShader
+                    | vk::PipelineStageFlags::ComputeShader,
             ),
             Self::DepthAttachment => (
                 vk::AccessFlags::DepthStencilAttachmentRead
@@ -1401,6 +1484,16 @@ impl BufferUse {
             Self::ShaderRead => (
                 vk::AccessFlags::ShaderRead,
                 vk::PipelineStageFlags::VertexShader | vk::PipelineStageFlags::FragmentShader,
+            ),
+            Self::ColorOutput => (
+                vk::AccessFlags::ColorAttachmentWrite,
+                vk::PipelineStageFlags::ColorAttachmentOutput,
+            ),
+            Self::AnyShader => (
+                vk::AccessFlags::ShaderRead | vk::AccessFlags::ShaderWrite,
+                vk::PipelineStageFlags::VertexShader
+                    | vk::PipelineStageFlags::FragmentShader
+                    | vk::PipelineStageFlags::ComputeShader,
             ),
             Self::DrawInput => (
                 vk::AccessFlags::IndirectCommandRead
@@ -1771,6 +1864,23 @@ impl CommandEncoder {
         self.cmd.dispatch(groups[0], groups[1], groups[2]);
     }
 
+    /// Eternal: dispatches `groups` workgroups of `pipeline` with `sets`
+    /// bound from set 0 (a shader pack's compute program: its uniforms,
+    /// samplers and storage images), and no push constants.
+    pub fn dispatch_sets(&self, pipeline: &ComputePipeline, sets: &[BindGroup], groups: [u32; 3]) {
+        self.cmd
+            .bind_pipeline(vk::PipelineBindPoint::Compute, pipeline.raw);
+        let raw: Vec<_> = sets.iter().map(|s| s.raw).collect();
+        self.cmd.bind_descriptor_sets(
+            vk::PipelineBindPoint::Compute,
+            pipeline.layout.0,
+            0,
+            &raw,
+            &[],
+        );
+        self.cmd.dispatch(groups[0], groups[1], groups[2]);
+    }
+
     /// As [`Self::dispatch`], the workgroup counts read from `buffer` at
     /// `offset` ([`BufferUse::DrawInput`]).
     pub fn dispatch_indirect(
@@ -2098,6 +2208,7 @@ fn descriptor_type(ty: BindingType) -> vk::DescriptorType {
         BindingType::StorageBuffer => vk::DescriptorType::StorageBuffer,
         BindingType::Texture => vk::DescriptorType::SampledImage,
         BindingType::Sampler => vk::DescriptorType::Sampler,
+        BindingType::StorageImage => vk::DescriptorType::StorageImage,
     }
 }
 
@@ -2828,6 +2939,7 @@ impl BindGroupPools {
             BindingType::StorageBuffer,
             BindingType::Texture,
             BindingType::Sampler,
+            BindingType::StorageImage,
         ]
         .map(|ty| vk::DescriptorPoolSize {
             ty: descriptor_type(ty),

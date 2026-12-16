@@ -34,6 +34,9 @@ wait_ms = 3000
 expect = { terrain = "settled" }
 
 [[step]]
+expect = { shader_pack = "ready" }
+
+[[step]]
 chat = "/setblock -101 -59 63 minecraft:air destroy"
 
 [[step]]

@@ -206,6 +206,9 @@ pub enum TextureUse {
     DepthCopySrc,
     /// A depth texture as a copy's destination, or being cleared.
     DepthCopyDst,
+    /// Eternal: a storage image, read and written by any shader stage
+    /// (Vulkan's `General` layout, which sampling allows too).
+    Storage,
 }
 
 /// `range` of `texture` moving from one use to the next.
@@ -242,6 +245,13 @@ pub enum BufferUse {
     FragmentWrite,
     /// Read by a vertex or fragment shader.
     ShaderRead,
+    /// Eternal: a render pass's colour writes, as the source of a global
+    /// barrier before a compute pass reads what it drew.
+    ColorOutput,
+    /// Eternal: read or written by any shader stage (a pack's storage
+    /// images and buffers). As a global barrier it covers images in
+    /// [`TextureUse::Storage`] too.
+    AnyShader,
     /// A draw's inputs: its indirect command, vertices and indices.
     DrawInput,
     HostRead,
@@ -261,6 +271,10 @@ pub struct IndirectDrawFeatures {
     /// (`fragmentStoresAndAtomics`), which the distant terrain's occlusion
     /// pass records its results with.
     pub fragment_stores: bool,
+    /// Eternal: vertex shaders may write storage images and buffers
+    /// (`vertexPipelineStoresAndAtomics`), which a shader pack's
+    /// voxelizing shadow pass needs.
+    pub vertex_stores: bool,
 }
 
 pub enum Acquired {
@@ -296,6 +310,7 @@ flags! {
         COPY_DST = 1,
         TEXTURE_BINDING = 2,
         RENDER_ATTACHMENT = 3,
+        STORAGE_BINDING = 4,
     }
 }
 
@@ -307,6 +322,12 @@ pub enum TextureFormat {
     /// Eternal: a shader pack's `RGB8_SNORM` / `RGBA8_SNORM`, where the device
     /// renders and blends it (`rhi::backend::snorm8_renderable`).
     Rgba8Snorm,
+    /// Eternal: a shader pack's narrow buffers, as it asked for them where
+    /// the device renders them ([`backend::color_renderable`]).
+    R8Snorm,
+    Rg8Snorm,
+    R16Unorm,
+    Rg16Unorm,
     Rgba16Unorm,
     Rgb10a2Unorm,
     R16Float,
@@ -316,6 +337,20 @@ pub enum TextureFormat {
     Rg32Float,
     Rgba32Float,
     Rg11b10Float,
+    /// Eternal: a shader pack's integer buffers (`R32UI`, `RGBA8UI`...),
+    /// read through `usampler2D` / `isampler2D`: never blended or filtered.
+    R8Uint,
+    Rg8Uint,
+    Rgba8Uint,
+    R16Uint,
+    Rg16Uint,
+    Rgba16Uint,
+    R32Uint,
+    Rg32Uint,
+    Rgba32Uint,
+    R32Sint,
+    Rg32Sint,
+    Rgba32Sint,
     Depth32Float,
 }
 
@@ -323,10 +358,11 @@ impl TextureFormat {
     /// Bytes per texel, as copies into the texture count them.
     pub fn texel_size(self) -> u32 {
         match self {
-            Self::R8Unorm => 1,
-            Self::Rg8Unorm | Self::R16Float => 2,
+            Self::R8Unorm | Self::R8Snorm => 1,
+            Self::Rg8Unorm | Self::Rg8Snorm | Self::R16Unorm | Self::R16Float => 2,
             Self::Rgba8Unorm
             | Self::Rgba8Snorm
+            | Self::Rg16Unorm
             | Self::Rgb10a2Unorm
             | Self::Rg16Float
             | Self::R32Float
@@ -334,7 +370,31 @@ impl TextureFormat {
             | Self::Depth32Float => 4,
             Self::Rgba16Unorm | Self::Rgba16Float | Self::Rg32Float => 8,
             Self::Rgba32Float => 16,
+            Self::R8Uint => 1,
+            Self::Rg8Uint | Self::R16Uint => 2,
+            Self::Rgba8Uint | Self::Rg16Uint | Self::R32Uint | Self::R32Sint => 4,
+            Self::Rgba16Uint | Self::Rg32Uint | Self::Rg32Sint => 8,
+            Self::Rgba32Uint | Self::Rgba32Sint => 16,
         }
+    }
+
+    /// Eternal: an integer format, which Vulkan never blends or filters.
+    pub fn is_integer(self) -> bool {
+        matches!(
+            self,
+            Self::R8Uint
+                | Self::Rg8Uint
+                | Self::Rgba8Uint
+                | Self::R16Uint
+                | Self::Rg16Uint
+                | Self::Rgba16Uint
+                | Self::R32Uint
+                | Self::Rg32Uint
+                | Self::Rgba32Uint
+                | Self::R32Sint
+                | Self::Rg32Sint
+                | Self::Rgba32Sint
+        )
     }
 }
 
@@ -573,6 +633,9 @@ pub enum BindingType {
     /// A sampled texture; its sampler is a separate [`BindingType::Sampler`].
     Texture,
     Sampler,
+    /// Eternal: a storage image (`imageLoad` / `imageStore`), in
+    /// [`TextureUse::Storage`].
+    StorageImage,
 }
 
 /// One binding of a bind group, numbered by its index in the layout.
@@ -911,4 +974,20 @@ impl<'a> RenderPipelineDesc<'a> {
             write_color: true,
         }
     }
+}
+
+/// Eternal: a measurement switch. `ETERNAL_PERF_OFF=a,b` turns the named
+/// optimisations off, so one build can be benchmarked with and without them.
+pub fn perf_off(name: &str) -> bool {
+    static OFF: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    OFF.get_or_init(|| {
+        std::env::var("ETERNAL_PERF_OFF")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()
+    })
+    .iter()
+    .any(|s| s == name)
 }

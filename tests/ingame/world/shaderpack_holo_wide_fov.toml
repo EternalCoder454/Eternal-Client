@@ -92,6 +92,9 @@ wait_ms = 15000
 expect = { terrain = "settled" }
 
 [[step]]
+expect = { shader_pack = "ready" }
+
+[[step]]
 option = { fov = 110 }
 
 [[step]]

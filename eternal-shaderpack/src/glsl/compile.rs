@@ -1,9 +1,13 @@
-//! Translated pack GLSL to SPIR-V through naga, in pure Rust.
+//! Translated pack GLSL to SPIR-V through naga, in pure Rust; glslang for
+//! the programs naga's GLSL front end can't take (atomics, image
+//! compare-exchange, image atomics whose result is read).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShaderStage {
     Vertex,
     Fragment,
+    /// Eternal: a pack's compute program (`*.csh`).
+    Compute,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -16,11 +20,64 @@ pub enum CompileError {
     Output { stage: ShaderStage, message: String },
 }
 
-/// Compiles Vulkan GLSL 450 to SPIR-V words.
+/// Compiles Vulkan GLSL 450 to SPIR-V words: naga first, then glslang when
+/// naga rejects the program. naga's error is the one returned when both do.
 pub fn compile(stage: ShaderStage, source: &str) -> Result<Vec<u32>, CompileError> {
+    match compile_naga(stage, source) {
+        Ok(words) => Ok(words),
+        Err(naga_error @ (CompileError::Parse { .. } | CompileError::Validate { .. })) => {
+            match compile_glslang(stage, source) {
+                Ok(words) => {
+                    tracing::debug!(
+                        "Shader pack {stage:?} program compiled by glslang; naga: {naga_error}"
+                    );
+                    Ok(words)
+                }
+                Err(glslang) => {
+                    tracing::debug!("glslang also failed: {glslang}");
+                    Err(naga_error)
+                }
+            }
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// The macro the polyfills that only naga needs are hidden behind.
+pub const GLSLANG_MACRO: &str = "POMME_GLSLANG";
+
+/// Compiles with glslang (Vulkan 1.2, SPIR-V 1.5). Packs draw in OpenGL's
+/// orientation, which glslang leaves as written, as naga is told to.
+pub fn compile_glslang(stage: ShaderStage, source: &str) -> Result<Vec<u32>, String> {
+    use glslang::{
+        Compiler, CompilerOptions, ShaderInput, ShaderSource, SpirvVersion, Target, VulkanVersion,
+    };
+    let compiler = Compiler::acquire().ok_or("glslang didn't start")?;
+    let glslang_stage = match stage {
+        ShaderStage::Vertex => glslang::ShaderStage::Vertex,
+        ShaderStage::Fragment => glslang::ShaderStage::Fragment,
+        ShaderStage::Compute => glslang::ShaderStage::Compute,
+    };
+    let options = CompilerOptions {
+        target: Target::Vulkan {
+            version: VulkanVersion::Vulkan1_2,
+            spirv_version: SpirvVersion::SPIRV1_5,
+        },
+        ..CompilerOptions::default()
+    };
+    let text = ShaderSource::from(source);
+    let defines: [(&str, Option<&str>); 1] = [(GLSLANG_MACRO, None)];
+    let input = ShaderInput::new(&text, glslang_stage, &options, Some(&defines[..]), None)
+        .map_err(|e| e.to_string())?;
+    let shader = compiler.create_shader(input).map_err(|e| e.to_string())?;
+    shader.compile().map_err(|e| e.to_string())
+}
+
+fn compile_naga(stage: ShaderStage, source: &str) -> Result<Vec<u32>, CompileError> {
     let naga_stage = match stage {
         ShaderStage::Vertex => naga::ShaderStage::Vertex,
         ShaderStage::Fragment => naga::ShaderStage::Fragment,
+        ShaderStage::Compute => naga::ShaderStage::Compute,
     };
     let module = naga::front::glsl::Frontend::default()
         .parse(&naga::front::glsl::Options::from(naga_stage), source)
