@@ -1,0 +1,23 @@
+{
+  "_comment": "Vanilla PolarBearModel.setupAnim over QuadrupedModel's.",
+  "animations": [
+    {
+      "var.s": "rig_stand * rig_stand",
+      "var.age": "if(is_child, 0.5, 1)",
+      "head.rx": "torad(head_pitch) + var.s * pi * 0.15",
+      "head.ry": "torad(head_yaw)",
+      "head.ty": "-var.s * 24",
+      "head.tz": "var.s * 13",
+      "body.rx": "body.rx + -var.s * pi * 0.35",
+      "body.ty": "var.s * var.age * 2",
+      "right_hind_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "left_hind_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "right_front_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed + -var.s * pi * 0.45",
+      "left_front_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed + -var.s * pi * 0.45",
+      "right_front_leg.ty": "-var.s * var.age * 20",
+      "right_front_leg.tz": "var.s * var.age * 4",
+      "left_front_leg.ty": "-var.s * var.age * 20",
+      "left_front_leg.tz": "var.s * var.age * 4"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "_comment": "Vanilla GoatModel and BabyGoatModel.setupAnim over QuadrupedModel's.",
+  "animations": [
+    {
+      "head.rx": "if(rig_ram != 0, rig_ram, is_child, 0.3926991, torad(head_pitch))",
+      "head.ry": "torad(head_yaw)",
+      "right_hind_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "left_hind_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "right_front_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "left_front_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "left_horn.sx": "if(rig_left_horn, 1, 0)",
+      "left_horn.sy": "if(rig_left_horn, 1, 0)",
+      "left_horn.sz": "if(rig_left_horn, 1, 0)",
+      "right_horn.sx": "if(rig_right_horn, 1, 0)",
+      "right_horn.sy": "if(rig_right_horn, 1, 0)",
+      "right_horn.sz": "if(rig_right_horn, 1, 0)"
+    }
+  ]
+}

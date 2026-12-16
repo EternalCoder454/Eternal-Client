@@ -47,6 +47,10 @@ const RIGS: &[(&str, &str)] = &[
     ("fish", include_str!("../rigs/fish.jpm")),
     ("hoglin", include_str!("../rigs/hoglin.jpm")),
     ("wither", include_str!("../rigs/wither.jpm")),
+    ("goat", include_str!("../rigs/goat.jpm")),
+    ("polar_bear", include_str!("../rigs/polar_bear.jpm")),
+    ("witch", include_str!("../rigs/witch.jpm")),
+    ("arrow", include_str!("../rigs/arrow.jpm")),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -448,6 +452,83 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_quadruped_and_villager_variants_pose_as_vanilla() {
+        let mut rng = Rng(59);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        let models = [
+            ("goat", em::bake_goat_model()),
+            ("polar_bear", em::bake_polar_bear_model()),
+            ("witch", em::bake_witch_model()),
+            ("arrow", em::bake_arrow_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let (baby, left, right, holding) = (
+                    flip(&mut rng),
+                    flip(&mut rng),
+                    flip(&mut rng),
+                    flip(&mut rng),
+                );
+                let ram = if flip(&mut rng) {
+                    rng.next(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+                let stand = if flip(&mut rng) {
+                    rng.next(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let nose = rng.next(0.0, 0.09);
+                let shake = if flip(&mut rng) {
+                    rng.next(0.0, 7.0)
+                } else {
+                    0.0
+                };
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set(Param::RigRam, ram);
+                c.inputs.set_bool(Param::RigLeftHorn, left);
+                c.inputs.set_bool(Param::RigRightHorn, right);
+                c.inputs.set(Param::RigStand, stand);
+                c.inputs.set(Param::RigNoseSpeed, nose);
+                c.inputs.set_bool(Param::RigHolding, holding);
+                c.inputs.set(Param::RigShake, shake);
+                let rust = match *name {
+                    "goat" => em::compute_goat_anim(
+                        model,
+                        c.pitch,
+                        c.yaw,
+                        c.swing,
+                        c.speed,
+                        baby,
+                        &em::GoatAnims {
+                            has_left_horn: left,
+                            has_right_horn: right,
+                            ramming_x_head_rot: ram,
+                        },
+                    ),
+                    "polar_bear" => em::compute_polar_bear_anim(
+                        model,
+                        c.pitch,
+                        c.yaw,
+                        c.swing,
+                        c.speed,
+                        stand,
+                        if baby { 0.5 } else { 1.0 },
+                    ),
+                    "witch" => em::compute_witch_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, age, nose, holding,
+                    ),
+                    _ => em::compute_arrow_anim(model, shake),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -468,6 +549,10 @@ mod tests {
             ("fish", em::bake_cod_model()),
             ("hoglin", em::bake_hoglin_model()),
             ("wither", em::bake_wither_model()),
+            ("goat", em::bake_goat_model()),
+            ("polar_bear", em::bake_polar_bear_model()),
+            ("witch", em::bake_witch_model()),
+            ("arrow", em::bake_arrow_model()),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),

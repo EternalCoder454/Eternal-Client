@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Polar bear: `PolarBearModel` (adult, `MeshTransformer.scaling(1.2)`) and
 //! the `BabyPolarBearModel` mesh, which `PolarBearRenderer` wraps in a plain
 //! `PolarBearModel`, so both run the same `setupAnim`.
@@ -108,6 +111,8 @@ pub fn bake_baby_polar_bear_model() -> BakedEntityModel {
 /// Vanilla `PolarBearModel.setupAnim`: the quadruped look and leg swing, then
 /// the stand-up pose scaled by `standScale²`. `stand_scale` is
 /// `PolarBearRenderState.standScale` (0..1), `age_scale` its `ageScale`.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_polar_bear_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

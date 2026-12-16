@@ -1,0 +1,21 @@
+{
+  "_comment": "Vanilla WitchModel.setupAnim over VillagerModel's.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "head.rz": "0",
+      "right_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed * 0.5",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0",
+      "left_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed * 0.5",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0",
+      "nose.rx": "if(rig_holding, -0.9, sin(age * rig_nose_speed) * torad(4.5))",
+      "nose.ry": "0",
+      "nose.rz": "cos(age * rig_nose_speed) * torad(2.5)",
+      "nose.ty": "if(rig_holding, 3, 0)",
+      "nose.tz": "if(rig_holding, -1.5, 0)"
+    }
+  ]
+}

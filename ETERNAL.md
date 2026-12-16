@@ -181,10 +181,13 @@ language resource packs use for OptiFine CEM / Fresh Animations
   (`features::PoseInputs`) and shares them between the vanilla rig, worn
   armour layers and the pack's animations.
 - **New functions:** `mth_sin`/`mth_cos`, Mojang's table sine, so data
-  poses match vanilla bit for bit.
-- **Ported (14):** quadruped (pig, cow, sheep...), chicken, spider,
+  poses match vanilla bit for bit; `rem`, Java's truncating `%` (the
+  language's `fmod` floors), for `Mth.triangleWave`.
+- **Ported (26 of 52):** quadruped (pig, cow, sheep...), chicken, spider,
   silverfish, endermite, blaze, tadpole, squid, magma cube, ghast (and happy
-  ghast), phantom, humanoid (players), zombie, skeleton.
+  ghast), phantom, humanoid (players), zombie, skeleton, villager, enderman,
+  iron golem, snow golem, dolphin, fish (cod, salmon, tropical, puffer),
+  hoglin/zoglin, wither, goat, polar bear, witch, arrow.
 - **Checks:** each port has a parity test (`rig::tests`) comparing the full
   part transforms of the rig and the old Rust pose over 200 random inputs
   (1e-4), and `every_rig_line_compiles` fails if any line doesn't compile
@@ -195,13 +198,13 @@ language resource packs use for OptiFine CEM / Fresh Animations
   `compute_base_anim` to `rig("name")`, and mark the Rust function
   `#[cfg(test)]`. Add a `rig_*` input in `anim.rs` (`Param` and `PARAMS`) and
   `features::rig_inputs` when the pose reads something new.
-- **Not ported yet (38):** keyframe-table poses (bat, armadillo, warden,
-  camel, sniffer, frog, breeze, creaking, allay...) need keyframe tables
-  as data first; the rest (villager, illagers, piglin, equine, wolf, cat,
-  fox, bee, axolotl, llama, goat, turtle, polar bear, parrot, dolphin, fish,
-  iron and snow golem, enderman, end crystal, guardian, shulker, wither,
-  dragon, strider, hoglin, ravager, rabbit, panda, slime...) are plain
-  expressions and port like the 14 above.
+- **Not ported yet (26):** keyframe-table poses (bat, rabbit, armadillo,
+  sniffer, creaking, copper golem, warden, fox's sleep) need keyframe tables
+  as data first. End crystal (quaternions) and guardian (eye aim vectors)
+  need vector helpers in the language. The rest are long plain expressions
+  that port like the others: illager, piglin, equine, wolf, feline, parrot,
+  strider, panda, ender dragon, allay, axolotl, bee, turtle, boat, armor
+  stand. Elytra is posed outside `compute_base_anim`.
 - **Not done:** GPU skinning. Entities are already instanced per model;
   part matrices are still built on the CPU.
 

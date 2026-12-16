@@ -5080,6 +5080,8 @@ pub fn compute_enderman_anim(
 /// divisible by 10 means a still nose (vanilla). Drinking overrides only the
 /// x rotation and pivot; the z wobble keeps going.
 #[allow(clippy::too_many_arguments)]
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_witch_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

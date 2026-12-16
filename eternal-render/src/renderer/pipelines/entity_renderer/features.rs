@@ -653,6 +653,13 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
         Param::RigSideYawLeft,
         wither.y_head_rots[1] - info.body_y_rot_deg,
     );
+    inputs.set(Param::RigRam, info.goat.ramming_x_head_rot);
+    inputs.set_bool(Param::RigLeftHorn, info.goat.has_left_horn);
+    inputs.set_bool(Param::RigRightHorn, info.goat.has_right_horn);
+    inputs.set(Param::RigStand, info.stand_anim);
+    inputs.set(Param::RigNoseSpeed, info.nose_wobble_speed);
+    inputs.set_bool(Param::RigHolding, info.main_hand.is_some());
+    inputs.set(Param::RigShake, info.arrow_shake);
     inputs
 }
 

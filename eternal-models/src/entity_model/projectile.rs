@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Arrows and the thrown trident: `ArrowModel` and `TridentModel`. Neither
 //! renderer flips the model (`ArrowRenderer` and `ThrownTridentRenderer`
 //! submit it straight after their two rotations), so both bake in vanilla's
@@ -57,6 +60,8 @@ pub fn bake_arrow_model() -> BakedEntityModel {
 
 /// Vanilla `ArrowModel.setupAnim`: a landed arrow quivers about the root's
 /// z for `shake` ticks.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_arrow_anim(model: &BakedEntityModel, shake: f32) -> PartAnim {
     let mut anim = PartAnim::default();
     if shake > 0.0 {

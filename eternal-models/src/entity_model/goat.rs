@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Goat: `GoatModel`/`BabyGoatModel` meshes and their `setupAnim` over
 //! `QuadrupedModel`'s.
 
@@ -183,10 +186,13 @@ impl Default for GoatAnims {
 }
 
 /// `BabyGoatModel.setupAnim`'s head pitch while not ramming (22.5 degrees).
+#[cfg_attr(not(test), allow(dead_code))]
 const BABY_HEAD_X_ROT: f32 = 0.3926991;
 
 /// Vanilla `GoatModel.setupAnim` (and `BabyGoatModel`'s override) over
 /// `QuadrupedModel.setupAnim`. A missing horn collapses to a zero scale.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_goat_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

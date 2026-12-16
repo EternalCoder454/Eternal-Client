@@ -257,9 +257,23 @@ pub enum Param {
     RigSidePitchLeft,
     /// Eternal, rigs only: its yaw from the body, degrees.
     RigSideYawLeft,
+    /// Eternal, rigs only: a ramming goat's head pitch, radians (0 when not).
+    RigRam,
+    /// Eternal, rigs only: a goat has its left horn.
+    RigLeftHorn,
+    /// Eternal, rigs only: its right horn.
+    RigRightHorn,
+    /// Eternal, rigs only: a polar bear's standing-up progress.
+    RigStand,
+    /// Eternal, rigs only: a witch's nose wobble speed.
+    RigNoseSpeed,
+    /// Eternal, rigs only: a witch holding something (drinking).
+    RigHolding,
+    /// Eternal, rigs only: an arrow's shake after it hit.
+    RigShake,
 }
 
-const PARAMS: [(&str, Param); 89] = [
+const PARAMS: [(&str, Param); 96] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -349,6 +363,13 @@ const PARAMS: [(&str, Param); 89] = [
     ("rig_side_yaw_right", Param::RigSideYawRight),
     ("rig_side_pitch_left", Param::RigSidePitchLeft),
     ("rig_side_yaw_left", Param::RigSideYawLeft),
+    ("rig_ram", Param::RigRam),
+    ("rig_left_horn", Param::RigLeftHorn),
+    ("rig_right_horn", Param::RigRightHorn),
+    ("rig_stand", Param::RigStand),
+    ("rig_nose_speed", Param::RigNoseSpeed),
+    ("rig_holding", Param::RigHolding),
+    ("rig_shake", Param::RigShake),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.

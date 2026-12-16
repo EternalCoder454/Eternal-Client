@@ -1,0 +1,8 @@
+{
+  "_comment": "Vanilla ArrowModel.setupAnim.",
+  "animations": [
+    {
+      "root.rz": "root.rz + if(rig_shake > 0, torad(-sin(rig_shake * 3) * rig_shake), 0)"
+    }
+  ]
+}

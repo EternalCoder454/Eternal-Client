@@ -3547,16 +3547,7 @@ impl EntityRenderer {
             AnimationType::Tadpole => rig("tadpole"),
             AnimationType::Silverfish => rig("silverfish"),
             AnimationType::Villager => rig("villager"),
-            AnimationType::Witch => entity_model::compute_witch_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.age_in_ticks,
-                info.nose_wobble_speed,
-                info.main_hand.is_some(),
-            ),
+            AnimationType::Witch => rig("witch"),
             AnimationType::Wolf => entity_model::compute_wolf_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3633,15 +3624,7 @@ impl EntityRenderer {
                 &info.armadillo,
             ),
             AnimationType::Hoglin => rig("hoglin"),
-            AnimationType::Goat => entity_model::compute_goat_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.is_baby,
-                &info.goat,
-            ),
+            AnimationType::Goat => rig("goat"),
             AnimationType::Wither => rig("wither"),
             AnimationType::Blaze => rig("blaze"),
             AnimationType::Ghast => rig("ghast"),
@@ -3730,15 +3713,7 @@ impl EntityRenderer {
                 info.walk_anim_speed,
                 &info.axolotl,
             ),
-            AnimationType::PolarBear => entity_model::compute_polar_bear_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.stand_anim,
-                if info.is_baby { 0.5 } else { 1.0 },
-            ),
+            AnimationType::PolarBear => rig("polar_bear"),
             AnimationType::Fox => entity_model::compute_fox_anim(
                 model,
                 info.is_baby,
@@ -3813,7 +3788,7 @@ impl EntityRenderer {
                 info.rowing_time_left,
                 info.rowing_time_right,
             ),
-            AnimationType::Arrow => entity_model::compute_arrow_anim(model, info.arrow_shake),
+            AnimationType::Arrow => rig("arrow"),
             AnimationType::ArmorStand => {
                 entity_model::compute_armor_stand_anim(model, &info.armor_stand)
             }
