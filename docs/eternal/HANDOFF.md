@@ -124,32 +124,54 @@ Measured and dropped (details in `PERF_DECISIONS.md`): optimizing SPIR-V
 compiler (glslang + spirv-opt), near-to-far terrain order, pack atlas
 without anisotropic filtering.
 
-## Crate split (done to ~90%, 2026-12-15)
+## Crate split (done, 2026-12-15 and 2026-12-16)
 
-`pomme-client` (~350k lines, one crate) is now split into 17 crates; what stays in
+`pomme-client` (~350k lines, one crate) is now 20 crates; what stays in
 `pomme-client` (~34k lines) is the app itself: the main loop and its phases
 (`app/`), the test harness, the CPU benchmarks, launch arguments and startup.
-Each moved module is re-exported at its old path, so old paths still work.
 The crates, bottom to top: `eternal-core`, `eternal-image`, `eternal-http`,
 `eternal-rhi` (Vulkan), `eternal-resources`, `eternal-audio`,
 `eternal-modrinth`, `eternal-shaderpack`, `eternal-world`, `eternal-net`,
 `eternal-models`, `eternal-bake`, `eternal-terrain`, `eternal-text`,
 `eternal-game` (entities, physics, player, world state), `eternal-render`,
-`eternal-client-core` (UI, network layer, voice, zoom, plugins, accounts,
-updates). Details per crate are in [crates.md](crates.md), "Crate split".
+`eternal-client-services` (accounts, updates, data folders, Discord, logs),
+`eternal-input` (keys, mouse, gamepad, touch, zoom), `eternal-net-client`
+(the server connection, voice), `eternal-client-core` (the UI). Details per
+crate are in [crates.md](crates.md).
 
-The recipe that worked: `git mv` the folder into `<crate>/src`; `pub(crate)`
--> `pub`; in the client replace `mod x;` with `use eternal_x::x;`; the new
-crate's `lib.rs` re-exports its sibling crates under the old `crate::` names;
-test helpers go behind a `test-util` feature; harness code behind
-`test-harness`; `build.rs` cfgs and `include_bytes!` paths need their own copy.
-Where a module needed the whole app, the app-level function moved into the
-client, or the module reads the app through a small trait (`LookInput`,
-`InputQuery`, `KeyNames`). Check with
-`cargo check -p pomme-client --features test-harness --tests` (seconds), the
-unit tests (1795 across the crates) and ~5 in-game smoke tests.
+Code names the crate that defines a thing (`eternal_game::player::...`),
+not crate-root aliases; `~/.cache/eternal-dev/helpers/canon_paths.py`
+rewrote about 2,150 paths mechanically, and `move_crate.py` moves modules
+into a new crate. Where a module needed the whole app, the app-level function
+moved into the client, or the module reads the app through a small trait or
+hook (`LookInput`, `InputQuery`, `KeyNames`, `set_hotbar_hit_test`). Check
+with `cargo check -p pomme-client --features test-harness --tests`
+(seconds), the unit tests and ~5 in-game smoke tests.
 
 Splitting `app/` further isn't planned: it is the program.
+
+## Eternal Friends (2026-12-16; dormant until the server runs)
+
+The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
+- **Wire types:** `eternal-friends-proto` (this workspace): sign-in, the
+  WebSocket messages, presence privacy, invites, Ed25519 relay tickets
+  (`sign` feature) and the relay's frame format.
+- **Server and relay:** a separate local repository,
+  `~/Documents/eternal-services` (`eternal-friends`: axum + SQLite;
+  `eternal-relay`: plain TCP, tickets checked locally). Its README says how
+  to run them; `cargo test --workspace` there runs the server against a
+  stand-in Mojang session server, and a relay with a host and guests. Not
+  pushed: the owner creates its Forgejo repo first.
+- **Client:** `eternal-client-core/src/friends/eternal.rs`, the `eternal`
+  value of `friends_backend` (default stays `mojang`). It signs in through
+  Mojang's session join (the token never reaches the friends server), keeps
+  one WebSocket with backoff, maps snapshots and presence onto the Friends
+  screen, and sends presence only on change. It makes no request unless
+  `ETERNAL_FRIENDS_URL` is set (a local server) or `LIVE` is turned on.
+- **When the server is up:** set `LIVE = true`, make `eternal` the default
+  backend, pin the services' proto dependency to a git revision. Then
+  phase 4: the host and guest bridges to `eternal-relay` for sharing a
+  singleplayer world, and invites on the Friends screen.
 
 ## What to do next, in order
 
