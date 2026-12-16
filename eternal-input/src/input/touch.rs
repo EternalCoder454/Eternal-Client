@@ -89,8 +89,31 @@ impl TouchLayout {
     }
 
     fn hotbar_slot_at(&self, p: Vec2) -> Option<u8> {
-        crate::ui::hud::hotbar_slot_at(self.width, self.height, self.gs, (p.x, p.y))
+        let hit = HOTBAR_HIT.get().copied().unwrap_or(vanilla_hotbar_slot_at);
+        hit(self.width, self.height, self.gs, (p.x, p.y))
     }
+}
+
+/// The hotbar slot under a point, given the screen size and GUI scale.
+pub type HotbarHitTest = fn(f32, f32, f32, (f32, f32)) -> Option<u8>;
+
+static HOTBAR_HIT: std::sync::OnceLock<HotbarHitTest> = std::sync::OnceLock::new();
+
+/// Eternal: the HUD's own hit test, which knows where Raised moved the
+/// hotbar; set once at start (`ui::hud::hotbar_slot_at`).
+pub fn set_hotbar_hit_test(hit: HotbarHitTest) {
+    let _ = HOTBAR_HIT.set(hit);
+}
+
+/// Vanilla `Gui.renderItemHotbar`'s hotbar: 182 wide and 22 tall, centred
+/// at the bottom, a 1-unit border then nine 20-unit slots.
+fn vanilla_hotbar_slot_at(w: f32, h: f32, gs: f32, (x, y): (f32, f32)) -> Option<u8> {
+    if y < h - 22.0 * gs {
+        return None;
+    }
+    let left = w / 2.0 - 91.0 * gs;
+    let slot = ((x - left - gs) / (20.0 * gs)).floor();
+    (0.0..9.0).contains(&slot).then_some(slot as u8)
 }
 
 /// What a touch did, for `InputState` to apply as mouse and key input.

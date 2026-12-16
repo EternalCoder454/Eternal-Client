@@ -142,6 +142,8 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     renderer::chunk::atlas::set_extra_sprites(|| particle::atlas_sprites().collect());
     // Eternal: text shows the default key bindings' keys.
     chat_component::set_default_key_names(app::input::KeyBindings::defaults());
+    // Eternal: touch picks hotbar slots where the HUD (and Raised) put them.
+    app::input::touch::set_hotbar_hit_test(ui::hud::hotbar_slot_at);
     // Eternal: custom item texture rules read names in the client's language.
     world::block::cit::set_plain_text(|component| {
         use chat_component::ComponentText;

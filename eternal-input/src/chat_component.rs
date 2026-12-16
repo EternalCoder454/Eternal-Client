@@ -56,10 +56,11 @@ mod tests {
                 InputKey::Keyboard(KeyCode::KeyK),
             ],
         );
-        let spans =
-            crate::ui::text::format_component_spans_with_bindings(&component, [1.0; 4], &bindings);
+        let spans = eternal_text::text::format_component_spans_with_bindings(
+            &component, [1.0; 4], &bindings,
+        );
         assert_eq!(
-            crate::ui::text::span_text(&spans),
+            eternal_text::text::span_text(&spans),
             "Press J or Right Button"
         );
         assert!(spans.iter().all(|span| span.bold));
@@ -96,7 +97,7 @@ mod tests {
             let component = Component::new(Content::Keybind(key.into()));
             assert_eq!(
                 component.plain_text(),
-                crate::lang::translate(key).unwrap_or(key)
+                eternal_game::lang::translate(key).unwrap_or(key)
             );
         }
     }

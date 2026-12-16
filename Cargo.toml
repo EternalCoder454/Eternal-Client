@@ -39,6 +39,7 @@ members = [
     "eternal-text",
     "eternal-render",
     "eternal-client-services",
+    "eternal-input",
     "eternal-client-core",
     "eternal-localserver",
     "plugins/example-hud",

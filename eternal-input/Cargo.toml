@@ -1,0 +1,26 @@
+[package]
+name = "eternal-input"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's input: key bindings and actions, mouse, gamepad and touch, the key names text shows, and zoom"
+
+[features]
+# The harness synthesises key presses from actions.
+test-harness = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+eternal-game = { path = "../eternal-game" }
+eternal-render = { path = "../eternal-render" }
+eternal-text = { path = "../eternal-text" }
+winit = { version = "0.30", features = ["rwh_06"] }
+glam = { workspace = true }
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+eternal-plugin-api = { path = "../eternal-plugin-api" }
+gilrs = "0.11.2"
+
+[lints]
+workspace = true

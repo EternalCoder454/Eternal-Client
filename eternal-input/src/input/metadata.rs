@@ -44,7 +44,7 @@ pub const NOT_BOUND: DisplayText<'static> = DisplayText {
 impl<'a> DisplayText<'a> {
     pub fn resolve(self) -> Cow<'a, str> {
         if let Some(id) = self.translation_id
-            && let Some(text) = crate::lang::translate(id.as_str())
+            && let Some(text) = eternal_game::lang::translate(id.as_str())
         {
             return Cow::Borrowed(text);
         }

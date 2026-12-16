@@ -1795,6 +1795,7 @@ dependencies = [
  "eternal-gui",
  "eternal-http",
  "eternal-image",
+ "eternal-input",
  "eternal-localserver",
  "eternal-models",
  "eternal-modrinth",
@@ -1976,6 +1977,23 @@ version = "0.1.0"
 dependencies = [
  "image",
  "png 0.17.16",
+]
+
+[[package]]
+name = "eternal-input"
+version = "0.1.0"
+dependencies = [
+ "eternal-game",
+ "eternal-plugin-api",
+ "eternal-render",
+ "eternal-text",
+ "gilrs",
+ "glam",
+ "serde",
+ "serde_json",
+ "time",
+ "tracing",
+ "winit",
 ]
 
 [[package]]

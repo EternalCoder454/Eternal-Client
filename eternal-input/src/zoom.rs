@@ -21,10 +21,10 @@
 use std::path::{Path, PathBuf};
 
 use eternal_plugin_api::ViewTweaks;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use serde::{Deserialize, Serialize};
 
 use crate::input::{Action, InputQuery};
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 
 /// How the Zoom key works.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
