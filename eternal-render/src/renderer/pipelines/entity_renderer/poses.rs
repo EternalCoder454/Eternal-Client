@@ -99,6 +99,36 @@ impl EntityRenderer {
                 info.is_baby,
                 &info.armadillo,
             ),
+            AnimationType::Breeze => {
+                entity_model::compute_breeze_anim(model, info.age_in_ticks / 20.0)
+            }
+            AnimationType::Camel => entity_model::compute_camel_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.is_baby,
+                info.is_sitting,
+                info.age_in_ticks / 20.0,
+            ),
+            AnimationType::Frog => entity_model::compute_frog_anim(
+                model,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.is_in_water,
+                info.age_in_ticks / 20.0,
+            ),
+            AnimationType::Nautilus => entity_model::compute_nautilus_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.age_in_ticks,
+            ),
+            AnimationType::Ravager => rig("ravager"),
+            AnimationType::Vex => rig("vex"),
             AnimationType::Hoglin => rig("hoglin"),
             AnimationType::Goat => rig("goat"),
             AnimationType::Wither => rig("wither"),

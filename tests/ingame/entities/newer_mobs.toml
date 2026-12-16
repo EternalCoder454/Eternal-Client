@@ -1,0 +1,46 @@
+# Mobs from 1.19 on, held still in a row: a breeze, a camel, a cold frog,
+# a ravager, a vex, a frostbite, and a nautilus and coral zombie nautilus
+# (in water).
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 0.5 -58 -2.5 0 10"
+
+[[step]]
+chat = "/fill -6 -61 6 7 -60 6 minecraft:water"
+
+[[step]]
+chat = "/summon minecraft:breeze -5.5 -60 9.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+chat = "/summon minecraft:camel -2.5 -60 10.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+chat = "/summon minecraft:frog 0.5 -60 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],variant:\"minecraft:cold\"}"
+
+[[step]]
+chat = "/summon minecraft:ravager 3.5 -60 10.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+chat = "/summon minecraft:vex 6.5 -58.5 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+chat = "/summon minecraft:nautilus 0.5 -61 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+chat = "/summon minecraft:zombie_nautilus 3.5 -61 6.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],variant:\"minecraft:warm\"}"
+
+[[step]]
+chat = "/summon minecraft:frostbite -8.5 -60 11.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "newer_mobs"

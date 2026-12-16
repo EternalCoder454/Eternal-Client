@@ -1,0 +1,22 @@
+{
+  "_comment": "Vanilla RavagerModel.setupAnim; the stunned and roar poses wait on their entity events.",
+  "animations": [
+    {
+      "var.atk": "rig_attack_ticks",
+      "var.tri": "((abs(rem(var.atk, 10) - 10 * 0.5) - 10 * 0.25) / (10 * 0.25))",
+      "var.f6": "(1 + var.tri) * 0.5",
+      "var.f7": "var.f6 * var.f6 * var.f6 * 12",
+      "neck.tx": "0",
+      "neck.ty": "0",
+      "neck.tz": "if(var.atk > 0, var.f7 - 12, 0)",
+      "neck.rx": "0",
+      "mouth.rx": "if(var.atk > 5, sin((var.atk - 4) / 4) * pi * 0.4, var.atk > 0, 0.15707964 * sin(pi * var.atk / 10), pi * 0.01)",
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "right_hind_leg.rx": "cos(limb_swing * 0.6662) * 0.4 * limb_speed",
+      "left_hind_leg.rx": "cos(limb_swing * 0.6662 + pi) * 0.4 * limb_speed",
+      "right_front_leg.rx": "cos(limb_swing * 0.6662 + pi) * 0.4 * limb_speed",
+      "left_front_leg.rx": "cos(limb_swing * 0.6662) * 0.4 * limb_speed"
+    }
+  ]
+}

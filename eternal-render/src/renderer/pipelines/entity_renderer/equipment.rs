@@ -89,7 +89,7 @@ pub(super) struct ArmorAssetDef {
 
 /// Saddles and body armour of mobs whose layer types have no field of
 /// their own.
-pub(super) const EXTRA_LAYER_TYPES: [&str; 8] = [
+pub(super) const EXTRA_LAYER_TYPES: [&str; 12] = [
     "pig_saddle",
     "horse_saddle",
     "donkey_saddle",
@@ -98,6 +98,10 @@ pub(super) const EXTRA_LAYER_TYPES: [&str; 8] = [
     "zombie_horse_saddle",
     "horse_body",
     "wolf_body",
+    "camel_saddle",
+    "camel_husk_saddle",
+    "nautilus_saddle",
+    "nautilus_body",
 ];
 
 pub(super) struct ArmorTextureLayer {
@@ -186,6 +190,12 @@ pub(super) struct ArmorMeshes {
     pub(super) horse_armor: ArmorMesh,
     /// `WOLF_ARMOR`.
     pub(super) wolf_armor: ArmorMesh,
+    /// `CAMEL_SADDLE` (also the husk's), unridden and ridden.
+    pub(super) camel_saddle: [ArmorMesh; 2],
+    /// `NAUTILUS_SADDLE`.
+    pub(super) nautilus_saddle: ArmorMesh,
+    /// `NAUTILUS_ARMOR`.
+    pub(super) nautilus_armor: ArmorMesh,
 }
 
 impl ArmorMeshes {
@@ -205,6 +215,11 @@ impl ArmorMeshes {
             EntityKind::Mule => (equine(2), "mule_saddle"),
             EntityKind::SkeletonHorse => (equine(3), "skeleton_horse_saddle"),
             EntityKind::ZombieHorse => (equine(3), "zombie_horse_saddle"),
+            EntityKind::Camel => (&self.camel_saddle[ridden as usize], "camel_saddle"),
+            EntityKind::CamelHusk => (&self.camel_saddle[ridden as usize], "camel_husk_saddle"),
+            EntityKind::Nautilus | EntityKind::ZombieNautilus => {
+                (&self.nautilus_saddle, "nautilus_saddle")
+            }
             _ => return None,
         })
     }
@@ -215,6 +230,9 @@ impl ArmorMeshes {
         match kind {
             EntityKind::Horse => Some((&self.horse_armor, "horse_body")),
             EntityKind::Wolf => Some((&self.wolf_armor, "wolf_body")),
+            EntityKind::Nautilus | EntityKind::ZombieNautilus => {
+                Some((&self.nautilus_armor, "nautilus_body"))
+            }
             _ => None,
         }
     }
@@ -261,6 +279,10 @@ pub(super) fn expected_variant_count(kind: EntityKind) -> Option<usize> {
         EntityKind::Cow => Some(COW_VARIANT_ORDER.len()),
         EntityKind::Wolf => Some(WOLF_VARIANT_ORDER.len() * 3),
         EntityKind::Cat => Some(CAT_VARIANT_ORDER.len()),
+        EntityKind::Frog => Some(crate::entity::variants::FROG_VARIANT_ORDER.len()),
+        EntityKind::ZombieNautilus => {
+            Some(crate::entity::variants::ZOMBIE_NAUTILUS_VARIANT_ORDER.len())
+        }
         _ => None,
     }
 }
@@ -594,6 +616,10 @@ pub(super) fn build_armor_meshes(device: &rhi::backend::Device) -> ArmorMeshes {
         ),
         horse_armor: build_armor_mesh(device, entity_model::bake_horse_armor_model()),
         wolf_armor: build_armor_mesh(device, entity_model::bake_wolf_armor_model()),
+        camel_saddle: [false, true]
+            .map(|ridden| build_armor_mesh(device, entity_model::bake_camel_saddle_model(ridden))),
+        nautilus_saddle: build_armor_mesh(device, entity_model::bake_nautilus_saddle_model()),
+        nautilus_armor: build_armor_mesh(device, entity_model::bake_nautilus_armor_model()),
     }
 }
 

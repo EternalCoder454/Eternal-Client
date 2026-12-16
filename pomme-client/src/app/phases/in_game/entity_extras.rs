@@ -311,6 +311,10 @@ pub(super) fn worn_saddle(
             | EntityKind::Mule
             | EntityKind::SkeletonHorse
             | EntityKind::ZombieHorse
+            | EntityKind::Camel
+            | EntityKind::CamelHusk
+            | EntityKind::Nautilus
+            | EntityKind::ZombieNautilus
     )
     .then(|| e.equipment(EquipmentSlot::Saddle))
     .flatten()
@@ -322,8 +326,11 @@ pub(super) fn worn_saddle(
 pub(super) fn worn_body_armor(
     e: &eternal_game::entity::LivingEntity,
 ) -> Option<eternal_game::entity::render_data::ArmorRenderInfo> {
-    matches!(e.entity_type, EntityKind::Horse | EntityKind::Wolf)
-        .then(|| e.equipment(EquipmentSlot::Body))
-        .flatten()
-        .and_then(eternal_game::entity::render_data::equipment_render_info)
+    matches!(
+        e.entity_type,
+        EntityKind::Horse | EntityKind::Wolf | EntityKind::Nautilus | EntityKind::ZombieNautilus
+    )
+    .then(|| e.equipment(EquipmentSlot::Body))
+    .flatten()
+    .and_then(eternal_game::entity::render_data::equipment_render_info)
 }

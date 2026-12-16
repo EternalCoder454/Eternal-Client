@@ -60,6 +60,16 @@ pub(crate) enum AnimationType {
     Fox,
     Panda,
     Armadillo,
+    /// Keyframe idle (`BreezeModel`).
+    Breeze,
+    /// Camel and camel husk: head look, walk and the sitting pose.
+    Camel,
+    /// Walk, swim and the water idle (`FrogModel`).
+    Frog,
+    /// Nautilus and zombie nautilus: body turn and swim (`NautilusModel`).
+    Nautilus,
+    Ravager,
+    Vex,
     Goat,
     /// Hoglin and zoglin.
     Hoglin,
@@ -369,6 +379,25 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
     const TURTLE_TEX: &[&[ResourceId]] = tex_table!("turtle" => "turtle");
     const TURTLE_BABY_TEX: &[&[ResourceId]] = tex_table!("turtle" => "turtle_baby");
     const ARMADILLO_TEX: &[&[ResourceId]] = tex_table!("armadillo" => "armadillo");
+    const BREEZE_TEX: &[&[ResourceId]] = tex_table!("breeze" => "breeze");
+    const BREEZE_WIND_TEX: &[&[ResourceId]] = tex_table!("breeze" => "breeze_wind");
+    const BREEZE_EYES_TEX: &[&[ResourceId]] = tex_table!("breeze" => "breeze_eyes");
+    const CAMEL_TEX: &[&[ResourceId]] = tex_table!("camel" => "camel");
+    const CAMEL_BABY_TEX: &[&[ResourceId]] = tex_table!("camel" => "camel_baby");
+    const CAMEL_HUSK_TEX: &[&[ResourceId]] = tex_table!("camel" => "camel_husk");
+    // `FrogVariants` order: temperate, warm, cold (`FROG_VARIANT_ORDER`).
+    const FROG_TEX: &[&[ResourceId]] =
+        tex_table!("frog" => "frog_temperate", "frog_warm", "frog_cold");
+    const RAVAGER_TEX: &[&[ResourceId]] = tex_table!("illager" => "ravager");
+    const VEX_TEX: &[&[ResourceId]] = tex_table!("illager" => "vex");
+    const NAUTILUS_TEX: &[&[ResourceId]] = tex_table!("nautilus" => "nautilus");
+    const NAUTILUS_BABY_TEX: &[&[ResourceId]] = tex_table!("nautilus" => "nautilus_baby");
+    const ZOMBIE_NAUTILUS_TEX: &[&[ResourceId]] = tex_table!("nautilus" => "zombie_nautilus");
+    const ZOMBIE_NAUTILUS_CORAL_TEX: &[&[ResourceId]] =
+        tex_table!("nautilus" => "zombie_nautilus_coral");
+    const FROSTBITE_TEX: &[&[ResourceId]] = tex_table!("zombie" => "frostbite");
+    const FROSTBITE_BABY_TEX: &[&[ResourceId]] = tex_table!("zombie" => "frostbite_baby");
+    const FROSTBITE_OUTER_TEX: &[&[ResourceId]] = tex_table!("zombie" => "frostbite_outer_layer");
     const ARMADILLO_BABY_TEX: &[&[ResourceId]] = tex_table!("armadillo" => "armadillo_baby");
     const GOAT_TEX: &[&[ResourceId]] = tex_table!("goat" => "goat");
     const GOAT_BABY_TEX: &[&[ResourceId]] = tex_table!("goat" => "goat_baby");
@@ -620,6 +649,112 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
                 ARMADILLO_BABY_TEX,
                 64,
             )),
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `BreezeRenderer`: the body, then `BreezeWindLayer` and
+        // `BreezeEyesLayer`.
+        // TODO: the wind's scrolling texture (`RenderTypes.breezeWind`).
+        MobDef {
+            kind: EntityKind::Breeze,
+            anim: AnimationType::Breeze,
+            adult: vec![opaque(entity_model::bake_breeze_model(), BREEZE_TEX, 32)],
+            baby: None,
+            adult_overlays: vec![
+                translucent(entity_model::bake_breeze_wind_model(), BREEZE_WIND_TEX, 128),
+                eyes(entity_model::bake_breeze_eyes_model(), BREEZE_EYES_TEX, 32),
+            ],
+            baby_overlays: vec![],
+        },
+        // Vanilla `CamelRenderer`.
+        MobDef {
+            kind: EntityKind::Camel,
+            anim: AnimationType::Camel,
+            adult: vec![opaque(entity_model::bake_camel_model(), CAMEL_TEX, 128)],
+            baby: Some(opaque(
+                entity_model::bake_baby_camel_model(),
+                CAMEL_BABY_TEX,
+                64,
+            )),
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        MobDef {
+            kind: EntityKind::CamelHusk,
+            anim: AnimationType::Camel,
+            adult: vec![opaque(
+                entity_model::bake_camel_model(),
+                CAMEL_HUSK_TEX,
+                128,
+            )],
+            baby: None,
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `FrogRenderer`; frogs never grow from babies (tadpoles do).
+        MobDef {
+            kind: EntityKind::Frog,
+            anim: AnimationType::Frog,
+            adult: vec![opaque(entity_model::bake_frog_model(), FROG_TEX, 48)],
+            baby: None,
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `RavagerRenderer`.
+        MobDef {
+            kind: EntityKind::Ravager,
+            anim: AnimationType::Ravager,
+            adult: vec![opaque(entity_model::bake_ravager_model(), RAVAGER_TEX, 128)],
+            baby: None,
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `VexRenderer`.
+        // TODO: the charging texture and arm pose, and its full brightness
+        // (`getBlockLightLevel` is 15).
+        MobDef {
+            kind: EntityKind::Vex,
+            anim: AnimationType::Vex,
+            adult: vec![translucent(entity_model::bake_vex_model(), VEX_TEX, 32)],
+            baby: None,
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `NautilusRenderer`.
+        MobDef {
+            kind: EntityKind::Nautilus,
+            anim: AnimationType::Nautilus,
+            adult: vec![opaque(
+                entity_model::bake_nautilus_model(),
+                NAUTILUS_TEX,
+                128,
+            )],
+            baby: Some(opaque(
+                entity_model::bake_baby_nautilus_model(),
+                NAUTILUS_BABY_TEX,
+                64,
+            )),
+            adult_overlays: vec![],
+            baby_overlays: vec![],
+        },
+        // Vanilla `ZombieNautilusRenderer`: the warm variant swaps in the
+        // coral-grown model (`ZOMBIE_NAUTILUS_VARIANT_ORDER`).
+        MobDef {
+            kind: EntityKind::ZombieNautilus,
+            anim: AnimationType::Nautilus,
+            adult: vec![
+                opaque(
+                    entity_model::bake_nautilus_model(),
+                    ZOMBIE_NAUTILUS_TEX,
+                    128,
+                ),
+                opaque(
+                    entity_model::bake_zombie_nautilus_coral_model(),
+                    ZOMBIE_NAUTILUS_CORAL_TEX,
+                    128,
+                ),
+            ],
+            baby: None,
             adult_overlays: vec![],
             baby_overlays: vec![],
         },
@@ -961,6 +1096,28 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
                 64,
             )],
         },
+        // Vanilla `FrostbiteRenderer`: the drowned's arms-and-legs layer, and
+        // `FrostbiteOuterLayer`, which babies don't get.
+        MobDef {
+            kind: EntityKind::Frostbite,
+            anim: AnimationType::Zombie,
+            adult: vec![opaque(
+                entity_model::bake_drowned_model(0.0),
+                FROSTBITE_TEX,
+                64,
+            )],
+            baby: Some(opaque(
+                entity_model::bake_baby_zombie_model(),
+                FROSTBITE_BABY_TEX,
+                64,
+            )),
+            adult_overlays: vec![opaque(
+                entity_model::bake_drowned_model(0.25),
+                FROSTBITE_OUTER_TEX,
+                64,
+            )],
+            baby_overlays: vec![],
+        },
         MobDef {
             kind: EntityKind::ZombieVillager,
             anim: AnimationType::Zombie,
@@ -1213,7 +1370,6 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
             adult_overlays: vec![],
             baby_overlays: vec![],
         },
-        // TODO: wolf armor layer (needs the equipment-asset pipeline).
         MobDef {
             kind: EntityKind::Wolf,
             anim: AnimationType::Wolf,

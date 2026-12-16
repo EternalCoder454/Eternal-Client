@@ -46,8 +46,10 @@ the thing, so less recompiles.
 | Plugins | `eternal-plugin-api`, `eternal-wasm`, `eternal-wasm-sdk`, `eternal-server-plugin-api` | native and WebAssembly plugin APIs |
 | Other | `eternal-launcher`, `eternal-http`, `eternal-modrinth`, `eternal-friends-proto`, `pomme-auth`, `pomme-dirs`, `pomme-install`, `pomme-voice` | launcher, HTTP, Modrinth browser, Eternal Friends' wire types (its server is the separate `eternal-services` repository), sign-in, data folders, asset install, voice protocol |
 
-Generators: `tools/rig-gen/` (entity rig files), `tools/protogen`,
-`tools/typegen`, `tools/blockgen` (protocol and registry tables).
+Generators: `tools/rig-gen/` (entity rig files), `tools/model-gen/` (entity
+models and keyframe animations read from the game's bytecode),
+`tools/protogen`, `tools/typegen`, `tools/blockgen` (protocol and registry
+tables).
 
 ## The fast loop
 

@@ -58,6 +58,8 @@ const RIGS: &[(&str, &str)] = &[
     ("boat", include_str!("../rigs/boat.jpm")),
     ("parrot", include_str!("../rigs/parrot.jpm")),
     ("bee", include_str!("../rigs/bee.jpm")),
+    ("ravager", include_str!("../rigs/ravager.jpm")),
+    ("vex", include_str!("../rigs/vex.jpm")),
     ("turtle", include_str!("../rigs/turtle.jpm")),
     ("armor_stand", include_str!("../rigs/armor_stand.jpm")),
     ("wolf", include_str!("../rigs/wolf.jpm")),
@@ -1288,6 +1290,8 @@ mod tests {
             ("equine", em::bake_horse_model()),
             ("elytra", em::bake_elytra_model(false)),
             ("ender_dragon", em::bake_ender_dragon_model()),
+            ("ravager", em::bake_ravager_model()),
+            ("vex", em::bake_vex_model()),
         ];
         assert_eq!(models.len(), RIGS.len(), "a rig without a model here");
         for (name, model) in &models {

@@ -8,6 +8,23 @@ renderer is `eternal-render/src/renderer/pipelines/entity_renderer/`.
 
 ## Entity rigs as data (2026-12-16)
 
+### Models read from the game's bytecode
+
+`tools/model-gen/javap_model.py` runs a vanilla model's `createBodyLayer`
+(or any `LayerDefinition` method) and an `AnimationDefinition` class's
+static initializer straight from `javap -c` output, on a small symbolic
+stack, and prints an `eternal-models` Rust function or keyframe JSON. The
+breeze, camel, frog, ravager, vex and nautilus models
+(`entity_model/newer_mobs.rs`) and their keyframes (`rigs/keyframes/`)
+came from it on 2026-12-16; regenerate rather than edit them by hand. The
+armadillo's hand-written keyframes match its output on all 49 channels.
+
+- **`layer <Class> <method> [--deform g] [--rust name]`:** the layer, with a
+  `CubeDeformation` argument of `g` where the method takes one.
+- **`anims <Class>`:** every animation the class defines, as keyframe JSON.
+  Prefix generic names (`idle`, `swimming`) with the mob's before adding
+  the file to `KEYFRAME_FILES`, as the table is shared.
+
 Vanilla mob poses are moving from Rust (`compute_*_anim` in
 `eternal-models/src/entity_model*`) to data files in the same expression
 language resource packs use for OptiFine CEM / Fresh Animations

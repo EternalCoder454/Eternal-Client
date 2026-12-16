@@ -699,6 +699,11 @@ pub fn is_ageable_mob(kind: EntityKind) -> bool {
     matches!(
         kind,
         EntityKind::Pig
+            | EntityKind::Camel
+            | EntityKind::CamelHusk
+            | EntityKind::Frog
+            | EntityKind::Nautilus
+            | EntityKind::ZombieNautilus
             | EntityKind::Cow
             | EntityKind::Sheep
             | EntityKind::Chicken
@@ -732,6 +737,8 @@ pub fn is_ageable_mob(kind: EntityKind) -> bool {
 
 /// `Pose.CROUCHING`'s id.
 pub const POSE_CROUCHING: u32 = 5;
+/// Vanilla `Pose.SITTING`.
+pub const POSE_SITTING: u32 = 10;
 
 /// `LivingEntity.getVoicePitch`: a baby's voice an octave-ish higher.
 pub fn voice_pitch(is_baby: bool) -> f32 {
@@ -764,6 +771,7 @@ fn is_baby_kind(kind: EntityKind) -> bool {
                 | EntityKind::Zombie
                 | EntityKind::Husk
                 | EntityKind::Drowned
+                | EntityKind::Frostbite
                 | EntityKind::ZombieVillager
                 | EntityKind::ZombifiedPiglin
                 | EntityKind::Zoglin
@@ -2242,7 +2250,8 @@ impl LivingEntity {
             // PORTAL particle in `ServerParticleKind` yet; the Enderman needs
             // it too).
             // `Hoglin.aiStep`, `Zoglin.aiStep`.
-            EntityKind::Hoglin | EntityKind::Zoglin => {
+            // `Ravager.aiStep` counts its `attackTick` down the same way.
+            EntityKind::Hoglin | EntityKind::Zoglin | EntityKind::Ravager => {
                 self.golem_attack_ticks = self.golem_attack_ticks.saturating_sub(1);
             }
             _ => {}
@@ -2857,6 +2866,7 @@ impl EntityStore {
                 EntityKind::Zombie
                 | EntityKind::Husk
                 | EntityKind::Drowned
+                | EntityKind::Frostbite
                 | EntityKind::ZombieVillager,
                 index @ 18..=20,
                 Bool(b),
@@ -3006,6 +3016,13 @@ impl EntityStore {
     pub fn set_pose(&mut self, id: i32, pose: u32) {
         if let Some(entity) = self.living.get_mut(&id) {
             entity.is_crouching = pose == POSE_CROUCHING;
+            // `Camel.isCamelSitting`: the SITTING pose.
+            if matches!(
+                entity.entity_type,
+                EntityKind::Camel | EntityKind::CamelHusk
+            ) {
+                entity.is_sitting = pose == POSE_SITTING;
+            }
             if entity.entity_type == EntityKind::Warden {
                 entity.warden.set_pose(pose as i32, entity.age_in_ticks);
             }
@@ -3206,7 +3223,10 @@ impl EntityStore {
         if let Some(entity) = self.living.get_mut(&id)
             && matches!(
                 entity.entity_type,
-                EntityKind::IronGolem | EntityKind::Hoglin | EntityKind::Zoglin
+                EntityKind::IronGolem
+                    | EntityKind::Hoglin
+                    | EntityKind::Zoglin
+                    | EntityKind::Ravager
             )
         {
             entity.golem_attack_ticks = 10;
@@ -3624,8 +3644,17 @@ pub fn is_living_mob(kind: &EntityKind) -> bool {
                 | EntityKind::Witch
                 | EntityKind::Husk
                 | EntityKind::Drowned
+                | EntityKind::Frostbite
                 | EntityKind::ZombieVillager
                 | EntityKind::Stray
+                | EntityKind::Breeze
+                | EntityKind::Camel
+                | EntityKind::CamelHusk
+                | EntityKind::Frog
+                | EntityKind::Ravager
+                | EntityKind::Vex
+                | EntityKind::Nautilus
+                | EntityKind::ZombieNautilus
                 | EntityKind::Bogged
                 | EntityKind::WitherSkeleton
                 | EntityKind::Wolf

@@ -13,6 +13,10 @@ use crate::net::registry_holder::RegistryHolder;
 /// constructor asserts the pools line up.
 pub const CHICKEN_VARIANT_ORDER: &[&str] = &["temperate", "warm", "cold"];
 pub const COW_VARIANT_ORDER: &[&str] = &["temperate", "cold", "warm"];
+/// The frog's pool order, matching its `MobDef` texture table.
+pub const FROG_VARIANT_ORDER: &[&str] = &["temperate", "warm", "cold"];
+/// The zombie nautilus' pool order: plain, then the coral-grown `warm`.
+pub const ZOMBIE_NAUTILUS_VARIANT_ORDER: &[&str] = &["temperate", "warm"];
 /// Wolf pool interleaves 3 state textures (wild/tame/angry) per variant.
 pub const WOLF_VARIANT_ORDER: &[&str] = &[
     "pale", "spotted", "snowy", "black", "ashen", "rusty", "woods", "chestnut", "striped",
@@ -54,6 +58,20 @@ pub fn variant_pool(
             WOLF_VARIANT_ORDER,
             "entity/wolf/wolf_",
             "pale",
+        ),
+        EntityKind::Frog => (
+            "minecraft:frog_variant",
+            FROG_VARIANT_ORDER,
+            "entity/frog/frog_",
+            "temperate",
+        ),
+        // Its asset ids don't share a prefix with the variant names, so the
+        // lookup falls through to the `model` field and then the entry's name.
+        EntityKind::ZombieNautilus => (
+            "minecraft:zombie_nautilus_variant",
+            ZOMBIE_NAUTILUS_VARIANT_ORDER,
+            "entity/nautilus/zombie_nautilus_",
+            "temperate",
         ),
         _ => return None,
     })

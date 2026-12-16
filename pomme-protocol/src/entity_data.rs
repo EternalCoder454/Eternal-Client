@@ -15,6 +15,8 @@ pub enum Variant {
     Cow,
     Wolf,
     Chicken,
+    Frog,
+    ZombieNautilus,
 }
 
 /// How a serializer's value is read: decoded for the ones the client uses,
@@ -220,8 +222,7 @@ macro_rules! serializers_26_2 {
     S::Variant(Variant::Wolf),
     // WOLF_SOUND_VARIANT
     S::Skip(REGISTRY_ID),
-    // FROG_VARIANT
-    S::Skip(REGISTRY_ID),
+    S::Variant(Variant::Frog),
     // PIG_VARIANT
     S::Skip(REGISTRY_ID),
     // PIG_SOUND_VARIANT
@@ -229,8 +230,7 @@ macro_rules! serializers_26_2 {
     S::Variant(Variant::Chicken),
     // CHICKEN_SOUND_VARIANT
     S::Skip(REGISTRY_ID),
-    // ZOMBIE_NAUTILUS_VARIANT
-    S::Skip(REGISTRY_ID),
+    S::Variant(Variant::ZombieNautilus),
     // OPTIONAL_GLOBAL_POS: GlobalPos.java:29, a dimension then a BlockPos.
     S::Skip(Optional(&Struct(&[Utf(MAX_STRING_LENGTH), Long]))),
     S::PaintingVariant,
@@ -437,10 +437,13 @@ mod tests {
             (21, Value::Variant(Variant::Cat, last("cat_variant"))),
             (23, Value::Variant(Variant::Cow, last("cow_variant"))),
             (25, Value::Variant(Variant::Wolf, last("wolf_variant"))),
+            // The fixture writes the last frog and zombie nautilus variants.
+            (27, Value::Variant(Variant::Frog, 2)),
             (
                 30,
                 Value::Variant(Variant::Chicken, last("chicken_variant")),
             ),
+            (32, Value::Variant(Variant::ZombieNautilus, 1)),
             (
                 34,
                 Value::PaintingVariant(PaintingVariant::Registered(last("painting_variant"))),

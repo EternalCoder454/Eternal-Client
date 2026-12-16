@@ -89,6 +89,7 @@ pub fn entity_bounds(kind: EntityKind, is_baby: bool) -> (f32, f32) {
         EntityKind::Zombie
         | EntityKind::Husk
         | EntityKind::Drowned
+        | EntityKind::Frostbite
         | EntityKind::ZombieVillager
         | EntityKind::Villager
         | EntityKind::Witch => (0.6, 1.95),

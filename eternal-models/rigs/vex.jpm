@@ -1,0 +1,19 @@
+{
+  "_comment": "Vanilla VexModel.setupAnim, not charging; the charging arms wait on the vex's flags.",
+  "animations": [
+    {
+      "head.ry": "torad(head_yaw)",
+      "head.rx": "torad(head_pitch)",
+      "var.c": "cos(age * 5.5 * 0.017453292) * 0.1",
+      "right_arm.rz": "0.62831855 + var.c",
+      "left_arm.rz": "-(0.62831855 + var.c)",
+      "body.rx": "0.15707964",
+      "left_wing.ry": "1.0995574 + cos(age * 45.836624 * 0.017453292) * 0.017453292 * 16.2",
+      "right_wing.ry": "-left_wing.ry",
+      "left_wing.rx": "0.47123888",
+      "left_wing.rz": "-0.47123888",
+      "right_wing.rx": "0.47123888",
+      "right_wing.rz": "0.47123888"
+    }
+  ]
+}
