@@ -1,15 +1,17 @@
-//! Eternal: a resource pack's core `text` shader drawing the GUI's text, as
-//! vanilla draws every glyph through `minecraft:shaders/core/text`. A
-//! server pack such as MineTanki's lays its HUD out in that shader: it reads
-//! a glyph's colour as a tag, its GUI position against the screen size it
-//! derives from `ProjMat`, and its page-local UV.
+//! Eternal: a resource pack's core GUI shaders drawing the GUI, as vanilla
+//! draws its text through `minecraft:shaders/core/text`, its fills through
+//! `gui` and its sprites through `position_tex_color`. A server pack such as
+//! MineTanki's lays its HUD out in them: `text` reads a glyph's colour as a
+//! tag, its GUI position against the screen size it derives from `ProjMat`
+//! and its page-local UV; `gui` hides fills by colour and position;
+//! `position_tex_color` hides the hotbar and crosshair where the camera is.
 //!
-//! The overlay builds its glyph quads as usual; with a pack's text shader
-//! loaded, [`super::menu_overlay`] draws each run of them through here
-//! instead, in vanilla's vertex format and order (`BakedSheetGlyph`: top
-//! left, bottom left, bottom right, top right) with vanilla's GUI uniforms:
-//! the orthographic `ProjMat` over the GUI-scaled screen and the
-//! `ModelViewMat` that sits the GUI at z -11000.
+//! The overlay builds its quads as usual; for each program a pack above
+//! vanilla overrides, [`super::menu_overlay`] draws that kind of quad
+//! through here instead, in vanilla's vertex format and order (top left,
+//! bottom left, bottom right, top right) with vanilla's GUI uniforms: the
+//! orthographic `ProjMat` over the GUI-scaled screen and the `ModelViewMat`
+//! that sits the GUI at z -11000.
 
 use std::collections::HashMap;
 
@@ -17,8 +19,9 @@ use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, util};
 use crate::resources::{ResourceId, ResourceManager};
 use crate::shaderpack::core_shader::{self, Adapter, BLOCKS, CoreProgram, EXTRA_BLOCK_BASE};
 
-/// Vanilla's GUI vertex for text: `POSITION_COLOR_TEX_LIGHTMAP` without the
-/// lightmap, which only world text reads.
+/// Vanilla's GUI vertex: `POSITION_COLOR` for fills, `POSITION_TEX_COLOR`
+/// for sprites and `POSITION_COLOR_TEX_LIGHTMAP` for text (the lightmap only
+/// world text reads). A program reads the attributes it declares.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CoreVertex {
@@ -44,13 +47,56 @@ const ADAPTER: Adapter = Adapter {
         // Full brightness, as vanilla's GUI text sends.
         ("UV2", "ivec2(240, 240)"),
     ],
+    vertex_index: core_shader::QUAD_VERTEX_INDEX,
 };
+
+/// What the overlay draws through a pack's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CoreDraw {
+    /// Glyphs from one font page: vanilla's `text`, or `text_intensity`
+    /// (`IS_GRAYSCALE`) for a gray page.
+    Text { colored: bool },
+    /// A plain fill: `gui`.
+    Fill,
+    /// A sprite: `position_tex_color`, blended over or, for the crosshair,
+    /// inverting.
+    Sprite { invert: bool },
+}
+
+impl CoreDraw {
+    pub const ALL: [Self; 5] = [
+        Self::Text { colored: true },
+        Self::Text { colored: false },
+        Self::Fill,
+        Self::Sprite { invert: false },
+        Self::Sprite { invert: true },
+    ];
+
+    /// The core program's name and defines.
+    fn program(self) -> (&'static str, &'static [(&'static str, &'static str)]) {
+        match self {
+            Self::Text { colored: true } => ("text", &[]),
+            Self::Text { colored: false } => ("text", &[("IS_GRAYSCALE", "")]),
+            Self::Fill => ("gui", &[]),
+            Self::Sprite { .. } => ("position_tex_color", &[]),
+        }
+    }
+
+    fn blend(self) -> rhi::BlendState {
+        match self {
+            // Vanilla's `CROSSHAIR`.
+            Self::Sprite { invert: true } => rhi::BlendState::INVERT,
+            // Vanilla's GUI and text pipelines blend `TRANSLUCENT`.
+            _ => rhi::BlendState::TRANSLUCENT,
+        }
+    }
+}
 
 /// Bytes of the zeroed buffer behind blocks the renderer doesn't fill (the
 /// translator's loose-uniform block, a pack's own blocks): the smallest
 /// `maxUniformBufferRange` Vulkan allows.
-const ZERO_BYTES: u64 = 16384;
-/// Glyph quads the index buffer starts with.
+pub(crate) const ZERO_BYTES: u64 = 16384;
+/// Quads the index buffer starts with.
 const INITIAL_QUADS: usize = 4096;
 /// Vertices a frame's vertex buffer starts with.
 const INITIAL_VERTICES: usize = 16384;
@@ -67,6 +113,11 @@ pub struct GuiFrame {
     /// Vanilla's `GameTime`: the day's fraction of 24000 ticks.
     pub game_time: f32,
     pub menu_blur_radius: i32,
+    /// Vanilla's `CameraBlockPos` and `CameraOffset` (the block less the
+    /// camera): where the world's camera is, which a pack's GUI shader may
+    /// read.
+    pub camera_block: [i32; 3],
+    pub camera_offset: [f32; 3],
 }
 
 /// The five blocks' bytes for `frame`, in [`BLOCKS`] order.
@@ -77,7 +128,9 @@ fn block_bytes(frame: &GuiFrame) -> [Vec<u8>; 5] {
     // Globals: CameraBlockPos, GlintAlpha, CameraOffset, GameTime,
     // ScreenSize, MenuBlurRadius, UseRgss.
     let mut globals = vec![0u8; 48];
+    globals[0..12].copy_from_slice(bytemuck::cast_slice(&frame.camera_block));
     globals[12..16].copy_from_slice(&1.0f32.to_le_bytes());
+    globals[16..28].copy_from_slice(&floats(&frame.camera_offset));
     globals[28..32].copy_from_slice(&frame.game_time.to_le_bytes());
     globals[32..40].copy_from_slice(&floats(&frame.screen));
     globals[40..44].copy_from_slice(&frame.menu_blur_radius.to_le_bytes());
@@ -122,9 +175,36 @@ fn block_bytes(frame: &GuiFrame) -> [Vec<u8>; 5] {
     [globals, projection, transforms, fog, lighting]
 }
 
-struct Page {
-    view: rhi::backend::TextureHandle,
+/// A texture a program samples: a whole 2D texture, or one layer of an
+/// array (a font page).
+#[derive(Clone, Copy)]
+pub struct CoreTexture {
+    pub texture: rhi::backend::TextureHandle,
+    /// The array layer and the array's format, for a page.
+    pub layer: Option<(u32, rhi::TextureFormat)>,
+    pub sampler: rhi::backend::Sampler,
+}
+
+/// A texture's bind group, and the layer view it made, if any.
+struct Bound {
+    view: Option<rhi::backend::TextureHandle>,
     group: rhi::backend::BindGroup,
+}
+
+impl CoreTexture {
+    /// The same texture (and layer) as `other`.
+    pub fn same(&self, other: &Self) -> bool {
+        self.texture == other.texture && self.layer.map(|l| l.0) == other.layer.map(|l| l.0)
+    }
+}
+
+impl Bound {
+    fn destroy(self, device: &rhi::backend::Device) {
+        self.group.destroy(device);
+        if let Some(view) = self.view {
+            device.destroy_layer_view(view);
+        }
+    }
 }
 
 struct FrameSlot {
@@ -134,18 +214,12 @@ struct FrameSlot {
     capacity: usize,
     used: usize,
     retired_buffers: Vec<rhi::backend::Buffer>,
-    retired_pages: Vec<Page>,
+    retired_groups: Vec<Bound>,
 }
 
-/// The two compiled programs: vanilla's `text` and `text_intensity`
-/// (`IS_GRAYSCALE`, for gray pages).
-struct Programs {
-    colored: CoreProgram,
-    gray: CoreProgram,
-}
-
-pub struct CoreText {
-    programs: Programs,
+pub struct CoreGui {
+    /// Each overridden draw's compiled program and pipeline.
+    programs: HashMap<CoreDraw, (CoreProgram, rhi::backend::RenderPipeline)>,
     zero: rhi::backend::Buffer,
     zero_layout: rhi::backend::BindGroupLayout,
     zero_group: rhi::backend::BindGroup,
@@ -153,18 +227,18 @@ pub struct CoreText {
     samplers: u32,
     block_layout: rhi::backend::BindGroupLayout,
     layout: rhi::backend::PipelineLayout,
-    /// Colored, then gray.
-    pipelines: [rhi::backend::RenderPipeline; 2],
     indices: rhi::backend::Buffer,
     index_quads: usize,
     frames: Vec<FrameSlot>,
-    /// Font pages by (colored, layer), and the arrays they're views of.
-    pages: HashMap<(bool, u32), Page>,
-    page_sources: [rhi::backend::TextureHandle; 2],
+    /// Bind groups by the texture they sample. A texture's handle can be
+    /// reused once it's destroyed, so the groups are dropped whenever the
+    /// overlay's textures change (`set_sources`).
+    groups: Vec<(CoreTexture, Bound)>,
+    sources: Vec<rhi::backend::TextureHandle>,
 }
 
 /// Reads `ns:path` from the resource stack as text.
-fn read_text(resources: &dyn ResourceManager, id: &str) -> Option<String> {
+pub(crate) fn read_text(resources: &dyn ResourceManager, id: &str) -> Option<String> {
     let (ns, path) = id.split_once(':')?;
     let id = ResourceId::from_parts(ns, path).ok()?;
     let resource = resources.get_resource(&id).ok()??;
@@ -173,7 +247,7 @@ fn read_text(resources: &dyn ResourceManager, id: &str) -> Option<String> {
 }
 
 /// Whether a pack above vanilla supplies `id`.
-fn from_pack(resources: &dyn ResourceManager, id: &str) -> bool {
+pub(crate) fn from_pack(resources: &dyn ResourceManager, id: &str) -> bool {
     let Some(Ok(id)) = id
         .split_once(':')
         .map(|(ns, path)| ResourceId::from_parts(ns, path))
@@ -187,18 +261,36 @@ fn from_pack(resources: &dyn ResourceManager, id: &str) -> bool {
         .is_some_and(|r| r.content().origin().name() != "vanilla")
 }
 
+/// Whether a pack above vanilla overrides core program `name`.
+pub(crate) fn overridden(resources: &dyn ResourceManager, name: &str) -> bool {
+    ["vsh", "fsh"]
+        .iter()
+        .any(|ext| from_pack(resources, &format!("minecraft:shaders/core/{name}.{ext}")))
+}
+
 fn compile(
     resources: &dyn ResourceManager,
+    name: &str,
     defines: &[(&str, &str)],
+) -> Result<CoreProgram, String> {
+    compile_with(resources, name, defines, ADAPTER)
+}
+
+/// Core program `name` from the resource stack, compiled with `adapter`.
+pub(crate) fn compile_with(
+    resources: &dyn ResourceManager,
+    name: &str,
+    defines: &[(&str, &str)],
+    adapter: Adapter,
 ) -> Result<CoreProgram, String> {
     let read = |id: &str| read_text(resources, id);
     let load = |ext: &str| -> Result<String, String> {
-        let path = format!("minecraft:shaders/core/text.{ext}");
+        let path = format!("minecraft:shaders/core/{name}.{ext}");
         let source = read(&path).ok_or_else(|| format!("{path} not found"))?;
         core_shader::expand_imports(&source, &path, &read).map_err(|e| e.to_string())
     };
-    core_shader::compile_core(&load("vsh")?, &load("fsh")?, defines, ADAPTER)
-        .map_err(|e| e.to_string())
+    core_shader::compile_core(&load("vsh")?, &load("fsh")?, defines, adapter)
+        .map_err(|e| format!("{name}: {e}"))
 }
 
 fn quad_indices(quads: usize) -> Vec<u32> {
@@ -214,7 +306,7 @@ fn index_buffer(device: &rhi::backend::Device, quads: usize) -> rhi::backend::Bu
     let indices = quad_indices(quads);
     let mut buffer = rhi::backend::Buffer::new(
         device,
-        "core_text_indices",
+        "core_gui_indices",
         (indices.len() * 4) as u64,
         rhi::BufferUsages::INDEX,
         rhi::MemoryLocation::Host,
@@ -226,79 +318,66 @@ fn index_buffer(device: &rhi::backend::Device, quads: usize) -> rhi::backend::Bu
 fn vertex_buffer(device: &rhi::backend::Device, vertices: usize) -> rhi::backend::Buffer {
     rhi::backend::Buffer::new(
         device,
-        "core_text_vertices",
+        "core_gui_vertices",
         (vertices * size_of::<CoreVertex>()) as u64,
         rhi::BufferUsages::VERTEX,
         rhi::MemoryLocation::Host,
     )
 }
 
-fn create_pipelines(
+fn create_pipeline(
     device: &rhi::backend::Device,
     targets: rhi::backend::PipelineTargets,
     layout: rhi::backend::PipelineLayout,
-    programs: &Programs,
-) -> Result<[rhi::backend::RenderPipeline; 2], String> {
-    let make = |program: &CoreProgram, label: &str| {
-        let desc = rhi::RenderPipelineDesc {
-            // Vanilla's `TEXT` pipeline blends `TRANSLUCENT`.
-            blend: Some(rhi::BlendState::TRANSLUCENT),
-            // The GUI sits on the far plane (z -11000 in 1000..11000).
-            depth_clamp: true,
-            ..rhi::RenderPipelineDesc::new(
-                label,
-                bytemuck::cast_slice(&program.vertex),
-                bytemuck::cast_slice(&program.fragment),
-                &VERTEX_BUFFERS,
-            )
-        };
-        rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
+    draw: CoreDraw,
+    program: &CoreProgram,
+) -> Result<rhi::backend::RenderPipeline, String> {
+    let desc = rhi::RenderPipelineDesc {
+        blend: Some(draw.blend()),
+        // The GUI sits on the far plane (z -11000 in 1000..11000).
+        depth_clamp: true,
+        ..rhi::RenderPipelineDesc::new(
+            draw.program().0,
+            bytemuck::cast_slice(&program.vertex),
+            bytemuck::cast_slice(&program.fragment),
+            &VERTEX_BUFFERS,
+        )
     };
-    let colored = make(&programs.colored, "core text")?;
-    match make(&programs.gray, "core text intensity") {
-        Ok(gray) => Ok([colored, gray]),
-        Err(error) => {
-            colored.destroy(device);
-            Err(error)
-        }
-    }
+    rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
 }
 
-impl CoreText {
-    /// The pack's text programs, when a pack above vanilla overrides
-    /// `text.vsh` or `text.fsh`; `None` otherwise, or when they don't
-    /// compile (logged), leaving vanilla's text.
+impl CoreGui {
+    /// The programs a pack above vanilla overrides among `text`, `gui` and
+    /// `position_tex_color`; `None` when it overrides none of them. A program
+    /// that doesn't compile is logged and left to vanilla's drawing.
     pub fn load(
         device: &rhi::backend::Device,
         targets: rhi::backend::PipelineTargets,
         resources: &dyn ResourceManager,
     ) -> Option<Self> {
-        let overridden = from_pack(resources, "minecraft:shaders/core/text.vsh")
-            || from_pack(resources, "minecraft:shaders/core/text.fsh");
-        if !overridden {
+        let mut compiled = Vec::new();
+        for draw in CoreDraw::ALL {
+            let (name, defines) = draw.program();
+            if !overridden(resources, name) {
+                continue;
+            }
+            match compile(resources, name, defines) {
+                Ok(program) => compiled.push((draw, program)),
+                Err(error) => tracing::warn!("Resource pack's core shader failed: {error}"),
+            }
+        }
+        if compiled.is_empty() {
             return None;
         }
-        let programs = match (
-            compile(resources, &[]),
-            compile(resources, &[("IS_GRAYSCALE", "")]),
-        ) {
-            (Ok(colored), Ok(gray)) => Programs { colored, gray },
-            (Err(error), _) | (_, Err(error)) => {
-                tracing::warn!("Resource pack's core text shader failed: {error}");
-                return None;
-            }
-        };
-        let samplers = programs
-            .colored
-            .samplers
-            .len()
-            .max(programs.gray.samplers.len())
-            .max(1) as u32;
-        let extra = programs
-            .colored
-            .extra_blocks
+        let samplers = compiled
             .iter()
-            .chain(&programs.gray.extra_blocks)
+            .map(|(_, p)| p.samplers.len())
+            .max()
+            .unwrap_or(0)
+            .max(1) as u32;
+        let extra = compiled
+            .iter()
+            .flat_map(|(_, p)| &p.extra_blocks)
             .map(|(_, binding)| binding + 1)
             .max()
             .unwrap_or(EXTRA_BLOCK_BASE)
@@ -307,7 +386,7 @@ impl CoreText {
         let stages = rhi::ShaderStages::VERTEX_FRAGMENT;
         let mut zero = rhi::backend::Buffer::new(
             device,
-            "core_text_zero",
+            "core_gui_zero",
             ZERO_BYTES,
             rhi::BufferUsages::UNIFORM,
             rhi::MemoryLocation::Host,
@@ -335,19 +414,15 @@ impl CoreText {
             &[zero_layout, sampler_layout, block_layout],
             None,
         );
-        let pipelines = match create_pipelines(device, targets, layout, &programs) {
-            Ok(pipelines) => pipelines,
-            Err(error) => {
-                tracing::warn!("Resource pack's core text shader failed: {error}");
-                layout.destroy(device);
-                block_layout.destroy(device);
-                sampler_layout.destroy(device);
-                zero_group.destroy(device);
-                zero_layout.destroy(device);
-                zero.destroy(device);
-                return None;
+        let mut programs = HashMap::new();
+        for (draw, program) in compiled {
+            match create_pipeline(device, targets, layout, draw, &program) {
+                Ok(pipeline) => {
+                    programs.insert(draw, (program, pipeline));
+                }
+                Err(error) => tracing::warn!("Resource pack's core shader failed: {error}"),
             }
-        };
+        }
         let frames = (0..MAX_FRAMES_IN_FLIGHT)
             .map(|_| {
                 let blocks: Vec<_> = BLOCK_BYTES
@@ -355,7 +430,7 @@ impl CoreText {
                     .map(|&bytes| {
                         rhi::backend::Buffer::new(
                             device,
-                            "core_text_block",
+                            "core_gui_block",
                             bytes,
                             rhi::BufferUsages::UNIFORM,
                             rhi::MemoryLocation::Host,
@@ -380,11 +455,15 @@ impl CoreText {
                     capacity: INITIAL_VERTICES,
                     used: 0,
                     retired_buffers: Vec::new(),
-                    retired_pages: Vec::new(),
+                    retired_groups: Vec::new(),
                 }
             })
             .collect();
-        tracing::info!("Resource pack's core text shader loaded");
+        let names: Vec<_> = programs.keys().map(|d| format!("{d:?}")).collect();
+        tracing::info!(
+            "Resource pack's core GUI shaders loaded: {}",
+            names.join(", ")
+        );
         Some(Self {
             programs,
             zero,
@@ -394,13 +473,17 @@ impl CoreText {
             samplers,
             block_layout,
             layout,
-            pipelines,
             indices: index_buffer(device, INITIAL_QUADS),
             index_quads: INITIAL_QUADS,
             frames,
-            pages: HashMap::new(),
-            page_sources: Default::default(),
+            groups: Vec::new(),
+            sources: Vec::new(),
         })
+    }
+
+    /// Whether `draw` goes through a pack's program.
+    pub fn draws(&self, draw: CoreDraw) -> bool {
+        self.programs.contains_key(&draw)
     }
 
     /// Rebuilds the pipelines for new targets.
@@ -409,13 +492,11 @@ impl CoreText {
         device: &rhi::backend::Device,
         targets: rhi::backend::PipelineTargets,
     ) {
-        match create_pipelines(device, targets, self.layout, &self.programs) {
-            Ok(pipelines) => {
-                for old in std::mem::replace(&mut self.pipelines, pipelines) {
-                    old.destroy(device);
-                }
+        for (&draw, (program, pipeline)) in &mut self.programs {
+            match create_pipeline(device, targets, self.layout, draw, program) {
+                Ok(new) => std::mem::replace(pipeline, new).destroy(device),
+                Err(error) => tracing::warn!("Resource pack's core shader failed: {error}"),
             }
-            Err(error) => tracing::warn!("Resource pack's core text shader failed: {error}"),
         }
     }
 
@@ -424,9 +505,8 @@ impl CoreText {
     pub fn begin_frame(&mut self, device: &rhi::backend::Device, frame: usize) {
         let slot = &mut self.frames[frame];
         util::destroy_buffers(device, &mut slot.retired_buffers);
-        for page in slot.retired_pages.drain(..) {
-            page.group.destroy(device);
-            device.destroy_layer_view(page.view);
+        for bound in slot.retired_groups.drain(..) {
+            bound.destroy(device);
         }
         slot.used = 0;
     }
@@ -439,80 +519,72 @@ impl CoreText {
         }
     }
 
-    /// The bind group sampling `layer` of the `colored` glyph array `array`,
-    /// made on first use. Views of an array that's since been replaced are
-    /// retired to `frame`.
-    fn page(
+    /// The textures the overlay samples now; when they've changed since the
+    /// last call, the groups of the old ones are retired to `frame`.
+    pub fn set_sources(&mut self, frame: usize, sources: &[rhi::backend::TextureHandle]) {
+        if self.sources != sources {
+            let retired = &mut self.frames[frame].retired_groups;
+            retired.extend(self.groups.drain(..).map(|(_, bound)| bound));
+            self.sources = sources.to_vec();
+        }
+    }
+
+    /// The bind group sampling `texture` for every sampler, made on first use.
+    fn group(
         &mut self,
         device: &rhi::backend::Device,
-        frame: usize,
-        colored: bool,
-        layer: u32,
-        array: rhi::backend::TextureHandle,
-        sampler: rhi::backend::Sampler,
+        texture: CoreTexture,
     ) -> Option<rhi::backend::BindGroup> {
-        let kind = usize::from(colored);
-        if self.page_sources[kind] != array {
-            let stale: Vec<_> = self
-                .pages
-                .keys()
-                .filter(|(c, _)| *c == colored)
-                .copied()
-                .collect();
-            for key in stale {
-                if let Some(page) = self.pages.remove(&key) {
-                    self.frames[frame].retired_pages.push(page);
+        if let Some((_, bound)) = self.groups.iter().find(|(t, _)| t.same(&texture)) {
+            return Some(bound.group);
+        }
+        let (view, handle) = match texture.layer {
+            Some((layer, format)) => match device.create_layer_view(texture.texture, format, layer)
+            {
+                Ok(view) => (Some(view), view),
+                Err(error) => {
+                    tracing::warn!("{error}");
+                    return None;
                 }
-            }
-            self.page_sources[kind] = array;
-        }
-        if let Some(page) = self.pages.get(&(colored, layer)) {
-            return Some(page.group);
-        }
-        let format = if colored {
-            rhi::TextureFormat::Rgba8Unorm
-        } else {
-            rhi::TextureFormat::R8Unorm
-        };
-        let view = match device.create_layer_view(array, format, layer) {
-            Ok(view) => view,
-            Err(error) => {
-                tracing::warn!("{error}");
-                return None;
-            }
+            },
+            None => (None, texture.texture),
         };
         let bindings: Vec<_> = (0..self.samplers)
-            .flat_map(|s| util::texture_binding(view, sampler).map(|(b, r)| (b + 2 * s, r)))
+            .flat_map(|s| {
+                util::texture_binding(handle, texture.sampler).map(|(b, r)| (b + 2 * s, r))
+            })
             .collect();
         let group = device.create_bind_group(self.sampler_layout, &bindings);
-        self.pages.insert((colored, layer), Page { view, group });
+        self.groups.push((texture, Bound { view, group }));
         Some(group)
     }
 
-    /// Draws `vertices` (4 per glyph quad, vanilla's order) from one page.
-    /// The caller has set the scissor; this leaves its own pipeline, bind
-    /// groups and buffers bound.
+    /// Draws `vertices` (4 per quad, vanilla's order) through `draw`'s
+    /// program, sampling `texture` (any texture for a program that samples
+    /// none, as set 1 is in its layout). The caller has set the scissor; this
+    /// leaves its own pipeline, bind groups and buffers bound.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         device: &rhi::backend::Device,
         pass: &mut rhi::backend::RenderPassEncoder,
         frame: usize,
-        colored: bool,
-        layer: u32,
-        array: rhi::backend::TextureHandle,
-        sampler: rhi::backend::Sampler,
+        draw: CoreDraw,
+        texture: CoreTexture,
         vertices: &[CoreVertex],
     ) {
         let quads = vertices.len() / 4;
+        let Some(pipeline) = self.programs.get(&draw).map(|(_, p)| *p) else {
+            return;
+        };
         if quads == 0 {
             return;
         }
-        let Some(page) = self.page(device, frame, colored, layer, array, sampler) else {
+        let Some(group) = self.group(device, texture) else {
             return;
         };
         if quads > self.index_quads {
-            let grown = (quads.next_power_of_two()).max(self.index_quads * 2);
+            let grown = quads.next_power_of_two().max(self.index_quads * 2);
             let old = std::mem::replace(&mut self.indices, index_buffer(device, grown));
             self.frames[frame].retired_buffers.push(old);
             self.index_quads = grown;
@@ -533,8 +605,8 @@ impl CoreText {
         );
         slot.used += vertices.len();
 
-        pass.set_pipeline(&self.pipelines[usize::from(!colored)]);
-        pass.set_bind_groups(0, &[self.zero_group, page, slot.block_group]);
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_groups(0, &[self.zero_group, group, slot.block_group]);
         pass.set_vertex_buffer_at(
             0,
             slot.vertices.handle(),
@@ -548,9 +620,8 @@ impl CoreText {
         for frame in 0..self.frames.len() {
             self.begin_frame(device, frame);
         }
-        for (_, page) in self.pages.drain() {
-            page.group.destroy(device);
-            device.destroy_layer_view(page.view);
+        for (_, bound) in self.groups.drain(..) {
+            bound.destroy(device);
         }
         for slot in self.frames.drain(..) {
             for buffer in slot.blocks {
@@ -559,7 +630,7 @@ impl CoreText {
             slot.block_group.destroy(device);
             slot.vertices.destroy(device);
         }
-        for pipeline in &mut self.pipelines {
+        for (_, (_, pipeline)) in self.programs.drain() {
             pipeline.destroy(device);
         }
         self.indices.destroy(device);
@@ -583,6 +654,8 @@ mod tests {
             gui_scale: 3.0,
             game_time: 0.25,
             menu_blur_radius: 5,
+            camera_block: [10, 64, -3],
+            camera_offset: [-0.25, 0.0, -0.75],
         });
         let proj: &[f32] = bytemuck::cast_slice(&blocks[1]);
         // A pack reads the GUI size as 2 / |ProjMat[0][0]|.
@@ -595,6 +668,8 @@ mod tests {
         let clip = [proj[12], proj[13], proj[10] * z + proj[14], 1.0];
         assert_eq!(&clip[..2], &[-1.0, 1.0]);
         assert!((clip[2] - 1.0).abs() < 1e-4);
+        let globals: &[i32] = bytemuck::cast_slice(&blocks[0][..12]);
+        assert_eq!(globals, [10, 64, -3]);
         for (bytes, size) in blocks.iter().zip(BLOCK_BYTES) {
             assert_eq!(bytes.len() as u64, size);
         }

@@ -1468,3 +1468,40 @@ advancements, boss bar ops and dialog registry the server sets (to
 `pomme-client` is now the app itself, about 34k of ~350k lines: the main loop
 and its phases (`app/`), the test harness, the CPU benchmarks, the launch
 arguments and startup.
+
+## Resource packs' core shaders (MineTanki) (2026-12-16)
+
+Vanilla draws everything through `minecraft:shaders/core/*` programs, and a
+resource pack may replace them. Server packs use that to lay out a HUD or
+reshape the world; MineTanki (Minehut) replaces `text`, `gui`,
+`position_tex_color`, `item` and `rendertype_lines`. Eternal now runs a pack's
+replacement of the first four, compiled for Vulkan
+(`eternal-shaderpack/src/core_shader.rs`: imports, defines, vanilla's uniform
+blocks pinned to set 2, an adapter feeding the pack's attributes from our
+vertices, OpenGL clip space turned into Vulkan's). Nothing changes without
+such a pack: each program is only used when a pack above vanilla supplies
+it, and one that fails to compile is logged and left to our own drawing.
+
+- **GUI** (`eternal-render/.../pipelines/core_gui.rs`): the overlay's MC-font
+  glyphs, plain fills and sprites go through `text` (and `IS_GRAYSCALE` for
+  TTF pages), `gui` and `position_tex_color` in vanilla's vertex order and
+  units, with vanilla's GUI `ProjMat`/`ModelViewMat`, and the camera's block
+  and offset in `Globals`. Runs keep their place between the overlay's own
+  draws.
+- **World items** (`core_item.rs`): item meshes and their instances go
+  through `item`, the adapter rebuilding vanilla's vertex (camera-relative
+  `Position`, the tint as `Color`, packed light as `UV2`, world `Normal`,
+  each quad's corner as `gl_VertexIndex & 3`) with the world's view,
+  projection, fog and light directions, vanilla's overlay texture as
+  `Sampler1` and the lightmap as `Sampler2`. Heads with their own skin, the
+  glint and glowing outlines keep our drawing.
+- **`rendertype_lines`** is not run: its one effect in MineTanki, no outline
+  for the block the camera is inside, is done natively when a pack overrides
+  that program.
+
+Not covered: held items (the hand pass) still draw with our shader, as does
+everything vanilla draws with other core programs (terrain, entities,
+particles). Tests: `packs/eternal_core_text_minetanki` and
+`packs/eternal_core_item_minetanki`, with the server's pack as the git-ignored
+fixture `MineTanki_test.zip`. What MineTanki does with them only shows on its
+server.

@@ -10,6 +10,7 @@ use crate::renderer::camera::CameraUniform;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap, SpriteAlphaMask, TextureAtlas};
 use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::renderer::entity_model::pack_normal;
+use crate::renderer::pipelines::core_item;
 use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
@@ -534,6 +535,25 @@ impl ItemPipelineShared {
         self.camera_buffers[frame].write(bytes);
     }
 
+    /// Eternal: the tint palette's layout, for a pack's core item program.
+    pub fn tint_layout(&self) -> rhi::backend::BindGroupLayout {
+        self.tint_layout
+    }
+
+    /// Eternal: binds the frame's tint palette at set 3 and its instances,
+    /// for a pack's core item program bound with its own groups.
+    fn bind_core_inputs(&self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
+        pass.set_vertex_buffer(1, self.instances.buffer(frame).handle());
+    }
+
+    fn tint_set(&self, frame: usize) -> rhi::backend::BindGroup {
+        self.tint_sets[frame]
+    }
+
+    fn atlas_sampler(&self) -> rhi::backend::Sampler {
+        self.atlas_sampler
+    }
+
     /// Binds `pipeline` with the frame's groups and instance buffer; call
     /// after `begin_frame`.
     pub fn bind(
@@ -618,6 +638,12 @@ pub struct ItemEntityPipeline {
     meshes: HashMap<String, MeshEntry>,
     /// The last `draw`'s glowing copies.
     outline_runs: Vec<Run>,
+    /// Eternal: a resource pack's core `item` program, drawing the copies
+    /// in vanilla's place ([`core_item`]); the targets to build it for and
+    /// the textures it samples.
+    core: Option<core_item::CoreItem>,
+    targets: rhi::backend::PipelineTargets,
+    core_textures: core_item::CoreItemTextures,
     /// Eternal: by head key, for [`HEAD_SKIN_ITEM_PREFIX`] items.
     head_skins: HashMap<String, HeadSkin>,
     /// Eternal: foil items' second draw.
@@ -644,6 +670,13 @@ impl ItemEntityPipeline {
         lightmap: &Lightmap,
     ) -> Self {
         let shared = ItemPipelineShared::new(device, atlas, lightmap, "item_entity");
+        let (lightmap_texture, lightmap_sampler) = lightmap.texture();
+        let core_textures = core_item::CoreItemTextures {
+            atlas: atlas.texture.handle(),
+            atlas_sampler: shared.atlas_sampler(),
+            lightmap: lightmap_texture,
+            lightmap_sampler,
+        };
         let (cutout, translucent) = create_world_pipelines(device, targets, shared.pipeline_layout);
         let glint = super::item_glint::GlintPass::new(
             device,
@@ -661,6 +694,9 @@ impl ItemEntityPipeline {
             shared,
             meshes: HashMap::new(),
             outline_runs: Vec::new(),
+            core: None,
+            targets,
+            core_textures,
             head_skins: HashMap::new(),
             glint,
             draw_memo: draw_memo::ItemDrawMemo::default(),
@@ -708,6 +744,28 @@ impl ItemEntityPipeline {
 
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
         self.shared.update_camera(frame, uniform);
+    }
+
+    /// Eternal: loads a resource pack's core `item` program, or drops the
+    /// last one when no pack overrides it. The GPU is idle.
+    pub fn reload_core_shaders(
+        &mut self,
+        device: &rhi::backend::Device,
+        resources: &dyn crate::resources::ResourceManager,
+    ) {
+        if let Some(old) = self.core.take() {
+            old.destroy(device);
+        }
+        self.core =
+            core_item::CoreItem::load(device, self.targets, self.shared.tint_layout(), resources);
+    }
+
+    /// Eternal: the world's values a pack's core item program reads this
+    /// frame.
+    pub fn set_core_frame(&mut self, values: core_item::CoreItemFrame) {
+        if let Some(core) = &mut self.core {
+            core.set_frame(values);
+        }
     }
 
     fn insert_mesh(
@@ -929,11 +987,20 @@ impl ItemEntityPipeline {
             glint_draws.push((buffer, vertex_count, instance));
         }
 
+        // Eternal: through a pack's core item program, when there is one.
+        let core = match &mut self.core {
+            Some(core) => core.begin_frame(device, frame, self.core_textures),
+            None => false,
+        };
         for (pipeline, translucent) in [(self.cutout, false), (self.translucent, true)] {
             let runs = runs(items, &order, &self.meshes, &self.head_skins, |_, mesh| {
                 mesh.translucent == translucent
             });
-            self.draw_runs(pass, frame, pipeline, &runs);
+            if core {
+                self.draw_runs_core(pass, frame, pipeline, translucent, &runs);
+            } else {
+                self.draw_runs(pass, frame, pipeline, &runs);
+            }
         }
         if !glint_draws.is_empty() {
             self.glint.bind(pass, &self.shared, frame);
@@ -984,6 +1051,32 @@ impl ItemEntityPipeline {
         }
     }
 
+    /// Eternal: [`Self::draw_runs`] through the pack's core item program;
+    /// runs with a skin of their own (heads) keep vanilla's `pipeline`.
+    fn draw_runs_core(
+        &self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        pipeline: rhi::backend::RenderPipeline,
+        translucent: bool,
+        runs: &[Run],
+    ) {
+        let Some(core) = &self.core else {
+            return;
+        };
+        let (plain, skinned): (Vec<&Run>, Vec<&Run>) =
+            runs.iter().partition(|run| run.skin.is_none());
+        if !plain.is_empty() && core.bind(pass, frame, translucent, self.shared.tint_set(frame)) {
+            self.shared.bind_core_inputs(pass, frame);
+            for run in plain {
+                pass.set_vertex_buffer(0, run.buffer);
+                pass.draw(run.vertex_count, run.count, 0, run.first);
+            }
+        }
+        let skinned: Vec<Run> = skinned.into_iter().cloned().collect();
+        self.draw_runs(pass, frame, pipeline, &skinned);
+    }
+
     pub fn has_head_skin(&self, key: &str) -> bool {
         self.head_skins.contains_key(key)
     }
@@ -1032,6 +1125,10 @@ impl ItemEntityPipeline {
         (self.cutout, self.translucent) =
             create_world_pipelines(device, targets, self.shared.pipeline_layout);
         self.glint.recreate_pipeline(device, targets, &self.shared);
+        self.targets = targets;
+        if let Some(core) = &mut self.core {
+            core.recreate_pipelines(device, targets);
+        }
     }
 
     /// Eternal: the glint texture, or none to draw no glint.
@@ -1051,6 +1148,7 @@ impl ItemEntityPipeline {
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
         self.shared.rebind_atlas(device, atlas);
         self.glint.atlas_px = atlas.size;
+        self.core_textures.atlas = atlas.texture.handle();
     }
 
     pub fn clear_meshes(&mut self, device: &rhi::backend::Device) {
@@ -1075,6 +1173,9 @@ impl ItemEntityPipeline {
         self.clear_meshes(device);
         self.destroy_pipelines(device);
         self.outline.destroy(device);
+        if let Some(core) = self.core.take() {
+            core.destroy(device);
+        }
         self.shared.destroy(device);
     }
 }

@@ -827,6 +827,26 @@ const WATER_FOG_START: f32 = -8.0;
 const WATER_FOG_END: f32 = 96.0;
 
 impl CameraUniform {
+    /// Eternal: vanilla's `Fog` block for a pack's core shaders: colour,
+    /// environmental start and end, render distance start and end, sky end
+    /// and clouds end (both the render distance's end here).
+    pub fn core_fog(&self) -> [f32; 10] {
+        let [r, g, b, end] = self.fog_color;
+        let start = self.camera_pos[3];
+        [
+            r,
+            g,
+            b,
+            1.0,
+            self.fog_env[0],
+            self.fog_env[1],
+            start,
+            end,
+            end,
+            end,
+        ]
+    }
+
     /// The camera with its fog: `sky`'s fog colour, and the environmental band
     /// from its fog distances, scaled by `haze_scale` out of water (distant
     /// terrain stretches the haze over its distance).

@@ -7,7 +7,7 @@ use eternal_text::text::{InlineObject, PREFIX_CODE, TextSpan, font_spans};
 
 use crate::assets::load_resource_image;
 use crate::player::default_skin;
-use crate::renderer::pipelines::core_text;
+use crate::renderer::pipelines::core_gui;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, packing, rhi, shader, util};
 use crate::resources::pack_resources::{POMME_ICON, POMME_ICONS_FONT, POMME_UI_FONT};
 use crate::resources::{ResourceError, ResourceId, ResourceManager, resource_id};
@@ -1892,29 +1892,35 @@ pub struct MenuOverlayPipeline {
     favicon_atlas_size: u32,
     overlay: TextureResources,
     underwater: TextureResources,
-    /// Eternal: a resource pack's core text shader, drawing the GUI's
-    /// glyphs in its place ([`core_text`]), and what it needs: the targets
-    /// to build it for and the GUI's scale and time.
-    core_text: Option<core_text::CoreText>,
+    /// Eternal: a resource pack's core GUI shaders, drawing the GUI's text,
+    /// fills and sprites in vanilla's place ([`core_gui`]), and what they
+    /// need: the targets to build them for and the GUI's scale, time and
+    /// camera.
+    core_gui: Option<core_gui::CoreGui>,
     targets: rhi::backend::PipelineTargets,
-    core_gui: CoreGui,
+    core_gui_frame: CoreGuiFrame,
 }
 
 /// The frame's GUI values a pack's core shaders read.
 #[derive(Clone, Copy, Debug)]
-pub struct CoreGui {
+pub struct CoreGuiFrame {
     pub gui_scale: f32,
     /// Vanilla's `GameTime`: the day's fraction of 24000 ticks.
     pub game_time: f32,
     pub menu_blur_radius: i32,
+    /// Vanilla's `CameraBlockPos` and `CameraOffset`.
+    pub camera_block: [i32; 3],
+    pub camera_offset: [f32; 3],
 }
 
-impl Default for CoreGui {
+impl Default for CoreGuiFrame {
     fn default() -> Self {
         Self {
             gui_scale: 2.0,
             game_time: 0.0,
             menu_blur_radius: 0,
+            camera_block: [0; 3],
+            camera_offset: [0.0; 3],
         }
     }
 }
@@ -2077,9 +2083,9 @@ impl MenuOverlayPipeline {
             favicon_atlas_size: 1,
             overlay,
             underwater,
-            core_text: core_text::CoreText::load(device, targets, resources),
+            core_gui: core_gui::CoreGui::load(device, targets, resources),
             targets,
-            core_gui: CoreGui::default(),
+            core_gui_frame: CoreGuiFrame::default(),
         })
     }
 
@@ -2321,20 +2327,31 @@ impl MenuOverlayPipeline {
             height: screen_h as u32,
         });
 
-        if let Some(core_text) = &mut self.core_text {
+        if let Some(core_gui) = &mut self.core_gui {
             if vertex_base == 0 {
-                core_text.begin_frame(device, frame);
+                core_gui.begin_frame(device, frame);
             }
-            core_text.write_blocks(
+            let f = self.core_gui_frame;
+            core_gui.write_blocks(
                 frame,
-                &core_text::GuiFrame {
+                &core_gui::GuiFrame {
                     screen: [screen_w, screen_h],
-                    gui_scale: self.core_gui.gui_scale,
-                    game_time: self.core_gui.game_time,
-                    menu_blur_radius: self.core_gui.menu_blur_radius,
+                    gui_scale: f.gui_scale,
+                    game_time: f.game_time,
+                    menu_blur_radius: f.menu_blur_radius,
+                    camera_block: f.camera_block,
+                    camera_offset: f.camera_offset,
                 },
             );
-            self.draw_ops_with_core_text(
+            core_gui.set_sources(
+                frame,
+                &[
+                    self.mc_font.texture.handle(),
+                    self.mc_font_color.texture.handle(),
+                    self.sprite.texture.handle(),
+                ],
+            );
+            self.draw_ops_with_core_gui(
                 device,
                 pass,
                 frame,
@@ -2376,11 +2393,12 @@ impl MenuOverlayPipeline {
         end as u32
     }
 
-    /// [`Self::draw_prepared`]'s draws with a pack's core text shader: each
-    /// op's runs of glyph quads from one page go through it in vanilla's
-    /// format, the rest through the overlay as usual, in the same order.
+    /// [`Self::draw_prepared`]'s draws with a pack's core GUI shaders: each
+    /// op's runs of quads one of them draws (glyphs from one font page,
+    /// fills, sprites) go through it in vanilla's format, the rest through
+    /// the overlay as usual, in the same order.
     #[allow(clippy::too_many_arguments)]
-    fn draw_ops_with_core_text(
+    fn draw_ops_with_core_gui(
         &mut self,
         device: &rhi::backend::Device,
         pass: &mut rhi::backend::RenderPassEncoder,
@@ -2391,16 +2409,54 @@ impl MenuOverlayPipeline {
         vertex_buffer: rhi::backend::BufferHandle,
         default_scissor: rhi::Rect,
     ) {
-        let Some(core_text) = &mut self.core_text else {
+        let Some(core_gui) = &mut self.core_gui else {
             return;
         };
-        let arrays = [
-            (self.mc_font.texture.handle(), self.mc_font.sampler),
+        let pages = [
+            (
+                self.mc_font.texture.handle(),
+                self.mc_font.sampler,
+                rhi::TextureFormat::R8Unorm,
+            ),
             (
                 self.mc_font_color.texture.handle(),
                 self.mc_font_color.sampler,
+                rhi::TextureFormat::Rgba8Unorm,
             ),
         ];
+        let sprites = core_gui::CoreTexture {
+            texture: self.sprite.texture.handle(),
+            layer: None,
+            sampler: self.sprite.sampler,
+        };
+        let drawn: Vec<core_gui::CoreDraw> = core_gui::CoreDraw::ALL
+            .into_iter()
+            .filter(|&d| core_gui.draws(d))
+            .collect();
+        // What a quad starting at `v` draws through the pack, if anything.
+        let classify = |v: &Vertex,
+                        blend: OverlayBlend|
+         -> Option<(core_gui::CoreDraw, core_gui::CoreTexture)> {
+            let (draw, texture) = if is_glyph(v) {
+                let colored = v.mode == GLYPH_COLORED;
+                let (texture, sampler, format) = pages[usize::from(colored)];
+                let texture = core_gui::CoreTexture {
+                    texture,
+                    layer: Some((v.rect_size[0] as u32, format)),
+                    sampler,
+                };
+                (core_gui::CoreDraw::Text { colored }, texture)
+            } else if v.mode == FILL_MODE && blend == OverlayBlend::Over {
+                (core_gui::CoreDraw::Fill, sprites)
+            } else if v.mode == SPRITE_MODE && blend != OverlayBlend::Vignette {
+                let invert = blend == OverlayBlend::Invert;
+                (core_gui::CoreDraw::Sprite { invert }, sprites)
+            } else {
+                return None;
+            };
+            drawn.contains(&draw).then_some((draw, texture))
+        };
+        let scale = self.core_gui_frame.gui_scale.max(1.0);
         let mut bound: Option<OverlayBlend> = None;
         let mut core_vertices = Vec::new();
         for op in draw_ops {
@@ -2432,39 +2488,28 @@ impl MenuOverlayPipeline {
             };
             let end = op.start + op.count;
             let (mut i, mut segment) = (op.start, op.start);
-            while i < end {
-                let v = &vertices[i as usize];
-                if !is_glyph(v) || i + 6 > end {
-                    i += 1;
+            // Every overlay primitive is a quad of six vertices.
+            while i + 6 <= end {
+                let Some(kind) = classify(&vertices[i as usize], op.blend) else {
+                    i += 6;
                     continue;
-                }
+                };
                 draw_overlay(pass, &mut bound, segment, i);
-                let (mode, layer) = (v.mode, v.rect_size[0]);
                 let run = i;
                 while i + 6 <= end
-                    && vertices[i as usize].mode == mode
-                    && vertices[i as usize].rect_size[0] == layer
+                    && classify(&vertices[i as usize], op.blend)
+                        .is_some_and(|(d, t)| d == kind.0 && t.same(&kind.1))
                 {
                     i += 6;
                 }
                 core_vertices.clear();
-                core_glyph_vertices(
+                core_quad_vertices(
+                    kind.0,
                     &vertices[run as usize..i as usize],
-                    self.core_gui.gui_scale,
+                    scale,
                     &mut core_vertices,
                 );
-                let colored = mode == GLYPH_COLORED;
-                let (array, sampler) = arrays[usize::from(colored)];
-                core_text.draw(
-                    device,
-                    pass,
-                    frame,
-                    colored,
-                    layer as u32,
-                    array,
-                    sampler,
-                    &core_vertices,
-                );
+                core_gui.draw(device, pass, frame, kind.0, kind.1, &core_vertices);
                 bound = None;
                 segment = i;
             }
@@ -2600,16 +2645,21 @@ impl MenuOverlayPipeline {
         resources: &dyn ResourceManager,
         device: &rhi::backend::Device,
     ) {
-        if let Some(old) = self.core_text.take() {
+        if let Some(old) = self.core_gui.take() {
             old.destroy(device);
         }
-        self.core_text = core_text::CoreText::load(device, self.targets, resources);
+        self.core_gui = core_gui::CoreGui::load(device, self.targets, resources);
     }
 
-    /// Eternal: the GUI scale and time a pack's core shaders read this
-    /// frame.
-    pub fn set_core_gui(&mut self, gui: CoreGui) {
-        self.core_gui = gui;
+    /// Eternal: the GUI scale, time and camera a pack's core shaders read
+    /// this frame.
+    pub fn set_core_gui(&mut self, frame: CoreGuiFrame) {
+        self.core_gui_frame = frame;
+    }
+
+    /// Eternal: the game time a pack's core shaders read this frame.
+    pub fn core_game_time(&self) -> f32 {
+        self.core_gui_frame.game_time
     }
 
     /// Rebuilds the sprite atlas alone, keeping the current logo, for sprites
@@ -2714,8 +2764,8 @@ impl MenuOverlayPipeline {
         }
         self.pipelines = create_pipelines(device, targets, self.pipeline_layout);
         self.targets = targets;
-        if let Some(core_text) = &mut self.core_text {
-            core_text.recreate_pipelines(device, targets);
+        if let Some(core_gui) = &mut self.core_gui {
+            core_gui.recreate_pipelines(device, targets);
         }
     }
 
@@ -2750,8 +2800,8 @@ impl MenuOverlayPipeline {
         self.tex_set.destroy(device);
         self.globals_layout.destroy(device);
         self.tex_layout.destroy(device);
-        if let Some(core_text) = self.core_text.take() {
-            core_text.destroy(device);
+        if let Some(core_gui) = self.core_gui.take() {
+            core_gui.destroy(device);
         }
     }
 }
@@ -6976,17 +7026,40 @@ fn is_glyph(vertex: &Vertex) -> bool {
     vertex.mode == GLYPH_GRAY || vertex.mode == GLYPH_COLORED
 }
 
-/// A run of glyph vertices `vertices` (six per quad, [`push_mc_glyph`]'s
-/// order) as vanilla's (four per quad: top left, bottom left, bottom right,
-/// top right) in GUI units.
-fn core_glyph_vertices(vertices: &[Vertex], gui_scale: f32, out: &mut Vec<core_text::CoreVertex>) {
-    let scale = gui_scale.max(1.0);
+/// A plain fill's mode, its colour premultiplied ([`push_rect`]).
+const FILL_MODE: f32 = 10.0;
+/// A GUI sprite's mode, sampling the sprite atlas.
+const SPRITE_MODE: f32 = 2.0;
+
+/// A run of overlay quads `vertices` (six per quad: top left, top right,
+/// bottom left, top right, bottom right, bottom left) as vanilla's (four:
+/// top left, bottom left, bottom right, top right) in GUI units, with
+/// straight colours. A glyph's position is its corner before pixel rounding.
+fn core_quad_vertices(
+    draw: core_gui::CoreDraw,
+    vertices: &[Vertex],
+    scale: f32,
+    out: &mut Vec<core_gui::CoreVertex>,
+) {
     for quad in vertices.chunks_exact(6) {
         for &i in &[0, 2, 4, 1] {
             let v = &quad[i];
-            out.push(core_text::CoreVertex {
-                pos: [v.rect_size[1] / scale, v.corner_radius / scale, 0.0],
-                color: v.color,
+            let (pos, color) = match draw {
+                core_gui::CoreDraw::Text { .. } => ([v.rect_size[1], v.corner_radius], v.color),
+                core_gui::CoreDraw::Fill => {
+                    let [r, g, b, a] = v.color;
+                    let straight = if a > 0.0 {
+                        [r / a, g / a, b / a, a]
+                    } else {
+                        [0.0; 4]
+                    };
+                    (v.pos, straight)
+                }
+                core_gui::CoreDraw::Sprite { .. } => (v.pos, v.color),
+            };
+            out.push(core_gui::CoreVertex {
+                pos: [pos[0] / scale, pos[1] / scale, 0.0],
+                color,
                 uv: v.uv,
             });
         }

@@ -51,7 +51,13 @@ pub struct Adapter<'a> {
     /// The pack attributes (`Position`, `Color`, `UV0`, ...) as GLSL
     /// expressions over the renderer's inputs; the rest read zero.
     pub attributes: &'a [(&'a str, &'a str)],
+    /// What the pack's `gl_VertexIndex` (less `gl_BaseVertex`) reads: an
+    /// `int` with the vertex's corner, `index & 3`, in vanilla's quad order.
+    pub vertex_index: &'a str,
 }
+
+/// [`Adapter::vertex_index`] for a draw of indexed quads from vertex 0.
+pub const QUAD_VERTEX_INDEX: &str = "int(gl_VertexIndex)";
 
 /// A compiled core program.
 pub struct CoreProgram {
@@ -204,8 +210,8 @@ pub fn compile_core(
     let mut blocks = BTreeSet::new();
     // The renderer starts each core draw at vertex 0 (`firstVertex` and
     // `vertexOffset` 0, the buffer bound at the draw's offset), so a pack's
-    // draw-relative `gl_VertexID - gl_BaseVertex` is just the vertex index.
-    // naga types `gl_BaseVertex` unsigned, which wouldn't subtract.
+    // draw-relative `gl_VertexID - gl_BaseVertex` is the adapter's vertex
+    // index. naga types `gl_BaseVertex` unsigned, which wouldn't subtract.
     static BASE_VERTEX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\bgl_BaseVertex(?:ARB)?\b").expect("regex"));
     // 26.x packs may name Vulkan's `gl_VertexIndex` themselves; GLSL's
@@ -213,7 +219,7 @@ pub fn compile_core(
     static VERTEX_INDEX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\bgl_VertexIndex\b").expect("regex"));
     let vsh = BASE_VERTEX.replace_all(vsh, "0");
-    let vsh = VERTEX_INDEX.replace_all(&vsh, "int(gl_VertexIndex)");
+    let vsh = VERTEX_INDEX.replace_all(&vsh, adapter.vertex_index);
     let vertex = pin_blocks(&with_defines(&vsh, defines), &mut extra_blocks, &mut blocks);
     let fragment = pin_blocks(&with_defines(fsh, defines), &mut extra_blocks, &mut blocks);
     // Vulkan's clip space has Y down and Z from 0; the pack writes OpenGL's.
@@ -256,6 +262,7 @@ mod tests {
     const GUI_ADAPTER: Adapter = Adapter {
         decls: "layout(location = 0) in vec2 e_pos;\nlayout(location = 1) in vec4 e_color;\n",
         attributes: &[("Position", "vec3(e_pos, 0.0)"), ("Color", "e_color")],
+        vertex_index: QUAD_VERTEX_INDEX,
     };
 
     fn includes() -> BTreeMap<String, String> {
@@ -334,6 +341,7 @@ mod tests {
         let adapter = Adapter {
             decls: "layout(location = 0) in vec3 e_pos;\nlayout(location = 1) in vec2 e_uv;\n",
             attributes: &[("Position", "e_pos"), ("UV0", "e_uv")],
+            vertex_index: QUAD_VERTEX_INDEX,
         };
         let program = compile_core(vsh, fsh, &[], adapter).unwrap();
         assert_eq!(program.samplers.len(), 1);
@@ -362,6 +370,7 @@ mod minetanki {
             ("Normal", "e_normal"),
             ("LineWidth", "e_width"),
         ],
+        vertex_index: QUAD_VERTEX_INDEX,
     };
 
     #[test]

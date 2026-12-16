@@ -17,7 +17,8 @@ pub mod held_item;
 pub mod item_display;
 pub mod item_entity;
 // Eternal: the enchantment glint.
-pub mod core_text; // Eternal: a resource pack's core text shader
+pub mod core_gui; // Eternal: a resource pack's core GUI shaders
+pub mod core_item; // Eternal: a resource pack's core item shader
 pub mod item_glint;
 pub mod lightmap;
 pub mod menu_overlay;

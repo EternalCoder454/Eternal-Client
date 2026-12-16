@@ -399,6 +399,9 @@ pub struct Renderer {
     inverse_arm_heights: [f32; 2],
     block_overlay_pipeline: BlockOverlayPipeline,
     block_outline_pipeline: BlockOutlinePipeline,
+    /// Eternal: a pack overrides the core lines shader, which hides the
+    /// outline of the block the camera is inside.
+    core_lines_hide_camera_block: bool,
     sky_pipeline: SkyPipeline,
     panorama_pipeline: PanoramaPipeline,
     menu_pipeline: MenuOverlayPipeline,
@@ -849,6 +852,7 @@ impl Renderer {
             inverse_arm_heights: [0.0; 2],
             block_overlay_pipeline,
             block_outline_pipeline,
+            core_lines_hide_camera_block: false,
             sky_pipeline,
             panorama_pipeline,
             menu_pipeline,
@@ -1111,12 +1115,16 @@ impl Renderer {
     /// read, set each frame before drawing (`game_time` in ticks; 0 with no
     /// world).
     pub fn set_core_gui(&mut self, gui_scale: f32, game_time: i64) {
+        let camera = self.camera_render_position();
+        let block = camera.floor();
         self.menu_pipeline
-            .set_core_gui(pipelines::menu_overlay::CoreGui {
+            .set_core_gui(pipelines::menu_overlay::CoreGuiFrame {
                 gui_scale,
                 // Vanilla `GameTime`: the tick within the day, as a fraction.
                 game_time: game_time.rem_euclid(24000) as f32 / 24000.0,
                 menu_blur_radius: i32::from(self.menu_blur_radius),
+                camera_block: [block.x as i32, block.y as i32, block.z as i32],
+                camera_offset: (block - camera).as_vec3().to_array(),
             });
     }
 
@@ -2630,6 +2638,12 @@ impl Renderer {
         );
         self.menu_pipeline
             .reload_resource_images(resources, device, menu_fonts);
+        self.item_entity_pipeline
+            .reload_core_shaders(device, resources);
+        // Eternal: MineTanki's `rendertype_lines` leaves the outline of the
+        // block the camera is in unexpanded, so it shows nothing.
+        self.core_lines_hide_camera_block =
+            pipelines::core_gui::overridden(resources, "rendertype_lines");
         if !self.hand_pipeline.has_profile_skin() {
             self.show_default_skin(resources);
         }
@@ -3369,6 +3383,24 @@ impl Renderer {
             self.chunk_border_pipeline.update_camera(frame, &uniform);
             self.hitbox_pipeline.update_camera(frame, &uniform);
             self.item_entity_pipeline.update_camera(frame, &uniform);
+            // Eternal: what a pack's core item program reads.
+            {
+                let (view, projection) = self.camera.pack_matrices();
+                let anchor = self.camera.anchor();
+                self.item_entity_pipeline
+                    .set_core_frame(pipelines::core_item::CoreItemFrame {
+                        view,
+                        projection,
+                        eye: self.camera.eye_from_anchor(),
+                        anchor: [anchor.x as i32, anchor.y as i32, anchor.z as i32],
+                        fog: uniform.core_fog(),
+                        game_time: self.menu_pipeline.core_game_time(),
+                        screen: [
+                            self.swapchain.extent.width as f32,
+                            self.swapchain.extent.height as f32,
+                        ],
+                    });
+            }
             self.weather_pipeline.update_camera(frame, &uniform);
             self.world_border_pipeline.update_camera(frame, &uniform);
             self.custom_geometry_pipeline.update_camera(frame, &uniform);
@@ -4038,7 +4070,17 @@ impl Renderer {
 
                     // After entities, block entities and particles, as
                     // `LevelRenderer.submitFeatures` submits it.
-                    if let Some((origin, boxes)) = block_outline {
+                    // Eternal: a pack's core lines shader may hide the outline
+                    // of the block the camera is inside (MineTanki's camera
+                    // blocks); vanilla draws it.
+                    let hidden = block_outline.as_ref().is_some_and(|(origin, _)| {
+                        self.core_lines_hide_camera_block && {
+                            let eye = self.camera.eye_from_anchor() - (*origin - anchor).as_vec3();
+                            eye.cmpge(glam::Vec3::splat(-0.001)).all()
+                                && eye.cmple(glam::Vec3::splat(1.001)).all()
+                        }
+                    });
+                    if let Some((origin, boxes)) = block_outline.as_ref().filter(|_| !hidden) {
                         let origin = (*origin - anchor).as_vec3();
                         // Eternal: in the world's image's pixels.
                         let screen = [
