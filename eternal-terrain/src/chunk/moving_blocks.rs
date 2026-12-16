@@ -5,7 +5,7 @@
 //! `cutoutMovingBlock` and `translucentMovingBlock` render types.
 
 use super::buffer::{ChunkMeta, Layer};
-use super::mesher::{MovingBlockMesh, PackedVertex};
+use super::mesher::{MovingBlockMesh, PackedQuad};
 use crate::{MAX_FRAMES_IN_FLIGHT, rhi};
 
 /// One moving block's mesh and the cell its vertices are relative to.
@@ -31,6 +31,9 @@ struct Draw {
 /// more room.
 struct Mapped {
     buffer: rhi::backend::Buffer,
+    /// Eternal: a new id for each buffer, for the terrain pipelines' cached
+    /// storage bindings.
+    id: u64,
     capacity: usize,
     usage: rhi::BufferUsages,
     name: &'static str,
@@ -52,6 +55,7 @@ impl Mapped {
         );
         Self {
             buffer,
+            id: super::buffer::next_vertex_buffer_id(),
             capacity,
             usage,
             name,
@@ -91,8 +95,9 @@ impl MovingBlockBuffers {
             .map(|_| FrameBuffers {
                 vertices: Mapped::new(
                     device,
-                    INITIAL_BLOCKS * 24 * 4 * size_of::<PackedVertex>(),
-                    rhi::BufferUsages::VERTEX,
+                    INITIAL_BLOCKS * 24 * size_of::<PackedQuad>(),
+                    // Eternal: read as storage by the terrain vertex shaders.
+                    rhi::BufferUsages::VERTEX | rhi::BufferUsages::STORAGE,
                     "moving_block_vertices",
                 ),
                 indices: Mapped::new(
@@ -152,12 +157,20 @@ impl MovingBlockBuffers {
     }
 
     /// Draws the uploaded blocks' quads of `layer`; the caller binds the
-    /// matching chunk pipeline first.
-    pub fn draw(&self, pass: &rhi::backend::RenderPassEncoder, frame: usize, layer: Layer) {
+    /// matching chunk pipeline first, and `on_vertices` binds the quads'
+    /// buffer (its id and buffer) for the vertex shader to read.
+    pub fn draw(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        frame: usize,
+        layer: Layer,
+        on_vertices: &mut dyn FnMut(u64, &rhi::backend::Buffer),
+    ) {
         if self.draws.is_empty() {
             return;
         }
         let buffers = &self.frames[frame];
+        on_vertices(buffers.vertices.id, &buffers.vertices.buffer);
         pass.set_vertex_buffer(0, buffers.vertices.buffer.handle());
         pass.set_vertex_buffer(1, buffers.meta.buffer.handle());
         pass.set_index_buffer(buffers.indices.buffer.handle());

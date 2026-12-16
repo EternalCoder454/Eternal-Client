@@ -29,7 +29,18 @@ pub struct ChunkPipeline {
     /// Set 2, which [`Lightmap`] owns.
     lightmap_set: rhi::backend::BindGroup,
     camera_buffers: Vec<rhi::backend::Buffer>,
+    /// Eternal: set 3, a terrain quad buffer (an arena or a moving-block
+    /// buffer) for the vertex shader to read.
+    quads_layout: rhi::backend::BindGroupLayout,
+    /// Each quad buffer's set by its id, and the frame it was last bound in.
+    /// One unused for [`QUAD_SET_FRAMES`] frames is freed.
+    quad_sets: std::collections::HashMap<u64, (rhi::backend::BindGroup, u64)>,
+    frame_counter: u64,
 }
+
+/// Frames a quad buffer's set outlives its last use: past every frame in
+/// flight, so a buffer gone (its arena freed) has no set any frame reads.
+const QUAD_SET_FRAMES: u64 = 16;
 
 impl ChunkPipeline {
     pub fn new(
@@ -46,9 +57,15 @@ impl ChunkPipeline {
             )],
         );
         let atlas_layout = rhi::backend::create_bind_group_layout(device, ATLAS_LAYOUT);
+        let quads_layout = rhi::backend::create_bind_group_layout(
+            device,
+            &[rhi::BindGroupLayoutEntry::storage(
+                rhi::ShaderStages::VERTEX,
+            )],
+        );
         let pipeline_layout = rhi::backend::create_pipeline_layout(
             device,
-            &[camera_layout, atlas_layout, lightmap.layout],
+            &[camera_layout, atlas_layout, lightmap.layout, quads_layout],
             None,
         );
 
@@ -73,6 +90,9 @@ impl ChunkPipeline {
             atlas_set: rhi::backend::BindGroup::default(),
             lightmap_set: lightmap.group,
             camera_buffers,
+            quads_layout,
+            quad_sets: std::collections::HashMap::new(),
+            frame_counter: 0,
         };
         pipeline.rebind_atlas(device, atlas);
         pipeline
@@ -81,6 +101,50 @@ impl ChunkPipeline {
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
         let bytes = bytemuck::bytes_of(uniform);
         self.camera_buffers[frame].write(bytes);
+    }
+
+    /// Eternal: starts a frame's quad-set bookkeeping, freeing the sets no
+    /// frame has bound for a while (their buffer gone) once no frame in
+    /// flight can still use them. Call once a frame, after its fence.
+    pub fn begin_frame(&mut self, device: &rhi::backend::Device) {
+        self.frame_counter += 1;
+        let now = self.frame_counter;
+        let stale: Vec<u64> = self
+            .quad_sets
+            .iter()
+            .filter(|(_, (_, last))| now - *last > QUAD_SET_FRAMES)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in stale {
+            if let Some((group, _)) = self.quad_sets.remove(&id) {
+                util::destroy_bind_groups(device, [group]);
+            }
+        }
+    }
+
+    /// Eternal: binds set 3 with the quad buffer `id`, for the terrain
+    /// vertex shader to read its quads from.
+    pub fn bind_quads(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &rhi::backend::RenderPassEncoder,
+        id: u64,
+        quads: &rhi::backend::Buffer,
+    ) {
+        let frame = self.frame_counter;
+        let layout = self.quads_layout;
+        let entry = self.quad_sets.entry(id).or_insert_with(|| {
+            let group = device.create_bind_group(
+                layout,
+                &[(
+                    0,
+                    rhi::backend::BindingResource::storage(quads, quads.size()),
+                )],
+            );
+            (group, frame)
+        });
+        entry.1 = frame;
+        pass.set_bind_group(3, entry.0);
     }
 
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
@@ -137,9 +201,11 @@ impl ChunkPipeline {
         self.translucent_pipeline.destroy(device);
         self.pipeline_layout.destroy(device);
         util::destroy_bind_groups(device, self.camera_sets.drain(..));
+        util::destroy_bind_groups(device, self.quad_sets.drain().map(|(_, (group, _))| group));
         self.atlas_set.destroy(device);
         self.camera_layout.destroy(device);
         self.atlas_layout.destroy(device);
+        self.quads_layout.destroy(device);
     }
 }
 

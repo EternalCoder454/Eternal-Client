@@ -1415,8 +1415,9 @@ impl Renderer {
                         chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
                             pack.bind_arena(device, &pass, id, v)
                         });
-                        pass.set_bind_group(2, pack.sprite_group());
-                        moving_blocks.draw(&pass, frame, layer);
+                        moving_blocks.draw(&pass, frame, layer, &mut |id, v| {
+                            pack.bind_arena(device, &pass, id, v)
+                        });
                     }
                     if layer == Layer::Cutout
                         && let Some((_, main)) = binding.cutout.filter(|_| cutout_prepass)
@@ -1427,8 +1428,9 @@ impl Renderer {
                     chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
                         pack.bind_arena(device, &pass, id, v)
                     });
-                    pass.set_bind_group(2, pack.sprite_group());
-                    moving_blocks.draw(&pass, frame, layer);
+                    moving_blocks.draw(&pass, frame, layer, &mut |id, v| {
+                        pack.bind_arena(device, &pass, id, v)
+                    });
                 }
                 pack.end_geometry(encoder, pass, geometry, frame);
             }
@@ -1439,8 +1441,9 @@ impl Renderer {
                 chunks.draw_indirect_with(&pass, frame, Layer::Translucent, view, &mut |id, v| {
                     pack.bind_arena(device, &pass, id, v)
                 });
-                pass.set_bind_group(2, pack.sprite_group());
-                moving_blocks.draw(&pass, frame, Layer::Translucent);
+                moving_blocks.draw(&pass, frame, Layer::Translucent, &mut |id, v| {
+                    pack.bind_arena(device, &pass, id, v)
+                });
                 pack.end_geometry(encoder, pass, geometry, frame);
             }
         };
@@ -3384,6 +3387,7 @@ impl Renderer {
         // with, and read back any screenshot copy recorded for this frame
         // index.
         self.chunk_buffers.begin_frame(&self.ctx.device);
+        self.chunk_pipeline.begin_frame(&self.ctx.device);
         // Eternal: likewise the skins and heads no longer drawn.
         self.retired.tick(&self.ctx.device);
         if let Some(distant) = &mut self.distant {
@@ -4062,14 +4066,30 @@ impl Renderer {
                         // fragments; cutout after.
                         self.moving_block_buffers
                             .upload(&self.ctx.device, frame, moving_blocks);
-                        self.chunk_pipeline.bind(&mut pass, frame, false);
-                        self.chunk_buffers
-                            .draw_indirect(&pass, frame, Layer::Solid, View::Camera);
-                        self.moving_block_buffers.draw(&pass, frame, Layer::Solid);
-                        self.chunk_pipeline.bind(&mut pass, frame, true);
-                        self.chunk_buffers
-                            .draw_indirect(&pass, frame, Layer::Cutout, View::Camera);
-                        self.moving_block_buffers.draw(&pass, frame, Layer::Cutout);
+                        // Eternal: each quad buffer bound for the vertex
+                        // shader to read (`terrain_quad.glsl`).
+                        let device = &self.ctx.device;
+                        let chunk_pipeline = &mut self.chunk_pipeline;
+                        for (layer, cutout) in [(Layer::Solid, false), (Layer::Cutout, true)] {
+                            chunk_pipeline.bind(&mut pass, frame, cutout);
+                            self.chunk_buffers.draw_indirect_with(
+                                &pass,
+                                frame,
+                                layer,
+                                View::Camera,
+                                &mut |id, quads| {
+                                    chunk_pipeline.bind_quads(device, &pass, id, quads)
+                                },
+                            );
+                            self.moving_block_buffers.draw(
+                                &pass,
+                                frame,
+                                layer,
+                                &mut |id, quads| {
+                                    chunk_pipeline.bind_quads(device, &pass, id, quads)
+                                },
+                            );
+                        }
                     }
                     let cull_ms = t_cull.elapsed().as_secs_f32() * 1000.0;
                     self.gpu_stamp(&encoder, frame, "terrain");
@@ -4204,15 +4224,22 @@ impl Renderer {
                     // TODO: vanilla writes depth here and sorts its translucent
                     // quads back to front.
                     {
-                        self.chunk_pipeline.bind_translucent(&mut pass, frame);
-                        self.chunk_buffers.draw_indirect(
+                        let device = &self.ctx.device;
+                        let chunk_pipeline = &mut self.chunk_pipeline;
+                        chunk_pipeline.bind_translucent(&mut pass, frame);
+                        self.chunk_buffers.draw_indirect_with(
                             &pass,
                             frame,
                             Layer::Translucent,
                             View::Camera,
+                            &mut |id, quads| chunk_pipeline.bind_quads(device, &pass, id, quads),
                         );
-                        self.moving_block_buffers
-                            .draw(&pass, frame, Layer::Translucent);
+                        self.moving_block_buffers.draw(
+                            &pass,
+                            frame,
+                            Layer::Translucent,
+                            &mut |id, quads| chunk_pipeline.bind_quads(device, &pass, id, quads),
+                        );
                     }
                     self.gpu_stamp(&encoder, frame, "translucent");
 

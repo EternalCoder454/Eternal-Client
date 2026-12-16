@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
 
-use super::mesher::{ChunkAABB, ChunkMeshData, PackedVertex, SectionMesh};
+use super::mesher::{ChunkAABB, ChunkMeshData, PackedQuad, SectionMesh};
 use super::tlsf::Tlsf;
 use crate::rhi::IndirectDrawFeatures;
 use crate::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
@@ -266,63 +266,24 @@ impl ChunkMeta {
     }
 }
 
-/// A terrain vertex's size: one [`PackedVertex`] format for vanilla and shader
-/// packs alike.
-const VERTEX_SIZE: u64 = size_of::<PackedVertex>() as u64;
+/// A terrain vertex's share of its quad's [`PackedQuad`] (14 bytes): arenas
+/// are allocated in vertices, four a quad, and the vertex shaders read the
+/// quads as storage.
+const VERTEX_SIZE: u64 = (size_of::<PackedQuad>() / 4) as u64;
 
-/// [`PackedVertex`]'s attributes. `shade` and `block` share one 4-byte read
-/// twice: as unorm bytes for the shades (locations 7's x and y), and as a
-/// uint whose top half is the block (location 8).
-const VERTEX_ATTRIBUTES: [rhi::VertexAttribute; 7] = {
-    const POS: u32 = offset_of!(PackedVertex, pos) as u32;
-    const SHADE: u32 = offset_of!(PackedVertex, shade) as u32;
-    assert!(offset_of!(PackedVertex, block) as u32 == SHADE + 2);
-    [
-        // pos, split into xy + z lanes
-        rhi::VertexAttribute {
-            location: 0,
-            format: rhi::VertexFormat::Unorm16x2,
-            offset: POS,
-        },
-        rhi::VertexAttribute {
-            location: 1,
-            format: rhi::VertexFormat::Unorm16,
-            offset: POS + 4,
-        },
-        rhi::VertexAttribute {
-            location: 2,
-            format: rhi::VertexFormat::Uint32,
-            offset: offset_of!(PackedVertex, uv) as u32,
-        },
-        rhi::VertexAttribute {
-            location: 3,
-            format: rhi::VertexFormat::Uint16,
-            offset: offset_of!(PackedVertex, sprite) as u32,
-        },
-        rhi::VertexAttribute {
-            location: 4,
-            format: rhi::VertexFormat::Unorm8x4,
-            offset: offset_of!(PackedVertex, light_tint) as u32,
-        },
-        rhi::VertexAttribute {
-            location: 7,
-            format: rhi::VertexFormat::Unorm8x4,
-            offset: SHADE,
-        },
-        rhi::VertexAttribute {
-            location: 8,
-            format: rhi::VertexFormat::Uint32,
-            offset: SHADE,
-        },
-    ]
-};
+/// A new id for a buffer of terrain quads (an arena or a moving-block
+/// buffer), by which the terrain pipelines cache its storage binding.
+pub fn next_vertex_buffer_id() -> u64 {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Vertex input for the chunk pipelines, vanilla's and a shader pack's:
-/// buffer 0 is the packed per-vertex pool, buffer 1 is the meta buffer read
-/// per-instance (origin + fade), indexed by the `first_instance` the cull
-/// shader writes.
+/// buffer 0 is the arena (bound, but read as storage: it has no attributes),
+/// buffer 1 is the meta buffer read per-instance (origin + fade), indexed by
+/// the `first_instance` the cull shader writes.
 pub const CHUNK_VERTEX_BUFFERS: [rhi::VertexBufferLayout<'static>; 2] =
-    chunk_vertex_buffers(size_of::<PackedVertex>(), &VERTEX_ATTRIBUTES);
+    chunk_vertex_buffers(VERTEX_SIZE as usize, &[]);
 
 const fn chunk_vertex_buffers(
     stride: usize,
@@ -1347,9 +1308,8 @@ impl Arena {
             // (`at_midBlock`).
             rhi::BufferUsages::VERTEX | rhi::BufferUsages::STORAGE,
         )?;
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Ok(Self {
-            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            id: next_vertex_buffer_id(),
             vertex_buffer,
             vertices: Tlsf::new(size.vertices),
             indices: Tlsf::new(size.indices),
@@ -2121,7 +2081,11 @@ impl ChunkBufferStore {
                     faces: p.faces,
                     translucent_index_count: p.translucent_index_count,
                     idx_len: p.index_len,
-                    vertex_offset: p.vtx_off as i32,
+                    vertex_offset: {
+                        // A quad's corners are read by `gl_VertexIndex >> 2`.
+                        debug_assert!(p.vtx_off.is_multiple_of(4), "quad-aligned slice");
+                        p.vtx_off as i32
+                    },
                     vtx_len: p.vertex_count,
                     uploaded_ms,
                     epoch: mesh.upload_epoch,

@@ -311,16 +311,17 @@ const float POMME_UV_SCALE = {TERRAIN_UV_FIXED_SCALE:?};
 const uint POMME_UV_BITS = {TERRAIN_UV_BITS}u;
 const uint POMME_SPRITE_BITS = {SPRITE_BITS}u;
 
-layout(location = 0) in vec2 pomme_in_pos_xy;
-layout(location = 1) in float pomme_in_pos_z;
-layout(location = 2) in uint pomme_in_uv;
-layout(location = 3) in uint pomme_in_sprite;
-layout(location = 4) in vec4 pomme_in_light_tint;
-// Eternal: the ambient occlusion and face shade (x, y), and the same four
-// bytes as a uint whose top half is the vertex's block state, which
-// `mc_Entity` is looked up by.
-layout(location = 7) in vec4 pomme_in_shade;
-layout(location = 8) in uint pomme_in_block;
+// Eternal: the vertex, read from its quad's record (`PackedQuad`) by
+// `pomme_fetch_vertex`: the ambient occlusion and face shade (x, y), and the
+// block state in `pomme_in_block`'s top half, which `mc_Entity` is looked up
+// by.
+vec2 pomme_in_pos_xy;
+float pomme_in_pos_z;
+uint pomme_in_uv;
+uint pomme_in_sprite;
+vec4 pomme_in_light_tint;
+vec4 pomme_in_shade;
+uint pomme_in_block;
 vec4 pomme_mc_Entity;
 vec4 pomme_at_tangent; // Eternal
 vec4 pomme_mc_midTexCoord; // Eternal
@@ -342,22 +343,41 @@ layout(std430, set = 2, binding = 1) readonly buffer PommeBlockStates {{
     uint pomme_block_states[];
 }};
 
-// Eternal: the arena's packed vertices (20 bytes, five words, each), read
-// for the four corners of this vertex's quad: Iris's `at_midBlock` points
-// from the vertex to the centre of the block the quad belongs to.
+// Eternal: the arena's quad records (`PackedQuad`, 14 words a quad: two
+// shared, then three per corner), which this vertex is read from, and whose
+// four corners give Iris's `at_midBlock`: from the vertex to the centre of
+// the block the quad belongs to.
 layout(std430, set = 2, binding = 2) readonly buffer PommeArenaVertices {{
     uint pomme_arena_words[];
 }};
 
+void pomme_fetch_vertex() {{
+    uint vertex = uint(gl_VertexIndex);
+    uint quad = (vertex >> 2u) * 14u;
+    uint corner = quad + 2u + (vertex & 3u) * 3u;
+    uint r0 = pomme_arena_words[quad];
+    uint r1 = pomme_arena_words[quad + 1u];
+    uint a = pomme_arena_words[corner];
+    uint b = pomme_arena_words[corner + 1u];
+    pomme_in_uv = pomme_arena_words[corner + 2u];
+    pomme_in_pos_xy = vec2(float(a & 0xFFFFu), float(a >> 16u)) / 65535.0;
+    pomme_in_pos_z = float(b & 0xFFFFu) / 65535.0;
+    pomme_in_sprite = r0 & 0xFFFFu;
+    pomme_in_light_tint = vec4(
+        float((b >> 16u) & 0xFFu),
+        float(r1 & 0xFFu),
+        float((r1 >> 8u) & 0xFFu),
+        float((r1 >> 16u) & 0xFFu)) / 255.0;
+    pomme_in_shade = vec4(float(b >> 24u), float(r1 >> 24u), 0.0, 0.0) / 255.0;
+    pomme_in_block = r0 & 0xFFFF0000u;
+}}
+
 vec3 pomme_mid_block(vec3 local, vec3 normal, bool faced) {{
-    uint first = uint(gl_VertexIndex) & ~3u;
-    if ((first + 4u) * 5u > uint(pomme_arena_words.length())) {{
-        return vec3(0.0);
-    }}
+    uint quad = (uint(gl_VertexIndex) >> 2u) * 14u;
     vec3 sum = vec3(0.0);
     for (uint i = 0u; i < 4u; i++) {{
-        uint w0 = pomme_arena_words[(first + i) * 5u];
-        uint w1 = pomme_arena_words[(first + i) * 5u + 1u];
+        uint w0 = pomme_arena_words[quad + 2u + i * 3u];
+        uint w1 = pomme_arena_words[quad + 3u + i * 3u];
         sum += vec3(float(w0 & 0xFFFFu), float(w0 >> 16u), float(w1 & 0xFFFFu));
     }}
     vec3 centre = sum * (0.25 / 65535.0) * POMME_POS_RANGE - POMME_POS_BIAS;
@@ -390,6 +410,7 @@ const vec3 POMME_FACE_TANGENTS[7] = vec3[7](
 }
 
 const TERRAIN_SETUP: &str = "
+    pomme_fetch_vertex();
     vec3 local = vec3(pomme_in_pos_xy, pomme_in_pos_z) * POMME_POS_RANGE - POMME_POS_BIAS;
     vec3 rel = pomme_section_origin() - pomme_eye.xyz + local;
     pomme_Vertex = vec4(rel, 1.0);

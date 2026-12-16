@@ -7,15 +7,12 @@
 #include "dyn_light.glsl"
 #include "atlas_sprite.glsl"
 
-// Binding 0: packed section-local terrain vertex.
-layout(location = 0) in vec2 in_pos_xy;
-layout(location = 1) in float in_pos_z;
-layout(location = 2) in uint in_uv;
-layout(location = 3) in uint in_sprite;
-layout(location = 4) in vec4 in_light_tint;
-// Eternal: ambient occlusion and face shade, multiplied into the tint here
-// (the vertex keeps them apart for shader packs).
-layout(location = 7) in vec4 in_shade;
+// Eternal: the section-local terrain vertex, read from its quad's record
+// (set 3); ambient occlusion and face shade are multiplied into the tint
+// here (the record keeps them apart for shader packs).
+#define TERRAIN_QUAD_SET 3
+#define TERRAIN_QUAD_BINDING 0
+#include "terrain_quad.glsl"
 // Binding 1: per-section instance meta for the indirect terrain passes.
 layout(location = 5) in ivec3 in_origin;
 layout(location = 6) in float in_visibility;
@@ -26,6 +23,7 @@ layout(location = 3) out float v_visibility;
 layout(location = 5) out float v_fog;
 
 void main() {
+    fetch_terrain_vertex();
     vec3 local = vec3(in_pos_xy, in_pos_z) * POS_RANGE - POS_BIAS;
     vec3 rel = vec3(in_origin - camera_block.xyz) - camera_pos.xyz + local;
     gl_Position = view_proj * vec4(rel, 1.0);

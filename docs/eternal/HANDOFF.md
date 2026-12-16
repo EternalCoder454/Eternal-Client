@@ -140,7 +140,7 @@ Splitting `app/` further isn't planned: it is the program.
    "Shader packs: custom images...").
 3. **First review's remaining items** (checked against the code in memory
    `arch-review-plan`): compact per-quad terrain format and bitmask mesher
-   (high render distances), Starlight-style light engine, lazy model
+   (high render distances: done 2026-12-16 as 56-byte quad records, see ETERNAL.md "Terrain quad records"), Starlight-style light engine (lookups sped up instead, see "Light engine lookups"), lazy model
    baking, unified LOD for distant terrain, Vulkan 1.3 dynamic rendering /
    bindless.
 4. **Second review (platform rewrites), verify against the code first:**

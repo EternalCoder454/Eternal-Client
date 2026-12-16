@@ -36,6 +36,7 @@ pub fn scene_hashes(assets: &Assets, scene: Scene) -> [u64; 2] {
         for hasher in &mut hashers {
             section.section_index.hash(hasher);
         }
+        // Eternal: decoded from the quad records, the vertices as packed.
         let vertices = section.vertices.vertices();
         for indices in [&solid[..], &cutout[..], &translucent[..]] {
             let vertex = |i: u32| &vertices[i as usize];

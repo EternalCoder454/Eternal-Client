@@ -46,9 +46,10 @@ struct TerrainVertex {
 
 include!("packing_consts.rs");
 
-/// The terrain GPU vertex (20 bytes), one format for vanilla and shader packs
-/// alike (Eternal, 2026-12-15: turning a pack on or off, or switching packs,
-/// meshes nothing again). `uv` packs the sprite-local UV as two
+/// A terrain vertex as the mesher packs it (20 bytes), before [`PackedQuad`]
+/// stores its quad's shared fields once. One format for vanilla and shader
+/// packs alike (Eternal, 2026-12-15: turning a pack on or off, or switching
+/// packs, meshes nothing again). `uv` packs the sprite-local UV as two
 /// [`TERRAIN_UV_BITS`]-bit fixed-point axes, u low and v above it, and sky
 /// light in its top byte. `sprite` indexes the atlas's rectangle buffer, which
 /// the shader resolves the UV inside, avoiding atlas-boundary rounding.
@@ -57,7 +58,7 @@ include!("packing_consts.rs");
 /// and a pack reads apart (Iris's `separateAo` and `oldLighting`); `block` the
 /// block state a pack's `mc_Entity` is looked up by.
 #[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PackedVertex {
     pub pos: [u16; 3],
     pub sprite: u16,
@@ -70,25 +71,105 @@ pub struct PackedVertex {
 /// The block states the vertex's 16-bit id holds (26.4 has 35,723).
 pub const MAX_BLOCK_STATES: usize = 1 << 16;
 
-/// A mesh's vertices.
-pub struct TerrainVertices(Vec<PackedVertex>);
+/// Eternal (2026-12-16): the terrain GPU format, one record per quad, 56
+/// bytes (14 words) where four [`PackedVertex`]es took 80. What a quad's
+/// corners share is stored once:
+///
+/// - `record[0]`: `sprite` (face in its top bits) | `block << 16`;
+/// - `record[1]`: the tint's red, green, blue, then the face shade;
+/// - `corners[k]`: `pos.x | pos.y << 16`, then `pos.z | block light << 16 |
+///   ambient occlusion << 24`, then `uv` (sky light in its top byte).
+///
+/// The vertex shaders read it from a storage buffer by `gl_VertexIndex`
+/// (quad `>> 2`, corner `& 3`); a mesh is whole quads, so every arena offset
+/// is a multiple of four vertices. Decoding gives back the exact
+/// [`PackedVertex`] values (`mesh_hash` checks it).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PackedQuad {
+    pub record: [u32; 2],
+    pub corners: [[u32; 3]; 4],
+}
+
+/// [`PackedQuad`]'s size in 32-bit words.
+pub const QUAD_WORDS: usize = 14;
+const _: () = assert!(size_of::<PackedQuad>() == QUAD_WORDS * 4);
+
+impl PackedQuad {
+    fn pack(v: &[PackedVertex; 4]) -> Self {
+        let first = &v[0];
+        debug_assert!(
+            v.iter().all(|c| c.sprite == first.sprite
+                && c.block == first.block
+                && c.light_tint[1..] == first.light_tint[1..]
+                && c.shade[1] == first.shade[1]),
+            "a quad's corners differ in what the quad record holds"
+        );
+        let [_, r, g, b] = first.light_tint;
+        Self {
+            record: [
+                u32::from(first.sprite) | u32::from(first.block) << 16,
+                u32::from_le_bytes([r, g, b, first.shade[1]]),
+            ],
+            corners: v.each_ref().map(|c| {
+                [
+                    u32::from(c.pos[0]) | u32::from(c.pos[1]) << 16,
+                    u32::from(c.pos[2])
+                        | u32::from(c.light_tint[0]) << 16
+                        | u32::from(c.shade[0]) << 24,
+                    c.uv,
+                ]
+            }),
+        }
+    }
+
+    /// Corner `k` as the vertex it was packed from.
+    pub fn vertex(&self, k: usize) -> PackedVertex {
+        let [a, b, uv] = self.corners[k];
+        let [r, g, bl, face] = self.record[1].to_le_bytes();
+        PackedVertex {
+            pos: [a as u16, (a >> 16) as u16, b as u16],
+            sprite: self.record[0] as u16,
+            uv,
+            light_tint: [(b >> 16) as u8, r, g, bl],
+            shade: [(b >> 24) as u8, face],
+            block: (self.record[0] >> 16) as u16,
+        }
+    }
+}
+
+/// A mesh's quads.
+pub struct TerrainVertices(Vec<PackedQuad>);
 
 impl TerrainVertices {
     fn pack(vertices: &[TerrainVertex]) -> Self {
-        Self(vertices.iter().map(pack_vertex).collect())
+        debug_assert!(vertices.len().is_multiple_of(4), "a mesh is whole quads");
+        Self(
+            vertices
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|quad| PackedQuad::pack(&quad.each_ref().map(pack_vertex)))
+                .collect(),
+        )
     }
 
+    /// Vertices, four a quad: the unit arenas are allocated in.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.0.len() * 4
     }
 
     pub fn bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.0)
     }
 
+    /// The vertices decoded, four a quad.
     #[cfg(any(test, feature = "cpu-bench"))]
-    pub fn vertices(&self) -> &[PackedVertex] {
-        &self.0
+    pub fn vertices(&self) -> Vec<PackedVertex> {
+        self.0
+            .iter()
+            .flat_map(|q| (0..4).map(|k| q.vertex(k)))
+            .collect()
     }
 }
 
@@ -3615,6 +3696,30 @@ mod terrain_uv_tests {
         packed(sprite_uv)
             .sprite_uv_fixed()
             .map(|x| f32::from(x) / TERRAIN_UV_FIXED_SCALE)
+    }
+
+    /// Eternal: a quad record decodes to exactly the vertices it packed,
+    /// corner by corner, with what differs per corner kept per corner.
+    #[test]
+    fn a_quad_record_decodes_to_its_vertices() {
+        let corner = |k: u8| TerrainVertex {
+            block: 3071,
+            position: [0.25 * f32::from(k), 1.0 - 0.125 * f32::from(k), 0.5],
+            sprite_uv: [f32::from(k) / 3.0, 1.0 - f32::from(k) / 3.0],
+            sprite: 1234,
+            face: 5,
+            light: VertexLight {
+                ao: 0.2 * f32::from(k + 1),
+                ..VertexLight::flat(0.6, LightLevels::new(k * 4, 15 - k * 3))
+            },
+            tint: super::pack_tint_shifted([0.9, 0.4, 0.1]),
+        };
+        let vertices: Vec<TerrainVertex> = (0..4).chain(0..4).map(corner).collect();
+        let packed = super::TerrainVertices::pack(&vertices);
+        assert_eq!(packed.len(), 8);
+        assert_eq!(packed.bytes().len(), 2 * 56);
+        let want: Vec<PackedVertex> = vertices.iter().map(pack_vertex).collect();
+        assert_eq!(packed.vertices(), want);
     }
 
     #[test]
