@@ -1,6 +1,18 @@
 //! OptiFine/Iris-format shader packs: loading, option and directive parsing,
 //! and translating their GLSL for Pomme's Vulkan renderer. Iris's behaviour
 //! is the spec.
+//!
+//! How to add:
+//! - **A `gbuffers_*` program**: its `Program` and fallback chain in
+//!   `programs.rs` (Iris's order), and a `Geometry` with its vertex prelude in
+//!   `prelude.rs`; the renderer side is `PackGeometry` in
+//!   `eternal-render/src/renderer/pipelines/shaderpack.rs`.
+//! - **A uniform**: `uniforms.rs`, filled per frame by the renderer.
+//! - **A `shaders.properties` directive**: `directives.rs` or `properties.rs`.
+//! - **A GLSL fix-up**: `glsl/translate.rs` (OpenGL GLSL to Vulkan GLSL).
+//!
+//! Test with `cargo test -p eternal-shaderpack`, then
+//! `tests/ingame/world/shaderpack_*` scripts.
 
 pub mod alpha_test;
 pub mod block_ids;

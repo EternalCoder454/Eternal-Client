@@ -1,6 +1,17 @@
 //! Eternal Client's game state (Eternal, 2026-12-15 crate split): entities,
 //! physics, the player, the world, recipes, trades and particles, without
 //! the renderer, the UI or the network connection.
+//!
+//! How to add:
+//! - **Entity state** read from entity data: `entity/` (one file per mob or
+//!   feature, e.g. `entity/warden.rs`), filled from the packets applied in
+//!   `pomme-client/src/app/core/network.rs`.
+//! - **Local player behaviour**: `player/` (inventory, clicks, interaction) and
+//!   `physics/` for movement, following vanilla `LocalPlayer`.
+//! - **A particle**: `particle/` and `particle.rs`.
+//!
+//! Test with `cargo test -p eternal-game`, then `tests/ingame/player/` or
+//! `tests/ingame/entities/` scripts.
 
 pub mod advancement;
 pub mod boss_bar;
