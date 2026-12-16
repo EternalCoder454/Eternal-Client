@@ -6256,239 +6256,244 @@ pub fn update_game(
                 })
                 .flatten(),
         );
-        let mut renders = game
-            .entity_store
-            .living
-            .iter()
-            .filter(|&(&id, _)| !(first_person && game.camera_entity == Some(id)))
-            .map(|(&entity_id, e)| {
-                let interp_pos = e.prev_position.lerp(e.position, partial_tick as f64);
-                let extras = entity_extras(
-                    entity_id,
-                    e,
-                    partial_tick,
-                    game.sky_state.game_time as i64,
-                    game.recipe_book.item_tags(),
-                );
-                let is_sleeping = e.sleeping_pos.is_some();
-                let (radius, strength) = crate::entity::shadow::of_living(e);
+        // Eternal: sized up front; the info is large, and growing the list
+        // by doubling copied every one already made, every frame.
+        let mut renders = Vec::with_capacity(game.entity_store.living.len() + 1);
+        renders.extend(
+            game.entity_store
+                .living
+                .iter()
+                .filter(|&(&id, _)| !(first_person && game.camera_entity == Some(id)))
+                .map(|(&entity_id, e)| {
+                    let interp_pos = e.prev_position.lerp(e.position, partial_tick as f64);
+                    let extras = entity_extras(
+                        entity_id,
+                        e,
+                        partial_tick,
+                        game.sky_state.game_time as i64,
+                        game.recipe_book.item_tags(),
+                    );
+                    let is_sleeping = e.sleeping_pos.is_some();
+                    let (radius, strength) = crate::entity::shadow::of_living(e);
 
-                let name = || e.scoreboard_name(&game.tab_list);
-                let head_y_rot_deg =
-                    lerp_angle(e.prev_head_y_rot_deg, e.head_y_rot_deg, partial_tick);
-                let x_rot_deg = e
-                    .prev_look_dir
-                    .x_rot_deg()
-                    .lerp(e.look_dir.x_rot_deg(), partial_tick);
-                let info = EntityRenderInfo {
-                    position: interp_pos + extras.render_offset,
-                    occluded: false,
-                    cull_id: Some(entity_id),
-                    outline_color: outline(
-                        e.is_glowing,
-                        e.entity_type == EntityKind::Player,
-                        &name,
-                    ),
-                    // `IllusionerRenderer.isBodyVisible`.
-                    visibility: if e.entity_type == EntityKind::Illusioner {
-                        Visibility::Visible
-                    } else {
-                        visibility(e.is_invisible, &name)
-                    },
-                    etf_choices: etf_rules.as_ref().and(e.etf.choices.clone()),
-                    cem_live: crate::renderer::optifine_entity::anim::CemLive {
-                        health: e.health,
-                        max_health: e.max_health,
-                        hurt_time: e.hurt_time,
-                        on_ground: e.on_ground,
-                        // Eternal: Fresh Animations' player reads these.
-                        player: (e.entity_type == EntityKind::Player).then(|| {
-                            let moving = e.walk_speed(partial_tick) > 0.02;
-                            crate::renderer::optifine_entity::anim::PlayerLive {
-                                age: e.age_in_ticks as f32 + partial_tick,
-                                sprinting: e.is_sprinting,
-                                in_water: e.is_in_water,
-                                jumping: !e.on_ground && e.velocity.y > 0.0,
-                                move_forward: f32::from(u8::from(moving)),
-                                swing: if e.swing_time > 0 {
-                                    e.swing_progress(partial_tick)
-                                } else {
-                                    0.0
-                                },
-                                swing_right: !e.left_handed,
-                                right_handed: !e.left_handed,
-                                gliding: e.is_fall_flying,
-                                ..Default::default()
-                            }
+                    let name = || e.scoreboard_name(&game.tab_list);
+                    let head_y_rot_deg =
+                        lerp_angle(e.prev_head_y_rot_deg, e.head_y_rot_deg, partial_tick);
+                    let x_rot_deg = e
+                        .prev_look_dir
+                        .x_rot_deg()
+                        .lerp(e.look_dir.x_rot_deg(), partial_tick);
+                    let info = EntityRenderInfo {
+                        position: interp_pos + extras.render_offset,
+                        occluded: false,
+                        cull_id: Some(entity_id),
+                        outline_color: outline(
+                            e.is_glowing,
+                            e.entity_type == EntityKind::Player,
+                            &name,
+                        ),
+                        // `IllusionerRenderer.isBodyVisible`.
+                        visibility: if e.entity_type == EntityKind::Illusioner {
+                            Visibility::Visible
+                        } else {
+                            visibility(e.is_invisible, &name)
+                        },
+                        etf_choices: etf_rules.as_ref().and(e.etf.choices.clone()),
+                        cem_live: crate::renderer::optifine_entity::anim::CemLive {
+                            health: e.health,
+                            max_health: e.max_health,
+                            hurt_time: e.hurt_time,
+                            on_ground: e.on_ground,
+                            // Eternal: Fresh Animations' player reads these.
+                            player: (e.entity_type == EntityKind::Player).then(|| {
+                                let moving = e.walk_speed(partial_tick) > 0.02;
+                                crate::renderer::optifine_entity::anim::PlayerLive {
+                                    age: e.age_in_ticks as f32 + partial_tick,
+                                    sprinting: e.is_sprinting,
+                                    in_water: e.is_in_water,
+                                    jumping: !e.on_ground && e.velocity.y > 0.0,
+                                    move_forward: f32::from(u8::from(moving)),
+                                    swing: if e.swing_time > 0 {
+                                        e.swing_progress(partial_tick)
+                                    } else {
+                                        0.0
+                                    },
+                                    swing_right: !e.left_handed,
+                                    right_handed: !e.left_handed,
+                                    gliding: e.is_fall_flying,
+                                    ..Default::default()
+                                }
+                            }),
+                        },
+                        pack_shadow: if game.riding_vehicle_id == Some(entity_id) {
+                            PackShadow::Player
+                        } else if game.tab_list.is_spectator(e) {
+                            PackShadow::Spectator
+                        } else {
+                            PackShadow::Entity
+                        },
+                        light: entity_light(
+                            &world_light,
+                            e.entity_type,
+                            e.eye_position(partial_tick),
+                            e.on_fire_flag(),
+                            e.dark_ticks,
+                        ),
+                        skin_parts: e.skin_parts,
+                        head_y_rot_deg,
+                        head_x_rot_deg: sleeping_head_pitch_deg(is_sleeping, x_rot_deg),
+                        body_y_rot_deg: extras.body_y_rot_deg.unwrap_or_else(|| {
+                            lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick)
                         }),
-                    },
-                    pack_shadow: if game.riding_vehicle_id == Some(entity_id) {
-                        PackShadow::Player
-                    } else if game.tab_list.is_spectator(e) {
-                        PackShadow::Spectator
-                    } else {
-                        PackShadow::Entity
-                    },
-                    light: entity_light(
-                        &world_light,
-                        e.entity_type,
-                        e.eye_position(partial_tick),
-                        e.on_fire_flag(),
-                        e.dark_ticks,
-                    ),
-                    skin_parts: e.skin_parts,
-                    head_y_rot_deg,
-                    head_x_rot_deg: sleeping_head_pitch_deg(is_sleeping, x_rot_deg),
-                    body_y_rot_deg: extras.body_y_rot_deg.unwrap_or_else(|| {
-                        lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick)
-                    }),
-                    is_sleeping,
-                    sleeping_direction: bed_orientation(game, e.sleeping_pos),
-                    sleeping_eye_height: standing_eye_height(e.entity_type, e.is_baby),
-                    is_baby: e.is_baby,
-                    is_crouching: e.is_crouching,
-                    flame: (super::flame::displays_fire(e.entity_type, e.on_fire_flag())
-                        && !game.tab_list.is_spectator(e))
-                    .then(|| crate::entity::living_entity_dimensions(e)),
-                    elytra_rot: e.elytra.rot(partial_tick),
-                    fall_flying: e.is_fall_flying.then(|| {
-                        // `LivingEntity.getViewYRot` looks along the head.
-                        FallFlyingPose::new(
-                            e.fall_fly_ticks,
-                            partial_tick,
-                            (x_rot_deg, head_y_rot_deg),
-                            e.prev_velocity,
-                            e.velocity,
-                        )
-                    }),
-                    walk_anim_pos: e.walk_pos(partial_tick),
-                    walk_anim_speed: e.walk_speed(partial_tick),
-                    // Eternal: a mannequin draws as a player, with its
-                    // profile's skin (`entity::mannequin`).
-                    entity_kind: crate::entity::mannequin::render_kind(e.entity_type),
-                    player_uuid: e
-                        .player_uuid
-                        .or_else(|| e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())),
-                    armor: e.armor.clone(),
-                    variant_index: extras.variant_index,
-                    overlay_tints: extras.overlay_tints,
-                    overlay_variants: extras.overlay_variants,
-                    is_unhappy: e.unhappy_counter > 0,
-                    head_y_offset: extras.head_y_offset,
-                    head_x_rot_deg_override: extras.head_x_rot_deg_override,
-                    // `CreakingRenderer.extractRenderState`'s tearing-down
-                    // overrides, which leave any other mob's alone.
-                    has_red_overlay: e
-                        .creaking
-                        .render_red_overlay(has_red_overlay(e.hurt_time, e.death_time)),
-                    rowing_time_left: e.boat_sim.rowing_time(0, partial_tick),
-                    rowing_time_right: e.boat_sim.rowing_time(1, partial_tick),
-                    death_time: e
-                        .creaking
-                        .render_death_time(render_death_time(e.death_time, partial_tick)),
-                    aggressive: e.aggressive,
-                    flap: extras.flap,
-                    flap_speed: extras.flap_speed,
-                    is_creepy: e.is_creepy,
-                    // `isShaking`: `StriderRenderer` adds `isSuffocating`,
-                    // `HoglinRenderer` and `PiglinRenderer` `isConverting`.
-                    is_converting: e.is_converting
-                        || e.is_suffocating
-                        || e.is_zombifying(game.environment.piglins_zombify),
-                    main_hand: main_hand_kind(e),
-                    writing_book: false,
-                    held_items: held_items(e),
-                    head_item: worn_head_item(e),
-                    fishing_arm: fishers
-                        .contains(&entity_id)
-                        .then(|| fishing_arm(&held_items(e), true))
-                        .flatten(),
-                    nose_wobble_speed: extras.nose_wobble_speed,
-                    is_sitting: e.is_sitting,
-                    is_passenger: passengers.contains(&entity_id),
-                    is_sprinting: e.is_sprinting,
-                    is_angry: extras.is_angry,
-                    tail_angle: extras.tail_angle,
-                    head_roll_angle: extras.head_roll_angle,
-                    shake_anim: extras.shake_anim,
-                    lie_down_amount: extras.lie_down_amount,
-                    lie_down_amount_tail: extras.lie_down_amount_tail,
-                    relax_state_one_amount: extras.relax_state_one_amount,
-                    hop_elapsed_secs: extras.hop_elapsed_secs,
-                    base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
-                    eat_anim: extras.eat_anim,
-                    stand_anim: extras.stand_anim,
-                    feeding_anim: extras.feeding_anim,
-                    animate_tail: extras.animate_tail,
-                    is_in_water: e.is_in_water,
-                    tentacle_angle: extras.tentacle_angle,
-                    squish: extras.squish,
-                    bat_resting: e.bat_resting,
-                    bat_elapsed_secs: extras.bat_elapsed_secs,
-                    sniffer: extras.sniffer,
-                    allay: extras.allay,
-                    copper_golem: extras.copper_golem,
-                    llama_decor: extras.llama_decor,
-                    happy_ghast_harness: extras.happy_ghast_harness,
-                    happy_ghast: extras.happy_ghast,
-                    saddle: extras.saddle,
-                    is_ridden: e.is_vehicle,
-                    bee: extras.bee,
-                    fox: extras.fox,
-                    axolotl: extras.axolotl,
-                    panda: extras.panda,
-                    armadillo: extras.armadillo,
-                    goat: extras.goat,
-                    ender_dragon: extras.ender_dragon,
-                    wither: extras.wither,
-                    parrot: extras.parrot,
-                    dolphin_moving: extras.dolphin_moving,
-                    turtle: extras.turtle,
-                    piglin: extras.piglin,
-                    illager: extras.illager,
-                    guardian: guardian_anims(e, partial_tick, game, camera_eye),
-                    creaking: extras.creaking,
-                    warden: extras.warden,
-                    arrow_shake: 0.0,
-                    crystal_shows_bottom: true,
-                    crystal_beam: e.ender_dragon.nearest_crystal.map(|crystal| {
-                        super::end_crystal::dragon_beam(
-                            *interp_pos,
-                            &crystal,
-                            &game.non_living_store,
-                            partial_tick,
-                        )
-                    }),
-                    armor_stand: extras.armor_stand,
-                    golem_attack_ticks: extras.golem_attack_ticks,
-                    golem_offer_flower_ticks: extras.golem_offer_flower_ticks,
-                    body_transform: extras.body_transform,
-                    gui_pose: None,
-                    white_overlay_progress: extras.white_overlay_progress,
-                    layer_block: layer_block(e, game.block_registry.block_state_table()),
-                    age_in_ticks: e.age_in_ticks as f32 + partial_tick,
-                    attack_time: e.swing_progress(partial_tick),
-                    // `EnderDragonRenderer.affectedByCulling`, and a guardian's
-                    // beam drawing off screen
-                    // (`GuardianRenderer.shouldRender`).
-                    skip_cull: e.entity_type == EntityKind::EnderDragon
-                        || e.guardian.attack_target != 0,
-                    shadow: ShadowCaster {
-                        position: *interp_pos,
-                        offset: extras.render_offset,
-                        radius,
-                        strength,
-                    },
-                };
-                if e.entity_type == EntityKind::Illusioner && e.is_invisible {
-                    let [first, rest @ ..] =
-                        crate::app::illusioner::images(&info, e.illusioner.offsets(partial_tick));
-                    images.extend(rest);
-                    return first;
-                }
-                info
-            })
-            .collect::<Vec<_>>();
+                        is_sleeping,
+                        sleeping_direction: bed_orientation(game, e.sleeping_pos),
+                        sleeping_eye_height: standing_eye_height(e.entity_type, e.is_baby),
+                        is_baby: e.is_baby,
+                        is_crouching: e.is_crouching,
+                        flame: (super::flame::displays_fire(e.entity_type, e.on_fire_flag())
+                            && !game.tab_list.is_spectator(e))
+                        .then(|| crate::entity::living_entity_dimensions(e)),
+                        elytra_rot: e.elytra.rot(partial_tick),
+                        fall_flying: e.is_fall_flying.then(|| {
+                            // `LivingEntity.getViewYRot` looks along the head.
+                            FallFlyingPose::new(
+                                e.fall_fly_ticks,
+                                partial_tick,
+                                (x_rot_deg, head_y_rot_deg),
+                                e.prev_velocity,
+                                e.velocity,
+                            )
+                        }),
+                        walk_anim_pos: e.walk_pos(partial_tick),
+                        walk_anim_speed: e.walk_speed(partial_tick),
+                        // Eternal: a mannequin draws as a player, with its
+                        // profile's skin (`entity::mannequin`).
+                        entity_kind: crate::entity::mannequin::render_kind(e.entity_type),
+                        player_uuid: e.player_uuid.or_else(|| {
+                            e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())
+                        }),
+                        armor: e.armor.clone(),
+                        variant_index: extras.variant_index,
+                        overlay_tints: extras.overlay_tints,
+                        overlay_variants: extras.overlay_variants,
+                        is_unhappy: e.unhappy_counter > 0,
+                        head_y_offset: extras.head_y_offset,
+                        head_x_rot_deg_override: extras.head_x_rot_deg_override,
+                        // `CreakingRenderer.extractRenderState`'s tearing-down
+                        // overrides, which leave any other mob's alone.
+                        has_red_overlay: e
+                            .creaking
+                            .render_red_overlay(has_red_overlay(e.hurt_time, e.death_time)),
+                        rowing_time_left: e.boat_sim.rowing_time(0, partial_tick),
+                        rowing_time_right: e.boat_sim.rowing_time(1, partial_tick),
+                        death_time: e
+                            .creaking
+                            .render_death_time(render_death_time(e.death_time, partial_tick)),
+                        aggressive: e.aggressive,
+                        flap: extras.flap,
+                        flap_speed: extras.flap_speed,
+                        is_creepy: e.is_creepy,
+                        // `isShaking`: `StriderRenderer` adds `isSuffocating`,
+                        // `HoglinRenderer` and `PiglinRenderer` `isConverting`.
+                        is_converting: e.is_converting
+                            || e.is_suffocating
+                            || e.is_zombifying(game.environment.piglins_zombify),
+                        main_hand: main_hand_kind(e),
+                        writing_book: false,
+                        held_items: held_items(e),
+                        head_item: worn_head_item(e),
+                        fishing_arm: fishers
+                            .contains(&entity_id)
+                            .then(|| fishing_arm(&held_items(e), true))
+                            .flatten(),
+                        nose_wobble_speed: extras.nose_wobble_speed,
+                        is_sitting: e.is_sitting,
+                        is_passenger: passengers.contains(&entity_id),
+                        is_sprinting: e.is_sprinting,
+                        is_angry: extras.is_angry,
+                        tail_angle: extras.tail_angle,
+                        head_roll_angle: extras.head_roll_angle,
+                        shake_anim: extras.shake_anim,
+                        lie_down_amount: extras.lie_down_amount,
+                        lie_down_amount_tail: extras.lie_down_amount_tail,
+                        relax_state_one_amount: extras.relax_state_one_amount,
+                        hop_elapsed_secs: extras.hop_elapsed_secs,
+                        base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
+                        eat_anim: extras.eat_anim,
+                        stand_anim: extras.stand_anim,
+                        feeding_anim: extras.feeding_anim,
+                        animate_tail: extras.animate_tail,
+                        is_in_water: e.is_in_water,
+                        tentacle_angle: extras.tentacle_angle,
+                        squish: extras.squish,
+                        bat_resting: e.bat_resting,
+                        bat_elapsed_secs: extras.bat_elapsed_secs,
+                        sniffer: extras.sniffer,
+                        allay: extras.allay,
+                        copper_golem: extras.copper_golem,
+                        llama_decor: extras.llama_decor,
+                        happy_ghast_harness: extras.happy_ghast_harness,
+                        happy_ghast: extras.happy_ghast,
+                        saddle: extras.saddle,
+                        is_ridden: e.is_vehicle,
+                        bee: extras.bee,
+                        fox: extras.fox,
+                        axolotl: extras.axolotl,
+                        panda: extras.panda,
+                        armadillo: extras.armadillo,
+                        goat: extras.goat,
+                        ender_dragon: extras.ender_dragon,
+                        wither: extras.wither,
+                        parrot: extras.parrot,
+                        dolphin_moving: extras.dolphin_moving,
+                        turtle: extras.turtle,
+                        piglin: extras.piglin,
+                        illager: extras.illager,
+                        guardian: guardian_anims(e, partial_tick, game, camera_eye),
+                        creaking: extras.creaking,
+                        warden: extras.warden,
+                        arrow_shake: 0.0,
+                        crystal_shows_bottom: true,
+                        crystal_beam: e.ender_dragon.nearest_crystal.map(|crystal| {
+                            super::end_crystal::dragon_beam(
+                                *interp_pos,
+                                &crystal,
+                                &game.non_living_store,
+                                partial_tick,
+                            )
+                        }),
+                        armor_stand: extras.armor_stand,
+                        golem_attack_ticks: extras.golem_attack_ticks,
+                        golem_offer_flower_ticks: extras.golem_offer_flower_ticks,
+                        body_transform: extras.body_transform,
+                        gui_pose: None,
+                        white_overlay_progress: extras.white_overlay_progress,
+                        layer_block: layer_block(e, game.block_registry.block_state_table()),
+                        age_in_ticks: e.age_in_ticks as f32 + partial_tick,
+                        attack_time: e.swing_progress(partial_tick),
+                        // `EnderDragonRenderer.affectedByCulling`, and a
+                        // guardian's beam drawing off screen
+                        // (`GuardianRenderer.shouldRender`).
+                        skip_cull: e.entity_type == EntityKind::EnderDragon
+                            || e.guardian.attack_target != 0,
+                        shadow: ShadowCaster {
+                            position: *interp_pos,
+                            offset: extras.render_offset,
+                            radius,
+                            strength,
+                        },
+                    };
+                    if e.entity_type == EntityKind::Illusioner && e.is_invisible {
+                        let [first, rest @ ..] = crate::app::illusioner::images(
+                            &info,
+                            e.illusioner.offsets(partial_tick),
+                        );
+                        images.extend(rest);
+                        return first;
+                    }
+                    info
+                }),
+        );
         renders.extend(images);
         renders
     };
