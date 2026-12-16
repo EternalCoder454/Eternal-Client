@@ -4,6 +4,7 @@ mod copper_golem;
 // Eternal: refresh-rate-aware frame pacing.
 pub mod core;
 mod ender_dragon;
+pub mod entity_texture; // Eternal: from the renderer (2026-12-15)
 // Eternal: broken tools and armour play their break sound and crumbs.
 mod equipment_break;
 // Eternal: the user's own window icon.

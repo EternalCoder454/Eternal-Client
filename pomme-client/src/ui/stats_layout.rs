@@ -17,36 +17,11 @@ use pomme_registry::builtin::{BlockKind, CustomStat, ItemKind, StatKind};
 
 use super::common::{self, rgb};
 use super::progress::{ProgressAction, ProgressInput};
+// Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
+pub use crate::renderer::gui::statistics_sprite as sprite;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::anim::Glide;
 use crate::ui::menu::helpers::{push_menu_backdrop, push_scrollbar};
-
-/// The screen's sprites, loaded into the menu atlas as
-/// `SpriteId::Statistics(index)`.
-pub mod sprite {
-    pub const PATHS: [&str; 10] = [
-        "textures/gui/sprites/statistics/header.png",
-        "textures/gui/sprites/statistics/sort_up.png",
-        "textures/gui/sprites/statistics/sort_down.png",
-        "textures/gui/sprites/statistics/block_mined.png",
-        "textures/gui/sprites/statistics/item_broken.png",
-        "textures/gui/sprites/statistics/item_crafted.png",
-        "textures/gui/sprites/statistics/item_used.png",
-        "textures/gui/sprites/statistics/item_picked_up.png",
-        "textures/gui/sprites/statistics/item_dropped.png",
-        "textures/gui/sprites/container/slot.png",
-    ];
-    pub const HEADER: u8 = 0;
-    pub const SORT_UP: u8 = 1;
-    pub const SORT_DOWN: u8 = 2;
-    pub const BLOCK_MINED: u8 = 3;
-    pub const ITEM_BROKEN: u8 = 4;
-    pub const ITEM_CRAFTED: u8 = 5;
-    pub const ITEM_USED: u8 = 6;
-    pub const ITEM_PICKED_UP: u8 = 7;
-    pub const ITEM_DROPPED: u8 = 8;
-    pub const SLOT: u8 = 9;
-}
 
 /// The statistics the server sent, by type and entry (`minecraft:` dropped).
 pub type StatMap = HashMap<(StatKind, String), i32>;

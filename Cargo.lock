@@ -1893,6 +1893,45 @@ name = "eternal-plugin-api"
 version = "1.0.0"
 
 [[package]]
+name = "eternal-render"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "bytemuck",
+ "eternal-core",
+ "eternal-game",
+ "eternal-models",
+ "eternal-plugin-api",
+ "eternal-resources",
+ "eternal-rhi",
+ "eternal-shaderpack",
+ "eternal-terrain",
+ "eternal-text",
+ "eternal-world",
+ "fastrand",
+ "fontdue",
+ "glam",
+ "image",
+ "png 0.17.16",
+ "pomme-block",
+ "pomme-item",
+ "pomme-protocol",
+ "pomme-registry",
+ "pomme-text",
+ "rayon",
+ "regex",
+ "serde",
+ "serde_json",
+ "shaderc",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "winit",
+]
+
+[[package]]
 name = "eternal-resources"
 version = "0.1.0"
 dependencies = [
@@ -5107,6 +5146,7 @@ dependencies = [
  "eternal-modrinth",
  "eternal-net",
  "eternal-plugin-api",
+ "eternal-render",
  "eternal-resources",
  "eternal-rhi",
  "eternal-server-plugin-api",
@@ -5164,7 +5204,6 @@ dependencies = [
  "sha1 0.11.0",
  "sha1_smol",
  "sha2",
- "shaderc",
  "simdnbt",
  "symphonia",
  "tempfile",

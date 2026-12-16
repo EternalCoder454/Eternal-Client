@@ -3,6 +3,7 @@
 //! the renderer, the UI or the network connection.
 
 pub mod entity;
+pub mod item_display;
 pub mod net;
 pub mod particle;
 pub mod physics;

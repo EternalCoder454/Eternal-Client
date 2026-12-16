@@ -42,15 +42,10 @@ pub fn box_visible(
         && !renderer.box_occluded(lo - DVec3::ONE, hi + DVec3::ONE, min_section_y)
 }
 
-/// Whether a camera at `camera` is in front of the plane through `point`
-/// facing `normal`, by more than `margin` blocks.
-pub fn in_front_of(camera: DVec3, point: DVec3, normal: DVec3, margin: f64) -> bool {
-    (camera - point).dot(normal) > margin
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::pipelines::sign_text::in_front_of;
 
     #[test]
     fn the_plane_test_takes_the_side_it_faces() {

@@ -6,10 +6,9 @@ use pomme_item::components::{ContainerContents, TooltipDisplay};
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_registry::builtin::{DataComponentKind, ItemKind};
 
+// Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
+pub use crate::renderer::gui::{SHULKER_COLUMNS as COLUMNS, SHULKER_ROWS as ROWS};
 use crate::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
-
-pub const COLUMNS: usize = 9;
-pub const ROWS: usize = 3;
 pub const SLOTS: usize = COLUMNS * ROWS;
 
 /// The shulker box item's colour, which tints the grid; `None` for any other

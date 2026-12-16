@@ -19,58 +19,11 @@ use super::container::{
 use crate::mob_effect::MOB_EFFECTS;
 use crate::player::inventory::item_resource_name;
 use crate::player::menu_click::ContainerKind;
+pub use crate::player::menu_rules::BANNER_PATTERN_ASSETS;
 // Eternal: in `crate::player::menu_rules` (2026-12-15 crate split).
 use crate::player::menu_rules::is_banner_pattern;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use crate::ui::text::TextSpan;
-
-/// The banner pattern textures `SpriteId::BannerPattern` indexes, `base`
-/// first (the banner's own layer).
-pub const BANNER_PATTERN_ASSETS: [&str; 43] = [
-    "base",
-    "border",
-    "bricks",
-    "circle",
-    "creeper",
-    "cross",
-    "curly_border",
-    "diagonal_left",
-    "diagonal_right",
-    "diagonal_up_left",
-    "diagonal_up_right",
-    "flow",
-    "flower",
-    "globe",
-    "gradient",
-    "gradient_up",
-    "guster",
-    "half_horizontal",
-    "half_horizontal_bottom",
-    "half_vertical",
-    "half_vertical_right",
-    "mojang",
-    "piglin",
-    "rhombus",
-    "skull",
-    "small_stripes",
-    "square_bottom_left",
-    "square_bottom_right",
-    "square_top_left",
-    "square_top_right",
-    "straight_cross",
-    "stripe_bottom",
-    "stripe_center",
-    "stripe_downleft",
-    "stripe_downright",
-    "stripe_left",
-    "stripe_middle",
-    "stripe_right",
-    "stripe_top",
-    "triangle_bottom",
-    "triangle_top",
-    "triangles_bottom",
-    "triangles_top",
-];
 
 /// `tags/banner_pattern/no_item_required`, in the tag's order, which is the
 /// loom's.

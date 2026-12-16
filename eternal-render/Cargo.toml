@@ -1,0 +1,58 @@
+[package]
+name = "eternal-render"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The renderer: Vulkan pipelines for the world, entities, items, text, menus and shader packs"
+
+[features]
+# Counters and hooks for the client's test harness.
+test-harness = ["eternal-rhi/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness"]
+# Constructors for the client's unit tests.
+test-util = []
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+eternal-core = { path = "../eternal-core" }
+eternal-game = { path = "../eternal-game" }
+eternal-models = { path = "../eternal-models" }
+eternal-plugin-api = { path = "../eternal-plugin-api" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-rhi = { path = "../eternal-rhi" }
+eternal-shaderpack = { path = "../eternal-shaderpack" }
+eternal-terrain = { path = "../eternal-terrain" }
+eternal-text = { path = "../eternal-text" }
+eternal-world = { path = "../eternal-world" }
+fastrand = "2"
+fontdue = "0.9.3"
+glam = { workspace = true }
+image = "0.25"
+png = "0.17"
+pomme-block = { path = "../pomme-block" }
+pomme-item = { path = "../pomme-item" }
+pomme-protocol = { path = "../pomme-protocol" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-text = { path = "../pomme-text" }
+rayon = "1"
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+tokio = { workspace = true, features = ["tracing", "net", "time"] }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+winit = { version = "0.30", features = ["rwh_06"] }
+
+[build-dependencies]
+shaderc = "0.10"
+
+[dev-dependencies]
+eternal-shaderpack = { path = "../eternal-shaderpack", features = ["test-util"] }
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+eternal-world = { path = "../eternal-world", features = ["test-util"] }
+eternal-game = { path = "../eternal-game", features = ["test-util"] }
+
+# arboard has no Android or iOS backend.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+arboard = { version = "3", features = ["wayland-data-control"] }

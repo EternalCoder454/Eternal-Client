@@ -6125,7 +6125,7 @@ pub fn update_game(
     // Eternal: each mob's random textures, chosen as it spawns or changes.
     let etf_rules = gfx.renderer.entity_texture_rules();
     if let Some(rules) = &etf_rules {
-        crate::renderer::optifine_entity::choose(game, rules);
+        crate::app::entity_texture::choose(game, rules);
     }
     use crate::entity::glowing::{appears_glowing, outline_color, scoreboard_name};
     use crate::renderer::pipelines::entity_renderer::Visibility;

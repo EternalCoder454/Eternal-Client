@@ -41,7 +41,7 @@ pub mod hud;
 pub mod inventory;
 pub mod menu;
 pub mod merchant;
-pub mod object_glyph;
+pub use crate::renderer::object_glyph; // Eternal: in the renderer (2026-12-15)
 pub mod pack_prompt;
 pub mod pause;
 pub mod raised; // Eternal: Hotbar Height
@@ -71,7 +71,7 @@ pub use eternal_text::text; // Eternal: in eternal-text (2026-12-15)
 pub mod text_edit;
 pub mod title;
 pub mod toast;
-pub mod tooltip_scroll; // Eternal: scrolling a tooltip taller than the screen
+pub use crate::renderer::tooltip_scroll; // Eternal: in the renderer (2026-12-15)
 pub mod touch_controls;
 pub mod win_screen;
 pub mod world_list;

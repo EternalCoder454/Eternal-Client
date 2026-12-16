@@ -380,6 +380,105 @@ pub fn legacy_format_spans(spans: &[TextSpan], colors_enabled: bool) -> Vec<Text
     out
 }
 
+/// Word-wraps styled spans to `max_w` gui-space units like vanilla
+/// `Font.split`: `width0` measures styled runs at gui-scale 1, so fonts, bold
+/// and inline objects count as in `StringSplitter`. Returns one
+/// `Vec<TextSpan>` per display line.
+pub fn wrap_spans(
+    spans: &[TextSpan],
+    max_w: f32,
+    width0: &dyn Fn(&[TextSpan]) -> f32,
+) -> Vec<Vec<TextSpan>> {
+    // Per-character styles: vanilla `StringSplitter` keeps styled spaces in
+    // place and drops only the space chosen as a line break.
+    let mut chars: StyledLine = Vec::new();
+    for s in spans {
+        let style = CharStyle(s.with_text(String::new()));
+        chars.extend(s.text.chars().map(|ch| (ch, style.clone())));
+    }
+    if chars.is_empty() {
+        return vec![Vec::new()];
+    }
+
+    let mut lines: Vec<StyledLine> = Vec::new();
+    let mut start = 0usize;
+    while start < chars.len() {
+        // Each character is measured with its own style, as the splitter's
+        // sink does.
+        let widths = chars[start..]
+            .iter()
+            .enumerate()
+            .map(|(offset, (ch, style))| {
+                (
+                    start + offset,
+                    *ch,
+                    width0(&merge_chars(&[(*ch, style.clone())])),
+                )
+            });
+        match find_line_break(widths, max_w) {
+            Some((end, next)) => {
+                lines.push(chars[start..end].to_vec());
+                start = next;
+            }
+            None => {
+                lines.push(chars[start..].to_vec());
+                break;
+            }
+        }
+    }
+
+    lines.iter().map(|line| merge_chars(line)).collect()
+}
+
+/// Vanilla `ComponentRenderUtils.clipText`: the longest prefix whose width
+/// fits `max_w` less the ellipsis (`Font.substrByWidth`), then an unstyled
+/// "...". Widths are gui units, measured by `width0` as in [`wrap_spans`].
+pub fn clip_spans(
+    spans: &[TextSpan],
+    max_w: f32,
+    width0: &dyn Fn(&[TextSpan]) -> f32,
+) -> Vec<TextSpan> {
+    let ellipsis = TextSpan::new("...".to_owned(), WHITE);
+    let mut remaining = max_w - width0(std::slice::from_ref(&ellipsis));
+    let mut out = Vec::new();
+    'spans: for span in spans {
+        for (i, ch) in span.text.char_indices() {
+            remaining -= width0(&[span.with_text(ch.to_string())]);
+            if remaining < 0.0 {
+                if i > 0 {
+                    out.push(span.with_text(span.text[..i].to_owned()));
+                }
+                break 'spans;
+            }
+        }
+        out.push(span.clone());
+    }
+    out.push(ellipsis);
+    out
+}
+
+/// A span's formatting, carried per character with its text left empty.
+#[derive(Clone, PartialEq)]
+struct CharStyle(TextSpan);
+
+type StyledLine = Vec<(char, CharStyle)>;
+
+/// Coalesce a run of styled characters into `TextSpan`s, merging neighbours
+/// that share the same style.
+fn merge_chars(chars: &[(char, CharStyle)]) -> Vec<TextSpan> {
+    let mut spans: Vec<TextSpan> = Vec::new();
+    let mut last_style: Option<CharStyle> = None;
+    for (ch, st) in chars {
+        if last_style.as_ref() == Some(st) {
+            spans.last_mut().unwrap().text.push(*ch);
+        } else {
+            spans.push(st.0.with_text(ch.to_string()));
+            last_style = Some(st.clone());
+        }
+    }
+    spans
+}
+
 #[cfg(test)]
 mod tests {
 

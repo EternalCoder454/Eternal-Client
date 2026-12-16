@@ -39,24 +39,24 @@ use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
 mod net;
 mod online; // Eternal
 use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
-// Eternal: main-thread particle timing for test builds.
-mod particle_probe;
 use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::player; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::player;
+// Eternal: main-thread particle timing for test builds.
+use eternal_render::particle_probe; // Eternal: in eternal-render (2026-12-15) // Eternal: in eternal-game (2026-12-15)
 mod plugins;
 use eternal_game::recipe;
 use eternal_game::scoreboard; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::text_span; // Eternal: in eternal-game (2026-12-15)
-use eternal_world::position; // Eternal: in eternal-world (2026-12-15) // Eternal: in eternal-game (2026-12-15)
-mod renderer;
-pub(crate) use eternal_resources as resources; // Eternal: its own crate (2026-12-15)
+use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
+pub(crate) use eternal_resources as resources;
+use eternal_world::position; /* Eternal: in eternal-world (2026-12-15) // Eternal: in
+                              * eternal-game (2026-12-15) */ // Eternal: its own crate (2026-12-15)
 mod zoom;
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
 mod server_plugins;
-mod shaderpack;
-use eternal_core::shrink; // Eternal: its own crate (2026-12-15)
+use eternal_core::shrink;
+use eternal_render::shaderpack; // Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15)
 mod singleplayer;
 mod sky_probe; // Eternal
 #[cfg(test)]

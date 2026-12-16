@@ -6,6 +6,8 @@ use crate::app::input::{Action, KeyBindings};
 use crate::entity::wrap_degrees;
 use crate::mob_effect::ActiveMobEffects;
 use crate::position::BlockPos;
+// Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
+pub use crate::renderer::gui::gui_scale;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::boss_bar::BossBarState;
 use crate::ui::debug_entries::DebugColumns;
@@ -175,23 +177,6 @@ pub fn hotbar_slot_at(screen_w: f32, screen_h: f32, gs: f32, (x, y): (f32, f32))
     // A 1-unit border, then nine 20-unit slots.
     let slot = ((x - hotbar_x - gs) / (SLOT_STRIDE * gs)).floor();
     (0.0..9.0).contains(&slot).then_some(slot as u8)
-}
-
-/// Vanilla `Window.calculateScale`: the largest scale that keeps the screen at
-/// least 320x240, capped by `setting` (0 is Auto), then made even while Force
-/// Unicode Font is on.
-pub fn gui_scale(screen_w: f32, screen_h: f32, setting: u32, enforce_unicode: bool) -> f32 {
-    let mut scale = 1;
-    while scale != setting
-        && screen_w / (scale + 1) as f32 >= 320.0
-        && screen_h / (scale + 1) as f32 >= 240.0
-    {
-        scale += 1;
-    }
-    if enforce_unicode && scale % 2 != 0 {
-        scale += 1;
-    }
-    scale as f32
 }
 
 /// Vanilla `ScreenEffectRenderer.submitWater`: underwater.png tiled 4x and

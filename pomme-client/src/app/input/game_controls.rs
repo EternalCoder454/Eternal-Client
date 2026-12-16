@@ -81,3 +81,17 @@ mod tests {
         assert!(PlayerControls::action_held(&input, Control::Backward));
     }
 }
+
+impl crate::renderer::camera::LookInput for InputState {
+    fn right_stick(&self) -> Option<glam::Vec2> {
+        self.get_gamepad_right_analog()
+    }
+
+    fn is_cursor_captured(&self) -> bool {
+        InputState::is_cursor_captured(self)
+    }
+
+    fn consume_mouse_delta(&mut self) -> (f64, f64) {
+        InputState::consume_mouse_delta(self)
+    }
+}
