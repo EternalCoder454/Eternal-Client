@@ -16,16 +16,6 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
-[[step]]
-cursor_to_button = "Options..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
 # Settings...
 [[step]]
 cursor_to_button = "Settings..."
@@ -36,9 +26,7 @@ mouse_down = "left"
 [[step]]
 mouse_up = "left"
 
-[[step]]
-wait_ms = 300
-
+# Settings...
 [[step]]
 cursor_to_button = "Reduce fps when: AFK"
 
@@ -89,18 +77,6 @@ cursor_to_button = "Reduce fps when: AFK"
 screenshot = "afk_again"
 
 # Done, then Done again on Options.
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
 [[step]]
 cursor_to_button = "Done"
 

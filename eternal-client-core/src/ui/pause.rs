@@ -229,7 +229,7 @@ fn build_main(
         btn_h,
         gs,
         fs,
-        "Options...",
+        "Settings...",
         true,
     ) && clicked
     {

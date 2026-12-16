@@ -412,82 +412,6 @@ impl MainMenu {
         self.reload_assets = true;
     }
 
-    pub fn build_options(
-        &mut self,
-        sw: f32,
-        sh: f32,
-        input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        // Eternal: a typed search lists matching options in place of the
-        // screen; Esc empties it first.
-        if self.clear_settings_search_on_escape(input) {
-            return empty_result();
-        }
-        if !video_settings::settings_search::capturing()
-            && !self.settings_search.field.value().trim().is_empty()
-        {
-            return self.build_settings_search(sw, sh, input, text_width_fn, key_bindings);
-        }
-        // Sub-screens reached from here (Language/Accessibility/Chat) return
-        // to Options.
-        self.settings_back = Screen::Options;
-        let fov_label = if self.fov == 70 {
-            "FOV: Normal".to_string()
-        } else if self.fov >= 110 {
-            "FOV: Quake Pro".to_string()
-        } else {
-            format!("FOV: {}", self.fov)
-        };
-        // The first row is the header's (`RootLayout`).
-        // Eternal: no Telemetry Data; Video Settings, Controls, Chat
-        // Settings, Accessibility Settings and Plugins are one Settings
-        // screen with a tab each, and Key Binds sits beside it.
-        let rows: Vec<OptRow> = vec![
-            OptRow::Pair(&fov_label, "Online..."),
-            OptRow::Pair("Skin Customization...", "Music & Sounds..."),
-            OptRow::Pair("Settings...", "Key Binds..."),
-            OptRow::Pair("Resource Packs...", "Language..."),
-            OptRow::PairLeft("Credits & Attribution..."),
-        ];
-
-        let nav: &[(&str, Screen)] = &[
-            ("Online...", Screen::OptionsOnline),
-            ("Skin Customization...", Screen::OptionsSkinCustomization),
-            ("Music & Sounds...", Screen::OptionsMusicSounds),
-            ("Settings...", Screen::OptionsVideo),
-            ("Key Binds...", Screen::OptionsKeybinds),
-            ("Resource Packs...", Screen::OptionsResourcePacks),
-            ("Credits & Attribution...", Screen::OptionsCredits),
-            ("Language...", Screen::OptionsLanguage),
-        ];
-
-        let fov_frac = (self.fov as f32 - 30.0) / 80.0;
-        let sliders: &[(&str, f32)] = &[("FOV:", fov_frac)];
-        // Nav rows are disabled only where the target is a `build_options_stub`
-        // page; screens with real (if inert) controls stay reachable.
-        let disabled = &[];
-        let mut result = self.build_options_grid(
-            sw,
-            sh,
-            input,
-            "Options",
-            Screen::Main,
-            &rows,
-            nav,
-            sliders,
-            disabled,
-            false,
-            &[],
-            text_width_fn,
-            key_bindings,
-        );
-        // Eternal: the search box, left of the title.
-        self.push_settings_search_box(&mut result.elements, sw, sh, input, text_width_fn);
-        result
-    }
-
     fn view_bobbing_label(&self) -> &'static str {
         if self.view_bobbing {
             "View Bobbing: ON"
@@ -3626,7 +3550,6 @@ mod tests {
         let (sw, sh) = (1920.0, 1080.0);
 
         menu.build_options_mouse(sw, sh, &input, tw, &key_bindings);
-        menu.build_options(sw, sh, &input, tw, &key_bindings);
         menu.build_video_settings(sw, sh, &input, tw, &key_bindings);
         menu.build_options_controls(sw, sh, &input, tw, &key_bindings);
         menu.build_options_chat(sw, sh, &input, tw, &key_bindings);
@@ -3634,55 +3557,6 @@ mod tests {
         menu.build_options_music(sw, sh, &input, tw, &key_bindings);
         menu.build_options_skin(sw, sh, &input, tw, &key_bindings);
         menu.build_options_online(sw, sh, &input, tw, &key_bindings);
-    }
-
-    /// Every button frame `w` wide, as `(x, y)`, in build order.
-    fn frames(result: &MainMenuResult, w: f32) -> Vec<(f32, f32)> {
-        result
-            .elements
-            .iter()
-            .filter_map(|e| match e {
-                MenuElement::NineSlice { x, y, w: fw, .. } if *fw == w => Some((*x, *y)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The Options screen's button frames `w` wide at 800 by `sh`.
-    fn options_frames(menu: &mut MainMenu, sh: f32, w: f32) -> Vec<(f32, f32)> {
-        let text_width = |_: &str, _: f32| 0.0;
-        let key_bindings = KeyBindings::default();
-        let idle = MenuInput::default();
-        frames(
-            &menu.build_options(800.0, sh, &idle, &text_width, &key_bindings),
-            w,
-        )
-    }
-
-    #[test]
-    fn options_lays_out_as_its_header_and_footer_layout_does() {
-        let mut key_bindings = KeyBindings::default();
-        let mut menu = test_menu("pomme-options-layout-test", &mut key_bindings);
-
-        let rows = options_frames(&mut menu, 600.0, 150.0);
-        // FOV and Online in the header, then the grid 30 under it.
-        assert_eq!(rows[..2], [(246.0, 29.0), (404.0, 29.0)]);
-        assert_eq!(rows[2..4], [(246.0, 91.0), (404.0, 91.0)]);
-        assert_eq!(rows[4].1, 115.0);
-        // Eternal: Resource Packs and Language, then Credits alone, the
-        // last of the grid.
-        assert_eq!(rows[6..8], [(246.0, 139.0), (404.0, 139.0)]);
-        assert_eq!(rows[8], (246.0, 163.0));
-        assert_eq!(options_frames(&mut menu, 600.0, 200.0), [(300.0, 574.0)]);
-
-        // Too short for that: the grid moves up until it clears the footer.
-        // Eternal: a row shorter than vanilla's, since five screens became
-        // Settings.
-        let rows = options_frames(&mut menu, 216.0, 150.0);
-        assert_eq!(rows[1].1, 29.0);
-        assert_eq!(rows[2].1, 87.0);
-        assert_eq!(rows[8].1, 159.0);
-        assert_eq!(options_frames(&mut menu, 216.0, 200.0), [(300.0, 190.0)]);
     }
 
     #[test]
@@ -3711,25 +3585,21 @@ mod tests {
     }
 
     #[test]
-    fn the_grid_opens_settings_key_binds_and_language() {
+    fn settings_general_opens_the_old_options_pages() {
         let mut key_bindings = KeyBindings::default();
         let mut menu = test_menu("pomme-settings-entry-test", &mut key_bindings);
-        let rows = options_frames(&mut menu, 600.0, 150.0);
-        // Eternal: Settings, which Video Settings, Controls, Chat,
-        // Accessibility and Plugins joined, with Key Binds beside it.
-        for (row, expect) in [
-            (4, Screen::OptionsVideo),
-            (5, Screen::OptionsKeybinds),
-            (7, Screen::OptionsLanguage),
-        ] {
-            menu.set_screen(Screen::Options, &key_bindings);
-            let (x, y) = rows[row];
-            let click = click_at(x + 75.0, y + BTN_H / 2.0);
-            menu.build_options(800.0, 600.0, &click, &|_, _| 0.0, &key_bindings);
+        menu.open_options(&key_bindings);
+        assert!(matches!(menu.screen, Screen::OptionsVideo));
+        for (label, screen, _) in video_settings::PAGES {
+            menu.set_screen(Screen::OptionsVideo, &key_bindings);
+            assert!(menu.open_settings_page(label, &key_bindings));
             assert_eq!(
                 std::mem::discriminant(&menu.screen),
-                std::mem::discriminant(&expect)
+                std::mem::discriminant(&screen())
             );
         }
+        // The old Options screen is Settings.
+        menu.set_screen(Screen::Options, &key_bindings);
+        assert!(matches!(menu.screen, Screen::OptionsVideo));
     }
 }

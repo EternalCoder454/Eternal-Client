@@ -9,7 +9,7 @@ press = { action = "key.menu" }
 expect = { menu = "pause" }
 
 [[step]]
-cursor_to_button = "Options..."
+cursor_to_button = "Settings..."
 
 [[step]]
 mouse_down = "left"
@@ -19,12 +19,6 @@ mouse_up = "left"
 
 [[step]]
 wait_ms = 300
-
-[[step]]
-cursor_to_button = "Settings..."
-
-[[step]]
-mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
@@ -81,18 +75,6 @@ mouse_up = "left"
 
 [[step]]
 expect = { list = "end" }
-
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
 
 [[step]]
 cursor_to_button = "Done"

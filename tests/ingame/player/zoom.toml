@@ -56,18 +56,6 @@ screenshot = "released"
 press = { action = "key.menu" }
 
 [[step]]
-cursor_to_button = "Options..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
-[[step]]
 cursor_to_button = "Settings..."
 
 [[step]]
@@ -111,7 +99,7 @@ expect = { button = "Zoom Mode: Toggle" }
 screenshot = "zoom_settings"
 
 [[step]]
-cursor_to_button = "Done"
+cursor_to_button = "General"
 
 [[step]]
 mouse_down = "left"
@@ -122,7 +110,7 @@ mouse_up = "left"
 [[step]]
 wait_ms = 300
 
-# Key Binds, beside Settings in Options.
+# Key Binds, on Settings' General tab.
 [[step]]
 cursor_to_button = "Key Binds..."
 
@@ -145,7 +133,7 @@ wait_ms = 300
 screenshot = "keybinds_search"
 
 # Back in the world, Toggle mode: one press zooms and stays zoomed. Key
-# Binds returns to Options, which returns to the pause menu.
+# Binds returns to Settings, which returns to the pause menu.
 [[step]]
 cursor_to_button = "Done"
 

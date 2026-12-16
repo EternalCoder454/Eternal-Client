@@ -137,7 +137,7 @@ impl MainMenu {
             half_w,
             btn_h,
             gs,
-            "Options...",
+            "Settings...",
             true,
         ) {
             any_clicked = true;

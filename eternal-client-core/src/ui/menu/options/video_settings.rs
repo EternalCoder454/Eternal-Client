@@ -229,6 +229,9 @@ const HEADER: [f32; 4] = common::rgb(0xFFFF55);
 
 /// Sizes in GUI pixels.
 const MARGIN: f32 = 10.0;
+/// Eternal: where the sidebar and options start, below the FPS overlay's
+/// lines in the top-left corner; the search box sits in this band, right.
+const TOP: f32 = 24.0;
 const TAB_H: f32 = 18.0;
 /// Eternal: the open category's title over the options.
 const SECTION_TITLE_H: f32 = 12.0;
@@ -241,7 +244,59 @@ const MIN_TRACK_W: f32 = 30.0;
 const PANEL_W: f32 = 200.0;
 const DONE_W: f32 = 65.0;
 
+/// Eternal: the pages the old Options screen led to, now the first group of
+/// General: label, screen, description.
+pub const PAGES: &[(&str, fn() -> Screen, &str)] = &[
+    (
+        "Music & Sounds...",
+        || Screen::OptionsMusicSounds,
+        "Volumes for each kind of sound, and the sound device.",
+    ),
+    (
+        "Skin Customization...",
+        || Screen::OptionsSkinCustomization,
+        "Which parts of your skin show, and your main hand.",
+    ),
+    (
+        "Key Binds...",
+        || Screen::OptionsKeybinds,
+        "Every key and mouse button the game uses.",
+    ),
+    (
+        "Resource Packs...",
+        || Screen::OptionsResourcePacks,
+        "Choose and order resource packs and shader packs.",
+    ),
+    (
+        "Language...",
+        || Screen::OptionsLanguage,
+        "Pick the game's language, and its font settings.",
+    ),
+    (
+        "Online...",
+        || Screen::OptionsOnline,
+        "Realms notifications, server listings and the like.",
+    ),
+    (
+        "Credits & Attribution...",
+        || Screen::OptionsCredits,
+        "Who made the game and this client.",
+    ),
+];
+
 impl MainMenu {
+    /// Opens one of [`PAGES`] when `label` names it. True when it did.
+    pub fn open_settings_page(&mut self, label: &str, key_bindings: &KeyBindings) -> bool {
+        let Some((_, screen, _)) = PAGES.iter().find(|(l, _, _)| *l == label) else {
+            return false;
+        };
+        if label == "Resource Packs..." {
+            self.rescan_packs = true;
+        }
+        self.set_screen(screen(), key_bindings);
+        true
+    }
+
     /// The groups of options on `tab`.
     fn video_groups(&mut self, tab: VideoTab, sw: f32, sh: f32) -> Vec<Vec<Opt>> {
         let _ = (sw, sh);
@@ -267,6 +322,24 @@ impl MainMenu {
                     DisplayMode::Borderless => "Fullscreen: Borderless",
                     DisplayMode::Fullscreen => "Fullscreen: Exclusive",
                 };
+                let fov_label = if self.fov == 70 {
+                    "FOV: Normal".to_string()
+                } else if self.fov >= 110 {
+                    "FOV: Quake Pro".to_string()
+                } else {
+                    format!("FOV: {}", self.fov)
+                };
+                let fov = slider(
+                    "FOV:",
+                    fov_label,
+                    (self.fov as f32 - 30.0) / 80.0,
+                    "How wide the view is, in degrees.",
+                    "Low",
+                );
+                let pages = PAGES
+                    .iter()
+                    .map(|(label, _, description)| button(*label, *description, "None"))
+                    .collect::<Vec<_>>();
                 let mut simulation = slider(
                     "Simulation Distance:",
                     format!("Simulation Distance: {} chunks", self.simulation_distance),
@@ -277,7 +350,9 @@ impl MainMenu {
                 );
                 simulation.enabled = false;
                 vec![
+                    pages,
                     vec![
+                        fov,
                         slider(
                             "Render Distance:",
                             format!("Render Distance: {} chunks", self.render_distance),
@@ -773,8 +848,16 @@ impl MainMenu {
         text_width_fn: common::TextWidthFn,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
-        // Eternal: back to wherever Settings opened from: Options, the title
-        // screen, or chat.
+        // Eternal: a typed search lists matching options in place of the
+        // tabs; Esc empties it first.
+        if self.clear_settings_search_on_escape(input) {
+            return empty_result();
+        }
+        if !settings_search::capturing() && !self.settings_search.field.value().trim().is_empty() {
+            return self.build_settings_search(sw, sh, input, text_width_fn, key_bindings);
+        }
+        // Eternal: back to wherever Settings opened from: the title screen,
+        // the pause menu, or chat.
         if input.escape {
             self.set_screen(self.settings_back.clone_screen(), key_bindings);
             return empty_result();
@@ -819,7 +902,7 @@ impl MainMenu {
             cursor,
             input.clicked,
             gs,
-            px(6.0),
+            px(TOP),
             bottom,
         );
         any_hovered |= sidebar.hovered;
@@ -834,19 +917,22 @@ impl MainMenu {
         text(
             &mut elements,
             col_x + px(2.0),
-            px(6.0) + px(SECTION_TITLE_H) - fs - px(1.0),
+            px(TOP) + px(SECTION_TITLE_H) - fs - px(1.0),
             self.video_tab.name(),
             self.video_tab.color(),
         );
         rect(
             &mut elements,
-            [col_x, px(6.0 + SECTION_TITLE_H), px(ROW_W), px(1.0)],
+            [col_x, px(TOP + SECTION_TITLE_H), px(ROW_W), px(1.0)],
             self.video_tab.color(),
         );
 
+        // Eternal: the search box, top right.
+        self.push_settings_search_box(&mut elements, sw, sh, input, text_width_fn);
+
         // The options, in groups, scrolled when they overflow.
         let groups = self.video_groups(self.video_tab, sw, sh);
-        let top = px(6.0 + SECTION_TITLE_H + 4.0);
+        let top = px(TOP + SECTION_TITLE_H + 4.0);
         let content_h: f32 = groups
             .iter()
             .map(|group| px(ROW_H) * group.len() as f32)
@@ -1093,7 +1179,7 @@ impl MainMenu {
                 self.apply_voice_click(&label);
             } else if label == settings_tabs::KEY_BINDS {
                 self.set_screen(Screen::OptionsKeybinds, key_bindings);
-            } else {
+            } else if !self.open_settings_page(&label, key_bindings) {
                 self.apply_option_click(&label, sw, sh, key_bindings);
             }
         }

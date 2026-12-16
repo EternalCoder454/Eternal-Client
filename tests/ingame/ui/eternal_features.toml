@@ -12,7 +12,7 @@ press = { action = "key.menu" }
 expect = { menu = "pause" }
 
 [[step]]
-cursor_to_button = "Options..."
+cursor_to_button = "Settings..."
 
 [[step]]
 mouse_down = "left"

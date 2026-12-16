@@ -1477,7 +1477,7 @@ impl MainMenu {
             links_open: false,
             theme_open: false,
             dropdown_rect: None,
-            settings_back: Screen::Options,
+            settings_back: Screen::Main,
             keybinds_back: Screen::OptionsControls,
             theme: PanoramaTheme::from_u8(settings.theme),
             transition: None,
@@ -1688,6 +1688,11 @@ impl MainMenu {
         // Eternal: Controls, Mouse Settings, Chat Settings, Accessibility
         // Settings and Plugins are tabs of Settings now; whatever opens one
         // opens Settings on its tab.
+        // Eternal: Options is Settings now.
+        let screen = match screen {
+            Screen::Options => Screen::OptionsVideo,
+            screen => screen,
+        };
         let screen = match options::video_settings::VideoTab::merged(&screen) {
             Some(tab) => {
                 if !matches!(self.screen, Screen::OptionsVideo) || self.video_tab != tab {
@@ -1728,8 +1733,8 @@ impl MainMenu {
         {
             self.server_search.clear();
         }
-        // Eternal: leaving Options empties its search.
-        if !matches!(screen, Screen::Options) {
+        // Eternal: leaving Settings empties its search.
+        if !matches!(screen, Screen::OptionsVideo) {
             self.settings_search.field.clear();
         }
         self.scrollbar_drag = None;
@@ -2090,7 +2095,8 @@ impl MainMenu {
     pub fn open_options(&mut self, key_bindings: &KeyBindings) {
         // Stale after a disconnect; the in-game path re-sets it every frame.
         self.server_render_distance = 0;
-        self.set_screen(Screen::Options, key_bindings);
+        self.settings_back = Screen::Main;
+        self.set_screen(Screen::OptionsVideo, key_bindings);
     }
 
     /// Open the friends screen and kick off a fetch (no-op without a token).
@@ -2456,7 +2462,7 @@ impl MainMenu {
                 self.build_disconnected(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::Options => {
-                self.build_options(screen_w, screen_h, input, &text_width_fn, key_bindings)
+                self.build_video_settings(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::OptionsOnline => {
                 self.build_options_online(screen_w, screen_h, input, &text_width_fn, key_bindings)

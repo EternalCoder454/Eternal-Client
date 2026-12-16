@@ -1068,7 +1068,7 @@ impl MainMenu {
             (Screen::WorldList, 0) => Some(TextTarget::WorldSearch),
             (Screen::ServerList, 0) => Some(TextTarget::ServerSearch), // Eternal
             (Screen::OptionsKeybinds, 0) => Some(TextTarget::KeybindSearch),
-            (Screen::Options, 0) => Some(TextTarget::SettingsSearch), // Eternal
+            (Screen::OptionsVideo, 0) => Some(TextTarget::SettingsSearch), // Eternal
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
             _ => None,

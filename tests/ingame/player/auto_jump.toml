@@ -48,21 +48,15 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
+# Settings...
 [[step]]
-cursor_to_button = "Options..."
+cursor_to_button = "Settings..."
 
 [[step]]
 mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
-
-[[step]]
-cursor_to_button = "Settings..."
-
-[[step]]
-mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
@@ -91,18 +85,6 @@ mouse_up = "left"
 
 [[step]]
 cursor_to_button = "Auto-Jump: ON"
-
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
 
 [[step]]
 cursor_to_button = "Done"
@@ -154,21 +136,15 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options...
+# Settings...
 [[step]]
-cursor_to_button = "Options..."
+cursor_to_button = "Settings..."
 
 [[step]]
 mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
-
-[[step]]
-cursor_to_button = "Settings..."
-
-[[step]]
-mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
@@ -197,18 +173,6 @@ mouse_up = "left"
 
 [[step]]
 cursor_to_button = "Auto-Jump: OFF"
-
-[[step]]
-cursor_to_button = "Done"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
 
 [[step]]
 cursor_to_button = "Done"

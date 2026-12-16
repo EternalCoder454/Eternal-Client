@@ -10,19 +10,7 @@ press = { action = "key.menu" }
 [[step]]
 expect = { menu = "pause" }
 
-# Options..., then Settings...
-[[step]]
-cursor_to_button = "Options..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
-
-[[step]]
-wait_ms = 300
-
+# Settings...
 [[step]]
 cursor_to_button = "Settings..."
 

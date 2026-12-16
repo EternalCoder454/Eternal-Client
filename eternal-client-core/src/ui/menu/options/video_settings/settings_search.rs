@@ -1,10 +1,10 @@
-//! Eternal: one search over every settings screen. A box on the Options
+//! Eternal: one search over every settings screen. A box on the Settings
 //! screen filters the options of Video Settings (every tab, Controls, Chat,
 //! Accessibility, Plugins and Voice Chat among them), Mouse, Music & Sounds,
 //! Skin Customization, Online and Font Settings, and lists the matches as
 //! real controls with a small grey line naming their screen. A click or drag
 //! goes through the handlers the option's own screen uses, so nothing here
-//! knows what an option does. Clearing the box brings Options back.
+//! knows what an option does. Clearing the box brings the tabs back.
 //!
 //! Video Settings' tabs already build their options as rows
 //! ([`MainMenu::video_groups`]); the vanilla-style grids are read as they
@@ -16,8 +16,8 @@ use super::*;
 
 /// Where the box sits on Options, in GUI pixels, and its width.
 const BOX_W: f32 = 124.0;
-const BOX_H: f32 = 20.0;
-const BOX_Y: f32 = 5.0;
+const BOX_H: f32 = 18.0;
+const BOX_Y: f32 = 3.0;
 /// The result list's row, wider than Settings' to hold long names.
 const LIST_W: f32 = 300.0;
 const LABEL_H: f32 = 10.0;
@@ -119,14 +119,6 @@ enum Route {
     /// Settings' Plugins tab has handlers of its own, as does Voice Chat.
     Plugins,
     Voice,
-    /// A button that opens a screen.
-    Open(Dest),
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Dest {
-    Language,
-    ResourcePacks,
 }
 
 /// One searchable option.
@@ -225,7 +217,7 @@ fn dedupe(entries: Vec<Entry>) -> Vec<Entry> {
     let mut seen = std::collections::HashSet::new();
     entries
         .into_iter()
-        .filter(|e| matches!(e.route, Route::Open(_)) || seen.insert(e.name()))
+        .filter(|e| seen.insert(e.name()))
         .collect()
 }
 
@@ -243,7 +235,6 @@ impl MainMenu {
         CAPTURE.with(|capture| *capture.borrow_mut() = Some(Vec::new()));
         let idle = MenuInput::default();
         let (w, h, tw, kb) = (sw, sh, text_width_fn, key_bindings);
-        self.build_options(w, h, &idle, tw, kb);
         self.build_options_mouse(w, h, &idle, tw, kb);
         self.build_options_music(w, h, &idle, tw, kb);
         self.build_options_skin(w, h, &idle, tw, kb);
@@ -252,12 +243,7 @@ impl MainMenu {
         let grids = CAPTURE
             .with(|capture| capture.borrow_mut().take())
             .unwrap_or_default();
-        // Options' own (FOV) come first.
-        let mut entries: Vec<Entry> = grids
-            .iter()
-            .filter(|g| g.title == "Options")
-            .flat_map(grid_entries)
-            .collect();
+        let mut entries: Vec<Entry> = Vec::new();
         for &tab in VideoTab::all() {
             let route = match tab {
                 VideoTab::Plugins => Route::Plugins,
@@ -283,33 +269,10 @@ impl MainMenu {
         }
 
         // The other grid screens' options follow the tabs'.
-        for grid in grids.iter().filter(|g| g.title != "Options") {
+        for grid in &grids {
             entries.extend(grid_entries(grid));
         }
 
-        // Language and Resource Packs are lists, not options; the search
-        // opens them.
-        for (label, dest, description) in [
-            (
-                "Language...",
-                Dest::Language,
-                "Pick the game's language, and its font settings.",
-            ),
-            (
-                "Resource Packs...",
-                Dest::ResourcePacks,
-                "Choose and order resource packs and shader packs.",
-            ),
-        ] {
-            entries.push(Entry {
-                screen: "Options".to_owned(),
-                label: label.to_owned(),
-                kind: Kind::Button,
-                enabled: true,
-                description: description.to_owned(),
-                route: Route::Open(dest),
-            });
-        }
         dedupe(entries)
     }
 
@@ -325,8 +288,8 @@ impl MainMenu {
     ) -> bool {
         let gs = self.gui_scale(sw, sh);
         let fs = common::FONT_SIZE * gs;
-        let x = common::gui_aligned(sw, 308.0, gs, 0.5);
         let (y, w, h) = (BOX_Y * gs, BOX_W * gs, BOX_H * gs);
+        let x = sw - w - 10.0 * gs;
         #[cfg(feature = "test-harness")]
         crate::ui::harness_buttons::note(SEARCH_BOX, [x, y, w, h]);
         self.text_field(
@@ -418,11 +381,11 @@ impl MainMenu {
         };
         let text_y = |y: f32, h: f32| y + (h - fs) / 2.0 + px(1.0);
 
-        // The title, and the box where Options has it.
+        // The title, and the box where Settings has it.
         elements.push(MenuElement::Text {
             x: common::gui_half_width(sw, gs),
             y: px(12.0),
-            text: "Options".into(),
+            text: "Settings".into(),
             scale: fs,
             color: WHITE,
             centered: true,
@@ -665,16 +628,21 @@ impl MainMenu {
             match route {
                 Route::Plugins => self.apply_plugin_click(&label, key_bindings),
                 Route::Voice => self.apply_voice_click(&label),
-                Route::Open(dest) => self.open_from_search(dest, key_bindings),
                 Route::Options if label == settings_tabs::KEY_BINDS => {
                     self.set_screen(Screen::OptionsKeybinds, key_bindings);
                 }
-                Route::Options => self.apply_option_click(&label, sw, sh, key_bindings),
+                Route::Options => {
+                    if !self.open_settings_page(&label, key_bindings) {
+                        self.apply_option_click(&label, sw, sh, key_bindings);
+                    }
+                }
             }
         }
         if done_hovered && input.clicked {
             any_clicked = true;
-            self.set_screen(Screen::Main, key_bindings);
+            self.settings_search.field.clear();
+            self.settings_search.field.set_focused(false);
+            self.focused_field = None;
         }
 
         MainMenuResult {
@@ -685,21 +653,8 @@ impl MainMenu {
         }
     }
 
-    /// A result that opens a screen, as its button on Options does.
-    fn open_from_search(&mut self, dest: Dest, key_bindings: &KeyBindings) {
-        match dest {
-            Dest::Language => self.set_screen(Screen::OptionsLanguage, key_bindings),
-            Dest::ResourcePacks => {
-                self.rescan_packs = true;
-                self.set_screen(Screen::OptionsResourcePacks, key_bindings);
-                self.focused_field = Some(0);
-                self.pack_search.set_focused(true);
-            }
-        }
-    }
-
     /// Esc with a query typed clears it, as Esc in a search box does, instead
-    /// of leaving Options. True when it did.
+    /// of leaving Settings. True when it did.
     pub fn clear_settings_search_on_escape(&mut self, input: &MenuInput) -> bool {
         if input.escape && !self.settings_search.field.value().is_empty() {
             self.settings_search.field.clear();
@@ -813,7 +768,6 @@ mod tests {
             "Plugins",
             "Sounds",
             "Skin Customization",
-            "Options",
         ] {
             assert!(
                 entries.iter().any(|e| e.screen == screen),
