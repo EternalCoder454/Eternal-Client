@@ -462,6 +462,12 @@ impl EntityRenderer {
             .chain(self.armor_meshes.happy_ghast_harness.iter_mut())
             .chain([&mut self.armor_meshes.strider_saddle])
             .chain(self.armor_meshes.elytra.iter_mut())
+            .chain([
+                &mut self.armor_meshes.pig_saddle,
+                &mut self.armor_meshes.horse_armor,
+                &mut self.armor_meshes.wolf_armor,
+            ])
+            .chain(self.armor_meshes.equine_saddles.iter_mut().flatten())
         {
             std::mem::take(&mut mesh.vertex_buffer).destroy(device);
         }

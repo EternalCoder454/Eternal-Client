@@ -1281,7 +1281,8 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
             adult_overlays: vec![],
             baby_overlays: vec![],
         },
-        // TODO: saddle and horse-armor equipment layers.
+        // Saddle and horse armour: `ArmorMeshes::saddle_for` /
+        // `body_armor_for`.
         MobDef {
             kind: EntityKind::Horse,
             anim: AnimationType::Equine,

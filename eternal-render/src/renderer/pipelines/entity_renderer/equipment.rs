@@ -83,7 +83,22 @@ pub(super) struct ArmorAssetDef {
     pub(super) llama_body: Vec<ArmorLayerDef>,
     pub(super) happy_ghast_body: Vec<ArmorLayerDef>,
     pub(super) strider_saddle: Vec<ArmorLayerDef>,
+    /// The other mobs' saddle and body layers (`EXTRA_LAYER_TYPES`).
+    pub(super) extra: HashMap<&'static str, Vec<ArmorLayerDef>>,
 }
+
+/// Saddles and body armour of mobs whose layer types have no field of
+/// their own.
+pub(super) const EXTRA_LAYER_TYPES: [&str; 8] = [
+    "pig_saddle",
+    "horse_saddle",
+    "donkey_saddle",
+    "mule_saddle",
+    "skeleton_horse_saddle",
+    "zombie_horse_saddle",
+    "horse_body",
+    "wolf_body",
+];
 
 pub(super) struct ArmorTextureLayer {
     pub(super) texture: rhi::backend::Texture,
@@ -131,6 +146,13 @@ pub(super) struct ArmorAsset {
     pub(super) llama_body: Vec<ArmorTextureLayer>,
     pub(super) happy_ghast_body: Vec<ArmorTextureLayer>,
     pub(super) strider_saddle: Vec<ArmorTextureLayer>,
+    pub(super) extra: HashMap<&'static str, Vec<ArmorTextureLayer>>,
+}
+
+impl ArmorAsset {
+    pub(super) fn extra_layers(&self, layer_type: &str) -> &[ArmorTextureLayer] {
+        self.extra.get(layer_type).map_or(&[], Vec::as_slice)
+    }
 }
 
 pub(super) struct ArmorMesh {
@@ -155,6 +177,47 @@ pub(super) struct ArmorMeshes {
     pub(super) strider_saddle: ArmorMesh,
     /// `ELYTRA` and `ELYTRA_BABY`.
     pub(super) elytra: [ArmorMesh; 2],
+    /// `PIG_SADDLE`.
+    pub(super) pig_saddle: ArmorMesh,
+    /// `HORSE_SADDLE`, `DONKEY_SADDLE`, `MULE_SADDLE` and the undead horses'
+    /// (one mesh, unscaled), each unridden and ridden.
+    pub(super) equine_saddles: [[ArmorMesh; 2]; 4],
+    /// `HORSE_ARMOR`.
+    pub(super) horse_armor: ArmorMesh,
+    /// `WOLF_ARMOR`.
+    pub(super) wolf_armor: ArmorMesh,
+}
+
+impl ArmorMeshes {
+    /// The saddle mesh and equipment layer type of a saddled mob
+    /// (`SimpleEquipmentLayer`s with `EquipmentSlot.SADDLE`).
+    pub(super) fn saddle_for(
+        &self,
+        kind: EntityKind,
+        ridden: bool,
+    ) -> Option<(&ArmorMesh, &'static str)> {
+        let equine = |i: usize| &self.equine_saddles[i][ridden as usize];
+        Some(match kind {
+            EntityKind::Strider => (&self.strider_saddle, "strider_saddle"),
+            EntityKind::Pig => (&self.pig_saddle, "pig_saddle"),
+            EntityKind::Horse => (equine(0), "horse_saddle"),
+            EntityKind::Donkey => (equine(1), "donkey_saddle"),
+            EntityKind::Mule => (equine(2), "mule_saddle"),
+            EntityKind::SkeletonHorse => (equine(3), "skeleton_horse_saddle"),
+            EntityKind::ZombieHorse => (equine(3), "zombie_horse_saddle"),
+            _ => return None,
+        })
+    }
+
+    /// The body armour mesh and layer type (`HorseRenderer`'s
+    /// `SimpleEquipmentLayer`, `WolfArmorLayer`).
+    pub(super) fn body_armor_for(&self, kind: EntityKind) -> Option<(&ArmorMesh, &'static str)> {
+        match kind {
+            EntityKind::Horse => Some((&self.horse_armor, "horse_body")),
+            EntityKind::Wolf => Some((&self.wolf_armor, "wolf_body")),
+            _ => None,
+        }
+    }
 }
 
 impl MobEntry {
@@ -390,7 +453,13 @@ pub(super) fn load_vanilla_armor_asset_defs(
             let llama_body = layers("llama_body");
             let happy_ghast_body = layers("happy_ghast_body");
             let strider_saddle = layers("strider_saddle");
+            let extra: HashMap<&'static str, Vec<ArmorLayerDef>> = EXTRA_LAYER_TYPES
+                .into_iter()
+                .map(|ty| (ty, layers(ty)))
+                .filter(|(_, layers)| !layers.is_empty())
+                .collect();
             (!humanoid.is_empty()
+                || !extra.is_empty()
                 || !leggings.is_empty()
                 || !wings.is_empty()
                 || !llama_body.is_empty()
@@ -405,6 +474,7 @@ pub(super) fn load_vanilla_armor_asset_defs(
                     llama_body,
                     happy_ghast_body,
                     strider_saddle,
+                    extra,
                 },
             ))
         })
@@ -463,6 +533,11 @@ pub(super) fn load_armor_assets(
                     llama_body: def.llama_body.into_iter().map(build).collect(),
                     happy_ghast_body: def.happy_ghast_body.into_iter().map(build).collect(),
                     strider_saddle: def.strider_saddle.into_iter().map(build).collect(),
+                    extra: def
+                        .extra
+                        .into_iter()
+                        .map(|(ty, layers)| (ty, layers.into_iter().map(build).collect()))
+                        .collect(),
                 },
             )
         })
@@ -506,6 +581,19 @@ pub(super) fn build_armor_meshes(device: &rhi::backend::Device) -> ArmorMeshes {
         strider_saddle: build_armor_mesh(device, entity_model::bake_strider_model()),
         elytra: [false, true]
             .map(|baby| build_armor_mesh(device, entity_model::bake_elytra_model(baby))),
+        pig_saddle: build_armor_mesh(device, entity_model::bake_pig_saddle_model()),
+        equine_saddles: [(1.1, false), (0.87, true), (0.92, true), (1.0, false)].map(
+            |(scale, donkey)| {
+                [false, true].map(|ridden| {
+                    build_armor_mesh(
+                        device,
+                        entity_model::bake_equine_saddle_model(scale, donkey, ridden),
+                    )
+                })
+            },
+        ),
+        horse_armor: build_armor_mesh(device, entity_model::bake_horse_armor_model()),
+        wolf_armor: build_armor_mesh(device, entity_model::bake_wolf_armor_model()),
     }
 }
 
@@ -522,6 +610,7 @@ pub(super) fn destroy_armor_assets(
             .chain(asset.llama_body)
             .chain(asset.happy_ghast_body)
             .chain(asset.strider_saddle)
+            .chain(asset.extra.into_values().flatten())
     }) {
         layer.texture.destroy(device);
         layer.set.destroy(device);

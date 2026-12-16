@@ -91,9 +91,35 @@ impl EntityRenderer {
                     &mut records,
                 );
             }
-            if let Some(saddle) = v.info.saddle.as_ref().filter(|_| !v.info.is_baby) {
-                let mesh = &self.armor_meshes.strider_saddle;
-                let layers = self.equipment_layers(saddle, |asset| &asset.strider_saddle);
+            if let Some(saddle) = v.info.saddle.as_ref().filter(|_| !v.info.is_baby)
+                && let Some((mesh, layer_type)) = self
+                    .armor_meshes
+                    .saddle_for(v.info.entity_kind, v.info.is_ridden)
+            {
+                let layers = self.equipment_layers(saddle, move |asset| {
+                    if layer_type == "strider_saddle" {
+                        &asset.strider_saddle
+                    } else {
+                        asset.extra_layers(layer_type)
+                    }
+                });
+                self.push_equipment_draws(
+                    vi,
+                    v,
+                    mesh,
+                    layers,
+                    worn,
+                    &mut poses,
+                    instances,
+                    &mut records,
+                );
+            }
+            if let Some(body) = v.info.body_armor.as_ref().filter(|_| !v.info.is_baby)
+                && let Some((mesh, layer_type)) =
+                    self.armor_meshes.body_armor_for(v.info.entity_kind)
+            {
+                let layers =
+                    self.equipment_layers(body, move |asset| asset.extra_layers(layer_type));
                 self.push_equipment_draws(
                     vi,
                     v,

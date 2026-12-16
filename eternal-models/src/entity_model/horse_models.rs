@@ -102,6 +102,128 @@ pub fn bake_undead_horse_model() -> BakedEntityModel {
     bake_model(equine_parts(), 64, 64)
 }
 
+/// Vanilla `AbstractEquineModel.createBodyMesh(g)`: `g` inflates the head,
+/// mane, mouth, legs and tail; the body keeps its 0.05, the neck none and
+/// the ears their -0.001.
+fn equine_parts_deformed(g: f32) -> Vec<EntityPart> {
+    let mut parts = equine_parts();
+    for part in &mut parts {
+        if matches!(
+            part.name.as_str(),
+            "head"
+                | "mane"
+                | "upper_mouth"
+                | "left_hind_leg"
+                | "right_hind_leg"
+                | "left_front_leg"
+                | "right_front_leg"
+                | "tail"
+        ) {
+            for cube in &mut part.cubes {
+                cube.deformation += g;
+            }
+        }
+    }
+    parts
+}
+
+/// Vanilla `HORSE_ARMOR`: `createBodyMesh(CubeDeformation(0.1))`, scaled as
+/// the horse it covers.
+pub fn bake_horse_armor_model() -> BakedEntityModel {
+    bake_root_scaled(equine_parts_deformed(0.1), 1.1, 64, 64)
+}
+
+/// Vanilla `EquineSaddleModel.createSaddleLayer`: the body mesh's parts keep
+/// their pivots but lose their cubes, and carry the saddle, the bit and,
+/// while ridden (`setupAnim`'s `ridingParts`), the reins.
+fn equine_saddle_parts(mut parts: Vec<EntityPart>, ridden: bool) -> Vec<EntityPart> {
+    let index = |parts: &[EntityPart], name: &str| {
+        parts
+            .iter()
+            .position(|p| p.name == name)
+            .expect("equine mesh part")
+    };
+    let (body, head_parts, head) = (
+        index(&parts, "body"),
+        index(&parts, "head_parts"),
+        index(&parts, "head"),
+    );
+    for part in &mut parts {
+        part.cubes.clear();
+    }
+    let deformed = |cube: ModelCube, g: f32| ModelCube {
+        deformation: g,
+        ..cube
+    };
+    parts.push(vpart(
+        "saddle",
+        Some(body),
+        Vec3::ZERO,
+        vec![deformed(
+            vbox((26, 0), (-5.0, -8.0, -9.0), (10.0, 9.0, 9.0)),
+            0.5,
+        )],
+    ));
+    parts.push(vpart(
+        "left_saddle_mouth",
+        Some(head),
+        Vec3::ZERO,
+        vec![vbox((29, 5), (2.0, -9.0, -6.0), (1.0, 2.0, 2.0))],
+    ));
+    parts.push(vpart(
+        "right_saddle_mouth",
+        Some(head),
+        Vec3::ZERO,
+        vec![vbox((29, 5), (-3.0, -9.0, -6.0), (1.0, 2.0, 2.0))],
+    ));
+    let line = |name: &str, x: f32| EntityPart {
+        default_rotation: Vec3::new(-std::f32::consts::FRAC_PI_6, 0.0, 0.0),
+        ..vpart(
+            name,
+            Some(head_parts),
+            Vec3::ZERO,
+            if ridden {
+                vec![vbox((32, 2), (x, -6.0, -8.0), (0.0, 3.0, 16.0))]
+            } else {
+                vec![]
+            },
+        )
+    };
+    parts.push(line("left_saddle_line", 3.1));
+    parts.push(line("right_saddle_line", -3.1));
+    parts.push(vpart(
+        "head_saddle",
+        Some(head_parts),
+        Vec3::ZERO,
+        vec![deformed(
+            vbox((1, 1), (-3.0, -11.0, -1.9), (6.0, 5.0, 6.0)),
+            0.22,
+        )],
+    ));
+    parts.push(vpart(
+        "mouth_saddle_wrap",
+        Some(head_parts),
+        Vec3::ZERO,
+        vec![deformed(
+            vbox((19, 0), (-2.0, -11.0, -4.0), (4.0, 5.0, 2.0)),
+            0.2,
+        )],
+    ));
+    parts
+}
+
+/// Vanilla `HORSE_SADDLE` and its kin: the saddle, bit and reins at the
+/// size of the equine wearing them (horse 1.1, donkey 0.87, mule 0.92, the
+/// undead horses 1), unridden and ridden.
+pub fn bake_equine_saddle_model(scale: f32, donkey: bool, ridden: bool) -> BakedEntityModel {
+    let parts = if donkey {
+        donkey_parts(false)
+    } else {
+        equine_parts()
+    };
+    bake_root_scaled(equine_saddle_parts(parts, ridden), scale, 64, 64)
+}
+
 /// Vanilla `DonkeyModel.modifyMesh`: donkey ears replace the horse ears and
 /// two chest boxes hang off the body. `chest` false keeps the chest parts
 /// with no cubes so both variants share one part order.

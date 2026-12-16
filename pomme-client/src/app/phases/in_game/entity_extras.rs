@@ -296,3 +296,34 @@ pub(super) fn wither_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) 
         ..Default::default()
     }
 }
+
+/// The saddle a pig or an equine wears (their renderers'
+/// `SimpleEquipmentLayer` on `EquipmentSlot.SADDLE`); the strider's comes
+/// with its other extras.
+pub(super) fn worn_saddle(
+    e: &eternal_game::entity::LivingEntity,
+) -> Option<eternal_game::entity::render_data::ArmorRenderInfo> {
+    matches!(
+        e.entity_type,
+        EntityKind::Pig
+            | EntityKind::Horse
+            | EntityKind::Donkey
+            | EntityKind::Mule
+            | EntityKind::SkeletonHorse
+            | EntityKind::ZombieHorse
+    )
+    .then(|| e.equipment(EquipmentSlot::Saddle))
+    .flatten()
+    .and_then(eternal_game::entity::render_data::equipment_render_info)
+}
+
+/// A horse's or wolf's body armour (`HorseRenderer`'s `HORSE_BODY` layer,
+/// `WolfArmorLayer`).
+pub(super) fn worn_body_armor(
+    e: &eternal_game::entity::LivingEntity,
+) -> Option<eternal_game::entity::render_data::ArmorRenderInfo> {
+    matches!(e.entity_type, EntityKind::Horse | EntityKind::Wolf)
+        .then(|| e.equipment(EquipmentSlot::Body))
+        .flatten()
+        .and_then(eternal_game::entity::render_data::equipment_render_info)
+}

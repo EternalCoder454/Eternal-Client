@@ -289,9 +289,11 @@ pub struct EntityRenderInfo {
     /// item's `happy_ghast_body` layers on the harness model.
     pub happy_ghast_harness: Option<ArmorRenderInfo>,
     pub happy_ghast: entity_model::HappyGhastAnims,
-    /// Vanilla `StriderRenderer`'s `SimpleEquipmentLayer`: the saddle
-    /// item's `strider_saddle` layers, adults only.
+    /// The saddle slot's item, drawn by the strider's, pig's and equines'
+    /// `SimpleEquipmentLayer`s, adults only.
     pub saddle: Option<ArmorRenderInfo>,
+    /// The body slot's horse or wolf armour.
+    pub body_armor: Option<ArmorRenderInfo>,
     /// Vanilla `isVehicle`, `StriderRenderState.isRidden`.
     pub is_ridden: bool,
     pub bee: entity_model::BeeAnims,
@@ -450,6 +452,7 @@ impl Default for EntityRenderInfo {
             happy_ghast_harness: None,
             happy_ghast: entity_model::HappyGhastAnims::default(),
             saddle: None,
+            body_armor: None,
             is_ridden: false,
             bee: entity_model::BeeAnims::default(),
             fox: entity_model::FoxAnims::default(),

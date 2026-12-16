@@ -258,6 +258,7 @@ pub(super) fn draws_nothing(info: &EntityRenderInfo, entry: &MobEntry) -> bool {
         && info.llama_decor.is_none()
         && info.happy_ghast_harness.is_none()
         && info.saddle.is_none()
+        && info.body_armor.is_none()
 }
 
 /// `LivingEntityRenderer.getRenderType` for the base model.

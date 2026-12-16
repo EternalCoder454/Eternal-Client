@@ -77,7 +77,12 @@ pub fn bake_wolf_model() -> BakedEntityModel {
     bake_model(wolf_parts(0.0), 64, 32)
 }
 
-// TODO: wolf armor layer (needs the equipment-asset pipeline).
+/// Vanilla `WOLF_ARMOR`:
+/// `WolfModel.createMeshDefinition(CubeDeformation(0.2))`.
+pub fn bake_wolf_armor_model() -> BakedEntityModel {
+    bake_model(wolf_parts(0.2), 64, 32)
+}
+
 pub fn bake_wolf_collar_model() -> BakedEntityModel {
     bake_model(wolf_parts(0.0), 64, 32)
 }

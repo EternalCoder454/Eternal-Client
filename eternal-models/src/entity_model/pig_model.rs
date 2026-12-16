@@ -4,6 +4,17 @@
 use super::*;
 
 pub fn bake_pig_model() -> BakedEntityModel {
+    bake_model(pig_parts(), 64, 64)
+}
+
+/// Vanilla `PIG_SADDLE`: `PigModel.createBodyLayer(CubeDeformation(0.5))`.
+pub fn bake_pig_saddle_model() -> BakedEntityModel {
+    let mut parts = pig_parts();
+    inflate(&mut parts, 0.5);
+    bake_model(parts, 64, 64)
+}
+
+fn pig_parts() -> Vec<EntityPart> {
     let mut parts = vec![
         EntityPart {
             name: "head".into(),
@@ -54,7 +65,7 @@ pub fn bake_pig_model() -> BakedEntityModel {
         ..pig_leg
     };
     parts.extend(quadruped_legs(3.0, 18.0, -5.0, 7.0, pig_leg, pig_leg_left));
-    bake_model(parts, 64, 64)
+    parts
 }
 
 pub fn bake_baby_pig_model() -> BakedEntityModel {
