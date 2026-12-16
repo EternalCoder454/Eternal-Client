@@ -1,4 +1,7 @@
-//! The login phase, as vanilla 26.2 lays it out
+//! The classic login phase (RSA and an encrypted shared secret), as vanilla
+//! 26.3 and older lay it out; 26.4's key exchange is in the client's
+//! `connection` and `session_keys`. Packet ids come from 26.3's table, which
+//! every older version shares for this phase
 //! (`net/minecraft/network/protocol/login`, and the cookie packets it shares
 //! with later phases in `protocol/cookie`).
 
@@ -51,7 +54,7 @@ impl ServerboundLogin {
 
     /// The native frame: the packet id, then the body.
     pub fn encode(&self) -> Vec<u8> {
-        let mut buf = PacketTable::native()
+        let mut buf = classic_table()
             .serverbound_frame(Phase::Login, self.name())
             .unwrap_or_else(|| panic!("{} missing from packet table", self.name()));
         match self {
@@ -156,9 +159,18 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<LoginPacket>> {
     })
 }
 
+/// The packet table of the classic handshake: 26.3's, the last version
+/// that has it.
+fn classic_table() -> &'static PacketTable {
+    PacketTable::for_protocol(CLASSIC_PROTOCOL).expect("26.3 packet table")
+}
+
+/// The newest protocol with the classic login handshake.
+pub const CLASSIC_PROTOCOL: i32 = 777;
+
 /// Decodes a whole clientbound login frame, its id first.
 pub fn read_frame(frame: &[u8]) -> DecodeResult<LoginPacket> {
-    PacketTable::native().read_clientbound(Phase::Login, frame, read)
+    classic_table().read_clientbound(Phase::Login, frame, read)
 }
 
 fn hello(r: &mut Reader) -> DecodeResult<Hello> {
@@ -205,7 +217,7 @@ fn custom_query(r: &mut Reader) -> DecodeResult<LoginPacket> {
 mod tests {
     use super::*;
     use crate::packets::Direction;
-    use crate::vanilla_fixtures::case;
+    use crate::vanilla_fixtures::case_26_3 as case;
 
     const UUID: u128 = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210;
 
@@ -256,7 +268,7 @@ mod tests {
 
     /// The clientbound frame of fixture `name`.
     fn frame(name: &str) -> Vec<u8> {
-        let id = PacketTable::native()
+        let id = classic_table()
             .id(Phase::Login, Direction::Clientbound, name)
             .unwrap();
         let mut frame = vec![id as u8];

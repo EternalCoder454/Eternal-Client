@@ -175,7 +175,7 @@ fn read_node(r: &mut Reader) -> DecodeResult<Node> {
             name: r.utf(MAX_STRING_LENGTH)?.to_owned(),
             argument: argument_type(r)?,
             suggestions: if flags & FLAG_CUSTOM_SUGGESTIONS != 0 {
-                Some(r.identifier()?.to_owned())
+                Some(suggestion_provider(r)?.to_owned())
             } else {
                 None
             },
@@ -205,17 +205,21 @@ fn argument_type(r: &mut Reader) -> DecodeResult<ArgumentType> {
         .name_of(ClientRegistry::CommandArgumentType, r.varint()?)
         .ok_or_else(|| r.error("unknown command argument type"))?;
     Ok(match name {
-        "brigadier:bool" => A::Bool,
-        "brigadier:float" => A::Float(bounds(r, Reader::f32)?),
-        "brigadier:double" => A::Double(bounds(r, Reader::f64)?),
-        "brigadier:integer" => A::Integer(bounds(r, Reader::i32)?),
-        "brigadier:long" => A::Long(bounds(r, Reader::i64)?),
-        "brigadier:string" => A::String(match r.varint()? {
-            0 => StringType::SingleWord,
-            1 => StringType::QuotablePhrase,
-            2 => StringType::GreedyPhrase,
-            _ => return Err(r.error("unknown string argument type")),
-        }),
+        "bool" => A::Bool,
+        "float" => A::Float(bounds(r, Reader::f32)?),
+        "double" => A::Double(bounds(r, Reader::f64)?),
+        "integer" => A::Integer(bounds(r, Reader::i32)?),
+        "long" => A::Long(bounds(r, Reader::i64)?),
+        "word" => A::String(StringType::SingleWord),
+        "quoted_string" => A::String(StringType::QuotablePhrase),
+        "greedy_string" => A::String(StringType::GreedyPhrase),
+        // A word the server checks against a regex, with an optional error
+        // message; the client completes it as a word.
+        "pattern" => {
+            r.utf(MAX_STRING_LENGTH)?;
+            r.optional(|r| r.nbt().map(|_| ()))?;
+            A::String(StringType::SingleWord)
+        }
         "entity" => {
             // EntityArgument.java:184
             let flags = r.u8()?;
@@ -227,8 +231,15 @@ fn argument_type(r: &mut Reader) -> DecodeResult<ArgumentType> {
         "game_profile" => A::GameProfile,
         "block_pos" => A::BlockPos,
         "column_pos" => A::ColumnPos,
-        "vec3" => A::Vec3,
-        "vec2" => A::Vec2,
+        // `centerCorrect`, which the client's own parse doesn't need.
+        "vec3" => {
+            r.bool()?;
+            A::Vec3
+        }
+        "vec2" => {
+            r.bool()?;
+            A::Vec2
+        }
         "block_state" => A::BlockState,
         "block_predicate" => A::BlockPredicate,
         "item_stack" => A::ItemStack,
@@ -263,7 +274,10 @@ fn argument_type(r: &mut Reader) -> DecodeResult<ArgumentType> {
         "float_range" => A::FloatRange,
         "dimension" => A::Dimension,
         "gamemode" => A::GameMode,
-        "time" => A::Time { min: r.i32()? },
+        // `ArgumentUtils` bounds flags; the client checks the minimum.
+        "time" => A::Time {
+            min: bounds(r, Reader::i32)?.min.unwrap_or(0),
+        },
         "resource_or_tag" => A::ResourceOrTag {
             registry: registry(r)?,
         },
@@ -282,17 +296,42 @@ fn argument_type(r: &mut Reader) -> DecodeResult<ArgumentType> {
         "template_mirror" => A::TemplateMirror,
         "template_rotation" => A::TemplateRotation,
         "heightmap" => A::Heightmap,
-        "loot_table" => A::LootTable,
-        "loot_predicate" => A::LootPredicate,
-        "loot_modifier" => A::LootModifier,
-        "context_float_provider" => A::ContextFloatProvider,
-        "context_int_provider" => A::ContextIntProvider,
-        "slot_source" => A::SlotSource,
+        // Each with the id of the context key set it parses against.
+        "loot_table" => context(r, A::LootTable)?,
+        "loot_predicate" => context(r, A::LootPredicate)?,
+        "loot_modifier" => context(r, A::LootModifier)?,
+        "context_float_provider" => context(r, A::ContextFloatProvider)?,
+        "context_int_provider" => context(r, A::ContextIntProvider)?,
+        "slot_source" => context(r, A::SlotSource)?,
         "dialog" => A::Dialog,
         "feature" => A::Feature,
         "swing_animation" => A::SwingAnimation,
         "uuid" => A::Uuid,
         _ => return Err(r.error("command argument type pomme doesn't know")),
+    })
+}
+
+/// An argument whose properties are a context key set id.
+fn context(r: &mut Reader, argument: ArgumentType) -> DecodeResult<ArgumentType> {
+    r.varint()?;
+    Ok(argument)
+}
+
+/// A node's custom suggestions: 26.4 sends the provider's registry id, and
+/// for literal suggestions their strings. The client asks the server for
+/// any it doesn't name.
+fn suggestion_provider(r: &mut Reader) -> DecodeResult<&'static str> {
+    Ok(match r.varint()? {
+        1 => "minecraft:available_sounds",
+        2 => "minecraft:summonable_entities",
+        3 => "minecraft:post_effects",
+        4 => {
+            for _ in 0..r.len(usize::MAX)? {
+                r.utf(MAX_STRING_LENGTH)?;
+            }
+            "minecraft:ask_server"
+        }
+        _ => "minecraft:ask_server",
     })
 }
 
@@ -400,7 +439,8 @@ mod tests {
         let NodeStub::Argument { suggestions, .. } = &message.stub else {
             panic!("message is an argument");
         };
-        assert_eq!(suggestions.as_deref(), Some("minecraft:ask_server"));
+        // 26.4's oracle tree gives no node custom suggestions.
+        assert_eq!(suggestions.as_deref(), None);
 
         // Nodes are numbered breadth first from the root.
         assert_eq!(
@@ -416,7 +456,7 @@ mod tests {
                 ("message", &ArgumentType::Message),
                 (
                     "item",
-                    &ArgumentType::ResourceKey {
+                    &ArgumentType::Resource {
                         registry: "minecraft:item".into()
                     }
                 ),
@@ -430,8 +470,9 @@ mod tests {
                 ),
                 (
                     "scale",
+                    // 26.4 sends a minimum even at the type's extreme.
                     &ArgumentType::Double(Bounds {
-                        min: None,
+                        min: Some(-f64::MAX),
                         max: Some(2.5)
                     })
                 ),
@@ -486,6 +527,14 @@ mod tests {
             let bytes = [id as u8, 0, 0, 0, 0];
             assert!(argument_type(&mut Reader::new(&bytes)).is_ok(), "{name}");
         }
+    }
+
+    #[test]
+    fn suggestion_providers_are_registry_ids() {
+        let read = |bytes: &[u8]| suggestion_provider(&mut Reader::new(bytes)).unwrap();
+        assert_eq!(read(&[0]), "minecraft:ask_server");
+        assert_eq!(read(&[2]), "minecraft:summonable_entities");
+        assert_eq!(read(&[4, 1, 1, b'a']), "minecraft:ask_server");
     }
 
     #[test]

@@ -131,7 +131,8 @@ Splitting `app/` further isn't planned: it is the program.
    baking, unified LOD for distant terrain, Vulkan 1.3 dynamic rendering /
    bindless.
 4. **Second review (platform rewrites), verify against the code first:**
-   crate split, data-driven multi-version protocol, retained UI engine,
+   crate split (done, 90%), protocol engine (done: 26.4 native, see
+   ETERNAL.md "Protocol engine"), retained UI engine,
    data-driven entity rigs (vanilla + CEM), sandboxed plugins,
    out-of-process singleplayer, native audio mixer.
 5. **Backlog (still open):** hosting a world for friends without a paid

@@ -400,6 +400,7 @@ mod tests {
         assert_eq!(
             component::<TooltipDisplay>("minecraft:tooltip_display", hidden),
             Some(TooltipDisplay {
+                split_lines: true,
                 hide_tooltip: true,
                 hidden_components: vec![DataComponentKind::Lore],
             })

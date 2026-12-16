@@ -1070,12 +1070,37 @@ images, and path drawing. Blurred shadows are drawn as three layers.
   (`copy_depth_flipped`, every shader frame), the custom-model settle passes,
   and the late text, item and crack passes over a shader pack.
 
+## Protocol engine: 26.4 native (2026-12-16)
+
+The client now speaks 26.4 natively: registries, packet tables, block
+states, item grammar and item defaults are 26.4's. Every older version
+(26.3 down to 1.20.1) is rewritten into 26.3's layouts by the existing
+per-version rewrites, then lifted to 26.4 by `v777.rs`:
+- spawn info loses the seed and `isDebug`; chunks get one biome per cell;
+- `explode` drops its knockback (sent ahead as `add_entity_motion`) and makes
+  its particle and sound optional;
+- stepped entity moves get `startImmediately`, position sync gets a head yaw;
+- `transfer` gains a properties map; two particles gain a float;
+- serverbound `player_action` loses 26.4's `CANCEL_USE_ITEM` slot;
+- command trees: `brigadier:*` parsers are renamed and given 26.4's
+  properties, and suggestion providers become 26.4's ids.
+
+Singleplayer (SteelMC, which speaks 26.3) is a translated 26.3 session.
+Item components that changed in 26.4: `tooltip_display` has `split_lines`,
+`equippable` and `consumable` sounds are optional with no default, and
+`dispense_behavior` is new (read and kept; its click hash isn't matched yet,
+so a stack carrying it in its patch is resynced). Item defaults are
+regenerated with `just _oracle reference/26.4/server.jar DefaultComponents
+pomme-item/src/data/default-components.json`. Server particle kinds are
+looked up by name, not 26.3 ids. Tests that set the process-wide session
+protocol hold `version::session_test_lock()`.
+
 ## Layout
 
 | Path | What it is |
 | --- | --- |
 | `eternal-launcher/` | The GPUI launcher. It is a Cargo workspace of its own, because GPUI's freetype clashes with the client's. |
-| `pomme-client/src/net/translate/v778.rs` | The translation between 26.4 and 26.3. |
+| `eternal-net/src/translate/v777.rs` | The last step of every translation: 26.3's layouts lifted to native 26.4's. |
 | `pomme-client/src/net/session_keys.rs` | 26.4's login key exchange. |
 | `eternal-plugin-api/` | The crate plugins build against: the C ABI and the safe `Plugin` trait. |
 | `pomme-client/src/plugins.rs` | The plugin loader, and the game's side of the ABI. |

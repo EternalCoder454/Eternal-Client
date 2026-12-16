@@ -945,6 +945,8 @@ fn potion_effect_colors(potion: Potion, out: &mut Vec<(u32, u32)>) {
         Weaving => one(out, MobEffect::Weaving, 0),
         Oozing => one(out, MobEffect::Oozing, 0),
         Infested => one(out, MobEffect::Infested, 0),
+        // 26.4.
+        Freezing | LongFreezing => one(out, MobEffect::Freezing, 0),
     }
 }
 

@@ -11,22 +11,25 @@ impl Translation {
         let table = PacketTable::for_protocol(protocol)?;
         let native = PacketTable::native();
         let id = |phase, name| required_id(native, phase, Direction::Clientbound, name);
+        // Every translated wire logs in the classic way, which the client
+        // reads in 26.3's login ids (26.4 replaced the RSA handshake).
+        let classic = PacketTable::for_protocol(pomme_protocol::login::CLASSIC_PROTOCOL)?;
+        let login = |name| required_id(classic, Phase::Login, Direction::Clientbound, name);
         let mut translation = Translation {
             rewrites: Box::new([]),
             registry_data_id: id(Phase::Configuration, "registry_data"),
             to_native: RegistryRemaps::to_native(protocol)?,
             from_native: RegistryRemaps::from_native(protocol)?,
-            // Login-phase ids are identical across all supported versions.
-            login_finished_id: id(Phase::Login, "login_finished"),
-            login_hello_id: id(Phase::Login, "hello"),
+            // Login-phase ids are identical across all translated versions.
+            login_finished_id: login("login_finished"),
+            login_hello_id: login("hello"),
             // 1.20.5 appended strictErrorHandling to game_profile; 1.21.2
             // replaced it with the session-id UUID 26.2 still carries.
             login_profile_strict: matches!(protocol, 766 | 767),
             login_hello_bare: protocol <= 765,
             login_hello_optional_uuid: (protocol <= 763)
-                .then(|| required_id(native, Phase::Login, Direction::Serverbound, "hello")),
+                .then(|| required_id(classic, Phase::Login, Direction::Serverbound, "hello")),
             login_session_pad: protocol <= 775,
-            login_finished_options: protocol >= 778,
             v775: (protocol <= 775).then(|| Ids775 {
                 game_login_id: id(Phase::Game, "login"),
                 set_player_team_id: id(Phase::Game, "set_player_team"),
@@ -41,7 +44,7 @@ impl Translation {
             recipe_layout: (protocol >= 768).then_some(RecipeLayout {
                 item_stack_count_first: protocol <= 774,
                 trim_pattern_display: protocol <= 769,
-                tag_holder_set: protocol >= 778,
+                tag_holder_set: protocol >= 777,
             }),
             game_ids: GameIds::build(protocol, table, native),
             config_ids: ConfigIds::build(protocol, table, native),
@@ -71,14 +74,6 @@ impl Translation {
         ];
         for (id, slot) in rewrites.iter_mut().enumerate() {
             let id = id as u32;
-            // 26.4 is newer than native: its lowering replaces the generic
-            // rewrites (commands, chunks) the older wires use.
-            if ids
-                .and_then(|g| g.v778.as_ref())
-                .is_some_and(|v| v.handles(id))
-            {
-                slot.get_or_insert(Rewrite::Context(Self::rewrite_778));
-            }
             if v775.is_some_and(|v| id == v.game_login_id) {
                 slot.get_or_insert(Rewrite::Context(Self::rewrite_login_775));
             }
@@ -201,7 +196,7 @@ impl GameIds {
             advancements: AdvancementLayout {
                 icon_count_first: protocol <= 774,
                 append_show: protocol <= 769,
-                positioned: protocol >= 778,
+                positioned: protocol >= 777,
             },
             wire_registries: RegistryTable::for_protocol(protocol).expect("wire registries"),
             v774: (protocol <= 774).then(|| Ids774 {
@@ -418,13 +413,7 @@ impl GameIds {
             .filter(|n| table.id(Phase::Game, Serverbound, n).is_none())
             .map(|n| required_id(native, Phase::Game, Serverbound, n))
             .collect(),
-            v778: (protocol >= 778).then(|| {
-                Ids778::new(
-                    table,
-                    native,
-                    RegistryTable::for_protocol(protocol).expect("wire registries"),
-                )
-            }),
+            v777: (protocol <= 777).then(|| Ids777::new(protocol, native)),
         })
     }
 }

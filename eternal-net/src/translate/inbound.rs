@@ -319,11 +319,6 @@ impl Translation {
     pub fn translate_login_frame(&self, raw: Box<[u8]>) -> Box<[u8]> {
         let mut cur = Cursor::new(&raw[..]);
         let id = var_u32(&mut cur);
-        if self.login_finished_options && id == Some(self.login_finished_id) {
-            let mut out = raw.into_vec();
-            out.pop();
-            return out.into_boxed_slice();
-        }
         if self.login_session_pad && id == Some(self.login_finished_id) {
             // 26.2 appended a session-id UUID; zero is fine, pomme only
             // reads the game profile. The 1.20.5/1.21-era trailing
@@ -399,11 +394,6 @@ impl Translation {
     ) -> Vec<Box<[u8]>> {
         // The client drops every entity on entering configuration.
         state.forget_entities();
-        if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v778.as_ref())
-            && !v.observe_config(&raw, state)
-        {
-            return Vec::new();
-        }
         let Some(ids) = self.config_ids.as_ref().filter(|ids| !ids.inbound_identity) else {
             return vec![raw];
         };
@@ -453,6 +443,23 @@ impl Translation {
         raw: Box<[u8]>,
         state: &mut SessionState,
     ) -> Option<Box<[u8]>> {
+        let frame = self.translate_to_26_3(raw, state)?;
+        let Some(v) = self.game_ids.as_ref().and_then(|g| g.v777.as_ref()) else {
+            return Some(frame);
+        };
+        let mut at = 0;
+        if !v.lifts(wire::read_varint(&frame, &mut at)?) {
+            return Some(frame);
+        }
+        let lifted = self.lift_777(&frame, state);
+        if lifted.is_none() {
+            tracing::warn!("Dropping a game packet with an unparsable 26.3 layout");
+        }
+        lifted.map(Vec::into_boxed_slice)
+    }
+
+    /// Rewrites a raw game-phase frame into 26.3's layout, in native ids.
+    fn translate_to_26_3(&self, raw: Box<[u8]>, state: &mut SessionState) -> Option<Box<[u8]>> {
         let mut id_end = 0;
         let wire_id = wire::read_varint(&raw, &mut id_end)?;
         // add_player has no native equivalent, so it becomes an add_entity
@@ -461,22 +468,14 @@ impl Translation {
             && wire_id == v.add_player_old_id
         {
             let frame = translate_add_player_763(v, &raw[id_end..])?;
-            return self.translate_game_frame_with_state(frame.into_boxed_slice(), state);
-        }
-        // 26.4's add_entity_motion has no 26.3 packet: an explosion's
-        // impulse joins the explode that follows it.
-        if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v778.as_ref())
-            && wire_id == v.add_entity_motion_wire_id
-        {
-            v.observe_entity_motion(&raw[id_end..], state);
-            return None;
+            return self.translate_to_26_3(frame.into_boxed_slice(), state);
         }
         // So does add_experience_orb before 1.21.5.
         if let Some(v) = self.game_ids.as_ref().and_then(|g| g.v769.as_ref())
             && wire_id == v.add_experience_orb_old_id
         {
             let frame = translate_add_experience_orb(v, &raw[id_end..])?;
-            return self.translate_game_frame_with_state(frame.into_boxed_slice(), state);
+            return self.translate_to_26_3(frame.into_boxed_slice(), state);
         }
         let id = match &self.game_ids {
             Some(ids) => {

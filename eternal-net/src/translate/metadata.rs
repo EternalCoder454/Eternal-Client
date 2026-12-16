@@ -190,16 +190,13 @@ pub fn translate_particles(
     };
     for _ in 0..count {
         let old = var_u32(cur)?;
-        let new = match ids.v778.as_ref() {
-            // 26.4's freezing particle is nearest 26.3's snowflake.
-            Some(v) if v.freezing_wire_id == Some(old) => v.snowflake_id?,
-            _ => remaps.remap(ClientRegistry::ParticleType, old)?,
-        };
+        let new = remaps.remap(ClientRegistry::ParticleType, old)?;
         wire::write_varint(out, new);
         let name = RegistryTable::native().name_of(ClientRegistry::ParticleType, new)?;
         match name {
-            // 26.4 gave these a float (popChance, radius) 26.3 lacks.
-            "bubble_column_up" | "current_down" if ids.v778.is_some() => advance(cur, 4)?,
+            // 26.4 gave these a float older wires lack: vanilla's default
+            // (`HALF_POP`, `DEFAULT`).
+            "bubble_column_up" | "current_down" => out.extend_from_slice(&0.5f32.to_be_bytes()),
             "entity_effect" | "tinted_leaves" if ids.color_particles => {
                 let color_at = cur.position() as usize;
                 advance(cur, 4)?;

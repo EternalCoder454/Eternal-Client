@@ -128,8 +128,8 @@ mod tests {
         stack.map_or(ItemStack::Empty, |stack| ItemStack::from_wire(&stack))
     }
 
-    /// One bread x2 as a vanilla `ItemStackTemplate`; bread is item 1067.
-    const BREAD_TEMPLATE: [u8; 5] = [0xAB, 0x08, 0x02, 0x00, 0x00];
+    /// One bread x2 as a vanilla `ItemStackTemplate`; bread is item 1090.
+    const BREAD_TEMPLATE: [u8; 5] = [0xC2, 0x08, 0x02, 0x00, 0x00];
 
     #[test]
     fn a_removed_component_reads_as_absent_not_as_its_default() {
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn bundle_entries_are_item_then_count() {
-        assert_eq!(ItemKind::Bread.to_u32(), 1067);
+        assert_eq!(ItemKind::Bread.to_u32(), 1090);
         let mut value = vec![1];
         value.extend(BREAD_TEMPLATE);
         let stack = decode(&stack_with(ItemKind::Bundle, "bundle_contents", &value));
@@ -187,14 +187,18 @@ mod tests {
     fn an_equippable_reads_its_slot_by_id_and_its_sounds_as_holders() {
         let mut value = Vec::new();
         var(&mut value, 5); // vanilla offhand id
+        value.push(1); // 26.4: the sounds are optional
         var(&mut value, 12); // sound holder: id 11
         value.extend([0, 0, 0]); // no asset, overlay or entity set
         value.extend([1, 1, 1, 0, 0]);
+        value.push(1);
         var(&mut value, 13); // shearing sound holder: id 12
         let stack = decode(&stack_with(ItemKind::Elytra, "equippable", &value));
         let equippable = stack.component::<Equippable>().unwrap();
         assert_eq!(equippable.slot, EquipmentSlot::Offhand);
-        assert!(matches!(equippable.equip_sound, Holder::Reference(sound) if sound.to_u32() == 11));
+        assert!(
+            matches!(equippable.equip_sound, Some(Holder::Reference(sound)) if sound.to_u32() == 11)
+        );
         assert_eq!(*equippable.to_bytes(), value[..]);
     }
 

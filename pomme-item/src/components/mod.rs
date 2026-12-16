@@ -112,6 +112,7 @@ pub fn nbt_component(kind: DataComponentKind, tag: &NbtTag, names: &dyn Names) -
         Rarity,
         Dye,
         TooltipDisplay,
+        DispenseBehavior,
         BlockItemStateProperties,
         BundleContents,
         ChargedProjectiles,
@@ -169,6 +170,7 @@ pub fn value_of(kind: DataComponentKind, bytes: &[u8], names: &dyn Names) -> Opt
         ItemName,
         Lore,
         CustomData,
+        DispenseBehavior,
         TooltipDisplay,
         CustomModelData,
         ItemModel,
@@ -433,6 +435,7 @@ mod tests {
             ItemName,
             Lore,
             TooltipDisplay,
+            DispenseBehavior,
             Equippable,
             ProvidesTrimMaterial,
             AttributeModifiers,
@@ -505,6 +508,10 @@ mod tests {
     fn every_items_defaults_hash_as_the_game_hashes_them() {
         let mut kinds = std::collections::BTreeSet::new();
         for (item, kind, expected) in crate::defaults::hashes() {
+            // See `DispenseBehavior::value`.
+            if kind == DataComponentKind::DispenseBehavior {
+                continue;
+            }
             let bytes = crate::defaults::get(item, kind).unwrap();
             let value = value_of(kind, bytes, &DataPack)
                 .unwrap_or_else(|| panic!("{item}'s {kind} has no form"));
@@ -722,6 +729,7 @@ mod tests {
         assert_eq!(
             fixture::<TooltipDisplay>("tooltip_display"),
             TooltipDisplay {
+                split_lines: true,
                 hide_tooltip: true,
                 hidden_components: vec![DataComponentKind::Damage, DataComponentKind::Lore],
             }
@@ -738,14 +746,14 @@ mod tests {
         assert_eq!(equippable.slot, EquipmentSlot::Head);
         assert_eq!(
             equippable.equip_sound,
-            Holder::Direct(CustomSound {
+            Some(Holder::Direct(CustomSound {
                 location: Identifier::new("minecraft:custom"),
                 fixed_range: Some(16.0),
-            })
+            }))
         );
         assert_eq!(
             equippable.shearing_sound,
-            Holder::Reference(SoundEvent::ItemShearsSnip)
+            Some(Holder::Reference(SoundEvent::ItemShearsSnip))
         );
     }
 
@@ -845,10 +853,10 @@ mod tests {
         });
         round_trips(&Equippable {
             slot: EquipmentSlot::Head,
-            equip_sound: Holder::Direct(CustomSound {
+            equip_sound: Some(Holder::Direct(CustomSound {
                 location: Identifier::new("minecraft:custom"),
                 fixed_range: Some(16.0),
-            }),
+            })),
             asset_id: Some(Identifier::new("minecraft:diamond")),
             camera_overlay: None,
             allowed_entities: Some(HolderSet::Direct {
@@ -859,7 +867,7 @@ mod tests {
             damage_on_hurt: true,
             equip_on_interact: false,
             can_be_sheared: true,
-            shearing_sound: Holder::Reference(SoundEvent::ItemShearsSnip),
+            shearing_sound: Some(Holder::Reference(SoundEvent::ItemShearsSnip)),
         });
         round_trips(&Profile {
             contents: ProfileContents::Partial {

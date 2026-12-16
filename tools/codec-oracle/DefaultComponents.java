@@ -102,6 +102,11 @@ public final class DefaultComponents {
                         if (hex == null) {
                             serverRegistries.computeIfAbsent(name, k -> new TreeSet<>()).add(itemName);
                             hex = encode(withDataPack, component);
+                            // A registry no data pack lookup holds (26.4's
+                            // dispense_behavior): the server sends the value.
+                            if (hex == null) {
+                                return;
+                            }
                         }
                         int index = valueIndex.computeIfAbsent(hex, k -> valueIndex.size());
                         entries.addProperty(name, index);

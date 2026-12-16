@@ -4267,6 +4267,14 @@ impl AppCore {
                     // `LocalPlayer.addDeltaMovement`.
                     *game.player.velocity += delta;
                 }
+                // 26.4 sends an explosion's knockback this way. Other
+                // entities follow the server's positions, so only the local
+                // player, whose physics the client runs, takes it.
+                NetworkEvent::EntityImpulse { id, impulse } => {
+                    if id == game.player.entity_id {
+                        *game.player.velocity += impulse;
+                    }
+                }
                 NetworkEvent::ItemCooldown { group, duration } => {
                     game.interaction.item_cooldowns.set(group, duration);
                 }

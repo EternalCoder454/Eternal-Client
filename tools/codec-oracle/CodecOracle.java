@@ -41,7 +41,7 @@ import net.minecraft.advancements.CriterionProgress;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.MessageArgument;
-import net.minecraft.commands.arguments.ResourceKeyArgument;
+import net.minecraft.commands.arguments.ResourceArgument;
 import net.minecraft.commands.arguments.ScoreHolderArgument;
 import net.minecraft.commands.arguments.TimeArgument;
 import net.minecraft.commands.arguments.UuidArgument;
@@ -509,7 +509,7 @@ public final class CodecOracle {
                                         "26.2", 776)),
                                 java.util.Optional.of(new net.minecraft.network.protocol.status.ServerStatus.Favicon(
                                         new byte[] {1, 2, 3})),
-                                true)));
+                                true, java.util.Optional.empty())));
     }
 
     private static void login() throws Exception {
@@ -517,10 +517,7 @@ public final class CodecOracle {
         Identifier cookie = Identifier.withDefaultNamespace("session");
         encode("login/serverbound/hello", net.minecraft.network.protocol.login.ServerboundHelloPacket.STREAM_CODEC::encode,
                 new net.minecraft.network.protocol.login.ServerboundHelloPacket("Player", uuid));
-        // A real key packet encrypts a fresh secret, which differs from run to run.
-        encode("login/serverbound/key", net.minecraft.network.protocol.login.ServerboundKeyPacket.STREAM_CODEC::encode,
-                withFields(net.minecraft.network.protocol.login.ServerboundKeyPacket.class,
-                        Map.of("keybytes", new byte[] {1, 2, 3}, "encryptedChallenge", new byte[] {4, 5})));
+        // 26.4's key packet carries a fresh X25519 key, which differs from run to run.
         encode("login/serverbound/custom_query_answer",
                 net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket.STREAM_CODEC::encode,
                 new net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket(300, null));
@@ -534,16 +531,14 @@ public final class CodecOracle {
         encode("login/clientbound/login_disconnect",
                 net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket.STREAM_CODEC::encode,
                 new net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket(Component.literal("Kicked")));
-        encode("login/clientbound/hello", net.minecraft.network.protocol.login.ClientboundHelloPacket.STREAM_CODEC::encode,
-                new net.minecraft.network.protocol.login.ClientboundHelloPacket("server", new byte[] {1, 2, 3}, new byte[] {4, 5, 6, 7}, true));
         encode("login/clientbound/login_finished",
                 net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket.STREAM_CODEC::encode,
                 new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(
                         new com.mojang.authlib.GameProfile(uuid, "Player", textures("value", "signature")),
-                        new UUID(0x1032547698badcfeL, 0xefcdab8967452301L)));
-        encode("login/clientbound/login_compression",
-                net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket.STREAM_CODEC::encode,
-                new net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket(256));
+                        new UUID(0x1032547698badcfeL, 0xefcdab8967452301L), (byte) 1));
+        encode("login/clientbound/setup_compression",
+                net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket.STREAM_CODEC::encode,
+                new net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket(256));
         encode("login/clientbound/custom_query", net.minecraft.network.protocol.login.ClientboundCustomQueryPacket.STREAM_CODEC::encode,
                 new net.minecraft.network.protocol.login.ClientboundCustomQueryPacket(300,
                         new net.minecraft.network.protocol.login.custom.DiscardedQueryPayload(Identifier.withDefaultNamespace("query"))));
@@ -760,11 +755,11 @@ public final class CodecOracle {
                 .then(RequiredArgumentBuilder.argument("message", MessageArgument.message()).executes(c -> 1))
                 .build());
         root.addChild(LiteralArgumentBuilder.literal("give")
-                .then(RequiredArgumentBuilder.argument("item", ResourceKeyArgument.key(Registries.ITEM))
-                        .then(RequiredArgumentBuilder.argument("count", IntegerArgumentType.integer(1, 64))
+                .then(RequiredArgumentBuilder.argument("item", ResourceArgument.resource(Registries.ITEM))
+                        .then(RequiredArgumentBuilder.argument("count", net.minecraft.commands.arguments.IntegerArgument.integer(1, 64))
                                 .then(RequiredArgumentBuilder.argument("scale",
-                                                DoubleArgumentType.doubleArg(-Double.MAX_VALUE, 2.5))
-                                        .then(RequiredArgumentBuilder.argument("word", StringArgumentType.greedyString())
+                                                net.minecraft.commands.arguments.DoubleArgument.doubleArg(-Double.MAX_VALUE, 2.5))
+                                        .then(RequiredArgumentBuilder.argument("word", net.minecraft.commands.arguments.StringArgument.greedyString())
                                                 .then(RequiredArgumentBuilder.argument("delay", TimeArgument.time(1))
                                                         .then(RequiredArgumentBuilder.argument("holders",
                                                                         ScoreHolderArgument.scoreHolders())
@@ -775,17 +770,12 @@ public final class CodecOracle {
         encode("commands/tree", ClientboundCommandsPacket.STREAM_CODEC::encode,
                 new ClientboundCommandsPacket(root, new ClientboundCommandsPacket.NodeInspector<Object>() {
                     @Override
-                    public Identifier suggestionId(ArgumentCommandNode<Object, ?> node) {
-                        return node.getName().equals("message") ? Identifier.withDefaultNamespace("ask_server") : null;
-                    }
-
-                    @Override
-                    public boolean isExecutable(CommandNode<Object> node) {
+                    public boolean isExecutable(CommandNode<? extends Object> node) {
                         return node.getCommand() != null;
                     }
 
                     @Override
-                    public boolean isRestricted(CommandNode<Object> node) {
+                    public boolean isRestricted(CommandNode<? extends Object> node) {
                         return node.getName().equals("say");
                     }
                 }));
@@ -795,10 +785,10 @@ public final class CodecOracle {
         Holder<DimensionType> overworld = dimensionTypes.getOrThrow(BuiltinDimensionTypes.OVERWORLD);
         Holder<DimensionType> nether = dimensionTypes.getOrThrow(BuiltinDimensionTypes.NETHER);
         CommonPlayerSpawnInfo spawn = new CommonPlayerSpawnInfo(
-                overworld, Level.OVERWORLD, 42L, GameType.CREATIVE, Optional.empty(), false, true, Optional.empty(),
+                overworld, Level.OVERWORLD, GameType.CREATIVE, Optional.empty(), true, Optional.empty(),
                 4, 63);
         CommonPlayerSpawnInfo died = new CommonPlayerSpawnInfo(
-                nether, Level.NETHER, -7L, GameType.SURVIVAL, Optional.of(GameType.ADVENTURE), true, false,
+                nether, Level.NETHER, GameType.SURVIVAL, Optional.of(GameType.ADVENTURE), false,
                 Optional.of(GlobalPos.of(Level.NETHER, new BlockPos(5, 70, -3))), 0, 32);
         Set<ResourceKey<Level>> levels = new LinkedHashSet<>(List.of(Level.OVERWORLD, Level.NETHER, Level.END));
 
@@ -857,8 +847,10 @@ public final class CodecOracle {
     private static void chunkBiomes(PalettedContainerFactory factory) {
         Registry<Biome> biomeRegistry = registries.lookupOrThrow(Registries.BIOME);
         PalettedContainer<Holder<Biome>> mixed = factory.createForBiomes();
-        for (int i = 0; i < 64; ++i) {
-            mixed.set(i & 3, i >> 4, i >> 2 & 3, biomeRegistry.get(i % 3).orElseThrow());
+        // 26.4 keeps a biome per block: every block of cell i takes its biome.
+        for (int i = 0; i < 4096; ++i) {
+            int cell = (i >> 10) << 4 | (i >> 6 & 3) << 2 | (i >> 2 & 3);
+            mixed.set(i & 15, i >> 8, i >> 4 & 15, biomeRegistry.get(cell % 3).orElseThrow());
         }
         FriendlyByteBuf column = new FriendlyByteBuf(Unpooled.buffer());
         factory.createForBiomes().write(column);
@@ -876,8 +868,9 @@ public final class CodecOracle {
         }
         PalettedContainer<Holder<Biome>> biomeCells = factory.createForBiomes();
         Registry<Biome> biomeRegistry = registries.lookupOrThrow(Registries.BIOME);
-        for (int i = 0; biomes > 0 && i < 64; ++i) {
-            biomeCells.set(i & 3, i >> 4, i >> 2 & 3, biomeRegistry.get(i % biomes).orElseThrow());
+        for (int i = 0; biomes > 0 && i < 4096; ++i) {
+            int cell = (i >> 10) << 4 | (i >> 6 & 3) << 2 | (i >> 2 & 3);
+            biomeCells.set(i & 15, i >> 8, i >> 4 & 15, biomeRegistry.get(cell % biomes).orElseThrow());
         }
         encode(name, (buf, section) -> section.write(buf), new LevelChunkSection(states, biomeCells));
     }
@@ -973,7 +966,7 @@ public final class CodecOracle {
                                 net.minecraft.world.effect.MobEffects.SPEED, 200, 1)),
                         Optional.of("custom")));
         component("tooltip_display", net.minecraft.core.component.DataComponents.TOOLTIP_DISPLAY,
-                new net.minecraft.world.item.component.TooltipDisplay(true,
+                new net.minecraft.world.item.component.TooltipDisplay(true, true,
                         new it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet<>(List.of(
                                 net.minecraft.core.component.DataComponents.DAMAGE,
                                 net.minecraft.core.component.DataComponents.LORE))));
@@ -1238,15 +1231,15 @@ public final class CodecOracle {
         encode("move_entity_pos/stepped", ClientboundMoveEntityPacket.Pos.STREAM_CODEC::encode,
                 new ClientboundMoveEntityPacket.Pos(7, new VecDelta.Stepped(List.of(
                         new VecDelta.Stepped.DeltaStep((short) 4096, (short) 0, (short) 0, 1),
-                        new VecDelta.Stepped.DeltaStep((short) 0, (short) -2048, (short) 1, 3))), false));
+                        new VecDelta.Stepped.DeltaStep((short) 0, (short) -2048, (short) 1, 3)), true), false));
         encode("entity_position_sync/stepped", ClientboundEntityPositionSyncPacket.STREAM_CODEC::encode,
                 new ClientboundEntityPositionSyncPacket(7, PositionPath.stepped(List.of(
                         new net.minecraft.world.entity.PositionStep(movement, 1),
-                        new net.minecraft.world.entity.PositionStep(position, 3))), 45.0f, -10.0f, false));
+                        new net.minecraft.world.entity.PositionStep(position, 3)), true), 45.0f, -10.0f, 30.0f, false));
         encode("entity_position_sync/on_ground",
                 ClientboundEntityPositionSyncPacket.STREAM_CODEC::encode,
                 new ClientboundEntityPositionSyncPacket(
-                        7, PositionPath.of(position), 45.0f, -10.0f, true));
+                        7, PositionPath.of(position), 45.0f, -10.0f, 30.0f, true));
         encode("move_minecart_along_track/two_steps",
                 ClientboundMoveMinecartPacket.STREAM_CODEC::encode,
                 new ClientboundMoveMinecartPacket(7, List.of(
@@ -1673,20 +1666,17 @@ public final class CodecOracle {
         // particle carries options.
         encode("explode/tnt", ClientboundExplodePacket.STREAM_CODEC::encode,
                 new ClientboundExplodePacket(new Vec3(1.5, 64.0, -2.25), 4.0f, 7,
-                        Optional.of(new Vec3(0.25, 0.5, -0.125)),
-                        ParticleTypes.EXPLOSION_EMITTER, SoundEvents.GENERIC_EXPLODE,
+                        Optional.of(ParticleTypes.EXPLOSION_EMITTER), Optional.of(SoundEvents.GENERIC_EXPLODE),
                         WeightedList.<ExplosionParticleInfo>builder()
                                 .add(new ExplosionParticleInfo(ParticleTypes.POOF, 0.5f, 1.0f), 2)
                                 .add(new ExplosionParticleInfo(ParticleTypes.SMOKE, 1.0f, 0.75f), 3)
-                                .build(),
-                        true));
+                                .build()));
         encode("explode/silent", ClientboundExplodePacket.STREAM_CODEC::encode,
-                new ClientboundExplodePacket(new Vec3(0.0, -60.0, 0.0), 1.0f, 0, Optional.empty(),
-                        ParticleTypes.EXPLOSION, SoundEvents.GENERIC_EXPLODE,
+                new ClientboundExplodePacket(new Vec3(0.0, -60.0, 0.0), 1.0f, 0,
+                        Optional.of(ParticleTypes.EXPLOSION), Optional.empty(),
                         WeightedList.<ExplosionParticleInfo>builder()
                                 .add(new ExplosionParticleInfo(new DustParticleOptions(0xff0000, 2.0f), 1.0f, 1.0f))
-                                .build(),
-                        false));
+                                .build()));
     }
 
     /// An instance of `type` with `fields` set, for a packet the game only

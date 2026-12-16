@@ -10,7 +10,6 @@ eternal-core = { path = "../eternal-core" }
 eternal-world = { path = "../eternal-world" }
 glam = { workspace = true }
 parking_lot = "0.13"
-pomme-item = { path = "../pomme-item" }
 pomme-protocol = { path = "../pomme-protocol" }
 pomme-registry = { path = "../pomme-registry" }
 serde_json = { workspace = true }

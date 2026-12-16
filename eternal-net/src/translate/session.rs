@@ -19,14 +19,10 @@ pub struct SessionState {
     /// Minecarts whose wire syncs the custom display block as a state id at
     /// 11 and a flag at 13 (before 1.21.5), by id.
     pub legacy_minecarts: std::collections::HashMap<u32, LegacyMinecartDisplay>,
-    /// The biome registry's size, which sizes 26.3's global biome palette
-    /// when lowering 26.4 chunks.
-    pub biome_count: usize,
     /// The local player's entity id, from game `login`.
     pub player_id: Option<i32>,
-    /// A 26.4 `add_entity_motion` impulse for the local player, waiting for
-    /// the `explode` it belongs to.
-    pub knockback: Option<DVec3>,
+    /// Translated frames to deliver ahead of the one just translated.
+    pub before: Vec<Box<[u8]>>,
 }
 
 /// The two values a pre-1.21.5 minecart shows its custom block with.
@@ -102,6 +98,12 @@ impl TranslationSession {
     pub fn translate_game_frame(&self, raw: Box<[u8]>) -> Option<Box<[u8]>> {
         self.tables
             .translate_game_frame_with_state(raw, &mut self.state.lock().unwrap())
+    }
+
+    /// The frames the last translated game frame must be preceded by, in
+    /// order (a 26.3 explosion's knockback as 26.4's `add_entity_motion`).
+    pub fn take_before(&self) -> Vec<Box<[u8]>> {
+        std::mem::take(&mut self.state.lock().unwrap().before)
     }
 
     /// Translates an outbound game frame into the wire version's frames.

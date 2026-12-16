@@ -418,6 +418,22 @@ impl Section {
         let block_count = r.i16()? as u16;
         let fluid_count = r.i16()? as u16;
         let states = PalettedContainer::read(Strategy::BlockStates, r, block_states)?;
+        let biomes = read_block_biomes(r, biomes)?;
+        Ok(Self {
+            block_count,
+            fluid_count,
+            states,
+            biomes,
+        })
+    }
+
+    /// 26.3's `LevelChunkSection.read`, whose biomes are 4³ noise cells,
+    /// for sections a 26.3 server hands over without the wire (the
+    /// integrated server's distant terrain).
+    pub fn read_26_3(r: &mut Reader, block_states: usize, biomes: usize) -> DecodeResult<Self> {
+        let block_count = r.i16()? as u16;
+        let fluid_count = r.i16()? as u16;
+        let states = PalettedContainer::read(Strategy::BlockStates, r, block_states)?;
         let biomes = PalettedContainer::read(Strategy::Biomes, r, biomes)?;
         Ok(Self {
             block_count,
@@ -432,12 +448,84 @@ impl Section {
         out.extend_from_slice(&self.block_count.to_be_bytes());
         out.extend_from_slice(&self.fluid_count.to_be_bytes());
         self.states.write(out);
-        self.biomes.write(out);
+        write_block_biomes(&self.biomes, out);
     }
 
     /// The biome registry id at biome-cell coordinates (4³ cells).
     pub fn biome(&self, x: u32, y: u32, z: u32) -> u32 {
         self.biomes.get(x, y, z)
+    }
+}
+
+/// Blocks in a section, and its 4³ biome cells.
+const SECTION_BLOCKS: usize = 4096;
+const BIOME_CELLS: usize = 64;
+
+/// 26.4's biome container, one biome per block (`Strategy.createForBiomes`,
+/// 16³): bit count 0 is one value, 1-8 a list palette stored at exactly
+/// that many bits, and more the global palette at `ceillog2(biomes)`. The
+/// client keeps vanilla's 4³ noise cells, each taking the biome at its
+/// centre block `(4i+2, 4j+2, 4k+2)`: the server's fuzzed zoom never moves
+/// a centre out of its cell, so that is the cell's own biome.
+pub fn read_block_biomes(r: &mut Reader, registry_size: usize) -> DecodeResult<PalettedContainer> {
+    let bits = u32::from(r.u8()?);
+    let (palette, storage_bits) = match bits {
+        0 => (Palette::SingleValue(r.varint()?), 0),
+        1..=8 => (Palette::read(PaletteKind::List, r)?, bits),
+        _ => (Palette::Global, ceil_log2(registry_size)),
+    };
+    let mut storage = BitStorage::new(storage_bits, SECTION_BLOCKS);
+    for long in storage.raw_mut() {
+        *long = r.i64()? as u64;
+    }
+    let mut cells = PalettedContainer::new(Strategy::Biomes);
+    if let Palette::SingleValue(value) = palette {
+        cells.palette = Palette::SingleValue(value);
+        return Ok(cells);
+    }
+    for cell in 0..BIOME_CELLS as u32 {
+        let (x, z, y) = (cell & 3, (cell >> 2) & 3, cell >> 4);
+        let block = ((4 * y + 2) * 256 + (4 * z + 2) * 16 + (4 * x + 2)) as usize;
+        let value = palette.value_for(storage.get(block));
+        cells.get_and_set(x, y, z, value, registry_size);
+    }
+    Ok(cells)
+}
+
+/// [`read_block_biomes`]' layout for 4³ cells: every block takes its cell's
+/// biome, through a list palette of the cells' distinct biomes.
+pub fn write_block_biomes(cells: &PalettedContainer, out: &mut Vec<u8>) {
+    use crate::wire::write_varint;
+
+    if let Some(value) = cells.single_value() {
+        out.push(0);
+        write_varint(out, value);
+        return;
+    }
+    let values: Vec<u32> = (0..BIOME_CELLS as u32)
+        .map(|cell| cells.get(cell & 3, cell >> 4, (cell >> 2) & 3))
+        .collect();
+    let mut palette: Vec<u32> = Vec::new();
+    for &value in &values {
+        if !palette.contains(&value) {
+            palette.push(value);
+        }
+    }
+    let bits = ceil_log2(palette.len()).max(1);
+    out.push(bits as u8);
+    write_varint(out, palette.len() as u32);
+    for &value in &palette {
+        write_varint(out, value);
+    }
+    let mut storage = BitStorage::new(bits, SECTION_BLOCKS);
+    for block in 0..SECTION_BLOCKS {
+        let (x, z, y) = (block & 15, (block >> 4) & 15, block >> 8);
+        let cell = (y >> 2) << 4 | (z >> 2) << 2 | (x >> 2);
+        let index = palette.iter().position(|&p| p == values[cell]).unwrap_or(0);
+        storage.set(block, index as u32);
+    }
+    for long in storage.raw() {
+        out.extend_from_slice(&long.to_be_bytes());
     }
 }
 
@@ -646,9 +734,13 @@ mod tests {
                 assert!(section.biomes.single_value().is_some(), "{name}");
             }
 
+            // The biomes are kept per cell, so what is written back reads
+            // as the same section rather than byte for byte.
             let mut written = Vec::new();
             section.write(&mut written);
-            assert_eq!(written, bytes, "{name}");
+            let again =
+                Section::read(&mut Reader::new(&written), block_states(), biomes()).unwrap();
+            assert_eq!(again, section, "{name}");
         }
     }
 }

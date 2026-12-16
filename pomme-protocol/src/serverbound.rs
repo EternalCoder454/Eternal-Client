@@ -227,6 +227,8 @@ pub enum PlayerAction {
     DropAllItems,
     DropItem,
     ReleaseUseItem,
+    /// 26.4's `CANCEL_USE_ITEM`; older servers have no equivalent.
+    CancelUseItem,
     SwapItemWithOffhand,
     Stab,
 }

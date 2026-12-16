@@ -229,7 +229,13 @@ fn stack(r: &mut Reader) -> DecodeResult<Option<ItemStack>> {
 mod tests {
     use super::*;
     use crate::ClientRegistry;
-    use crate::item::tests::id_26_3 as id;
+    /// A native registry id, by name.
+    fn id(registry: ClientRegistry, name: &str) -> u32 {
+        crate::item::ItemCodec::native()
+            .registries()
+            .id_of(registry, name)
+            .unwrap_or_else(|| panic!("{name} in the native registries"))
+    }
     use crate::wire::write_varint;
 
     fn decode(name: &str, bytes: &[u8]) -> ContainerPacket {

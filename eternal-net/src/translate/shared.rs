@@ -617,16 +617,20 @@ pub fn read_f64s<const N: usize>(cur: &mut Cursor<&[u8]>) -> Option<[f64; N]> {
     Some(v)
 }
 
-/// Rewrites `commands`, whose argument-type registry (`ArgumentTypeInfos`)
-/// gains and renames parsers between versions: every parser id is remapped
-/// by name. Node and property layouts are unchanged from 1.20.1 to 26.3
-/// (`ClientboundCommandsPacket`), so node indices never move.
+/// Rewrites a wire `commands` tree (26.3's layout or older) into 26.4's:
+/// the `brigadier:` parsers became `bool`, `float`, `double`, `integer`,
+/// `long` and the three string kinds, `vec2`/`vec3` gained a
+/// `centerCorrect` flag, the loot and context arguments a context key set
+/// id, `time` bounds flags, `resource_key`/`resource_or_tag_key` were dropped
+/// (their `resource`/`resource_or_tag` forms parse the same input) and a
+/// node's custom suggestions became a provider registry id.
 pub fn translate_commands(
     id: u32,
     payload: &[u8],
     wire_registries: &RegistryTable,
-    remaps: &RegistryRemaps,
+    _remaps: &RegistryRemaps,
 ) -> Option<Vec<u8>> {
+    let native = RegistryTable::native();
     let mut cur = Cursor::new(payload);
     let mut out = Vec::with_capacity(payload.len() + 32);
     wire::write_varint(&mut out, id);
@@ -646,18 +650,109 @@ pub fn translate_commands(
         if node_type == 2 {
             let parser = var_u32(&mut cur)?;
             let name = wire_registries.name_of(ClientRegistry::CommandArgumentType, parser)?;
-            let native = remaps.remap(ClientRegistry::CommandArgumentType, parser)?;
-            wire::write_varint(&mut out, native);
-            let at = cur.position() as usize;
-            skip_parser_properties(&mut cur, name)?;
-            out.extend_from_slice(&payload[at..cur.position() as usize]);
+            let (lifted, properties) = lift_parser(&mut cur, name)?;
+            wire::write_varint(
+                &mut out,
+                native.id_of(ClientRegistry::CommandArgumentType, lifted)?,
+            );
+            out.extend_from_slice(&properties);
             if flags & 0x10 != 0 {
-                copy_utf(&mut cur, &mut out)?; // suggestions
+                let at = cur.position() as usize;
+                skip_utf(&mut cur)?;
+                let mut r = pomme_protocol::codec::Reader::new(&payload[at..]);
+                let suggestions = r.utf(usize::MAX).ok()?;
+                wire::write_varint(&mut out, suggestion_provider_id(suggestions));
             }
         }
     }
     copy_varint(&mut cur, &mut out)?; // root index
     Some(out)
+}
+
+/// 26.4's `SuggestionProviders` registry id for a pre-26.4 provider name;
+/// a provider 26.4 lacks (`all_recipes`) asks the server.
+fn suggestion_provider_id(name: &str) -> u32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "available_sounds" => 1,
+        "summonable_entities" => 2,
+        _ => 0,
+    }
+}
+
+/// One pre-26.4 parser's 26.4 name and properties.
+fn lift_parser(cur: &mut Cursor<&[u8]>, name: &str) -> Option<(&'static str, Vec<u8>)> {
+    let at = cur.position() as usize;
+    let copied = |cur: &Cursor<&[u8]>| cur.get_ref()[at..cur.position() as usize].to_vec();
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let simple = |lifted: &'static str| Some((lifted, Vec::new()));
+    match name {
+        // Renamed in 1.20.3, at the same id.
+        "color" => simple("team_color"),
+        "brigadier:bool" => simple("bool"),
+        "brigadier:float" | "brigadier:integer" | "brigadier:double" | "brigadier:long" => {
+            skip_parser_properties(cur, name)?;
+            let lifted = match name {
+                "brigadier:float" => "float",
+                "brigadier:integer" => "integer",
+                "brigadier:double" => "double",
+                _ => "long",
+            };
+            Some((lifted, copied(cur)))
+        }
+        "brigadier:string" => Some((
+            match var_u32(cur)? {
+                0 => "word",
+                1 => "quoted_string",
+                _ => "greedy_string",
+            },
+            Vec::new(),
+        )),
+        "vec2" => Some(("vec2", vec![1])),
+        "vec3" => Some(("vec3", vec![1])),
+        "time" => {
+            // A bare minimum before 26.4.
+            let min = read_i32(cur)?;
+            let mut properties = vec![1];
+            properties.extend_from_slice(&min.to_be_bytes());
+            Some(("time", properties))
+        }
+        // The client only completes these, so any context key set will do.
+        "loot_table"
+        | "loot_predicate"
+        | "loot_modifier"
+        | "context_float_provider"
+        | "context_int_provider"
+        | "slot_source" => {
+            let lifted = native_name(name)?;
+            Some((lifted, vec![0]))
+        }
+        "resource_key" | "resource_or_tag_key" => {
+            skip_parser_properties(cur, name)?;
+            let lifted = if name == "resource_key" {
+                "resource"
+            } else {
+                "resource_or_tag"
+            };
+            Some((lifted, copied(cur)))
+        }
+        _ => {
+            skip_parser_properties(cur, name)?;
+            Some(match native_name(name) {
+                Some(lifted) => (lifted, copied(cur)),
+                None => {
+                    tracing::debug!("Command argument {name} has no 26.4 parser");
+                    ("greedy_string", Vec::new())
+                }
+            })
+        }
+    }
+}
+
+/// `name` as the native registry spells it, if it has the parser.
+fn native_name(name: &str) -> Option<&'static str> {
+    let native = RegistryTable::native();
+    let id = native.id_of(ClientRegistry::CommandArgumentType, name)?;
+    native.name_of(ClientRegistry::CommandArgumentType, id)
 }
 
 /// Advances past an argument parser's properties (`ArgumentTypeInfos`

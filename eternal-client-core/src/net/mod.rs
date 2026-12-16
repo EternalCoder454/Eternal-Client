@@ -608,6 +608,11 @@ pub enum NetworkEvent {
     PlayerKnockback {
         delta: DVec3,
     },
+    /// 26.4's `add_entity_motion`: an impulse added to an entity's velocity.
+    EntityImpulse {
+        id: i32,
+        impulse: DVec3,
+    },
     /// Vanilla `ClientboundCooldownPacket`: a zero duration ends it.
     ItemCooldown {
         group: String,

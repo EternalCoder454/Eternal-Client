@@ -225,7 +225,9 @@ fn spawn_events(
     send_ordered(
         event_tx,
         NetworkEvent::WorldIdentity {
-            seed: spawn.seed,
+            // 26.4 stopped sending the hashed seed; the world is told apart
+            // as an unseeded one.
+            seed: 0,
             dimension_type: type_name,
             flat: spawn.is_flat,
             sea_level: spawn.sea_level,

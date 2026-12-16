@@ -417,9 +417,6 @@ pub struct Translation {
     login_hello_optional_uuid: Option<u32>,
     /// Whether `login_finished` lacks the session-id UUID 26.2 appended.
     login_session_pad: bool,
-    /// Whether `login_finished` ends in 26.4's options byte (compression on
-    /// or off), which 26.3 lacks.
-    login_finished_options: bool,
     /// The rewrites 26.2 introduced, for wire versions below it.
     v775: Option<Ids775>,
     /// Handled outside [`GameIds`]: the attribute ids need remapping even on
@@ -534,9 +531,9 @@ struct GameIds {
     /// version (`client_tick_end`, `player_loaded`, the pick pair); suppressed
     /// quietly.
     quiet_suppressed: Box<[u32]>,
-    /// The layouts 26.4 changed, for a 26.4 wire: lowered inbound, raised
-    /// outbound (see [`v778`]).
-    v778: Option<v778::Ids778>,
+    /// The layouts 26.4 changed, for a wire at or below 26.3: lifted inbound
+    /// once the version's own rewrites ran, lowered outbound (see [`v777`]).
+    v777: Option<v777::Ids777>,
 }
 
 /// Native-space dispatch ids for the frame rewrites protocols at or below
@@ -912,8 +909,8 @@ mod v773;
 mod v776;
 use v776::*;
 
-mod v778;
-use v778::*;
+mod v777;
+use v777::*;
 
 mod v763;
 use v763::*;

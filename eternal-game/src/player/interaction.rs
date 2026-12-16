@@ -242,7 +242,8 @@ impl ActiveUse {
 
 /// Vanilla `Consumable.emitParticlesAndSounds`'s inputs.
 struct ConsumeEffects {
-    sound: SoundRef,
+    /// None when the item has no consume sound (26.4 made it optional).
+    sound: Option<SoundRef>,
     /// Drinks play their sound quieter and lower.
     drink: bool,
     has_particles: bool,
@@ -1549,7 +1550,7 @@ impl InteractionState {
 
         let duration = (consumable.consume_seconds * 20.0) as i32;
         let consume = ConsumeEffects {
-            sound: SoundRef::of_item(&consumable.sound),
+            sound: consumable.sound.as_ref().map(SoundRef::of_item),
             drink: consumable.animation == ItemUseAnimation::Drink,
             has_particles: consumable.has_consume_particles,
             texture: crate::particle::item_particle_texture(stack.kind),
@@ -2655,14 +2656,16 @@ fn emit_consume_effects(
             1.0 + 0.2 * (fastrand::f32() - fastrand::f32()),
         )
     };
-    audio.play_world_sound(
-        &consume.sound,
-        CATEGORY_PLAYERS,
-        Position::new(player_pos.x, player_pos.y, player_pos.z),
-        volume,
-        pitch,
-        fastrand::u64(..),
-    );
+    if let Some(sound) = &consume.sound {
+        audio.play_world_sound(
+            sound,
+            CATEGORY_PLAYERS,
+            Position::new(player_pos.x, player_pos.y, player_pos.z),
+            volume,
+            pitch,
+            fastrand::u64(..),
+        );
+    }
 }
 
 /// Plays a block sound event at the block centre in the BLOCKS category with a
@@ -3116,7 +3119,7 @@ mod tests {
             anim: ItemUseAnimation::Eat,
             bundle: None,
             consume: Some(ConsumeEffects {
-                sound: SoundRef::event("entity.generic.eat"),
+                sound: Some(SoundRef::event("entity.generic.eat")),
                 drink: false,
                 has_particles: true,
                 texture: "item/apple".to_string(),

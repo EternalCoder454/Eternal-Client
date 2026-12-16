@@ -21,6 +21,17 @@ pub fn selected_protocol() -> i32 {
 /// Record the wire version negotiated for the current connection (see
 /// `net::connection::negotiate_wire_version`); set on every join, before any
 /// world state loads.
+/// Held by tests that set the session protocol, which is process-wide, so
+/// two of them never run at once.
+#[doc(hidden)]
+pub static SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`SESSION_TEST_LOCK`], whether or not a test panicked holding it.
+#[doc(hidden)]
+pub fn session_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn set_session_protocol(protocol: i32) {
     SESSION_PROTOCOL.store(protocol, Ordering::Release);
 }

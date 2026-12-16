@@ -148,7 +148,8 @@ fn column(chunk: &Chunk, min_y: i32) -> Option<PreviewColumn> {
             out.get_mut().clear();
             out.set_position(0);
             section.write(&mut out);
-            Section::read(&mut Reader::new(out.get_ref()), states, biomes)
+            // SteelMC writes 26.3's sections.
+            Section::read_26_3(&mut Reader::new(out.get_ref()), states, biomes)
         })
         .collect::<Result<Vec<_>, _>>()
         .ok()?;

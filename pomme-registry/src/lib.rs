@@ -133,11 +133,11 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_outside_the_default_namespace_keeps_its_own() {
+    fn brigadier_parsers_joined_the_default_namespace_in_26_4() {
         use super::builtin::CommandArgumentKind;
-        assert_eq!(CommandArgumentKind::Bool.to_str(), "brigadier:bool");
-        assert_eq!("brigadier:bool".parse(), Ok(CommandArgumentKind::Bool));
-        assert_eq!("bool".parse::<CommandArgumentKind>(), Err(()));
+        assert_eq!(CommandArgumentKind::Bool.to_str(), "minecraft:bool");
+        assert_eq!("bool".parse(), Ok(CommandArgumentKind::Bool));
+        assert_eq!("brigadier:bool".parse::<CommandArgumentKind>(), Err(()));
         assert_eq!(CommandArgumentKind::Entity.to_str(), "minecraft:entity");
     }
 

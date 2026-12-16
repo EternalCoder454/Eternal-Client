@@ -122,6 +122,8 @@ mod tests {
 
     #[test]
     fn registered_and_direct_events_resolve_by_name() {
+        // Names resolve in the session's table: none may be set meanwhile.
+        let _session = crate::version::session_test_lock();
         let pling = RegistryTable::native()
             .id_of(ClientRegistry::SoundEvent, "block.note_block.pling")
             .unwrap();

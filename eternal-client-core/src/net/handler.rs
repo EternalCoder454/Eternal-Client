@@ -323,18 +323,17 @@ pub fn handle_raw_for_test(
 /// and spawns at the center.
 struct ExplosionEffects {
     /// A `particle_type` registry id.
-    particle: u32,
-    sound: pomme_protocol::sound::SoundEvent,
+    particle: Option<u32>,
+    sound: Option<pomme_protocol::sound::SoundEvent>,
     block_particles: Vec<ExplosionBlockParticle>,
-    play_sound: bool,
 }
 
-/// `ClientboundExplodePacket.STREAM_CODEC` after the knockback: the
-/// explosion particle, the sound, the weighted block particles and whether
-/// to play the sound.
+/// `ClientboundExplodePacket.STREAM_CODEC` (26.4) after the block count: the
+/// optional explosion particle, the optional sound (none plays none) and the
+/// weighted block particles.
 fn parse_explosion_effects(r: &mut Reader) -> DecodeResult<ExplosionEffects> {
-    let particle = particle_id(r)?;
-    let sound = pomme_protocol::sound::sound_event(r)?;
+    let particle = r.optional(particle_id)?;
+    let sound = r.optional(pomme_protocol::sound::sound_event)?;
     // `WeightedList.streamCodec` over `ExplosionParticleInfo`: the particle,
     // its scaling and speed, then the weight.
     let mut block_particles = Vec::new();
@@ -350,24 +349,20 @@ fn parse_explosion_effects(r: &mut Reader) -> DecodeResult<ExplosionEffects> {
         particle,
         sound,
         block_particles,
-        play_sound: r.bool()?,
     })
 }
 
-/// Vanilla 26.3 `ClientPacketListener.handleExplosion`: the sound (volume 4,
+/// Vanilla `ClientPacketListener.handleExplosion`: the sound (volume 4,
 /// pitch `(1 + (r - r) * 0.2) * 0.7`, as blocks), the particle with a speed of
-/// `(1, 0, 0)`, the block particles to track, then the player's knockback.
+/// `(1, 0, 0)`, then the block particles to track. 26.4 sends the player's
+/// knockback ahead of it, as `add_entity_motion`.
 fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> DecodeResult<()> {
     let center = r.vec3()?;
     let radius = r.f32()?;
     let block_count = r.i32()?;
-    let knockback = if r.bool()? { Some(r.vec3()?) } else { None };
 
-    // A tail that doesn't decode must not cost the knockback.
     if let Ok(effects) = parse_explosion_effects(r) {
-        if effects.play_sound
-            && let Some(sound) = super::sound_wire::native_sound_ref(effects.sound)
-        {
+        if let Some(sound) = effects.sound.and_then(super::sound_wire::native_sound_ref) {
             send_ordered(
                 event_tx,
                 NetworkEvent::PlaySound {
@@ -380,7 +375,7 @@ fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> Decode
                 },
             );
         }
-        if let Some(kind) = ServerParticleKind::from_id(effects.particle) {
+        if let Some(kind) = effects.particle.and_then(ServerParticleKind::from_id) {
             send_ordered(
                 event_tx,
                 NetworkEvent::LevelParticles {
@@ -405,15 +400,12 @@ fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> Decode
             }),
         );
     }
-    if let Some(delta) = knockback {
-        send_ordered(event_tx, NetworkEvent::PlayerKnockback { delta });
-    }
     Ok(())
 }
 
 /// The native version whose explode layout [`handle_raw_explode`] reads.
 #[cfg(test)]
-const RAW_EXPLODE_LAYOUT: (&str, i32) = ("26.3", 777);
+const RAW_EXPLODE_LAYOUT: (&str, i32) = ("26.4", 778);
 
 fn explode_packet_id() -> u32 {
     use pomme_protocol::{Direction, PacketTable, Phase};
@@ -429,7 +421,7 @@ fn explode_packet_id() -> u32 {
 /// A `ParticleTypes.STREAM_CODEC` value's type id, its options skipped.
 fn particle_id(r: &mut Reader) -> DecodeResult<u32> {
     let at = r.pos();
-    pomme_protocol::item::ItemCodec::native().skip(r, &pomme_protocol::item::PARTICLE)?;
+    pomme_protocol::item::ItemCodec::native().skip(r, &pomme_protocol::item::PARTICLE_26_4)?;
     Reader::new(r.since(at)).varint()
 }
 
@@ -609,13 +601,20 @@ mod tests {
 
     #[test]
     fn explosion_knockback_backpressures_instead_of_being_dropped() {
+        // 26.4 sends an explosion's knockback as `add_entity_motion`.
         let expected = glam::DVec3::new(0.25, 0.5, -0.125);
         assert_event_backpressures(
-            move |event_tx| assert!(handle_raw(&explosion_prefix(Some(expected)), &event_tx)),
+            move |event_tx| {
+                let mut raw = native_frame("add_entity_motion");
+                wire::write_varint(&mut raw, 7);
+                wire::write_lp_vec3(&mut raw, expected);
+                assert!(handle_raw(&raw, &event_tx));
+            },
             |event| {
                 assert!(matches!(
                     event,
-                    NetworkEvent::PlayerKnockback { delta } if delta == expected
+                    NetworkEvent::EntityImpulse { id: 7, impulse }
+                        if (impulse - expected).length() < 1e-3
                 ));
             },
         );
@@ -689,7 +688,8 @@ mod tests {
         }
     }
 
-    fn explosion_prefix(knockback: Option<glam::DVec3>) -> Vec<u8> {
+    /// A 26.4 `explode` up to its effects: center, radius, block count.
+    fn explosion_prefix() -> Vec<u8> {
         let mut raw = Vec::new();
         wire::write_varint(&mut raw, explode_packet_id());
         for value in [12.5_f64, 64.0, -3.25] {
@@ -697,33 +697,12 @@ mod tests {
         }
         raw.extend_from_slice(&4.0_f32.to_be_bytes());
         raw.extend_from_slice(&7_i32.to_be_bytes());
-        raw.push(knockback.is_some() as u8);
-        if let Some(delta) = knockback {
-            for value in [delta.x, delta.y, delta.z] {
-                raw.extend_from_slice(&value.to_be_bytes());
-            }
-        }
         raw
     }
 
     #[test]
-    fn raw_native_explosion_recovers_knockback_without_decoding_trailing_payload() {
-        let expected = glam::DVec3::new(-0.3125, 0.4375, 0.0625);
-        let mut raw = explosion_prefix(Some(expected));
-        // A tail that can't be decoded must not cost the knockback.
-        raw.extend_from_slice(&[0xff, 0x80]);
-
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        assert!(handle_raw(&raw, &tx));
-        assert!(matches!(
-            rx.recv().unwrap(),
-            NetworkEvent::PlayerKnockback { delta } if delta == expected
-        ));
-    }
-
-    #[test]
-    fn raw_native_explosion_without_knockback_is_consumed_without_event() {
-        let mut raw = explosion_prefix(None);
+    fn raw_native_explosion_with_an_unreadable_tail_is_consumed_without_event() {
+        let mut raw = explosion_prefix();
         raw.push(0xff);
 
         let (tx, rx) = crossbeam_channel::bounded(1);

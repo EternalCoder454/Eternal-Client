@@ -363,58 +363,71 @@ const BLOCK_STATE: Shape = VarInt;
 
 /// `ParticleTypes.STREAM_CODEC` in 26.2: the options of each particle type
 /// that has any; the rest are `SimpleParticleType`s with none.
-pub static PARTICLE: Shape = ByRegistryOr(
+/// `ParticleTypes.STREAM_CODEC`'s options by particle, up to 26.3; `$extra`
+/// arms go first, so a later version can lay one out anew.
+macro_rules! particle_arms {
+    ($($extra:expr),* $(,)?) => {
+        &[
+            $($extra,)*
+            ("block", BLOCK_STATE),
+            ("block_marker", BLOCK_STATE),
+            // GeyserParticleOptions.java:31
+            ("geyser", Int),
+            ("geyser_plume", Int),
+            // GeyserBaseParticleOptions.java:33
+            ("geyser_base", Struct(&[Int, Float])),
+            ("geyser_poof", Struct(&[Int, Float])),
+            // PowerParticleOption.java:29
+            ("dragon_breath", Float),
+            // DustParticleOptions.java:32
+            ("dust", Struct(&[Int, Float])),
+            // DustColorTransitionOptions.java:32
+            ("dust_color_transition", Struct(&[Int, Int, Float])),
+            // SpellParticleOption.java:38
+            ("effect", Struct(&[Int, Float])),
+            ("instant_effect", Struct(&[Int, Float])),
+            // ColorParticleOption.java:29
+            ("entity_effect", Int),
+            ("tinted_leaves", Int),
+            ("flash", Int),
+            ("falling_dust", BLOCK_STATE),
+            // SculkChargeParticleOptions.java:28
+            ("sculk_charge", Float),
+            // ItemParticleOption.java:27
+            ("item", ItemTemplate),
+            // VibrationParticleOption.java:33: a `PositionSource`, then ticks.
+            (
+                "vibration",
+                Struct(&[
+                    ByRegistry(
+                        ClientRegistry::PositionSourceType,
+                        &[
+                            // BlockPositionSource.java:29
+                            ("block", Long),
+                            // EntityPositionSource.java:38
+                            ("entity", Struct(&[VarInt, Float])),
+                        ],
+                    ),
+                    VarInt,
+                ]),
+            ),
+            // TrailParticleOption.java:28: a `Vec3`, colour and duration.
+            ("trail", Struct(&[Double, Double, Double, Int, VarInt])),
+            // ShriekParticleOption.java:28
+            ("shriek", VarInt),
+            ("dust_pillar", BLOCK_STATE),
+            ("block_crumble", BLOCK_STATE),
+        ]
+    };
+}
+
+pub static PARTICLE: Shape = ByRegistryOr(ClientRegistry::ParticleType, particle_arms!(), &Unit);
+
+/// 26.4's particles: `bubble_column_up` gained a `popChance` and
+/// `current_down` a `radius`.
+pub static PARTICLE_26_4: Shape = ByRegistryOr(
     ClientRegistry::ParticleType,
-    &[
-        ("block", BLOCK_STATE),
-        ("block_marker", BLOCK_STATE),
-        // GeyserParticleOptions.java:31
-        ("geyser", Int),
-        ("geyser_plume", Int),
-        // GeyserBaseParticleOptions.java:33
-        ("geyser_base", Struct(&[Int, Float])),
-        ("geyser_poof", Struct(&[Int, Float])),
-        // PowerParticleOption.java:29
-        ("dragon_breath", Float),
-        // DustParticleOptions.java:32
-        ("dust", Struct(&[Int, Float])),
-        // DustColorTransitionOptions.java:32
-        ("dust_color_transition", Struct(&[Int, Int, Float])),
-        // SpellParticleOption.java:38
-        ("effect", Struct(&[Int, Float])),
-        ("instant_effect", Struct(&[Int, Float])),
-        // ColorParticleOption.java:29
-        ("entity_effect", Int),
-        ("tinted_leaves", Int),
-        ("flash", Int),
-        ("falling_dust", BLOCK_STATE),
-        // SculkChargeParticleOptions.java:28
-        ("sculk_charge", Float),
-        // ItemParticleOption.java:27
-        ("item", ItemTemplate),
-        // VibrationParticleOption.java:33: a `PositionSource`, then ticks.
-        (
-            "vibration",
-            Struct(&[
-                ByRegistry(
-                    ClientRegistry::PositionSourceType,
-                    &[
-                        // BlockPositionSource.java:29
-                        ("block", Long),
-                        // EntityPositionSource.java:38
-                        ("entity", Struct(&[VarInt, Float])),
-                    ],
-                ),
-                VarInt,
-            ]),
-        ),
-        // TrailParticleOption.java:28: a `Vec3`, colour and duration.
-        ("trail", Struct(&[Double, Double, Double, Int, VarInt])),
-        // ShriekParticleOption.java:28
-        ("shriek", VarInt),
-        ("dust_pillar", BLOCK_STATE),
-        ("block_crumble", BLOCK_STATE),
-    ],
+    particle_arms!(("bubble_column_up", Float), ("current_down", Float)),
     &Unit,
 );
 
@@ -1138,6 +1151,17 @@ impl ItemCodec {
         Self::for_protocol(crate::version::NATIVE.protocol).expect("native item grammar")
     }
 
+    /// The grammar every other one converts to and from: 26.3's. Each
+    /// version's layers describe its differences from it, so a stack between
+    /// two other versions goes through it.
+    fn hub() -> &'static ItemCodec {
+        Self::for_protocol(HUB_PROTOCOL).expect("26.3 item grammar")
+    }
+
+    fn protocol(&self) -> i32 {
+        self.registries.version().protocol
+    }
+
     /// The grammar for `protocol`, when its component layouts are ported.
     pub fn for_protocol(protocol: i32) -> Option<&'static ItemCodec> {
         static CODECS: [OnceLock<Option<ItemCodec>>; EMBEDDED.len()] =
@@ -1462,7 +1486,43 @@ struct Translator<'c> {
     remaps: &'c RegistryRemaps,
 }
 
+/// The protocol of the hub grammar, [`ItemCodec::hub`].
+const HUB_PROTOCOL: i32 = 777;
+
 impl ItemCodec {
+    /// Runs `step` from this grammar to `to`: directly when either is the
+    /// hub (with `remaps`, the caller's), else to the hub and on from there,
+    /// with the remaps between each pair. `step` returns whether it wrote
+    /// anything; nothing written by the first half ends the second.
+    fn through_hub(
+        &self,
+        r: &mut Reader,
+        out: &mut Vec<u8>,
+        to: &ItemCodec,
+        remaps: &RegistryRemaps,
+        step: impl Fn(&Translator, &mut Reader, &mut Vec<u8>) -> DecodeResult<bool>,
+    ) -> DecodeResult<bool> {
+        let hub = ItemCodec::hub();
+        if std::ptr::eq(self, hub) || std::ptr::eq(to, hub) || std::ptr::eq(self, to) {
+            return step(&self.translator(to, remaps), r, out);
+        }
+        let between = |from: i32, to: i32| {
+            RegistryRemaps::between(from, to).ok_or_else(|| r.error("no registry remap"))
+        };
+        let (first, second) = (
+            between(self.protocol(), HUB_PROTOCOL)?,
+            between(HUB_PROTOCOL, to.protocol())?,
+        );
+        let mut middle = Vec::new();
+        if !step(&self.translator(hub, first), r, &mut middle)? {
+            return Ok(false);
+        }
+        let mut mr = Reader::new(&middle);
+        let written = step(&hub.translator(to, second), &mut mr, out)?;
+        mr.ensure_eof()?;
+        Ok(written)
+    }
+
     /// `ItemStack.OPTIONAL_STREAM_CODEC` read with this grammar, written in
     /// `to`'s ids.
     pub fn translate_stack(
@@ -1472,7 +1532,10 @@ impl ItemCodec {
         to: &ItemCodec,
         remaps: &RegistryRemaps,
     ) -> DecodeResult<()> {
-        self.translator(to, remaps).stack(r, out)
+        self.through_hub(r, out, to, remaps, |t, r, out| {
+            t.stack(r, out).map(|()| true)
+        })
+        .map(drop)
     }
 
     /// `ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC` (each component value
@@ -1484,8 +1547,11 @@ impl ItemCodec {
         to: &ItemCodec,
         remaps: &RegistryRemaps,
     ) -> DecodeResult<()> {
-        let t = self.translator(to, remaps);
-        t.stack_with(r, out, |r, patch| t.patch_with(r, patch, 0, true))
+        self.through_hub(r, out, to, remaps, |t, r, out| {
+            t.stack_with(r, out, |r, patch| t.patch_with(r, patch, 0, true))
+                .map(|()| true)
+        })
+        .map(drop)
     }
 
     /// `ItemStackTemplate.STREAM_CODEC`; `false` (nothing written) when `to`
@@ -1497,7 +1563,7 @@ impl ItemCodec {
         to: &ItemCodec,
         remaps: &RegistryRemaps,
     ) -> DecodeResult<bool> {
-        self.translator(to, remaps).template(r, out, 0)
+        self.through_hub(r, out, to, remaps, |t, r, out| t.template(r, out, 0))
     }
 
     /// `DataComponentPatch.STREAM_CODEC`.
@@ -1508,7 +1574,10 @@ impl ItemCodec {
         to: &ItemCodec,
         remaps: &RegistryRemaps,
     ) -> DecodeResult<()> {
-        self.translator(to, remaps).patch(r, out, 0)
+        self.through_hub(r, out, to, remaps, |t, r, out| {
+            t.patch(r, out, 0).map(|()| true)
+        })
+        .map(drop)
     }
 
     /// `TypedDataComponent.STREAM_CODEC`; `false` (nothing written) when
@@ -1520,7 +1589,7 @@ impl ItemCodec {
         to: &ItemCodec,
         remaps: &RegistryRemaps,
     ) -> DecodeResult<bool> {
-        self.translator(to, remaps).typed_component(r, out, 0)
+        self.through_hub(r, out, to, remaps, |t, r, out| t.typed_component(r, out, 0))
     }
 
     fn translator<'c>(&'c self, to: &'c ItemCodec, remaps: &'c RegistryRemaps) -> Translator<'c> {
@@ -1703,7 +1772,7 @@ impl Translator<'_> {
     /// `target`. The layers belong to the non-native side, and are keyed by
     /// its name for the component.
     fn conversion(&self, id: u32, target: u32) -> Option<Conversion> {
-        let up = std::ptr::eq(self.to, ItemCodec::native());
+        let up = std::ptr::eq(self.to, ItemCodec::hub());
         let (codec, id) = if up {
             (self.from, id)
         } else {
@@ -3427,6 +3496,16 @@ pub(crate) mod tests {
 
     const PROTOCOL_26_3: i32 = 777;
 
+    // These tests were written while 26.3 was native; they check each
+    // version against the hub grammar, still 26.3's.
+    fn to_hub(protocol: i32) -> Option<&'static RegistryRemaps> {
+        RegistryRemaps::between(protocol, PROTOCOL_26_3)
+    }
+
+    fn from_hub(protocol: i32) -> Option<&'static RegistryRemaps> {
+        RegistryRemaps::between(PROTOCOL_26_3, protocol)
+    }
+
     pub(crate) fn codec_26_3() -> &'static ItemCodec {
         ItemCodec::for_protocol(PROTOCOL_26_3).expect("26.3 item grammar")
     }
@@ -3542,6 +3621,53 @@ pub(crate) mod tests {
     /// remapped, a nested item 26.2 lacks left out, a component 26.2 lacks
     /// (`waxed`) dropped and one it lays out differently (`pot_decorations`)
     /// converted.
+    /// A 26.2 stack reaches the native 26.4 through the 26.3 hub: ids
+    /// remapped at each step, and `tooltip_display` given 26.4's leading
+    /// `splitLines`.
+    #[test]
+    fn a_26_2_stack_reaches_26_4_through_the_hub() {
+        let native_id = |registry, name| {
+            ItemCodec::native()
+                .registries()
+                .id_of(registry, name)
+                .unwrap()
+        };
+        let wire = Wire::default()
+            .var(2)
+            .var(item("diamond"))
+            .var(2)
+            .var(0)
+            .var(component("dyed_color"))
+            .i32(0x112233)
+            .var(component("tooltip_display"))
+            .bool(true)
+            .var(0)
+            .0;
+        let mut out = Vec::new();
+        let mut r = Reader::new(&wire);
+        let remaps = RegistryRemaps::to_native(PROTOCOL_26_2).unwrap();
+        codec()
+            .translate_stack(&mut r, &mut out, ItemCodec::native(), remaps)
+            .unwrap();
+        assert_eq!(r.ensure_eof(), Ok(()));
+        let native = Wire::default()
+            .var(2)
+            .var(native_id(ClientRegistry::Item, "diamond"))
+            .var(2)
+            .var(0)
+            .var(native_id(ClientRegistry::DataComponentType, "dyed_color"))
+            .i32(0x112233)
+            .var(native_id(
+                ClientRegistry::DataComponentType,
+                "tooltip_display",
+            ))
+            .bool(true)
+            .bool(true)
+            .var(0)
+            .0;
+        assert_eq!(out, native);
+    }
+
     #[test]
     fn translates_a_26_3_stack_into_26_2_ids() {
         let wire = Wire::default()
@@ -3571,7 +3697,7 @@ pub(crate) mod tests {
             .0;
         let mut out = Vec::new();
         let mut r = Reader::new(&wire);
-        let remaps = RegistryRemaps::from_native(PROTOCOL_26_2).unwrap();
+        let remaps = from_hub(PROTOCOL_26_2).unwrap();
         codec_26_3()
             .translate_stack(&mut r, &mut out, codec(), remaps)
             .unwrap();
@@ -3609,7 +3735,7 @@ pub(crate) mod tests {
             .var(0)
             .0;
         let mut out = Vec::new();
-        let remaps = RegistryRemaps::from_native(PROTOCOL_26_2).unwrap();
+        let remaps = from_hub(PROTOCOL_26_2).unwrap();
         codec_26_3()
             .translate_stack(&mut Reader::new(&wire), &mut out, codec(), remaps)
             .unwrap();
@@ -3626,7 +3752,7 @@ pub(crate) mod tests {
         let wire = one_component_26_3(name, value);
         let mut r = Reader::new(&wire);
         let mut out = Vec::new();
-        let remaps = RegistryRemaps::from_native(PROTOCOL_26_2).unwrap();
+        let remaps = from_hub(PROTOCOL_26_2).unwrap();
         codec_26_3()
             .translate_patch(&mut r, &mut out, codec(), remaps)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -3754,7 +3880,7 @@ pub(crate) mod tests {
         let wire = Wire::default().patch(name, value).0;
         let mut r = Reader::new(&wire);
         let mut out = Vec::new();
-        let remaps = RegistryRemaps::to_native(PROTOCOL_26_2).unwrap();
+        let remaps = to_hub(PROTOCOL_26_2).unwrap();
         codec()
             .translate_patch(&mut r, &mut out, codec_26_3(), remaps)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -3899,10 +4025,10 @@ pub(crate) mod tests {
     /// towards native with `up`, and checks the result reads back there.
     fn translate_older(protocol: i32, up: bool, patch: &[u8]) -> Vec<u8> {
         let (from, to, remaps) = if up {
-            let remaps = RegistryRemaps::to_native(protocol).unwrap();
+            let remaps = to_hub(protocol).unwrap();
             (older(protocol), codec_26_3(), remaps)
         } else {
-            let remaps = RegistryRemaps::from_native(protocol).unwrap();
+            let remaps = from_hub(protocol).unwrap();
             (codec_26_3(), older(protocol), remaps)
         };
         let mut r = Reader::new(patch);
@@ -4407,7 +4533,7 @@ pub(crate) mod tests {
         static OLD_AGAIN: Shape = Stack;
         assert!(!OLD.same(&OLD_AGAIN));
 
-        let remaps = RegistryRemaps::to_native(PROTOCOL_26_2).unwrap();
+        let remaps = to_hub(PROTOCOL_26_2).unwrap();
         let translator = codec().translator(codec_26_3(), remaps);
         let value = Wire::default()
             .bool(false)

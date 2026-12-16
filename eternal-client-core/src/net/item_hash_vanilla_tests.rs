@@ -3,8 +3,6 @@
 // each as the 26.4 wire stack the harness wrote; it goes through the same
 // 26.4-to-native item translation a joined server's stacks do.
 
-use std::io::Cursor;
-
 use pomme_item::ItemStack;
 use pomme_protocol::codec::Reader;
 use pomme_protocol::item::ItemCodec;
@@ -12,7 +10,6 @@ use pomme_registry::Identifier;
 use pomme_registry::builtin::DataComponentKind;
 
 use super::item_hash_vanilla_data::{CASES, REGISTRIES};
-use super::translate::Translation;
 use crate::net::item_codec::hashed_stack;
 use crate::net::registry_holder::RegistryHolder;
 
@@ -43,29 +40,19 @@ fn name(id: u32) -> String {
 
 #[test]
 fn hashes_match_vanilla_for_gui_style_stacks() {
-    let translation = Translation::for_protocol(778).unwrap();
-    let items = translation.item_grammar().unwrap();
     let holder = holder();
     let mut failures = Vec::new();
     for (case, hex, added, removed) in CASES {
         // The 26.4 jar's own forms differ from the 26.3 ones hashed here
-        // (consumable and equippable sounds became optional), and the
-        // 26.4-to-native translation leaves a holder set's item ids alone.
+        // (consumable and equippable sounds became optional).
         if ["consumable", "equippable", "repairable"]
             .iter()
             .any(|known| case.starts_with(known))
         {
             continue;
         }
-        let bytes = unhex(hex);
-        let mut native = Vec::new();
-        if items
-            .stack(&mut Cursor::new(&bytes[..]), &mut native)
-            .is_none()
-        {
-            failures.push(format!("{case}: the 26.4 stack doesn't translate"));
-            continue;
-        }
+        // 26.4 is the native version: its stacks read as they are.
+        let native = unhex(hex);
         let mut reader = Reader::new(&native);
         let stack = match ItemCodec::native().read_stack(&mut reader) {
             Ok(stack) => stack,

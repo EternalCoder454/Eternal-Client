@@ -70,6 +70,7 @@ impl Gap {
 
 #[test]
 fn every_version_reads_its_join_traffic() {
+    let _session = crate::version::session_test_lock();
     let mut unexpected = Vec::new();
     let mut gaps_hit = BTreeSet::new();
     for version in tested_versions() {
@@ -184,10 +185,15 @@ impl Session {
         translation: Option<&TranslationSession>,
         frame: &[u8],
     ) -> Result<(), String> {
-        let frame = match translation {
+        let mut frame = match translation {
             Some(t) => t.translate_login_frame(frame.into()),
             None => frame.into(),
         };
+        // 26.4's `login_finished` ends with the options byte that
+        // `login_sequence_778` reads; the classic reader stops before it.
+        if translation.is_none() && self.protocol == 778 && frame.first() == Some(&2) {
+            frame = frame[..frame.len() - 1].into();
+        }
         pomme_protocol::login::read_frame(&frame)
             .map(drop)
             .map_err(|e| e.to_string())

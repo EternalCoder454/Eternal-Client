@@ -1197,48 +1197,65 @@ async fn game_loop(
         };
         write_game_frame(&mut conn.writer, translation, brand.encode()).await?;
     }
+    // Frames a translation produced ahead of the one it returned (an older
+    // explosion's knockback, say), already translated.
+    let mut lifted = std::collections::VecDeque::<Box<[u8]>>::new();
     loop {
-        let raw = if let Some(raw) = deferred_login.take() {
-            Ok(raw)
+        let raw = if let Some(frame) = lifted.pop_front() {
+            frame
         } else {
-            // TODO: reads and writes share this task, so a blocked write stops
-            // the client reading. Harmless against a socket, but an integrated
-            // server on a bounded pipe can deadlock; split the writer out.
-            tokio::select! {
-                Some(out) = outbound_rx.recv() => {
-                    // Eternal: what the game queued meanwhile goes in the
-                    // same write; nothing waits for more.
-                    conn.writer
-                        .queue_ready(out, &mut outbound_rx, |writer, out| {
-                            queue_outbound(writer, out, translation, &mut chat, &shared_tree)
-                        })
-                        .await?;
-                    continue;
-                }
-                Some(key_pair) = key_pair_rx.recv() => {
-                    if let Some(frame) = chat.key_pair_ready(key_pair) {
-                        write_game_frame(&mut conn.writer, translation, frame).await?;
+            let raw = if let Some(raw) = deferred_login.take() {
+                Ok(raw)
+            } else {
+                // TODO: reads and writes share this task, so a blocked write
+                // stops the client reading. Harmless against a socket, but an
+                // integrated server on a bounded pipe can deadlock; split the
+                // writer out.
+                tokio::select! {
+                    Some(out) = outbound_rx.recv() => {
+                        // Eternal: what the game queued meanwhile goes in the
+                        // same write; nothing waits for more.
+                        conn.writer
+                            .queue_ready(out, &mut outbound_rx, |writer, out| {
+                                queue_outbound(writer, out, translation, &mut chat, &shared_tree)
+                            })
+                            .await?;
+                        continue;
                     }
-                    continue;
+                    Some(key_pair) = key_pair_rx.recv() => {
+                        if let Some(frame) = chat.key_pair_ready(key_pair) {
+                            write_game_frame(&mut conn.writer, translation, frame).await?;
+                        }
+                        continue;
+                    }
+                    _ = chat_tick.tick() => {
+                        chat.tick();
+                        continue;
+                    }
+                    raw = conn.reader.read() => raw,
                 }
-                _ = chat_tick.tick() => {
-                    chat.tick();
-                    continue;
-                }
-                raw = conn.reader.read() => raw,
+            };
+            let raw = raw?;
+            super::capture::record(Phase::Game, &raw);
+            if let Some(flag) = translation.and_then(|t| t.server_data_secure_chat(&raw)) {
+                super::lifecycle_wire::send_secure_chat(flag, event_tx);
             }
-        };
-        let raw = raw?;
-        super::capture::record(Phase::Game, &raw);
-        if let Some(flag) = translation.and_then(|t| t.server_data_secure_chat(&raw)) {
-            super::lifecycle_wire::send_secure_chat(flag, event_tx);
-        }
-        let raw = match translation {
-            Some(t) => match t.translate_game_frame(raw) {
-                Some(raw) => raw,
-                None => continue,
-            },
-            None => raw,
+            match translation {
+                Some(t) => match t.translate_game_frame(raw) {
+                    Some(raw) => {
+                        let before = t.take_before();
+                        if before.is_empty() {
+                            raw
+                        } else {
+                            lifted.extend(before);
+                            lifted.push_back(raw);
+                            lifted.pop_front().unwrap()
+                        }
+                    }
+                    None => continue,
+                },
+                None => raw,
+            }
         };
         match super::chat::handle_raw_chat_packet(&raw, event_tx, &chat_types, &mut inbound_chat) {
             Some(Err(ChatPacketError::Malformed(error))) => {
@@ -1533,7 +1550,18 @@ mod tests {
 
     /// Clientbound packet `name` of `phase`: its id, then `payload`.
     fn frame(phase: Phase, name: &str, payload: &[u8]) -> Vec<u8> {
-        let id = PacketTable::native().id(phase, Direction::Clientbound, name);
+        frame_in(NATIVE.protocol, phase, name, payload)
+    }
+
+    /// The pipe tests' server speaks 26.3, as the integrated server does,
+    /// with the classic login they script.
+    const PIPE: i32 = pomme_protocol::login::CLASSIC_PROTOCOL;
+
+    fn frame_in(protocol: i32, phase: Phase, name: &str, payload: &[u8]) -> Vec<u8> {
+        let id =
+            PacketTable::for_protocol(protocol)
+                .unwrap()
+                .id(phase, Direction::Clientbound, name);
         let mut frame = Vec::new();
         pomme_protocol::wire::write_varint(&mut frame, id.unwrap());
         frame.extend(payload);
@@ -1678,6 +1706,7 @@ mod tests {
     /// port is closed, so a selection after connecting never happens.
     #[tokio::test]
     async fn remote_join_selects_the_protocol_before_connecting() {
+        let _session = crate::version::session_test_lock();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -1728,6 +1757,7 @@ mod tests {
     /// login finished, then finish configuration. No registry data and no
     /// compression.
     async fn joins_over_the_pipe(encrypted: bool) {
+        let _session = crate::version::session_test_lock();
         use pomme_protocol::codec::Reader;
         use pomme_protocol::wire::{write_utf, write_varint};
         use uuid::Uuid;
@@ -1740,7 +1770,11 @@ mod tests {
             let frame = peer.reader.read().await.unwrap();
             let mut r = Reader::new(&frame);
             assert_eq!(
-                PacketTable::native().name_of(phase, Direction::Serverbound, r.varint().unwrap()),
+                PacketTable::for_protocol(PIPE).unwrap().name_of(
+                    phase,
+                    Direction::Serverbound,
+                    r.varint().unwrap()
+                ),
                 Some(name)
             );
             frame[r.pos()..].to_vec()
@@ -1748,7 +1782,7 @@ mod tests {
 
         async fn send(peer: &mut Conn, phase: Phase, name: &str, payload: &[u8]) {
             peer.writer
-                .write(&frame(phase, name, payload))
+                .write(&frame_in(PIPE, phase, name, payload))
                 .await
                 .unwrap();
         }
@@ -1768,7 +1802,7 @@ mod tests {
             ConnectArgs {
                 transport: Transport::Memory {
                     end: client_end,
-                    protocol: NATIVE.protocol,
+                    protocol: PIPE,
                 },
                 username: "Steve".to_owned(),
                 uuid: Uuid::nil(),
@@ -1785,7 +1819,7 @@ mod tests {
         ));
 
         let intention = sent(&mut peer, Phase::Handshake, "intention").await;
-        assert_eq!(Reader::new(&intention).var_i32(), Ok(NATIVE.protocol));
+        assert_eq!(Reader::new(&intention).var_i32(), Ok(PIPE));
         let hello = sent(&mut peer, Phase::Login, "hello").await;
         assert_eq!(Reader::new(&hello).utf(16), Ok("Steve"));
 
@@ -1832,19 +1866,21 @@ mod tests {
             .take(4)
             .collect();
         assert!(
-            matches!(events[0], NetworkEvent::ProtocolSelected { protocol } if protocol == NATIVE.protocol)
+            matches!(events[0], NetworkEvent::ProtocolSelected { protocol } if protocol == PIPE)
         );
         assert!(matches!(events[1], NetworkEvent::LoggedIn));
         assert!(matches!(events[2], NetworkEvent::BiomeColors { .. }));
         assert!(matches!(events[3], NetworkEvent::Connected));
 
         client.abort();
+        crate::version::clear_session_protocol();
     }
     /// A server stores a cookie in configuration and again in play, asks for
     /// both back, then sends `transfer`: the client answers from its map and
     /// reports the transfer with the cookies and its handshake intent.
     #[test]
     fn a_transfer_carries_cookies_to_the_event() {
+        let _session = crate::version::session_test_lock();
         use pomme_protocol::codec::Reader;
         use pomme_protocol::wire::{write_utf, write_varint};
 
@@ -1855,7 +1891,8 @@ mod tests {
             let frame = peer.reader.read().await.unwrap();
             let mut r = Reader::new(&frame);
             let id = r.varint().unwrap();
-            let name = PacketTable::native()
+            let name = PacketTable::for_protocol(PIPE)
+                .unwrap()
                 .name_of(phase, Direction::Serverbound, id)
                 .unwrap()
                 .to_owned();
@@ -1893,7 +1930,7 @@ mod tests {
             ConnectArgs {
                 transport: Transport::Memory {
                     end: client_end,
-                    protocol: NATIVE.protocol,
+                    protocol: PIPE,
                 },
                 username: "Steve".to_owned(),
                 uuid: uuid::Uuid::nil(),
@@ -1921,18 +1958,23 @@ mod tests {
             finished.extend(uuid::Uuid::nil().as_bytes());
             // A login-phase request is answered from the carried cookie.
             peer.writer
-                .write(&frame(Phase::Login, "cookie_request", &utf("eternal:old")))
+                .write(&frame_in(
+                    PIPE,
+                    Phase::Login,
+                    "cookie_request",
+                    &utf("eternal:old"),
+                ))
                 .await
                 .unwrap();
             let answer = until(&mut peer, Phase::Login, "cookie_response").await;
             assert_eq!(answer, [utf("eternal:old"), vec![1, 2, 4, 5]].concat());
             peer.writer
-                .write(&frame(Phase::Login, "login_finished", &finished))
+                .write(&frame_in(PIPE, Phase::Login, "login_finished", &finished))
                 .await
                 .unwrap();
             until(&mut peer, Phase::Login, "login_acknowledged").await;
 
-            let cfg = |name: &str, body: &[u8]| frame(Phase::Configuration, name, body);
+            let cfg = |name: &str, body: &[u8]| frame_in(PIPE, Phase::Configuration, name, body);
             peer.writer
                 .write(&cfg("store_cookie", &store("eternal:cfg", &[1])))
                 .await
@@ -1955,7 +1997,7 @@ mod tests {
                 .unwrap();
             until(&mut peer, Phase::Configuration, "finish_configuration").await;
 
-            let game = |name: &str, body: &[u8]| frame(Phase::Game, name, body);
+            let game = |name: &str, body: &[u8]| frame_in(PIPE, Phase::Game, name, body);
             peer.writer
                 .write(&game("store_cookie", &store("eternal:game", &[9, 9])))
                 .await
@@ -1986,5 +2028,6 @@ mod tests {
         assert_eq!(transfer.2.get("eternal:old"), Some(vec![4, 5]));
         assert_eq!(transfer.2.get("eternal:cfg"), Some(vec![1]));
         assert_eq!(transfer.2.get("eternal:game"), Some(vec![9, 9]));
+        crate::version::clear_session_protocol();
     }
 }

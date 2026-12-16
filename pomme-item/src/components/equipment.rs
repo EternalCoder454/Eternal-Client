@@ -5,7 +5,7 @@ use std::fmt;
 
 use pomme_protocol::codec::{DecodeResult, Reader};
 use pomme_protocol::wire::write_varint;
-use pomme_registry::builtin::{Attribute, DataComponentKind, EntityKind, SoundEvent};
+use pomme_registry::builtin::{Attribute, DataComponentKind, EntityKind};
 use pomme_registry::data::{Enchantment, TrimMaterial, TrimPattern};
 use pomme_registry::{Holder, HolderSet, Identifier};
 use simdnbt::owned::NbtTag;
@@ -72,7 +72,8 @@ id_enum!(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Equippable {
     pub slot: EquipmentSlot,
-    pub equip_sound: Sound,
+    /// 26.4 made both sounds optional, with no default.
+    pub equip_sound: Option<Sound>,
     pub asset_id: Option<Identifier>,
     pub camera_overlay: Option<Identifier>,
     pub allowed_entities: Option<HolderSet<EntityKind, Identifier>>,
@@ -81,7 +82,7 @@ pub struct Equippable {
     pub damage_on_hurt: bool,
     pub equip_on_interact: bool,
     pub can_be_sheared: bool,
-    pub shearing_sound: Sound,
+    pub shearing_sound: Option<Sound>,
 }
 
 impl Component for Equippable {
@@ -90,7 +91,7 @@ impl Component for Equippable {
     fn read(r: &mut Reader) -> DecodeResult<Self> {
         Ok(Self {
             slot: EquipmentSlot::read_id(r)?,
-            equip_sound: sound(r)?,
+            equip_sound: r.optional(sound)?,
             asset_id: r.optional(identifier)?,
             camera_overlay: r.optional(identifier)?,
             allowed_entities: r.optional(holder_set)?,
@@ -99,7 +100,7 @@ impl Component for Equippable {
             damage_on_hurt: r.bool()?,
             equip_on_interact: r.bool()?,
             can_be_sheared: r.bool()?,
-            shearing_sound: sound(r)?,
+            shearing_sound: r.optional(sound)?,
         })
     }
 
@@ -107,13 +108,10 @@ impl Component for Equippable {
         let NbtTag::Compound(compound) = tag else {
             return None;
         };
-        let sound = |key, default| match compound.get(key) {
-            Some(tag) => nbt_sound(tag),
-            None => Some(Holder::Reference(default)),
-        };
+        let sound = |key| nbt_optional(compound, key, nbt_sound);
         Some(Self {
             slot: EquipmentSlot::from_name(&compound.string("slot")?.to_str())?,
-            equip_sound: sound("equip_sound", SoundEvent::ItemArmorEquipGeneric)?,
+            equip_sound: sound("equip_sound")?,
             asset_id: nbt_optional(compound, "asset_id", nbt_identifier)?,
             camera_overlay: nbt_optional(compound, "camera_overlay", nbt_identifier)?,
             allowed_entities: nbt_optional(compound, "allowed_entities", nbt_holder_set)?,
@@ -122,13 +120,13 @@ impl Component for Equippable {
             damage_on_hurt: nbt_flag(compound, "damage_on_hurt", true)?,
             equip_on_interact: nbt_flag(compound, "equip_on_interact", false)?,
             can_be_sheared: nbt_flag(compound, "can_be_sheared", false)?,
-            shearing_sound: sound("shearing_sound", SoundEvent::ItemShearsSnip)?,
+            shearing_sound: sound("shearing_sound")?,
         })
     }
 
     fn write(&self, buf: &mut Vec<u8>) {
         self.slot.write_id(buf);
-        write_sound(buf, &self.equip_sound);
+        write_optional(buf, &self.equip_sound, write_sound);
         write_optional(buf, &self.asset_id, write_identifier);
         write_optional(buf, &self.camera_overlay, write_identifier);
         write_optional(buf, &self.allowed_entities, write_holder_set);
@@ -141,20 +139,15 @@ impl Component for Equippable {
         ] {
             write_bool(buf, flag);
         }
-        write_sound(buf, &self.shearing_sound);
+        write_optional(buf, &self.shearing_sound, write_sound);
     }
 
     fn value(&self, _: &dyn Names) -> Option<Value> {
-        let sound = |sound: &Sound, default| *sound == Holder::Reference(default);
         let entities = self.allowed_entities.as_ref().map(entries_value);
         Some(
             Record::new()
                 .field("slot", self.slot.name_value())
-                .unless(
-                    "equip_sound",
-                    sound(&self.equip_sound, SoundEvent::ItemArmorEquipGeneric),
-                    || sound_value(&self.equip_sound),
-                )
+                .optional("equip_sound", self.equip_sound.as_ref().map(sound_value))
                 .optional("asset_id", self.asset_id.as_ref().map(Value::identifier))
                 .optional(
                     "camera_overlay",
@@ -166,10 +159,9 @@ impl Component for Equippable {
                 .flag("damage_on_hurt", self.damage_on_hurt, true)
                 .flag("equip_on_interact", self.equip_on_interact, false)
                 .flag("can_be_sheared", self.can_be_sheared, false)
-                .unless(
+                .optional(
                     "shearing_sound",
-                    sound(&self.shearing_sound, SoundEvent::ItemShearsSnip),
-                    || sound_value(&self.shearing_sound),
+                    self.shearing_sound.as_ref().map(sound_value),
                 )
                 .build(),
         )

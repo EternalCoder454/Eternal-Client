@@ -30,7 +30,7 @@ fn fixtures() -> &'static Fixtures {
     static FIXTURES: OnceLock<Fixtures> = OnceLock::new();
     FIXTURES.get_or_init(|| {
         let fixtures: Fixtures =
-            serde_json::from_str(include_str!("data/codec-fixtures-26.3.json"))
+            serde_json::from_str(include_str!("data/codec-fixtures-26.4.json"))
                 .expect("codec fixtures parse");
         assert_eq!(
             fixtures.version,
@@ -75,6 +75,22 @@ pub fn case_26_2(name: &str) -> Vec<u8> {
             cases: Cases,
         }
         let older: Older = serde_json::from_str(include_str!("data/codec-fixtures-26.2.json"))
+            .expect("codec fixtures parse");
+        older.cases
+    });
+    bytes(cases, name)
+}
+
+/// Case `name` as 26.3 encoded it: the classic login handshake 26.4
+/// replaced, and the layouts the 26.3 lift raises.
+pub fn case_26_3(name: &str) -> Vec<u8> {
+    static CASES: OnceLock<Cases> = OnceLock::new();
+    let cases = CASES.get_or_init(|| {
+        #[derive(Deserialize)]
+        struct Older {
+            cases: Cases,
+        }
+        let older: Older = serde_json::from_str(include_str!("data/codec-fixtures-26.3.json"))
             .expect("codec fixtures parse");
         older.cases
     });

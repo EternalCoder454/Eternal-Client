@@ -3,7 +3,7 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use pomme_block::BlockState;
 use pomme_protocol::codec::{DecodeResult, Reader};
-use pomme_protocol::section::{BitStorage, PalettedContainer, Section, Strategy, ceil_log2};
+use pomme_protocol::section::{BitStorage, Section, ceil_log2};
 use thiserror::Error;
 
 // Eternal: a worker's view of some columns (Async Particles).
@@ -331,7 +331,7 @@ impl Chunk {
         let containers = self
             .sections
             .iter()
-            .map(|_| PalettedContainer::read(Strategy::Biomes, &mut r, biomes))
+            .map(|_| pomme_protocol::section::read_block_biomes(&mut r, biomes))
             .collect::<DecodeResult<Vec<_>>>()?;
         for (section, container) in self.sections.iter_mut().zip(containers) {
             section.biomes = container;

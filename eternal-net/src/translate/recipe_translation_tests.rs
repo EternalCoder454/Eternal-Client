@@ -32,11 +32,11 @@ fn item_stack_display_reads_count_first_through_1_21_11() {
     // 1.21.11 shapeless display: ingredient item(dripstone 26), result
     // item_stack wrapping ItemStack.STREAM_CODEC (count 4, item 26,
     // empty patch), empty station. 1.21.x slot-display ids: item 2,
-    // item_stack 3; natively: item 4, item_stack 5, dripstone 53.
+    // item_stack 3; natively: item 4, item_stack 5, dripstone 65.
     let display = [0, 1, 2, 26, 3, 4, 26, 0, 0, 0];
     assert_eq!(
         translate_display(774, &display).unwrap(),
-        [0, 1, 4, 53, 5, 53, 4, 0, 0, 0]
+        [0, 1, 4, 65, 5, 65, 4, 0, 0, 0]
     );
 }
 
@@ -54,7 +54,7 @@ fn smithing_trim_keeps_the_pattern_holder_from_1_21_5() {
     let display = [4, 0, 0, 0, 5, 2, 26, 2, 26, 4, 0];
     assert_eq!(
         translate_display(774, &display).unwrap(),
-        [4, 0, 0, 0, 8, 4, 53, 4, 53, 4, 0]
+        [4, 0, 0, 0, 8, 4, 65, 4, 65, 4, 0]
     );
 }
 
@@ -65,7 +65,7 @@ fn smithing_trim_pattern_display_through_1_21_4_keeps_the_base() {
     let display = [4, 0, 0, 0, 5, 2, 26, 2, 26, 2, 26, 0];
     assert_eq!(
         translate_display(769, &display).unwrap(),
-        [4, 0, 0, 0, 4, 53, 0]
+        [4, 0, 0, 0, 4, 65, 0]
     );
 }
 
@@ -102,7 +102,7 @@ fn recipe_book_add_remaps_1_21_11_slot_and_item_ids() {
     );
 
     // One shapeless recipe. In 1.21.11 slot-display id 2 is `item` and
-    // item id 26 is `dripstone_block`; natively those ids are 4 and 53.
+    // item id 26 is `dripstone_block`; natively those ids are 4 and 65.
     let payload = [
         1, // entries
         5, // recipe display id
@@ -128,8 +128,8 @@ fn recipe_book_add_remaps_1_21_11_slot_and_item_ids() {
             5, // recipe display id
             0, // shapeless
             1, // ingredient display count
-            4, 53, // native item slot-display + native dripstone_block
-            4, 53, // result
+            4, 65, // native item slot-display + native dripstone_block
+            4, 65, // result
             0,  // crafting station
             0,  // group
             0,  // category
@@ -179,8 +179,8 @@ fn recipe_book_add_remaps_26_1() {
         .expect("translated recipe frame");
     let mut pos = 0;
     assert_eq!(wire::read_varint(&translated, &mut pos), Some(id));
-    assert_eq!(translated[pos + 5], 53); // first remapped dripstone_block
-    assert_eq!(translated[pos + 7], 53); // result dripstone_block
+    assert_eq!(translated[pos + 5], 65); // first remapped dripstone_block
+    assert_eq!(translated[pos + 7], 65); // result dripstone_block
 }
 
 /// 26.3's `tag` display reads a `HolderSet`; the tag id every older version

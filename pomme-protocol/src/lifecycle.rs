@@ -64,11 +64,9 @@ pub struct SpawnInfo {
     /// A `dimension_type` registry id.
     pub dimension_type: u32,
     pub dimension: String,
-    pub seed: i64,
     /// `GameType` ids.
     pub game_type: u8,
     pub previous_game_type: Option<u8>,
-    pub is_debug: bool,
     pub is_flat: bool,
     /// The dimension and block position of the last death.
     pub last_death: Option<(String, (i32, i32, i32))>,
@@ -171,15 +169,13 @@ fn login(r: &mut Reader) -> DecodeResult<Login> {
 
 /// `CommonPlayerSpawnInfo.STREAM_CODEC` (CommonPlayerSpawnInfo.java:19). The
 /// previous game type is `ByteBufCodecs.OPTIONAL_VAR_INT`: 0 for none, else
-/// the id + 1.
+/// the id + 1. 26.4 dropped the hashed seed and `isDebug`.
 fn spawn_info(r: &mut Reader) -> DecodeResult<SpawnInfo> {
     Ok(SpawnInfo {
         dimension_type: r.varint()?,
         dimension: r.identifier()?.to_owned(),
-        seed: r.i64()?,
         game_type: r.varint()? as u8,
         previous_game_type: r.varint()?.checked_sub(1).map(|id| id as u8),
-        is_debug: r.bool()?,
         is_flat: r.bool()?,
         last_death: r.optional(|r| Ok((r.identifier()?.to_owned(), r.block_pos()?)))?,
         portal_cooldown: r.varint()?,
@@ -206,10 +202,8 @@ mod tests {
         let spawn = SpawnInfo {
             dimension_type: registry_id("dimension_type", "minecraft:overworld"),
             dimension: "minecraft:overworld".into(),
-            seed: 42,
             game_type: 1,
             previous_game_type: None,
-            is_debug: false,
             is_flat: true,
             last_death: None,
             portal_cooldown: 4,
@@ -218,10 +212,8 @@ mod tests {
         let died = SpawnInfo {
             dimension_type: registry_id("dimension_type", "minecraft:the_nether"),
             dimension: "minecraft:the_nether".into(),
-            seed: -7,
             game_type: 0,
             previous_game_type: Some(2),
-            is_debug: true,
             is_flat: false,
             last_death: Some(("minecraft:the_nether".into(), (5, 70, -3))),
             portal_cooldown: 0,

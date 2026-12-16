@@ -66,6 +66,15 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<CookiePacket>> {
         "transfer" => (|| {
             let host = r.utf(32767)?.to_owned();
             let port = r.varint()?;
+            // 26.4's properties, for the next server's handshake; a 26.3
+            // config-phase transfer ends before them. Not carried yet.
+            // TODO: hand them to the next handshake.
+            if r.remaining() > 0 {
+                for _ in 0..r.varint()? {
+                    r.utf(32767)?;
+                    r.utf(32767)?;
+                }
+            }
             // Vanilla clamps nothing, but a port that can't exist can't be
             // connected to; it fails as a bad address.
             Ok(CookiePacket::Transfer {

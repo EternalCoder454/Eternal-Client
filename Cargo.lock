@@ -1980,7 +1980,6 @@ dependencies = [
  "eternal-world",
  "glam",
  "parking_lot 0.13.0",
- "pomme-item",
  "pomme-protocol",
  "pomme-registry",
  "serde_json",

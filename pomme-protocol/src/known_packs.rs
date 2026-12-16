@@ -231,9 +231,9 @@ mod tests {
 
     #[test]
     fn every_synchronized_registry_is_present() {
-        // `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` for 26.3.
-        let expected: [(&str, usize); 32] = [
-            ("worldgen/biome", 67),
+        // `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` for 26.4.
+        let expected = [
+            ("worldgen/biome", 68),
             ("chat_type", 7),
             ("trim_pattern", 18),
             ("trim_material", 11),
@@ -250,12 +250,12 @@ mod tests {
             ("chicken_variant", 3),
             ("zombie_nautilus_variant", 2),
             ("painting_variant", 51),
-            ("sulfur_cube_archetype", 12),
+            ("sulfur_cube_archetype", 13),
             ("dimension_type", 4),
             ("damage_type", 51),
             ("banner_pattern", 43),
             ("enchantment", 43),
-            ("jukebox_song", 22),
+            ("jukebox_song", 23),
             ("instrument", 8),
             ("test_environment", 1),
             ("test_instance", 1),
@@ -263,8 +263,10 @@ mod tests {
             ("world_clock", 2),
             ("timeline", 4),
             ("decorated_pot_pattern", 23),
-            ("block_transformer", 3),
+            ("block_transformer", 4),
             ("worldgen/block_state_provider", 8),
+            ("block_sound_set", 138),
+            ("dispense_behavior", 27),
         ];
         let table = KnownPackTable::native();
         assert_eq!(table.registries().count(), expected.len());

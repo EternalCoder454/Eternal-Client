@@ -788,17 +788,18 @@ pub enum ServerParticleKind {
 }
 
 impl ServerParticleKind {
-    /// Maps a particle registry id (`ParticleTypes` registration order in the
-    /// 26.3 reference; ids shift between versions).
+    /// Maps a native particle registry id, by its name.
     pub fn from_id(id: u32) -> Option<Self> {
-        match id {
-            27 => Some(Self::EndRod),
-            29 => Some(Self::ExplosionEmitter),
-            30 => Some(Self::Explosion),
-            65 => Some(Self::LargeSmoke),
-            69 => Some(Self::Poof),
-            39 => Some(Self::Flame),
-            72 => Some(Self::Smoke),
+        use pomme_protocol::registries::{ClientRegistry, RegistryTable};
+        let name = RegistryTable::native().name_of(ClientRegistry::ParticleType, id)?;
+        match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "end_rod" => Some(Self::EndRod),
+            "explosion_emitter" => Some(Self::ExplosionEmitter),
+            "explosion" => Some(Self::Explosion),
+            "large_smoke" => Some(Self::LargeSmoke),
+            "poof" => Some(Self::Poof),
+            "flame" => Some(Self::Flame),
+            "smoke" => Some(Self::Smoke),
             _ => None,
         }
     }

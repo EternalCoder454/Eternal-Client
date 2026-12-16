@@ -27,8 +27,21 @@ pub fn handle_raw_entity_packet(
 ) -> Option<DecodeResult<()>> {
     Some(
         super::read_raw_packet(packet_id, payload, entity::read)?.map(|packet| {
+            // 26.4's position sync also carries the head's yaw.
+            let head = match packet {
+                EntityPacket::PositionSync { id, y_head_rot, .. } => {
+                    Some(NetworkEvent::EntityHeadRotation {
+                        id,
+                        head_y_rot_deg: y_head_rot,
+                    })
+                }
+                _ => None,
+            };
             if let Some(event) = event(packet) {
                 send_ordered(event_tx, event);
+            }
+            if let Some(head) = head {
+                send_ordered(event_tx, head);
             }
         }),
     )
@@ -105,6 +118,7 @@ fn event(packet: EntityPacket) -> Option<NetworkEvent> {
             y_rot,
             x_rot,
             on_ground,
+            ..
         } => NetworkEvent::EntityTeleported {
             id,
             position: path.end()?.into(),
@@ -129,6 +143,7 @@ fn event(packet: EntityPacket) -> Option<NetworkEvent> {
             on_ground,
         },
         EntityPacket::Motion { id, velocity } => NetworkEvent::EntityMotion { id, velocity },
+        EntityPacket::AddMotion { id, impulse } => NetworkEvent::EntityImpulse { id, impulse },
         EntityPacket::MoveMinecart { id, steps } => NetworkEvent::MinecartSteps { id, steps },
         EntityPacket::RotateHead { id, y_head_rot } => NetworkEvent::EntityHeadRotation {
             id,

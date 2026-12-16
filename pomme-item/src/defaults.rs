@@ -169,6 +169,7 @@ mod tests {
                 "block_transformer",
                 "chicken/variant",
                 "damage_type",
+                "dispense_behavior",
                 "instrument",
                 "jukebox_playable",
                 "provides_pottery_pattern",

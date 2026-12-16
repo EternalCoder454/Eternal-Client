@@ -147,8 +147,8 @@ mod tests {
         );
         assert!(slots(&data).is_some());
         let hidden = data.with(&TooltipDisplay {
-            hide_tooltip: false,
             hidden_components: vec![DataComponentKind::Container],
+            ..Default::default()
         });
         assert!(slots(&hidden).is_none());
     }

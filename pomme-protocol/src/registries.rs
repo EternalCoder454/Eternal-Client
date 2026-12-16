@@ -270,6 +270,10 @@ impl RegistryRemaps {
 mod tests {
     use super::*;
 
+    /// The anchors below were checked by hand against the 26.3 reports,
+    /// when 26.3 was native; they now check each version's remap into 26.3.
+    const ANCHOR: i32 = 777;
+
     /// The remap under test plus its endpoint tables.
     fn setup(
         protocol: i32,
@@ -279,9 +283,9 @@ mod tests {
         &'static RegistryTable,
     ) {
         (
-            RegistryRemaps::to_native(protocol).unwrap(),
+            RegistryRemaps::between(protocol, ANCHOR).unwrap(),
             RegistryTable::for_protocol(protocol).unwrap(),
-            RegistryTable::native(),
+            RegistryTable::for_protocol(ANCHOR).unwrap(),
         )
     }
 
@@ -329,10 +333,10 @@ mod tests {
         };
         let (id, target) = (
             items(from, "chain"),
-            items(RegistryTable::native(), "iron_chain"),
+            items(RegistryTable::for_protocol(ANCHOR).unwrap(), "iron_chain"),
         );
         assert_eq!(r.remap(ClientRegistry::Item, id), Some(target));
-        let rev = RegistryRemaps::from_native(from.version().protocol).unwrap();
+        let rev = RegistryRemaps::between(ANCHOR, from.version().protocol).unwrap();
         assert_eq!(rev.remap(ClientRegistry::Item, target), Some(id));
     }
 
@@ -367,7 +371,7 @@ mod tests {
     #[test]
     fn remap_26_2_anchors() {
         let (r, from, to) = setup(776);
-        let back = RegistryRemaps::from_native(776).unwrap();
+        let back = RegistryRemaps::between(ANCHOR, 776).unwrap();
 
         // cushion was inserted at entity id 33, the poplar boats at 106.
         assert_eq!(to.name_of(ClientRegistry::EntityType, 33), Some("cushion"));

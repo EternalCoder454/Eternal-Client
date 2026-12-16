@@ -318,12 +318,56 @@ impl Component for CustomData {
     }
 }
 
-/// Vanilla `TooltipDisplay`: whether the stack has a tooltip, and the
-/// components left out of it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Vanilla `DISPENSE_BEHAVIOR` (new in 26.4): what a dispenser does with the
+/// stack. It has no stream codec of its own, so it travels as NBT; pomme
+/// only keeps it to send its hash back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DispenseBehavior {
+    pub nbt: Nbt,
+}
+
+impl Component for DispenseBehavior {
+    const KIND: DataComponentKind = DataComponentKind::DispenseBehavior;
+
+    fn read(r: &mut Reader) -> DecodeResult<Self> {
+        Ok(Self { nbt: Nbt::read(r)? })
+    }
+
+    fn from_nbt(tag: &NbtTag, _: &dyn Names) -> Option<Self> {
+        Some(Self { nbt: Nbt::new(tag) })
+    }
+
+    fn write(&self, buf: &mut Vec<u8>) {
+        self.nbt.write(buf);
+    }
+
+    // TODO: `DispenseBehavior.CODEC`'s hashed form isn't its NBT's shape
+    // (a list of `{type}` compounds hashes differently), so a stack carrying
+    // one in its patch goes unhashed and the server resyncs the slot. Only
+    // the defaults carry it in vanilla, and those aren't hashed.
+    fn value(&self, _: &dyn Names) -> Option<Value> {
+        None
+    }
+}
+
+/// Vanilla `TooltipDisplay`: whether the tooltip wraps its long lines (new
+/// in 26.4), whether the stack has a tooltip, and the components left out
+/// of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooltipDisplay {
+    pub split_lines: bool,
     pub hide_tooltip: bool,
     pub hidden_components: Vec<DataComponentKind>,
+}
+
+impl Default for TooltipDisplay {
+    fn default() -> Self {
+        Self {
+            split_lines: true,
+            hide_tooltip: false,
+            hidden_components: Vec::new(),
+        }
+    }
 }
 
 impl Component for TooltipDisplay {
@@ -331,6 +375,7 @@ impl Component for TooltipDisplay {
 
     fn read(r: &mut Reader) -> DecodeResult<Self> {
         Ok(Self {
+            split_lines: r.bool()?,
             hide_tooltip: r.bool()?,
             hidden_components: r.list(usize::MAX, registry)?,
         })
@@ -350,12 +395,14 @@ impl Component for TooltipDisplay {
             }
         }
         Some(Self {
+            split_lines: nbt_flag(compound, "split_lines", true)?,
             hide_tooltip: nbt_flag(compound, "hide_tooltip", false)?,
             hidden_components,
         })
     }
 
     fn write(&self, buf: &mut Vec<u8>) {
+        write_bool(buf, self.split_lines);
         write_bool(buf, self.hide_tooltip);
         write_list(buf, &self.hidden_components, write_registry);
     }
@@ -364,6 +411,7 @@ impl Component for TooltipDisplay {
         let hidden = &self.hidden_components;
         Some(
             Record::new()
+                .flag("split_lines", self.split_lines, true)
                 .flag("hide_tooltip", self.hide_tooltip, false)
                 .unless("hidden_components", hidden.is_empty(), || {
                     Value::list(hidden.iter().map(entry_value))

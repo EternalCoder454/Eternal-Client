@@ -130,6 +130,8 @@ pub enum EntityPacket {
         path: PositionPath,
         y_rot: f32,
         x_rot: f32,
+        /// 26.4 syncs the head with the body.
+        y_head_rot: f32,
         on_ground: bool,
     },
     Teleport {
@@ -141,6 +143,12 @@ pub enum EntityPacket {
     Motion {
         id: i32,
         velocity: DVec3,
+    },
+    /// 26.4's `ClientboundAddEntityMotionPacket`: an impulse added to the
+    /// entity's velocity (an explosion's knockback, say).
+    AddMotion {
+        id: i32,
+        impulse: DVec3,
     },
     RotateHead {
         id: i32,
@@ -213,6 +221,7 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<EntityPacket>> {
                 path: position_path(r)?,
                 y_rot: r.f32()?,
                 x_rot: r.f32()?,
+                y_head_rot: r.f32()?,
                 on_ground: r.bool()?,
             })
         },
@@ -245,6 +254,13 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<EntityPacket>> {
             Ok(EntityPacket::Motion {
                 id: r.var_i32()?,
                 velocity: r.lp_vec3()?,
+            })
+        },
+        // ClientboundAddEntityMotionPacket: the entity, then an `LpVec3`.
+        "add_entity_motion" => |r| {
+            Ok(EntityPacket::AddMotion {
+                id: r.var_i32()?,
+                impulse: r.lp_vec3()?,
             })
         },
         // ClientboundRotateHeadPacket.java:31-33
@@ -343,11 +359,13 @@ fn read_move(r: &mut Reader, pos: bool, rot: bool) -> DecodeResult<EntityPacket>
     })
 }
 
-/// `VecDelta.read` (:33-58).
+/// `VecDelta.read` (:33-58). 26.4 put `startImmediately` ahead of the
+/// steps; the client's step interpolation starts at once either way.
 fn move_delta(r: &mut Reader, steps: usize) -> DecodeResult<MoveDelta> {
     if steps == 0 {
         return Ok(MoveDelta::Linear(delta(r)?));
     }
+    r.bool()?; // startImmediately
     r.len_of(steps.saturating_mul(MIN_BYTES_PER_STEP))?;
     let steps = (0..steps).map(|_| {
         let ticks = r.varint()?;
@@ -369,7 +387,11 @@ fn delta(r: &mut Reader) -> DecodeResult<DVec3> {
 /// steps.
 fn position_path(r: &mut Reader) -> DecodeResult<PositionPath> {
     Ok(match r.varint()? {
-        1 => PositionPath::Stepped(r.list(usize::MAX, |r| Ok((r.vec3()?, r.varint()?)))?),
+        1 => {
+            let steps = r.list(usize::MAX, |r| Ok((r.vec3()?, r.varint()?)))?;
+            r.bool()?; // startImmediately (26.4)
+            PositionPath::Stepped(steps)
+        }
         // `ByIdMap` maps an id out of range to the first type.
         _ => PositionPath::Linear(r.vec3()?),
     })
@@ -510,6 +532,7 @@ mod tests {
             vec![0],
             vec3(values.position),
             rotation.clone(),
+            22.5f32.to_be_bytes().to_vec(),
             vec![1],
         ]
         .concat();
@@ -523,6 +546,7 @@ mod tests {
                 path: PositionPath::Linear(values.position),
                 y_rot: 45.0,
                 x_rot: -10.0,
+                y_head_rot: 22.5,
                 on_ground: true
             }
         );
@@ -759,6 +783,7 @@ mod tests {
                     path: PositionPath::Linear(position),
                     y_rot: 45.0,
                     x_rot: -10.0,
+                    y_head_rot: 30.0,
                     on_ground: true,
                 },
             ),
@@ -769,6 +794,7 @@ mod tests {
                     path: PositionPath::Stepped(vec![(movement, 1), (position, 3)]),
                     y_rot: 45.0,
                     x_rot: -10.0,
+                    y_head_rot: 30.0,
                     on_ground: false,
                 },
             ),

@@ -360,8 +360,8 @@ mod tests {
         // holds biome `i % 3`.
         let biomes = registry_size("worldgen/biome");
         let mut r = Reader::new(&full.data);
-        let plains = PalettedContainer::read(Strategy::Biomes, &mut r, biomes).unwrap();
-        let mixed = PalettedContainer::read(Strategy::Biomes, &mut r, biomes).unwrap();
+        let plains = crate::section::read_block_biomes(&mut r, biomes).unwrap();
+        let mixed = crate::section::read_block_biomes(&mut r, biomes).unwrap();
         r.ensure_eof().unwrap();
         assert!(plains.single_value().is_some());
         assert_eq!(mixed.get(1, 0, 0), 1);

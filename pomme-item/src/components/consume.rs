@@ -3,10 +3,8 @@
 
 use pomme_protocol::codec::{DecodeResult, Reader};
 use pomme_protocol::wire::write_utf;
-use pomme_registry::builtin::{
-    ConsumeEffectKind, DataComponentKind, MobEffect, Potion, SoundEvent,
-};
-use pomme_registry::{Holder, HolderSet, Identifier};
+use pomme_registry::builtin::{ConsumeEffectKind, DataComponentKind, MobEffect, Potion};
+use pomme_registry::{HolderSet, Identifier};
 use simdnbt::owned::{NbtCompound, NbtTag};
 
 use super::Component;
@@ -525,7 +523,8 @@ impl ConsumeEffect {
 pub struct Consumable {
     pub consume_seconds: f32,
     pub animation: ItemUseAnimation,
-    pub sound: Sound,
+    /// Optional, with no default, from 26.4.
+    pub sound: Option<Sound>,
     pub has_consume_particles: bool,
     pub on_consume_effects: Vec<ConsumeEffect>,
 }
@@ -537,7 +536,7 @@ impl Component for Consumable {
         Ok(Self {
             consume_seconds: r.f32()?,
             animation: ItemUseAnimation::read_id(r)?,
-            sound: sound(r)?,
+            sound: r.optional(sound)?,
             has_consume_particles: r.bool()?,
             on_consume_effects: r.list(usize::MAX, ConsumeEffect::read)?,
         })
@@ -559,10 +558,7 @@ impl Component for Consumable {
                 Some(tag) => ItemUseAnimation::from_name(&tag.string()?.to_str())?,
                 None => ItemUseAnimation::Eat,
             },
-            sound: match compound.get("sound") {
-                Some(tag) => nbt_sound(tag)?,
-                None => Holder::Reference(SoundEvent::EntityGenericEat),
-            },
+            sound: nbt_optional(compound, "sound", nbt_sound)?,
             has_consume_particles: nbt_flag(compound, "has_consume_particles", true)?,
             on_consume_effects,
         })
@@ -571,7 +567,7 @@ impl Component for Consumable {
     fn write(&self, buf: &mut Vec<u8>) {
         write_f32(buf, self.consume_seconds);
         self.animation.write_id(buf);
-        write_sound(buf, &self.sound);
+        write_optional(buf, &self.sound, write_sound);
         write_bool(buf, self.has_consume_particles);
         write_list(buf, &self.on_consume_effects, |buf, effect| {
             effect.write(buf);
@@ -581,15 +577,13 @@ impl Component for Consumable {
     fn value(&self, _: &dyn Names) -> Option<Value> {
         let seconds = self.consume_seconds;
         let effects = &self.on_consume_effects;
-        // `SoundEvents.GENERIC_EAT`.
-        let default_sound = self.sound == Holder::Reference(SoundEvent::EntityGenericEat);
         Some(
             Record::new()
                 .float("consume_seconds", seconds, 1.6)
                 .unless("animation", self.animation == ItemUseAnimation::Eat, || {
                     self.animation.name_value()
                 })
-                .unless("sound", default_sound, || sound_value(&self.sound))
+                .optional("sound", self.sound.as_ref().map(sound_value))
                 .flag("has_consume_particles", self.has_consume_particles, true)
                 .unless("on_consume_effects", effects.is_empty(), || {
                     Value::list(effects.iter().map(ConsumeEffect::value))

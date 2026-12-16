@@ -10,8 +10,8 @@ pub struct AdvancementLayout {
     /// Through 1.21.4 the packet lacks the trailing `showAdvancements`
     /// bool, true in every vanilla send path.
     pub append_show: bool,
-    /// From 26.4 the screen position already follows each entry, as 26.3
-    /// sends it, instead of ending its `DisplayInfo`.
+    /// From 26.3 the screen position already follows each entry, as 26.4
+    /// reads it, instead of ending its `DisplayInfo`.
     pub positioned: bool,
 }
 

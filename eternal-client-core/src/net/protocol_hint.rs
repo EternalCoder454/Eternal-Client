@@ -417,6 +417,7 @@ mod tests {
 
     #[test]
     fn observe_records_rejoins_once_and_a_player_join_resets() {
+        let _session = crate::version::session_test_lock();
         let dir = std::env::temp_dir().join(format!("eternal-protohint-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -425,8 +426,8 @@ mod tests {
         crate::version::set_session_protocol(native);
 
         begin_join("Hub.Example", false);
-        observe("Incompatible client! Please use 26.4");
-        assert_eq!(preferred("hub.example"), Some(778));
+        observe("Incompatible client! Please use 1.7.2-26.3");
+        assert_eq!(preferred("hub.example"), Some(777));
         assert!(rejoin_pending());
         // The persisted file has it.
         let saved = std::fs::read_to_string(dir.join("server_protocols.json")).unwrap();
@@ -437,24 +438,24 @@ mod tests {
             r,
             Rejoin {
                 address: "hub.example:25565".into(),
-                protocol: 778
+                protocol: 777
             }
         );
         assert!(take_rejoin().is_none());
 
-        // The rejoin speaks 26.4 and is told the same: nothing happens. Told
-        // 26.3 at once: recorded, not rejoined.
+        // The rejoin speaks 26.3 and is told the same: nothing happens. Told
+        // 26.4 at once: recorded, not rejoined.
         begin_join("hub.example", false);
-        crate::version::set_session_protocol(778);
-        observe("Incompatible client! Please use 26.4");
-        assert!(!rejoin_pending());
+        crate::version::set_session_protocol(777);
         observe("Incompatible client! Please use 1.7.2-26.3");
+        assert!(!rejoin_pending());
+        observe("Incompatible client! Please use 26.4");
         assert_eq!(preferred("hub.example"), Some(native));
         assert!(!rejoin_pending());
 
         // The player joins again: a fresh attempt may rejoin.
         begin_join("hub.example", false);
-        observe("Incompatible client! Please use 1.7.2-26.3");
+        observe("Incompatible client! Please use 26.4");
         assert!(rejoin_pending());
 
         // After a transfer both addresses learn it.
@@ -462,9 +463,9 @@ mod tests {
         begin_join("proxy.example", false);
         begin_join("backend.example:30000", true);
         crate::version::set_session_protocol(native);
-        observe("Please use 26.4");
-        assert_eq!(preferred("proxy.example"), Some(778));
-        assert_eq!(preferred("backend.example:30000"), Some(778));
+        observe("Please use 1.7.2-26.3");
+        assert_eq!(preferred("proxy.example"), Some(777));
+        assert_eq!(preferred("backend.example:30000"), Some(777));
 
         crate::version::clear_session_protocol();
         let _ = std::fs::remove_dir_all(&dir);
