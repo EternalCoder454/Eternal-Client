@@ -1,0 +1,82 @@
+# Vanilla `BeaconRenderer`: a beacon on a pyramid base shows its beam, which
+# the client works out itself (`BeaconBlockEntity.tick`): none while a block
+# that stops light sits on it, white once it is clear, and the colour of the
+# first stained glass it passes through. The beam turns and scrolls, so the
+# shots are compared by how much differs, not matched.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 730.5 -60 719.5 0 -20"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+# The server has the spot loaded once its ground has arrived.
+[[step]]
+expect = { block = "grass_block", at = [730, -61, 730] }
+timeout_ms = 30000
+
+[[step]]
+chat = "/fill 729 -61 729 731 -61 731 minecraft:iron_block"
+
+[[step]]
+chat = "/setblock 730 -60 730 minecraft:beacon"
+
+[[step]]
+chat = "/setblock 730 -59 730 minecraft:obsidian"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+expect = { block = "beacon", at = [730, -60, 730], block_entity = "beacon" }
+
+[[step]]
+look_at = [730.5, -40, 730.5]
+
+[[step]]
+screenshot = "blocked"
+
+# Obsidian off: the beam rises at the next tick.
+[[step]]
+chat = "/setblock 730 -59 730 minecraft:air"
+
+[[step]]
+expect = { synced = true }
+
+# A few ticks for the client's scan and its pyramid count.
+[[step]]
+wait_ticks = 4
+
+[[step]]
+screenshot = "white"
+
+[[step]]
+differ_screenshots = ["blocked", "white"]
+min_differing_pixels = 3000
+
+[[step]]
+chat = "/setblock 730 -57 730 minecraft:red_stained_glass"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+wait_ticks = 4
+
+[[step]]
+screenshot = "red"
+
+[[step]]
+differ_screenshots = ["white", "red"]
+min_differing_pixels = 3000

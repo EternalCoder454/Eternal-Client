@@ -117,6 +117,52 @@ impl BeaconBeam {
     }
 }
 
+/// `BeaconRenderer.MAX_RENDER_Y`: how tall the top section draws.
+const MAX_RENDER_Y: i32 = 2048;
+
+/// Vanilla `BeaconRenderer.submit`: a beacon's beam sections in turn up from
+/// the block at `origin`, the top one [`MAX_RENDER_Y`] tall, wider the
+/// farther the eye is (`horizontal_distance` / 96, at least 1) unless the
+/// player looks through a spyglass.
+#[allow(clippy::too_many_arguments)]
+pub fn push_beacon(
+    quads: &mut Vec<CustomQuad>,
+    sections: &[eternal_game::world::block_entity_client::BeamSection],
+    origin: Vec3,
+    horizontal_distance: f32,
+    scoping: bool,
+    partial_tick: f32,
+    game_time: u64,
+    visible: &dyn Fn(i32, i32) -> bool,
+) {
+    let widen = if scoping {
+        1.0
+    } else {
+        (horizontal_distance / 96.0).max(1.0)
+    };
+    let mut start = 0;
+    for (i, section) in sections.iter().enumerate() {
+        let height = if i + 1 == sections.len() {
+            MAX_RENDER_Y
+        } else {
+            section.height
+        };
+        let [_, r, g, b] = section.color.to_be_bytes();
+        BeaconBeam {
+            texture: CustomTexture::BeaconBeam,
+            scale: 1.0,
+            animation_time: (game_time % 40) as f32 + partial_tick,
+            start,
+            height,
+            color: [r, g, b],
+            solid_radius: 0.2 * widen,
+            glow_radius: 0.25 * widen,
+        }
+        .push_culled(quads, origin, visible);
+        start += section.height;
+    }
+}
+
 /// Blocks per segment the culling keeps or drops.
 pub const SEGMENT: i32 = 16;
 

@@ -1971,6 +1971,48 @@ pub fn update_game(
                 },
             );
         }
+        // Vanilla `BeaconRenderer`: out to the render distance and drawn off
+        // screen (`shouldRenderOffScreen`), each 16-block run of the beam
+        // left out when More Culling finds it hidden.
+        let render_distance = if game.server_render_distance > 0 {
+            core.menu.render_distance.min(game.server_render_distance)
+        } else {
+            core.menu.render_distance
+        };
+        let beacon_distance = f64::from(render_distance) * 16.0;
+        let scoping = game.interaction.is_scoping();
+        for (pos, be) in game.chunk_store.block_entities.near(eye, beacon_distance) {
+            let eternal_game::world::block_entity_client::ClientState::Beacon(beacon) = &be.client
+            else {
+                continue;
+            };
+            let sections = beacon.beam();
+            if sections.is_empty()
+                || pos.center().distance_squared(eye) >= beacon_distance * beacon_distance
+            {
+                continue;
+            }
+            let to_eye = eye - pos.center();
+            crate::app::phases::beacon_beam::push_beacon(
+                &mut custom_quads,
+                sections,
+                (pos.corner() - anchor).as_vec3(),
+                to_eye.x.hypot(to_eye.z) as f32,
+                scoping,
+                partial_tick,
+                game.sky_state.game_time,
+                &|from, to| {
+                    !eternal_render::renderer::cull_options::beam()
+                        || crate::app::phases::more_culling::beam_segment_visible(
+                            &gfx.renderer,
+                            pos,
+                            (from, to),
+                            eye,
+                            min_section_y,
+                        )
+                },
+            );
+        }
     }
     gfx.renderer.set_custom_geometry(
         custom_quads,

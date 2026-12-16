@@ -39,6 +39,8 @@ pub enum CustomTexture {
     EndSky,
     /// `TheEndGatewayRenderer.BEAM_LOCATION`.
     EndGatewayBeam,
+    /// `BeaconRenderer.BEAM_LOCATION`.
+    BeaconBeam,
     /// `EnderDragonRenderer.CRYSTAL_BEAM_LOCATION`.
     EndCrystalBeam,
     /// `GuardianRenderer.GUARDIAN_BEAM_LOCATION`.
@@ -276,6 +278,9 @@ impl CustomGeometryPipeline {
         let beam = repeating(resource_id!(
             "minecraft:textures/entity/end_portal/end_gateway_beam.png"
         ));
+        let beacon_beam = repeating(resource_id!(
+            "minecraft:textures/entity/beacon/beacon_beam.png"
+        ));
         let crystal_beam = repeating(resource_id!(
             "minecraft:textures/entity/end_crystal/end_crystal_beam.png"
         ));
@@ -284,6 +289,7 @@ impl CustomGeometryPipeline {
         ));
         self.textures.insert(CustomTexture::EndSky, end_sky);
         self.textures.insert(CustomTexture::EndGatewayBeam, beam);
+        self.textures.insert(CustomTexture::BeaconBeam, beacon_beam);
         self.textures
             .insert(CustomTexture::EndCrystalBeam, crystal_beam);
         self.textures

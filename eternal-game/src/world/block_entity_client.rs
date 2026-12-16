@@ -18,6 +18,7 @@ use simdnbt::owned::NbtCompound;
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::player::head_profile::HeadProfile;
+use crate::world::block::BlockStateData;
 use crate::world::block::block_registry::BlockRegistry;
 use crate::world::chunk::ChunkStore;
 
@@ -298,6 +299,127 @@ impl ConduitClient {
     }
 }
 
+/// Vanilla `BeaconBeamOwner.Section`: an ARGB colour and the blocks it
+/// spans, from the beacon up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BeamSection {
+    pub color: u32,
+    pub height: i32,
+}
+
+/// `BeaconBlockEntity`'s beam as the client works it out in `tick`.
+#[derive(Clone, Debug, Default)]
+pub struct BeaconClient {
+    /// `beamSections`.
+    sections: Vec<BeamSection>,
+    /// `levels`: the pyramid's layers.
+    levels: u8,
+    /// Eternal: the pyramid was counted once, at the first tick with a beam,
+    /// instead of waiting for the next multiple of 80 game ticks.
+    counted: bool,
+}
+
+impl BeaconClient {
+    /// `getBeamSections`: none without a pyramid.
+    pub fn beam(&self) -> &[BeamSection] {
+        if self.levels == 0 {
+            &[]
+        } else {
+            &self.sections
+        }
+    }
+
+    /// Whether `tick` counts the pyramid (`updateBase`) along with
+    /// `sections`: every 80 game ticks while there is a beam.
+    fn counts(&self, sections: &[BeamSection], game_time: i64) -> bool {
+        (game_time % 80 == 0 || !self.counted) && !sections.is_empty()
+    }
+
+    /// `tick`: the column above the beacon scanned for the beam (Eternal:
+    /// whole, every tick, rather than ten blocks a tick), and the pyramid's
+    /// layers when [`Self::counts`] said so.
+    fn tick(&mut self, sections: Vec<BeamSection>, levels: Option<u8>) {
+        self.sections = sections;
+        if let Some(levels) = levels {
+            self.levels = levels;
+            self.counted = true;
+        }
+    }
+}
+
+/// What the beam scan needs of a block above the beacon.
+pub struct BeamBlock {
+    /// `BeaconBeamBlock.getColor().getTextureDiffuseColor()`: the beacon
+    /// and stained glass and panes.
+    pub tint: Option<u32>,
+    /// `getLightDampening`.
+    pub dampening: u8,
+    pub bedrock: bool,
+}
+
+/// `BeaconBlockEntity.tick`'s scan from the beacon at `from` up to `to`: a
+/// new section for the first glass, then one for each change of colour,
+/// mixed with the one below (`ARGB.average`); nothing at all once a block
+/// that stops light (bedrock aside) is reached.
+pub fn beam_sections(from: i32, to: i32, block: impl Fn(i32) -> BeamBlock) -> Vec<BeamSection> {
+    let mut sections: Vec<BeamSection> = Vec::new();
+    for y in from..=to {
+        let block = block(y);
+        match block.tint {
+            Some(color) if sections.len() <= 1 => sections.push(BeamSection { color, height: 1 }),
+            Some(color) => {
+                let last = sections.last_mut().expect("two sections");
+                if last.color == color {
+                    last.height += 1;
+                } else {
+                    let color = average(last.color, color);
+                    sections.push(BeamSection { color, height: 1 });
+                }
+            }
+            None => {
+                let Some(last) = sections.last_mut() else {
+                    return Vec::new();
+                };
+                if block.dampening >= 15 && !block.bedrock {
+                    return Vec::new();
+                }
+                last.height += 1;
+            }
+        }
+    }
+    sections
+}
+
+/// `ARGB.average`: each channel's mean, rounded down.
+fn average(a: u32, b: u32) -> u32 {
+    (0..4).fold(0, |out, i| {
+        let shift = i * 8;
+        let mean = (((a >> shift) & 0xFF) + ((b >> shift) & 0xFF)) / 2;
+        out | (mean << shift)
+    })
+}
+
+/// `BeaconBlockEntity.updateBase`: how many full layers of base blocks lie
+/// under the beacon at `pos`, up to four.
+pub fn beacon_levels(pos: BlockPos, min_y: i32, is_base: impl Fn(i32, i32, i32) -> bool) -> u8 {
+    let mut levels = 0;
+    for i in 1..=4 {
+        let y = pos.y - i;
+        if y < min_y {
+            break;
+        }
+        for x in pos.x - i..=pos.x + i {
+            for z in pos.z - i..=pos.z + i {
+                if !is_base(x, y, z) {
+                    return levels;
+                }
+            }
+        }
+        levels = i as u8;
+    }
+    levels
+}
+
 /// What a block entity carries for drawing, by kind.
 #[derive(Clone, Debug, Default)]
 pub enum ClientState {
@@ -307,6 +429,7 @@ pub enum ClientState {
     Bell(BellClient),
     Book(BookClient),
     Conduit(ConduitClient),
+    Beacon(BeaconClient),
     /// A campfire's four slots.
     Campfire(Box<[Option<ItemStackData>; 4]>),
     /// Eternal: a lectern's book, when the server sent it or the lectern's
@@ -327,6 +450,7 @@ impl ClientState {
                 ..SkullClient::default()
             }),
             BlockEntityKind::Bell => Self::Bell(BellClient::default()),
+            BlockEntityKind::Beacon => Self::Beacon(BeaconClient::default()),
             BlockEntityKind::EnchantingTable => Self::Book(BookClient::default()),
             BlockEntityKind::Conduit => Self::Conduit(ConduitClient {
                 target: nbt
@@ -461,12 +585,14 @@ pub fn tick(
     let mut spawns = Vec::new();
     let mut skulls: Vec<BlockPos> = Vec::new();
     let mut conduits: Vec<BlockPos> = Vec::new();
+    let mut beacons: Vec<BlockPos> = Vec::new();
     for (pos, entity) in chunks.block_entities.client_states_mut() {
         match &mut entity.client {
             ClientState::Bell(bell) => bell.tick(),
             ClientState::Book(book) => book.tick(nearest_within_three(players, pos)),
             ClientState::Skull(_) => skulls.push(*pos),
             ClientState::Conduit(_) => conduits.push(*pos),
+            ClientState::Beacon(_) => beacons.push(*pos),
             _ => {}
         }
     }
@@ -495,7 +621,66 @@ pub fn tick(
             );
         }
     }
+    let top = chunks.min_y() + chunks.height() as i32 - 1;
+    for pos in beacons {
+        let data = |x, y, z| blocks.block_state_data(chunks.get_block_state(x, y, z));
+        let sections = beam_sections(pos.y, top, |y| beam_block(data(pos.x, y, pos.z)));
+        let counts = chunks
+            .block_entities
+            .get(&pos)
+            .is_some_and(|entity| match &entity.client {
+                ClientState::Beacon(beacon) => beacon.counts(&sections, game_time),
+                _ => false,
+            });
+        let levels = counts.then(|| {
+            beacon_levels(pos, chunks.min_y(), |x, y, z| {
+                // `BlockTags.BEACON_BASE_BLOCKS`.
+                matches!(
+                    data(x, y, z).id(),
+                    "iron_block"
+                        | "gold_block"
+                        | "emerald_block"
+                        | "diamond_block"
+                        | "netherite_block"
+                )
+            })
+        });
+        if let Some(ClientState::Beacon(beacon)) = chunks
+            .block_entities
+            .client_state_mut(&pos)
+            .map(|entity| &mut entity.client)
+        {
+            beacon.tick(sections, levels);
+        }
+    }
     spawns
+}
+
+/// What the beam scan reads of a block: the beacon is white, stained glass
+/// and panes their dye's `getTextureDiffuseColor`.
+fn beam_block(data: &BlockStateData) -> BeamBlock {
+    let id = data.id();
+    let tint = if id == "beacon" {
+        Some(0)
+    } else {
+        id.strip_suffix("_stained_glass")
+            .or_else(|| id.strip_suffix("_stained_glass_pane"))
+            .and_then(|dye| {
+                eternal_world::block::entity_kinds::DYE_COLOR_NAMES
+                    .iter()
+                    .position(|name| *name == dye)
+            })
+    }
+    .map(|dye| {
+        let [r, g, b, _] = eternal_world::block::entity_kinds::dye_color_tint(dye as u8);
+        let channel = |c: f32| (c * 255.0).round() as u32;
+        0xFF00_0000 | channel(r) << 16 | channel(g) << 8 | channel(b)
+    });
+    BeamBlock {
+        tint,
+        dampening: data.light_props().dampening,
+        bedrock: id == "bedrock",
+    }
 }
 
 /// `Level.getNearestPlayer(x, y, z, 3.0, false)` for the block at `pos`: the
@@ -652,5 +837,67 @@ mod tests {
             Some(id)
         );
         assert_eq!(uuid_from_ints(&[1, 2]), None);
+    }
+}
+
+#[cfg(test)]
+mod beacon_tests {
+    use super::*;
+
+    const WHITE: u32 = 0xFFF9_FFFE;
+    const RED: u32 = 0xFFB0_2E26;
+    const BLUE: u32 = 0xFF3C_44AA;
+
+    fn column(blocks: &[(Option<u32>, u8)]) -> Vec<BeamSection> {
+        beam_sections(0, blocks.len() as i32 - 1, |y| {
+            let (tint, dampening) = blocks[y as usize];
+            BeamBlock {
+                tint,
+                dampening,
+                bedrock: false,
+            }
+        })
+    }
+
+    /// The beacon's own white, then the first glass's colour unmixed, then
+    /// each change mixed with the one below; air lengthens the last.
+    #[test]
+    fn glass_colours_the_beam_as_vanilla_mixes_it() {
+        let air = (None, 0);
+        let sections = column(&[(Some(WHITE), 1), (Some(RED), 0), air, (Some(BLUE), 0), air]);
+        assert_eq!(
+            sections,
+            [
+                BeamSection {
+                    color: WHITE,
+                    height: 1
+                },
+                BeamSection {
+                    color: RED,
+                    height: 2
+                },
+                BeamSection {
+                    color: average(RED, BLUE),
+                    height: 2
+                },
+            ]
+        );
+        assert_eq!(average(RED, BLUE), 0xFF76_3968);
+    }
+
+    /// A block that stops light ends the beam outright.
+    #[test]
+    fn an_opaque_block_stops_it() {
+        assert!(column(&[(Some(WHITE), 1), (None, 0), (None, 15)]).is_empty());
+    }
+
+    /// Full layers of base blocks count, up to four; a gap ends the count.
+    #[test]
+    fn the_pyramid_counts_full_layers() {
+        let pos = BlockPos::new(0, 10, 0);
+        assert_eq!(beacon_levels(pos, -64, |_, y, _| y >= 6), 4);
+        assert_eq!(beacon_levels(pos, -64, |_, y, _| y >= 8), 2);
+        assert_eq!(beacon_levels(pos, -64, |x, y, _| y >= 6 && x != 2), 1);
+        assert_eq!(beacon_levels(pos, -64, |_, _, _| false), 0);
     }
 }
