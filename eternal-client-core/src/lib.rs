@@ -39,7 +39,8 @@ pub use eternal_resources::assets; // Eternal: in eternal-resources // Eternal: 
 pub mod benchmark;
 pub use eternal_client_services::dirs; // Eternal: in eternal-client-services (2026-12-16)
 pub use eternal_client_services::discord;
-pub use eternal_input::chat_component; /* Eternal: in eternal-input (2026-12-16) // Eternal: in eternal-text (2026-12-15), plus the client's key names */ // Eternal: in eternal-client-services (2026-12-16)
+pub use eternal_input::chat_component; /* Eternal: in eternal-input (2026-12-16) // Eternal: in eternal-text (2026-12-15), plus the client's key names */
+ // Eternal: in eternal-client-services (2026-12-16)
 pub mod friends; // Eternal: friends services behind one trait
 // Eternal: crash reports, offered on the next launch.
 pub use eternal_client_services::crash_report; /* Eternal: in eternal-client-services

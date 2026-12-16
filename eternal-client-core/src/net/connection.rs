@@ -122,10 +122,23 @@ impl Drop for ConnectionHandle {
     }
 }
 
+/// Eternal: the server the last remote connection went to.
+static LAST_SERVER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The server the last remote connection went to (empty before one).
+pub fn last_server() -> String {
+    LAST_SERVER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
 pub fn spawn_connection(rt: &tokio::runtime::Runtime, args: ConnectArgs) -> ConnectionHandle {
-    // Eternal: the F3 screen's network card names the server.
+    // Eternal: for the F3 screen's network card and Hypixel checks.
     if let Transport::Remote { server, .. } = &args.transport {
-        crate::ui::eternal_debug::set_server(server);
+        *LAST_SERVER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = server.clone();
     }
     // Eternal: voice chat forgets the last session and notes where this one
     // goes.
@@ -1662,13 +1675,6 @@ mod tests {
         let plains = &extract_biome_climate(&holder)[&plains_id];
         assert_eq!(plains.temperature, 0.8);
         assert_eq!(plains.downfall, 0.4);
-    }
-
-    #[test]
-    fn integrated_server_is_joinable() {
-        assert!(crate::net::translate::joinable(
-            crate::singleplayer::PROTOCOL
-        ));
     }
 
     /// 762 (1.19.4) is not a supported version at all, so it never gains a

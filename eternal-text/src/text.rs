@@ -7,6 +7,11 @@ pub use crate::text_span::{InlineObject, TextSpan, span_text, with_alpha};
 
 /// Opaque white.
 pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Vanilla's font size: a glyph cell is 8 units tall.
+pub const FONT_SIZE: f32 = 8.0;
+/// Vanilla `AbstractContainerScreen`'s title and inventory label colour,
+/// 0x404040.
+pub const SLOT_LABEL_COLOR: [f32; 4] = [0.25, 0.25, 0.25, 1.0];
 
 /// An opaque colour from `0xRRGGBB`.
 pub const fn rgb(hex: u32) -> [f32; 4] {

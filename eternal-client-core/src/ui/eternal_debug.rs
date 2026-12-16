@@ -38,10 +38,6 @@ const ITEMS: u32 = 0xF2C14E;
 const PLAYERS: u32 = 0x7AA2F7;
 const OTHER: u32 = 0x9AA3AE;
 
-/// The server the last remote connection went to.
-static SERVER: Mutex<String> = Mutex::new(String::new());
-
-/// Records the server a connection goes to, for the network card.
 /// A [`throttled`] answer and when it was read.
 pub type Throttle<T> = Mutex<Option<(Instant, T)>>;
 
@@ -71,20 +67,6 @@ pub fn refresh_rate_hz(window: &winit::window::Window) -> Option<f32> {
             .and_then(|monitor| monitor.refresh_rate_millihertz())
             .map(|millihertz| millihertz as f32 / 1000.0)
     })
-}
-
-pub fn set_server(address: &str) {
-    *SERVER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = address.to_owned();
-}
-
-/// The server the last remote connection went to.
-pub fn server() -> String {
-    SERVER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
 }
 
 /// Where the player is, for the text block.

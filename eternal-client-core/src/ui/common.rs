@@ -1,4 +1,4 @@
-pub use eternal_text::text::WHITE;
+pub use eternal_text::text::{FONT_SIZE, SLOT_LABEL_COLOR, WHITE};
 use pomme_item::{ItemStack, ItemStackData};
 
 use crate::benchmark::UploadStatus;
@@ -11,7 +11,6 @@ use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLin
 use crate::ui::text::TextSpan;
 use crate::ui::text_edit::TextFieldRenderInfo;
 use crate::world::block::item_model::ItemHolder;
-pub const FONT_SIZE: f32 = 8.0;
 /// Vanilla `Font.lineHeight`: one line of text plus its spacing.
 pub const LINE_HEIGHT: i32 = 9;
 pub const BTN_H: f32 = 20.0;
@@ -24,7 +23,6 @@ pub const LIGHT_GRAY: [f32; 4] = [0.627, 0.627, 0.627, 1.0];
 pub const COL_DISABLED: [f32; 4] = LIGHT_GRAY;
 pub const SLOT_SIZE: f32 = 16.0;
 pub const SLOT_STRIDE: f32 = 18.0;
-pub const SLOT_LABEL_COLOR: [f32; 4] = [0.25, 0.25, 0.25, 1.0];
 const BTN_BORDER: f32 = 3.0;
 
 pub type SpansWidthFn<'a> = &'a dyn Fn(&[crate::ui::text::TextSpan], f32) -> f32;

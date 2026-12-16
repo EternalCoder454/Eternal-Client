@@ -43,7 +43,7 @@ pub(super) fn container_screens(
             use crate::ui::mouse_tweaks;
             let c = &core.menu.controls;
             let on_hypixel = !game.singleplayer
-                && crate::app::input::inv_move::is_hypixel(&crate::ui::eternal_debug::server());
+                && crate::app::input::inv_move::is_hypixel(&crate::net::connection::last_server());
             mouse_tweaks::configure(mouse_tweaks::Settings {
                 rmb_drag: c.mt_rmb_drag,
                 lmb_drag: c.mt_lmb_drag,

@@ -343,7 +343,7 @@ pub(super) fn eternal_debug_overlay<'a>(
             .players
             .get(&core.user.uuid)
             .map(|player| player.latency);
-        Network::Server(cards::server(), ping)
+        Network::Server(crate::net::connection::last_server(), ping)
     };
     let limit = core.menu.max_framerate;
     let fps_target = (limit < crate::ui::menu::MAX_FRAMERATE_UNLIMITED)

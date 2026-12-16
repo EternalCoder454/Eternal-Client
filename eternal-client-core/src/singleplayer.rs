@@ -463,3 +463,11 @@ use std::path::Path;
 
 use crate::net::conn::MemoryEnd;
 use crate::ui::world_list::WorldSummary;
+
+#[cfg(test)]
+mod protocol_tests {
+    #[test]
+    fn integrated_server_is_joinable() {
+        assert!(crate::net::translate::joinable(super::PROTOCOL));
+    }
+}
