@@ -343,6 +343,10 @@ fn apply_properties(p: &mut Properties, spec: &LaunchSpec, port: u16) {
     );
     p.set("generate-structures", &spec.generate_structures.to_string());
     p.set("enable-status", "true");
+    // Eternal: the player's own world: no whitelist to be left off (26.x
+    // servers make one, empty, on first start).
+    p.set("white-list", "false");
+    p.set("enforce-whitelist", "false");
     // The seed only matters before the world exists; later it reads its own.
     if p.get("level-seed").is_none_or(str::is_empty)
         && let Some(seed) = spec.seed
@@ -417,6 +421,7 @@ mod tests {
         assert_eq!(p.get("server-port"), Some("41000"));
         assert_eq!(p.get("gamemode"), Some("creative"));
         assert_eq!(p.get("level-seed"), Some("42"));
+        assert_eq!(p.get("white-list"), Some("false"));
         assert!(
             std::fs::read_to_string(dir.join("ops.json"))
                 .unwrap()
