@@ -25,3 +25,6 @@ zip = { workspace = true }
 test-harness = ["dep:zip"]
 # Fixture helpers for the client's unit tests.
 test-util = ["dep:zip"]
+
+[lints]
+workspace = true

@@ -13,3 +13,6 @@ glam = { workspace = true }
 [features]
 # Exposes `vanilla_fixtures` to other crates' tests.
 vanilla-fixtures = []
+
+[lints]
+workspace = true

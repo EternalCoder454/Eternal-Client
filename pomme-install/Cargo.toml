@@ -14,3 +14,6 @@ sha1_smol = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["fs", "rt", "time"] }
 zip = { workspace = true }
+
+[lints]
+workspace = true

@@ -8,3 +8,6 @@ description = "Write Eternal Client plugins in Rust that compile to WebAssembly"
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -175,3 +175,6 @@ eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
 eternal-modrinth = { path = "../eternal-modrinth", features = ["test-util"] }
 eternal-shaderpack = { path = "../eternal-shaderpack", features = ["test-util"] }
 pomme-protocol = { path = "../pomme-protocol", features = ["vanilla-fixtures"] }
+
+[lints]
+workspace = true

@@ -24,3 +24,6 @@ zip = { workspace = true }
 [features]
 # `ShaderPack::for_test`, for the client's unit tests.
 test-util = []
+
+[lints]
+workspace = true

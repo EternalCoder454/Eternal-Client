@@ -32,3 +32,6 @@ pyronyx = { workspace = true, features = ["loaded"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -20,3 +20,6 @@ uuid = { version = "1", features = ["v4"] }
 [features]
 # Command-tree nodes for the client's tests.
 test-util = []
+
+[lints]
+workspace = true

@@ -29,3 +29,6 @@ aes = "0.9"
 cfb8 = "0.9"
 rand = { workspace = true }
 rsa = { workspace = true }
+
+[lints]
+workspace = true

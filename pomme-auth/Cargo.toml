@@ -22,3 +22,6 @@ keyring = { version = "3", features = ["apple-native", "sync-secret-service", "w
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt"] }
+
+[lints]
+workspace = true

@@ -40,3 +40,6 @@ shaderc = "0.10"
 image = "0.25"
 eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
 eternal-world = { path = "../eternal-world", features = ["test-util"] }
+
+[lints]
+workspace = true

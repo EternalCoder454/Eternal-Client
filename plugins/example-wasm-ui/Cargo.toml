@@ -12,3 +12,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 eternal-wasm-sdk = { path = "../../eternal-wasm-sdk" }
+
+[lints]
+workspace = true

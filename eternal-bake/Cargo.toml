@@ -24,3 +24,6 @@ tracing = { workspace = true }
 [dev-dependencies]
 eternal-world = { path = "../eternal-world", features = ["test-util"] }
 eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -9,3 +9,6 @@ license = "GPL-3.0-or-later"
 pomme-registry = { path = "../pomme-registry" }
 serde_json = { workspace = true }
 simdnbt = "0.10"
+
+[lints]
+workspace = true

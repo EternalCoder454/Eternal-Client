@@ -33,3 +33,6 @@ test-harness = []
 cpu-bench = []
 # Table and tag constructors for the client's unit tests.
 test-util = []
+
+[lints]
+workspace = true

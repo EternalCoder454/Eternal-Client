@@ -12,3 +12,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 eternal-plugin-api = { path = "../../eternal-plugin-api" }
+
+[lints]
+workspace = true

@@ -8,3 +8,6 @@ description = "Every HTTP client the client builds (Android verifies against the
 [dependencies]
 reqwest = { workspace = true, features = ["blocking"] }
 tracing = { workspace = true }
+
+[lints]
+workspace = true

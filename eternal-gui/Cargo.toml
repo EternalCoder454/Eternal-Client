@@ -10,3 +10,6 @@ eternal-render = { path = "../eternal-render" }
 eternal-text = { path = "../eternal-text" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

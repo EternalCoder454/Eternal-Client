@@ -29,3 +29,6 @@ eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
 test-harness = []
 # `AudioEngine::silent` and friends, for the client's unit tests.
 test-util = []
+
+[lints]
+workspace = true

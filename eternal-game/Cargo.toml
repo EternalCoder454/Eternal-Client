@@ -53,3 +53,6 @@ eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
 eternal-world = { path = "../eternal-world", features = ["test-util"] }
 eternal-net = { path = "../eternal-net", features = ["test-util"] }
 pomme-protocol = { path = "../pomme-protocol", features = ["vanilla-fixtures"] }
+
+[lints]
+workspace = true
