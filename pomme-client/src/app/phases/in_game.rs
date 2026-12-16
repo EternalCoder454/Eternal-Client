@@ -3747,7 +3747,7 @@ fn run_ticks(
         AppCore::send_client_tick_end(connection);
         if !core.plugins.is_empty() {
             let mut env = crate::plugins::Env {
-                player: Some(crate::plugins::player_info(game)),
+                player: Some(crate::app::plugin_hooks::player_info(game)),
                 screen: plugin_screen(core, gfx),
                 input: Some(&core.input),
                 ..Default::default()
@@ -3842,7 +3842,7 @@ pub fn update_game(
     }
     if !core.plugins.is_empty() {
         let mut env = crate::plugins::Env {
-            player: Some(crate::plugins::player_info(game)),
+            player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: Some(&core.input),
             ..Default::default()
@@ -3905,7 +3905,7 @@ pub fn update_game(
     core.tick_accumulator += dt;
     let disconnect_reason =
         core.drain_network_events(connection, None, &mut gfx.renderer, &gfx.window, game);
-    crate::ui::menu::sync_resource_packs(core);
+    crate::app::pack_options::sync_resource_packs(core);
     if let Some(reason) = disconnect_reason {
         return GameUpdateResult::Disconnected { reason };
     }
@@ -4001,7 +4001,7 @@ pub fn update_game(
     // Key binds read as up while a screen has the input.
     if !core.plugins.is_empty() {
         let mut env = crate::plugins::Env {
-            player: Some(crate::plugins::player_info(game)),
+            player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: game.input_live().then_some(&core.input),
             ..Default::default()
@@ -4065,7 +4065,7 @@ pub fn update_game(
         let cancelled = builtin.is_some()
             || !core.plugins.is_empty() && {
                 let mut env = crate::plugins::Env {
-                    player: Some(crate::plugins::player_info(game)),
+                    player: Some(crate::app::plugin_hooks::player_info(game)),
                     screen: plugin_screen(core, gfx),
                     input: Some(&core.input),
                     ..Default::default()
@@ -4538,7 +4538,7 @@ pub fn update_game(
     }
     if !core.plugins.is_empty() && !benchmark_running && !game.hide_gui {
         let mut env = crate::plugins::Env {
-            player: Some(crate::plugins::player_info(game)),
+            player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: Some(&core.input),
             draw: Some(crate::plugins::Draw {
@@ -7428,7 +7428,7 @@ pub fn update_game(
         );
     }
     if game.options_from_game {
-        crate::ui::menu::apply_resource_pack_options(core, &mut gfx.renderer, Some(game));
+        crate::app::pack_options::apply_resource_pack_options(core, &mut gfx.renderer, Some(game));
         core.apply_font_options(&mut gfx.renderer);
         if !core.menu.is_options_screen() {
             game.options_from_game = false;

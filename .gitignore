@@ -13,6 +13,7 @@ __pycache__/
 
 # Eternal: game dirs left by menu unit tests (`test_menu("pomme-...-test")`)
 /pomme-client/pomme-*-test/
+/eternal-client-core/pomme-*-test/
 
 # Eternal: temporary copies of the user's own packs for tests, never committed
 tests/ingame/fixtures/resourcepacks/tmp*

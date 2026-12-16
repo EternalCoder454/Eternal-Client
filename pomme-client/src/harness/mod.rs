@@ -2,7 +2,7 @@
 //! scripts and a localhost socket that drive the client through the same
 //! paths as its UI, for in-game integration tests.
 
-pub(crate) mod buttons;
+pub(crate) use crate::ui::harness_buttons as buttons; // Eternal: in the UI (2026-12-15 crate split)
 pub(crate) mod exec;
 mod protocol;
 mod script;

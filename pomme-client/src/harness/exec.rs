@@ -90,7 +90,11 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
                 || options.mipmap_levels.is_some()
                 || options.anisotropy.is_some()
             {
-                crate::ui::menu::apply_resource_pack_options(core, &mut gfx.renderer, Some(game));
+                crate::app::pack_options::apply_resource_pack_options(
+                    core,
+                    &mut gfx.renderer,
+                    Some(game),
+                );
             }
         }),
         Command::HoldPackets { hold } => {

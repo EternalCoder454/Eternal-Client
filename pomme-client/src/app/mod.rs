@@ -4,7 +4,8 @@ mod copper_golem;
 // Eternal: refresh-rate-aware frame pacing.
 pub mod core;
 mod ender_dragon;
-pub mod entity_texture; // Eternal: from the renderer (2026-12-15)
+pub mod entity_texture;
+pub mod pack_options; // Eternal: 2026-12-15 crate split // Eternal: from the renderer (2026-12-15)
 // Eternal: broken tools and armour play their break sound and crumbs.
 mod equipment_break;
 // Eternal: the user's own window icon.
@@ -15,7 +16,6 @@ pub mod input;
 mod install;
 mod rejoin; // Eternal: rejoin as the version a server asks for
 mod window_icon;
-pub(crate) use equipment_break::slot_for_event as equipment_break_slot;
 // Eternal: plugin input and the Plugins page's switches.
 mod plugin_hooks;
 pub(crate) use plugin_hooks::{scroll_world, sync_plugins};

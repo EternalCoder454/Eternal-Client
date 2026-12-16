@@ -7,73 +7,62 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// The app's name as shown to the user. Eternal Client is a fork of Pomme
 /// (https://github.com/PommeMC/Client); crate and module names keep Pomme's so
 /// upstream changes merge cleanly.
-pub const APP_NAME: &str = "Eternal Client";
+pub use eternal_client_core::APP_NAME;
 /// The title screen's wordmark.
-pub const WORDMARK: &str = "Eternal";
-
-mod account;
+pub use eternal_client_core::WORDMARK;
+use eternal_client_core::account;
 mod app;
+use eternal_client_core::display_mode; // Eternal
+use eternal_client_core::input; // Eternal: bindings (2026-12-15)
 mod args;
 use eternal_audio as audio;
+use eternal_client_core::{benchmark, chat_component};
 use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
-pub(crate) use eternal_resources::assets; // Eternal: in eternal-resources // Eternal: its own crate (2026-12-15)
-mod benchmark;
-mod chat_component; // Eternal: in eternal-text (2026-12-15), plus the client's key names
+pub(crate) use eternal_resources::assets; /* Eternal: in eternal-resources // Eternal: its own crate
+                               * (2026-12-15) */ // Eternal: in eternal-text (2026-12-15), plus the client's key names
 #[cfg(feature = "cpu-bench")]
 mod cpu_bench;
-mod dirs;
-mod discord;
+use eternal_client_core::{dirs, discord};
 use eternal_game::entity; // Eternal: in eternal-game (2026-12-15)
 #[cfg(feature = "test-harness")]
 mod harness;
 mod headless;
-use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
 // Eternal: the languages the Language screen offers.
-mod lang_names;
 // Eternal: crash reports, offered on the next launch.
-mod crash_report;
-mod logging;
-// Eternal: the Modrinth pack browser's data side (API, installs, markdown).
-use eternal_core::mob_effect; // Eternal: in eternal-core (2026-12-15)
-use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
-mod net;
-mod online; // Eternal
-use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::player;
-// Eternal: main-thread particle timing for test builds.
-use eternal_render::particle_probe; // Eternal: in eternal-render (2026-12-15) // Eternal: in eternal-game (2026-12-15)
-mod plugins;
-use eternal_game::recipe;
-use eternal_game::scoreboard; // Eternal: in eternal-game (2026-12-15)
-use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
-pub(crate) use eternal_resources as resources;
-use eternal_world::position; /* Eternal: in eternal-world (2026-12-15) // Eternal: in
-                              * eternal-game (2026-12-15) */ // Eternal: its own crate (2026-12-15)
-mod zoom;
+use eternal_client_core::crash_report;
+use eternal_client_core::online; // Eternal
+// Eternal: its own crate (2026-12-15)
+use eternal_client_core::zoom;
+use eternal_client_core::{logging, net, plugins, singleplayer};
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
 #[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
-mod server_plugins;
 use eternal_core::shrink;
-use eternal_render::shaderpack; // Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15)
-mod singleplayer;
+use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::{player, recipe};
+// Eternal: the Modrinth pack browser's data side (API, installs, markdown).
+#[cfg_attr(not(feature = "test-harness"), allow(unused_imports))]
+use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
+// Eternal: main-thread particle timing for test builds.
+use eternal_render::particle_probe; /* Eternal: in eternal-render (2026-12-15) // Eternal: in eternal-game (2026-12-15) */
+use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
+use eternal_render::shaderpack; /* Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15) */
+pub(crate) use eternal_resources as resources;
+use eternal_world::position; /* Eternal: in eternal-world (2026-12-15) // Eternal: in
+                              * eternal-game (2026-12-15) */
 mod sky_probe; // Eternal
 #[cfg(test)]
 mod test_util;
-use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::trade; // Eternal: in eternal-game (2026-12-15)
-mod ui;
-mod update;
-use eternal_game::user; // Eternal: in eternal-game (2026-12-15)
-mod util;
-use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
-mod voice; // Eternal
-mod world;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use eternal_client_core::voice; // Eternal
+use eternal_client_core::{ui, update, util, world};
+use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
+use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
+use eternal_game::user; // Eternal: in eternal-game (2026-12-15)
 use pomme_protocol::ProtocolVersion;
 use pomme_protocol::version::{NATIVE, VERSIONS};
 #[cfg(target_os = "android")]
@@ -157,7 +146,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         use chat_component::ComponentText;
         component.plain_text()
     });
-    let check_for_update = update::enabled(&args);
+    let check_for_update = update::enabled(args::wants_update(&args));
     std::thread::spawn(pomme_item::defaults::prewarm);
 
     // Bare launches take the newest joinable version, skipping any staged one.

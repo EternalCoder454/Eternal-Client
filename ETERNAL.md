@@ -1442,3 +1442,29 @@ far spots at render distance 12) holds between 450 and 500 MB with no trend.
 
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.
+
+### Crate split: the UI and network layer (2026-12-15)
+
+**`eternal-client-core`** holds what was most of the rest of `pomme-client`:
+`ui/` (menus, HUD, chat, toasts, dialogs), `net/` (the connection and every
+packet decoder), `voice/`, `world/` (the client's re-export plus block-entity
+rendering), zoom, plugins, accounts, updates, online presence, Discord, crash
+reports, logging, the integrated-server glue and the key bindings (`input/`:
+actions, inputs, the binding table, control options, touch layout). The client
+re-exports each at its old path (`use eternal_client_core::ui;`).
+
+To free it, these stayed in or moved to the client, since they need the whole
+app: `app/pack_options.rs` (applying the resource pack screen's choices, and
+the Modrinth browser's pack re-enable), `app/plugin_hooks.rs::player_info`, the
+live `InputState` (the UI reads it through `input::InputQuery`, which
+`InputState` implements), and `args::wants_update` (`update::enabled` takes a
+plain flag). Moved down: `DisplayMode` (`display_mode.rs`), the equipment-break
+slot (`net::entity_wire::slot_for_event`), the chat trust tag
+(`net::chat::accepted_player_chat_tag`), the harness's button notes
+(`ui::harness_buttons`), and the chat options, skin options, chat tags,
+advancements, boss bar ops and dialog registry the server sets (to
+`eternal-game`: `client_options`, `chat`, `advancement`, `boss_bar`, `dialog`).
+
+`pomme-client` is now the app itself, about 34k of ~350k lines: the main loop
+and its phases (`app/`), the test harness, the CPU benchmarks, the launch
+arguments and startup.

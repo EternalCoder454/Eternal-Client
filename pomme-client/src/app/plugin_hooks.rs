@@ -36,3 +36,26 @@ pub(crate) fn sync_plugins(core: &mut AppCore) {
         core.menu.plugin_entries = core.plugins.entries();
     }
 }
+
+/// The local player as plugins see it.
+pub fn player_info(
+    game: &crate::app::phases::in_game::GameState,
+) -> eternal_plugin_api::PlayerInfo {
+    let player = &game.player;
+    eternal_plugin_api::PlayerInfo {
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+        yaw: player.look_dir.y_rot_deg(),
+        pitch: player.look_dir.x_rot_deg(),
+        health: player.health,
+        max_health: player.max_health,
+        food: player.food as i32,
+        experience_level: player.experience_level,
+        entity_id: player.entity_id,
+        game_mode: player.game_mode,
+        on_ground: player.on_ground,
+        singleplayer: game.singleplayer,
+        _reserved: 0,
+    }
+}

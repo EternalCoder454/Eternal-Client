@@ -1,11 +1,10 @@
 use crate::app::QuickPlay;
 use crate::app::core::AppCore;
+use crate::app::pack_options::{apply_resource_pack_options, sync_resource_packs};
 use crate::app::phases::{Gfx, Panorama};
 use crate::net::connection::{ConnectArgs, Transport};
 use crate::singleplayer::{self, World};
-use crate::ui::menu::{
-    Disconnection, MenuAction, apply_resource_pack_options, sync_resource_packs,
-};
+use crate::ui::menu::{Disconnection, MenuAction};
 
 pub enum MenuUpdateResult {
     None,

@@ -84,39 +84,32 @@ Measured and dropped (details in `PERF_DECISIONS.md`): optimizing SPIR-V
 compiler (glslang + spirv-opt), near-to-far terrain order, pack atlas
 without anisotropic filtering.
 
-## Crate split (in progress, started 2026-12-15)
+## Crate split (done to ~90%, 2026-12-15)
 
-The owner asked for `pomme-client` (~350k lines, one crate) to be split.
-Done so far, each re-exported at its old module path so callers didn't
-change (details in `ETERNAL.md`, "Crate split"): `eternal-shaderpack`,
-`eternal-image`, `eternal-rhi` (Vulkan layer), `eternal-http`,
-`eternal-modrinth`, `eternal-resources`, `eternal-core` (components,
-shrink, util, attribute, mob_effect, version), `eternal-audio`. About 31k of
-~340k lines out (client now ~309k); staged as 2d491e22.
+`pomme-client` (~350k lines, one crate) is now split into 17 crates; what stays in
+`pomme-client` (~34k lines) is the app itself: the main loop and its phases
+(`app/`), the test harness, the CPU benchmarks, launch arguments and startup.
+Each moved module is re-exported at its old path, so old paths still work.
+The crates, bottom to top: `eternal-core`, `eternal-image`, `eternal-http`,
+`eternal-rhi` (Vulkan), `eternal-resources`, `eternal-audio`,
+`eternal-modrinth`, `eternal-shaderpack`, `eternal-world`, `eternal-net`,
+`eternal-models`, `eternal-bake`, `eternal-terrain`, `eternal-text`,
+`eternal-game` (entities, physics, player, world state), `eternal-render`,
+`eternal-client-core` (UI, network layer, voice, zoom, plugins, accounts,
+updates). Details per crate are in `ETERNAL.md`, "Crate split".
 
-The recipe that worked for each: `git mv` the folder to
-`<crate>/src` (`mod.rs` -> `lib.rs`); rewrite `crate::<module>::` to
-`crate::` and other client paths to the new crates; `pub(crate)` ->
-`pub`; in the client replace `mod x;` with `use eternal_x as x;`; give
-the crate the client's dependencies it uses; `#[cfg(test)]` helpers the
-client's tests call go behind a `test-util` feature (a client
-dev-dependency); harness-only code behind `test-harness` (forwarded by the
-client's `test-harness` feature); build-script cfgs (`mobile`,
-`vulkan_loaded`) and `include_bytes!` paths need their own copy/rewrite.
-Check: `cargo check -p pomme-client --features test-harness --tests`,
-the unit tests of the client and the crate, then an in-game test that
-touches it.
+The recipe that worked: `git mv` the folder into `<crate>/src`; `pub(crate)`
+-> `pub`; in the client replace `mod x;` with `use eternal_x::x;`; the new
+crate's `lib.rs` re-exports its sibling crates under the old `crate::` names;
+test helpers go behind a `test-util` feature; harness code behind
+`test-harness`; `build.rs` cfgs and `include_bytes!` paths need their own copy.
+Where a module needed the whole app, the app-level function moved into the
+client, or the module reads the app through a small trait (`LookInput`,
+`InputQuery`, `KeyNames`). Check with
+`cargo check -p pomme-client --features test-harness --tests` (seconds), the
+unit tests (1795 across the crates) and ~5 in-game smoke tests.
 
-Next waves (the rest is tangled; each needs a cycle broken first):
-1. **World core**: `position.rs`, `world/block` minus model baking
-   (`mod.rs`, `block_state_table.rs`, `condition.rs`, `sound.rs`,
-   `chest_items.rs`, `data/`), `physics/block_shape.rs`, `world/chunk.rs`,
-   `world/light/`. Blocker: `position.rs` uses `Direction` from
-   `world/block/model.rs`; move `Direction` into the core first. The block
-   registry needs `world::level::LevelContext`.
-2. Then `renderer/distant`, the chunk mesher, `particle`, `physics`.
-3. `net` <-> `ui` and `renderer` <-> `entity`/`world` are mutual: split
-   them by moving shared types down into the core crates, or traits.
+Splitting `app/` further isn't planned: it is the program.
 
 ## What to do next, in order
 

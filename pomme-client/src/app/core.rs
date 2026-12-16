@@ -10,8 +10,7 @@ use pomme_protocol::serverbound::{
 };
 use pomme_registry::builtin::{BlockEntityKind, EntityKind, ItemKind};
 use winit::keyboard::KeyCode;
-use winit::monitor::MonitorHandle;
-use winit::window::{CursorGrabMode, Fullscreen, Window};
+use winit::window::{CursorGrabMode, Window};
 
 use crate::app::input::{Action, InputState, STICK_MOVEMENT_THRESHOLD};
 use crate::app::level_load::ReadyInputs;
@@ -20,11 +19,12 @@ use crate::app::phases::{ConnectionPhase, Gfx};
 use crate::app::{POSITION_SEND_INTERVAL, POSITION_THRESHOLD_SQ};
 use crate::attribute::{AttributeInstance, AttributeKind, AttributeMap};
 use crate::audio::minecart::{MinecartSound, RidingMinecartSound};
-use crate::chat_component::ComponentText;
 use crate::dirs::DataDirs;
 use crate::discord::DiscordPresence;
+pub use crate::display_mode::DisplayMode;
 use crate::entity::components::{LookDirection, Position, Velocity};
 use crate::entity::minecart::is_minecart;
+pub(crate) use crate::net::chat::accepted_player_chat_tag;
 use crate::net::connection::ConnectionHandle;
 use crate::net::{DimensionInfo, NetworkEvent};
 use crate::physics::movement;
@@ -937,58 +937,6 @@ fn dirty_sections_for_block(
                 if !out.contains(&key) {
                     out.push(key);
                 }
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum DisplayMode {
-    Windowed,
-    Borderless,
-    Fullscreen,
-}
-
-impl DisplayMode {
-    pub fn cycle(self) -> Self {
-        match self {
-            Self::Windowed => Self::Borderless,
-            Self::Borderless => Self::Fullscreen,
-            Self::Fullscreen => Self::Windowed,
-        }
-    }
-
-    pub fn to_u8(self) -> u8 {
-        match self {
-            Self::Windowed => 0,
-            Self::Borderless => 1,
-            Self::Fullscreen => 2,
-        }
-    }
-
-    pub fn from_u8(value: u8) -> Self {
-        match value {
-            1 => Self::Borderless,
-            2 => Self::Fullscreen,
-            _ => Self::Windowed,
-        }
-    }
-
-    /// Shared by window creation and the runtime switch so the two can't drift.
-    pub fn fullscreen_for(self, monitor: Option<MonitorHandle>) -> Option<Fullscreen> {
-        match self {
-            Self::Windowed => None,
-            Self::Borderless => Some(Fullscreen::Borderless(None)),
-            Self::Fullscreen => {
-                let video_mode = monitor.and_then(|m| {
-                    m.video_modes().max_by_key(|v| {
-                        (v.refresh_rate_millihertz(), v.size().width, v.size().height)
-                    })
-                });
-                Some(match video_mode {
-                    Some(mode) => Fullscreen::Exclusive(mode),
-                    None => Fullscreen::Borderless(None),
-                })
             }
         }
     }
@@ -3640,7 +3588,7 @@ impl AppCore {
                     let plugin_hidden = !self.plugins.is_empty() && {
                         let text = crate::ui::text::span_text(&spans);
                         let mut env = crate::plugins::Env {
-                            player: Some(crate::plugins::player_info(game)),
+                            player: Some(crate::app::plugin_hooks::player_info(game)),
                             ..Default::default()
                         };
                         self.plugins.dispatch(
@@ -5909,37 +5857,6 @@ pub(crate) fn death_route(show_death_screen: bool) -> DeathRoute {
     } else {
         DeathRoute::Respawn
     }
-}
-
-/// Vanilla `ChatListener.evaluateTrustLevel` and `ChatTrustLevel.createTag`.
-/// Only the integrated server's own player skips evaluation.
-pub(crate) fn accepted_player_chat_tag(
-    local_sender: bool,
-    signed: bool,
-    body: &crate::net::chat_security::SignedChatBody,
-    now_ms: u64,
-    only_secure: bool,
-    bindings: &crate::app::input::KeyBindings,
-) -> Option<crate::ui::chat::ChatMessageTag> {
-    if local_sender {
-        return None;
-    }
-    let expired = now_ms > body.timestamp_ms.max(0) as u64 + 7 * 60 * 1000;
-    if !signed || expired {
-        return Some(crate::ui::chat::ChatMessageTag::NotSecure);
-    }
-    let decorated = if only_secure {
-        &body.decorated_signed_content
-    } else {
-        &body.decorated_content
-    };
-    let modified = body.modified_style
-        || !decorated
-            .plain_text_with_bindings(bindings)
-            .contains(&body.content);
-    modified.then(|| crate::ui::chat::ChatMessageTag::Modified {
-        original: body.content.clone(),
-    })
 }
 
 fn sync_respawn_attributes(player: &mut LocalPlayer, keep_attribute_modifiers: bool) {

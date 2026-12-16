@@ -8,16 +8,16 @@ license = "GPL-3.0-or-later"
 default = ["singleplayer"]
 # Embeds SteelMC as the integrated server. Off, the world screens still list and
 # edit saves but nothing can open one.
-singleplayer = ["dep:pomme-singleplayer"]
+singleplayer = ["dep:pomme-singleplayer", "eternal-client-core/singleplayer"]
 # Headless CPU benchmarks (`just bench`): `--cpu-bench [filter]` runs criterion
 # over the mesher, fade rebuild and occlusion walk, then exits.
-cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
+cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench", "eternal-client-core/cpu-bench"]
 # Debug test harness (`just ingame-test`, tests/ingame/README.md): drives the client
 # from scripts or a localhost socket. Never enabled in release builds.
-test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness"]
+test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness", "eternal-client-core/test-harness"]
 # Eternal: GPUI-drawn menu pages (`ui/menu/eternal`). Nothing opens one yet
 # (`run_page` has no caller), so linking GPUI only costs binary size and RSS.
-eternal-ui = ["dep:eternal-ui"]
+eternal-ui = ["dep:eternal-ui", "eternal-client-core/eternal-ui"]
 
 [build-dependencies]
 
@@ -63,6 +63,7 @@ eternal-net = { path = "../eternal-net" }
 eternal-game = { path = "../eternal-game" }
 eternal-render = { path = "../eternal-render" }
 eternal-text = { path = "../eternal-text" }
+eternal-client-core = { path = "../eternal-client-core", default-features = false }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and
 # stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).

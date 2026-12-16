@@ -35,6 +35,7 @@ members = [
     "eternal-game",
     "eternal-text",
     "eternal-render",
+    "eternal-client-core",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

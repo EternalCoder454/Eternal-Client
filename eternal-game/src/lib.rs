@@ -2,6 +2,11 @@
 //! physics, the player, the world, recipes, trades and particles, without
 //! the renderer, the UI or the network connection.
 
+pub mod advancement;
+pub mod boss_bar;
+pub mod chat;
+pub mod client_options;
+pub mod dialog;
 pub mod entity;
 pub mod item_display;
 pub mod net;

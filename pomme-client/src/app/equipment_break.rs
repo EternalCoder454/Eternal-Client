@@ -16,21 +16,6 @@ use crate::entity::components::Position;
 /// `LivingEntity.breakItem`'s crumb count.
 const BREAK_PARTICLES: u32 = 5;
 
-/// The slot `LivingEntity.handleEntityEvent` breaks the item of for `event`.
-pub fn slot_for_event(event: i8) -> Option<EquipmentSlot> {
-    Some(match event {
-        47 => EquipmentSlot::Mainhand,
-        48 => EquipmentSlot::Offhand,
-        49 => EquipmentSlot::Head,
-        50 => EquipmentSlot::Chest,
-        51 => EquipmentSlot::Legs,
-        52 => EquipmentSlot::Feet,
-        65 => EquipmentSlot::Body,
-        68 => EquipmentSlot::Saddle,
-        _ => return None,
-    })
-}
-
 /// The sound `stack`'s `break_sound` component names (its default is
 /// `entity.item.break`; a shield and wolf armour have their own), or `None`
 /// for a stack without one.
@@ -138,6 +123,7 @@ mod tests {
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
+    use crate::net::entity_wire::slot_for_event;
 
     #[test]
     fn events_map_to_vanilla_slots() {

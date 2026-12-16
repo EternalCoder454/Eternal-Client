@@ -209,3 +209,28 @@ mod tests {
         assert!(words("--headless --quick-access-singleplayer World").is_err());
     }
 }
+
+/// Whether `args` leave the update on. Not when the old launcher started the
+/// client: that keeps its own copies under `launcher/clients`.
+pub fn wants_update(args: &LaunchArgs) -> bool {
+    #[cfg(feature = "test-harness")]
+    if args.harness_script.is_some() {
+        return false;
+    }
+    // A `--chunk-bench` run measures the binary it was started with.
+    !args.no_update && args.launch_token.is_none() && args.chunk_bench.is_none()
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_can_turn_the_update_off() {
+        let wanted = |words| wants_update(&LaunchArgs::from_words(words).unwrap());
+        assert!(wanted(""));
+        assert!(!wanted("--no-update"));
+        assert!(!wanted("--launch-token abc"));
+        assert!(!wanted("--chunk-bench 16"));
+    }
+}

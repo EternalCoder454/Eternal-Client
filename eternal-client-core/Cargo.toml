@@ -1,0 +1,163 @@
+[package]
+name = "eternal-client-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The client's UI, network layer, voice, zoom, plugins, accounts and updates"
+
+[features]
+default = ["singleplayer"]
+singleplayer = ["dep:pomme-singleplayer"]
+test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness", "eternal-terrain/test-harness", "eternal-game/test-harness", "eternal-render/test-harness"]
+eternal-ui = ["dep:eternal-ui"]
+cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench", "eternal-terrain/cpu-bench"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha1_smol = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+rand = { workspace = true }
+rsa = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+regex = { workspace = true }
+zip = { workspace = true }
+self_cell = { workspace = true }
+tokio = { workspace = true, features = ["tracing", "net", "time"] }
+reqwest = { workspace = true, features = ["blocking"] }
+tempfile = { workspace = true }
+pyronyx = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+tracing-appender = "0.2"
+# Eternal: crates split out of this one (2026-12-15).
+eternal-shaderpack = { path = "../eternal-shaderpack" }
+eternal-image = { path = "../eternal-image" }
+eternal-rhi = { path = "../eternal-rhi" }
+eternal-http = { path = "../eternal-http" }
+eternal-modrinth = { path = "../eternal-modrinth" }
+eternal-bake = { path = "../eternal-bake" }
+eternal-terrain = { path = "../eternal-terrain" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-core = { path = "../eternal-core" }
+eternal-audio = { path = "../eternal-audio" }
+eternal-world = { path = "../eternal-world" }
+eternal-models = { path = "../eternal-models" }
+eternal-net = { path = "../eternal-net" }
+eternal-game = { path = "../eternal-game" }
+eternal-render = { path = "../eternal-render" }
+eternal-text = { path = "../eternal-text" }
+# Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
+# across threads, and the default system heap's global lock serializes that and
+# stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).
+# `no_thp`: on Linux mimalloc otherwise asks for transparent huge pages, and a
+# 2 MiB page stays resident while any 4 KiB of it is live: in-world RSS was
+# ~100 MB higher (346 vs 249 MB) for the same 114 MB of live heap.
+mimalloc = { version = "0.1", features = ["no_thp"] }
+# `mi_option_set`, to return freed memory sooner (lib.rs).
+libmimalloc-sys = { version = "0.1", features = ["extended"] }
+pomme-gpu-allocator = { path = "../pomme-gpu-allocator" }
+pomme-dirs = { path = "../pomme-dirs" }
+pomme-protocol = { path = "../pomme-protocol" }
+pomme-install = { path = "../pomme-install" }
+pomme-singleplayer = { path = "../pomme-singleplayer", optional = true }
+eternal-server-plugin-api = { path = "../eternal-server-plugin-api", features = ["host"] }
+winit = { version = "0.30", features = ["rwh_06"] }
+raw-window-handle = "0.6"
+glam = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+parking_lot = "0.13"
+rayon = "1"
+bytemuck = { version = "1", features = ["derive"] }
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+# Eternal: pinned to the zlib-rs backend (the net stack inflates every packet
+# through it) so it no longer depends on `zip` enabling it by feature unification.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+# Eternal: distant terrain's region files (`renderer/distant/regions.rs`).
+zstd = "0.14"
+# SRV records, which the system resolver can't look up.
+hickory-resolver = { version = "0.26.1", features = ["tokio", "system-config"] }
+# The packet stream cipher (`net::crypt`).
+aes = "0.9"
+cfb8 = "0.9"
+# The 26.4 login key exchange (`net::session_keys`).
+hkdf = "0.13"
+hmac = "0.13"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+pomme-block = { path = "../pomme-block" }
+pomme-item = { path = "../pomme-item" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-text = { path = "../pomme-text" }
+indexmap = "2"
+uuid = { version = "1", features = ["v4"] }
+md-5 = "0.11"
+crossbeam-channel = "0.5"
+png = "0.17"
+toml = { version = "1", optional = true }
+image = "0.25"
+fontdue = "0.9.3"
+ab_glyph = "0.2"
+simdnbt = "0.10"
+scopeguard = "1.2"
+libloading = "0.9"
+eternal-plugin-api = { path = "../eternal-plugin-api" }
+# Eternal: Simple Voice Chat protocol, Opus and the UDP session (proximity voice).
+pomme-voice = { path = "../pomme-voice" }
+# Eternal: GPUI is large and no screen uses it yet; see the `eternal-ui` feature.
+eternal-ui = { path = "../eternal-ui", optional = true }
+open = { workspace = true }
+discord-rich-presence = "1.1"
+criterion = { version = "=0.8.2", default-features = false, optional = true }
+# Eternal: pure-Rust inflater candidates for `cpu_bench/net.rs` (neither beat
+# flate2/zlib-rs on chunk packets; see ETERNAL.md).
+zune-inflate = { version = "0.2", default-features = false, features = ["zlib"], optional = true }
+fdeflate = { version = "0.3", optional = true }
+symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }
+fastrand = "2"
+gilrs = "0.11.2"
+
+# arboard has no Android or iOS backend; pyronyx's window-handle helpers don't
+# compile for Android and have no iOS arm (see
+# `renderer::rhi::vulkan::context::window_surface`).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+pyronyx = { workspace = true, features = ["rwh_06"] }
+arboard = { version = "3", features = ["wayland-data-control"] }
+
+# Windows and Linux load the Vulkan loader at runtime, so a machine without
+# one gets an error instead of the exe failing to start. Apple platforms keep
+# linking the loader releases bundle; Android's is always there. build.rs
+# mirrors this target as `cfg(vulkan_loaded)`.
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android")))'.dependencies]
+pyronyx = { workspace = true, features = ["loaded"] }
+
+# Android has no OS credential store for pomme-auth (see `account::store`).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+pomme-auth = { path = "../pomme-auth", features = ["keyring"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+raw-window-metal = "1.1"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-ui-kit = "0.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+pomme-auth = { path = "../pomme-auth" }
+jni = "0.22"
+winit = { version = "0.30", features = ["android-native-activity"] }
+paranoid-android = "0.2"
+
+[dev-dependencies]
+eternal-game = { path = "../eternal-game", features = ["test-util"] }
+eternal-render = { path = "../eternal-render", features = ["test-util"] }
+eternal-net = { path = "../eternal-net", features = ["test-util"] }
+eternal-world = { path = "../eternal-world", features = ["test-util"] }
+eternal-audio = { path = "../eternal-audio", features = ["test-util"] }
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }
+eternal-modrinth = { path = "../eternal-modrinth", features = ["test-util"] }
+eternal-shaderpack = { path = "../eternal-shaderpack", features = ["test-util"] }
+pomme-protocol = { path = "../pomme-protocol", features = ["vanilla-fixtures"] }
+

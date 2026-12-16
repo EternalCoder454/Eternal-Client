@@ -15,23 +15,16 @@ use crate::app::TICK_RATE_MS;
 use crate::app::phases::AppPhase;
 use crate::app::state_slot::StateSlot;
 
-pub mod action;
-
-pub mod controls;
-pub mod input_key;
 // Eternal: InvMove, walking with an inventory open.
 mod game_controls; // Eternal
 pub mod inv_move;
-pub mod key_bindings;
-mod metadata;
-pub mod touch;
 
 pub use action::Action;
 pub use controls::ControlOptions;
 pub use input_key::InputKey;
 pub use key_bindings::KeyBindings;
-pub use metadata::{ActionId, BindingMetadata, DisplayText, NOT_BOUND, StringId};
 
+pub use crate::input::{InputQuery, action, controls, input_key, key_bindings, touch};
 // Eternal: these two are in physics::controls (2026-12-15 crate split).
 pub use crate::physics::controls::{STICK_MOVEMENT_THRESHOLD, gamepad_movement_axes};
 
@@ -2078,5 +2071,23 @@ mod binding_lookup_tests {
         assert!(input.performing_action(Action::Jump));
         input.on_mouse_button(side, ElementState::Released);
         assert!(!input.performing_action(Action::Jump));
+    }
+}
+
+impl InputQuery for InputState {
+    fn action_held(&self, action: Action) -> bool {
+        InputState::action_held(self, action)
+    }
+    fn action_input_just_pressed(&self, action: Action) -> bool {
+        InputState::action_input_just_pressed(self, action)
+    }
+    fn input_pressed(&self, input: &InputKey) -> bool {
+        InputState::input_pressed(self, input)
+    }
+    fn input_just_pressed(&self, input: &InputKey) -> bool {
+        InputState::input_just_pressed(self, input)
+    }
+    fn key_bindings(&self) -> &KeyBindings {
+        &self.key_bindings
     }
 }
