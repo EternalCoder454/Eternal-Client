@@ -386,6 +386,7 @@ pub fn gbuffers_geometry(program: Gbuffers) -> Geometry {
         Gbuffers::Water => Geometry::Water,
         Gbuffers::SkyBasic | Gbuffers::SkyTextured => Geometry::Sky,
         Gbuffers::Particles | Gbuffers::ParticlesTrans => Geometry::Particle,
+        Gbuffers::Weather => Geometry::Weather,
         _ => Geometry::Terrain,
     }
 }

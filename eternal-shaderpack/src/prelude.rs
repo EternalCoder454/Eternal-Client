@@ -41,6 +41,9 @@ pub enum Geometry {
     Sky,
     /// `ParticleVertex`: billboard corners, anchor-relative.
     Particle,
+    /// Eternal: rain and snow columns, in `ParticleVertex`'s layout, at
+    /// Iris's `RAIN_SNOW` stage.
+    Weather,
     /// A full-screen triangle (`deferred`, `composite`).
     FullScreen,
     /// `final`, flipped onto the upright swapchain.
@@ -184,7 +187,7 @@ impl Preludes {
                 SKY_SETUP.to_owned(),
                 "pomme_view * pomme_sky_pose",
             ),
-            Geometry::Particle => (
+            Geometry::Particle | Geometry::Weather => (
                 PARTICLE_INPUTS.to_owned(),
                 PARTICLE_SETUP.to_owned(),
                 "pomme_view * pomme_eye_offset()",
@@ -202,6 +205,7 @@ impl Preludes {
                 Geometry::Entity => "ENTITIES",
                 Geometry::BlockEntity => "BLOCK_ENTITIES",
                 Geometry::Particle => "PARTICLES",
+                Geometry::Weather => "RAIN_SNOW",
                 _ => "NONE",
             })
             .to_string(),

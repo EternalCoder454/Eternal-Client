@@ -1337,7 +1337,11 @@ zero.
   is allocated (a 4096 atlas would cost 64 MB each).
 - **`indirect.<program> = <buffer> <offset>`:** that compute program's
   workgroup counts are read from the pack's storage buffer.
-- **Late geometry with a pack:** the block outline, rain and snow, chunk
+- **Rain and snow with a pack** draw through its `gbuffers_weather` (or
+  `gbuffers_textured_lit`, Iris's fallback) after the translucents, at
+  `renderStage` `RAIN_SNOW`, with the rain or snow texture as `gtexture`.
+  Packs with neither program get vanilla's weather over the final image.
+- **Late geometry with a pack:** the block outline, chunk
   borders, hitboxes and the world border draw over the pack's final image
   against its depth, as items and name tags already did (before
   2026-12-16 the outline and the weather weren't drawn at all with a pack).
@@ -1345,7 +1349,7 @@ zero.
   vanilla's clouds there, as with Iris.
 
 Not built yet: drawing these through the pack's own `gbuffers_line`,
-`gbuffers_weather`, `gbuffers_clouds`, `gbuffers_damagedblock` and
+`gbuffers_clouds`, `gbuffers_damagedblock` and
 `gbuffers_entities_translucent` (so they get its lighting and fog), and
 entities' own LabPBR maps.
 

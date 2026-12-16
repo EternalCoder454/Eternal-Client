@@ -1250,6 +1250,7 @@ impl Renderer {
             render_distance,
             hand_light,
             eyes_in_water,
+            weather,
             ..
         } = mode
         else {
@@ -1569,6 +1570,14 @@ impl Renderer {
         pack.run_full_screen(device, encoder, frame, Stage::Deferred);
         water(&mut pack, PackGeometry::Water, View::Camera);
         draw_particles(&mut pack, true);
+        // Eternal: rain and snow through `gbuffers_weather`, after the
+        // translucents, as Iris draws them.
+        if let Some((pass, _)) = pack.begin_geometry(device, encoder, frame, PackGeometry::Weather)
+        {
+            self.weather_pipeline
+                .draw_pack(&pass, frame, &self.camera, sky, weather);
+            pack.end_geometry(encoder, pass, PackGeometry::Weather, frame);
+        }
         pack.run_full_screen(device, encoder, frame, Stage::Composite);
         // TODO: weather, clouds, dropped items, thrown items, item frames,
         // paintings, XP orbs, a burning entity's flames, the block-break
@@ -3982,13 +3991,20 @@ impl Renderer {
                         self.block_outline_pipeline
                             .draw(&mut pass, frame, boxes, origin, screen);
                     }
-                    self.weather_pipeline.update_and_draw(
-                        &mut pass,
-                        frame,
-                        &self.camera,
-                        sky,
-                        weather,
-                    );
+                    // Eternal: unless the pack drew them with its own program.
+                    if !self.shader_pack.as_ref().is_some_and(|(_, p)| {
+                        p.as_ref().is_some_and(|p| {
+                            p.has_geometry(pipelines::shaderpack::PackGeometry::Weather)
+                        })
+                    }) {
+                        self.weather_pipeline.update_and_draw(
+                            &mut pass,
+                            frame,
+                            &self.camera,
+                            sky,
+                            weather,
+                        );
+                    }
                     if *show_chunk_borders {
                         self.chunk_border_pipeline.draw(&mut pass, frame);
                     }

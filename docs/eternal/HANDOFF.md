@@ -132,7 +132,7 @@ Splitting `app/` further isn't planned: it is the program.
      Hi-Z culling only if ours is higher.
 2. **Pack compatibility (Iris parity):** the outline, weather, clouds,
    cracks and name tags draw over the pack's image; next is drawing them
-   through `gbuffers_line`, `_weather`, `_clouds`, `_damagedblock`,
+   through `gbuffers_line`, `_clouds`, `_damagedblock` (weather is done),
    `_entities_translucent` (each needs its vertex format as a pack geometry
    and its own texture in the sampler set). Entities' LabPBR maps. Programs
    naga rejects already fall back to glslang.

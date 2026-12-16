@@ -61,6 +61,8 @@ pub enum PackGeometry {
     Water,
     /// Translucent particles, after water.
     ParticlesTranslucent,
+    /// Eternal: rain and snow (`gbuffers_weather`), after translucents.
+    Weather,
 }
 
 /// Eternal: whether `ETERNAL_PACK_STAMPS` asks for a GPU stamp after each
@@ -103,6 +105,7 @@ impl PackGeometry {
             Self::Particles => "pack geo particles",
             Self::Water => "pack geo water",
             Self::ParticlesTranslucent => "pack geo particles translucent",
+            Self::Weather => "pack geo weather",
         }
     }
 
@@ -149,6 +152,7 @@ impl PackGeometry {
             Self::Particles => Gbuffers::Particles,
             Self::Water => Gbuffers::Water,
             Self::ParticlesTranslucent => Gbuffers::ParticlesTrans,
+            Self::Weather => Gbuffers::Weather,
         })
     }
 
@@ -681,6 +685,7 @@ impl PackPrograms {
             PackGeometry::Particles,
             PackGeometry::Water,
             PackGeometry::ParticlesTranslucent,
+            PackGeometry::Weather,
         ]
         .into_iter()
         .filter(|&g| shadow_casters.draws(g))
@@ -1253,6 +1258,11 @@ impl PackRenderer {
         &self.dimension
     }
 
+    /// Eternal: whether the pack draws `geometry` with a program of its own.
+    pub fn has_geometry(&self, geometry: PackGeometry) -> bool {
+        self.geometry.contains_key(&geometry)
+    }
+
     /// Eternal: vanilla's clouds draw with this pack (`clouds` isn't `off`).
     pub fn vanilla_clouds(&self) -> bool {
         self.vanilla_clouds
@@ -1379,7 +1389,11 @@ impl PackRenderer {
                 | PackGeometry::EntityEyes,
             ) => &entity_buffers,
             Some(PackGeometry::BlockEntities) => &block_entity_buffers,
-            Some(PackGeometry::Particles | PackGeometry::ParticlesTranslucent) => &particle_buffers,
+            Some(
+                PackGeometry::Particles
+                | PackGeometry::ParticlesTranslucent
+                | PackGeometry::Weather,
+            ) => &particle_buffers,
             Some(_) => unreachable!("drawn geometries aren't shadow ones"),
             None => &[],
         };
@@ -1393,8 +1407,9 @@ impl PackRenderer {
             },
             front_face: rhi::FrontFace::Cw,
             // Vanilla's sky and `EYES` write no depth.
+            // Eternal: nor do rain and snow (`rain.depth` defaults off).
             depth: geometry.map(|g| {
-                if sky || g == PackGeometry::EntityEyes {
+                if sky || matches!(g, PackGeometry::EntityEyes | PackGeometry::Weather) {
                     rhi::DepthState::READ_ONLY
                 } else {
                     rhi::DepthState::WRITE
@@ -1407,7 +1422,9 @@ impl PackRenderer {
                         || g.water()
                         || matches!(
                             g,
-                            PackGeometry::EntitiesTranslucent | PackGeometry::ParticlesTranslucent
+                            PackGeometry::EntitiesTranslucent
+                                | PackGeometry::ParticlesTranslucent
+                                | PackGeometry::Weather
                         ) =>
                 {
                     Some(rhi::BlendState::TRANSLUCENT)

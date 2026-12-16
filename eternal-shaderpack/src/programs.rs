@@ -18,6 +18,8 @@ pub enum Gbuffers {
     SkyTextured,
     Particles,
     ParticlesTrans,
+    /// Eternal: rain and snow.
+    Weather,
 }
 
 impl Gbuffers {
@@ -36,6 +38,7 @@ impl Gbuffers {
             Self::SkyTextured => "gbuffers_skytextured",
             Self::Particles => "gbuffers_particles",
             Self::ParticlesTrans => "gbuffers_particles_translucent",
+            Self::Weather => "gbuffers_weather",
         }
     }
 
@@ -46,7 +49,7 @@ impl Gbuffers {
             Self::Basic => return None,
             Self::Textured | Self::SkyBasic => Self::Basic,
             Self::TexturedLit | Self::SkyTextured | Self::SpiderEyes => Self::Textured,
-            Self::Terrain | Self::Entities | Self::Particles => Self::TexturedLit,
+            Self::Terrain | Self::Entities | Self::Particles | Self::Weather => Self::TexturedLit,
             Self::EntitiesTrans => Self::Entities,
             Self::ParticlesTrans => Self::Particles,
             Self::Block | Self::Water => Self::Terrain,

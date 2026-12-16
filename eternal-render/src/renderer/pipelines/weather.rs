@@ -71,6 +71,19 @@ struct WeatherVertex {
     light: f32,
 }
 
+/// Eternal: `ParticleVertex`'s layout, which a pack's weather program reads.
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct PackWeatherVertex {
+    position: [f32; 3],
+    uv: [f32; 2],
+    color: u32,
+    light: f32,
+}
+
+const _: () =
+    assert!(std::mem::size_of::<PackWeatherVertex>() == std::mem::size_of::<WeatherVertex>());
+
 pub struct WeatherPipeline {
     pipeline: rhi::backend::RenderPipeline,
     pipeline_layout: rhi::backend::PipelineLayout,
@@ -159,17 +172,15 @@ impl WeatherPipeline {
         self.camera_buffers[frame].write(bytes);
     }
 
-    pub fn update_and_draw(
-        &mut self,
-        pass: &mut rhi::backend::RenderPassEncoder,
-        frame: usize,
+    /// The rain and snow quads' vertices, rain first, and how many of each.
+    fn build(
         camera: &Camera,
         sky: &SkyState,
         columns: &[WeatherColumn],
-    ) {
+    ) -> Option<(Vec<WeatherVertex>, u32, u32)> {
         let intensity = sky.rain();
         if columns.is_empty() || intensity <= 0.0 {
-            return;
+            return None;
         }
 
         // Vertices are anchor-relative, subtracted in f64 (see Camera::anchor).
@@ -256,14 +267,26 @@ impl WeatherPipeline {
         let rain_count = rain_verts.len() as u32;
         let snow_count = snow_verts.len() as u32;
         if rain_count == 0 && snow_count == 0 {
-            return;
+            return None;
         }
 
         rain_verts.append(&mut snow_verts);
-        if rain_verts.len() > MAX_WEATHER_VERTS {
-            rain_verts.truncate(MAX_WEATHER_VERTS);
-        }
-        let bytes = bytemuck::cast_slice::<WeatherVertex, u8>(&rain_verts);
+        rain_verts.truncate(MAX_WEATHER_VERTS);
+        Some((rain_verts, rain_count, snow_count))
+    }
+
+    pub fn update_and_draw(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        camera: &Camera,
+        sky: &SkyState,
+        columns: &[WeatherColumn],
+    ) {
+        let Some((verts, rain_count, snow_count)) = Self::build(camera, sky, columns) else {
+            return;
+        };
+        let bytes = bytemuck::cast_slice::<WeatherVertex, u8>(&verts);
         self.vertex_buffers[frame].write(bytes);
 
         pass.set_pipeline(&self.pipeline);
@@ -277,6 +300,42 @@ impl WeatherPipeline {
         }
         if snow_count > 0 {
             pass.set_bind_group(1, self.snow_set);
+            pass.draw(snow_count, 1, rain_count, 0);
+        }
+    }
+
+    /// Eternal: draws the rain and snow with a shader pack's
+    /// `gbuffers_weather`, whose pipeline and sets 0-2 `pass` has bound: the
+    /// vertices in `ParticleVertex`'s layout (alpha as the colour's), the
+    /// rain or snow texture as set 3. Returns whether anything was drawn.
+    pub fn draw_pack(
+        &mut self,
+        pass: &rhi::backend::RenderPassEncoder,
+        frame: usize,
+        camera: &Camera,
+        sky: &SkyState,
+        columns: &[WeatherColumn],
+    ) {
+        let Some((verts, rain_count, snow_count)) = Self::build(camera, sky, columns) else {
+            return;
+        };
+        let pack: Vec<PackWeatherVertex> = verts
+            .iter()
+            .map(|v| PackWeatherVertex {
+                position: v.position,
+                uv: v.uv,
+                color: 0x00FF_FFFF | (((v.alpha.clamp(0.0, 1.0) * 255.0).round() as u32) << 24),
+                light: v.light,
+            })
+            .collect();
+        self.vertex_buffers[frame].write(bytemuck::cast_slice(&pack));
+        pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
+        if rain_count > 0 {
+            pass.set_bind_group(3, self.rain_set);
+            pass.draw(rain_count, 1, 0, 0);
+        }
+        if snow_count > 0 {
+            pass.set_bind_group(3, self.snow_set);
             pass.draw(snow_count, 1, rain_count, 0);
         }
     }
