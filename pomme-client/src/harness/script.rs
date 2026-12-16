@@ -122,10 +122,23 @@ struct StepFile {
     /// and not the other.
     differ_screenshots: Option<[String; 2]>,
     min_differing_pixels: Option<usize>,
+    /// Eternal: rows of a screenshot that should show ground, not sky: at
+    /// most 1% of their pixels may be bluer than they are green (a band of
+    /// sky between the chunks and distant terrain).
+    ground_rows: Option<GroundRows>,
     expect: Option<Expect>,
     timeout_ms: Option<u64>,
     /// How many pixels `match_screenshots` lets differ (default 0).
     max_differing_pixels: Option<usize>,
+}
+
+/// Eternal: see `RawStep::ground_rows`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroundRows {
+    shot: String,
+    /// The first row and the row after the last, from the top.
+    rows: [u32; 2],
 }
 
 /// Frames timed over `ms`: the report gets the frame rate and where the
@@ -582,6 +595,7 @@ enum Step {
     /// within [`MATCH_TOLERANCE`], but for at most this many pixels.
     MatchScreenshots([String; 2], usize),
     DifferScreenshots([String; 2], usize),
+    GroundRows(GroundRows),
     Expect(Expect, Duration),
 }
 
@@ -710,6 +724,9 @@ impl StepFile {
                 names,
                 self.min_differing_pixels.unwrap_or(1000),
             ));
+        }
+        if let Some(rows) = self.ground_rows {
+            steps.push(Step::GroundRows(rows));
         }
         if let Some(expect) = self.expect {
             steps.push(Step::Expect(expect, timeout.unwrap_or(DEFAULT_TIMEOUT)));
@@ -1004,6 +1021,7 @@ impl Script {
             }
             Step::MatchScreenshots(names, allowed) => Some(self.match_screenshots(names, *allowed)),
             Step::DifferScreenshots(names, least) => Some(self.differ_screenshots(names, *least)),
+            Step::GroundRows(rows) => Some(self.ground_rows(rows)),
             Step::Expect(expect, timeout) => match check(expect, core, phase) {
                 Ok(()) => Some(Ok(())),
                 // Eternal: a block check on a chunk the server hasn't sent
@@ -1057,6 +1075,28 @@ impl Script {
             format!(
                 "{} and {} differ in only {differing} pixels (want {least})",
                 names[0], names[1]
+            )
+        })
+    }
+
+    fn ground_rows(&self, rows: &GroundRows) -> Result<(), String> {
+        let image = image::open(self.shot_path(&rows.shot))
+            .map(|image| image.into_rgb8())
+            .map_err(|e| format!("{}: {e}", rows.shot))?;
+        let [top, bottom] = rows.rows;
+        let bottom = bottom.min(image.height());
+        let (mut sky, mut total) = (0usize, 0usize);
+        for y in top..bottom {
+            for x in 0..image.width() {
+                let [_, g, b] = image.get_pixel(x, y).0;
+                total += 1;
+                sky += usize::from(b > g);
+            }
+        }
+        ensure(sky * 100 <= total, || {
+            format!(
+                "{sky} of {total} pixels in rows {top}..{bottom} of {} look like sky",
+                rows.shot
             )
         })
     }

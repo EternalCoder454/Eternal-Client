@@ -257,8 +257,21 @@ blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
     that, at least 1000). Complementary's `dh_terrain` discards distant
     terrain nearer than 0.4 of `far`, so none showed within 400 blocks; its
     border fog at the chunks' edge was also missing for the same reason.
-  - Left: a thin band of sky colour where the chunks end and distant
-    terrain begins under Complementary.
+  - The band of sky where the chunks end (fixed 2026-12-16): Complementary's
+    `DH_BLENDING` dithers the outer chunks away (`discard` near `far`) so
+    distant terrain shows behind them. Solid terrain ran with early depth
+    tests (`early_z`), which write depth even for discarded fragments, so
+    the holes kept their depth and the distant pass's guard dropped distant
+    terrain there. Solid terrain now gets early tests only when every
+    `discard` in its program is an alpha test
+    (`early_z::discards_only_for_alpha`); Complementary keeps the late
+    test, at its cost (see `PERF_DECISIONS.md`).
+  - Distant programs also get `dhProjection` as their `gbufferProjection`
+    (and its inverse), as under Iris, so a pack's `ScreenToView` of
+    `gl_FragCoord.z` in `dh_terrain` gives the real distance.
+  - Test: `world/shaderpack_distant_seam` looks along the ground across the
+    seam at render distance 4 and checks rows below it hold no sky
+    (`ground_rows`, a harness check: at most 1% of pixels bluer than green).
   - Test: `world/shaderpack_distant`: a tower past render distance 2 must
     show with distant terrain on (`differ_screenshots` on the `on` and
     `off` shots).

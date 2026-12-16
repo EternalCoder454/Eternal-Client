@@ -1613,7 +1613,11 @@ impl PackRenderer {
         // tests (`shaderpack::early_z`), drawn before cutout. Not the shadow
         // pass: measured at 4K it cost 0.2 ms more there.
         let early_fragment = match geometry {
-            Some(PackGeometry::Terrain) => {
+            Some(PackGeometry::Terrain)
+                if eternal_shaderpack::early_z::discards_only_for_alpha(
+                    &compiled.interface.fragment,
+                ) =>
+            {
                 eternal_shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
             }
             _ => None,
@@ -1974,10 +1978,25 @@ impl PackRenderer {
             eye_brightness_smooth,
         );
         self.custom.evaluate(&|name| values.get(name), frame_time);
+        // Eternal: Iris draws Distant Horizons' programs with its projection
+        // as `gbufferProjection`, so a pack can turn `gl_FragCoord.z` back
+        // into a distance (Complementary's `dh_terrain` fades distant terrain
+        // in by it; with the chunks' projection it read too near and left a
+        // band of sky past the chunks).
+        let distant_values = values.with_distant_projection();
+        for (geometry, program) in self.geometry.iter_mut() {
+            let values = if matches!(geometry, PackGeometry::Distant | PackGeometry::DistantWater) {
+                &distant_values
+            } else {
+                &values
+            };
+            let bytes = values.block(&program.compiled.interface, &self.custom);
+            program.uniform_buffers[frame].write(&bytes);
+        }
         for program in self
-            .geometry
-            .values_mut()
-            .chain(self.full_screen.iter_mut().flatten())
+            .full_screen
+            .iter_mut()
+            .flatten()
             .chain(&mut self.final_pass)
         {
             let bytes = values.block(&program.compiled.interface, &self.custom);
@@ -3407,6 +3426,25 @@ impl UniformValues {
         Self {
             values,
             biome_names: Arc::clone(&data.world.biome_names),
+        }
+    }
+
+    /// These values with `gbufferProjection` and its inverse (and the
+    /// previous frame's) swapped for distant terrain's.
+    fn with_distant_projection(&self) -> Self {
+        let mut values = self.values.clone();
+        for (to, from) in [
+            ("gbufferProjection", "dhProjection"),
+            ("gbufferProjectionInverse", "dhProjectionInverse"),
+            ("gbufferPreviousProjection", "dhPreviousProjection"),
+        ] {
+            if let Some(v) = self.values.get(from) {
+                values.insert(to, *v);
+            }
+        }
+        Self {
+            values,
+            biome_names: Arc::clone(&self.biome_names),
         }
     }
 

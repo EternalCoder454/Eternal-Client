@@ -76,8 +76,62 @@ pub fn with_early_fragment_tests(words: &[u32]) -> Option<Vec<u32>> {
     Some(out)
 }
 
+/// Whether every `discard` in `fragment` (translated GLSL) is an alpha test:
+/// its `if` reads an alpha (`.a`, `alpha`). Early depth tests write depth for
+/// fragments the shader then discards, so a solid-terrain discard on other
+/// grounds (Complementary's `DH_BLENDING` dithers the chunks out near `far`
+/// to show distant terrain behind them) would leave holes that keep their
+/// depth. Those programs keep the ordinary late test.
+pub fn discards_only_for_alpha(fragment: &str) -> bool {
+    let mut rest = fragment;
+    let mut before_len = 0;
+    while let Some(at) = rest.find("discard") {
+        let abs = before_len + at;
+        let is_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        let prev = fragment[..abs].chars().next_back();
+        let next = fragment[abs + "discard".len()..].chars().next();
+        if !is_word(prev) && !is_word(next) {
+            // The condition: from the nearest `if` back from the discard,
+            // within its statement.
+            let head = &fragment[..abs];
+            let start = head.rfind([';', '{', '}']).map_or(0, |i| i + 1);
+            let statement = &head[start..];
+            let Some(cond) = statement.find("if").map(|i| &statement[i..]) else {
+                return false;
+            };
+            let lower = cond.to_ascii_lowercase();
+            let reads_alpha = lower.contains("alpha")
+                || cond
+                    .match_indices(".a")
+                    .any(|(i, _)| !is_word(cond[i + 2..].chars().next()));
+            if !reads_alpha {
+                return false;
+            }
+        }
+        before_len = abs + "discard".len();
+        rest = &fragment[before_len..];
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alpha_discards_keep_early_tests_others_do_not() {
+        use super::discards_only_for_alpha as ok;
+        assert!(ok("void main() { if (color.a <= 0.00001) discard; }"));
+        assert!(ok(
+            "    if (pomme_layer_alpha > 0.0 && !(c.a > pomme_layer_alpha)) discard;\n"
+        ));
+        assert!(ok("void main() { gl_FragData[0] = vec4(1.0); }"));
+        assert!(!ok(
+            "void main() { if (color.a < 0.1) discard; if (newDither > fog) discard; }"
+        ));
+        assert!(!ok("void main() { if (x) { discard; } }"));
+        // `.ab` is no alpha read.
+        assert!(!ok("void main() { if (v.ab.x > 0.5) discard; }"));
+    }
+
     use super::*;
     use crate::glsl::compile::{ShaderStage, compile};
 

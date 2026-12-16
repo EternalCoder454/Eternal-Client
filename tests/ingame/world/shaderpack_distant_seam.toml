@@ -1,0 +1,82 @@
+# Where the chunks end and distant terrain begins under Complementary (a
+# pack the user supplies, git-ignored in fixtures/shaderpacks): distant
+# terrain learns the ground at render distance 8, the chunks then drop to 4,
+# and the view looks along the ground across the seam. No band of sky may
+# show between them. Pomme-only.
+
+pomme_only = true
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+option = { render_distance = 8, distant_terrain = 32 }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+expect = { distant_terrain = { at = [60, 0] } }
+timeout_ms = 30000
+
+[[step]]
+option = { render_distance = 4 }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+# Low, looking along the ground: the seam crosses the middle of the screen.
+[[step]]
+chat = "/tp @s 0.5 -56 0.5 90 8"
+
+[[step]]
+expect = { player = { position = [0.5, -56.0, 0.5] } }
+timeout_ms = 20000
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+screenshot = "seam_vanilla"
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+timeout_ms = 60000
+
+# A frame for the pack's temporal passes to settle.
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "seam"
+
+# The ground between the last chunks and distant terrain, across the whole
+# width: Complementary's DH_BLENDING dithers the outer chunks away, and early
+# depth tests on solid terrain used to keep their depth, leaving a band of
+# sky there.
+[[step]]
+ground_rows = { shot = "seam", rows = [330, 360] }
+
+[[step]]
+option = { distant_terrain = 0 }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "seam_nodistant"
+
+[[step]]
+option = { shader_pack = "" }
