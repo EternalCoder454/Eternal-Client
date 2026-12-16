@@ -24,7 +24,10 @@ the thing, so less recompiles.
 | Layer | Crate | Owns |
 |---|---|---|
 | App | `pomme-client` | `main`, the main loop and its phases (`app/`), the test harness (`harness/`), CPU benchmarks |
-| UI and services | `eternal-client-core` | menus and Settings (`ui/menu/`), HUD, chat, containers, the server connection and packet handling (`net/`), voice, plugins, accounts, updates, local server control |
+| UI | `eternal-client-core` | menus and Settings (`ui/menu/`, on/off settings in `ui/menu/options/toggles.rs`), HUD, chat, containers, friends, plugins, singleplayer and local server control |
+| Network and input | `eternal-net-client` | the server connection and packet handling (`net/`), voice chat (`voice/`) |
+| | `eternal-input` | key bindings and actions, mouse, gamepad, touch, zoom, the key names text shows |
+| Services | `eternal-client-services` | accounts, self-update, data folders, Discord presence, logging and crash reports, the background file writer |
 | Rendering | `eternal-render` | the frame (`renderer/mod.rs`), every pipeline (`renderer/pipelines/`): entities, items, particles, sky, shader packs |
 | | `eternal-terrain` | chunk meshing, terrain drawing, distant terrain (`distant/`) |
 | | `eternal-shaderpack` | OptiFine/Iris pack parsing, GLSL preludes per geometry, program fallbacks |

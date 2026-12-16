@@ -1,12 +1,12 @@
-//! The client's UI, network layer and the services around them: menus, HUD,
-//! chat, the server connection and packet decoding, voice chat, zoom, plugins,
-//! accounts and updates (Eternal: from pomme-client, 2026-12-15 crate split).
-//! The app loop, its phases and the test harness stay in pomme-client.
+//! The client's UI: menus and Settings, HUD, chat, containers, friends,
+//! plugins, singleplayer and local servers (Eternal: from pomme-client,
+//! 2026-12-15; the server connection, input and services left for
+//! `eternal-net-client`, `eternal-input` and `eternal-client-services` on
+//! 2026-12-16). The app loop, its phases and the test harness are in
+//! pomme-client.
 //!
 //! How to add:
-//! - **A clientbound packet's effect**: decode it in `net/<area>_wire.rs`, turn
-//!   it into a `NetworkEvent` in `net/handler.rs`, then apply that event in
-//!   `pomme-client/src/app/core/network.rs` (`drain_network_events`).
+//! - **A clientbound packet's effect**: see `eternal-net-client`.
 //! - **A HUD element**: `ui/hud.rs` (`build_hud`), called from `hud` in
 //!   `pomme-client/src/app/phases/in_game/screens.rs`.
 //! - **A container screen**: a `ui/<screen>.rs` like `ui/furnace.rs`, opened

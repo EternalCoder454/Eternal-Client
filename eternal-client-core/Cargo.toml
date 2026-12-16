@@ -3,7 +3,7 @@ name = "eternal-client-core"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "The client's UI, network layer, voice, zoom, plugins, accounts and updates"
+description = "The client's UI: menus and Settings, HUD, chat, containers, friends, plugins, singleplayer and local servers"
 
 [features]
 default = ["singleplayer"]

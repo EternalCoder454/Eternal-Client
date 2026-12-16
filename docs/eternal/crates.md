@@ -4,9 +4,8 @@ Where the code lives. [AGENTS.md](../../AGENTS.md) has the crate table by
 layer; this file has the history of the 2026-12-15 crate split, crate by
 crate, and what moved where.
 
-Paths in these docs were mostly written before the split and are relative to
-the crate that held them then; each moved module is re-exported at its old
-path, so search for the file name. Paths that name `src/shaderpack/...` now
+Paths in these docs were mostly written before the splits and are relative to
+the crate that held them then, so search for the file name. Paths that name `src/shaderpack/...` now
 mean `eternal-shaderpack/src/...`.
 
 ## Layout
@@ -21,6 +20,30 @@ mean `eternal-shaderpack/src/...`.
 | `plugins/example-hud/` | The example plugin. |
 | `pomme-client/src/ui/eternal_debug.rs` | The F3 screen's cards. |
 | `packaging/eternal/` | The desktop entry and icon. |
+
+## Client-core split (2026-12-16)
+
+`eternal-client-core` (103k lines) became four crates. Each moved module's
+`crate::` paths were rewritten to the crate that defines them, and so were
+the paths in `pomme-client` and the rest of client-core: code now says
+`eternal_net_client::net::...` or `eternal_game::player::...` instead of
+going through crate-root aliases (`~/.cache/eternal-dev/helpers/`
+`move_crate.py` and `canon_paths.py` did it mechanically).
+
+- **`eternal-client-services`**: `account`, `update`, `dirs`, `discord`,
+  `logging`, `crash_report`, `display_mode`, `lang_names`,
+  `server_plugins`, `disk_writer`. Its `test-util` feature makes the
+  background writer write at once, for unit tests that read a file back.
+- **`eternal-input`**: `input/`, `zoom`, `chat_component`. Touch reads the
+  hotbar's position through `input::touch::set_hotbar_hit_test`, which
+  `pomme-client` sets to the HUD's own (Raised-aware) hit test; vanilla's
+  geometry is the fallback.
+- **`eternal-net-client`**: `net/` and `voice/`. Before the move, the last
+  remote server's name (`net::connection::last_server`, read by the F3
+  network card and InvMove's Hypixel check), the font size and the
+  container label colour (`eternal_text::text`) moved below the UI.
+- **`eternal-client-core`** keeps the UI: menus, Settings, HUD, chat,
+  containers, friends, plugins, singleplayer and local servers (76k lines).
 
 ## Crate split (2026-12-15)
 
