@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Turtle: `AdultTurtleModel`, `BabyTurtleModel` and the shared
 //! `TurtleModel.setupAnim` (on top of `QuadrupedModel.setupAnim`).
 
@@ -126,6 +129,8 @@ pub fn bake_baby_turtle_model() -> BakedEntityModel {
 /// Vanilla `TurtleModel.setupAnim` over `QuadrupedModel.setupAnim`, plus
 /// `AdultTurtleModel.setupAnim`'s egg belly. On land the legs paddle sideways
 /// (yaw) on top of the quadruped stride; in water they stroke.
+/// Eternal: the reference its rig (`rigs/turtle.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_turtle_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

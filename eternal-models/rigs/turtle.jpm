@@ -1,0 +1,35 @@
+{
+  "_comment": "Vanilla TurtleModel.setupAnim over QuadrupedModel's.",
+  "animations": [
+    {
+      "var.lay": "if(rig_laying_egg, 4, 1)",
+      "var.amp": "if(rig_laying_egg, 2, 1)",
+      "var.sp": "limb_swing * 5",
+      "var.front": "cos(var.lay * var.sp)",
+      "var.hind": "cos(var.sp)",
+      "var.sw": "cos(limb_swing * 0.6662 * 0.6) * (0.5 * limb_speed)",
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "right_hind_leg.rx": "if(rig_on_land, cos(limb_swing * 0.6662) * 1.4 * limb_speed, var.sw)",
+      "left_hind_leg.rx": "if(rig_on_land, cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed, -var.sw)",
+      "right_front_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed",
+      "left_front_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed",
+      "right_front_leg.ry": "if(rig_on_land, -var.front * 8 * limb_speed * var.amp, right_front_leg.ry)",
+      "left_front_leg.ry": "if(rig_on_land, var.front * 8 * limb_speed * var.amp, left_front_leg.ry)",
+      "right_hind_leg.ry": "if(rig_on_land, -var.hind * 3 * limb_speed, right_hind_leg.ry)",
+      "left_hind_leg.ry": "if(rig_on_land, var.hind * 3 * limb_speed, left_hind_leg.ry)",
+      "right_front_leg.rz": "if(rig_on_land, right_front_leg.rz, -var.sw)",
+      "left_front_leg.rz": "if(rig_on_land, left_front_leg.rz, var.sw)",
+      "head.ty": "if(rig_has_egg, -1, 0)",
+      "body.ty": "if(rig_has_egg, -1, 0)",
+      "egg_belly.ty": "if(rig_has_egg, -1, 0)",
+      "right_hind_leg.ty": "if(rig_has_egg, -1, 0)",
+      "left_hind_leg.ty": "if(rig_has_egg, -1, 0)",
+      "right_front_leg.ty": "if(rig_has_egg, -1, 0)",
+      "left_front_leg.ty": "if(rig_has_egg, -1, 0)",
+      "egg_belly.sx": "if(rig_has_egg, 1, 0)",
+      "egg_belly.sy": "if(rig_has_egg, 1, 0)",
+      "egg_belly.sz": "if(rig_has_egg, 1, 0)"
+    }
+  ]
+}

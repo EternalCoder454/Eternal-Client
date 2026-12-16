@@ -673,6 +673,9 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set_bool(Param::RigAngry, info.bee.is_angry);
     inputs.set(Param::RigRoll, info.bee.roll_amount);
     inputs.set_bool(Param::RigStinger, info.bee.has_stinger);
+    inputs.set_bool(Param::RigOnLand, info.turtle.on_land);
+    inputs.set_bool(Param::RigLayingEgg, info.turtle.laying_egg);
+    inputs.set_bool(Param::RigHasEgg, info.turtle.has_egg);
     inputs
 }
 

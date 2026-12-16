@@ -377,3 +377,25 @@ write("bee", "Vanilla BeeModel.setupAnim.", [
     ("bone.ty", "if(var.bobbing, 0 - var.s * 0.9, 0)"),
     ("stinger.sx", "if(rig_stinger, 1, 0)"), ("stinger.sy", "if(rig_stinger, 1, 0)"), ("stinger.sz", "if(rig_stinger, 1, 0)"),
 ])
+
+# Turtle: the quadruped look and walk; on land the flippers paddle sideways
+# (faster laying an egg), in water they stroke; one carrying an egg sits a
+# pixel lower with its egg belly shown.
+on = "rig_on_land"
+e = [("var.lay", "if(rig_laying_egg, 4, 1)"), ("var.amp", "if(rig_laying_egg, 2, 1)"),
+     ("var.sp", "limb_swing * 5"), ("var.front", "cos(var.lay * var.sp)"), ("var.hind", "cos(var.sp)"),
+     ("var.sw", "cos(limb_swing * 0.6662 * 0.6) * (0.5 * limb_speed)"),
+     ("head.rx", "torad(head_pitch)"), ("head.ry", "torad(head_yaw)"),
+     ("right_hind_leg.rx", f"if({on}, {LEG.format('')}, var.sw)"),
+     ("left_hind_leg.rx", f"if({on}, {LEG.format(' + pi')}, -var.sw)"),
+     ("right_front_leg.rx", LEG.format(" + pi")), ("left_front_leg.rx", LEG.format("")),
+     ("right_front_leg.ry", f"if({on}, -var.front * 8 * limb_speed * var.amp, right_front_leg.ry)"),
+     ("left_front_leg.ry", f"if({on}, var.front * 8 * limb_speed * var.amp, left_front_leg.ry)"),
+     ("right_hind_leg.ry", f"if({on}, -var.hind * 3 * limb_speed, right_hind_leg.ry)"),
+     ("left_hind_leg.ry", f"if({on}, var.hind * 3 * limb_speed, left_hind_leg.ry)"),
+     ("right_front_leg.rz", f"if({on}, right_front_leg.rz, -var.sw)"),
+     ("left_front_leg.rz", f"if({on}, left_front_leg.rz, var.sw)")]
+for p in ["head", "body", "egg_belly", "right_hind_leg", "left_hind_leg", "right_front_leg", "left_front_leg"]:
+    e.append((f"{p}.ty", "if(rig_has_egg, -1, 0)"))
+e += [(f"egg_belly.s{a}", "if(rig_has_egg, 1, 0)") for a in "xyz"]
+write("turtle", "Vanilla TurtleModel.setupAnim over QuadrupedModel's.", e)

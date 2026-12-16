@@ -3737,14 +3737,7 @@ impl EntityRenderer {
             AnimationType::Bee => rig("bee"),
             AnimationType::Parrot => rig("parrot"),
             AnimationType::Dolphin => rig("dolphin"),
-            AnimationType::Turtle => entity_model::compute_turtle_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                &info.turtle,
-            ),
+            AnimationType::Turtle => rig("turtle"),
             AnimationType::Sniffer => entity_model::compute_sniffer_anim(
                 model,
                 info.head_x_rot_deg,

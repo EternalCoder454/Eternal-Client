@@ -55,6 +55,7 @@ const RIGS: &[(&str, &str)] = &[
     ("boat", include_str!("../rigs/boat.jpm")),
     ("parrot", include_str!("../rigs/parrot.jpm")),
     ("bee", include_str!("../rigs/bee.jpm")),
+    ("turtle", include_str!("../rigs/turtle.jpm")),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -622,6 +623,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_turtle_rig_poses_as_vanilla() {
+        let mut rng = Rng(97);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        for (baby, model) in [
+            (false, em::bake_turtle_model()),
+            (true, em::bake_baby_turtle_model()),
+        ] {
+            for mut c in cases() {
+                let t = em::TurtleAnims {
+                    on_land: flip(&mut rng),
+                    laying_egg: flip(&mut rng),
+                    // `!isBaby() && hasEgg()`.
+                    has_egg: !baby && flip(&mut rng),
+                };
+                c.inputs.set_bool(Param::RigOnLand, t.on_land);
+                c.inputs.set_bool(Param::RigLayingEgg, t.laying_egg);
+                c.inputs.set_bool(Param::RigHasEgg, t.has_egg);
+                let rust = em::compute_turtle_anim(&model, c.pitch, c.yaw, c.swing, c.speed, &t);
+                assert_same("turtle", &model, &pose("turtle", &model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -653,6 +678,7 @@ mod tests {
             ),
             ("parrot", em::bake_parrot_model()),
             ("bee", em::bake_bee_model()),
+            ("turtle", em::bake_turtle_model()),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),

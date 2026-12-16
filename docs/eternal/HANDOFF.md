@@ -139,10 +139,10 @@ Splitting `app/` further isn't planned: it is the program.
    settings screens onto nodes, then text shaping/i18n), WASM plugins
    (done: `eternal-wasm` + `eternal-wasm-sdk`, see ETERNAL.md "WebAssembly
    plugins"),
-   data-driven entity rigs (2026-12-16: 30 of 52 vanilla poses are
+   data-driven entity rigs (2026-12-16: 31 of 52 vanilla poses are
    `eternal-models/rigs/*.jpm` run by the CEM expression engine, each
    tested equal to the old Rust pose; see ETERNAL.md "Entity rigs as data"
-   for the 22 still in Rust and how to port one), sandboxed plugins,
+   for the 21 still in Rust and how to port one), sandboxed plugins,
    out-of-process singleplayer, native audio mixer.
 5. **Backlog (still open):** hosting a world for friends without a paid
    server (UPnP first, playit.gg fallback; the owner rejected a paid VPS);

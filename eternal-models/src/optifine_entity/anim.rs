@@ -296,9 +296,15 @@ pub enum Param {
     RigRoll,
     /// Eternal, rigs only: a bee still has its stinger.
     RigStinger,
+    /// Eternal, rigs only: a turtle on land.
+    RigOnLand,
+    /// Eternal, rigs only: a turtle laying an egg.
+    RigLayingEgg,
+    /// Eternal, rigs only: a turtle carrying an egg.
+    RigHasEgg,
 }
 
-const PARAMS: [(&str, Param); 108] = [
+const PARAMS: [(&str, Param); 111] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -407,6 +413,9 @@ const PARAMS: [(&str, Param); 108] = [
     ("rig_angry", Param::RigAngry),
     ("rig_roll", Param::RigRoll),
     ("rig_stinger", Param::RigStinger),
+    ("rig_on_land", Param::RigOnLand),
+    ("rig_laying_egg", Param::RigLayingEgg),
+    ("rig_has_egg", Param::RigHasEgg),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.
