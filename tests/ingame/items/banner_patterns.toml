@@ -1,0 +1,32 @@
+# A banner's and a shield's `banner_patterns` draw on the item, over the
+# base dye (`BannerSpecialRenderer`, `ShieldSpecialRenderer`): in the hotbar
+# and held.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/item replace entity @s hotbar.0 with minecraft:white_banner[banner_patterns=[{pattern:\"minecraft:creeper\",color:\"black\"},{pattern:\"minecraft:border\",color:\"red\"}]]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.1 with minecraft:shield[base_color=\"blue\",banner_patterns=[{pattern:\"minecraft:cross\",color:\"yellow\"}]]"
+
+[[step]]
+chat = "/item replace entity @s hotbar.2 with minecraft:shield"
+
+[[step]]
+chat = "/item replace entity @s weapon.offhand with minecraft:shield[base_color=\"lime\",banner_patterns=[{pattern:\"minecraft:creeper\",color:\"black\"}]]"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+deterministic = true
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "hotbar"

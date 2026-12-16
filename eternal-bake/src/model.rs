@@ -977,8 +977,8 @@ pub fn bake_item_models(
 
     // `ShieldSpecialRenderer` with its default transformation, scale
     // (1, -1, -1).
-    // TODO: banner patterns (`Sheets.SHIELD_BASE` under the pattern layers)
-    // and the enchantment glint.
+    // A shield with patterns or a base colour draws as a variant of this
+    // (`banner_items`).
     let shield = resolve_model("item/shield", inputs, &mut model_cache);
     let model = bake_entity_item_model(
         &bake_shield_model(),

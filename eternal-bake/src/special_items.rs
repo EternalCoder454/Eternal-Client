@@ -7,9 +7,11 @@
 //! draw in the inventory, the hotbar, in hand and on the ground. Chests,
 //! skulls, the shield and the pot are baked in `model.rs`.
 //!
-//! TODO: a banner's `banner_patterns` layers (they need the registries at
-//! draw time; the base colour draws), a held trident's special model, and a
-//! statue's `block_state` pose (the item always stands).
+//! A banner's `banner_patterns` layers draw as a variant of its mesh
+//! (`banner_items`).
+//!
+//! TODO: a held trident's special model, and a statue's `block_state` pose
+//! (the item always stands).
 
 use eternal_models::block_entity_model::{BANNER_FLAG, bake_banner_models};
 use eternal_models::block_entity_model_more::bake_conduit_models;

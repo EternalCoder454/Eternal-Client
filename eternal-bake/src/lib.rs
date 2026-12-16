@@ -3,6 +3,7 @@
 //! and multiparts, item definitions and their trees, custom item textures
 //! (OptiFine CIT), and the biome colormaps the models tint with.
 
+pub mod banner_items;
 pub mod cit;
 pub mod colormap;
 pub mod item_model;

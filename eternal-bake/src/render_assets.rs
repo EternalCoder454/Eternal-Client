@@ -348,6 +348,12 @@ impl BlockRenderAssets {
         if let Some(composed) = self.composed(name) {
             return composed.model.clone().map(Cow::Owned);
         }
+        let pattern_base = crate::banner_items::variant_base(name);
+        if pattern_base != name {
+            let plain = self.item_models.get(pattern_base)?;
+            let palette = self.item_tint_palette(pattern_base, None, None).len() as u32;
+            return crate::banner_items::variant_model(plain, name, palette).map(Cow::Owned);
+        }
         let plain = self.item_models.get(model::pot_item_base(name))?;
         model::pot_item_variant(plain, name).map(Cow::Owned)
     }
@@ -389,6 +395,13 @@ impl BlockRenderAssets {
             && let Some(key) = stack
                 .component::<PotDecorations>()
                 .and_then(|decorations| model::pot_item_key(&decorations))
+        {
+            resolved.model = key;
+        }
+        // Eternal: a banner's or shield's patterns.
+        if resolved.special
+            && self.item_models.contains_key(&resolved.model)
+            && let Some(key) = crate::banner_items::variant_key(&resolved.model, stack)
         {
             resolved.model = key;
         }
@@ -493,6 +506,12 @@ impl BlockRenderAssets {
                 .map(|source| evaluate_item_tint(source, stack, team_color))
                 .collect()
         };
+        let pattern_base = crate::banner_items::variant_base(name);
+        if pattern_base != name {
+            let mut palette = self.item_tint_palette(pattern_base, stack, team_color);
+            palette.extend(crate::banner_items::variant_palette(name));
+            return palette;
+        }
         match self.item_tint_sources.get(name) {
             Some(sources) => evaluate(sources),
             None => self
@@ -504,7 +523,7 @@ impl BlockRenderAssets {
 
     pub fn get_item_gui_transform(&self, name: &str) -> model::DisplayTransform {
         self.item_gui_transforms
-            .get(model::pot_item_base(name))
+            .get(item_variant_base(name))
             .copied()
             .or_else(|| self.composed(name).map(|c| c.gui_transform))
             .unwrap_or(model::DisplayTransform::IDENTITY)
@@ -512,7 +531,7 @@ impl BlockRenderAssets {
 
     pub fn get_item_ground_transform(&self, name: &str) -> Option<glam::Mat4> {
         self.item_ground_transforms
-            .get(model::pot_item_base(name))
+            .get(item_variant_base(name))
             .copied()
             .or_else(|| self.composed(name).and_then(|c| c.ground_transform))
     }
@@ -640,8 +659,14 @@ impl BlockRenderAssets {
         let quad_textures =
             models.flat_map(|model| model.quads.iter().map(|quad| quad.texture.name()));
         let pot_patterns = model::POT_PATTERN_TEXTURES.iter().map(String::as_str);
+        let banner_patterns = crate::banner_items::PATTERN_TEXTURES
+            .iter()
+            .map(String::as_str);
 
-        face_textures.chain(quad_textures).chain(pot_patterns)
+        face_textures
+            .chain(quad_textures)
+            .chain(pot_patterns)
+            .chain(banner_patterns)
     }
 }
 
@@ -1221,4 +1246,10 @@ mod composed_items_tests {
         items.insert(&format!("tank#c{}", COMPOSED_ITEMS_KEPT + 9), item());
         assert_eq!(items.order.len(), COMPOSED_ITEMS_KEPT);
     }
+}
+
+/// The plain mesh a decorated pot's or patterned banner's variant is of,
+/// for what it shares with it.
+fn item_variant_base(name: &str) -> &str {
+    model::pot_item_base(crate::banner_items::variant_base(name))
 }
