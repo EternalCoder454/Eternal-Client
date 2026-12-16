@@ -161,8 +161,16 @@ tools/eternal-release.sh 0.2.0 26.4
 ```
 
 It builds Linux and Windows (zig and `cargo-zigbuild` for the latter),
-packs `eternal-client-linux-x64.zip`, `eternal-client-windows-x64.zip` and
-`sha256sums.txt`, tags and pushes `eternal-v0.2.0+26.4`, and creates the
-release with them. It needs a Forgejo access token with `write:repository`
+packs `eternal-client-linux-x64.zip`, `eternal-client-windows-x64.zip`,
+the Windows installer `EternalClient-Setup.msi` and `sha256sums.txt`, tags
+and pushes `eternal-v0.2.0+26.4`, and creates the release with them.
+
+Windows players install with `EternalClient-Setup.msi`: it puts the
+launcher in Program Files with Start Menu and Desktop shortcuts, and the
+launcher downloads the game from the newest release and keeps it current.
+`tools/windows/build-launcher.sh <version>` builds the installer alone. It
+cross-builds the launcher and needs Fedora's `msitools`, `vkd3d-compiler`
+and `mingw64-binutils` (for `wixl`, GPUI's Direct3D shaders and its
+Windows manifest); the script's header says where it looks for them. It needs a Forgejo access token with `write:repository`
 in `~/.config/eternal-client/forgejo-token`. Players need no account, so the
 server has to let anyone read the repository and its releases.

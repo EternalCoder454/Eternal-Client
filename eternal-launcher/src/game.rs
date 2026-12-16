@@ -5,6 +5,11 @@
 //! `build.json` naming the build, under the launcher folder's `dist`.
 //! Installing copies that build to `game` and downloads the assets; a staged
 //! build other than the installed one is an update.
+//!
+//! Eternal: a player's install has nothing staged locally. There the
+//! launcher asks the Eterneon server for its newest release ([`Release`]);
+//! one the installed build isn't is an update, downloaded into `dist` when
+//! the player installs it.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,7 +17,86 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+pub const GAME_BINARY: &str = "eternal-client-game.exe";
+#[cfg(not(windows))]
 pub const GAME_BINARY: &str = "eternal-client-game";
+
+/// Eternal: the newest release on the server, for a player's install.
+pub type Release = Arc<pomme_install::client::Release>;
+
+/// A build id from a published release rather than a local build.
+fn is_release_id(id: &str) -> bool {
+    id.starts_with("eternal-v") || id.starts_with("nightly-")
+}
+
+/// Whether this install takes releases: nothing staged locally by
+/// `scripts/install.sh`, only release builds if anything.
+pub fn takes_releases() -> bool {
+    build_in(&staged_dir()).is_none_or(|b| is_release_id(&b.build))
+}
+
+fn http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("eternal-client")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// The newest release, when this install takes releases.
+pub async fn latest_release() -> Result<Option<Release>, String> {
+    if !takes_releases() {
+        return Ok(None);
+    }
+    let release =
+        pomme_install::client::latest_release(&http()?, pomme_install::client::Channel::Stable)
+            .await?;
+    Ok(Some(Arc::new(release)))
+}
+
+/// The binary's name inside a release zip.
+fn zip_binary() -> &'static str {
+    if cfg!(windows) {
+        "Eternal Client.exe"
+    } else {
+        "eternal-client"
+    }
+}
+
+/// Downloads `release` into `dist`, as `scripts/install.sh` would stage it.
+async fn stage_release(
+    release: &pomme_install::client::Release,
+    progress: &Arc<Mutex<pomme_install::Progress>>,
+) -> Result<(), String> {
+    let sink = progress.clone();
+    let zip = pomme_install::client::download(
+        &http()?,
+        release,
+        pomme_install::client::platform_zip()?,
+        &move |p| *sink.lock().unwrap() = p,
+    )
+    .await?;
+    let temp = root().join("dist.download");
+    let _ = std::fs::remove_dir_all(&temp);
+    pomme_install::client::extract_flat(&zip, &temp)?;
+    let failed = |e: std::io::Error| format!("Couldn't stage the download: {e}");
+    std::fs::rename(temp.join(zip_binary()), temp.join(GAME_BINARY)).map_err(failed)?;
+    let id = release.id();
+    let version =
+        pomme_install::client::Build::parse(id).map_or_else(|| id.to_owned(), |b| b.to_string());
+    let build = Build {
+        version,
+        build: id.to_owned(),
+    };
+    std::fs::write(
+        temp.join("build.json"),
+        serde_json::to_string_pretty(&build).map_err(|e| e.to_string())?,
+    )
+    .map_err(failed)?;
+    let _ = std::fs::remove_dir_all(staged_dir());
+    std::fs::rename(&temp, staged_dir()).map_err(failed)?;
+    Ok(())
+}
 
 /// One client build, as `build.json` names it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,7 +174,23 @@ fn assets_installed() -> bool {
 }
 
 pub fn state() -> State {
-    match (build_in(&installed_dir()), build_in(&staged_dir())) {
+    state_with(None)
+}
+
+/// The state, with the newest release when one is known: a release the
+/// installed build isn't counts as staged.
+pub fn state_with(release: Option<&Release>) -> State {
+    let mut staged = build_in(&staged_dir());
+    if let Some(release) = release
+        && staged.as_ref().is_none_or(|s| s.build != release.id())
+    {
+        staged = Some(Build {
+            version: pomme_install::client::Build::parse(release.id())
+                .map_or_else(|| release.id().to_owned(), |b| b.to_string()),
+            build: release.id().to_owned(),
+        });
+    }
+    match (build_in(&installed_dir()), staged) {
         (None, None) => State::NoBuild,
         (None, Some(_)) => State::NotInstalled,
         (Some(_), _) if !assets_installed() => State::NotInstalled,
@@ -103,7 +203,10 @@ pub fn state() -> State {
 
 /// Copies the staged build in (when there is one) and downloads whatever
 /// assets are missing, reporting through `progress`.
-pub async fn install(progress: Arc<Mutex<pomme_install::Progress>>) -> Result<(), String> {
+pub async fn install(
+    progress: Arc<Mutex<pomme_install::Progress>>,
+    release: Option<Release>,
+) -> Result<(), String> {
     let report = |done, total, status: &str| {
         *progress.lock().unwrap() = pomme_install::Progress {
             done,
@@ -111,6 +214,14 @@ pub async fn install(progress: Arc<Mutex<pomme_install::Progress>>) -> Result<()
             status: status.into(),
         };
     };
+    // Eternal: a release newer than what's installed comes down first.
+    if let Some(release) = release
+        && build_in(&installed_dir()).is_none_or(|b| b.build != release.id())
+        && build_in(&staged_dir()).is_none_or(|b| b.build != release.id())
+    {
+        report(0, 1, "Downloading Eternal Client…");
+        stage_release(&release, &progress).await?;
+    }
     if build_in(&staged_dir()).is_some() {
         report(0, 1, "Installing the game…");
         copy_build(&staged_dir(), &installed_dir())
@@ -119,10 +230,7 @@ pub async fn install(progress: Arc<Mutex<pomme_install::Progress>>) -> Result<()
         return Err("No game build to install: run scripts/install.sh first.".into());
     }
     let layout = pomme_dirs::layout();
-    let http = reqwest::Client::builder()
-        .user_agent("eternal-client")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let http = http()?;
     let sink = progress.clone();
     pomme_install::install(
         &http,
@@ -138,6 +246,14 @@ pub async fn install(progress: Arc<Mutex<pomme_install::Progress>>) -> Result<()
 /// running game keeps its own.
 fn copy_build(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
+    // Eternal: the files a release zip carries beside the binary (the
+    // OpenAL library on Linux).
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let name = entry.file_name();
+        if name != GAME_BINARY && name != "build.json" && entry.path().is_file() {
+            std::fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
     let temp = to.join(format!("{GAME_BINARY}.new"));
     std::fs::copy(from.join(GAME_BINARY), &temp)?;
     #[cfg(unix)]

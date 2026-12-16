@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Eternal Client's Windows installer: the launcher, with Start Menu and
+  Desktop shortcuts. The launcher downloads the game itself and keeps it
+  current. Built by tools/windows/build-launcher.sh with wixl (msitools).
+
+  UpgradeCode must never change: a new MSI replaces the old install only
+  while it stays the same.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Eternal Client"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="Eternal Client"
+           UpgradeCode="0C462BBC-ED14-44BD-B730-18EF683760C3">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="Eternal Client launcher"
+             Comments="Installs the Eternal Client launcher." />
+    <MajorUpgrade DowngradeErrorMessage="A newer Eternal Client is already installed." />
+    <Media Id="1" Cabinet="eternal.cab" EmbedCab="yes" />
+
+    <Icon Id="EternalIcon.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="EternalIcon.ico" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Eternal Client">
+          <Component Id="Launcher" Guid="4B590CCB-4F24-448C-9A66-AF6D1266B348" Win64="yes">
+            <File Id="LauncherExe" Name="Eternal Client.exe" Source="$(var.Exe)" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="0F6DD0EB-E25B-48FB-ADDA-406773F25349">
+          <Shortcut Id="StartMenuLauncher"
+                    Name="Eternal Client"
+                    Description="Start Eternal Client"
+                    Target="[INSTALLDIR]Eternal Client.exe"
+                    WorkingDirectory="INSTALLDIR"
+                    Icon="EternalIcon.ico" />
+          <RegistryValue Root="HKCU" Key="Software\Eternal Client" Name="StartMenuShortcut"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="1982E7EE-458F-4C43-9E5E-D7554FC7A4E8">
+          <Shortcut Id="DesktopLauncher"
+                    Name="Eternal Client"
+                    Description="Start Eternal Client"
+                    Target="[INSTALLDIR]Eternal Client.exe"
+                    WorkingDirectory="INSTALLDIR"
+                    Icon="EternalIcon.ico" />
+          <RegistryValue Root="HKCU" Key="Software\Eternal Client" Name="DesktopShortcut"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="Eternal Client" Level="1">
+      <ComponentRef Id="Launcher" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>

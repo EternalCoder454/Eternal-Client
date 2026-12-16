@@ -90,6 +90,10 @@ struct Launcher {
     _log_events: Subscription,
     /// The window was closed while the game ran: quit once it exits.
     quit_after_game: bool,
+    /// Eternal: the newest release on the server, for a player's install.
+    release: Option<game::Release>,
+    /// Eternal: the release check is still running.
+    checking: bool,
 }
 
 impl Launcher {
@@ -125,14 +129,39 @@ impl Launcher {
             log_open: false,
             _log_events: log_events,
             quit_after_game: false,
+            release: None,
+            checking: false,
         };
         launcher.refresh();
+        launcher.check_release(cx);
         launcher
+    }
+
+    /// Eternal: asks the server for its newest release, in the background.
+    fn check_release(&mut self, cx: &mut Context<Self>) {
+        if self.checking || !game::takes_releases() {
+            return;
+        }
+        self.checking = true;
+        let task = runtime().spawn(game::latest_release());
+        cx.spawn(async move |this, cx| {
+            let result = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let _ = this.update(cx, |this, cx| {
+                this.checking = false;
+                match result {
+                    Ok(release) => this.release = release,
+                    Err(e) => this.say(format!("Couldn't check for updates: {e}"), true),
+                }
+                this.refresh();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Rereads what the game may have changed: its install and accounts.
     fn refresh(&mut self) {
-        self.state = game::state();
+        self.state = game::state_with(self.release.as_ref());
         self.accounts = crate::accounts::all();
         let known = |uuid: &String| self.accounts.iter().any(|a| &a.uuid == uuid);
         if !self.settings.account.as_ref().is_some_and(known) {
@@ -164,6 +193,10 @@ impl Launcher {
         match self.state {
             State::NotInstalled | State::UpdateAvailable { .. } => self.install(cx),
             State::Ready(_) => self.play(cx),
+            State::NoBuild if game::takes_releases() => {
+                self.say("Looking for the newest Eternal Client…", false);
+                self.check_release(cx);
+            }
             State::NoBuild => self.say(
                 "There's no game build to install yet: run scripts/install.sh in the \
                  Eternal Client folder.",
@@ -177,7 +210,7 @@ impl Launcher {
         let progress = Arc::new(Mutex::new(pomme_install::Progress::default()));
         self.busy = Busy::Installing(progress.clone());
         self.status = None;
-        let task = runtime().spawn(game::install(progress));
+        let task = runtime().spawn(game::install(progress, self.release.clone()));
         cx.spawn(async move |this, cx| {
             // Repaint the progress bar until the install ends.
             let ticker = this.clone();
@@ -731,6 +764,7 @@ impl Launcher {
                         format!("Game Version: {} → {}", installed.version, staged.label())
                     }
                     State::NotInstalled => "Not installed yet".into(),
+                    State::NoBuild if self.checking => "Checking for the newest build…".into(),
                     State::NoBuild => "No game build staged".into(),
                 };
                 div()

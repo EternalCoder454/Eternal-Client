@@ -10,6 +10,8 @@
 # version and check for updates, then packs
 #   eternal-client-linux-x64.zip     eternal-client, libopenal.so
 #   eternal-client-windows-x64.zip   Eternal Client.exe, README.txt
+#   EternalClient-Setup.msi          the Windows launcher's installer
+#                                    (tools/windows/build-launcher.sh)
 #   sha256sums.txt
 # tags the commit, pushes the tag, and creates the release with the three
 # files. A file's name in a zip must stay the same from release to release:
@@ -65,10 +67,14 @@ on start, the client checks for a newer release, updates these files and
 restarts itself.
 EOF
 
+echo "== Windows launcher installer"
+"$repo/tools/windows/build-launcher.sh" "$version" "$out"
+
 echo "== Packing"
 (cd "$out/linux" && zip -q -9 ../eternal-client-linux-x64.zip ./*)
 (cd "$out/windows" && zip -q -9 ../eternal-client-windows-x64.zip ./*)
-(cd "$out" && sha256sum eternal-client-linux-x64.zip eternal-client-windows-x64.zip >sha256sums.txt)
+(cd "$out" && sha256sum eternal-client-linux-x64.zip eternal-client-windows-x64.zip \
+    EternalClient-Setup.msi >sha256sums.txt)
 cat "$out/sha256sums.txt"
 
 echo "== Publishing $tag"
@@ -80,7 +86,8 @@ git -C "$repo" push "$remote" "refs/tags/$tag"
 body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": "Eternal Client " + sys.argv[2] + " for Minecraft " + sys.argv[3] + ".", "target_commitish": sys.argv[4]}))' "$tag" "$version" "$minecraft" "$commit")
 release=$(curl -sSf -H @"$header" -H 'Content-Type: application/json' -d "$body" "$api/releases")
 id=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-for file in eternal-client-linux-x64.zip eternal-client-windows-x64.zip sha256sums.txt; do
+for file in eternal-client-linux-x64.zip eternal-client-windows-x64.zip EternalClient-Setup.msi \
+    sha256sums.txt; do
     curl -sSf -H @"$header" -F "attachment=@$out/$file" "$api/releases/$id/assets?name=$file" >/dev/null
     echo "uploaded $file"
 done
