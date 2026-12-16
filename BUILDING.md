@@ -35,13 +35,19 @@ before running client builds or `just client-pre-pr`.
 For builds run from an editor or agent, launch it from the configured environment
 so its build processes inherit the SDK variables.
 
-Clone with submodules, since singleplayer builds SteelMC by default:
+Clone with submodules, since singleplayer builds SteelMC by default. Eternal
+Client's SteelMC (upstream plus Eternal's patches) lives next to this
+repository on the same server, and the submodule follows the URL you cloned
+with:
 
 ```bash
-git clone --recurse-submodules https://github.com/PommeMC/Client.git
+git clone --recurse-submodules ssh://git@repository.eterneon.net:2222/eterneon/Eternal-Client.git
+cd Eternal-Client
 # or, on an existing clone
 git submodule update --init
 ```
+
+The development branch is `eternal-client`.
 
 SteelMC's first build downloads the Minecraft server jar and generates registry
 source, so expect it to take a while. To skip building it (the submodule must

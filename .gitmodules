@@ -1,4 +1,5 @@
 [submodule "third_party/SteelMC"]
 	path = third_party/SteelMC
-	url = https://github.com/Steel-Foundation/SteelMC.git
-	shallow = true
+	# Eternal: our SteelMC (upstream plus Eternal's patches), next to this
+	# repository on the same server; relative, so it follows the clone's URL.
+	url = ../SteelMC.git
