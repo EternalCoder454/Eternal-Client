@@ -9,7 +9,7 @@ pub mod chunk;
 pub mod clock;
 pub mod environment;
 pub mod level;
-pub mod light;
+pub use eternal_world::light; // Eternal: in eternal-world (2026-12-15)
 // Eternal: filled maps.
 pub mod map;
 pub mod piston;
@@ -18,4 +18,4 @@ pub mod spawner;
 pub mod tick_rate;
 pub mod waypoints;
 
-pub(crate) mod chunk_reader;
+pub(crate) use eternal_world::chunk_reader; // Eternal: in eternal-world

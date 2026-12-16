@@ -8,10 +8,10 @@
 
 use pomme_block::BlockState;
 
-use crate::world::block;
-use crate::world::chunk::{Chunk, SectionBlocks};
+use crate::block;
+use crate::chunk::{Chunk, SectionBlocks};
 
-pub(crate) struct ChunkSkyLightSources {
+pub struct ChunkSkyLightSources {
     /// `level.getMinY() - 1`; the stored value for fully open columns.
     min_y: i32,
     /// Lowest full-sky Y per column, indexed `x + z * 16`.
@@ -283,7 +283,7 @@ mod tests {
         ];
         let mut rng = fastrand::Rng::with_seed(7);
         for _ in 0..40 {
-            let store = crate::world::chunk::ChunkStore::with_origin_chunk();
+            let store = crate::chunk::ChunkStore::<()>::with_origin_chunk();
             let min_y = store.min_y();
             for section in 0..store.section_count() {
                 let base = min_y + section * 16;

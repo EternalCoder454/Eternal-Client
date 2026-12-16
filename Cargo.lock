@@ -1873,8 +1873,12 @@ dependencies = [
 name = "eternal-world"
 version = "0.1.0"
 dependencies = [
+ "crossbeam-channel",
+ "eternal-core",
+ "fastrand",
  "flate2",
  "glam",
+ "parking_lot 0.13.0",
  "pomme-block",
  "pomme-protocol",
  "pomme-registry",

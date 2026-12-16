@@ -18,7 +18,7 @@ use super::queue::Dir;
 
 /// A block position in the light engine's world space.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct LightPos {
+pub struct LightPos {
     pub x: i32,
     pub y: i32,
     pub z: i32,
@@ -41,7 +41,7 @@ impl LightPos {
 
 /// A 16³ light section position in section coordinates.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct SectionKey {
+pub struct SectionKey {
     pub x: i32,
     pub y: i32,
     pub z: i32,
@@ -101,7 +101,7 @@ mod section_state {
 /// Storage hook points vanilla implements via subclassing (`onNodeAdded` /
 /// `onNodeRemoved` / `createDataLayer`); the sky engine overrides them, block
 /// light uses [`NoHooks`].
-pub(crate) trait StorageHooks {
+pub trait StorageHooks {
     fn on_node_added(&mut self, _key: SectionKey) {}
 
     fn on_node_removed(&mut self, _core: &StorageCore, _key: SectionKey) {}
@@ -114,11 +114,11 @@ pub(crate) trait StorageHooks {
     }
 }
 
-pub(crate) struct NoHooks;
+pub struct NoHooks;
 
 impl StorageHooks for NoHooks {}
 
-pub(crate) struct StorageCore {
+pub struct StorageCore {
     section_states: HashMap<SectionKey, u8>,
     columns_with_sources: HashSet<(i32, i32)>,
     /// The engine-side (vanilla "updating") layers; the visible side is the
@@ -127,9 +127,9 @@ pub(crate) struct StorageCore {
     queued: HashMap<SectionKey, DataLayer>,
     to_remove: HashSet<SectionKey>,
     /// Sections whose layer bytes changed since the last publish.
-    pub(crate) changed_sections: HashSet<SectionKey>,
+    pub changed_sections: HashSet<SectionKey>,
     /// Sections whose rendered light may have changed (remesh scope).
-    pub(crate) affected_sections: HashSet<SectionKey>,
+    pub affected_sections: HashSet<SectionKey>,
     has_inconsistencies: bool,
 }
 
@@ -149,7 +149,7 @@ impl StorageCore {
 
     /// Eternal: hands back the room maps and sets kept from a bigger world.
     pub fn shrink(&mut self) {
-        use crate::shrink::ShrinkSparse;
+        use eternal_core::shrink::ShrinkSparse;
         self.section_states.shrink_sparse();
         self.columns_with_sources.shrink_sparse();
         self.updating.shrink_sparse();

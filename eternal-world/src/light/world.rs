@@ -11,10 +11,10 @@ use pomme_block::BlockState;
 
 use super::fast_hash::Map as HashMap;
 use super::storage::LightPos;
-use crate::world::block::BlockStateTable;
-use crate::world::chunk::Chunk;
+use crate::block::BlockStateTable;
+use crate::chunk::Chunk;
 
-pub(crate) trait LightBlockGetter {
+pub trait LightBlockGetter {
     fn block_state_table(&self) -> BlockStateTable;
 
     fn state(&self, pos: LightPos) -> BlockState;
@@ -28,7 +28,7 @@ type CacheEntry = ((i32, i32), Option<Arc<RwLock<Chunk>>>);
 
 /// The light thread's view of the level: the loaded chunks, shared with the
 /// game thread that edits them.
-pub(crate) struct LightWorld {
+pub struct LightWorld {
     block_state_table: BlockStateTable,
     chunks: HashMap<(i32, i32), Arc<RwLock<Chunk>>>,
     bedrock: BlockState,
@@ -64,7 +64,7 @@ impl LightWorld {
         self.chunks.remove(&pos);
         self.clear_cache();
         // Eternal: a teleport leaves the map at its peak size.
-        crate::shrink::ShrinkSparse::shrink_sparse(&mut self.chunks);
+        eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.chunks);
     }
 
     pub fn chunk(&self, pos: (i32, i32)) -> Option<Arc<RwLock<Chunk>>> {

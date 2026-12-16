@@ -8,7 +8,7 @@
 /// Vanilla `Direction` in ordinal order; opposites pair as `ordinal ^ 1`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
-pub(crate) enum Dir {
+pub enum Dir {
     Down = 0,
     Up = 1,
     North = 2,
@@ -50,20 +50,17 @@ const FLAG_INCREASE_FROM_EMISSION: u64 = 2048;
 
 /// `decreaseAllDirections(1)`: re-pull neighbor light into a node whose own
 /// level didn't drop.
-pub(crate) const PULL_LIGHT_IN_ENTRY: u64 = with_level(DIRECTIONS_MASK, 1);
+pub const PULL_LIGHT_IN_ENTRY: u64 = with_level(DIRECTIONS_MASK, 1);
 
-pub(crate) const fn decrease_all_directions(old_from_level: u8) -> u64 {
+pub const fn decrease_all_directions(old_from_level: u8) -> u64 {
     with_level(DIRECTIONS_MASK, old_from_level)
 }
 
-pub(crate) const fn decrease_skip_one_direction(old_from_level: u8, skip: Dir) -> u64 {
+pub const fn decrease_skip_one_direction(old_from_level: u8, skip: Dir) -> u64 {
     with_level(without_direction(DIRECTIONS_MASK, skip), old_from_level)
 }
 
-pub(crate) const fn increase_light_from_emission(
-    new_from_level: u8,
-    from_empty_shape: bool,
-) -> u64 {
+pub const fn increase_light_from_emission(new_from_level: u8, from_empty_shape: bool) -> u64 {
     let mut data = DIRECTIONS_MASK | FLAG_INCREASE_FROM_EMISSION;
     if from_empty_shape {
         data |= FLAG_FROM_EMPTY_SHAPE;
@@ -71,7 +68,7 @@ pub(crate) const fn increase_light_from_emission(
     with_level(data, new_from_level)
 }
 
-pub(crate) const fn increase_skip_one_direction(
+pub const fn increase_skip_one_direction(
     new_from_level: u8,
     from_empty_shape: bool,
     skip: Dir,
@@ -83,7 +80,7 @@ pub(crate) const fn increase_skip_one_direction(
     with_level(data, new_from_level)
 }
 
-pub(crate) const fn increase_only_one_direction(
+pub const fn increase_only_one_direction(
     new_from_level: u8,
     from_empty_shape: bool,
     dir: Dir,
@@ -95,19 +92,19 @@ pub(crate) const fn increase_only_one_direction(
     with_level(with_direction(data, dir), new_from_level)
 }
 
-pub(crate) fn get_from_level(entry: u64) -> u8 {
+pub fn get_from_level(entry: u64) -> u8 {
     (entry & LEVEL_MASK) as u8
 }
 
-pub(crate) fn is_from_empty_shape(entry: u64) -> bool {
+pub fn is_from_empty_shape(entry: u64) -> bool {
     entry & FLAG_FROM_EMPTY_SHAPE != 0
 }
 
-pub(crate) fn is_increase_from_emission(entry: u64) -> bool {
+pub fn is_increase_from_emission(entry: u64) -> bool {
     entry & FLAG_INCREASE_FROM_EMISSION != 0
 }
 
-pub(crate) fn should_propagate_in_direction(entry: u64, dir: Dir) -> bool {
+pub fn should_propagate_in_direction(entry: u64, dir: Dir) -> bool {
     entry & (1 << (dir as usize + 4)) != 0
 }
 

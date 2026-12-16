@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 description = "The client's world core: block state tables, per-state rules and shapes, positions and directions"
 
 [dependencies]
+crossbeam-channel = "0.5"
+eternal-core = { path = "../eternal-core" }
+parking_lot = "0.13"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 glam = { workspace = true }
 pomme-block = { path = "../pomme-block" }
@@ -17,10 +20,15 @@ thiserror = { workspace = true }
 time = { version = "0.3", features = ["local-offset"] }
 tracing = { workspace = true }
 
+[dev-dependencies]
+fastrand = "2"
+
 [build-dependencies]
 flate2 = "1"
 
 [features]
+# Memory summaries for the client's test harness.
+test-harness = []
 # Table constructors for the client's CPU benchmarks.
 cpu-bench = []
 # Table and tag constructors for the client's unit tests.

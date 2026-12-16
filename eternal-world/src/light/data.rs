@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-pub(crate) const LAYER_BYTES: usize = 2048;
+pub const LAYER_BYTES: usize = 2048;
 
 #[derive(Clone)]
-pub(crate) struct DataLayer {
+pub struct DataLayer {
     data: Option<Arc<[u8; LAYER_BYTES]>>,
     default: u8,
 }

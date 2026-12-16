@@ -11,12 +11,12 @@
 
 use std::hash::{BuildHasherDefault, Hasher};
 
-pub(crate) type Map<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FastHasher>>;
-pub(crate) type Set<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
+pub type Map<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FastHasher>>;
+pub type Set<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
 
 const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 
-pub(crate) struct FastHasher {
+pub struct FastHasher {
     hash: u64,
     /// Tests only: hash with std's SipHash instead, to light a world the
     /// way the engine did before and compare.
@@ -80,16 +80,16 @@ impl Hasher for FastHasher {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use std::cell::Cell;
 
     thread_local! {
         /// Maps made on this thread while set hash as std's do.
-        pub(crate) static USE_SIP: Cell<bool> = const { Cell::new(false) };
+        pub static USE_SIP: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Runs `f` with the light engine's maps hashing as before.
-    pub(crate) fn with_std_hashing<T>(f: impl FnOnce() -> T) -> T {
+    pub fn with_std_hashing<T>(f: impl FnOnce() -> T) -> T {
         USE_SIP.with(|sip| sip.set(true));
         let out = f();
         USE_SIP.with(|sip| sip.set(false));

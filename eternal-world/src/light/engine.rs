@@ -10,7 +10,7 @@ use super::queue as entry;
 use super::storage::{LightPos, StorageCore};
 use super::world::LightBlockGetter;
 
-pub(crate) trait LightEngine {
+pub trait LightEngine {
     fn storage(&mut self) -> &mut StorageCore;
     fn nodes_to_check(&mut self) -> &mut HashSet<LightPos>;
     fn increase_queue(&mut self) -> &mut VecDeque<(LightPos, u64)>;

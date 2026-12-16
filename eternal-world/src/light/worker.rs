@@ -19,8 +19,8 @@ use pomme_block::BlockState;
 
 use super::world::LightWorld;
 use super::{LevelLightEngine, LightDirty, LightPos, LightTask};
-use crate::world::block::BlockStateTable;
-use crate::world::chunk::{Chunk, ChunkLightData, ChunkStore};
+use crate::block::BlockStateTable;
+use crate::chunk::{Chunk, ChunkLightData, ChunkStore};
 
 /// How long the game thread waits for a block edit's light before it draws
 /// the frame without it; the light then lands in the frame it is ready for.
@@ -56,8 +56,8 @@ struct Report {
 
 /// The thread's columns, and which changed since the last report.
 #[derive(Default)]
-pub(crate) struct LightMap {
-    pub(super) columns: super::fast_hash::Map<(i32, i32), Arc<ChunkLightData>>,
+pub struct LightMap {
+    pub columns: super::fast_hash::Map<(i32, i32), Arc<ChunkLightData>>,
     touched: super::fast_hash::Set<(i32, i32)>,
 }
 
@@ -74,7 +74,7 @@ impl LightMap {
     }
 
     pub fn remove(&mut self, column: (i32, i32)) {
-        use crate::shrink::ShrinkSparse;
+        use eternal_core::shrink::ShrinkSparse;
         self.columns.remove(&column);
         self.touched.remove(&column);
         // Eternal: a teleport leaves the maps at their peak size.
@@ -92,7 +92,7 @@ impl LightMap {
 
 /// The game thread's handle: what it tells the engine, and what it learnt
 /// back.
-pub(crate) struct LightWorker {
+pub struct LightWorker {
     tx: Sender<Message>,
     rx: Receiver<Report>,
     sent: u64,
@@ -211,7 +211,11 @@ impl LightWorker {
     /// Takes in what the thread lit since the last call: the columns' light
     /// into the store, for the meshers, and the remesh scope into `out`.
     /// Waits briefly for an edit's light, so it lands in the edit's frame.
-    pub fn poll(&mut self, store: &mut ChunkStore, out: &mut LightDirty) {
+    pub fn poll<E: crate::chunk::ColumnExtra>(
+        &mut self,
+        store: &mut ChunkStore<E>,
+        out: &mut LightDirty,
+    ) {
         let mut apply = |this: &mut Self, report: Report| {
             let current = |column: &(i32, i32)| {
                 this.unloaded
@@ -241,13 +245,13 @@ impl LightWorker {
                 .extend(report.dirty.columns.into_iter().filter(|c| current(c)));
             this.unloaded.retain(|_, seq| *seq > report.handled);
             // Eternal: a teleport leaves these at their peak size.
-            crate::shrink::ShrinkSparse::shrink_sparse(&mut this.unloaded);
-            crate::shrink::ShrinkSparse::shrink_sparse(&mut this.light_on);
+            eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut this.unloaded);
+            eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut this.light_on);
             if this.awaited.is_some_and(|seq| report.handled >= seq) {
                 this.awaited = None;
             }
         };
-        while let Some(report) = crate::util::try_recv_live(&self.rx, THREAD_GONE) {
+        while let Some(report) = eternal_core::util::try_recv_live(&self.rx, THREAD_GONE) {
             apply(self, report);
         }
         let deadline = std::time::Instant::now() + EDIT_WAIT;
@@ -318,7 +322,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::light::SectionKey;
+    use crate::light::SectionKey;
 
     /// A worker with no thread behind it: the test sends its reports.
     fn worker() -> (LightWorker, Receiver<Message>, Sender<Report>) {
@@ -361,7 +365,7 @@ mod tests {
     #[test]
     fn report_from_before_an_unload_skips_the_reloaded_column() {
         let (mut worker, _messages, reports) = worker();
-        let mut store = ChunkStore::new(2);
+        let mut store = ChunkStore::<()>::new(2);
         let column = (3, 4);
         worker.queue_task(LightTask::Remove { pos: column });
         worker.chunk_unloaded(column);
@@ -390,13 +394,13 @@ mod tests {
     fn a_dead_thread_takes_the_game_down() {
         let (mut worker, _messages, reports) = worker();
         drop(reports);
-        worker.poll(&mut ChunkStore::new(2), &mut LightDirty::default());
+        worker.poll(&mut ChunkStore::<()>::new(2), &mut LightDirty::default());
     }
 
     #[test]
     fn an_edit_is_awaited_for_one_frame() {
         let (mut worker, _messages, reports) = worker();
-        let mut store = ChunkStore::new(2);
+        let mut store = ChunkStore::<()>::new(2);
         let mut out = LightDirty::default();
         worker.block_dirty(0, 0, 0);
         worker.block_dirty(1, 0, 0);

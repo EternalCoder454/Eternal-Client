@@ -17,7 +17,7 @@ use super::queue::{self as entry, Dir};
 use super::sources::ChunkSkyLightSources;
 use super::storage::{LightPos, SectionKey, StorageCore, StorageHooks};
 use super::world::LightBlockGetter;
-use crate::world::block;
+use crate::block;
 
 const REMOVE_TOP_SKY_SOURCE_ENTRY: u64 = entry::decrease_all_directions(15);
 const REMOVE_SKY_SOURCE_ENTRY: u64 = entry::decrease_skip_one_direction(15, Dir::Up);
@@ -31,7 +31,7 @@ fn is_source_level(value: u8) -> bool {
 /// `SkyDataLayerStorageMap`: per-column one-above-the-highest stored section,
 /// and the lowest stored section y anywhere. Implements the storage hooks the
 /// core calls where vanilla subclasses.
-pub(crate) struct SkyStorage {
+pub struct SkyStorage {
     top_sections: HashMap<(i32, i32), i32>,
     current_lowest_y: i32,
 }
@@ -136,21 +136,21 @@ fn repeat_first_layer(data: &DataLayer) -> DataLayer {
     DataLayer::from_bytes(Arc::new(out))
 }
 
-pub(crate) struct SkyLightEngine {
+pub struct SkyLightEngine {
     nodes_to_check: HashSet<LightPos>,
     decrease_queue: VecDeque<(LightPos, u64)>,
     increase_queue: VecDeque<(LightPos, u64)>,
-    pub(crate) storage: StorageCore,
-    pub(crate) sky: SkyStorage,
+    pub storage: StorageCore,
+    pub sky: SkyStorage,
     /// Vanilla keeps these on each chunk; keyed by chunk pos here. A missing
     /// entry behaves like vanilla's null chunk.
-    pub(crate) sources: HashMap<(i32, i32), ChunkSkyLightSources>,
+    pub sources: HashMap<(i32, i32), ChunkSkyLightSources>,
 }
 
 impl SkyLightEngine {
     /// Eternal: see [`StorageCore::shrink`].
     pub fn shrink(&mut self) {
-        use crate::shrink::ShrinkSparse;
+        use eternal_core::shrink::ShrinkSparse;
         self.nodes_to_check.shrink_sparse();
         self.decrease_queue.shrink_sparse();
         self.increase_queue.shrink_sparse();

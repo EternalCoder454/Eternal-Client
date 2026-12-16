@@ -13,32 +13,32 @@
 mod block;
 mod data;
 mod engine;
-pub(crate) mod fast_hash; // Eternal: shared with the occlusion walk and glyph caches
+pub mod fast_hash; // Eternal: shared with the occlusion walk and glyph caches
 mod queue;
 mod sky;
 mod sources;
 mod storage;
-pub(crate) mod worker;
+pub mod worker;
 mod world;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use block::BlockLightEngine;
-pub(crate) use data::DataLayer;
+pub use data::DataLayer;
 use data::LAYER_BYTES;
 use engine::LightEngine;
 use pomme_block::BlockState;
 use sky::SkyLightEngine;
 use sources::ChunkSkyLightSources;
 use storage::StorageCore;
-pub(crate) use storage::{LightPos, SectionKey};
+pub use storage::{LightPos, SectionKey};
 use worker::LightMap;
-pub(crate) use worker::LightWorker;
+pub use worker::LightWorker;
 use world::{LightBlockGetter, LightWorld};
 
-use crate::world::block::{BlockStateData, BlockStateTable};
-use crate::world::chunk::{ChunkLightData, ChunkStore};
+use crate::block::{BlockStateData, BlockStateTable};
+use crate::chunk::{ChunkLightData, ChunkStore};
 
 /// Vanilla `Lightmap.getBrightness`: a 0..15 light level on the lightmap
 /// curve, lifted by the dimension's ambient light.
@@ -49,13 +49,13 @@ pub fn lightmap_brightness(level: u8, ambient_light: f32) -> f32 {
 }
 
 /// Vanilla `LightEngine.getOpacity`: light always attenuates by at least 1.
-pub(crate) fn opacity(block_state_data: &BlockStateData) -> u8 {
+pub fn opacity(block_state_data: &BlockStateData) -> u8 {
     block_state_data.light_props().dampening.max(1)
 }
 
 /// Vanilla `LightEngine.hasDifferentLightProperties`: whether a block change
 /// requires a relight.
-pub(crate) fn has_different_light_properties(
+pub fn has_different_light_properties(
     old: BlockState,
     new: BlockState,
     block_state_table: BlockStateTable,
@@ -77,7 +77,7 @@ pub(crate) fn has_different_light_properties(
 /// mirroring vanilla `readSectionList`: present bytes, explicitly empty, or
 /// untouched.
 #[derive(Clone)]
-pub(crate) enum SectionEntry {
+pub enum SectionEntry {
     Data(Arc<[u8; LAYER_BYTES]>),
     /// Eternal: bytes all one light level, kept as that level alone. The
     /// server sends every open-sky section as 2 KB of 15s; held as bytes
@@ -128,7 +128,7 @@ impl From<Vec<u64>> for BitSet {
 /// Vanilla `readSectionList`: expands a packet's y-mask pair into one entry
 /// per light section. Malformed (non-2048-byte) payloads are skipped rather
 /// than disconnecting.
-pub(crate) fn section_entries(
+pub fn section_entries(
     light_section_count: usize,
     y_mask: &BitSet,
     empty_y_mask: &BitSet,
@@ -162,8 +162,8 @@ pub(crate) fn section_entries(
 
 /// The block-mutation sites' shared path: vanilla `LevelChunk.setBlockState`'s
 /// write plus its light hooks. Returns the previous state.
-pub(crate) fn set_block_and_light(
-    store: &ChunkStore,
+pub fn set_block_and_light<E: crate::chunk::ColumnExtra>(
+    store: &ChunkStore<E>,
     light: &mut LightWorker,
     block_state_table: BlockStateTable,
     x: i32,
@@ -177,7 +177,7 @@ pub(crate) fn set_block_and_light(
 }
 
 /// A queued light task (vanilla `ClientLevel.lightUpdateQueue` runnables).
-pub(crate) enum LightTask {
+pub enum LightTask {
     /// Server light for a column: chunk-load light (`enable: true`, vanilla
     /// `handleLevelChunkWithLight` + `enableChunkLight`) or a standalone
     /// light-update packet (`enable: false`).
@@ -194,7 +194,7 @@ pub(crate) enum LightTask {
 /// What a light run changed for the game: remesh requests, and the columns
 /// whose light came on or went off.
 #[derive(Default)]
-pub(crate) struct LightDirty {
+pub struct LightDirty {
     /// World-space light sections whose rendered light may have changed.
     pub sections: fast_hash::Set<SectionKey>,
     /// Columns whose chunk-load light applied: remesh column + neighbors.
@@ -209,7 +209,7 @@ enum LayerKind {
     Sky,
 }
 
-pub(crate) struct LevelLightEngine {
+pub struct LevelLightEngine {
     block: BlockLightEngine,
     /// `None` in dimensions without skylight (vanilla constructs the sky
     /// engine only when `dimensionType().hasSkyLight()`).
@@ -235,7 +235,7 @@ impl LevelLightEngine {
     /// Eternal: hands back the room the engine's maps and queues kept from
     /// a bigger world; the thread calls it after unloads.
     pub fn shrink(&mut self) {
-        use crate::shrink::ShrinkSparse;
+        use eternal_core::shrink::ShrinkSparse;
         self.block.shrink();
         if let Some(sky) = &mut self.sky {
             sky.shrink();
@@ -559,11 +559,13 @@ impl LevelLightEngine {
 /// as a server would send it, then every column loaded and lit at once, as
 /// the light thread takes them.
 #[cfg(feature = "cpu-bench")]
-pub(crate) mod bench {
+pub mod bench {
     use super::*;
 
     /// Each column's sky light as the packets' entries, block light none.
-    pub fn server_light(store: &ChunkStore) -> Vec<((i32, i32), Vec<SectionEntry>)> {
+    pub fn server_light<E: crate::chunk::ColumnExtra>(
+        store: &ChunkStore<E>,
+    ) -> Vec<((i32, i32), Vec<SectionEntry>)> {
         store
             .light_data
             .iter()
@@ -588,8 +590,8 @@ pub(crate) mod bench {
     }
 
     /// Loads and lights every column of `light`; returns the columns lit.
-    pub fn load_burst(
-        store: &ChunkStore,
+    pub fn load_burst<E: crate::chunk::ColumnExtra>(
+        store: &ChunkStore<E>,
         block_state_table: BlockStateTable,
         light: &[((i32, i32), Vec<SectionEntry>)],
     ) -> usize {
@@ -616,17 +618,17 @@ pub(crate) mod bench {
     }
 
     /// Eternal: a lit world to edit: the burst loaded, run once.
-    pub struct Edits<'a> {
-        store: &'a ChunkStore,
+    pub struct Edits<'a, E = ()> {
+        store: &'a ChunkStore<E>,
         engine: LevelLightEngine,
         world: LightWorld,
         light_data: LightMap,
         table: BlockStateTable,
     }
 
-    impl<'a> Edits<'a> {
+    impl<'a, E: crate::chunk::ColumnExtra> Edits<'a, E> {
         pub fn new(
-            store: &'a ChunkStore,
+            store: &'a ChunkStore<E>,
             table: BlockStateTable,
             light: &[((i32, i32), Vec<SectionEntry>)],
         ) -> Self {
@@ -684,7 +686,7 @@ pub(crate) mod bench {
         }
 
         /// Every published light byte of every column, for tests.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-util"))]
         pub fn digest(&self) -> u64 {
             use std::hash::{Hash, Hasher};
             let mut cols: Vec<_> = self.light_data.columns.iter().collect();
@@ -714,7 +716,7 @@ mod tests {
 
     use super::world::LightBlockGetter;
     use super::*;
-    use crate::world::chunk::Chunk;
+    use crate::chunk::Chunk;
 
     #[test]
     fn uniform_light_arrives_as_its_level_alone() {
@@ -1007,7 +1009,7 @@ mod tests {
     #[test]
     fn a_dug_block_publishes_its_light_in_the_same_run() {
         let table = BlockStateTable::native();
-        let chunks = ChunkStore::with_origin_chunk();
+        let chunks = ChunkStore::<()>::with_origin_chunk();
         let origin = crate::position::ChunkPos::new(0, 0);
         let mut world = LightWorld::new(table, chunks.min_y());
         world.insert((0, 0), chunks.get_chunk(&origin).unwrap());
@@ -1040,7 +1042,7 @@ mod tests {
     /// block light and every remesh the runs asked for.
     fn light_random_world(seed: u64) -> (Vec<u8>, Vec<SectionKey>, Vec<(i32, i32)>) {
         let table = BlockStateTable::native();
-        let mut chunks = ChunkStore::new(2);
+        let mut chunks = ChunkStore::<()>::new(2);
         let sections = chunks.section_count() as usize;
         for x in -1..=1 {
             for z in -1..=1 {

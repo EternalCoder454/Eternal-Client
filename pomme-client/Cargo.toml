@@ -14,7 +14,7 @@ singleplayer = ["dep:pomme-singleplayer"]
 cpu-bench = ["dep:criterion", "dep:zune-inflate", "dep:fdeflate", "eternal-world/cpu-bench"]
 # Debug test harness (`just ingame-test`, tests/ingame/README.md): drives the client
 # from scripts or a localhost socket. Never enabled in release builds.
-test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness"]
+test-harness = ["dep:toml", "eternal-rhi/test-harness", "eternal-modrinth/test-harness", "eternal-audio/test-harness", "eternal-core/test-harness", "eternal-world/test-harness"]
 # Eternal: GPUI-drawn menu pages (`ui/menu/eternal`). Nothing opens one yet
 # (`run_page` has no caller), so linking GPUI only costs binary size and RSS.
 eternal-ui = ["dep:eternal-ui"]

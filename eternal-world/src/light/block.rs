@@ -12,19 +12,19 @@ use super::opacity;
 use super::queue::{self as entry, Dir};
 use super::storage::{LightPos, NoHooks, SectionKey, StorageCore};
 use super::world::LightBlockGetter;
-use crate::world::block;
+use crate::block;
 
-pub(crate) struct BlockLightEngine {
+pub struct BlockLightEngine {
     nodes_to_check: HashSet<LightPos>,
     decrease_queue: VecDeque<(LightPos, u64)>,
     increase_queue: VecDeque<(LightPos, u64)>,
-    pub(crate) storage: StorageCore,
+    pub storage: StorageCore,
 }
 
 impl BlockLightEngine {
     /// Eternal: see [`StorageCore::shrink`].
     pub fn shrink(&mut self) {
-        use crate::shrink::ShrinkSparse;
+        use eternal_core::shrink::ShrinkSparse;
         self.nodes_to_check.shrink_sparse();
         self.decrease_queue.shrink_sparse();
         self.increase_queue.shrink_sparse();

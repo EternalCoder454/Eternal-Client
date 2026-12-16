@@ -7,15 +7,15 @@
 //! the next collision without any copy, and the grid and the light map are
 //! the worker's alone, so a chunk load or unload never races with a read.
 
-use super::{ChunkGrid, ChunkPos, ChunkStore, MAX_VIEW_DISTANCE};
+use super::{ChunkGrid, ChunkPos, ChunkStore, ColumnExtra, MAX_VIEW_DISTANCE};
 
-pub(crate) struct ChunkMirror {
-    pub store: ChunkStore,
+pub struct ChunkMirror<E = ()> {
+    pub store: ChunkStore<E>,
     held: Vec<ChunkPos>,
 }
 
-impl ChunkMirror {
-    pub fn new(src: &ChunkStore) -> Self {
+impl<E: ColumnExtra> ChunkMirror<E> {
+    pub fn new(src: &ChunkStore<E>) -> Self {
         Self {
             store: ChunkStore::new_with_dimension(MAX_VIEW_DISTANCE, src.height, src.min_y),
             held: Vec::new(),
@@ -23,7 +23,7 @@ impl ChunkMirror {
     }
 
     /// Makes the mirror hold exactly `wanted`'s columns that `src` has.
-    pub fn sync(&mut self, src: &ChunkStore, wanted: &[ChunkPos]) {
+    pub fn sync(&mut self, src: &ChunkStore<E>, wanted: &[ChunkPos]) {
         if self.store.height != src.height || self.store.min_y != src.min_y {
             *self = Self::new(src);
         }
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn a_mirror_holds_only_the_wanted_columns_it_can_see() {
-        let src = ChunkStore::new(8);
+        let src = ChunkStore::<()>::new(8);
         let mut mirror = ChunkMirror::new(&src);
         mirror.sync(&src, &[ChunkPos::new(0, 0)]);
         // Nothing is loaded, so nothing is held, and nothing panics.

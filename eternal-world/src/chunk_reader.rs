@@ -5,21 +5,21 @@ use std::cell::RefCell;
 use parking_lot::RwLockReadGuard;
 use pomme_block::BlockState;
 
-use super::chunk::{Chunk, ChunkStore};
+use crate::chunk::{Chunk, ChunkStore, ColumnExtra};
 use crate::position::ChunkPos;
 
 type CachedColumn<'a> = Option<(ChunkPos, Option<RwLockReadGuard<'a, Chunk>>)>;
 
 /// Retains at most two column read locks for a read-only pass. Missing
 /// columns are cached too. Drop the reader before mutating columns.
-pub(crate) struct BlockReader<'a> {
-    store: &'a ChunkStore,
+pub struct BlockReader<'a, E = ()> {
+    store: &'a ChunkStore<E>,
     columns: RefCell<[CachedColumn<'a>; 2]>,
 }
 
-impl<'a> BlockReader<'a> {
+impl<'a, E: ColumnExtra> BlockReader<'a, E> {
     /// Starts an empty cache borrowing `store` for the duration of the pass.
-    pub fn new(store: &'a ChunkStore) -> Self {
+    pub fn new(store: &'a ChunkStore<E>) -> Self {
         Self {
             store,
             columns: RefCell::new([None, None]),
@@ -57,7 +57,7 @@ impl<'a> BlockReader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::block::BlockStateTable;
+    use crate::block::BlockStateTable;
 
     /// Eviction, negative coordinates and unloaded cells match direct reads;
     /// dropping the cache releases its locks for subsequent mutations.
@@ -66,7 +66,7 @@ mod tests {
         let blocks = BlockStateTable::native();
         let stone = blocks.find_state("stone", &[]);
         let dirt = blocks.find_state("dirt", &[]);
-        let mut store = ChunkStore::new(8);
+        let mut store = ChunkStore::<()>::new(8);
         for pos in [
             ChunkPos::new(-1, -1),
             ChunkPos::new(0, 0),

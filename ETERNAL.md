@@ -1337,6 +1337,13 @@ their old paths so callers don't change:
   client's block files read them as a child module did). Model baking,
   item models, CIT, the session registry and fluid flow stay in the
   client's `world/block`, which glob re-exports the core.
+  Since also `world/chunk.rs` (+ `chunk/mirror.rs`), `world/light/` and
+  `world/chunk_reader.rs`. `ChunkStore<E = ()>` carries a per-column extra
+  (`ColumnExtra`, dropped with the column); the client's
+  `world/chunk.rs` names `ChunkStore = ChunkStore<BlockEntities>` and
+  `ChunkMirror = ChunkMirror<BlockEntities>`, so `store.block_entities`
+  reads as before. Code in the crate that takes a store is generic over
+  `E`; its own tests name `ChunkStore::<()>`.
 
 Paths in older sections that name `src/shaderpack/...` now mean
 `eternal-shaderpack/src/...`.
