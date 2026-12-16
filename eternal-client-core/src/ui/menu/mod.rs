@@ -2630,8 +2630,12 @@ impl MainMenu {
     }
 }
 
-/// With a `dir` that doesn't exist, settings and the server list fall back
-/// to defaults and a settings save silently fails instead of writing.
+/// A menu over the game folder `dir`. A bare name gets a fresh, empty
+/// temporary folder, so settings and the server list start at their
+/// defaults; an absolute path (a test that restarts the menu over it) is
+/// used as given.
+/// Eternal: a bare name was a folder under the working directory, which a
+/// settings save created in the repo root and the next run read back.
 #[cfg(test)]
 fn test_menu(dir: &str, key_bindings: &mut KeyBindings) -> MainMenu {
     let rt = std::sync::Arc::new(
@@ -2639,9 +2643,18 @@ fn test_menu(dir: &str, key_bindings: &mut KeyBindings) -> MainMenu {
             .build()
             .expect("current-thread runtime"),
     );
+    let dir = if std::path::Path::new(dir).is_absolute() {
+        std::path::PathBuf::from(dir)
+    } else {
+        tempfile::Builder::new()
+            .prefix(dir)
+            .tempdir()
+            .expect("temporary game folder")
+            .keep()
+    };
     let mut menu = MainMenu::new(
-        std::path::Path::new(dir),
-        std::path::Path::new(dir).join("bedrock"),
+        &dir,
+        dir.join("bedrock"),
         rt,
         "tester".into(),
         "26.2".into(),
