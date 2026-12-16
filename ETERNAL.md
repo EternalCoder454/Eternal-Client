@@ -1386,8 +1386,19 @@ time a stack reaches it (`BlockRenderAssets::compose_lazy`), kept in
 Measured with the pack as a local fixture (`perf/eternal_heavy_item_pack`,
 debug build): the pack loads in under 5 s and the client settles at
 ~1.64 GB (0.36 GB before the pack; its 16384x16384 item atlas is most of
-the rest). Not yet supported: the pack's `paletted_permutations` atlas
-source (its `coat_*` paints draw as missing textures).
+the rest). The atlas takes the textures of every part of an on-demand definition
+(`texture_names`), not only those its default combination uses; before,
+a track or paint outside the default drew as the missing texture.
+
+Atlas `paletted_permutations` sources (vanilla `PalettedPermutations`)
+now feed the terrain and item atlas too (`renderer/chunk/paletted.rs`):
+each listed texture recoloured per permutation, as sprite
+`<texture>_<permutation>`, generated as an in-memory PNG beside the pack
+textures unless a pack has that texture itself. Palettes resolve under
+`textures/palettes/` as 26.x does (`minetanki:key`), else under
+`textures/` as older packs wrote them (`minetanki:palettes/key`); the
+text-object glyphs use the same lookup now. MineTanki's tank coats
+(`garage/coat_solid`, `coat_light`) come from this.
 
 Composed combinations are kept to the latest 256 (`COMPOSED_ITEMS_KEPT`);
 one that dropped out composes again from its key, which lists the parts.

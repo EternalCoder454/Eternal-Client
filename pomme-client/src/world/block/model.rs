@@ -1042,7 +1042,7 @@ pub struct PreparedPart {
     tints: Vec<ItemTintSource>,
     /// A generated (element-less) model's layer textures.
     layers: Option<Vec<Option<String>>>,
-    baked: Option<BakedModel>,
+    pub(crate) baked: Option<BakedModel>,
 }
 
 /// What a combination of parts draws with, before it goes into the item

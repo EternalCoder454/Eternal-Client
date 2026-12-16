@@ -664,6 +664,16 @@ impl AtlasInputs {
         for (id, content, metadata) in crate::world::block::cit::sprites(resources) {
             sprites.insert(id, SpriteInput { content, metadata });
         }
+        // Eternal: the atlas definitions' paletted permutations.
+        for (id, content) in super::paletted::sprites(resources) {
+            sprites.insert(
+                id,
+                SpriteInput {
+                    content,
+                    metadata: None,
+                },
+            );
+        }
         Ok(Self {
             sprites,
             ctm: super::ctm::build::CtmInputs::prepare(resources)?,

@@ -323,8 +323,11 @@ pub fn load_atlas_sprite(
             palette_value,
         } => {
             let (base, w, h) = lookup.load_texture(&texture_id(&texture)?)?;
-            let (key, kw, kh) = lookup.load_texture(&texture_id(&palette_key)?)?;
-            let (value, vw, vh) = lookup.load_texture(&texture_id(&palette_value)?)?;
+            // Eternal: palettes resolve under `textures/palettes/` (26.x).
+            let (key, kw, kh) =
+                crate::renderer::chunk::paletted::load_palette(resources, &palette_key)?;
+            let (value, vw, vh) =
+                crate::renderer::chunk::paletted::load_palette(resources, &palette_value)?;
             if kw != vw || kh != vh {
                 tracing::warn!(
                     "Inline-object palette dimensions differ for {palette_key} and {palette_value}"
@@ -537,7 +540,7 @@ fn crop_rgba(
     Some((out, cw, ch))
 }
 
-fn apply_palette(mut base: Vec<u8>, key: &[u8], value: &[u8]) -> Vec<u8> {
+pub(crate) fn apply_palette(mut base: Vec<u8>, key: &[u8], value: &[u8]) -> Vec<u8> {
     let mut palette = HashMap::<[u8; 3], [u8; 4]>::new();
     for (key, value) in key.as_chunks::<4>().0.iter().zip(value.as_chunks::<4>().0) {
         if key[3] == 0 {

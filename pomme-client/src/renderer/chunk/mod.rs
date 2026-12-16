@@ -15,6 +15,7 @@ pub mod mesh_source;
 pub mod mesher;
 pub mod moving_blocks;
 pub mod occlusion_graph;
+pub mod paletted;
 pub mod quad_indices;
 // Eternal: the shadow view's light direction, for the shadow cull.
 pub mod shadow_light;
