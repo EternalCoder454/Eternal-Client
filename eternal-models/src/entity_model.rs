@@ -6167,6 +6167,8 @@ pub struct EquineAnimInputs {
 
 /// Vanilla `AbstractEquineModel.setupAnim` with the per-model hooks.
 // TODO: the in-water 0.2x leg-cycle damping (`state.isInWater`).
+/// Eternal: the reference its rig (`rigs/equine.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_equine_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

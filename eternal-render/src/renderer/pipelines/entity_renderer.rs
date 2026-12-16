@@ -3553,27 +3553,7 @@ impl EntityRenderer {
                 info.hop_elapsed_secs,
                 info.is_baby,
             ),
-            AnimationType::Equine => entity_model::compute_equine_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.age_in_ticks,
-                &entity_model::EquineAnimInputs {
-                    kind: if !info.is_baby {
-                        entity_model::EquineKind::Adult
-                    } else if matches!(info.entity_kind, EntityKind::Donkey | EntityKind::Mule) {
-                        entity_model::EquineKind::BabyDonkey
-                    } else {
-                        entity_model::EquineKind::BabyHorse
-                    },
-                    eat_anim: info.eat_anim,
-                    stand_anim: info.stand_anim,
-                    feeding_anim: info.feeding_anim,
-                    animate_tail: info.animate_tail,
-                },
-            ),
+            AnimationType::Equine => rig("equine"),
             AnimationType::Squid => rig("squid"),
             AnimationType::Bat => entity_model::compute_bat_anim(
                 model,

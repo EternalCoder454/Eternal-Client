@@ -706,6 +706,20 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
         Param::RigZombified,
         info.entity_kind == EntityKind::ZombifiedPiglin,
     );
+    inputs.set(
+        Param::RigEquineKind,
+        if !info.is_baby {
+            0.0
+        } else if matches!(info.entity_kind, EntityKind::Donkey | EntityKind::Mule) {
+            2.0
+        } else {
+            1.0
+        },
+    );
+    inputs.set(Param::RigEat, info.eat_anim);
+    inputs.set(Param::RigStandAnim, info.stand_anim);
+    inputs.set(Param::RigFeeding, info.feeding_anim);
+    inputs.set_bool(Param::RigTailSwish, info.animate_tail);
     let panda = &info.panda;
     inputs.set_bool(Param::RigPandaUnhappy, panda.is_unhappy);
     inputs.set_bool(Param::RigSneezing, panda.is_sneezing);

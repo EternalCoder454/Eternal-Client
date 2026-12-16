@@ -817,3 +817,46 @@ out += [("head.rx", c("hx")), ("head.ry", c("hy")), ("head.rz", c("hz")), ("head
 for leg, name in names.items():
     out += [(f"{name}.rx", c(f"{leg}x")), (f"{name}.rz", c(f"{leg}z")), (f"{name}.tz", c(f"{leg}tz"))]
 write("panda", "Vanilla PandaModel.setupAnim (QuadrupedModel's first), with BabyPandaModel.animateSitting.", out)
+
+# Horses, donkeys, mules (and their babies): head look and graze, rearing,
+# the walk, the tail swish. rig_equine_kind picks the model's numbers.
+K = "rig_equine_kind"
+def by_kind(adult, baby_horse, baby_donkey):
+    return f"if({K} == 0, {adult}, if({K} == 1, {baby_horse}, {baby_donkey}))"
+st, eat, fd = "rig_stand_anim", "rig_eat", "rig_feeding"
+e = [
+    ("var.yaw", "torad(clamp(head_yaw, -20, 20))"),
+    ("var.pitch", "torad(head_pitch) + if(limb_speed > 0.2, cos(limb_swing * 0.8) * 0.15 * limb_speed, 0)"),
+    ("var.ist", f"1 - {st}"),
+    ("var.age", "if(rig_equine_kind == 0, 1, 0.5)"),
+    ("var.sa", by_kind("0.2617994", "0.2617994", "1.0471976")),
+    ("var.ly", by_kind("12", "4", "1")), ("var.lz", by_kind("4", "0", "0.5")),
+    ("var.lx", by_kind("-1.0471976", "-1.0471976", "0")), ("var.tx", by_kind("0", "-1.5707964", "-0.7853982")),
+    ("var.ep", f"if({K} == 2, torad(-30), var.pitch)"), ("var.eat", f"if({K} == 2, 1.5707964, 2.1816616)"),
+    ("var.sin", "sin(age)"), ("var.soe", f"max({st}, {eat})"),
+    ("var.base", f"(1 - var.soe) * (0.5235988 + var.ep + {fd} * var.sin * 0.05)"),
+    ("head_parts.rx", f"{st} * (0.2617994 + var.ep) + {eat} * (var.eat + var.sin * 0.05) + var.base"),
+    ("head_parts.ry", f"var.yaw * ({st} + (1 - var.soe))"), ("head_parts.rz", "0"),
+    ("head_parts.ty", by_kind(f"lerp({eat}, lerp({st}, 0, -8), 7)", f"lerp({eat}, lerp({st}, 0, -2), 2)",
+                              f"{eat} * (-1.2 - (-3))")),
+    ("head_parts.tz", by_kind(f"{st} * (-4 - (-12))", f"{st} * (-4 - (-6))", f"{st} * (-3.6 - (-5))")),
+    ("body.rx", f"{st} * -0.7853982"), ("body.ry", "0"), ("body.rz", "0"),
+    ("var.la", "cos(limb_swing * 0.6662 + pi)"), ("var.lxr", "var.la * 0.8 * limb_speed"),
+    ("var.sla", f"var.sa * {st}"), ("var.bob", "cos(age * 0.6 + pi)"),
+    ("left_front_leg.rx", f"(var.lx + var.bob) * {st} + var.lxr * var.ist"),
+    ("right_front_leg.rx", f"(var.lx - var.bob) * {st} - var.lxr * var.ist"),
+    ("left_hind_leg.rx", "var.sla - var.la * 0.5 * limb_speed * var.ist"),
+    ("right_hind_leg.rx", "var.sla + var.la * 0.5 * limb_speed * var.ist"),
+]
+for leg in ["left_front_leg", "right_front_leg", "left_hind_leg", "right_hind_leg"]:
+    e += [(f"{leg}.ry", "0"), (f"{leg}.rz", "0")]
+e += [("left_front_leg.ty", f"-var.ly * {st}"), ("left_front_leg.tz", f"var.lz * {st}"),
+      ("right_front_leg.ty", f"-var.ly * {st}"),
+      ("right_front_leg.tz", f"var.lz * {st} + if({K} == 2, -5.3 - (-5.4), 0)"),
+      ("var.hly", f"3.5 + {st} * (-0.3 - 3.5)"),
+      ("left_hind_leg.ty", f"if({K} == 2, var.hly - 3.5, 0)"),
+      ("right_hind_leg.ty", f"if({K} == 2, (var.hly + {st} * (-0.3 - var.hly)) - 3.5, 0)"),
+      ("tail.rx", "var.tx + 0.5235988 + limb_speed * 0.75"),
+      ("tail.ry", "if(rig_tail_swish, cos(age * 0.7), 0)"), ("tail.rz", "0"),
+      ("tail.ty", "limb_speed * var.age"), ("tail.tz", "limb_speed * 2 * var.age")]
+write("equine", "Vanilla AbstractEquineModel.setupAnim with the adult, baby horse and baby donkey hooks.", e)

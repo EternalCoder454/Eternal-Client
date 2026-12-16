@@ -65,6 +65,7 @@ const RIGS: &[(&str, &str)] = &[
     ("illager", include_str!("../rigs/illager.jpm")),
     ("piglin", include_str!("../rigs/piglin.jpm")),
     ("panda", include_str!("../rigs/panda.jpm")),
+    ("equine", include_str!("../rigs/equine.jpm")),
     (
         "armor_stand_armor",
         include_str!("../rigs/armor_stand_armor.jpm"),
@@ -1049,6 +1050,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_equine_rig_poses_as_vanilla() {
+        let mut rng = Rng(113);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        for (kind, n, model) in [
+            (em::EquineKind::Adult, 0.0, em::bake_horse_model()),
+            (em::EquineKind::Adult, 0.0, em::bake_donkey_model(1.0, true)),
+            (em::EquineKind::BabyHorse, 1.0, em::bake_baby_horse_model()),
+            (
+                em::EquineKind::BabyDonkey,
+                2.0,
+                em::bake_baby_donkey_model(),
+            ),
+        ] {
+            for mut c in cases() {
+                let e = em::EquineAnimInputs {
+                    kind,
+                    eat_anim: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    stand_anim: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    feeding_anim: rng.next(0.0, 1.0),
+                    animate_tail: flip(&mut rng),
+                };
+                let age = rng.next(0.0, 24000.0);
+                c.inputs.set(Param::Age, age);
+                c.inputs.set(Param::RigEquineKind, n);
+                c.inputs.set(Param::RigEat, e.eat_anim);
+                c.inputs.set(Param::RigStandAnim, e.stand_anim);
+                c.inputs.set(Param::RigFeeding, e.feeding_anim);
+                c.inputs.set_bool(Param::RigTailSwish, e.animate_tail);
+                let rust =
+                    em::compute_equine_anim(&model, c.pitch, c.yaw, c.swing, c.speed, age, &e);
+                assert_same("equine", &model, &pose("equine", &model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -1101,6 +1146,7 @@ mod tests {
             ("illager", em::bake_illager_model(true)),
             ("piglin", em::bake_piglin_model()),
             ("panda", em::bake_panda_model()),
+            ("equine", em::bake_horse_model()),
         ];
         assert_eq!(models.len(), RIGS.len(), "a rig without a model here");
         for (name, model) in &models {

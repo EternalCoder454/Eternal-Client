@@ -409,9 +409,20 @@ pub enum Param {
     RigLieOnBack,
     /// Eternal, rigs only: its roll amount.
     RigRollAmount,
+    /// Eternal, rigs only: a horse's model (0 adult, 1 baby horse, 2 baby
+    /// donkey or mule).
+    RigEquineKind,
+    /// Eternal, rigs only: a horse's grass-eating amount.
+    RigEat,
+    /// Eternal, rigs only: a horse's rearing amount.
+    RigStandAnim,
+    /// Eternal, rigs only: a horse's feeding mouth sway.
+    RigFeeding,
+    /// Eternal, rigs only: a horse swishing its tail.
+    RigTailSwish,
 }
 
-const PARAMS: [(&str, Param); 162] = [
+const PARAMS: [(&str, Param); 167] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -574,6 +585,11 @@ const PARAMS: [(&str, Param); 162] = [
     ("rig_sit", Param::RigSit),
     ("rig_lie_on_back", Param::RigLieOnBack),
     ("rig_roll_amount", Param::RigRollAmount),
+    ("rig_equine_kind", Param::RigEquineKind),
+    ("rig_eat", Param::RigEat),
+    ("rig_stand_anim", Param::RigStandAnim),
+    ("rig_feeding", Param::RigFeeding),
+    ("rig_tail_swish", Param::RigTailSwish),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.
