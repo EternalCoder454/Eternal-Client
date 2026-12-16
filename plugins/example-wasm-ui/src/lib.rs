@@ -57,6 +57,18 @@ impl Restyle {
             ui::Target::Kind("text".into()),
             ui::Action::Color(GOLD),
         );
+        // Its pieces by name: the hotbar lifted 12 pixels,
+        // the hunger bar hidden.
+        ui::edit(
+            "hud",
+            ui::Target::Id("hud/hotbar".into()),
+            ui::Action::Move { dx: 0.0, dy: -12.0 },
+        );
+        ui::edit(
+            "hud",
+            ui::Target::Id("hud/food".into()),
+            ui::Action::Hide,
+        );
         // And a label of the plugin's own at the top of the HUD.
         ui::insert(
             "hud",

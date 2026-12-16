@@ -24,5 +24,5 @@ pub mod tree;
 
 pub use edit::{Action, Edit, Target};
 pub use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-pub use frame::{Metrics, mark};
+pub use frame::{Metrics, group, group_end, mark, slug};
 pub use tree::{Align, Anchor, Axis, Content, Node, Size, Style};

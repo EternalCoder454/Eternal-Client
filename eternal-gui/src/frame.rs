@@ -29,6 +29,10 @@ struct Frame {
     screen: (f32, f32),
     /// Where each surface starts, in order.
     marks: Vec<(usize, String)>,
+    /// Named groups inside element surfaces (`hud/hotbar`): where each
+    /// starts; it runs to the next group or surface mark. An empty name
+    /// ends a group without starting one.
+    groups: Vec<(usize, String)>,
     /// Nodes tree surfaces placed: surface, node, element range.
     nodes: Vec<(String, Placed)>,
     /// Surfaces seen last frame, and their nodes, for plugins to look up.
@@ -61,6 +65,7 @@ pub fn begin(m: &crate::Metrics) {
         f.gs = m.gs;
         f.screen = (m.screen_w, m.screen_h);
         f.marks.clear();
+        f.groups.clear();
         f.nodes.clear();
     });
 }
@@ -75,6 +80,71 @@ pub fn mark(elements: &[MenuElement], surface: &str) {
         f.marks.retain(|(m, _)| *m <= at);
         f.marks.push((at, surface.to_owned()));
     });
+}
+
+/// Names the elements appended from here, until the next group or surface,
+/// as one part of the current surface (`hotbar` gives `hud/hotbar`), so
+/// edits can hide, move or scale it as a whole. Ids may nest with `/`.
+pub fn group(elements: &[MenuElement], id: &str) {
+    let at = elements.len();
+    FRAME.with_borrow_mut(|f| {
+        f.groups.retain(|(g, _)| *g <= at);
+        if let Some(last) = f.groups.last_mut()
+            && last.0 == at
+        {
+            last.1 = id.to_owned();
+        } else {
+            f.groups.push((at, id.to_owned()));
+        }
+    });
+}
+
+/// A label as a group id: the text before any `:`, lowercased, with runs of
+/// other characters as `_` (`Render Distance: 12` gives `render_distance`).
+pub fn slug(label: &str) -> String {
+    let label = label.split(':').next().unwrap_or(label);
+    let mut out = String::new();
+    for c in label.chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let out = out.trim_matches('_');
+    if out.is_empty() {
+        "unnamed".to_owned()
+    } else {
+        out.chars().take(40).collect()
+    }
+}
+
+/// Ends the current group: what follows belongs to the surface alone.
+pub fn group_end(elements: &[MenuElement]) {
+    group(elements, "");
+}
+
+/// A surface's groups, as (id, range within the surface).
+fn groups_in(
+    groups: &[(usize, String)],
+    marks: &[(usize, String)],
+    range: &std::ops::Range<usize>,
+) -> Vec<(String, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let inside: Vec<&(usize, String)> =
+        groups.iter().filter(|(at, _)| range.contains(at)).collect();
+    for (i, (at, id)) in inside.iter().enumerate() {
+        let mut end = inside.get(i + 1).map_or(range.end, |(next, _)| *next);
+        // A surface mark inside the range can't happen (ranges split at
+        // marks), but a later mark bounds the last group all the same.
+        if let Some((m, _)) = marks.iter().find(|(m, _)| *m > *at && *m < end) {
+            end = *m;
+        }
+        if !id.is_empty() && end > *at {
+            out.push((id.clone(), at - range.start..end - range.start));
+        }
+    }
+    out
 }
 
 pub(crate) fn record_nodes(surface: &str, placed: &[Placed], base: usize) {
@@ -112,7 +182,8 @@ fn ranges(marks: &[(usize, String)], len: usize) -> Vec<(String, std::ops::Range
 /// Ends the frame: applies the edits to surfaces built as elements, draws
 /// inserted nodes, and keeps what was drawn for [`surfaces`].
 pub fn finish(elements: &mut Vec<MenuElement>, m: &crate::Metrics) {
-    let (marks, nodes) = FRAME.with_borrow(|f| (f.marks.clone(), f.nodes.clone()));
+    let (marks, nodes, groups) =
+        FRAME.with_borrow(|f| (f.marks.clone(), f.nodes.clone(), f.groups.clone()));
     let ranges = ranges(&marks, elements.len());
     let gs = m.gs.max(f32::EPSILON);
 
@@ -134,17 +205,33 @@ pub fn finish(elements: &mut Vec<MenuElement>, m: &crate::Metrics) {
                 })
                 .collect();
             let nodes = if tree.is_empty() {
-                elements[range.clone()]
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, e)| {
-                        let rect = crate::edit::element_rect(e)?;
-                        Some(NodeInfo {
-                            id: format!("{surface}/#{i}"),
-                            rect: rect.map(|v| v / gs),
-                            text: crate::edit::element_text(e),
-                        })
+                let groups = groups_in(&groups, &marks, range);
+                let group_infos = groups.iter().filter_map(|(id, r)| {
+                    let rect = crate::edit::group_rect(&elements[range.start..][r.clone()])?;
+                    Some(NodeInfo {
+                        id: format!("{surface}/{id}"),
+                        rect: rect.map(|v| v / gs),
+                        text: elements[range.start..][r.clone()]
+                            .iter()
+                            .find_map(crate::edit::element_text),
                     })
+                });
+                group_infos
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .chain(
+                        elements[range.clone()]
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, e)| {
+                                let rect = crate::edit::element_rect(e)?;
+                                Some(NodeInfo {
+                                    id: format!("{surface}/#{i}"),
+                                    rect: rect.map(|v| v / gs),
+                                    text: crate::edit::element_text(e),
+                                })
+                            }),
+                    )
                     .collect()
             } else {
                 tree
@@ -160,10 +247,12 @@ pub fn finish(elements: &mut Vec<MenuElement>, m: &crate::Metrics) {
     let mut hidden = vec![false; elements.len()];
     for (surface, range) in &ranges {
         let tree = nodes.iter().any(|(s, _)| s == surface);
+        let groups = groups_in(&groups, &marks, range);
         crate::edit::apply_to_elements(
             surface,
             tree,
             gs,
+            &groups,
             &mut elements[range.clone()],
             &mut hidden[range.clone()],
         );

@@ -340,6 +340,7 @@ pub fn build_hud(
     let cx = common::gui_half_width(screen_w, gs);
     let cy = common::gui_half_height(screen_h, gs);
 
+    eternal_gui::group(elements, "crosshair");
     // TODO: vanilla also hides it for the F3 3D-crosshair entry.
     if first_person && (game_mode != 3 || spectator_crosshair) {
         build_crosshair(elements, screen_w, screen_h, cx, cy, gs, attack);
@@ -350,6 +351,7 @@ pub fn build_hud(
     let hotbar_h = HOTBAR_H * gs;
     let (hotbar_x, hotbar_y) = hotbar_origin(screen_w, screen_h, gs);
 
+    eternal_gui::group(elements, "hotbar");
     // Vanilla `Hud.extractHotbarAndDecorations`: spectators get the spectator
     // command bar (pushed by the caller) instead of the item hotbar.
     if game_mode != 3 {
@@ -412,6 +414,7 @@ pub fn build_hud(
         }
     }
 
+    eternal_gui::group(elements, "attack_indicator");
     // Vanilla `Hud.extractItemHotbar`: 18x18 indicator on the main-hand side
     // of the hotbar, bottom-up fill, plain alpha (no invert, no full-charge
     // sprite). Spectators get the SpectatorGui hotbar instead
@@ -453,6 +456,7 @@ pub fn build_hud(
         }
     }
 
+    eternal_gui::group(elements, "item_name");
     // Vanilla `Hud.extractSelectedItemName`: rarity-colored, italic for
     // custom names, alpha `timer * 256 / 10` (10-tick fade), y = height - 59
     // (+14 when the player can't be hurt). Spectators get none.
@@ -479,6 +483,7 @@ pub fn build_hud(
         });
     }
 
+    eternal_gui::group(elements, "action_bar");
     if let Some((spans, ticks)) = action_bar {
         let alpha = ((ACTION_BAR_TICKS - ticks).min(20) as f32) / 20.0;
         let spans = crate::ui::text::with_alpha(spans, alpha);
@@ -493,14 +498,17 @@ pub fn build_hud(
         });
     }
 
+    eternal_gui::group(elements, "effects");
     if !screen_shows_effects {
         build_effect_icons(elements, screen_w, gs, effects);
     }
 
     // Eternal: F3's cards take the top and the right, where these go.
     if !debug_screen {
+        eternal_gui::group(elements, "boss_bars");
         build_boss_bars(elements, screen_w, screen_h, gs, boss_bars);
 
+        eternal_gui::group(elements, "scoreboard");
         build_scoreboard(
             elements,
             screen_w,
@@ -523,6 +531,7 @@ pub fn build_hud(
     if is_survival {
         let absorption_halves = absorption.ceil().max(0.0) as i32;
         let layout = heart_layout(max_health, health, absorption_halves);
+        eternal_gui::group(elements, "hearts");
         build_hearts(
             elements,
             hotbar_x,
@@ -538,6 +547,7 @@ pub fn build_hud(
         // TODO: food shake consumes from hud_rng between hearts and bubbles in
         // vanilla.
         if vehicle_hearts == 0 {
+            eternal_gui::group(elements, "food");
             build_status_bar(
                 elements,
                 hotbar_x + hotbar_w,
@@ -555,6 +565,7 @@ pub fn build_hud(
             // Vanilla `yLineBase - (rows - 1) * rowHeight - 10`.
             let armor_y =
                 (status_bar_y - ((layout.rows - 1) * layout.row_height + 10) as f32 * gs).round();
+            eternal_gui::group(elements, "armor");
             build_status_bar(
                 elements,
                 hotbar_x,
@@ -574,6 +585,7 @@ pub fn build_hud(
     if let Some((vehicle_hp, _)) = vehicle_health
         && vehicle_hearts > 0
     {
+        eternal_gui::group(elements, "mount_hearts");
         build_vehicle_hearts(
             elements,
             hotbar_x + hotbar_w,
@@ -584,6 +596,7 @@ pub fn build_hud(
         );
     }
 
+    eternal_gui::group(elements, "bar");
     let bar_w = XP_BAR_W * gs;
     let bar_h = XP_BAR_H * gs;
     let bar_x = (cx - bar_w / 2.0).round();
@@ -641,6 +654,7 @@ pub fn build_hud(
         elements.push(MenuElement::ScissorPop);
     }
 
+    eternal_gui::group(elements, "level");
     // Vanilla draws the level number over whichever bar is showing, between
     // the background and the locator dots.
     if is_survival && experience_level > 0 {
@@ -674,9 +688,11 @@ pub fn build_hud(
         arrow_frame_1,
     } = bar
     {
+        eternal_gui::group(elements, "locator");
         build_locator_dots(elements, bar_x, bar_y, gs, dots, arrow_frame_1);
     }
 
+    eternal_gui::group(elements, "air");
     if let Some(bubbles) = air_bubbles {
         // Vanilla getAirBubbleYLine: one 10px slot above the topmost mount
         // heart row (or the food bar when there is no mount).
@@ -711,6 +727,7 @@ pub fn build_hud(
             });
         }
     }
+    eternal_gui::group_end(elements);
 }
 
 /// Vanilla `Hud.extractEffects`: active effect icons anchored to the top-right,

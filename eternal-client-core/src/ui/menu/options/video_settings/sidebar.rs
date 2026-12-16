@@ -125,6 +125,8 @@ pub fn push_sidebar(
             crate::ui::harness_buttons::note(tab.name(), area);
             let hovered = common::hit_test(cursor, area);
             out.hovered |= hovered;
+            // Eternal: each tab is a named group (`tab/video`).
+            eternal_gui::group(elements, &format!("tab/{}", eternal_gui::slug(tab.name())));
             let is_open = open == tab;
             let color = tab.color();
             elements.push(MenuElement::Rect {
@@ -167,5 +169,6 @@ pub fn push_sidebar(
             y += entry_h + px(ENTRY_GAP);
         }
     }
+    eternal_gui::group_end(elements);
     out
 }

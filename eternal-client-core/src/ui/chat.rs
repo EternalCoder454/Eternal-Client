@@ -1869,6 +1869,7 @@ impl ChatState {
         // Vanilla submits every row background before the text, so glyphs
         // reaching outside their 8px line box (accents, obfuscated) aren't
         // darkened by a neighbouring row's background.
+        eternal_gui::group(elements, "history");
         let mut chat_text_elements = Vec::with_capacity(display.len());
         // Eternal: each shown line's sender's face, and whether it's the
         // message's first line, where the face goes.
@@ -2017,6 +2018,7 @@ impl ChatState {
             }
         }
 
+        eternal_gui::group(elements, "restricted");
         if hud_visible && focused && self.options.visibility != ChatVisibilitySetting::Full {
             let restricted_y = chat_bottom - (display.len() as f32 + 1.0) * lh;
             push_fill(
@@ -2064,6 +2066,7 @@ impl ChatState {
             });
         }
 
+        eternal_gui::group(elements, "queue");
         if hud_visible && !self.delayed_messages.is_empty() {
             let queue_count = self.delayed_messages.len();
             push_fill(
@@ -2115,6 +2118,7 @@ impl ChatState {
             }
         }
 
+        eternal_gui::group(elements, "scrollbar");
         if focused && total_lines > lines_per_page && !display.is_empty() {
             // Vanilla sizes the bar in whole gui units with integer division,
             // so a long backlog can round its height down to nothing.
@@ -2144,6 +2148,7 @@ impl ChatState {
             );
         }
 
+        eternal_gui::group(elements, "input");
         if focused {
             let ui_fs = common::FONT_SIZE * gs;
             let input_h = INPUT_HEIGHT * gs;
@@ -2214,6 +2219,7 @@ impl ChatState {
             );
 
             let gui_w = |s: &str| text_width_fn(s, ui_fs) / gs;
+            eternal_gui::group(elements, "suggestions");
             if !self.suggestions.is_empty() {
                 self.push_suggestion_list(elements, cursor, screen_w, screen_h, gs, &gui_w);
             } else {
@@ -2222,6 +2228,7 @@ impl ChatState {
                 });
             }
 
+            eternal_gui::group(elements, "tooltip");
             if let Some(style) = self.style_at(cursor)
                 && let Some(hover) = &style.hover_event
             {

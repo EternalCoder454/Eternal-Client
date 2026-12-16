@@ -187,12 +187,48 @@ pub(crate) fn apply_to_elements(
     surface: &str,
     tree: bool,
     gs: f32,
+    groups: &[(String, std::ops::Range<usize>)],
     elements: &mut [MenuElement],
     hidden: &mut [bool],
 ) {
     let edits = for_surface(surface);
     if edits.is_empty() {
         return;
+    }
+    // Named groups first: an edit by a group's id acts on the group as one
+    // piece (a scale about the group's corner, not each element's).
+    for edit in &edits {
+        let Target::Id(pattern) = &edit.target else {
+            continue;
+        };
+        for (id, range) in groups {
+            if !glob(pattern, &format!("{surface}/{id}")) {
+                continue;
+            }
+            let corner = group_rect(&elements[range.clone()]).map(|[x, y, _, _]| (x, y));
+            for i in range.clone() {
+                let element = &mut elements[i];
+                // A clip region belongs to whatever draws around the group.
+                if matches!(
+                    element,
+                    MenuElement::ScissorPush { .. } | MenuElement::ScissorPop
+                ) {
+                    continue;
+                }
+                match &edit.action {
+                    Action::Hide => hidden[i] = true,
+                    Action::Move { dx, dy } => translate(element, dx * gs, dy * gs),
+                    Action::Scale(s) => {
+                        if let Some((x, y)) = corner {
+                            scale_about(element, x, y, *s);
+                        }
+                    }
+                    Action::Color(color) => set_color(element, *color),
+                    Action::Text(text) => set_text(element, text),
+                    Action::Insert(_) => {}
+                }
+            }
+        }
     }
     for (i, element) in elements.iter_mut().enumerate() {
         if matches!(
@@ -227,6 +263,20 @@ pub(crate) fn apply_to_elements(
             }
         }
     }
+}
+
+/// The box around a group's elements, in screen pixels.
+pub fn group_rect(elements: &[MenuElement]) -> Option<[f32; 4]> {
+    let mut b: Option<[f32; 4]> = None;
+    for e in elements {
+        if let Some([x, y, w, h]) = element_rect(e) {
+            b = Some(match b {
+                None => [x, y, x + w, y + h],
+                Some([a, c, d, f]) => [a.min(x), c.min(y), d.max(x + w), f.max(y + h)],
+            });
+        }
+    }
+    b.map(|[x0, y0, x1, y1]| [x0, y0, x1 - x0, y1 - y0])
 }
 
 /// Draws the nodes edits insert on `surface`.
@@ -502,9 +552,50 @@ mod tests {
             },
         ];
         let mut hidden = vec![false; 2];
-        apply_to_elements(surface, false, 2.0, &mut elements, &mut hidden);
+        apply_to_elements(surface, false, 2.0, &[], &mut elements, &mut hidden);
         assert_eq!(element_rect(&elements[0]).unwrap()[0], 21.0);
         assert_eq!(hidden, [false, true]);
+        clear_owner(owner);
+    }
+
+    #[test]
+    fn a_group_scales_about_its_own_corner_and_hides_as_one() {
+        let owner = "test-group";
+        let surface = "test.group";
+        let rect = |x: f32| MenuElement::Rect {
+            x,
+            y: 10.0,
+            w: 4.0,
+            h: 4.0,
+            corner_radius: 0.0,
+            color: [1.0; 4],
+        };
+        for edit in [
+            Edit {
+                owner: owner.into(),
+                surface: surface.into(),
+                target: Target::Id("test.group/bar".into()),
+                action: Action::Scale(2.0),
+            },
+            Edit {
+                owner: owner.into(),
+                surface: surface.into(),
+                target: Target::Id("*/gone".into()),
+                action: Action::Hide,
+            },
+        ] {
+            add(edit);
+        }
+        let mut elements = vec![rect(0.0), rect(10.0), rect(20.0), rect(30.0)];
+        let mut hidden = vec![false; 4];
+        let groups = vec![("bar".to_owned(), 1..3), ("gone".to_owned(), 3..4)];
+        apply_to_elements(surface, false, 1.0, &groups, &mut elements, &mut hidden);
+        // The group's corner is (10, 10): the first stays, the second doubles
+        // its offset.
+        assert_eq!(element_rect(&elements[0]).unwrap(), [0.0, 10.0, 4.0, 4.0]);
+        assert_eq!(element_rect(&elements[1]).unwrap(), [10.0, 10.0, 8.0, 8.0]);
+        assert_eq!(element_rect(&elements[2]).unwrap(), [30.0, 10.0, 8.0, 8.0]);
+        assert_eq!(hidden, [false, false, false, true]);
         clear_owner(owner);
     }
 }

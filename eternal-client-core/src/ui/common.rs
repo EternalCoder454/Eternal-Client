@@ -998,6 +998,11 @@ pub fn push_button_label(
     let hovered = enabled && hit_test(cursor, [x, y, w, h]);
     #[cfg(feature = "test-harness")]
     crate::ui::harness_buttons::note(&label.text(), [x, y, w, h]);
+    // Eternal: each button is a named group (`button/done`) for UI edits.
+    eternal_gui::group(
+        elements,
+        &format!("button/{}", eternal_gui::slug(&label.text())),
+    );
 
     let sprite = if enabled {
         SpriteId::ButtonNormal
@@ -1035,6 +1040,7 @@ pub fn push_button_label(
 
     let label = if enabled { label } else { label.disabled() };
     push_widget_label(elements, x, y, w, h, gs, fs, label, scroll);
+    eternal_gui::group_end(elements);
 
     hovered
 }
@@ -1076,6 +1082,7 @@ pub fn push_slider(
 
     // `getSprite` / `getHandleSprite`: a focused slider highlights its handle
     // while Left/Right can move it, and its track once Enter has locked it.
+    eternal_gui::group(elements, &format!("slider/{}", eternal_gui::slug(label)));
     let track_sprite = if enabled && focused && !can_change_value {
         SpriteId::SliderTrackHover
     } else {
@@ -1120,6 +1127,7 @@ pub fn push_slider(
         WidgetLabel::Text(label, text_col),
         Some(scroll),
     );
+    eternal_gui::group_end(elements);
 
     SliderResult {
         hovered,

@@ -1,5 +1,6 @@
 # Eternal: a WebAssembly plugin (plugins/example-wasm-ui) edits the UI: the
-# F3 columns (nodes) and the HUD (elements), and adds a label of its own;
+# F3 columns (nodes) and the HUD (its hotbar lifted and hunger bar hidden by
+# name), and adds a label of its own;
 # `.wasmui` in chat turns it off. Look at the screenshots.
 client_plugin = "example_wasm_ui.wasm"
 

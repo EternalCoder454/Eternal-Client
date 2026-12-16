@@ -147,15 +147,16 @@ Splitting `app/` further isn't planned: it is the program.
    crate split (done, 90%), protocol engine (done: 26.4 native, see
    ETERNAL.md "Protocol engine"), retained UI engine (started
    2026-12-16: `eternal-gui` has surfaces, a node tree with layout and a
-   per-surface cache, and edits; F3 is built as nodes, the other surfaces
-   are still element lists edited by element; next: HUD, chat and the
-   settings screens onto nodes, then text shaping/i18n), WASM plugins
+   per-surface cache, and edits; F3 is built as nodes; HUD pieces, chat
+   parts, every menu button and slider, and Settings rows and tabs are
+   named groups plugins edit by id; next: text shaping/i18n), WASM plugins
    (done: `eternal-wasm` + `eternal-wasm-sdk`, see ETERNAL.md "WebAssembly
    plugins"),
    data-driven entity rigs (2026-12-16: 41 of 52 vanilla poses are
    `eternal-models/rigs/*.jpm` run by the CEM expression engine, each
-   tested equal to the old Rust pose; see ETERNAL.md "Entity rigs as data"
-   for the 11 still in Rust and how to port one), sandboxed plugins,
+   tested equal to the old Rust pose; the keyframe mobs' 44 animations are
+   JSON in `eternal-models/rigs/keyframes`; only the ender dragon and elytra
+   are still Rust; see ETERNAL.md "Entity rigs as data"), sandboxed plugins,
    out-of-process singleplayer, native audio mixer.
 5. **Backlog (still open):** hosting a world for friends without a paid
    server (UPnP first, playit.gg fallback; the owner rejected a paid VPS);

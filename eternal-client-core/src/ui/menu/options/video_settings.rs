@@ -1079,6 +1079,10 @@ impl MainMenu {
                 let area = [col_x, y, row_w, px(ROW_H)];
                 // Eternal: a heading, in the gold vanilla gives titles.
                 if matches!(opt.control, Control::Header) {
+                    eternal_gui::group(
+                        &elements,
+                        &format!("header/{}", eternal_gui::slug(&opt.label)),
+                    );
                     text(
                         &mut elements,
                         col_x + px(2.0),
@@ -1099,6 +1103,8 @@ impl MainMenu {
                     hovered_opt = Some((opt, y));
                 }
                 any_hovered |= hovered;
+                // Eternal: each row is a named group (`row/render_distance`).
+                eternal_gui::group(&elements, &format!("row/{}", eternal_gui::slug(&opt.label)));
                 rect(&mut elements, area, if hovered { ROW_HOVERED } else { ROW });
                 let (name, value) = split_label(&opt.label);
                 // Eternal: a row that opens a screen of its own drops the
@@ -1270,6 +1276,7 @@ impl MainMenu {
             }
             y += px(GROUP_GAP);
         }
+        eternal_gui::group_end(&elements);
         elements.push(MenuElement::ScissorPop);
 
         // Eternal: the description panel, fixed beside the options: the

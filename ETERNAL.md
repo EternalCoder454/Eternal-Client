@@ -151,9 +151,22 @@ through `ui::edit` (the `eternal-gui` crate does the work):
 - **F3 is a node tree**: each line is `debug/columns/left/<label>` or
   `.../right/<label>` (the text before its colon), so a plugin can hide or
   move single lines and the rest of the column closes up. Its layout is kept
-  and reused while its text doesn't change. The other surfaces are edited
-  by what they draw (their elements); moving them onto nodes gives them ids
-  without changing what edits can reach.
+  and reused while its text doesn't change.
+- **Named groups on the other surfaces** (`eternal_gui::group`): the HUD's
+  pieces are `hud/crosshair`, `hud/hotbar`, `hud/attack_indicator`,
+  `hud/item_name`, `hud/action_bar`, `hud/effects`, `hud/boss_bars`,
+  `hud/scoreboard`, `hud/hearts`, `hud/food`, `hud/armor`,
+  `hud/mount_hearts`, `hud/bar` (XP, jump or locator bar), `hud/level`,
+  `hud/locator`, `hud/air`; chat's are `chat/history`, `chat/restricted`,
+  `chat/queue`, `chat/scrollbar`, `chat/input`, `chat/suggestions`,
+  `chat/tooltip`; every menu button is `<screen>/button/<label>` and slider
+  `<screen>/slider/<label>` (the label before any `:`, as
+  `screen.options_video/slider/render_distance`); Settings rows are
+  `row/<label>`, headings `header/<label>` and sidebar tabs `tab/<name>`.
+  An edit by a group's id acts on it as one piece (a scale about its own
+  corner). `ui::surfaces()` lists the groups with their boxes, then the
+  single elements (`hud/#12`) as before. The example plugin lifts
+  `hud/hotbar` and hides `hud/food` (`ui/wasm_plugin` test).
 - Edits are applied by the game each frame; nothing runs in the plugin per
   frame unless it asks for the frame event. A plugin's edits go when it
   stops. `ui::surfaces()` lists what the last frame drew, with ids, texts
