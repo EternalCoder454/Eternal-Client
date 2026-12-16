@@ -1,0 +1,320 @@
+//! EntityRenderer set-up: new, reloads, camera, player skins.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl EntityRenderer {
+    pub fn new(
+        device: &rhi::backend::Device,
+        targets: rhi::backend::PipelineTargets,
+        resources: &dyn ResourceManager,
+        lightmap: &Lightmap,
+    ) -> Self {
+        let camera_layout = rhi::backend::create_bind_group_layout(device, util::VERTEX_UNIFORM);
+        let texture_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
+        let pipeline_layout = rhi::backend::create_pipeline_layout(
+            device,
+            &[camera_layout, texture_layout, lightmap.layout],
+            None,
+        );
+
+        let [
+            translucent_culled_pipeline,
+            pipeline,
+            culled_pipeline,
+            body_translucent_pipeline,
+            eyes_pipeline,
+            swirl_pipeline,
+            water_mask_pipeline,
+        ] = create_pipelines(device, targets, pipeline_layout);
+        let outline_pipelines = [rhi::CullMode::None, rhi::CullMode::Back]
+            .map(|cull_mode| create_outline_pipeline(device, pipeline_layout, cull_mode));
+
+        let defs = mob_definitions();
+
+        let camera_uniforms = |label| {
+            util::create_uniform_sets(
+                device,
+                camera_layout,
+                size_of::<CameraUniform>() as u64,
+                label,
+            )
+        };
+        let (camera_sets, camera_buffers) = camera_uniforms("entity_camera_uniform");
+        let (gui_camera_sets, gui_camera_buffers) = camera_uniforms("entity_gui_camera_uniform");
+        // Per-instance data is a vertex buffer (bound at binding 1), not an
+        // SSBO: MoltenVK can't translate a storage-buffer read in a vertex
+        // shader.
+        let instances = |label| {
+            util::create_per_frame_host_buffers(
+                device,
+                (MAX_INSTANCES * size_of::<EntityInstance>()) as u64,
+                rhi::BufferUsages::VERTEX,
+                label,
+            )
+        };
+        let instance_buffers = instances("entity_instances");
+        let shadow_instance_buffers = instances("entity_shadow_instances");
+        let gui_instance_buffers = instances("entity_gui_instances");
+
+        let texture_sampler = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
+        let texture_sampler_repeat =
+            rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST_REPEAT);
+        let armor_assets = load_armor_assets(device, texture_layout, texture_sampler, resources);
+        let armor_meshes = build_armor_meshes(device);
+
+        let mut mobs = crate::world::light::fast_hash::Map::default();
+
+        for def in defs {
+            let mut build = |v: VariantDef| {
+                build_variants(
+                    device,
+                    texture_layout,
+                    texture_sampler,
+                    texture_sampler_repeat,
+                    resources,
+                    v,
+                )
+            };
+            let adult_variants: Vec<MobVariant> =
+                def.adult.into_iter().flat_map(&mut build).collect();
+            let baby_variants = def.baby.map(build);
+            let mut adult_overlays: Vec<Vec<MobVariant>> =
+                def.adult_overlays.into_iter().map(&mut build).collect();
+            let mut baby_overlays: Vec<Vec<MobVariant>> =
+                def.baby_overlays.into_iter().map(&mut build).collect();
+
+            link_overlays(&adult_variants, &mut adult_overlays);
+            if let Some(baby) = &baby_variants {
+                link_overlays(baby, &mut baby_overlays);
+            }
+
+            if let Some(n) = expected_variant_count(def.kind) {
+                assert_eq!(
+                    adult_variants.len(),
+                    n,
+                    "{:?} adult variant pool != variant order length",
+                    def.kind
+                );
+                if let Some(baby) = &baby_variants {
+                    assert_eq!(
+                        baby.len(),
+                        n,
+                        "{:?} baby variant pool != variant order length",
+                        def.kind
+                    );
+                }
+            }
+
+            mobs.insert(
+                def.kind,
+                MobEntry {
+                    adult_variants,
+                    baby_variants,
+                    adult_overlays,
+                    baby_overlays,
+                    anim: def.anim,
+                },
+            );
+        }
+
+        let mut renderer = Self {
+            pipeline,
+            culled_pipeline,
+            translucent_culled_pipeline,
+            body_translucent_pipeline,
+            eyes_pipeline,
+            swirl_pipeline,
+            water_mask_pipeline,
+            water_mask_records: Vec::new(),
+            outline_pipelines,
+            outline_records: Default::default(),
+            pack_layers: Default::default(),
+            scratch_instances: Instances::default(),
+            transform_pool: Vec::new(),
+            anim_memo: Default::default(),
+            instance_count: 0,
+            pipeline_layout,
+            camera_layout,
+            texture_layout,
+            camera_sets,
+            camera_buffers,
+            lightmap_set: lightmap.group,
+            pack_binding: None,
+            pack_pbr_sets: Vec::new(),
+            instance_buffers,
+            shadow_instance_buffers,
+            gui_camera_sets,
+            gui_camera_buffers,
+            gui_instance_buffers,
+            texture_sampler,
+            texture_sampler_repeat,
+            mobs,
+            armor_assets,
+            armor_meshes,
+            player_skins: Default::default(),
+            features: Default::default(),
+        };
+        // Eternal: the pack's random textures and custom models.
+        renderer.load_entity_features(device, resources);
+        renderer
+    }
+
+    pub fn reload_armor_assets(
+        &mut self,
+        device: &rhi::backend::Device,
+        resources: &dyn ResourceManager,
+    ) {
+        destroy_armor_assets(device, &mut self.armor_assets);
+        self.armor_assets =
+            load_armor_assets(device, self.texture_layout, self.texture_sampler, resources);
+    }
+
+    /// Refresh fixed sheets without discarding player skins or model buffers.
+    /// The caller has retired in-flight draws before replacing bindings.
+    pub fn reload_textures(
+        &mut self,
+        device: &rhi::backend::Device,
+        resources: &dyn ResourceManager,
+    ) {
+        // Eternal: back to vanilla's models and textures, reloaded below.
+        self.unload_entity_features(device);
+        for entry in self.mobs.values_mut() {
+            for variant in entry
+                .adult_variants
+                .iter_mut()
+                .chain(entry.baby_variants.iter_mut().flatten())
+                .chain(entry.adult_overlays.iter_mut().flatten())
+                .chain(entry.baby_overlays.iter_mut().flatten())
+            {
+                let texture = load_entity_texture(
+                    device,
+                    resources,
+                    variant.texture_keys,
+                    variant.fallback_size,
+                );
+                let sampler = match variant.overlay_kind {
+                    OverlayKind::SwirlAdditive => self.texture_sampler_repeat,
+                    _ => self.texture_sampler,
+                };
+                variant.texture_set.replace(
+                    device,
+                    self.texture_layout,
+                    &util::texture_binding(texture.handle(), sampler),
+                );
+                std::mem::replace(&mut variant.texture, texture).destroy(device);
+                let pbr = load_entity_pbr(device, resources, variant.texture_keys);
+                for old in std::mem::replace(&mut variant.pbr, pbr)
+                    .into_iter()
+                    .flatten()
+                {
+                    old.destroy(device);
+                }
+            }
+        }
+        self.load_entity_features(device, resources);
+    }
+
+    pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
+        let bytes = bytemuck::bytes_of(uniform);
+        self.camera_buffers[frame].write(bytes);
+    }
+
+    /// Vanilla `GuiEntityRenderer`: `info`, posed in GUI pixel space by its
+    /// [`EntityRenderInfo::gui_pose`], drawn through `view_proj` and lit by
+    /// `Lighting.Entry.ENTITY_IN_UI`. The caller clears and scissors the box.
+    pub fn draw_in_gui(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        info: &EntityRenderInfo,
+        view_proj: glam::Mat4,
+    ) {
+        let uniform = CameraUniform::with_view_proj(view_proj).with_entity_in_ui_light();
+        self.gui_camera_buffers[frame].write(bytemuck::bytes_of(&uniform));
+        let everywhere = [[0.0, 0.0, 0.0, 1.0]; 6];
+        self.draw(
+            pass,
+            frame,
+            std::slice::from_ref(info),
+            &everywhere,
+            glam::DVec3::ZERO,
+            glam::DVec3::ZERO,
+            f32::MAX,
+            DrawTarget::Gui,
+        );
+    }
+
+    pub fn update_player_skin(
+        &mut self,
+        device: &rhi::backend::Device,
+        uuid: &uuid::Uuid,
+        skin: &crate::player::skin::SkinData,
+        retired: &mut util::Retired,
+    ) {
+        if !self.player_skins.contains_key(uuid) && self.player_skins.len() >= MAX_PLAYER_SKINS {
+            tracing::warn!("Player skin cache full; keeping fallback texture for {uuid}");
+            return;
+        }
+
+        let texture = util::create_sampled_texture(
+            device,
+            "player_skin_texture",
+            &skin.pixels,
+            skin.width,
+            skin.height,
+        );
+        let set = util::create_texture_group(
+            device,
+            self.texture_layout,
+            texture.handle(),
+            self.texture_sampler,
+        );
+
+        if let Some(old) = self.player_skins.insert(
+            uuid.to_owned(),
+            PlayerSkinTexture {
+                texture,
+                set,
+                slim: skin.slim,
+            },
+        ) {
+            retired.retire(old.texture, old.set);
+        }
+
+        tracing::debug!(
+            "Player skin loaded for {uuid}: {}x{}",
+            skin.width,
+            skin.height
+        );
+    }
+
+    // Eternal: a frame still in flight may draw with a skin being dropped,
+    // so it's freed once those frames have finished.
+    pub fn remove_player_skin(&mut self, uuid: &uuid::Uuid, retired: &mut util::Retired) {
+        if let Some(skin) = self.player_skins.remove(uuid) {
+            retired.retire(skin.texture, skin.set);
+        }
+    }
+
+    pub fn clear_player_skins(&mut self, retired: &mut util::Retired) {
+        for (_, skin) in self.player_skins.drain() {
+            retired.retire(skin.texture, skin.set);
+        }
+    }
+
+    pub(super) fn player_skin(&self, info: &EntityRenderInfo) -> Option<&PlayerSkinTexture> {
+        if info.entity_kind != EntityKind::Player {
+            return None;
+        }
+        self.player_skins.get(info.player_uuid.as_ref()?)
+    }
+
+    pub(super) fn player_texture_set(
+        &self,
+        info: &EntityRenderInfo,
+        fallback: rhi::backend::BindGroup,
+    ) -> rhi::backend::BindGroup {
+        self.player_skin(info).map_or(fallback, |skin| skin.set)
+    }
+}

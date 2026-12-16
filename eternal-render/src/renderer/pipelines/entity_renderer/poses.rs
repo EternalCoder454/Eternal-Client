@@ -1,0 +1,516 @@
+//! Poses: animation, entity matrices, hands, heads and part frames.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl EntityRenderer {
+    pub(super) fn compute_anim(
+        &self,
+        anim_type: AnimationType,
+        model: &BakedEntityModel,
+        info: &EntityRenderInfo,
+        inputs: &features::PoseInputs,
+    ) -> entity_model::PartAnim {
+        let mut anim = self.compute_base_anim(anim_type, model, info, inputs);
+        if info.entity_kind == EntityKind::Player {
+            // `PlayerModel.setupAnim`: an overlay part is only visible when
+            // its `PlayerModelPart` is shown.
+            for overlay in &entity_model::PLAYER_OVERLAY_PARTS {
+                if !overlay.part.shown_in(info.skin_parts)
+                    && let Some(part) = model.parts.iter().position(|p| p.name == overlay.name)
+                {
+                    anim.scale.push((part, glam::Vec3::ZERO));
+                }
+            }
+            // Eternal: the reading pose.
+            self.pose_book_arm(model, info, &mut anim);
+        }
+        anim
+    }
+
+    pub(super) fn compute_base_anim(
+        &self,
+        anim_type: AnimationType,
+        model: &BakedEntityModel,
+        info: &EntityRenderInfo,
+        inputs: &features::PoseInputs,
+    ) -> entity_model::PartAnim {
+        // Vanilla `wrapDegrees(headRot - bodyRot)`; matters once a model
+        // clamps it (equine +-20).
+        let local_head_y = crate::entity::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg);
+        // Eternal: poses written as data (`eternal_models::rig`), run on the
+        // same expression engine as a resource pack's.
+        use crate::renderer::optifine_entity::anim::{Inputs, Param};
+        // A copy, for the few poses that read an input their own way.
+        let rig_with = |name: &'static str, edit: &dyn Fn(&mut Inputs)| {
+            let mut own = inputs.get().clone();
+            edit(&mut own);
+            eternal_models::rig::pose(name, model, &own)
+        };
+        let rig = |name: &'static str| eternal_models::rig::pose(name, model, inputs.get());
+        match anim_type {
+            AnimationType::Quadruped => rig("quadruped"),
+            AnimationType::Chicken => rig("chicken"),
+            AnimationType::Humanoid => rig_with("humanoid", &|inputs| {
+                // `HumanoidModel.setupAnim` pins a glider's head at -45.
+                inputs.set(
+                    Param::RigHeadPitch,
+                    info.fall_flying.map_or(info.head_x_rot_deg, |_| -45.0),
+                );
+                inputs.set(
+                    Param::RigLimbSpeed,
+                    info.walk_anim_speed / info.fall_flying.map_or(1.0, |glide| glide.speed_value),
+                );
+            }),
+            AnimationType::Enderman => rig("enderman"),
+            AnimationType::Zombie => rig("zombie"),
+            AnimationType::Skeleton => rig("skeleton"),
+            AnimationType::Spider => rig("spider"),
+            AnimationType::EndCrystal => rig("end_crystal"),
+            AnimationType::Endermite => rig("endermite"),
+            AnimationType::Tadpole => rig("tadpole"),
+            AnimationType::Silverfish => rig("silverfish"),
+            AnimationType::Villager => rig("villager"),
+            AnimationType::Witch => rig("witch"),
+            AnimationType::Wolf => rig("wolf"),
+            AnimationType::Feline => rig("feline"),
+            AnimationType::Rabbit => entity_model::compute_rabbit_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.hop_elapsed_secs,
+                info.is_baby,
+            ),
+            AnimationType::Equine => rig("equine"),
+            AnimationType::Squid => rig("squid"),
+            AnimationType::Bat => entity_model::compute_bat_anim(
+                model,
+                local_head_y,
+                info.bat_elapsed_secs,
+                info.bat_resting,
+            ),
+            AnimationType::Armadillo => entity_model::compute_armadillo_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.is_baby,
+                &info.armadillo,
+            ),
+            AnimationType::Hoglin => rig("hoglin"),
+            AnimationType::Goat => rig("goat"),
+            AnimationType::Wither => rig("wither"),
+            AnimationType::Blaze => rig("blaze"),
+            AnimationType::Ghast => rig("ghast"),
+            AnimationType::Piglin => rig("piglin"),
+            AnimationType::Phantom => rig("phantom"),
+            AnimationType::Warden => entity_model::compute_warden_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.age_in_ticks,
+                &info.warden,
+            ),
+            AnimationType::Creaking => entity_model::compute_creaking_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                &info.creaking,
+            ),
+            AnimationType::Guardian => rig("guardian"),
+            AnimationType::Illager => rig("illager"),
+            AnimationType::Strider => rig("strider"),
+            // Eternal: the `ender_dragon` rig over its flight history.
+            AnimationType::EnderDragon => eternal_models::rig::pose(
+                "ender_dragon",
+                model,
+                &eternal_models::rig::dragon_inputs(&info.ender_dragon),
+            ),
+            AnimationType::Axolotl => entity_model::compute_axolotl_anim(
+                model,
+                info.is_baby,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.age_in_ticks,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                &info.axolotl,
+            ),
+            AnimationType::PolarBear => rig("polar_bear"),
+            AnimationType::Fox => entity_model::compute_fox_anim(
+                model,
+                info.is_baby,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                info.age_in_ticks,
+                &info.fox,
+            ),
+            AnimationType::Panda => rig("panda"),
+            AnimationType::Bee => rig("bee"),
+            AnimationType::Parrot => rig("parrot"),
+            AnimationType::Dolphin => rig("dolphin"),
+            AnimationType::Turtle => rig("turtle"),
+            AnimationType::Sniffer => entity_model::compute_sniffer_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                &info.sniffer,
+            ),
+            AnimationType::Allay => rig("allay"),
+            AnimationType::SnowGolem => rig("snow_golem"),
+            AnimationType::CopperGolem => entity_model::compute_copper_golem_anim(
+                model,
+                info.head_x_rot_deg,
+                local_head_y,
+                info.walk_anim_pos,
+                info.walk_anim_speed,
+                &info.copper_golem,
+            ),
+            AnimationType::Fish => rig("fish"),
+            AnimationType::Golem => rig("iron_golem"),
+            AnimationType::Boat => rig("boat"),
+            AnimationType::Arrow => rig("arrow"),
+            // The stand's own mesh has the base plate; its armour doesn't.
+            AnimationType::ArmorStand => {
+                if model.parts.iter().any(|p| p.name == "base_plate") {
+                    rig("armor_stand")
+                } else {
+                    rig("armor_stand_armor")
+                }
+            }
+            AnimationType::MagmaCube => rig("magma_cube"),
+            AnimationType::Static => entity_model::PartAnim::default(),
+        }
+    }
+
+    /// The translation is anchor-relative, subtracted in f64 (see
+    /// `Camera::anchor`).
+    pub(super) fn entity_matrix(info: &EntityRenderInfo, anchor: glam::DVec3) -> glam::Mat4 {
+        let mut body_y_rot_deg = info.body_y_rot_deg;
+        if info.is_converting {
+            // Vanilla `setupRotations` isShaking: a per-tick body-yaw jitter.
+            // The addend is a radians-magnitude value applied to degrees —
+            // vanilla's own unit mixing, ported literally (~±1.26 degrees).
+            // Applied here, after the head-vs-body split, so the head shakes
+            // with the body like vanilla.
+            body_y_rot_deg += (info.age_in_ticks.floor() * 3.25).cos() * std::f32::consts::PI * 0.4;
+        }
+        let translation = info.gui_pose.unwrap_or(glam::Mat4::IDENTITY)
+            * glam::Mat4::from_translation((*info.position - anchor).as_vec3());
+        // Vanilla `LivingEntityRenderer.submit`'s bed offset, then
+        // `setupRotations`: death wins over the sleeping pose.
+        // TODO: vanilla keys these on `Pose.SLEEPING`; pomme on SLEEPING_POS,
+        // since the handler reduces the pose to crouching.
+        let bed = info.sleeping_direction.filter(|_| info.is_sleeping);
+        let mut base = translation;
+        if let Some(direction) = bed {
+            let head_offset = info.sleeping_eye_height - 0.1;
+            let (step_x, step_z) = direction.step();
+            base *= glam::Mat4::from_translation(glam::Vec3::new(
+                -step_x * head_offset,
+                0.0,
+                -step_z * head_offset,
+            ));
+        }
+        if !info.is_sleeping {
+            base *= glam::Mat4::from_rotation_y((180.0 - body_y_rot_deg).to_radians());
+        }
+        if info.death_time > 0.0 {
+            base *= glam::Mat4::from_rotation_z(
+                death_fall_degrees(info.death_time, info.entity_kind).to_radians(),
+            );
+        } else if info.is_sleeping {
+            let angle = bed.map_or(body_y_rot_deg, BedDirection::render_yaw_deg);
+            base *= glam::Mat4::from_rotation_y(angle.to_radians())
+                * glam::Mat4::from_rotation_z(flip_degrees(info.entity_kind).to_radians())
+                * glam::Mat4::from_rotation_y(270.0_f32.to_radians());
+        }
+        // `AvatarRenderer.setupRotations`: a gliding player leans into the
+        // glide and turns toward where it moves.
+        if let Some(glide) = info
+            .fall_flying
+            .filter(|_| info.entity_kind == EntityKind::Player)
+        {
+            base *= glam::Mat4::from_rotation_x(
+                (glide.scale() * (-90.0 - info.head_x_rot_deg)).to_radians(),
+            );
+            if let Some(y_rot) = glide.y_rot {
+                base *= glam::Mat4::from_rotation_y(y_rot);
+            }
+        }
+        // body_transform sits before the parts (whose root transforms carry
+        // the convention's X flip), matching vanilla's setupRotations order.
+        let base = info.body_transform.map_or(base, |m| base * m);
+        // AvatarRenderer applies its fixed player scale after setupRotations
+        // and before the model's -1.501 Y translation. Pomme's part transforms
+        // own that rebase, so the scale belongs immediately before the parts
+        // here.
+        if info.entity_kind == EntityKind::Player {
+            base * glam::Mat4::from_scale(glam::Vec3::splat(PLAYER_MODEL_SCALE))
+        } else {
+            base
+        }
+    }
+
+    /// Vanilla `ItemInHandLayer.submitArmWithItem` up to the item's display
+    /// transform: the right then left hand, relative to `anchor`, for the
+    /// kinds whose renderer (`HumanoidMobRenderer`) has the layer. Their arm
+    /// pose stays `EMPTY` while holding an item.
+    // TODO: players (`PlayerItemInHandLayer`, with the `ITEM` arm pose), the
+    // aggressive skeleton's `BOW_AND_ARROW` pose, and the renderers with
+    // their own item layers (witch, fox, panda, allay, dolphin).
+    pub fn hand_poses(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+    ) -> Option<[glam::Mat4; 2]> {
+        // The vindicator's, evoker's and illusioner's `ItemInHandLayer`s
+        // draw only while fighting or casting.
+        let casting = info.illager.arm_pose == entity_model::IllagerArmPose::Spellcasting;
+        let shown = match info.entity_kind {
+            EntityKind::Vindicator => info.aggressive,
+            EntityKind::Evoker => casting,
+            EntityKind::Illusioner => casting || info.aggressive,
+            _ => true,
+        };
+        if !shown {
+            return None;
+        }
+        if !matches!(
+            info.entity_kind,
+            EntityKind::Zombie
+                | EntityKind::Husk
+                | EntityKind::Drowned
+                | EntityKind::ZombieVillager
+                | EntityKind::Skeleton
+                | EntityKind::Stray
+                | EntityKind::Bogged
+                | EntityKind::WitherSkeleton
+                | EntityKind::Piglin
+                | EntityKind::PiglinBrute
+                | EntityKind::ZombifiedPiglin
+                | EntityKind::Giant
+                | EntityKind::Pillager
+                | EntityKind::Vindicator
+                | EntityKind::Evoker
+                | EntityKind::Illusioner
+                | EntityKind::ArmorStand
+                // `PlayerItemInHandLayer`.
+                | EntityKind::Player
+        ) {
+            return None;
+        }
+        let [right, left] = self.part_frames(info, anchor, ["right_arm", "left_arm"])?;
+        // `ItemInHandLayer.useBabyOffset`: never for an armor stand.
+        let baby_offset = info.is_baby && info.entity_kind != EntityKind::ArmorStand;
+        Some([
+            right * held_item::arm_to_item(true, baby_offset),
+            left * held_item::arm_to_item(false, baby_offset),
+        ])
+    }
+
+    /// Eternal: vanilla `CustomHeadLayer.submit` up to the item: where a
+    /// worn skull's item mesh (`skull`) or another head item's display
+    /// transform starts, relative to `anchor`, for the kinds whose renderer
+    /// has the layer.
+    // TODO: the piglins' `horizontalScale` (1.002) and a skull's animation.
+    pub fn head_item_pose(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+        skull: bool,
+    ) -> Option<glam::Mat4> {
+        use glam::{Mat4, Vec3};
+        // `CustomHeadLayer.Transforms`: `yOffset` and `skullYOffset`.
+        let (y_offset, skull_y_offset) = match info.entity_kind {
+            EntityKind::Villager | EntityKind::WanderingTrader => (-0.1171875, -0.07421875),
+            EntityKind::ArmorStand
+            | EntityKind::Player
+            | EntityKind::Zombie
+            | EntityKind::Husk
+            | EntityKind::Drowned
+            | EntityKind::ZombieVillager
+            | EntityKind::Skeleton
+            | EntityKind::Stray
+            | EntityKind::Bogged
+            | EntityKind::WitherSkeleton
+            | EntityKind::Piglin
+            | EntityKind::PiglinBrute
+            | EntityKind::ZombifiedPiglin
+            | EntityKind::Giant
+            | EntityKind::Pillager
+            | EntityKind::Vindicator
+            | EntityKind::Evoker
+            | EntityKind::Illusioner => (0.0, 0.0),
+            _ => return None,
+        };
+        let [head] = self.part_frames(info, anchor, ["head"])?;
+        Some(if skull {
+            // `scale(1.1875, -1.1875, -1.1875)`, `translate(-0.5, 0, -0.5)`,
+            // onto the item mesh, which is centred on the block's middle.
+            head * Mat4::from_translation(Vec3::new(0.0, skull_y_offset, 0.0))
+                * Mat4::from_scale(Vec3::new(1.1875, -1.1875, -1.1875))
+                * Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0))
+        } else {
+            // `CustomHeadLayer.translateToHead`.
+            head * Mat4::from_translation(Vec3::new(0.0, -0.25 + y_offset, 0.0))
+                * Mat4::from_rotation_y(std::f32::consts::PI)
+                * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
+        })
+    }
+
+    /// `ModelPart.translateAndRotate` for each of `names`, posed as `info`
+    /// draws: where a layer attached to that part starts, relative to
+    /// `anchor`, in vanilla's frame.
+    /// Eternal: forgets the last frame's [`Self::anim_memo`].
+    pub fn begin_frame(&self) {
+        self.anim_memo
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
+    /// between [`Self::part_frames`] and the body's draw.
+    pub(super) fn memo_variant_anim(
+        &self,
+        anim_type: AnimationType,
+        variant: &MobVariant,
+        info: &EntityRenderInfo,
+        store: bool,
+    ) -> entity_model::PartAnim {
+        let key = std::ptr::from_ref(info) as usize;
+        let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, anim)) = memo.iter().find(|(k, _)| *k == key) {
+            return anim.clone();
+        }
+        let anim = self.compute_variant_anim(anim_type, variant, info);
+        if store {
+            memo.push((key, anim.clone()));
+        }
+        anim
+    }
+
+    pub(super) fn part_frames<const N: usize>(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+        names: [&str; N],
+    ) -> Option<[glam::Mat4; N]> {
+        let entry = self.mobs.get(&info.entity_kind)?;
+        let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
+        let mut anim = self.memo_variant_anim(entry.anim, variant, info, true);
+        // `ArmorStandModel.translateToHand` shows a hidden arm for the item.
+        if info.entity_kind == EntityKind::ArmorStand {
+            anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
+        }
+        // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
+        if matches!(entry.anim, AnimationType::Skeleton) {
+            for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
+                let Some(part) = variant.model.parts.iter().position(|p| p.name == name) else {
+                    continue;
+                };
+                let shift = glam::Vec3::new(x, 0.0, 0.0);
+                match anim.translation.iter_mut().find(|(i, _)| *i == part) {
+                    Some((_, moved)) => *moved += shift,
+                    None => anim.translation.push((part, shift)),
+                }
+            }
+        }
+        let entity = Self::entity_matrix(info, anchor);
+        // Part frames are vanilla's with Y negated (the bake negates it), so
+        // the layer's steps go through the mirror back to vanilla's frame.
+        let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
+        let mut frames = [glam::Mat4::IDENTITY; N];
+        for (frame, name) in frames.iter_mut().zip(names) {
+            let part = variant.model.parts.iter().position(|p| p.name == name)?;
+            // Eternal: only the parts asked for, not the whole model.
+            *frame = entity * variant.model.compute_part_transform(&anim, part) * y_mirror;
+        }
+        Some(frames)
+    }
+
+    /// Vanilla's block layers (`CarriedBlockLayer`, `MushroomCowMushroomLayer`,
+    /// `SnowGolemHeadLayer`): where each of `info`'s layer blocks sits, at the
+    /// block's corner relative to `anchor`, and the overlay it takes.
+    // TODO: an invisible glowing mooshroom's or snow golem's block as an
+    // outline only (`submitOnlyOutline`); the item pipeline outlines only
+    // what it draws.
+    pub fn block_layer_poses(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+    ) -> (Vec<glam::Mat4>, [f32; 4]) {
+        use glam::{Mat4, Vec3};
+        let rot_y = |degrees: f32| Mat4::from_rotation_y(degrees.to_radians());
+        // `LivingEntityRenderer.submit`'s model frame, which layers start in.
+        let root = || {
+            Self::entity_matrix(info, anchor)
+                * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+                * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0))
+        };
+        // The mushroom and pumpkin layers' last steps onto the block's corner.
+        let to_corner =
+            |scale: Vec3| Mat4::from_scale(scale) * Mat4::from_translation(Vec3::splat(-0.5));
+        let mushroom = to_corner(Vec3::new(-1.0, -1.0, 1.0));
+        let shown = info.visibility == Visibility::Visible;
+        let poses = match info.entity_kind {
+            EntityKind::Enderman => vec![
+                root()
+                    * Mat4::from_translation(Vec3::new(0.0, 0.6875, -0.75))
+                    * Mat4::from_rotation_x(20.0f32.to_radians())
+                    * rot_y(45.0)
+                    * Mat4::from_translation(Vec3::new(0.25, 0.1875, 0.25))
+                    * Mat4::from_scale(Vec3::new(-0.5, -0.5, 0.5))
+                    * rot_y(90.0),
+            ],
+            EntityKind::Mooshroom if !info.is_baby && shown => {
+                let body = root() * Mat4::from_translation(Vec3::new(0.2, -0.35, 0.5));
+                let head = self.part_frames(info, anchor, ["head"]);
+                [
+                    Some(body * rot_y(-48.0) * mushroom),
+                    Some(
+                        body * rot_y(42.0)
+                            * Mat4::from_translation(Vec3::new(0.1, 0.0, -0.6))
+                            * rot_y(-48.0)
+                            * mushroom,
+                    ),
+                    head.map(|[head]| {
+                        head * Mat4::from_translation(Vec3::new(0.0, -0.7, -0.2))
+                            * rot_y(-78.0)
+                            * mushroom
+                    }),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
+            }
+            EntityKind::SnowGolem if shown => self
+                .part_frames(info, anchor, ["head"])
+                .map(|[head]| {
+                    head * Mat4::from_translation(Vec3::new(0.0, -0.34375, 0.0))
+                        * rot_y(180.0)
+                        * to_corner(Vec3::new(0.625, -0.625, -0.625))
+                })
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
+        // `getOverlayCoords(state, 0)`; the carried block takes none.
+        let overlay = if info.entity_kind == EntityKind::Enderman {
+            NO_OVERLAY
+        } else {
+            overlay_color(info, 0.0)
+        };
+        (poses, overlay)
+    }
+}
