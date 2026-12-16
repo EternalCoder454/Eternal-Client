@@ -332,6 +332,10 @@ pub struct PackBinding {
     /// Eternal: cutout terrain's depth pre-pass and its shading pass over
     /// that depth ([`Program::cutout`]).
     pub cutout: Option<(rhi::backend::RenderPipeline, rhi::backend::RenderPipeline)>,
+    /// Eternal: the program fades chunks out by distance, so `variant` (the
+    /// early-depth copy) draws only the near sections and `pipeline` the far
+    /// ones (`eternal_terrain::chunk::buffer::Band`).
+    pub fades: bool,
     pub sets: [rhi::backend::BindGroup; 3],
 }
 
@@ -426,6 +430,8 @@ struct Program {
     /// then shades each visible leaf pixel once instead of every stacked
     /// layer of leaves.
     cutout: Option<(rhi::backend::RenderPipeline, rhi::backend::RenderPipeline)>,
+    /// Eternal: [`PackBinding::fades`].
+    fades: bool,
     layout: rhi::backend::PipelineLayout,
     uniform_layout: rhi::backend::BindGroupLayout,
     sampler_layout: rhi::backend::BindGroupLayout,
@@ -1612,11 +1618,24 @@ impl PackRenderer {
         // Eternal: solid terrain's copy of the program with early depth
         // tests (`shaderpack::early_z`), drawn before cutout. Not the shadow
         // pass: measured at 4K it cost 0.2 ms more there.
+        // Eternal: a fade into distant terrain keeps the copy for the near
+        // sections (`early_z::Discards::DistanceFade`); a sky band showed
+        // where its discards left depth behind.
+        let discards = match geometry {
+            Some(PackGeometry::Terrain) => {
+                eternal_shaderpack::early_z::classify_discards(&compiled.interface.fragment)
+            }
+            _ => eternal_shaderpack::early_z::Discards::Other,
+        };
+        if geometry == Some(PackGeometry::Terrain) {
+            tracing::debug!("{}: discards {discards:?}", compiled.path);
+        }
+        let fades = discards == eternal_shaderpack::early_z::Discards::DistanceFade
+            && !rhi::perf_off("fade_split");
         let early_fragment = match geometry {
             Some(PackGeometry::Terrain)
-                if eternal_shaderpack::early_z::discards_only_for_alpha(
-                    &compiled.interface.fragment,
-                ) =>
+                if rhi::perf_off("early_z_discard_check")
+                    || discards != eternal_shaderpack::early_z::Discards::Other =>
             {
                 eternal_shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
             }
@@ -1728,6 +1747,7 @@ impl PackRenderer {
             pipeline,
             variant,
             cutout,
+            fades: fades && variant.is_some(),
             layout,
             uniform_layout,
             sampler_layout,
@@ -2054,6 +2074,14 @@ impl PackRenderer {
         ))
     }
 
+    /// Eternal: whether `gbuffers_terrain` fades chunks out by distance
+    /// ([`PackBinding::fades`]), so the cull splits solid terrain in bands.
+    pub fn terrain_fades(&self) -> bool {
+        self.geometry
+            .get(&PackGeometry::Terrain)
+            .is_some_and(|program| program.fades)
+    }
+
     fn program_ref(&self, program: ProgramRef) -> Option<&Program> {
         match program {
             ProgramRef::Geometry(g) => self.geometry.get(&g),
@@ -2305,6 +2333,7 @@ impl PackRenderer {
             pipeline: program.pipeline,
             variant: program.variant,
             cutout: program.cutout,
+            fades: program.fades,
             sets: [program.uniform_sets[frame], sampler_set, resources],
         };
         let (attachments, depth, extent) = self.geometry_targets(program, geometry.shadow());

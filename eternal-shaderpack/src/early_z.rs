@@ -83,11 +83,45 @@ pub fn with_early_fragment_tests(words: &[u32]) -> Option<Vec<u32>> {
 /// to show distant terrain behind them) would leave holes that keep their
 /// depth. Those programs keep the ordinary late test.
 pub fn discards_only_for_alpha(fragment: &str) -> bool {
+    classify_discards(fragment) == Discards::AlphaOnly
+}
+
+/// Eternal: what a fragment shader's `discard`s test, for whether its copy
+/// with early depth tests may draw ([`classify_discards`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Discards {
+    /// Alpha tests only: the early copy draws everywhere.
+    AlphaOnly,
+    /// Alpha tests and fades by distance (a condition reading `fog`, `far`,
+    /// a `fade` or the distant-terrain distance). Complementary's two:
+    /// `DH_BLENDING` dithers chunks out as `exp(-3 (d / far)^16)`, which
+    /// discards almost nothing within 0.4 `far`, and its snow flicker fix
+    /// (`snowFadeOut`) none within 32 blocks. The early copy draws the
+    /// sections within both and the program itself the rest
+    /// (`chunk::buffer::Band`, [`fade_split`]).
+    DistanceFade,
+    /// Any other test: the program alone draws.
+    Other,
+}
+
+/// Eternal: the most blocks from the eye the near band reaches, for fades
+/// that start at a fixed distance (Complementary's snow fix: 32).
+pub const FADE_SPLIT_BLOCKS: f32 = 32.0;
+
+/// Eternal: the near band's reach for a pack whose `far` is `far` blocks.
+pub fn fade_split(far: f32) -> f32 {
+    (far * 0.4).min(FADE_SPLIT_BLOCKS)
+}
+
+/// Classifies every `discard` in `fragment` (translated GLSL) by the `if`
+/// that guards it, within its statement.
+pub fn classify_discards(fragment: &str) -> Discards {
+    let mut kind = Discards::AlphaOnly;
     let mut rest = fragment;
     let mut before_len = 0;
+    let is_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
     while let Some(at) = rest.find("discard") {
         let abs = before_len + at;
-        let is_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
         let prev = fragment[..abs].chars().next_back();
         let next = fragment[abs + "discard".len()..].chars().next();
         if !is_word(prev) && !is_word(next) {
@@ -97,21 +131,33 @@ pub fn discards_only_for_alpha(fragment: &str) -> bool {
             let start = head.rfind([';', '{', '}']).map_or(0, |i| i + 1);
             let statement = &head[start..];
             let Some(cond) = statement.find("if").map(|i| &statement[i..]) else {
-                return false;
+                return Discards::Other;
             };
             let lower = cond.to_ascii_lowercase();
             let reads_alpha = lower.contains("alpha")
                 || cond
                     .match_indices(".a")
                     .any(|(i, _)| !is_word(cond[i + 2..].chars().next()));
-            if !reads_alpha {
-                return false;
+            let reads_word = |word: &str| {
+                lower.match_indices(word).any(|(i, _)| {
+                    !is_word(lower[..i].chars().next_back())
+                        && !is_word(lower[i + word.len()..].chars().next())
+                })
+            };
+            let fades = lower.contains("fog")
+                || lower.contains("fade")
+                || reads_word("far")
+                || lower.contains("dhrenderdistance");
+            if fades && !reads_alpha {
+                kind = Discards::DistanceFade;
+            } else if !reads_alpha {
+                return Discards::Other;
             }
         }
         before_len = abs + "discard".len();
         rest = &fragment[before_len..];
     }
-    true
+    kind
 }
 
 #[cfg(test)]
@@ -130,6 +176,27 @@ mod tests {
         assert!(!ok("void main() { if (x) { discard; } }"));
         // `.ab` is no alpha read.
         assert!(!ok("void main() { if (v.ab.x > 0.5) discard; }"));
+    }
+
+    #[test]
+    fn a_fade_by_distance_is_told_apart() {
+        use super::{Discards, classify_discards as kind};
+        assert_eq!(kind("if (c.a < 0.1) discard;"), Discards::AlphaOnly);
+        assert_eq!(
+            kind("if (c.a < 0.1) discard; if (newDither > fog) discard;"),
+            Discards::DistanceFade
+        );
+        assert_eq!(kind("if (d > far * 0.9) discard;"), Discards::DistanceFade);
+        assert_eq!(
+            kind("if (dither + 0.01 < snowFadeOut) discard;"),
+            Discards::DistanceFade
+        );
+        // `farm` is no `far`, and an unrelated test still rules it out.
+        assert_eq!(kind("if (farm > 1.0) discard;"), Discards::Other);
+        assert_eq!(
+            kind("if (newDither > fog) discard; if (x) { discard; }"),
+            Discards::Other
+        );
     }
 
     use super::*;

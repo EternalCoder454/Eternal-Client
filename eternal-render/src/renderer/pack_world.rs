@@ -14,6 +14,7 @@ impl Renderer {
         mode: &RenderMode,
     ) -> bool {
         use eternal_shaderpack::programs::Stage;
+        use eternal_terrain::chunk::buffer::Band;
         use pipelines::entity_renderer::PackLayer;
         use pipelines::shaderpack::{PackFrame, PackGeometry, PackRenderer};
         let RenderMode::World {
@@ -230,13 +231,33 @@ impl Renderer {
                     {
                         pass.set_pipeline(&main);
                     }
+                    // Eternal: a pack fading chunks into distant terrain
+                    // draws the solid sections near the eye through the
+                    // early-depth copy and the far ring through its own
+                    // program, whose fade discards depth too (`Band`).
+                    let band = if layer == Layer::Solid && binding.fades {
+                        Band::Near
+                    } else {
+                        Band::All
+                    };
                     // Eternal: each arena's vertices bound for `at_midBlock`.
-                    chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
+                    chunks.draw_band_with(&pass, frame, layer, view, band, &mut |id, v| {
                         pack.bind_arena(device, &pass, id, v)
                     });
                     moving_blocks.draw(&pass, frame, layer, &mut |id, v| {
                         pack.bind_arena(device, &pass, id, v)
                     });
+                    if band == Band::Near {
+                        pass.set_pipeline(&binding.pipeline);
+                        chunks.draw_band_with(
+                            &pass,
+                            frame,
+                            layer,
+                            view,
+                            Band::Far,
+                            &mut |id, v| pack.bind_arena(device, &pass, id, v),
+                        );
+                    }
                 }
                 pack.end_geometry(encoder, pass, geometry, frame);
             }

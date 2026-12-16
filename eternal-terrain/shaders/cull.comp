@@ -79,6 +79,12 @@ layout(set = 0, binding = 1) uniform FrustumBuf {
     // (Iris's shadow culling): a section wholly outside one of these planes
     // casts no shadow into view.
     vec4 view_planes[16];
+    // Eternal: above 0, opaque sections reaching this far from the eye
+    // (horizontally or vertically, as a pack's distant-terrain fade measures)
+    // go to the far half of their layer's draws, at `far_offset`, counted
+    // after the index totals. Their program runs without early depth tests.
+    float split_distance;
+    uint far_offset;
 };
 
 layout(set = 0, binding = 2) writeonly buffer IndirectBuf {
@@ -123,7 +129,7 @@ const float FACE_EPSILON = 0.001;
 // Emit one indexed draw covering [first..first+count) for this section into
 // its arena's draws of `layer`. The per-instance attributes (origin + fade)
 // come from meta entry `idx`, routed via first_instance.
-void emit(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer) {
+void emit(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer, bool far) {
     if (count == 0u) return;
     // The arena's index total, after every arena's draw count.
     uint indices = MAX_ARENAS + m.arena;
@@ -133,11 +139,16 @@ void emit(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer) 
     d.first_index = first;
     d.vertex_offset = m.vertex_offset;
     d.first_instance = idx;
+    uint far_count = 2u * MAX_ARENAS + m.arena;
     if (layer == SOLID) {
-        draws[base + atomicAdd(draw_counts[m.arena], 1u)] = d;
+        uint slot = far ? far_offset + base + atomicAdd(draw_counts[far_count], 1u)
+                        : base + atomicAdd(draw_counts[m.arena], 1u);
+        draws[slot] = d;
         atomicAdd(draw_counts[indices], count);
     } else if (layer == CUTOUT) {
-        cutout_draws[base + atomicAdd(cutout_draw_counts[m.arena], 1u)] = d;
+        uint slot = far ? far_offset + base + atomicAdd(cutout_draw_counts[far_count], 1u)
+                        : base + atomicAdd(cutout_draw_counts[m.arena], 1u);
+        cutout_draws[slot] = d;
         atomicAdd(cutout_draw_counts[indices], count);
     } else {
         water_draws[base + atomicAdd(water_draw_counts[m.arena], 1u)] = d;
@@ -162,7 +173,7 @@ void facing_seen(vec3 mn, vec3 mx, out bool seen[7]) {
 // facing groups in `seen`; `quads` gives the six direction groups' sizes,
 // the unaligned group taking what's left.
 void emit_faces(ChunkMeta m, uint base, uint count, uint first, uint idx, uint layer,
-                uint quads[6], bool seen[7]) {
+                uint quads[6], bool seen[7], bool far) {
     if (count == 0u) return;
     uint sizes[7];
     uint aligned = 0u;
@@ -172,7 +183,7 @@ void emit_faces(ChunkMeta m, uint base, uint count, uint first, uint idx, uint l
     }
     // A count that disagrees with the indices draws them all.
     if (aligned > count) {
-        emit(m, base, count, first, idx, layer);
+        emit(m, base, count, first, idx, layer, far);
         return;
     }
     sizes[0] = count - aligned;
@@ -184,12 +195,12 @@ void emit_faces(ChunkMeta m, uint base, uint count, uint first, uint idx, uint l
             if (run_len == 0u) run_start = at;
             run_len += sizes[i];
         } else {
-            emit(m, base, run_len, run_start, idx, layer);
+            emit(m, base, run_len, run_start, idx, layer, far);
             run_len = 0u;
         }
         at += sizes[i];
     }
-    emit(m, base, run_len, run_start, idx, layer);
+    emit(m, base, run_len, run_start, idx, layer, far);
 }
 
 void main() {
@@ -279,9 +290,15 @@ void main() {
     }
     uint solid_count = m.solid_index_count;
     uint opaque_base = base * FACE_RUNS;
-    emit_faces(m, opaque_base, solid_count, m.first_index, idx, SOLID, solid_quads, seen);
+    bool far = false;
+    if (split_distance > 0.0) {
+        vec2 corner = max(abs(mn.xz), abs(mx.xz));
+        far = length(corner) >= split_distance
+            || max(abs(mn.y), abs(mx.y)) >= split_distance;
+    }
+    emit_faces(m, opaque_base, solid_count, m.first_index, idx, SOLID, solid_quads, seen, far);
     emit_faces(m, opaque_base, m.index_count - solid_count, m.first_index + solid_count, idx,
-               CUTOUT, cutout_quads, seen_cutout);
+               CUTOUT, cutout_quads, seen_cutout, far);
     // Eternal: `water_order.comp` writes the water draws, far to near.
     if (m.water_index_count != 0u) {
         chunks[idx].pad = 1u;

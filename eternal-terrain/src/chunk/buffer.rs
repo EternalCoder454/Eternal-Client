@@ -112,7 +112,9 @@ const CULL_BINDINGS: &[rhi::BindGroupLayoutEntry] = &[
 /// buffer's per-arena draw counts, so there are as many at most.
 const ORDER_HEADER_WORDS: usize = 2 * MAX_ARENAS + 1;
 /// A draw count per arena, then an index count per arena.
-const COUNTS_SIZE: u64 = (2 * MAX_ARENAS * size_of::<u32>()) as u64;
+/// Per layer: the draws per arena, the indices per arena, then (opaque
+/// layers) the far draws per arena (`cull.comp`'s `split_distance`).
+const COUNTS_SIZE: u64 = (3 * MAX_ARENAS * size_of::<u32>()) as u64;
 const FRUSTUM_SIZE: u64 = size_of::<FrustumData>() as u64;
 /// Column slots the visibility masks start with room for.
 const INITIAL_COLUMNS: usize = 1 << 14;
@@ -364,6 +366,23 @@ struct FrustumData {
     /// Eternal: a shadow view's camera frustum: a section wholly outside a
     /// plane whose inside faces the light can't shade anything in view.
     view_planes: [[f32; 4]; 16],
+    /// Eternal: above 0, opaque sections reaching this far from the eye go
+    /// to the far half of their draws ([`Band::Far`]).
+    split_distance: f32,
+    /// Eternal: where that half starts, in draw commands.
+    far_offset: u32,
+    _pad: [u32; 2],
+}
+
+/// Eternal: which of an opaque layer's sections a draw takes: a shader
+/// pack's fade into distant terrain discards fragments near the edge of the
+/// render distance, which its early-depth copy can't (`shaderpack::early_z`),
+/// so those sections draw apart ([`ChunkBufferStore::set_split_distance`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Band {
+    All,
+    Near,
+    Far,
 }
 
 /// Eternal: the most runs one section's opaque layer draws in once the
@@ -373,7 +392,8 @@ const FACE_RUNS: usize = 4;
 
 // The sizes `cull.comp` lays these out at.
 const _: () = assert!(size_of::<ChunkMeta>() == 112);
-const _: () = assert!(size_of::<FrustumData>() == 2208 + 256);
+// Eternal: plus the band split, padded to std140's 16 bytes.
+const _: () = assert!(size_of::<FrustumData>() == 2208 + 256 + 16);
 
 /// The columns with uploaded sections, each in a slot the visibility masks
 /// and the metas refer to it by.
@@ -1495,6 +1515,8 @@ pub struct ChunkBufferStore {
     arena_size: ArenaSize,
     /// The most arenas there may be, whatever the budget.
     max_arenas: usize,
+    /// Eternal: [`Self::set_split_distance`].
+    split_distance: f32,
     waiting: Waitlist,
     /// The starved columns are worth retrying in the next
     /// [`Self::upload_batch`]: a slice was reclaimed, the last claim settled,
@@ -1667,6 +1689,7 @@ impl ChunkBufferStore {
             quad_indices: super::quad_indices::QuadIndices::new(device, use_staging),
             arena_size: ARENA_SIZE,
             max_arenas: MAX_ARENAS,
+            split_distance: 0.0,
             waiting: Waitlist::default(),
             retry_due: false,
             starved: Vec::new(),
@@ -2992,6 +3015,9 @@ impl ChunkBufferStore {
             arena_len: [[0; 4]; MAX_ARENAS / 4],
             light: light.map_or([0.0; 4], |l| [l[0], l[1], l[2], 1.0]), // Eternal:
             view_planes,
+            split_distance: 0.0,
+            far_offset: 0,
+            _pad: [0; 2],
         };
         for (id, segment) in self.lists.segments.iter().enumerate() {
             data.arena_base[id / 4][id % 4] = segment.base;
@@ -3061,20 +3087,22 @@ impl ChunkBufferStore {
             (self.last_draw_count, self.last_index_count) =
                 self.count_readbacks[frame].read(|bytes| {
                     let words: &[u32] = bytemuck::cast_slice(bytes);
-                    let (layers, _) = words.as_chunks::<{ 2 * MAX_ARENAS }>();
+                    let (layers, _) = words.as_chunks::<{ 3 * MAX_ARENAS }>();
                     let mut draws = 0;
                     let mut indices = 0;
                     for (layer, counts) in layers.iter().enumerate() {
-                        let (per_arena, per_arena_indices) = counts.split_at(MAX_ARENAS);
+                        let (per_arena, rest) = counts.split_at(MAX_ARENAS);
+                        let (per_arena_indices, far) = rest.split_at(MAX_ARENAS);
                         if layer != Layer::Translucent as usize {
-                            draws += per_arena.iter().sum::<u32>();
+                            draws += per_arena.iter().chain(far).sum::<u32>();
                         }
                         indices += per_arena_indices.iter().sum::<u32>();
                     }
                     (draws, indices)
                 });
         }
-        let data = self.frustum_data(frustum, anchor, eye, true, None, 0.0, None);
+        let mut data = self.frustum_data(frustum, anchor, eye, true, None, 0.0, None);
+        data.split_distance = self.split_distance;
         self.camera.cull(
             encoder,
             [&self.compute_pipeline, &self.order_pipeline],
@@ -3187,6 +3215,57 @@ impl ChunkBufferStore {
         view: View,
         on_arena: &mut dyn FnMut(u64, &rhi::backend::Buffer),
     ) {
+        self.draw_band_with(pass, frame, layer, view, Band::All, on_arena);
+    }
+
+    /// Eternal: whether the camera's opaque layers come in two bands this
+    /// frame ([`Self::set_split_distance`]).
+    pub fn split(&self) -> bool {
+        self.split_distance > 0.0
+    }
+
+    /// Eternal: from the next [`Self::dispatch_cull`], the camera's opaque
+    /// sections reaching `distance` blocks from the eye (0 for none) draw in
+    /// [`Band::Far`], the rest in [`Band::Near`].
+    pub fn set_split_distance(&mut self, distance: f32) {
+        self.split_distance = distance.max(0.0);
+    }
+
+    /// [`Self::draw_indirect_with`] for one [`Band`] of an opaque layer's
+    /// camera draws; the shadow view and water have only one.
+    pub fn draw_band_with(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        frame: usize,
+        layer: Layer,
+        view: View,
+        band: Band,
+        on_arena: &mut dyn FnMut(u64, &rhi::backend::Buffer),
+    ) {
+        let split = view == View::Camera && layer != Layer::Translucent && self.split();
+        let (near, far) = match band {
+            _ if !split => (band != Band::Far, false),
+            Band::All => (true, true),
+            Band::Near => (true, false),
+            Band::Far => (false, true),
+        };
+        if near {
+            self.draw_list(pass, frame, layer, view, false, on_arena);
+        }
+        if far {
+            self.draw_list(pass, frame, layer, view, true, on_arena);
+        }
+    }
+
+    fn draw_list(
+        &self,
+        pass: &rhi::backend::RenderPassEncoder,
+        frame: usize,
+        layer: Layer,
+        view: View,
+        far: bool,
+        on_arena: &mut dyn FnMut(u64, &rhi::backend::Buffer),
+    ) {
         if self.lists.columns.is_empty() {
             return;
         }
@@ -3220,9 +3299,12 @@ impl ChunkBufferStore {
                 Layer::Translucent => 1,
             };
             let max_draws = segment.metas.len() as u32 * runs;
-            let offset = u64::from(segment.base * runs) * u64::from(stride);
+            // Eternal: the far band's half starts past the near one's.
+            let far_base = if far { list.capacity * FACE_RUNS } else { 0 } as u64;
+            let offset = (u64::from(segment.base * runs) + far_base) * u64::from(stride);
             if self.indirect_draw.count {
-                let count_offset = (id * size_of::<u32>()) as u64;
+                let counter = if far { 2 * MAX_ARENAS + id } else { id };
+                let count_offset = (counter * size_of::<u32>()) as u64;
                 pass.draw_indexed_indirect_count(
                     indirect,
                     offset,
@@ -3691,6 +3773,9 @@ struct DrawList {
     /// By [`Layer`], then frame slot.
     draws: [Vec<rhi::backend::Buffer>; 3],
     counts: [Vec<rhi::backend::Buffer>; 3],
+    /// Eternal: the sections the draws hold; the opaque layers' far band
+    /// starts after that many ([`Band::Far`]).
+    capacity: usize,
 }
 
 impl DrawList {
@@ -3721,6 +3806,7 @@ impl DrawList {
                 "frustum_ubo",
             ),
             draws: Default::default(),
+            capacity: 0,
             counts: [
                 count("draw_count"),
                 count("draw_count_cutout"),
@@ -3737,6 +3823,7 @@ impl DrawList {
     /// Remakes the per-frame indirect buffers to hold `draws`; the caller
     /// binds after.
     fn regrow(&mut self, device: &rhi::backend::Device, draws: usize, garbage: &mut Garbage) {
+        self.capacity = draws;
         for ((buffers, name), runs) in self
             .draws
             .iter_mut()
@@ -3745,7 +3832,8 @@ impl DrawList {
                 "indirect_cmds_cutout",
                 "indirect_cmds_water",
             ])
-            .zip([FACE_RUNS, FACE_RUNS, 1])
+            // Eternal: the opaque layers hold a near and a far band.
+            .zip([2 * FACE_RUNS, 2 * FACE_RUNS, 1])
         {
             let size = (draws * runs * size_of::<DrawCommand>()) as u64;
             garbage.buffers.append(buffers);
@@ -3812,6 +3900,10 @@ impl DrawList {
         runs: u32,
         zero_indirect: bool,
     ) {
+        let data = &FrustumData {
+            far_offset: (self.capacity * FACE_RUNS) as u32,
+            ..*data
+        };
         self.frustum_buffers[frame].write(bytemuck::bytes_of(data));
         for counts in &mut self.counts {
             counts[frame].zero();

@@ -190,6 +190,11 @@ impl ChunkBorderPipeline {
         self.stale = [true; MAX_FRAMES_IN_FLIGHT];
     }
 
+    /// Whether [`Self::draw`] has anything to draw.
+    pub fn has_lines(&self) -> bool {
+        !self.lines.is_empty()
+    }
+
     pub fn draw(&mut self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
         if self.lines.is_empty() {
             return;

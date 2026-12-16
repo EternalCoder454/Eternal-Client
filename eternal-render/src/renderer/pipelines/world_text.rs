@@ -276,6 +276,12 @@ impl WorldTextPipeline {
         }
     }
 
+    /// Whether [`Self::draw`] has text to draw for `frame`.
+    pub fn has_draws(&self, frame: usize) -> bool {
+        self.index_buffer.is_some()
+            && (self.see_through_counts[frame] > 0 || self.depth_tested_counts[frame] > 0)
+    }
+
     pub fn draw(&self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
         let see_count = self.see_through_counts[frame];
         let depth_count = self.depth_tested_counts[frame];

@@ -262,10 +262,26 @@ blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
     distant terrain shows behind them. Solid terrain ran with early depth
     tests (`early_z`), which write depth even for discarded fragments, so
     the holes kept their depth and the distant pass's guard dropped distant
-    terrain there. Solid terrain now gets early tests only when every
-    `discard` in its program is an alpha test
-    (`early_z::discards_only_for_alpha`); Complementary keeps the late
-    test, at its cost (see `PERF_DECISIONS.md`).
+    terrain there. `early_z::classify_discards` sorts a program's discards:
+    alpha tests only keep early tests everywhere; alpha tests plus fades by
+    distance (a condition reading `fog`, `far`, a `fade` or
+    `dhRenderDistance`) get them for the solid sections within
+    `early_z::fade_split` (0.4 of `far`, at most 32 blocks) and the pack's
+    own program for the rest. The cull pass (`cull.comp`'s
+    `split_distance`) writes those far sections into a second half of the
+    solid and cutout draw buffers (`chunk::buffer::Band`). Complementary's
+    two fades: `DH_BLENDING`'s `exp(-3 (d / far)^16)`, about one fragment
+    in a million at 0.4 `far`, and its snow flicker fix (`snowFadeOut`),
+    none within 32 blocks. Any other discard keeps the late test
+    everywhere. The cutout pair needs no split: its depth pre-pass runs the
+    program's own discards. At 4K with Complementary (`perf/
+    user_settings_pack`), terrain went from 1.70/1.74 ms with the late test
+    everywhere to 1.42/1.38 ms, 202.6/191.8 to 213.3/206.5 fps; early tests
+    everywhere (the band back) measure 1.18/1.28 ms.
+  - The full-screen `copy_depth_flipped` after the pack's final pass runs
+    only on frames that draw something late that tests depth (chunk
+    borders, world text, the world border: `late_pack_draws_need_depth`):
+    195.9 to 202.6 fps, its 1% low 69.9 to 111.9.
   - Distant programs also get `dhProjection` as their `gbufferProjection`
     (and its inverse), as under Iris, so a pack's `ScreenToView` of
     `gl_FragCoord.z` in `dh_terrain` gives the real distance.

@@ -116,6 +116,23 @@ impl WorldBorderPipeline {
         self.camera_buffers[frame].write(bytes);
     }
 
+    /// Whether [`Self::update_and_draw`] draws the walls from `camera`.
+    pub fn visible(
+        camera: &Camera,
+        border: &BorderRenderState,
+        render_distance_blocks: f32,
+    ) -> bool {
+        let cam = *camera.position;
+        let radius = f64::from(render_distance_blocks);
+        let bounds = border.bounds;
+        let dist_to_border = bounds.distance_to(cam.x, cam.z);
+        !(cam.x < bounds.min_x + RENDERING_OFFSET - radius
+            || cam.x > bounds.max_x - RENDERING_OFFSET + radius
+            || cam.z < bounds.min_z + RENDERING_OFFSET - radius
+            || cam.z > bounds.max_z - RENDERING_OFFSET + radius
+            || dist_to_border >= radius)
+    }
+
     pub fn update_and_draw(
         &mut self,
         pass: &mut rhi::backend::RenderPassEncoder,

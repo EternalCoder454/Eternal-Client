@@ -138,7 +138,24 @@ impl Renderer {
         let scaled = matches!(&mode, RenderMode::World { .. }) && self.begin_scaled_world(&encoder);
         let mut scissor = rhi::Rect::covering(self.swapchain.extent);
 
-        if matches!(&mode, RenderMode::World { .. }) {
+        if let RenderMode::World {
+            render_distance, ..
+        } = &mode
+        {
+            // Eternal: a pack that fades terrain out by distance has the
+            // cull put the solid sections reaching past its fades' reach
+            // (`early_z::fade_split` of `far`, its render distance in
+            // blocks) in their own band (`early_z::Discards::DistanceFade`).
+            let fades = self
+                .shader_pack
+                .as_ref()
+                .and_then(|(_, pack)| pack.as_ref())
+                .is_some_and(|pack| pack.terrain_fades());
+            self.chunk_buffers.set_split_distance(if fades {
+                eternal_shaderpack::early_z::fade_split(*render_distance as f32 * 16.0)
+            } else {
+                0.0
+            });
             let frustum = self.camera.frustum_planes();
             // The eye (including the third-person offset) is the origin the
             // chunk vertex shader renders relative to, so the cull must use it
@@ -545,9 +562,11 @@ impl Renderer {
             );
         }
         let pack_drawn = self.render_pack_world(&encoder, frame, &mode);
-        // Eternal: the pack's scene depth, for the text drawn over its final
-        // pass.
+        // Eternal: the pack's scene depth, for what draws over its final
+        // pass; a full-screen copy, so only on frames something late will
+        // test against it.
         let pack_depth = pack_drawn
+            && (rhi::perf_off("depth_copy_skip") || self.late_pack_draws_need_depth(frame, &mode))
             && self
                 .shader_pack
                 .as_ref()
@@ -1296,5 +1315,52 @@ impl Renderer {
         self.last_timings.acquire_ms = acquire_ms;
         self.last_timings.present_ms = present_ms;
         Ok(())
+    }
+}
+
+impl super::Renderer {
+    /// Eternal: whether anything drawn over a shader pack's final image this
+    /// frame tests against the pack's depth (`render_frame`'s late draws):
+    /// without one the depth copy is skipped.
+    fn late_pack_draws_need_depth(&self, frame: usize, mode: &RenderMode<'_>) -> bool {
+        let RenderMode::World {
+            block_outline,
+            show_chunk_borders,
+            destroy_info,
+            item_entities,
+            weather,
+            world_border,
+            render_distance,
+            eyes_in_water,
+            ..
+        } = mode
+        else {
+            return false;
+        };
+        let pack = self.shader_pack.as_ref().and_then(|(_, p)| p.as_ref());
+        let vanilla_clouds =
+            pack.is_some_and(|p| p.vanilla_clouds()) && !*eyes_in_water && !self.pack_drew_clouds;
+        let late_weather = !weather.is_empty()
+            && !pack.is_some_and(|p| p.has_geometry(pipelines::shaderpack::PackGeometry::Weather));
+        let outline = !self.pack_drew_outline
+            && shown_outline(
+                &self.camera,
+                self.core_lines_hide_camera_block,
+                *block_outline,
+            )
+            .is_some();
+        vanilla_clouds
+            || late_weather
+            || outline
+            || *show_chunk_borders
+            || self.hitbox_pipeline.has_lines()
+            || (!destroy_info.is_empty() && !self.pack_drew_cracks)
+            || !item_entities.is_empty()
+            || self.world_text_pipeline.has_draws(frame)
+            || pipelines::world_border::WorldBorderPipeline::visible(
+                &self.camera,
+                world_border,
+                *render_distance as f32 * 16.0,
+            )
     }
 }
