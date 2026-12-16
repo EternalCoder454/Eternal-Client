@@ -934,6 +934,9 @@ pub struct LivingEntity {
     pub elytra: elytra::ElytraAnimationState,
     /// A player's or mannequin's cape sway (`ClientAvatarState`).
     pub cloak: cloak::Cloak,
+    /// A player's shoulder parrots' variants, left then right
+    /// (`Player.DATA_SHOULDER_PARROT_LEFT`/`RIGHT`).
+    pub shoulder_parrots: [Option<u8>; 2],
     pub is_on_fire: bool,
     /// Dye id, wolf/cat collars (vanilla default red).
     pub collar_color: u8,
@@ -1498,6 +1501,7 @@ impl LivingEntity {
             fall_fly_ticks: 0,
             elytra: Default::default(),
             cloak: Default::default(),
+            shoulder_parrots: [None; 2],
             is_on_fire: false,
             collar_color: 14,
             is_interested: false,
@@ -2793,7 +2797,7 @@ impl EntityStore {
     /// first subclass field 18, in the 26.x numbering
     /// (`normalize_ageable_index`).
     pub fn apply_entity_data(&mut self, id: i32, index: u8, value: MetaValue) {
-        use MetaValue::{Bool, Byte, Float, Int, Long, OptionalBlockState};
+        use MetaValue::{Bool, Byte, Float, Int, Long, OptionalBlockState, OptionalUnsignedInt};
         let Some(entity) = self.living.get_mut(&id) else {
             return;
         };
@@ -2836,6 +2840,10 @@ impl EntityStore {
             (_, 9, Float(h)) => entity.health = h,
             (EntityKind::Player | EntityKind::Mannequin, 16, Byte(parts)) => {
                 entity.skin_parts = parts;
+            }
+            (EntityKind::Player, 19 | 20, OptionalUnsignedInt(variant)) => {
+                entity.shoulder_parrots[usize::from(index == 20)] =
+                    variant.and_then(|v| u8::try_from(v).ok());
             }
             // Mob flags byte: 0x01 no AI, 0x02 left-handed, 0x04 aggressive.
             // Players aren't mobs; their 15 is Avatar's main hand (a byte on

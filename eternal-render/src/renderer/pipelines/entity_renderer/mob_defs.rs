@@ -910,8 +910,8 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
             baby_overlays: vec![],
         },
         // A `MobRenderer`, not an `AgeableMobRenderer`: babies draw the adult
-        // mesh. TODO: `ParrotOnShoulderLayer` (needs the player's
-        // `DATA_SHOULDER_PARROT_LEFT`/`RIGHT`).
+        // mesh. Its variants also dress players' shoulders
+        // (`push_shoulder_parrot_draws`).
         MobDef {
             kind: EntityKind::Parrot,
             anim: AnimationType::Parrot,

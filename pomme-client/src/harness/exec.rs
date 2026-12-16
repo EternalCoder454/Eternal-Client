@@ -133,6 +133,10 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
                 .update_player_entity_skin(&core.user.uuid, &skin);
             Ok(Value::Null)
         }
+        Command::ShoulderParrots(parrots) => {
+            game.player.shoulder_parrots = parrots.map(|v| u8::try_from(v).ok());
+            Ok(Value::Null)
+        }
         Command::Deterministic => {
             game.deterministic = true;
             game.block_light_flicker = 0.0;

@@ -103,6 +103,10 @@ pub enum Command {
     /// for a profile's (tests have no Mojang profile, and the repository
     /// holds no Mojang textures).
     TestCape,
+    /// Seats parrots of these variants (`-1` for none) on the local
+    /// player's left and right shoulders, as the server's synched data
+    /// would.
+    ShoulderParrots([i32; 2]),
     /// Holds incoming packets unhandled until released, as a slow connection
     /// would.
     HoldPackets {

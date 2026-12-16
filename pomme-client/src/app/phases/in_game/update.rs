@@ -1279,6 +1279,7 @@ pub fn update_game(
                         ) && !game.tab_list.is_spectator(e))
                         .then(|| eternal_game::entity::living_entity_dimensions(e)),
                         elytra_rot: e.elytra.rot(partial_tick),
+                        shoulder_parrots: e.shoulder_parrots,
                         cape: e.cloak.cape_state(
                             partial_tick,
                             *e.prev_position,
@@ -1474,6 +1475,7 @@ pub fn update_game(
             is_passenger: game.riding_vehicle_id.is_some(),
             is_crouching: game.player.crouching && (!game.dead || game.player.death_time > 0),
             elytra_rot: game.player.elytra.rot(partial_tick),
+            shoulder_parrots: game.player.shoulder_parrots,
             cape: game.player.cloak.cape_state(
                 partial_tick,
                 *game.player.prev_position,

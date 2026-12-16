@@ -208,6 +208,7 @@ impl EntityRenderer {
                 );
             }
             self.push_cape_draw(vi, v, instances, &mut records);
+            self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
         }
         records
     }
@@ -283,6 +284,69 @@ impl EntityRenderer {
                 first_instance,
                 instance_count: 1,
             });
+        }
+    }
+
+    /// Vanilla `ParrotOnShoulderLayer`: each shoulder's parrot, posed
+    /// `ON_SHOULDER` with the wearer's head turn, age and walk, sitting
+    /// 0.4 out from the middle (lower while crouching).
+    pub(super) fn push_shoulder_parrot_draws(
+        &self,
+        vi: usize,
+        v: &VisEntity<'_>,
+        instances: &mut Instances,
+        records: &mut Vec<DrawRecord>,
+    ) {
+        if v.info.entity_kind != EntityKind::Player || v.info.shoulder_parrots == [None; 2] {
+            return;
+        }
+        let Some(entry) = self.mobs.get(&EntityKind::Parrot) else {
+            return;
+        };
+        let mut info = v.info.clone();
+        info.entity_kind = EntityKind::Parrot;
+        info.is_baby = false;
+        info.parrot = entity_model::ParrotAnims {
+            flap_angle: 0.0,
+            pose: entity_model::ParrotPose::OnShoulder,
+        };
+        info.cem_live = Default::default();
+        let inputs = features::PoseInputs::new(&info);
+        for (side, variant) in v.info.shoulder_parrots.iter().enumerate() {
+            let Some(mob) = variant.and_then(|i| entry.adult_variants.get(usize::from(i))) else {
+                continue;
+            };
+            let anim = self.compute_anim(entry.anim, &mob.model, &info, &inputs);
+            let part_transforms = mob.model.compute_part_transforms(&anim);
+            // The pose stack's (left ? 0.4 : -0.4, crouching ? -1.3 : -1.5,
+            // 0), un-flipped.
+            let x = if side == 0 { -0.4 } else { 0.4 };
+            let y = if v.info.is_crouching { 1.3 } else { 1.5 };
+            let base = v.entity_mat * glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0));
+            for (part, (start, part_count)) in mob.model.part_ranges.iter().enumerate() {
+                if *part_count == 0 {
+                    continue;
+                }
+                let first_instance = instances.len() as u32;
+                instances.push(
+                    vi,
+                    EntityInstance {
+                        model: (base * part_transforms[part]).to_cols_array_2d(),
+                        tint: [1.0; 4],
+                        overlay_color: NO_OVERLAY,
+                        uv_params: [0.0, 0.0, 0.0, v.info.light.lane()],
+                    },
+                );
+                records.push(DrawRecord {
+                    texture_set: mob.texture_set,
+                    pbr: mob.pbr.as_ref().map(|maps| maps[0].handle()),
+                    vertex_buffer: mob.vertex_buffer.handle(),
+                    part_start: *start,
+                    part_count: *part_count,
+                    first_instance,
+                    instance_count: 1,
+                });
+            }
         }
     }
 

@@ -407,6 +407,9 @@ pub struct LocalPlayer {
     /// `Avatar.DATA_PLAYER_MODE_CUSTOMISATION`, as the server last sent it:
     /// the `PlayerModelPart` mask the model and hand draw.
     pub skin_parts: u8,
+    /// The shoulder parrots' variants, left then right
+    /// (`Player.DATA_SHOULDER_PARROT_LEFT`/`RIGHT`).
+    pub shoulder_parrots: [Option<u8>; 2],
     /// Vanilla LocalPlayer.portalEffectIntensity: drives the full-screen
     /// portal overlay while standing in a nether portal.
     pub portal_effect_intensity: f32,
@@ -525,6 +528,7 @@ impl LocalPlayer {
             prev_eye_height: STANDING_EYE_HEIGHT,
             walk_dist: 0.0,
             cloak: Default::default(),
+            shoulder_parrots: [None; 2],
             prev_walk_dist: 0.0,
             bob: 0.0,
             prev_bob: 0.0,

@@ -99,6 +99,7 @@ struct StepFile {
     option: Option<protocol::OptionSet>,
     deterministic: Option<bool>,
     test_cape: Option<bool>,
+    shoulder_parrots: Option<[i32; 2]>,
     hold_packets: Option<bool>,
     golem_flower: Option<bool>,
     chunk_arenas: Option<protocol::ChunkArenas>,
@@ -670,6 +671,9 @@ impl StepFile {
         }
         if self.test_cape == Some(true) {
             steps.push(Step::Run(Command::TestCape));
+        }
+        if let Some(parrots) = self.shoulder_parrots {
+            steps.push(Step::Run(Command::ShoulderParrots(parrots)));
         }
         if let Some(hold) = self.hold_packets {
             steps.push(Step::Run(Command::HoldPackets { hold }));

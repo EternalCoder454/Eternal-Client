@@ -204,6 +204,8 @@ pub struct EntityRenderInfo {
     pub elytra_rot: glam::Vec3,
     /// A player's cape sway (`AvatarRenderState.capeFlap` and leans).
     pub cape: eternal_game::entity::cloak::CapeState,
+    /// A player's shoulder parrots' variants, left then right.
+    pub shoulder_parrots: [Option<u8>; 2],
     pub walk_anim_pos: f32,
     pub walk_anim_speed: f32,
     pub entity_kind: EntityKind,
@@ -431,6 +433,7 @@ impl Default for EntityRenderInfo {
             nose_wobble_speed: 0.0,
             is_sitting: false,
             cape: Default::default(),
+            shoulder_parrots: [None; 2],
             is_passenger: false,
             is_sprinting: false,
             is_angry: false,

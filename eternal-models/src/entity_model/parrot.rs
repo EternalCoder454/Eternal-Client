@@ -20,8 +20,9 @@ pub enum ParrotPose {
     Standing,
     Sitting,
     Party,
-    // TODO: `OnShoulder`, for `ParrotOnShoulderLayer` (needs the player's
-    // shoulder-parrot entity data).
+    /// Riding a player's shoulder (`ParrotOnShoulderLayer`): no `prepare`
+    /// change, and `setupAnim`'s flying branch with no flap.
+    OnShoulder,
 }
 
 /// `ParrotRenderState`'s animation inputs
@@ -166,7 +167,7 @@ pub fn compute_parrot_anim(
             rot[left_leg].z = -0.349_065_84;
             rot[right_leg].z = 0.349_065_84;
         }
-        ParrotPose::Standing => {}
+        ParrotPose::Standing | ParrotPose::OnShoulder => {}
     }
 
     rot[head].x = head_x_rot_deg.to_radians();
@@ -186,7 +187,7 @@ pub fn compute_parrot_anim(
             pos[right_wing] += shift;
             pos[tail] += shift;
         }
-        ParrotPose::Standing | ParrotPose::Flying => {
+        ParrotPose::Standing | ParrotPose::Flying | ParrotPose::OnShoulder => {
             if s.pose == ParrotPose::Standing {
                 rot[left_leg].x += (walk_pos * 0.6662).cos() * 1.4 * walk_speed;
                 rot[right_leg].x += (walk_pos * 0.6662 + PI).cos() * 1.4 * walk_speed;

@@ -1630,7 +1630,7 @@ impl AppCore {
                         }
                     }
                     if id == game.player.entity_id {
-                        use eternal_game::entity::MetaValue::{Byte, Int};
+                        use eternal_game::entity::MetaValue::{Byte, Int, OptionalUnsignedInt};
                         let player_index = eternal_game::entity::normalize_player_index(
                             pomme_registry::builtin::EntityKind::Player,
                             index,
@@ -1644,6 +1644,12 @@ impl AppCore {
                             }
                             (_, Byte(parts)) if player_index == 16 => {
                                 game.player.skin_parts = *parts
+                            }
+                            (_, OptionalUnsignedInt(variant))
+                                if matches!(player_index, 19 | 20) =>
+                            {
+                                game.player.shoulder_parrots[usize::from(player_index == 20)] =
+                                    variant.and_then(|v| u8::try_from(v).ok());
                             }
                             _ => {}
                         }

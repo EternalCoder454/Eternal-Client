@@ -1,6 +1,7 @@
 # A player's cape (`CapeLayer`) hangs behind them in third person, and an
 # elytra takes the cape's texture (`WingsLayer.getPlayerElytraTexture`).
-# `test_cape` gives the player a plain skin and a solid red cape.
+# `test_cape` gives the player a plain skin and a solid red cape. Then two
+# parrots ride the shoulders (`ParrotOnShoulderLayer`).
 
 [[step]]
 expect = { synced = true }
@@ -41,3 +42,15 @@ wait_ms = 300
 
 [[step]]
 screenshot = "elytra"
+
+[[step]]
+shoulder_parrots = [0, 2]
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "parrots"
