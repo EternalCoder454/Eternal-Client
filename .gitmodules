@@ -2,4 +2,4 @@
 	path = third_party/SteelMC
 	# Eternal: our SteelMC (upstream plus Eternal's patches), next to this
 	# repository on the same server; relative, so it follows the clone's URL.
-	url = ../SteelMC.git
+	url = ../eternal-steelmc.git
