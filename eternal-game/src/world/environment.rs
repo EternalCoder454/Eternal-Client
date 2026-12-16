@@ -457,6 +457,35 @@ pub enum Skybox {
     End,
 }
 
+/// Vanilla `Music`: a sound event and the delay before the next track.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Music {
+    pub sound: String,
+    pub min_delay: i32,
+    pub max_delay: i32,
+    pub replace_current: bool,
+}
+
+/// Vanilla `BackgroundMusic`, the `audio/background_music` attribute.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BackgroundMusic {
+    pub default: Option<Music>,
+    pub creative: Option<Music>,
+    pub underwater: Option<Music>,
+}
+
+impl BackgroundMusic {
+    /// `BackgroundMusic.select`: underwater first, then creative, then the
+    /// default.
+    pub fn select(&self, creative: bool, underwater: bool) -> Option<&Music> {
+        self.underwater
+            .as_ref()
+            .filter(|_| underwater)
+            .or_else(|| self.creative.as_ref().filter(|_| creative))
+            .or(self.default.as_ref())
+    }
+}
+
 /// A dimension's attribute layers, from its dimension type and timelines.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Environment {
@@ -487,6 +516,10 @@ pub struct Environment {
     pub piglins_zombify: bool,
     /// `EnvironmentAttributes.FAST_LAVA`: lava flows (and pushes) faster.
     pub fast_lava: bool,
+    /// `audio/background_music`: the dimension's, then each biome's by
+    /// registry id, which replaces it (the attribute isn't interpolated).
+    pub background_music: Option<BackgroundMusic>,
+    pub biome_music: Vec<Option<BackgroundMusic>>,
     pub skybox: Skybox,
     /// The `minecraft:plains` biome's id, which a cell in an unloaded chunk
     /// reads as (`ClientLevel.getUncachedNoiseBiome`).
@@ -618,6 +651,14 @@ fn blend_to_gray(rgb: Vec3, (brightness, factor): (f32, f32)) -> Vec3 {
 }
 
 impl Environment {
+    /// The background music where the biome is `biome`.
+    pub fn music_at(&self, biome: u32) -> Option<&BackgroundMusic> {
+        self.biome_music
+            .get(biome as usize)
+            .and_then(Option::as_ref)
+            .or(self.background_music.as_ref())
+    }
+
     /// The attributes at whole clock `ticks` among `biomes`, then
     /// `WeatherAttributes`' rain and thunder layers. `rain` and `thunder` are
     /// the level's rain and thunder levels, thunder already scaled by rain.

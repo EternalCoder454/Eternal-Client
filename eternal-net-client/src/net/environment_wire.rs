@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use eternal_game::net::registry_holder::RegistryHolder;
 use eternal_game::world::environment::{
-    Argument, AttributeLayers, AttributeValue, Ease, EnvAttribute, Environment, Modifier,
-    ModifierOp, Skybox, Track,
+    Argument, AttributeLayers, AttributeValue, BackgroundMusic, Ease, EnvAttribute, Environment,
+    Modifier, ModifierOp, Music, Skybox, Track,
 };
 use glam::{Vec3, Vec4};
 use pomme_registry::identifier::Identifier;
@@ -347,6 +347,8 @@ pub fn environment(
         has_weather,
         piglins_zombify: piglins_zombify(attributes),
         fast_lava: gameplay_flag(attributes, "minecraft:gameplay/fast_lava", false),
+        background_music: background_music(attributes),
+        biome_music: biomes.iter().map(|b| background_music(*b)).collect(),
         skybox: match extra
             .get("skybox")
             .and_then(NbtTag::string)
@@ -365,6 +367,31 @@ pub fn environment(
             })
             .unwrap_or_default() as u32,
     }
+}
+
+/// `audio/background_music` (vanilla `BackgroundMusic.CODEC`).
+fn background_music(attributes: Option<&NbtCompound>) -> Option<BackgroundMusic> {
+    const KEY: &str = "minecraft:audio/background_music";
+    let entry = attributes?.compound(KEY)?;
+    let music = |key: &str| {
+        let music = entry.compound(key)?;
+        let sound = match music.get("sound")? {
+            NbtTag::String(id) => id.to_str().into_owned(),
+            NbtTag::Compound(inline) => inline.string("sound_id")?.to_str().into_owned(),
+            _ => return None,
+        };
+        Some(Music {
+            sound,
+            min_delay: music.int("min_delay")?,
+            max_delay: music.int("max_delay")?,
+            replace_current: music.byte("replace_current_music").is_some_and(|b| b != 0),
+        })
+    };
+    Some(BackgroundMusic {
+        default: music("default"),
+        creative: music("creative"),
+        underwater: music("underwater"),
+    })
 }
 
 /// `gameplay/piglins_zombify` from its default (true) through the

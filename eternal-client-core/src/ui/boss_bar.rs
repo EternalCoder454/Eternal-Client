@@ -21,8 +21,8 @@ pub struct BossBar {
     /// Wire ordinal: progress, then notched_6/10/12/20 (sprite index - 1).
     pub overlay: u8,
     /// `darken_screen` and `create_world_fog` drive the world's darkening
-    /// and fog (the in-game phase's `tick_screen_effects`, `fog_effects`).
-    /// TODO: `play_music`, the End boss music, once in-game music plays.
+    /// and fog (the in-game phase's `tick_screen_effects`, `fog_effects`),
+    /// `play_music` the End's dragon music (`situational_music`).
     pub flags: BossFlags,
 }
 

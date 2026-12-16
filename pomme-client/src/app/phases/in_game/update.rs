@@ -30,6 +30,9 @@ pub fn update_game(
         .update_entity_sound_position(game.player.entity_id, game.player.position);
     core.audio.set_volumes(core.menu.category_volumes());
     core.audio.set_subtitles_enabled(core.menu.show_subtitles);
+    // Vanilla `MusicManager.tick`, on the situational track.
+    core.audio.set_situational_music(situational_music(game));
+    core.audio.update_menu_music(raw_dt);
     // Eternal: proximity voice chat (Simple Voice Chat servers, the integrated
     // server): plugin messages, the UDP session and the microphone.
     {

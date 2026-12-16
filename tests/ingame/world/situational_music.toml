@@ -1,0 +1,20 @@
+# Vanilla `MusicManager`: a world's background music starts after the first
+# 100 ticks; in survival on the plains that is `music.game` (vanilla's
+# overworld default, which the plains biome doesn't override).
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode survival"
+
+[[step]]
+expect = { synced = true }
+
+# The music manager's own first delay, which takes game time.
+[[step]]
+wait_ticks = 110
+
+[[step]]
+expect = { sound = "music.game" }

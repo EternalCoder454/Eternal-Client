@@ -995,3 +995,39 @@ fn harness_cull_stats() -> bool {
 fn harness_cull_stats() -> bool {
     false
 }
+
+/// Vanilla `Minecraft.getSituationalMusic`: the credits on the win screen,
+/// the dragon's music under an End boss bar that plays music, else the
+/// `audio/background_music` where the player stands (underwater, creative
+/// or default).
+/// TODO: `audio/music_volume` (the pale garden's silence) and the Music
+/// Frequency option.
+fn situational_music(game: &GameState) -> Option<eternal_audio::Music> {
+    if game.win_screen.is_some() {
+        return Some(eternal_audio::Music {
+            sound: "minecraft:music.credits".into(),
+            min_delay: 0,
+            max_delay: 0,
+            replace_current: true,
+        });
+    }
+    if game.dimension.as_str() == "minecraft:the_end"
+        && game.boss_bars.iter().any(|bar| bar.flags.play_music)
+    {
+        return Some(eternal_audio::Music::end_boss());
+    }
+    let feet = game.player.position;
+    let [x, y, z] = [feet.x, feet.y, feet.z].map(|c| c.floor() as i32);
+    let biome = game.chunk_store.biome_id(x, y, z);
+    let creative = eternal_game::player::is_creative(game.player.game_mode) && game.player.may_fly;
+    let music = game
+        .environment
+        .music_at(biome)?
+        .select(creative, game.player.eyes_in_water)?;
+    Some(eternal_audio::Music {
+        sound: music.sound.clone(),
+        min_delay: music.min_delay,
+        max_delay: music.max_delay,
+        replace_current: music.replace_current,
+    })
+}

@@ -127,6 +127,21 @@ they reach the camera.
 
 - **Equipment breaking** (`app/equipment_break.rs`): broken tools and armour play their break sound and throw five item crumbs, for you, other players and mobs (entity events 47–52, 65 and 68), as vanilla's `breakItem` does. The sound is the stack's `break_sound` (default `entity.item.break`; shields and wolf armour have their own), in the entity's sound category, and a silent entity stays quiet. Test: `items/eternal_item_break`.
 
+## Music
+
+- **Situational music** (`eternal-audio` `tick_music`, the client's
+  `situational_music`): vanilla `MusicManager.tick` over
+  `Minecraft.getSituationalMusic`. The title screen plays `music.menu`; a
+  world plays the `audio/background_music` attribute where the player
+  stands (the biome's, else the dimension's: underwater, then creative,
+  then the default), the End's dragon music while an End boss bar asks for
+  it, and the credits on the win screen. A track whose `Music` may replace
+  the current one stops a different track at once; otherwise the playing
+  track finishes and the next waits between its minimum and maximum delay
+  (the first 100 ticks after joining). Test: `world/situational_music`.
+  Not yet: `audio/music_volume` (the pale garden's silence) and the Music
+  Frequency option.
+
 ## Fishing
 
 - **Fishing**: Pomme dropped fishing hooks. The hook is drawn now, facing

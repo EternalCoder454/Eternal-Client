@@ -28,7 +28,6 @@ use self::decoder::{StreamDecoder, decode_all};
 use self::openal::{Buffer, Context, Source, SourceState};
 use self::sounds::SoundsIndex;
 
-const MENU_MUSIC_EVENT: &str = "music.menu";
 const UI_CLICK_EVENT: &str = "ui.button.click";
 
 /// Vanilla `SimpleSoundInstance.forUI` plays the click at this fixed volume.
@@ -36,9 +35,47 @@ const UI_CLICK_VOLUME: f32 = 0.25;
 
 const SOUND_TICK_SECONDS: f32 = 1.0 / 20.0;
 const LOGICAL_SOUND_RETENTION_TICKS: i32 = 20;
+/// Vanilla `MusicManager.nextSongDelay`'s start, and the least it waits
+/// while nothing is situational.
 const MENU_MUSIC_STARTING_DELAY_TICKS: i32 = 100;
-const MENU_MUSIC_MIN_DELAY_TICKS: i32 = 20;
+#[cfg(test)]
 const MENU_MUSIC_MAX_DELAY_TICKS: i32 = 600;
+
+/// Vanilla `Music`: a sound event and the delay before the next track.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Music {
+    pub sound: String,
+    pub min_delay: i32,
+    pub max_delay: i32,
+    /// Stops a different track that is playing (`replaceCurrentMusic`).
+    pub replace_current: bool,
+}
+
+impl Music {
+    /// `Musics.MENU`.
+    pub fn menu() -> Self {
+        Self {
+            sound: "minecraft:music.menu".into(),
+            min_delay: 20,
+            max_delay: 600,
+            replace_current: true,
+        }
+    }
+
+    /// `Musics.END_BOSS`: the dragon fight's music, at once.
+    pub fn end_boss() -> Self {
+        Self {
+            sound: "minecraft:music.dragon".into(),
+            min_delay: 0,
+            max_delay: 0,
+            replace_current: true,
+        }
+    }
+
+    fn next_delay(&self) -> i32 {
+        fastrand::i32(self.min_delay..=self.max_delay.max(self.min_delay))
+    }
+}
 
 /// Sound categories, matching the protocol `SoundSource` order so a packet's
 /// source index maps straight onto a volume slot.
@@ -248,7 +285,12 @@ pub struct AudioEngine {
     /// drives every decrement, so this is never cleared directly.
     entity_sound_targets: HashMap<i32, u32>,
     music_id: Option<u64>,
-    menu_music_active: bool,
+    /// The playing track's sound event, for `replaceCurrentMusic`.
+    music_sound: Option<String>,
+    /// Whether music ticks at all (a menu or a world is up).
+    music_active: bool,
+    /// What `Minecraft.getSituationalMusic` picked last.
+    situational: Option<Music>,
     next_song_delay_ticks: i32,
     music_tick_accumulator: f32,
 }
@@ -332,7 +374,9 @@ impl AudioEngine {
             next_id: AtomicU64::new(1),
             entity_sound_targets: HashMap::new(),
             music_id: None,
-            menu_music_active: false,
+            music_sound: None,
+            music_active: false,
+            situational: None,
             next_song_delay_ticks: MENU_MUSIC_STARTING_DELAY_TICKS,
             music_tick_accumulator: 0.0,
         }
@@ -385,8 +429,8 @@ impl AudioEngine {
     fn forget_active_sounds(&mut self) {
         // `entity_sound_targets` is deliberately untouched; the worker reports
         // the sounds it drops here too, and those reports balance the counts.
-        if self.music_id.take().is_some() && self.menu_music_active {
-            self.next_song_delay_ticks = random_menu_delay_ticks();
+        if self.music_id.take().is_some() && self.music_active {
+            self.next_song_delay_ticks = self.situational_or_menu().next_delay();
         }
     }
 
@@ -666,20 +710,35 @@ impl AudioEngine {
     }
 
     pub fn start_menu_music(&mut self) {
-        if !self.menu_music_active {
-            self.menu_music_active = true;
+        self.set_situational_music(Some(Music::menu()));
+    }
+
+    /// Sets what `Minecraft.getSituationalMusic` picks now: the menu's, a
+    /// world's, or none. Starting from silence waits the first 100 ticks.
+    pub fn set_situational_music(&mut self, music: Option<Music>) {
+        if !self.music_active {
+            self.music_active = true;
             self.next_song_delay_ticks = MENU_MUSIC_STARTING_DELAY_TICKS;
             self.music_tick_accumulator = 0.0;
         }
+        self.situational = music;
     }
 
+    /// Stops the music and its ticking (leaving a menu for a world, or a
+    /// world for the menus).
     pub fn stop_menu_music(&mut self) {
-        self.menu_music_active = false;
+        self.music_active = false;
+        self.situational = None;
         self.next_song_delay_ticks = MENU_MUSIC_STARTING_DELAY_TICKS;
         self.music_tick_accumulator = 0.0;
+        self.music_sound = None;
         if let Some(id) = self.music_id.take() {
             self.send(AudioCommand::Stop(id));
         }
+    }
+
+    fn situational_or_menu(&self) -> Music {
+        self.situational.clone().unwrap_or_else(Music::menu)
     }
 
     /// Stops all currently active native sources. Static buffer cache remains
@@ -709,8 +768,9 @@ impl AudioEngine {
                 AudioEvent::Finished(id) => {
                     if self.music_id == Some(id) {
                         self.music_id = None;
+                        self.music_sound = None;
                         self.next_song_delay_ticks =
-                            menu_delay_after_finish(random_menu_delay_ticks());
+                            menu_delay_after_finish(self.situational_or_menu().next_delay());
                     }
                 }
                 AudioEvent::EntitySoundEnded(entity_id) => {
@@ -727,27 +787,57 @@ impl AudioEngine {
 
     pub fn update_menu_music(&mut self, dt: f32) {
         self.poll_events();
-        if self.command_tx.is_none() || !self.menu_music_active {
+        if self.command_tx.is_none() || !self.music_active {
             return;
         }
 
         self.music_tick_accumulator += dt.max(0.0);
         while self.music_tick_accumulator >= SOUND_TICK_SECONDS {
             self.music_tick_accumulator -= SOUND_TICK_SECONDS;
-            if self.music_id.is_none() {
-                self.next_song_delay_ticks -= 1;
-                if self.next_song_delay_ticks <= 0 {
-                    self.play_menu_track();
-                }
+            self.tick_music();
+        }
+    }
+
+    /// Vanilla `MusicManager.tick`.
+    fn tick_music(&mut self) {
+        let Some(music) = self.situational.clone() else {
+            self.next_song_delay_ticks = self
+                .next_song_delay_ticks
+                .max(MENU_MUSIC_STARTING_DELAY_TICKS);
+            return;
+        };
+        let sound = canonical_sound_id(&music.sound);
+        if let Some(id) = self.music_id
+            && music.replace_current
+            && self.music_sound.as_deref() != Some(sound.as_str())
+        {
+            self.send(AudioCommand::Stop(id));
+            self.music_id = None;
+            self.music_sound = None;
+            self.next_song_delay_ticks = fastrand::i32(0..=music.min_delay / 2);
+        }
+        self.next_song_delay_ticks = self.next_song_delay_ticks.min(music.max_delay);
+        if self.music_id.is_none() {
+            let due = self.next_song_delay_ticks <= 0;
+            self.next_song_delay_ticks -= 1;
+            if due {
+                self.play_music(&music);
             }
         }
     }
 
-    fn play_menu_track(&mut self) {
-        let Some(sound) = self.resolve_event(MENU_MUSIC_EVENT, None) else {
-            self.next_song_delay_ticks = MENU_MUSIC_MIN_DELAY_TICKS;
+    fn play_music(&mut self, music: &Music) {
+        let event = music
+            .sound
+            .strip_prefix("minecraft:")
+            .unwrap_or(&music.sound);
+        let Some(sound) = self.resolve_event(event, None) else {
+            self.next_song_delay_ticks = music.min_delay;
             return;
         };
+        self.music_sound = Some(canonical_sound_id(&music.sound));
+        #[cfg(feature = "test-harness")]
+        self.record(event);
         let id = self.allocate_id();
         self.send(AudioCommand::Play(PlayCommand {
             id,
@@ -1360,10 +1450,6 @@ fn sound_matches_stop(
         && expected_category.is_none_or(|expected| category == expected)
 }
 
-fn random_menu_delay_ticks() -> i32 {
-    fastrand::i32(MENU_MUSIC_MIN_DELAY_TICKS..=MENU_MUSIC_MAX_DELAY_TICKS)
-}
-
 fn menu_delay_after_finish(random_delay: i32) -> i32 {
     LOGICAL_SOUND_RETENTION_TICKS.saturating_add(random_delay)
 }
@@ -1580,6 +1666,29 @@ mod tests {
         end_dispatched_sounds(&events, &commands);
         engine.poll_events();
         assert!(engine.entity_sound_targets.is_empty());
+    }
+
+    /// Vanilla `MusicManager.tick`: a track that may replace the playing one
+    /// stops it when it differs; one that may not lets it finish.
+    #[test]
+    fn replacing_music_stops_a_different_track() {
+        let (mut engine, _events, commands) = AudioEngine::for_test();
+        engine.music_active = true;
+        engine.music_id = Some(7);
+        engine.music_sound = Some("minecraft:music.menu".into());
+        engine.situational = Some(Music {
+            sound: "minecraft:music.game".into(),
+            min_delay: 12000,
+            max_delay: 24000,
+            replace_current: false,
+        });
+        engine.tick_music();
+        assert_eq!(engine.music_id, Some(7));
+        assert!(commands.try_recv().is_err());
+        engine.situational = Some(Music::end_boss());
+        engine.tick_music();
+        assert_eq!(engine.music_id, None);
+        assert!(matches!(commands.try_recv(), Ok(AudioCommand::Stop(7))));
     }
 
     /// Menu music parks the delay at `i32::MAX` until the worker reports the
