@@ -358,6 +358,106 @@ pub fn hyphenate_uuid(id: &str) -> String {
 
 /// Signing and checking relay tickets (Ed25519), for the friends server and
 /// the relays; the client only passes tickets on.
+/// `eternal-relay`'s wire format.
+///
+/// A connection starts with a hello: a big-endian `u32` length, then a
+/// [`SignedTicket`] as JSON. The relay answers one [`Status`] byte.
+///
+/// After `Ok`, a guest's connection carries its Minecraft stream as it is. The
+/// host's carries every guest at once, as frames: a 9-byte header
+/// ([`Header`]), then `len` bytes. The relay sends `OPEN` when a guest arrives
+/// and `CLOSE` when it leaves; either side sends `DATA`, and the host may send
+/// `CLOSE` to drop a guest. The host sends `PING` at least every
+/// [`PING_SECS`], or the relay closes it.
+pub mod relay {
+    pub const OPEN: u8 = 1;
+    pub const DATA: u8 = 2;
+    pub const CLOSE: u8 = 3;
+    pub const PING: u8 = 4;
+    /// The largest `DATA` payload.
+    pub const MAX_FRAME: u32 = 64 * 1024;
+    /// The largest hello.
+    pub const MAX_HELLO: u32 = 4 * 1024;
+    pub const PING_SECS: u64 = 30;
+
+    /// The relay's answer to a hello.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u8)]
+    pub enum Status {
+        Ok = 0,
+        /// Not signed by the friends server, expired, or already used.
+        BadTicket = 1,
+        /// No host is connected for the room.
+        NoRoom = 2,
+        RoomFull = 3,
+        /// The room already has a host.
+        RoomTaken = 4,
+        /// The relay is at its limit.
+        Busy = 5,
+    }
+
+    impl Status {
+        pub fn from_byte(b: u8) -> Option<Self> {
+            Some(match b {
+                0 => Self::Ok,
+                1 => Self::BadTicket,
+                2 => Self::NoRoom,
+                3 => Self::RoomFull,
+                4 => Self::RoomTaken,
+                5 => Self::Busy,
+                _ => return None,
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Header {
+        pub kind: u8,
+        pub stream: u32,
+        pub len: u32,
+    }
+
+    impl Header {
+        pub const SIZE: usize = 9;
+
+        pub fn encode(self) -> [u8; Self::SIZE] {
+            let mut b = [0u8; Self::SIZE];
+            b[0] = self.kind;
+            b[1..5].copy_from_slice(&self.stream.to_be_bytes());
+            b[5..9].copy_from_slice(&self.len.to_be_bytes());
+            b
+        }
+
+        pub fn decode(b: [u8; Self::SIZE]) -> Self {
+            Self {
+                kind: b[0],
+                stream: u32::from_be_bytes([b[1], b[2], b[3], b[4]]),
+                len: u32::from_be_bytes([b[5], b[6], b[7], b[8]]),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn headers_round_trip() {
+            let h = Header {
+                kind: DATA,
+                stream: 0x0102_0304,
+                len: 77,
+            };
+            assert_eq!(h.encode()[..5], [2, 1, 2, 3, 4]);
+            assert_eq!(Header::decode(h.encode()), h);
+            for b in 0..=5 {
+                assert_eq!(Status::from_byte(b).map(|s| s as u8), Some(b));
+            }
+            assert_eq!(Status::from_byte(6), None);
+        }
+    }
+}
+
 #[cfg(feature = "sign")]
 pub mod sign {
     use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
