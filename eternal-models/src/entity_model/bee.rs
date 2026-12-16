@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Bee: `AdultBeeModel`/`BabyBeeModel` meshes and `BeeModel.setupAnim`.
 
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
@@ -156,6 +159,8 @@ pub fn bake_baby_bee_model() -> BakedEntityModel {
 
 /// Vanilla `BeeModel.setupAnim` (with `AdultBeeModel.bobUpAndDown`'s
 /// antennae, which the baby mesh lacks), shared by both meshes.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_bee_anim(model: &BakedEntityModel, age_in_ticks: f32, s: &BeeAnims) -> PartAnim {
     let idx = |name: &str| part_index(&model.parts, name);
     let antennae = find_part(&model.parts, "left_antenna").map(|left| (left, idx("right_antenna")));

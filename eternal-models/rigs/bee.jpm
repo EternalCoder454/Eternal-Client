@@ -1,0 +1,27 @@
+{
+  "_comment": "Vanilla BeeModel.setupAnim.",
+  "animations": [
+    {
+      "var.fly": "if(rig_on_ground, 0, 1)",
+      "var.bobbing": "if(rig_angry, 0, var.fly)",
+      "var.wing": "cos(age * 120.32113 * (pi / 180)) * pi * 0.15",
+      "var.s": "cos(age * 0.18)",
+      "left_wing.rx": "if(var.fly, right_wing.rx, left_wing.rx)",
+      "right_wing.ry": "if(var.fly, 0, right_wing.ry)",
+      "right_wing.rz": "if(var.fly, var.wing, right_wing.rz)",
+      "left_wing.ry": "if(var.fly, 0, left_wing.ry)",
+      "left_wing.rz": "if(var.fly, -var.wing, left_wing.rz)",
+      "front_legs.rx": "if(var.bobbing, -var.s * pi * 0.1 + 0.3926991, var.fly, 0.7853982, front_legs.rx)",
+      "middle_legs.rx": "if(var.fly, 0.7853982, middle_legs.rx)",
+      "back_legs.rx": "if(var.bobbing, -var.s * pi * 0.05 + 0.7853982, var.fly, 0.7853982, back_legs.rx)",
+      "left_antenna.rx": "if(var.bobbing, var.s * pi * 0.03, left_antenna.rx)",
+      "right_antenna.rx": "if(var.bobbing, var.s * pi * 0.03, right_antenna.rx)",
+      "var.bone": "if(var.bobbing, 0.1 + var.s * pi * 0.025, bone.rx)",
+      "bone.rx": "if(rig_roll > 0, var.bone + rig_roll * wraprad(3.0915928 - var.bone), var.bone)",
+      "bone.ty": "if(var.bobbing, 0 - var.s * 0.9, 0)",
+      "stinger.sx": "if(rig_stinger, 1, 0)",
+      "stinger.sy": "if(rig_stinger, 1, 0)",
+      "stinger.sz": "if(rig_stinger, 1, 0)"
+    }
+  ]
+}

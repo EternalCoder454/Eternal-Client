@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Parrot: `ParrotModel` mesh and `setupAnim`.
 
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
@@ -120,6 +123,8 @@ pub fn bake_parrot_model() -> BakedEntityModel {
 }
 
 /// Vanilla `ParrotModel.setupAnim` (with `prepare`).
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_parrot_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

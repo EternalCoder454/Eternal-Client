@@ -333,3 +333,47 @@ write("boat", "Vanilla BoatModel / RaftModel.setupAnim (animatePaddle).", [
     ("left_paddle.rx", l[0]), ("left_paddle.ry", l[1]), ("left_paddle.rz", "left_paddle.rz"),
     ("right_paddle.rx", r[0]), ("right_paddle.ry", f"pi - {r[1]}"), ("right_paddle.rz", "right_paddle.rz"),
 ])
+
+# Parrot: rig_parrot_pose is 0 flying, 1 standing, 2 sitting, 3 party.
+# Flying and standing bob with the flap; sitting drops onto its legs;
+# partying circles and flaps (ParrotModel.prepare, then setupAnim).
+LEG_SWING = "cos(limb_swing * 0.6662{}) * 1.4 * limb_speed"
+e = [("var.fly", "rig_parrot_pose == 0"), ("var.stand", "rig_parrot_pose == 1"),
+     ("var.sit", "rig_parrot_pose == 2"), ("var.party", "rig_parrot_pose == 3"),
+     ("var.bob", "if(var.sit || var.party, 0, rig_flap_angle * 0.3)"),
+     ("var.sx", "if(var.party, cos(age), 0)"),
+     ("var.dy", "if(var.sit, 1.9, var.party, sin(age), var.bob)"),
+     ("head.rx", "if(var.party, 0, torad(head_pitch))"),
+     ("head.ry", "if(var.party, 0, torad(head_yaw))"),
+     ("head.rz", "if(var.party, sin(age) * 0.4, head.rz)"),
+     ("tail.rx", "tail.rx + if(var.sit, 0.5235988, 0) + if(var.sit || var.party, 0, cos(limb_swing * 0.6662) * 0.3 * limb_speed)"),
+     ("left_wing.rz", "if(var.sit, -0.0873, -0.0873 - rig_flap_angle)"),
+     ("right_wing.rz", "if(var.sit, 0.0873, 0.0873 + rig_flap_angle)")]
+for p in ["head", "body", "tail", "left_wing", "right_wing"]:
+    e += [(f"{p}.tx", "var.sx"), (f"{p}.ty", "var.dy")]
+for side, phase, z in [("left", "", "-0.34906584"), ("right", " + pi", "0.34906584")]:
+    e += [(f"{side}_leg.rx", f"{side}_leg.rx + if(var.fly, 0.6981317, var.sit, 1.5707964, 0) + if(var.stand, {LEG_SWING.format(phase)}, 0)"),
+          (f"{side}_leg.rz", f"if(var.party, {z}, {side}_leg.rz)"),
+          (f"{side}_leg.ty", "if(var.sit, 1.9, var.party, 0, var.bob)")]
+write("parrot", "Vanilla ParrotModel.prepare and setupAnim.", e)
+
+# Bee: wings buzz and legs tuck in flight; a calm flying bee bobs; it rolls
+# over (rotLerpRad toward 3.0915928) as it does; a stung bee loses its stinger.
+write("bee", "Vanilla BeeModel.setupAnim.", [
+    ("var.fly", "if(rig_on_ground, 0, 1)"),
+    ("var.bobbing", "if(rig_angry, 0, var.fly)"),
+    ("var.wing", "cos(age * 120.32113 * (pi / 180)) * pi * 0.15"),
+    ("var.s", "cos(age * 0.18)"),
+    ("left_wing.rx", "if(var.fly, right_wing.rx, left_wing.rx)"),
+    ("right_wing.ry", "if(var.fly, 0, right_wing.ry)"), ("right_wing.rz", "if(var.fly, var.wing, right_wing.rz)"),
+    ("left_wing.ry", "if(var.fly, 0, left_wing.ry)"), ("left_wing.rz", "if(var.fly, -var.wing, left_wing.rz)"),
+    ("front_legs.rx", "if(var.bobbing, -var.s * pi * 0.1 + 0.3926991, var.fly, 0.7853982, front_legs.rx)"),
+    ("middle_legs.rx", "if(var.fly, 0.7853982, middle_legs.rx)"),
+    ("back_legs.rx", "if(var.bobbing, -var.s * pi * 0.05 + 0.7853982, var.fly, 0.7853982, back_legs.rx)"),
+    ("left_antenna.rx", "if(var.bobbing, var.s * pi * 0.03, left_antenna.rx)"),
+    ("right_antenna.rx", "if(var.bobbing, var.s * pi * 0.03, right_antenna.rx)"),
+    ("var.bone", "if(var.bobbing, 0.1 + var.s * pi * 0.025, bone.rx)"),
+    ("bone.rx", "if(rig_roll > 0, var.bone + rig_roll * wraprad(3.0915928 - var.bone), var.bone)"),
+    ("bone.ty", "if(var.bobbing, 0 - var.s * 0.9, 0)"),
+    ("stinger.sx", "if(rig_stinger, 1, 0)"), ("stinger.sy", "if(rig_stinger, 1, 0)"), ("stinger.sz", "if(rig_stinger, 1, 0)"),
+])

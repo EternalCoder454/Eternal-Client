@@ -283,9 +283,22 @@ pub enum Param {
     RigRowLeft,
     /// Eternal, rigs only: its right paddle timer.
     RigRowRight,
+    /// Eternal, rigs only: a parrot's pose: 0 flying, 1 standing, 2 sitting, 3
+    /// party.
+    RigParrotPose,
+    /// Eternal, rigs only: a parrot's flap angle.
+    RigFlapAngle,
+    /// Eternal, rigs only: a bee resting on the ground.
+    RigOnGround,
+    /// Eternal, rigs only: an angry bee.
+    RigAngry,
+    /// Eternal, rigs only: a bee's roll-over amount.
+    RigRoll,
+    /// Eternal, rigs only: a bee still has its stinger.
+    RigStinger,
 }
 
-const PARAMS: [(&str, Param); 102] = [
+const PARAMS: [(&str, Param); 108] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -388,6 +401,12 @@ const PARAMS: [(&str, Param); 102] = [
     ("rig_holding_progress", Param::RigHoldingProgress),
     ("rig_row_left", Param::RigRowLeft),
     ("rig_row_right", Param::RigRowRight),
+    ("rig_parrot_pose", Param::RigParrotPose),
+    ("rig_flap_angle", Param::RigFlapAngle),
+    ("rig_on_ground", Param::RigOnGround),
+    ("rig_angry", Param::RigAngry),
+    ("rig_roll", Param::RigRoll),
+    ("rig_stinger", Param::RigStinger),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.

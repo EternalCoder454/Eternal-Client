@@ -1,0 +1,36 @@
+{
+  "_comment": "Vanilla ParrotModel.prepare and setupAnim.",
+  "animations": [
+    {
+      "var.fly": "rig_parrot_pose == 0",
+      "var.stand": "rig_parrot_pose == 1",
+      "var.sit": "rig_parrot_pose == 2",
+      "var.party": "rig_parrot_pose == 3",
+      "var.bob": "if(var.sit || var.party, 0, rig_flap_angle * 0.3)",
+      "var.sx": "if(var.party, cos(age), 0)",
+      "var.dy": "if(var.sit, 1.9, var.party, sin(age), var.bob)",
+      "head.rx": "if(var.party, 0, torad(head_pitch))",
+      "head.ry": "if(var.party, 0, torad(head_yaw))",
+      "head.rz": "if(var.party, sin(age) * 0.4, head.rz)",
+      "tail.rx": "tail.rx + if(var.sit, 0.5235988, 0) + if(var.sit || var.party, 0, cos(limb_swing * 0.6662) * 0.3 * limb_speed)",
+      "left_wing.rz": "if(var.sit, -0.0873, -0.0873 - rig_flap_angle)",
+      "right_wing.rz": "if(var.sit, 0.0873, 0.0873 + rig_flap_angle)",
+      "head.tx": "var.sx",
+      "head.ty": "var.dy",
+      "body.tx": "var.sx",
+      "body.ty": "var.dy",
+      "tail.tx": "var.sx",
+      "tail.ty": "var.dy",
+      "left_wing.tx": "var.sx",
+      "left_wing.ty": "var.dy",
+      "right_wing.tx": "var.sx",
+      "right_wing.ty": "var.dy",
+      "left_leg.rx": "left_leg.rx + if(var.fly, 0.6981317, var.sit, 1.5707964, 0) + if(var.stand, cos(limb_swing * 0.6662) * 1.4 * limb_speed, 0)",
+      "left_leg.rz": "if(var.party, -0.34906584, left_leg.rz)",
+      "left_leg.ty": "if(var.sit, 1.9, var.party, 0, var.bob)",
+      "right_leg.rx": "right_leg.rx + if(var.fly, 0.6981317, var.sit, 1.5707964, 0) + if(var.stand, cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed, 0)",
+      "right_leg.rz": "if(var.party, 0.34906584, right_leg.rz)",
+      "right_leg.ty": "if(var.sit, 1.9, var.party, 0, var.bob)"
+    }
+  ]
+}

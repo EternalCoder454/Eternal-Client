@@ -53,6 +53,8 @@ const RIGS: &[(&str, &str)] = &[
     ("arrow", include_str!("../rigs/arrow.jpm")),
     ("allay", include_str!("../rigs/allay.jpm")),
     ("boat", include_str!("../rigs/boat.jpm")),
+    ("parrot", include_str!("../rigs/parrot.jpm")),
+    ("bee", include_str!("../rigs/bee.jpm")),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -569,6 +571,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_parrot_and_bee_rigs_pose_as_vanilla() {
+        use em::ParrotPose;
+        let mut rng = Rng(83);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        let poses = [
+            ParrotPose::Flying,
+            ParrotPose::Standing,
+            ParrotPose::Sitting,
+            ParrotPose::Party,
+        ];
+        let models = [
+            ("parrot", em::bake_parrot_model()),
+            ("bee", em::bake_bee_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let pose_i = (rng.next(0.0, 4.0) as usize).min(3);
+                let parrot = em::ParrotAnims {
+                    flap_angle: rng.next(0.0, 2.0),
+                    pose: poses[pose_i],
+                };
+                let bee = em::BeeAnims {
+                    roll_amount: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    has_stinger: flip(&mut rng),
+                    is_on_ground: flip(&mut rng),
+                    is_angry: flip(&mut rng),
+                };
+                c.inputs.set(Param::Age, age);
+                c.inputs.set(Param::RigParrotPose, pose_i as f32);
+                c.inputs.set(Param::RigFlapAngle, parrot.flap_angle);
+                c.inputs.set_bool(Param::RigOnGround, bee.is_on_ground);
+                c.inputs.set_bool(Param::RigAngry, bee.is_angry);
+                c.inputs.set(Param::RigRoll, bee.roll_amount);
+                c.inputs.set_bool(Param::RigStinger, bee.has_stinger);
+                let rust = match *name {
+                    "parrot" => em::compute_parrot_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, age, &parrot,
+                    ),
+                    _ => em::compute_bee_anim(model, age, &bee),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -598,6 +651,8 @@ mod tests {
                 "boat",
                 em::bake_boat(pomme_registry::builtin::EntityKind::OakBoat).0,
             ),
+            ("parrot", em::bake_parrot_model()),
+            ("bee", em::bake_bee_model()),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),

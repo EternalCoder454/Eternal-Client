@@ -666,6 +666,13 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set(Param::RigHoldingProgress, info.allay.holding_progress);
     inputs.set(Param::RigRowLeft, info.rowing_time_left);
     inputs.set(Param::RigRowRight, info.rowing_time_right);
+    // `ParrotPose` in declaration order: flying, standing, sitting, party.
+    inputs.set(Param::RigParrotPose, info.parrot.pose as u8 as f32);
+    inputs.set(Param::RigFlapAngle, info.parrot.flap_angle);
+    inputs.set_bool(Param::RigOnGround, info.bee.is_on_ground);
+    inputs.set_bool(Param::RigAngry, info.bee.is_angry);
+    inputs.set(Param::RigRoll, info.bee.roll_amount);
+    inputs.set_bool(Param::RigStinger, info.bee.has_stinger);
     inputs
 }
 

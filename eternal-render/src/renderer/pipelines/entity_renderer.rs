@@ -3734,18 +3734,8 @@ impl EntityRenderer {
                 info.age_in_ticks,
                 &info.panda,
             ),
-            AnimationType::Bee => {
-                entity_model::compute_bee_anim(model, info.age_in_ticks, &info.bee)
-            }
-            AnimationType::Parrot => entity_model::compute_parrot_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.age_in_ticks,
-                &info.parrot,
-            ),
+            AnimationType::Bee => rig("bee"),
+            AnimationType::Parrot => rig("parrot"),
             AnimationType::Dolphin => rig("dolphin"),
             AnimationType::Turtle => entity_model::compute_turtle_anim(
                 model,
