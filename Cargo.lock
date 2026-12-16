@@ -1773,6 +1773,7 @@ dependencies = [
  "eternal-bake",
  "eternal-client-services",
  "eternal-core",
+ "eternal-friends-proto",
  "eternal-game",
  "eternal-gui",
  "eternal-http",
@@ -1797,6 +1798,7 @@ dependencies = [
  "fdeflate",
  "flate2",
  "fontdue",
+ "futures-util",
  "gilrs",
  "glam",
  "hickory-resolver",
@@ -1833,6 +1835,8 @@ dependencies = [
  "regex",
  "reqwest",
  "rsa",
+ "rustls",
+ "rustls-platform-verifier",
  "scopeguard",
  "self_cell",
  "serde",
@@ -1846,6 +1850,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tokio-tungstenite 0.30.0",
  "toml",
  "tracing",
  "tracing-appender",
@@ -5804,6 +5809,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef86cd5876211988985292b91c96a8f2d298df24e75989a43a3c73f2d4d8168b"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
  "rustls-pki-types",
  "rustls-webpki",
@@ -7100,7 +7106,11 @@ checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
 dependencies = [
  "futures-util",
  "log",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "tokio",
+ "tokio-rustls",
  "tungstenite 0.30.0",
 ]
 
@@ -7370,6 +7380,8 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.10.4",
+ "rustls",
+ "rustls-pki-types",
  "sha1 0.11.0",
  "thiserror 2.0.21",
 ]

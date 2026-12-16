@@ -6,8 +6,10 @@
 //! selected is never built, so Microsoft's service gets no request unless
 //! `mojang` is chosen. Eternal Friends (`docs/eternal/FRIENDS_PLAN.md`) is
 //! the planned default once its server runs; until then the default stays
-//! Microsoft's, as vanilla.
+//! Microsoft's, as vanilla, and choosing it makes no request unless
+//! `ETERNAL_FRIENDS_URL` names a server (`eternal::service_url`).
 
+pub mod eternal;
 pub mod mojang;
 
 // Eternal: made-up friends for the in-game tests, which play signed out.
@@ -64,13 +66,17 @@ pub trait FriendsProvider: Send + Sync {
 }
 
 /// The provider for `backend`, the account's access token (`None` signed
-/// out) and the screen's state.
+/// out), its undashed uuid and name, and the screen's state.
 pub fn provider_for(
     backend: FriendsBackend,
     token: Option<&str>,
+    profile: Option<(&str, &str)>,
     rt: &Arc<tokio::runtime::Runtime>,
     shared: &FriendsShared,
 ) -> Option<Box<dyn FriendsProvider>> {
+    if backend != FriendsBackend::Eternal || token.is_none() {
+        eternal::stop();
+    }
     let token = token?;
     #[cfg(feature = "test-harness")]
     if let Some(kind) = fake_lists::kind(token) {
@@ -90,11 +96,23 @@ pub fn provider_for(
             message: "Friends are turned off",
             shared: shared.clone(),
         }),
-        FriendsBackend::Eternal => Box::new(Unavailable {
-            id: "eternal",
-            message: "Eternal Friends isn't available yet",
-            shared: shared.clone(),
-        }),
+        FriendsBackend::Eternal => match (eternal::service_url(), profile) {
+            (Some(url), Some((uuid, username))) => Box::new(eternal::EternalProvider::new(
+                Arc::clone(rt),
+                url,
+                eternal::Account {
+                    access_token: token.to_owned(),
+                    uuid: uuid.to_owned(),
+                    username: username.to_owned(),
+                },
+                shared.clone(),
+            )),
+            _ => Box::new(Unavailable {
+                id: "eternal",
+                message: "Eternal Friends isn't available yet",
+                shared: shared.clone(),
+            }),
+        },
     })
 }
 
@@ -217,7 +235,7 @@ mod tests {
     #[test]
     fn signed_out_there_is_no_provider() {
         let shared = FriendsShared::default();
-        assert!(provider_for(FriendsBackend::Mojang, None, &rt(), &shared).is_none());
+        assert!(provider_for(FriendsBackend::Mojang, None, None, &rt(), &shared).is_none());
     }
 
     #[test]
@@ -227,7 +245,14 @@ mod tests {
             (FriendsBackend::Eternal, "eternal"),
         ] {
             let shared = FriendsShared::default();
-            let provider = provider_for(backend, Some("token"), &rt(), &shared).unwrap();
+            let provider = provider_for(
+                backend,
+                Some("token"),
+                Some(("0123", "Tester")),
+                &rt(),
+                &shared,
+            )
+            .unwrap();
             assert_eq!(provider.id(), id);
             provider.refresh();
             assert!(matches!(&*shared.data.read(), FriendsState::Failed(_)));
@@ -239,7 +264,8 @@ mod tests {
     #[test]
     fn mojang_is_built_only_when_chosen() {
         let shared = FriendsShared::default();
-        let provider = provider_for(FriendsBackend::Mojang, Some("token"), &rt(), &shared).unwrap();
+        let provider =
+            provider_for(FriendsBackend::Mojang, Some("token"), None, &rt(), &shared).unwrap();
         assert_eq!(provider.id(), "mojang");
     }
 }

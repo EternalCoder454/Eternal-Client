@@ -36,6 +36,13 @@ tracing-subscriber = { workspace = true, features = ["env-filter"] }
 tracing-appender = "0.2"
 # Eternal: crates split out of this one (2026-12-15).
 eternal-net-client = { path = "../eternal-net-client" }
+# Eternal: Eternal Friends' wire types and its WebSocket (TLS through the
+# platform's certificate store, as reqwest does).
+eternal-friends-proto = { path = "../eternal-friends-proto" }
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+rustls = "0.23"
+rustls-platform-verifier = "0.7"
 eternal-input = { path = "../eternal-input" }
 eternal-client-services = { path = "../eternal-client-services" }
 eternal-shaderpack = { path = "../eternal-shaderpack" }

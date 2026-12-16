@@ -45,7 +45,7 @@ mod resource_pack_wire;
 mod scoreboard_wire;
 pub use eternal_game::net::sender; // Eternal: in eternal-game (2026-12-15)
 pub mod server_separator;
-mod session;
+pub mod session;
 mod session_keys;
 mod sound_wire;
 pub mod stats_wire;

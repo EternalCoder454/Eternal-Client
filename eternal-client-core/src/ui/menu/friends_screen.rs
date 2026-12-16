@@ -1062,6 +1062,9 @@ impl MainMenu {
         crate::friends::provider_for(
             self.friends_backend,
             self.access_token.as_deref(),
+            self.player_face
+                .as_deref()
+                .map(|uuid| (uuid, self.username.as_str())),
             &self.rt,
             &crate::friends::FriendsShared {
                 data: std::sync::Arc::clone(&self.friends_data),
