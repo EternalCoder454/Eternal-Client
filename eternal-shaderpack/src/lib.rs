@@ -4,6 +4,7 @@
 
 pub mod alpha_test;
 pub mod block_ids;
+pub mod core_shader; // Eternal: resource packs' core shader overrides
 pub mod custom_textures; // Eternal: `texture.*` in shaders.properties
 pub mod directives;
 pub mod early_z; // Eternal: early depth tests for solid terrain

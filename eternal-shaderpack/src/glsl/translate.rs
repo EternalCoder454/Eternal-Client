@@ -1358,6 +1358,19 @@ impl VisitorMut for Rewriter<'_> {
             } else if let Some(renamed) = texture_function(&name).or_else(|| builtin(&name)) {
                 *callee = FunIdentifierData::ident(renamed).into();
             }
+            // Eternal: a vertex stage has no derivatives, so its implicit-LOD
+            // `texture(s, uv)` reads level 0 (GLSL's rule); naga rejects the
+            // implicit form there ("operations forbidden at this stage"), as
+            // in vanilla's `sample_lightmap.glsl`.
+            if self.stage == ShaderStage::Vertex
+                && let ExprData::FunCall(callee, args) = &mut expr.content
+                && let FunIdentifierData::Expr(e) = &callee.content
+                && matches!(&e.content, ExprData::Variable(n) if n.as_str() == "texture")
+                && args.len() == 2
+            {
+                *callee = FunIdentifierData::ident("textureLod").into();
+                args.push(ExprData::FloatConst(0.0).into());
+            }
             return Visit::Parent;
         }
         let replacement = match &expr.content {
@@ -1383,8 +1396,11 @@ impl VisitorMut for Rewriter<'_> {
                     // `gl_FrontColor`.
                     Some(variable("pomme_FrontColor"))
                 } else if name == "gl_VertexID" && self.stage == ShaderStage::Vertex {
-                    // Eternal: Vulkan's name for it.
-                    Some(variable("gl_VertexIndex"))
+                    // Eternal: Vulkan's name for it, as GLSL's signed
+                    // `int` (naga types `gl_VertexIndex` unsigned, so
+                    // `gl_VertexID - 1` or an `int` assignment wouldn't
+                    // type-check).
+                    Some(call("int", vec![variable("gl_VertexIndex")]))
                 } else if name == "gl_FragColor" {
                     self.frag_data.insert(0);
                     Some(variable("pomme_FragData0"))
