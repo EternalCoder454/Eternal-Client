@@ -11,6 +11,8 @@ use crate::renderer::{rhi, shader, util};
 const STAR_COUNT: u32 = 1500;
 const SUN_SIZE: f32 = 30.0;
 const MOON_SIZE: f32 = 20.0;
+/// Eternal: the End flash's quad, half its side at the celestial distance.
+const END_FLASH_SIZE: f32 = 60.0;
 const CELESTIAL_DIST: f32 = 100.0;
 const SKY_DISC_RADIUS: f32 = 512.0;
 const SUNRISE_STEPS: u32 = 16;
@@ -54,18 +56,24 @@ pub enum SkyStage {
     Moon = 5,
     Stars = 6,
     Void = 7,
+    /// Vanilla `SkyRenderer.renderEndFlash`; Iris has no stage of its own
+    /// for it, so a pack sees it as a textured sky element.
+    EndFlash = 8,
 }
 
 impl SkyStage {
     /// Whether a pack draws it with `gbuffers_skytextured` rather than
     /// `gbuffers_skybasic`.
     pub fn textured(self) -> bool {
-        matches!(self, Self::CustomSky | Self::Sun | Self::Moon)
+        matches!(
+            self,
+            Self::CustomSky | Self::Sun | Self::Moon | Self::EndFlash
+        )
     }
 
     /// Whether it adds onto the sky, vanilla's `OVERLAY` blend.
     pub fn overlay(self) -> bool {
-        matches!(self, Self::Sun | Self::Moon | Self::Stars)
+        matches!(self, Self::Sun | Self::Moon | Self::Stars | Self::EndFlash)
     }
 }
 
@@ -175,6 +183,7 @@ pub struct SkyPipeline {
     sun_set: rhi::backend::BindGroup,
     moon_sets: [rhi::backend::BindGroup; 8],
     end_sky_set: rhi::backend::BindGroup,
+    end_flash_set: rhi::backend::BindGroup,
     ubo_buffers: Vec<rhi::backend::Buffer>,
     vertex_buffer: rhi::backend::Buffer,
     ranges: Ranges,
@@ -183,6 +192,7 @@ pub struct SkyPipeline {
     moons: Vec<rhi::backend::Texture>,
     end_sky: rhi::backend::Texture,
     end_sky_sampler: rhi::backend::Sampler,
+    end_flash: rhi::backend::Texture,
 }
 
 impl SkyPipeline {
@@ -248,6 +258,14 @@ impl SkyPipeline {
         let end_sky_set =
             util::create_texture_group(device, tex_layout, end_sky.handle(), end_sky_sampler);
 
+        let end_flash = util::load_asset_texture(
+            device,
+            resources,
+            &resource_id!("minecraft:textures/environment/celestial/end_flash.png"),
+        );
+        let end_flash_set =
+            util::create_texture_group(device, tex_layout, end_flash.handle(), sampler);
+
         let (vertices, ranges) = build_all_geometry();
         let vertex_buffer = rhi::backend::Buffer::with_data(
             device,
@@ -266,6 +284,7 @@ impl SkyPipeline {
             sun_set,
             moon_sets,
             end_sky_set,
+            end_flash_set,
             ubo_buffers,
             vertex_buffer,
             ranges,
@@ -274,6 +293,7 @@ impl SkyPipeline {
             moons,
             end_sky,
             end_sky_sampler,
+            end_flash,
         }
     }
 
@@ -326,6 +346,7 @@ impl SkyPipeline {
                     ),
                     SkyStage::Stars => (self.sun_set, self.ranges.stars),
                     SkyStage::Void => (self.sun_set, self.ranges.dark_disc),
+                    SkyStage::EndFlash => (self.end_flash_set, self.ranges.end_flash),
                 };
                 SkyDraw::new(stage, pose, color, texture, vertices)
             })
@@ -384,6 +405,7 @@ impl SkyPipeline {
         self.end_sky_sampler.destroy(device);
         std::mem::take(&mut self.sun).destroy(device);
         std::mem::take(&mut self.end_sky).destroy(device);
+        std::mem::take(&mut self.end_flash).destroy(device);
 
         for moon in self.moons.drain(..) {
             moon.destroy(device);
@@ -396,6 +418,7 @@ impl SkyPipeline {
         self.sun_set.destroy(device);
         util::destroy_bind_groups(device, self.moon_sets);
         self.end_sky_set.destroy(device);
+        self.end_flash_set.destroy(device);
         self.ubo_layout.destroy(device);
         self.tex_layout.destroy(device);
     }
@@ -417,11 +440,19 @@ fn elements(sky: &SkyState, top_down: bool, tilt: f32) -> Vec<(SkyStage, Mat4, V
     let attributes = &sky.attributes;
     match sky.skybox {
         Skybox::None => return Vec::new(),
-        // Vanilla `SkyRenderer.renderEndSky`: grey 0x28.
-        // TODO: the end flash.
+        // Vanilla `SkyRenderer.renderEndSky`: grey 0x28, then the flash
+        // while one is on (`renderEndFlash`).
         Skybox::End => {
             let grey = Vec3::splat(40.0 / 255.0).extend(1.0);
-            return vec![(SkyStage::CustomSky, Mat4::IDENTITY, grey)];
+            let mut elements = vec![(SkyStage::CustomSky, Mat4::IDENTITY, grey)];
+            let flash = EndFlash::at(sky.game_time);
+            let intensity = flash.intensity_at(sky.game_time, sky.partial_tick);
+            if intensity > 0.0 && !top_down {
+                let pose = Mat4::from_rotation_y((180.0 - flash.y_angle).to_radians())
+                    * Mat4::from_rotation_x((-90.0 - flash.x_angle).to_radians());
+                elements.push((SkyStage::EndFlash, pose, Vec3::ONE.extend(intensity)));
+            }
+            return elements;
         }
         Skybox::Overworld => {}
     }
@@ -496,10 +527,81 @@ impl JavaRandom {
         self.next(24) as f32 / (1u32 << 24) as f32
     }
 
+    /// Java `Random.nextInt(bound)`.
+    fn next_int(&mut self, bound: i32) -> i32 {
+        if bound & -bound == bound {
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let value = bits % bound;
+            if bits.wrapping_sub(value).wrapping_add(bound - 1) >= 0 {
+                return value;
+            }
+        }
+    }
+
     fn next_double(&mut self) -> f64 {
         let hi = self.next(26) as i64;
         let lo = self.next(27) as i64;
         ((hi << 27) + lo) as f64 / (1i64 << 53) as f64
+    }
+}
+
+/// Vanilla `EndFlashState`: in every 600-tick span of game time, one flash
+/// that starts up to 200 ticks in and lasts 100 to 380, at a direction
+/// drawn from the span's own seed. Worked out from the game time alone, so
+/// every client sees the same flashes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EndFlash {
+    offset: i64,
+    duration: i64,
+    x_angle: f32,
+    y_angle: f32,
+}
+
+impl EndFlash {
+    const INTERVAL: i64 = 600;
+    const MAX_OFFSET: i32 = 200;
+    const MIN_DURATION: i32 = 100;
+    const MAX_DURATION: i32 = 380;
+
+    /// `calculateFlashParameters` for the span `game_time` is in.
+    fn at(game_time: u64) -> Self {
+        let span = game_time as i64 / Self::INTERVAL;
+        let mut random = JavaRandom::new(span);
+        random.next_float();
+        let between_inclusive =
+            |random: &mut JavaRandom, min: i32, max: i32| random.next_int(max - min + 1) + min;
+        let between =
+            |random: &mut JavaRandom, min: f32, max: f32| random.next_float() * (max - min) + min;
+        let offset = between_inclusive(&mut random, 0, Self::MAX_OFFSET);
+        let duration = between_inclusive(
+            &mut random,
+            Self::MIN_DURATION,
+            Self::MAX_DURATION.min(Self::INTERVAL as i32 - offset),
+        );
+        Self {
+            offset: i64::from(offset),
+            duration: i64::from(duration),
+            x_angle: between(&mut random, -60.0, 10.0),
+            y_angle: between(&mut random, -180.0, 180.0),
+        }
+    }
+
+    /// `calculateIntensity` at a tick: a sine bump over the flash.
+    fn intensity(&self, game_time: u64) -> f32 {
+        let tick = game_time as i64 % Self::INTERVAL;
+        if tick < self.offset || tick > self.offset + self.duration {
+            return 0.0;
+        }
+        ((tick - self.offset) as f32 * std::f32::consts::PI / self.duration as f32).sin()
+    }
+
+    /// `getIntensity(partialTick)`: last tick's and this tick's, blended.
+    fn intensity_at(&self, game_time: u64, partial_tick: f32) -> f32 {
+        let old = game_time.checked_sub(1).map_or(0.0, |t| self.intensity(t));
+        old + (self.intensity(game_time) - old) * partial_tick
     }
 }
 
@@ -512,6 +614,7 @@ struct Ranges {
     sunrise: (u32, u32),
     dark_disc: (u32, u32),
     end_sky: (u32, u32),
+    end_flash: (u32, u32),
     horizon: [(u32, u32); HORIZONS],
 }
 
@@ -534,6 +637,7 @@ fn build_all_geometry() -> (Vec<SkyVertex>, Ranges) {
         // Built at -16 and drawn 12 higher, so its fog distances are vanilla's.
         dark_disc: add(&|v| build_sky_disc(v, -16.0)),
         end_sky: add(&build_end_sky),
+        end_flash: add(&|v| build_celestial_quad(v, END_FLASH_SIZE, CELESTIAL_UVS)),
         horizon: std::array::from_fn(|i| {
             add(&|v| build_horizon(v, i as u32 + HORIZON_MIN_DISTANCE))
         }),
@@ -794,9 +898,49 @@ mod tests {
         );
 
         sky.skybox = Skybox::End;
+        let flash = EndFlash::at(0);
+        sky.game_time = (flash.offset + flash.duration + 1) as u64;
         assert_eq!(stages(&sky, false), [SkyStage::CustomSky]);
+        sky.game_time = (flash.offset + flash.duration / 2) as u64;
+        assert_eq!(
+            stages(&sky, false),
+            [SkyStage::CustomSky, SkyStage::EndFlash]
+        );
         sky.skybox = Skybox::None;
         assert!(stages(&sky, false).is_empty());
+    }
+
+    /// `EndFlashState`: one flash a span, inside the span, rising from
+    /// nothing to full and back.
+    #[test]
+    fn end_flashes_follow_vanilla_spans() {
+        for span in 0..200u64 {
+            let start = span * 600;
+            let flash = EndFlash::at(start);
+            assert_eq!(flash, EndFlash::at(start + 599), "one flash a span");
+            assert!((0..=200).contains(&flash.offset));
+            assert!(flash.duration >= 100 && flash.duration <= 380);
+            assert!(flash.offset + flash.duration <= 600);
+            assert!((-60.0..=10.0).contains(&flash.x_angle));
+            assert!((-180.0..=180.0).contains(&flash.y_angle));
+            let at = |tick: i64| flash.intensity(start + tick as u64);
+            if flash.offset > 0 {
+                assert_eq!(at(flash.offset - 1), 0.0);
+            }
+            assert_eq!(at(flash.offset), 0.0);
+            assert!(at(flash.offset + flash.duration / 2) > 0.99);
+            assert_eq!(at((flash.offset + flash.duration + 1).min(599)), 0.0);
+        }
+    }
+
+    /// Java `Random.nextInt(bound)` against the JVM's own sequence.
+    #[test]
+    fn java_next_int_matches_the_jvm() {
+        let mut random = JavaRandom::new(0);
+        assert_eq!(random.next(32), -1155484576);
+        let mut random = JavaRandom::new(42);
+        assert_eq!(random.next_int(10), 0);
+        assert_eq!(random.next_int(10), 3);
     }
 
     #[test]
