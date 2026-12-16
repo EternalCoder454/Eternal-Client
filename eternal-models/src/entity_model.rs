@@ -290,6 +290,39 @@ impl BakedEntityModel {
             })
     }
 
+    /// Eternal: for each of this model's parts, the index of the part of
+    /// `wearer` that poses exactly as it does: the same name, pivot, rest
+    /// rotation, scale and parent. `None` unless every part has one. Armour
+    /// takes its wearer's pose this way (vanilla poses the armour model with
+    /// the same `setupAnim`), where a player's extra outer-layer parts made
+    /// [`Self::same_part_poses`] false and every piece pose afresh.
+    pub fn part_map_onto(&self, wearer: &Self) -> Option<Vec<usize>> {
+        if self.convention != wearer.convention {
+            return None;
+        }
+        let scale = |m: &Self, i: usize| m.part_scales.get(i).copied().unwrap_or(1.0);
+        let mut map: Vec<usize> = Vec::with_capacity(self.parts.len());
+        for (j, part) in self.parts.iter().enumerate() {
+            let i = wearer.parts.iter().position(|w| w.name == part.name)?;
+            let w = &wearer.parts[i];
+            let parent = match part.parent {
+                // A parent after its child (a CEM root) isn't mapped yet.
+                Some(p) if p >= j => return None,
+                Some(p) => Some(map[p]),
+                None => None,
+            };
+            if w.offset != part.offset
+                || w.default_rotation != part.default_rotation
+                || w.parent != parent
+                || scale(wearer, i) != scale(self, j)
+            {
+                return None;
+            }
+            map.push(i);
+        }
+        Some(map)
+    }
+
     pub fn compute_part_transforms(&self, anim: &PartAnim) -> Vec<Mat4> {
         let mut transforms = Vec::with_capacity(self.parts.len());
         self.compute_part_transforms_into(anim, &mut transforms);

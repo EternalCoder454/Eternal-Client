@@ -1069,6 +1069,11 @@ pub struct EntityRenderer {
     /// their allocations.
     scratch_instances: Instances,
     transform_pool: Vec<Vec<glam::Mat4>>,
+    /// Eternal: this frame's mob animations, by `EntityRenderInfo` address,
+    /// for the mobs whose held or worn items were posed first
+    /// (`part_frames`), so the body's draw doesn't evaluate the rig again.
+    /// Cleared by [`Self::begin_frame`].
+    anim_memo: std::sync::Mutex<Vec<(usize, entity_model::PartAnim)>>,
     pipeline: rhi::backend::RenderPipeline,
     /// Opaque with backface culling — bat wings.
     culled_pipeline: rhi::backend::RenderPipeline,
@@ -3107,6 +3112,7 @@ impl EntityRenderer {
             pack_layers: Default::default(),
             scratch_instances: Instances::default(),
             transform_pool: Vec::new(),
+            anim_memo: Default::default(),
             instance_count: 0,
             pipeline_layout,
             camera_layout,
@@ -3868,6 +3874,35 @@ impl EntityRenderer {
     /// `ModelPart.translateAndRotate` for each of `names`, posed as `info`
     /// draws: where a layer attached to that part starts, relative to
     /// `anchor`, in vanilla's frame.
+    /// Eternal: forgets the last frame's [`Self::anim_memo`].
+    pub fn begin_frame(&self) {
+        self.anim_memo
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
+    /// between [`Self::part_frames`] and the body's draw.
+    fn memo_variant_anim(
+        &self,
+        anim_type: AnimationType,
+        variant: &MobVariant,
+        info: &EntityRenderInfo,
+        store: bool,
+    ) -> entity_model::PartAnim {
+        let key = std::ptr::from_ref(info) as usize;
+        let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, anim)) = memo.iter().find(|(k, _)| *k == key) {
+            return anim.clone();
+        }
+        let anim = self.compute_variant_anim(anim_type, variant, info);
+        if store {
+            memo.push((key, anim.clone()));
+        }
+        anim
+    }
+
     fn part_frames<const N: usize>(
         &self,
         info: &EntityRenderInfo,
@@ -3876,7 +3911,7 @@ impl EntityRenderer {
     ) -> Option<[glam::Mat4; N]> {
         let entry = self.mobs.get(&info.entity_kind)?;
         let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
-        let mut anim = self.compute_variant_anim(entry.anim, variant, info);
+        let mut anim = self.memo_variant_anim(entry.anim, variant, info, true);
         // `ArmorStandModel.translateToHand` shows a hidden arm for the item.
         if info.entity_kind == EntityKind::ArmorStand {
             anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
@@ -4038,7 +4073,7 @@ impl EntityRenderer {
                 }
                 let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
                 let entity_mat = Self::entity_matrix(info, anchor);
-                let anim = self.compute_variant_anim(entry.anim, variant, info);
+                let anim = self.memo_variant_anim(entry.anim, variant, info, false);
                 // Shared with every overlay that isn't `own_pivots`.
                 let mut part_transforms = pool.pop().unwrap_or_default();
                 variant
@@ -5265,6 +5300,12 @@ struct WornPoses<'m> {
     used: usize,
     /// `same_part_poses` answers, by model pair.
     same: Vec<(*const BakedEntityModel, *const BakedEntityModel, bool)>,
+    /// Eternal: `part_map_onto` answers, by (piece, wearer) model pair.
+    maps: Vec<(
+        *const BakedEntityModel,
+        *const BakedEntityModel,
+        Option<Vec<usize>>,
+    )>,
 }
 
 impl<'m> WornPoses<'m> {
@@ -5297,6 +5338,54 @@ impl<'m> WornPoses<'m> {
     ) -> &'v [glam::Mat4] {
         if Self::same(&mut self.same, model, v.model) {
             return &v.part_transforms;
+        }
+        // Eternal: a piece whose parts are a same-posed subset of the
+        // wearer's (armour on a player, whose skeleton adds the outer
+        // layer) takes those parts' transforms instead of posing again.
+        let key = (
+            model as *const BakedEntityModel,
+            v.model as *const BakedEntityModel,
+        );
+        let mi = match self.maps.iter().position(|m| (m.0, m.1) == key) {
+            Some(mi) => mi,
+            None => {
+                self.maps.push((key.0, key.1, model.part_map_onto(v.model)));
+                self.maps.len() - 1
+            }
+        };
+        if let Some(map) = &self.maps[mi].2
+            && map.iter().all(|&i| i < v.part_transforms.len())
+        {
+            if self.used == self.sets.len() {
+                self.sets.push((None, Vec::new()));
+            }
+            let i = self.used;
+            self.used += 1;
+            let (posed, transforms) = &mut self.sets[i];
+            *posed = None;
+            transforms.clear();
+            transforms.extend(map.iter().map(|&w| v.part_transforms[w]));
+            // Debug builds (the in-game tests) check the shortcut against
+            // posing the piece itself.
+            #[cfg(debug_assertions)]
+            {
+                let fresh = model.compute_part_transforms(&anim(model));
+                let off = fresh
+                    .iter()
+                    .zip(transforms.iter())
+                    .map(|(a, b)| {
+                        (*a - *b)
+                            .to_cols_array()
+                            .iter()
+                            .map(|x| x.abs())
+                            .fold(0.0f32, f32::max)
+                    })
+                    .fold(0.0f32, f32::max);
+                if off > 1e-3 {
+                    tracing::warn!(off, "worn piece posed unlike its wearer's parts");
+                }
+            }
+            return &self.sets[i].1;
         }
         let (sets, same) = (&mut self.sets, &mut self.same);
         let found = sets[..self.used]
