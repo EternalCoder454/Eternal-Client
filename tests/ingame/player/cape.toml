@@ -1,0 +1,43 @@
+# A player's cape (`CapeLayer`) hangs behind them in third person, and an
+# elytra takes the cape's texture (`WingsLayer.getPlayerElytraTexture`).
+# `test_cape` gives the player a plain skin and a solid red cape.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/tp @s 91.5 -60 8.5 0 10"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+test_cape = true
+
+[[step]]
+deterministic = true
+
+[[step]]
+press = { action = "key.togglePerspective" }
+
+# The cape sway settles over a few ticks after the teleport.
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "back"
+
+[[step]]
+chat = "/item replace entity @s armor.chest with minecraft:elytra"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "elytra"

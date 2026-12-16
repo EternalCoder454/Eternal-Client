@@ -232,6 +232,8 @@ impl HandPipeline {
                 width,
                 height,
                 slim,
+                cape: None,
+                elytra: None,
             },
             retired,
         );

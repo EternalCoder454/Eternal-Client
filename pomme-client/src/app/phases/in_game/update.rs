@@ -1279,6 +1279,13 @@ pub fn update_game(
                         ) && !game.tab_list.is_spectator(e))
                         .then(|| eternal_game::entity::living_entity_dimensions(e)),
                         elytra_rot: e.elytra.rot(partial_tick),
+                        cape: e.cloak.cape_state(
+                            partial_tick,
+                            *e.prev_position,
+                            *e.position,
+                            lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick),
+                            glide_scale(e.is_fall_flying, e.fall_fly_ticks, partial_tick),
+                        ),
                         fall_flying: e.is_fall_flying.then(|| {
                             // `LivingEntity.getViewYRot` looks along the head.
                             FallFlyingPose::new(
@@ -1467,6 +1474,17 @@ pub fn update_game(
             is_passenger: game.riding_vehicle_id.is_some(),
             is_crouching: game.player.crouching && (!game.dead || game.player.death_time > 0),
             elytra_rot: game.player.elytra.rot(partial_tick),
+            cape: game.player.cloak.cape_state(
+                partial_tick,
+                *game.player.prev_position,
+                *game.player.position,
+                interp_body_y_rot_deg,
+                glide_scale(
+                    game.player.fall_flying,
+                    game.player.fall_fly_ticks,
+                    partial_tick,
+                ),
+            ),
             fall_flying: game.player.fall_flying.then(|| {
                 FallFlyingPose::new(
                     game.player.fall_fly_ticks,
@@ -2494,4 +2512,13 @@ pub fn update_game(
     }
 
     GameUpdateResult::None
+}
+
+/// `LivingEntityRenderState.fallFlyingScale`: 0 unless gliding.
+fn glide_scale(fall_flying: bool, ticks: u32, partial_tick: f32) -> f32 {
+    if fall_flying {
+        eternal_game::entity::cloak::fall_flying_scale(ticks as f32 + partial_tick)
+    } else {
+        0.0
+    }
 }

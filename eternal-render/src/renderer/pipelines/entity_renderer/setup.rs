@@ -271,15 +271,37 @@ impl EntityRenderer {
             self.texture_sampler,
         );
 
+        let extra = |image: &Option<eternal_game::player::skin::CapeImage>, label| {
+            image.as_ref().map(|image| {
+                let texture = util::create_sampled_texture(
+                    device,
+                    label,
+                    &image.pixels,
+                    image.width,
+                    image.height,
+                );
+                let set = util::create_texture_group(
+                    device,
+                    self.texture_layout,
+                    texture.handle(),
+                    self.texture_sampler,
+                );
+                (texture, set)
+            })
+        };
+        let cape = extra(&skin.cape, "player_cape_texture");
+        let elytra = extra(&skin.elytra, "player_elytra_texture");
         if let Some(old) = self.player_skins.insert(
             uuid.to_owned(),
             PlayerSkinTexture {
                 texture,
                 set,
                 slim: skin.slim,
+                cape,
+                elytra,
             },
         ) {
-            retired.retire(old.texture, old.set);
+            retire_skin(old, retired);
         }
 
         tracing::debug!(
@@ -293,13 +315,13 @@ impl EntityRenderer {
     // so it's freed once those frames have finished.
     pub fn remove_player_skin(&mut self, uuid: &uuid::Uuid, retired: &mut util::Retired) {
         if let Some(skin) = self.player_skins.remove(uuid) {
-            retired.retire(skin.texture, skin.set);
+            retire_skin(skin, retired);
         }
     }
 
     pub fn clear_player_skins(&mut self, retired: &mut util::Retired) {
         for (_, skin) in self.player_skins.drain() {
-            retired.retire(skin.texture, skin.set);
+            retire_skin(skin, retired);
         }
     }
 
@@ -316,5 +338,13 @@ impl EntityRenderer {
         fallback: rhi::backend::BindGroup,
     ) -> rhi::backend::BindGroup {
         self.player_skin(info).map_or(fallback, |skin| skin.set)
+    }
+}
+
+/// A player's skin textures, freed once the frames drawing them finish.
+fn retire_skin(skin: PlayerSkinTexture, retired: &mut util::Retired) {
+    retired.retire(skin.texture, skin.set);
+    for (texture, set) in skin.cape.into_iter().chain(skin.elytra) {
+        retired.retire(texture, set);
     }
 }

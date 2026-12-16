@@ -75,3 +75,56 @@ mod tests {
         assert_eq!(model.parts[0].offset.z, 2.0);
     }
 }
+
+/// Vanilla `PlayerCapeModel.createCapeLayer`: the cape hangs from the body,
+/// turned to face backward. Its box's half-height texture scale on the
+/// layer's 64x64 sheet samples a 64x32 one.
+pub fn bake_player_cape_model() -> BakedEntityModel {
+    let parts = vec![
+        vpart("body", None, Vec3::ZERO, vec![]),
+        rotated(
+            vpart(
+                "cape",
+                Some(0),
+                Vec3::new(0.0, 0.0, 2.0),
+                vec![vbox((0, 0), (-5.0, 0.0, -1.0), (10.0, 16.0, 1.0))],
+            ),
+            Vec3::new(0.0, std::f32::consts::PI, 0.0),
+        ),
+    ];
+    super::bake_model(parts, 64, 32)
+}
+
+/// Vanilla `PlayerCapeModel.setupAnim`: the cape's rest turn undone, then
+/// tipped out by the flap and forward lean and swung by the sideways lean.
+/// Returns the cape part's rotation, as vanilla's `rotateBy` leaves it.
+pub fn player_cape_rotation(flap: f32, lean: f32, lean2: f32) -> Vec3 {
+    use std::f32::consts::PI;
+
+    use glam::{EulerRot, Quat};
+    let rest = Quat::from_euler(EulerRot::ZYX, 0.0, PI, 0.0);
+    let turn = Quat::from_rotation_y(-PI)
+        * Quat::from_rotation_x((6.0 + lean / 2.0 + flap).to_radians())
+        * Quat::from_rotation_z((lean2 / 2.0).to_radians())
+        * Quat::from_rotation_y((180.0 - lean2 / 2.0).to_radians());
+    let (z, y, x) = (rest * turn).to_euler(EulerRot::ZYX);
+    Vec3::new(x, y, z)
+}
+
+#[cfg(test)]
+mod cape_tests {
+    use glam::{EulerRot, Quat};
+
+    use super::*;
+
+    /// At rest the cape is turned to face back and tipped out 6 degrees
+    /// (`PlayerCapeModel.setupAnim` with no sway).
+    #[test]
+    fn a_still_cape_tips_out_six_degrees() {
+        let r = player_cape_rotation(0.0, 0.0, 0.0);
+        let got = Quat::from_euler(EulerRot::ZYX, r.z, r.y, r.x);
+        let want =
+            Quat::from_rotation_x(6f32.to_radians()) * Quat::from_rotation_y(std::f32::consts::PI);
+        assert!(got.dot(want).abs() > 0.9999, "{r:?}");
+    }
+}

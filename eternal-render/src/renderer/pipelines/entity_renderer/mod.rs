@@ -124,6 +124,8 @@ fn wears_wings(kind: EntityKind) -> bool {
 }
 
 const CHEST_SLOT: usize = 1;
+/// `PlayerModelPart.CAPE`'s bit in the skin parts mask.
+const SKIN_PART_CAPE: u8 = 0x01;
 const LEGS_SLOT: usize = 2;
 /// Vanilla `HumanoidArmorLayer.submit` order: chest, legs, feet, head.
 pub const ARMOR_SUBMIT_ORDER: [usize; 4] = [CHEST_SLOT, LEGS_SLOT, 3, 0];
@@ -200,6 +202,8 @@ pub struct EntityRenderInfo {
     pub fall_flying: Option<FallFlyingPose>,
     /// `HumanoidRenderState.elytraRotX`, `Y` and `Z`.
     pub elytra_rot: glam::Vec3,
+    /// A player's cape sway (`AvatarRenderState.capeFlap` and leans).
+    pub cape: eternal_game::entity::cloak::CapeState,
     pub walk_anim_pos: f32,
     pub walk_anim_speed: f32,
     pub entity_kind: EntityKind,
@@ -426,6 +430,7 @@ impl Default for EntityRenderInfo {
             writing_book: false,
             nose_wobble_speed: 0.0,
             is_sitting: false,
+            cape: Default::default(),
             is_passenger: false,
             is_sprinting: false,
             is_angry: false,

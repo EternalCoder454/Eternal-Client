@@ -43,6 +43,10 @@ pub(super) struct PlayerSkinTexture {
     pub(super) texture: rhi::backend::Texture,
     pub(super) set: rhi::backend::BindGroup,
     pub(super) slim: bool,
+    /// The profile's cape (`PlayerSkin.cape`).
+    pub(super) cape: Option<(rhi::backend::Texture, rhi::backend::BindGroup)>,
+    /// The profile's own elytra (`PlayerSkin.elytra`).
+    pub(super) elytra: Option<(rhi::backend::Texture, rhi::backend::BindGroup)>,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +60,10 @@ pub(super) struct EquipmentLayerJson {
     pub(super) texture: String,
     #[serde(default)]
     pub(super) dyeable: Option<EquipmentDyeableJson>,
+    /// Drawn with the wearer's elytra or cape texture when it has one
+    /// (`EquipmentClientInfo.Layer.usePlayerTexture`).
+    #[serde(default)]
+    pub(super) use_player_texture: bool,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +81,7 @@ pub(super) enum ArmorDye {
 pub(super) struct ArmorLayerDef {
     pub(super) texture_key: ResourceId,
     pub(super) dye: ArmorDye,
+    pub(super) use_player_texture: bool,
 }
 
 #[derive(Default)]
@@ -108,6 +117,7 @@ pub(super) struct ArmorTextureLayer {
     pub(super) texture: rhi::backend::Texture,
     pub(super) set: rhi::backend::BindGroup,
     pub(super) dye: ArmorDye,
+    pub(super) use_player_texture: bool,
 }
 
 impl ArmorAsset {
@@ -196,6 +206,8 @@ pub(super) struct ArmorMeshes {
     pub(super) nautilus_saddle: ArmorMesh,
     /// `NAUTILUS_ARMOR`.
     pub(super) nautilus_armor: ArmorMesh,
+    /// `PLAYER_CAPE`.
+    pub(super) cape: ArmorMesh,
 }
 
 impl ArmorMeshes {
@@ -401,7 +413,11 @@ pub(super) fn armor_layer_defs(
                         .color_when_undyed
                         .map(|color| color as u32 & 0x00ff_ffff),
                 });
-            Some(ArmorLayerDef { texture_key, dye })
+            Some(ArmorLayerDef {
+                texture_key,
+                dye,
+                use_player_texture: layer.use_player_texture,
+            })
         })
         .collect()
 }
@@ -431,6 +447,7 @@ pub(super) fn load_armor_asset_defs(
                             .map(|l| ArmorLayerDef {
                                 texture_key: l.texture_key.clone(),
                                 dye: l.dye,
+                                use_player_texture: l.use_player_texture,
                             })
                             .collect()
                     })
@@ -438,9 +455,12 @@ pub(super) fn load_armor_asset_defs(
             }
             textures
                 .into_iter()
+                // A rule's own elytra texture replaces the cape, so it
+                // doesn't take the wearer's.
                 .map(|texture_key| ArmorLayerDef {
                     texture_key,
                     dye: ArmorDye::None,
+                    use_player_texture: false,
                 })
                 .collect::<Vec<_>>()
         };
@@ -469,8 +489,6 @@ pub(super) fn load_vanilla_armor_asset_defs(
             };
             let humanoid = layers("humanoid");
             let leggings = layers("humanoid_leggings");
-            // TODO: `use_player_texture`, which draws the wearer's cape
-            // instead; pomme has no capes yet.
             let wings = layers("wings");
             let llama_body = layers("llama_body");
             let happy_ghast_body = layers("happy_ghast_body");
@@ -529,6 +547,7 @@ pub(super) fn build_armor_texture_layer(
         texture,
         set,
         dye: def.dye,
+        use_player_texture: def.use_player_texture,
     }
 }
 
@@ -620,6 +639,7 @@ pub(super) fn build_armor_meshes(device: &rhi::backend::Device) -> ArmorMeshes {
             .map(|ridden| build_armor_mesh(device, entity_model::bake_camel_saddle_model(ridden))),
         nautilus_saddle: build_armor_mesh(device, entity_model::bake_nautilus_saddle_model()),
         nautilus_armor: build_armor_mesh(device, entity_model::bake_nautilus_armor_model()),
+        cape: build_armor_mesh(device, entity_model::bake_player_cape_model()),
     }
 }
 

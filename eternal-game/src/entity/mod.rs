@@ -1,5 +1,6 @@
 pub mod boat;
 pub mod body_rotation;
+pub mod cloak;
 pub mod render_data; // Eternal
 pub mod variants; // Eternal
 pub mod view_distance; // Eternal
@@ -926,9 +927,13 @@ pub struct LivingEntity {
     pub is_glowing: bool,
     /// The shared fall-flying flag: gliding on an elytra.
     pub is_fall_flying: bool,
+    /// The shared flags' swimming bit (`Entity.isSwimming`).
+    pub is_swimming: bool,
     /// `LivingEntity.fallFlyTicks`.
     pub fall_fly_ticks: u32,
     pub elytra: elytra::ElytraAnimationState,
+    /// A player's or mannequin's cape sway (`ClientAvatarState`).
+    pub cloak: cloak::Cloak,
     pub is_on_fire: bool,
     /// Dye id, wolf/cat collars (vanilla default red).
     pub collar_color: u8,
@@ -1489,8 +1494,10 @@ impl LivingEntity {
             is_invisible: false,
             is_glowing: false,
             is_fall_flying: false,
+            is_swimming: false,
             fall_fly_ticks: 0,
             elytra: Default::default(),
+            cloak: Default::default(),
             is_on_fire: false,
             collar_color: 14,
             is_interested: false,
@@ -1707,6 +1714,11 @@ impl LivingEntity {
     }
 
     pub fn tick_interpolation(&mut self) {
+        // `AbstractClientPlayer.tick` moves the cloak before the entity tick.
+        let avatar = matches!(self.entity_type, EntityKind::Player | EntityKind::Mannequin);
+        if avatar {
+            self.cloak.tick(*self.position);
+        }
         self.prev_position = self.position;
         self.prev_look_dir = self.look_dir;
         self.prev_head_y_rot_deg = self.head_y_rot_deg;
@@ -1752,6 +1764,12 @@ impl LivingEntity {
         }
         self.elytra
             .tick(self.is_fall_flying, self.is_crouching, self.velocity);
+        // `RemotePlayer.aiStep`'s `updateBob`. Eternal: a rider isn't on the
+        // ground, so its bob eases out where `rideTick` would zero it.
+        if avatar {
+            let grounded = self.on_ground && self.health > 0.0 && !self.is_swimming;
+            self.cloak.update_bob(self.velocity, grounded);
+        }
     }
 
     /// Arm-swing progress 0..1 for the current frame. `swing_time` counts down,
@@ -2799,6 +2817,7 @@ impl EntityStore {
                 entity.is_invisible = shared_flags_invisible(f);
                 entity.is_glowing = shared_flags_glowing(f);
                 entity.is_fall_flying = f & 0x80 != 0;
+                entity.is_swimming = f & 0x10 != 0;
             }
             (_, 3, Bool(b)) => entity.custom_name_visible = b,
             (k, 5, Bool(b)) if is_boat(k) => entity.boat_sim.no_gravity = b,

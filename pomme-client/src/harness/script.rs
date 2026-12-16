@@ -98,6 +98,7 @@ struct StepFile {
     bind: Option<protocol::Bind>,
     option: Option<protocol::OptionSet>,
     deterministic: Option<bool>,
+    test_cape: Option<bool>,
     hold_packets: Option<bool>,
     golem_flower: Option<bool>,
     chunk_arenas: Option<protocol::ChunkArenas>,
@@ -666,6 +667,9 @@ impl StepFile {
         }
         if self.deterministic == Some(true) {
             steps.push(Step::Run(Command::Deterministic));
+        }
+        if self.test_cape == Some(true) {
+            steps.push(Step::Run(Command::TestCape));
         }
         if let Some(hold) = self.hold_packets {
             steps.push(Step::Run(Command::HoldPackets { hold }));

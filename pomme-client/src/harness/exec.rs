@@ -114,6 +114,25 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
             }
             Ok(Value::Null)
         }
+        Command::TestCape => {
+            use eternal_game::player::skin::{CapeImage, SkinData};
+            let solid = |w: u32, h: u32, rgba: [u8; 4]| rgba.repeat((w * h) as usize);
+            let skin = SkinData {
+                pixels: solid(64, 64, [120, 120, 120, 255]),
+                width: 64,
+                height: 64,
+                slim: false,
+                cape: Some(CapeImage {
+                    pixels: solid(64, 32, [220, 20, 20, 255]),
+                    width: 64,
+                    height: 32,
+                }),
+                elytra: None,
+            };
+            gfx.renderer
+                .update_player_entity_skin(&core.user.uuid, &skin);
+            Ok(Value::Null)
+        }
         Command::Deterministic => {
             game.deterministic = true;
             game.block_light_flicker = 0.0;

@@ -331,6 +331,9 @@ pub struct LocalPlayer {
     pub eye_height: f32,
     pub prev_eye_height: f32,
     pub walk_dist: f32,
+    /// The cape sway (`ClientAvatarState`), with its own copy of the walk
+    /// distance and bob above.
+    pub cloak: crate::entity::cloak::Cloak,
     pub prev_walk_dist: f32,
     pub bob: f32,
     pub prev_bob: f32,
@@ -521,6 +524,7 @@ impl LocalPlayer {
             eye_height: STANDING_EYE_HEIGHT,
             prev_eye_height: STANDING_EYE_HEIGHT,
             walk_dist: 0.0,
+            cloak: Default::default(),
             prev_walk_dist: 0.0,
             bob: 0.0,
             prev_bob: 0.0,
@@ -856,6 +860,13 @@ impl LocalPlayer {
     /// Accumulates walk distance and a smoothed bob amplitude for view bobbing,
     /// mirroring vanilla `AbstractClientPlayer.updateBob`.
     pub fn tick_bob(&mut self, dx: f64, dz: f64, dead: bool) {
+        // `AbstractClientPlayer.tick` moves the cloak from where the player
+        // stood before this tick's move.
+        self.cloak.tick(*self.prev_position);
+        self.cloak
+            .add_walk_distance(dvec2(dx, dz).length() as f32 * 0.6);
+        let grounded = !dead && self.on_ground && !self.swimming;
+        self.cloak.update_bob(*self.velocity, grounded);
         self.prev_walk_dist = self.walk_dist;
         // Vanilla LocalPlayer.move: addWalkedDistance(len * 0.6).
         self.walk_dist += dvec2(dx, dz).length() as f32 * 0.6;

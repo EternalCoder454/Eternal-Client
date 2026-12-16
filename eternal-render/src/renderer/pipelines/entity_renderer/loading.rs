@@ -237,6 +237,10 @@ pub fn load_entity_pbr(
 pub(super) fn free_player_skin_texture(device: &rhi::backend::Device, skin: PlayerSkinTexture) {
     skin.texture.destroy(device);
     skin.set.destroy(device);
+    for (texture, set) in skin.cape.into_iter().chain(skin.elytra) {
+        texture.destroy(device);
+        set.destroy(device);
+    }
 }
 
 pub fn fallback_texture(size: u32) -> (Vec<u8>, u32, u32) {

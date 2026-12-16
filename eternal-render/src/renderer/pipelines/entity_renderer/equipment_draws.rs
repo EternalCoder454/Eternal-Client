@@ -158,7 +158,29 @@ impl EntityRenderer {
                 && let Some(chest) = &v.info.armor[CHEST_SLOT]
             {
                 let mesh = &self.armor_meshes.elytra[v.info.is_baby as usize];
-                let layers = self.equipment_layers(chest, |asset| &asset.wings);
+                // `WingsLayer.getPlayerElytraTexture`: the profile's own
+                // elytra, else its cape while shown, replaces the layers
+                // that take the player's texture.
+                let player_texture = self.player_skin(v.info).and_then(|skin| {
+                    skin.elytra.as_ref().map(|e| e.1).or_else(|| {
+                        skin.cape
+                            .as_ref()
+                            .filter(|_| v.info.skin_parts & SKIN_PART_CAPE != 0)
+                            .map(|c| c.1)
+                    })
+                });
+                let layers = self
+                    .armor_assets
+                    .get(&*chest.asset_id)
+                    .into_iter()
+                    .flat_map(|asset| &asset.wings)
+                    .filter_map(move |layer| {
+                        let set = match player_texture {
+                            Some(set) if layer.use_player_texture => set,
+                            _ => layer.set,
+                        };
+                        armor_layer_tint(layer, chest).map(|tint| (set, tint))
+                    });
                 // Eternal: the `elytra` rig, vanilla `ElytraModel.setupAnim`.
                 let anim = |model: &BakedEntityModel| {
                     use eternal_models::optifine_entity::anim::{Inputs, Param};
@@ -185,8 +207,83 @@ impl EntityRenderer {
                     &mut records,
                 );
             }
+            self.push_cape_draw(vi, v, instances, &mut records);
         }
         records
+    }
+
+    /// Vanilla `CapeLayer`: a shown cape on a visible player, unless the
+    /// chest item has wings (an elytra draws the cape instead). Nudged out
+    /// over a chestplate.
+    pub(super) fn push_cape_draw(
+        &self,
+        vi: usize,
+        v: &VisEntity<'_>,
+        instances: &mut Instances,
+        records: &mut Vec<DrawRecord>,
+    ) {
+        if v.info.entity_kind != EntityKind::Player
+            || v.info.visibility != Visibility::Visible
+            || v.info.skin_parts & SKIN_PART_CAPE == 0
+        {
+            return;
+        }
+        let Some((_, cape_set)) = self.player_skin(v.info).and_then(|s| s.cape.as_ref()) else {
+            return;
+        };
+        let chest = v.info.armor[CHEST_SLOT]
+            .as_ref()
+            .and_then(|chest| self.armor_assets.get(&*chest.asset_id));
+        if chest.is_some_and(|asset| !asset.wings.is_empty()) {
+            return;
+        }
+        // The pose stack's (0, -0.053125, 0.06875), un-flipped.
+        let offset = if chest.is_some_and(|asset| !asset.humanoid.is_empty()) {
+            glam::Vec3::new(0.0, 0.053125, 0.06875)
+        } else {
+            glam::Vec3::ZERO
+        };
+        let mesh = &self.armor_meshes.cape;
+        let inputs = features::PoseInputs::new(v.info);
+        let cape = &v.info.cape;
+        let rotation = entity_model::player_cape_rotation(cape.flap, cape.lean, cape.lean2);
+        // The body follows the wearer's pose (`HumanoidModel.setupAnim`).
+        let anim = |model: &BakedEntityModel| {
+            let mut anim = self.compute_anim(v.entry.anim, model, v.info, &inputs);
+            if let Some(idx) = model.parts.iter().position(|p| p.name == "cape") {
+                anim.rotation.retain(|(part, _)| *part != idx);
+                anim.rotation.push((idx, rotation));
+            }
+            anim
+        };
+        let mut own = WornPoses::default();
+        let part_transforms = own.pose(v, &mesh.model, anim);
+        let base = v.entity_mat * glam::Mat4::from_translation(offset);
+        for (part, (start, part_count)) in mesh.model.part_ranges.iter().enumerate() {
+            if *part_count == 0 {
+                continue;
+            }
+            let first_instance = instances.len() as u32;
+            instances.push(
+                vi,
+                EntityInstance {
+                    model: (base * part_transforms[part]).to_cols_array_2d(),
+                    tint: [1.0; 4],
+                    overlay_color: NO_OVERLAY,
+                    // `entitySolid`: no alpha test.
+                    uv_params: [0.0, 0.0, 0.0, v.info.light.lane()],
+                },
+            );
+            records.push(DrawRecord {
+                texture_set: *cape_set,
+                pbr: None,
+                vertex_buffer: mesh.vertex_buffer.handle(),
+                part_start: *start,
+                part_count: *part_count,
+                first_instance,
+                instance_count: 1,
+            });
+        }
     }
 
     /// One draw per part per equipment layer, posed by `anim`.

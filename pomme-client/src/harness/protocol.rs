@@ -99,6 +99,10 @@ pub enum Command {
     /// bobbing and the autosave indicator, so two runs of a script draw the
     /// same frames.
     Deterministic,
+    /// Gives the local player a plain skin and a solid red cape, standing in
+    /// for a profile's (tests have no Mojang profile, and the repository
+    /// holds no Mojang textures).
+    TestCape,
     /// Holds incoming packets unhandled until released, as a slow connection
     /// would.
     HoldPackets {

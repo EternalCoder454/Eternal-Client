@@ -9,6 +9,17 @@ pub struct SkinData {
     pub width: u32,
     pub height: u32,
     pub slim: bool,
+    /// The profile's cape (`PlayerSkin.cape`), if it has one that loaded.
+    pub cape: Option<CapeImage>,
+    /// The profile's own elytra texture (`PlayerSkin.elytra`).
+    pub elytra: Option<CapeImage>,
+}
+
+/// A cape or elytra texture as downloaded (vanilla capes are 64x32).
+pub struct CapeImage {
+    pub pixels: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub async fn fetch_skin_texture_by_name(name: &str) -> Result<SkinData, String> {
@@ -82,17 +93,59 @@ pub async fn fetch_skin_texture(uuid: &str) -> Result<SkinData, String> {
 }
 
 pub async fn fetch_skin_texture_from_profile_property(value: &str) -> Result<SkinData, String> {
-    let (skin_url, slim) = skin_url_from_texture_property(value)?;
-    let (pixels, width, height) = fetch_skin_image(&skin_url).await?;
+    let urls = skin_url_from_texture_property(value)?;
+    let (pixels, width, height) = fetch_skin_image(&urls.skin).await?;
+    // A cape that fails to load leaves the player without one, as vanilla's
+    // `SkinManager` completes the skin either way.
+    let cape = match &urls.cape {
+        Some(url) => fetch_cape_image(url)
+            .await
+            .inspect_err(|e| tracing::debug!("Cape failed to load: {e}"))
+            .ok(),
+        None => None,
+    };
+    let elytra = match &urls.elytra {
+        Some(url) => fetch_cape_image(url).await.ok(),
+        None => None,
+    };
     Ok(SkinData {
         pixels,
         width,
         height,
-        slim,
+        slim: urls.slim,
+        cape,
+        elytra,
     })
 }
 
-fn skin_url_from_texture_property(value: &str) -> Result<(String, bool), String> {
+/// A profile's texture urls (authlib `MinecraftProfileTextures`).
+struct TextureUrls {
+    skin: String,
+    slim: bool,
+    cape: Option<String>,
+    elytra: Option<String>,
+}
+
+async fn fetch_cape_image(url: &str) -> Result<CapeImage, String> {
+    let bytes = eternal_http::get(url)
+        .await
+        .map_err(pomme_auth::error_chain)?
+        .error_for_status()
+        .map_err(pomme_auth::error_chain)?
+        .bytes()
+        .await
+        .map_err(pomme_auth::error_chain)?;
+    let rgba = image::load_from_memory(&bytes)
+        .map_err(pomme_auth::error_chain)?
+        .to_rgba8();
+    Ok(CapeImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        pixels: rgba.into_raw(),
+    })
+}
+
+fn skin_url_from_texture_property(value: &str) -> Result<TextureUrls, String> {
     #[derive(serde::Deserialize)]
     struct TexturesPayload {
         textures: Textures,
@@ -154,18 +207,28 @@ fn skin_url_from_texture_property(value: &str) -> Result<(String, bool), String>
     // textures property isn't SIGNED (`PlayerInfo.createSkinLookup`); pomme
     // doesn't verify the signature yet.
     let mut skin = None;
+    let (mut cape, mut elytra) = (None, None);
     for (key, texture) in payload.textures.0 {
         match texture.url {
-            Some(url) if is_allowed_texture_url(&url) => {
-                if key == "SKIN" {
+            Some(url) if is_allowed_texture_url(&url) => match key.as_str() {
+                "SKIN" => {
                     let slim = texture.metadata.and_then(|m| m.model).as_deref() == Some("slim");
                     skin = Some((url, slim));
                 }
-            }
+                "CAPE" => cape = Some(url),
+                "ELYTRA" => elytra = Some(url),
+                _ => {}
+            },
             url => return Err(format!("texture url not allowed: {url:?}")),
         }
     }
-    skin.ok_or_else(|| "No skin texture".to_string())
+    let (skin, slim) = skin.ok_or_else(|| "No skin texture".to_string())?;
+    Ok(TextureUrls {
+        skin,
+        slim,
+        cape,
+        elytra,
+    })
 }
 
 /// authlib's `TextureUrlChecker.isAllowedTextureDomain`: a `java.net.URI`
@@ -316,15 +379,30 @@ mod tests {
             (classic.trim_end_matches('='), false),
             (slim.as_str(), true),
         ] {
+            let urls = skin_url_from_texture_property(value).unwrap();
             assert_eq!(
-                skin_url_from_texture_property(value).unwrap(),
-                (
-                    "https://textures.minecraft.net/texture/testskin".to_owned(),
-                    is_slim
-                ),
+                (urls.skin.as_str(), urls.slim),
+                ("https://textures.minecraft.net/texture/testskin", is_slim),
                 "{value}"
             );
+            assert_eq!(urls.cape, None);
         }
+    }
+
+    #[test]
+    fn decodes_cape_and_elytra_urls() {
+        let value = textures_property(
+            r#"{"textures":{"SKIN":{"url":"https://textures.minecraft.net/texture/s"},"CAPE":{"url":"https://textures.minecraft.net/texture/c"},"ELYTRA":{"url":"https://textures.minecraft.net/texture/e"}}}"#,
+        );
+        let urls = skin_url_from_texture_property(&value).unwrap();
+        assert_eq!(
+            urls.cape.as_deref(),
+            Some("https://textures.minecraft.net/texture/c")
+        );
+        assert_eq!(
+            urls.elytra.as_deref(),
+            Some("https://textures.minecraft.net/texture/e")
+        );
     }
 
     fn textures_property(payload: &str) -> String {
