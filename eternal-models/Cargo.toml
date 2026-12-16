@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 description = "The client's vanilla entity and block-entity models: part trees, poses and animation"
 
 [dependencies]
+foldhash.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 eternal-core = { path = "../eternal-core" }
 eternal-resources = { path = "../eternal-resources" }

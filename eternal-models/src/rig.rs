@@ -17,8 +17,11 @@
 //! Each rig file is checked against the Rust pose it replaced (tests below)
 //! for random inputs: the same part transforms, to float precision.
 
-use std::collections::HashMap;
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
 use std::sync::{Arc, Mutex};
+
+use foldhash::HashMap;
 
 use crate::entity_model::{BakedEntityModel, PartAnim};
 use crate::optifine_entity::anim::{self, Animations, Inputs};
@@ -99,7 +102,7 @@ static CACHE: Mutex<Option<HashMap<Key, Cached>>> = Mutex::new(None);
 pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Animations>> {
     let key = (name, model.parts.as_ptr() as usize, model.parts.len());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let cache = cache.get_or_insert_with(HashMap::new);
+    let cache = cache.get_or_insert_with(HashMap::default);
     let same = |c: &Cached| c.names.iter().zip(&model.parts).all(|(a, b)| *a == b.name);
     if let Some(c) = cache.get(&key)
         && same(c)

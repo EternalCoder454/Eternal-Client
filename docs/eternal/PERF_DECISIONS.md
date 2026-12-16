@@ -431,6 +431,24 @@ MB. Still not built; shrinking `BakedQuad` would save more. The
 30-second gap before "Atlas built" in harness logs is the test runner's own
 wait, not the client.
 
+## Vulkan 1.3 dynamic rendering and bindless textures (2026-12-16)
+
+Measured, not built. A CPU profile of the busiest scene
+(`perf/eternal_lobby_heavy`, 128 armoured NPCs, armour stands, holograms,
+860 fps), 435 busy main-thread samples with `eu-stack` (HANDOFF.md, CPU
+profiling): 39 (9%) are in the RADV driver at all. Of those, binding
+pipelines and drawing 11, descriptor sets 4, submit and fence waits 7.
+Render pass objects cost one sample: `begin_render_pass` is two cache
+lookups. Dynamic rendering would remove the render pass and framebuffer
+caches but not these calls; bindless would remove at most the 4 descriptor
+samples (about 1%). Both mean recreating every pipeline. Not worth it while
+the CPU frame is spent in our own code.
+
+Done instead from the same profile: 29 samples (7%) were SipHash lookups in
+maps keyed by our own data (item meshes by name, the held-item memo,
+equipment layers, entity culling, block entities by chunk, the rig cache);
+those maps use `foldhash` now, 861 to 890 fps in the same scene.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

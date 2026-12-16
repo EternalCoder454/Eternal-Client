@@ -4,9 +4,11 @@
 //! item of every mob each frame, though a stack and its context give the
 //! same answer until resources reload.
 
-use std::collections::HashMap;
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
 use std::sync::Arc;
 
+use foldhash::HashMap;
 use glam::Mat4;
 use pomme_item::ItemStackData;
 

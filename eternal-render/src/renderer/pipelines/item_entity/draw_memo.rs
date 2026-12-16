@@ -9,9 +9,11 @@
 //! those animate are left out anyway, so drawing them never goes stale once
 //! they're read.
 
-use std::collections::HashMap;
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
 use std::sync::Arc;
 
+use foldhash::HashMap;
 use glam::Mat4;
 use pomme_item::ItemStackData;
 use pomme_registry::builtin::ItemKind;

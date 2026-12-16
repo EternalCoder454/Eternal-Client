@@ -12,6 +12,7 @@ test-harness = ["eternal-rhi/test-harness", "eternal-world/test-harness", "etern
 test-util = []
 
 [dependencies]
+foldhash.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 eternal-core = { path = "../eternal-core" }
 eternal-game = { path = "../eternal-game" }

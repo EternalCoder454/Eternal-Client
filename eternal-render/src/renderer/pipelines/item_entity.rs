@@ -1,9 +1,11 @@
 // Eternal: resolved draws kept between frames.
 pub mod draw_memo;
 
-use std::collections::HashMap;
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
 use std::sync::Arc;
 
+use foldhash::{HashMap, HashMapExt};
 use glam::{Mat3, Mat4};
 
 use crate::renderer::camera::CameraUniform;

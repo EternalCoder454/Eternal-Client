@@ -1,5 +1,6 @@
-use std::collections::HashMap;
-
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
+use foldhash::HashMap;
 use glam::{Mat4, Vec3};
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_registry::Identifier;

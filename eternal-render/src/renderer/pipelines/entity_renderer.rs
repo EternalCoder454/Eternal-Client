@@ -1,6 +1,8 @@
-use std::collections::HashMap;
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
 use std::sync::Arc;
 
+use foldhash::{HashMap, HashMapExt};
 use pomme_item::components::Equippable;
 use pomme_registry::builtin::{EntityKind, ItemKind};
 use serde::Deserialize;

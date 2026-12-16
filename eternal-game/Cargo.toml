@@ -12,6 +12,7 @@ test-harness = ["eternal-world/test-harness", "eternal-terrain/test-harness", "e
 test-util = []
 
 [dependencies]
+foldhash.workspace = true
 base64 = { workspace = true }
 eternal-audio = { path = "../eternal-audio" }
 eternal-bake = { path = "../eternal-bake" }

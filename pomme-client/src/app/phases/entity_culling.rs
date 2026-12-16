@@ -6,8 +6,9 @@
 //! ray keeps the entity. Results are cached per entity and rechecked on a
 //! budget, so a crowd costs a few traces a frame rather than hundreds.
 
-use std::collections::HashMap;
-
+// Eternal: foldhash, not SipHash; these maps are looked up per entity per
+// frame.
+use foldhash::HashMap;
 use glam::DVec3;
 
 use crate::position::ChunkPos;
