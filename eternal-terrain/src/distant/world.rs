@@ -15,9 +15,15 @@ use super::regions::Regions;
 use super::section::{self, LEVELS, SIDE, SectionKey, UNSEEN, VoxelizedSection, WorldSection};
 use super::voxel::States;
 
-/// Least-recently-used sections held in memory, the reference's cache size
-/// on a small heap. Changes are written by [`World::flush`] or on eviction.
-const CACHE_SIZE: usize = 1024;
+/// Least-recently-used sections held in memory, expanded. Changes are
+/// written by [`World::flush`] or on eviction. Eternal: 192 where the
+/// reference keeps 1024: at 256 KiB each that was up to 256 MiB, and a
+/// section dropped comes back quickly from the region files' cached,
+/// compressed bytes (or [`World::cold`]'s), not the disk.
+const CACHE_SIZE: usize = 192;
+/// Eternal: the bytes of compressed sections a world with no folder yet
+/// keeps once they leave the expanded cache, rather than losing them.
+const COLD_BYTES: usize = 48 << 20;
 /// Keys known to have no file, so meshing doesn't look for them again;
 /// forgotten all at once past this many.
 const ABSENT_SIZE: usize = 1 << 16;
@@ -51,6 +57,13 @@ pub struct World {
     absent: HashSet<SectionKey>,
     /// Never to be given a folder, so nothing it holds waits to be written.
     in_memory: bool,
+    /// Eternal: sections dropped from `sections` with no folder to write
+    /// them to, compressed as a region keeps them, each with when it was
+    /// dropped; all unsaved.
+    cold: HashMap<SectionKey, (Box<[u8]>, u64)>,
+    /// `cold` by when dropped, oldest first, and its bytes.
+    cold_order: BTreeMap<u64, SectionKey>,
+    cold_bytes: usize,
 }
 
 impl Default for World {
@@ -72,6 +85,9 @@ impl World {
             unsaved: HashSet::new(),
             absent: HashSet::new(),
             in_memory: false,
+            cold: HashMap::new(),
+            cold_order: BTreeMap::new(),
+            cold_bytes: 0,
         }
     }
 
@@ -89,6 +105,39 @@ impl World {
         self.dir = dir;
         self.absent.clear();
         self.legacy.clear();
+        self.write_cold();
+    }
+
+    /// Eternal: the cold sections into the regions, once there's a folder.
+    fn write_cold(&mut self) {
+        if self.dir.is_none() {
+            return;
+        }
+        self.cold_order.clear();
+        self.cold_bytes = 0;
+        for (key, (bytes, _)) in std::mem::take(&mut self.cold) {
+            self.regions.put(key, Some(bytes.into_vec()), None);
+        }
+    }
+
+    /// Eternal: keeps a section dropped with nowhere to write it, dropping
+    /// the oldest such past [`COLD_BYTES`].
+    fn keep_cold(&mut self, key: SectionKey, bytes: Vec<u8>) {
+        self.clock += 1;
+        self.cold_bytes += bytes.len();
+        if let Some((old, at)) = self.cold.insert(key, (bytes.into(), self.clock)) {
+            self.cold_bytes -= old.len();
+            self.cold_order.remove(&at);
+        }
+        self.cold_order.insert(self.clock, key);
+        while self.cold_bytes > COLD_BYTES {
+            let Some((_, oldest)) = self.cold_order.pop_first() else {
+                break;
+            };
+            if let Some((bytes, _)) = self.cold.remove(&oldest) {
+                self.cold_bytes -= bytes.len();
+            }
+        }
     }
 
     /// Where Pomme kept `key`, a file of its own.
@@ -111,6 +160,16 @@ impl World {
             *used = self.clock;
             self.used.insert(self.clock, key);
             return true;
+        }
+        // Eternal: a section dropped with no folder to write it to.
+        if let Some((bytes, at)) = self.cold.remove(&key) {
+            self.cold_order.remove(&at);
+            self.cold_bytes -= bytes.len();
+            if let Some(section) = section::decode(key, &bytes) {
+                self.unsaved.insert(key);
+                self.insert(key, section);
+                return true;
+            }
         }
         if self.absent.contains(&key) {
             return false;
@@ -174,7 +233,15 @@ impl World {
                 break;
             };
             if self.unsaved.remove(&key) {
-                self.save(key);
+                if self.dir.is_some() {
+                    self.save(key);
+                } else if let Some((section, _)) = self.sections.get(&key)
+                    && !section.is_unseen()
+                {
+                    // Eternal: kept compressed until there's a folder.
+                    let bytes = section::encode(key, section);
+                    self.keep_cold(key, bytes);
+                }
             }
             self.sections.remove(&key);
         }
@@ -319,12 +386,13 @@ impl World {
         for key in std::mem::take(&mut self.unsaved) {
             self.save(key);
         }
+        self.write_cold();
         self.regions.flush();
     }
 
     /// Whether dropping the world would lose nothing.
     pub fn is_saved(&self) -> bool {
-        self.in_memory || self.unsaved.is_empty() && self.regions.is_saved()
+        self.in_memory || self.unsaved.is_empty() && self.cold.is_empty() && self.regions.is_saved()
     }
 }
 
@@ -548,7 +616,12 @@ pub mod tests {
             world.insert_update(&stone(x * 64, 0, 0, 7));
         }
         assert_eq!(world.sections.len(), 8);
-        assert_eq!(world.unsaved.len(), 8, "the dropped ones went unwritten");
+        assert_eq!(world.unsaved.len(), 8);
+        // Eternal: the dropped ones kept compressed, and back on load.
+        assert!(!world.cold.is_empty());
+        let first = SectionKey::of_vanilla(0, 0, 0, 0);
+        assert!(world.load(first));
+        assert!(world.get(first).is_some());
     }
 
     #[test]
