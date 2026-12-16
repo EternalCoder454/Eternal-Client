@@ -1,0 +1,641 @@
+//! Dropped items, item frames, moving blocks and vault items, as render infos.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn stack_render_count(count: i32) -> usize {
+    if count <= 1 {
+        1
+    } else if count <= 16 {
+        2
+    } else if count <= 32 {
+        3
+    } else if count <= 48 {
+        4
+    } else {
+        5
+    }
+}
+
+/// Builds the rain/snow columns in a square around the camera (vanilla
+/// WeatherEffectRenderer.extractRenderState). Returns empty when it is not
+/// raining or when no precipitation biomes are nearby.
+pub(super) fn build_weather_columns(
+    world_light: &WorldLight,
+    biome_climate: &HashMap<u32, BiomeClimate>,
+    cam: glam::DVec3,
+    rain: f32,
+    hidden: &dyn Fn(glam::DVec3, glam::DVec3) -> bool,
+) -> Vec<crate::renderer::WeatherColumn> {
+    use crate::renderer::WeatherColumn;
+    use crate::renderer::pipelines::weather::{Precip, WEATHER_RADIUS, precipitation_for};
+
+    if rain <= 0.0 {
+        return Vec::new();
+    }
+
+    let chunk_store = world_light.chunks;
+    let cam_x = cam.x.floor() as i32;
+    let cam_y = cam.y.floor() as i32;
+    let cam_z = cam.z.floor() as i32;
+
+    let mut columns = Vec::new();
+    // Eternal: Video Settings' Weather Radius, at most the buffers' size.
+    let radius = crate::renderer::view_options::weather_radius().min(WEATHER_RADIUS);
+    for dz in -radius..=radius {
+        for dx in -radius..=radius {
+            let wx = cam_x + dx;
+            let wz = cam_z + dz;
+            let terrain = chunk_store.motion_blocking_height(wx, wz);
+            let y0 = (cam_y - radius).max(terrain);
+            let y1 = (cam_y + radius).max(terrain);
+            if y1 - y0 == 0 {
+                continue;
+            }
+            if hidden(
+                glam::dvec3(f64::from(wx), f64::from(y0), f64::from(wz)),
+                glam::dvec3(f64::from(wx + 1), f64::from(y1), f64::from(wz + 1)),
+            ) {
+                continue;
+            }
+            let climate = biome_climate
+                .get(&chunk_store.biome_id(wx, cam_y, wz))
+                .copied()
+                .unwrap_or_default();
+            let precip = precipitation_for(&climate, cam_y);
+            if precip == Precip::None {
+                continue;
+            }
+            let light = block_lighter::light_coords(world_light, [wx, cam_y.max(terrain), wz]);
+            columns.push(WeatherColumn {
+                x: wx,
+                z: wz,
+                bottom_y: y0 as f32,
+                top_y: y1 as f32,
+                precip,
+                light,
+            });
+        }
+    }
+    columns
+}
+
+pub(super) fn item_stack_seed(item_id: u32, damage: i32) -> i64 {
+    (item_id as i32).wrapping_add(damage) as i64
+}
+
+pub(super) fn transform_item_bounds(
+    min: glam::Vec3,
+    max: glam::Vec3,
+    transform: glam::Mat4,
+) -> (glam::Vec3, glam::Vec3) {
+    let mut out_min = glam::Vec3::splat(f32::INFINITY);
+    let mut out_max = glam::Vec3::splat(f32::NEG_INFINITY);
+    for x in [min.x, max.x] {
+        for y in [min.y, max.y] {
+            for z in [min.z, max.z] {
+                let point = transform.transform_point3(glam::Vec3::new(x, y, z));
+                out_min = out_min.min(point);
+                out_max = out_max.max(point);
+            }
+        }
+    }
+    (out_min, out_max)
+}
+
+#[cfg(test)]
+mod dropped_item_tests {
+    use pomme_registry::builtin::EntityKind;
+
+    use crate::app::phases::in_game::{
+        hand_visible, item_stack_seed, should_render_local_player, sleeping_head_pitch_deg,
+        standing_eye_height, transform_item_bounds,
+    };
+
+    #[test]
+    fn dropped_item_scatter_seed_includes_damage() {
+        assert_eq!(item_stack_seed(42, 0), 42);
+        assert_eq!(item_stack_seed(42, 7), 49);
+        assert_eq!(item_stack_seed(u32::MAX, 2), 1);
+    }
+
+    #[test]
+    fn sleeping_head_pitch_is_zero_like_vanilla_living_entity_tick() {
+        assert_eq!(sleeping_head_pitch_deg(true, -43.0), 0.0);
+        assert_eq!(sleeping_head_pitch_deg(true, 61.5), 0.0);
+        assert_eq!(sleeping_head_pitch_deg(false, -17.25), -17.25);
+    }
+
+    #[test]
+    fn first_person_sleeping_player_remains_rendered_like_vanilla() {
+        assert!(!should_render_local_player(false, true, false, false));
+        assert!(should_render_local_player(false, true, true, false));
+        assert!(should_render_local_player(false, false, false, false));
+        assert!(!should_render_local_player(true, false, true, false));
+        assert!(!should_render_local_player(false, false, true, true));
+    }
+
+    #[test]
+    fn hand_hides_asleep_with_f1_and_in_spectator() {
+        assert!(hand_visible(false, false, 0));
+        assert!(hand_visible(false, false, 1));
+        assert!(!hand_visible(true, false, 0));
+        assert!(!hand_visible(false, true, 0));
+        assert!(!hand_visible(false, false, 3));
+    }
+
+    #[test]
+    fn villager_sleeping_eye_height_uses_explicit_baby_dimensions() {
+        assert_eq!(standing_eye_height(EntityKind::Villager, false), 1.62);
+        assert_eq!(standing_eye_height(EntityKind::Villager, true), 0.63);
+    }
+
+    #[test]
+    fn transformed_bounds_follow_ground_display_transform() {
+        let transform = glam::Mat4::from_translation(glam::Vec3::new(0.0, 3.0 / 16.0, 0.0))
+            * glam::Mat4::from_scale(glam::Vec3::splat(0.5));
+        let (min, max) =
+            transform_item_bounds(glam::Vec3::splat(-0.5), glam::Vec3::splat(0.5), transform);
+
+        assert!((min - glam::Vec3::new(-0.25, -0.0625, -0.25)).length() < 1.0e-6);
+        assert!((max - glam::Vec3::new(0.25, 0.4375, 0.25)).length() < 1.0e-6);
+    }
+}
+
+/// `BlockEntityRenderer.getViewDistance`'s default.
+pub(super) const BLOCK_ENTITY_VIEW_DISTANCE: f64 = 64.0;
+
+/// A dropped item, which no living entity holds.
+pub(super) const DROPPED_ITEM: ItemContext = ItemContext::new(DisplayContext::Ground, None);
+
+/// A stack's item name and data, for drawing it in a hand; `None` when empty.
+/// Eternal: per item model, what [`dropped_item_geometry`] works out and the
+/// shared name every copy's draw carries, kept while the render assets are
+/// the same ones (a resource pack change replaces them), so a field of
+/// dropped items doesn't redo the lookups and allocations every frame.
+#[derive(Default)]
+pub(super) struct ItemModelCache {
+    /// The render assets' address, which a reload changes.
+    pub(super) assets: usize,
+    pub(super) geometry: HashMap<String, (glam::Mat4, f32, f32)>,
+    pub(super) names: HashMap<String, std::sync::Arc<str>>,
+}
+
+thread_local! {
+    static ITEM_MODEL_CACHE: std::cell::RefCell<ItemModelCache> = Default::default();
+}
+
+/// Runs `f` on the cache for `assets`, emptied first if they were replaced.
+pub(super) fn with_item_model_cache<T>(
+    assets: &crate::world::block::render_assets::BlockRenderAssets,
+    f: impl FnOnce(&mut ItemModelCache) -> T,
+) -> T {
+    let address = std::ptr::from_ref(assets) as usize;
+    ITEM_MODEL_CACHE.with_borrow_mut(|cache| {
+        if cache.assets != address {
+            *cache = ItemModelCache {
+                assets: address,
+                ..Default::default()
+            };
+        }
+        f(cache)
+    })
+}
+
+/// `item_name` as a shared string, made once per model.
+pub(super) fn interned_item_name(
+    assets: &crate::world::block::render_assets::BlockRenderAssets,
+    item_name: &str,
+) -> std::sync::Arc<str> {
+    with_item_model_cache(assets, |cache| {
+        if let Some(name) = cache.names.get(item_name) {
+            return std::sync::Arc::clone(name);
+        }
+        let name: std::sync::Arc<str> = item_name.into();
+        cache
+            .names
+            .insert(item_name.to_owned(), std::sync::Arc::clone(&name));
+        name
+    })
+}
+
+pub(crate) fn dropped_item_geometry(
+    renderer: &Renderer,
+    item_name: &str,
+) -> (glam::Mat4, f32, f32) {
+    // Eternal: worked out once per model; only a baked mesh's is final.
+    let cached = with_item_model_cache(renderer.render_assets(), |cache| {
+        cache.geometry.get(item_name).copied()
+    });
+    if let Some(geometry) = cached {
+        return geometry;
+    }
+    let geometry = item_geometry_uncached(renderer, item_name);
+    if renderer.item_mesh_info(item_name).is_some() {
+        with_item_model_cache(renderer.render_assets(), |cache| {
+            cache.geometry.insert(item_name.to_owned(), geometry);
+        });
+    }
+    geometry
+}
+
+pub(super) fn item_geometry_uncached(
+    renderer: &Renderer,
+    item_name: &str,
+) -> (glam::Mat4, f32, f32) {
+    let mesh = renderer.item_mesh_info(item_name);
+    let is_block_model = mesh
+        .map(|mesh| mesh.is_block_model)
+        .unwrap_or_else(|| renderer.render_assets().get_item_model(item_name).is_some());
+    let fallback_transform = if is_block_model {
+        crate::world::block::model::default_block_ground_transform()
+    } else {
+        glam::Mat4::from_scale(glam::Vec3::splat(0.5))
+    };
+    let ground_transform = renderer
+        .render_assets()
+        .get_item_ground_transform(item_name)
+        .unwrap_or(fallback_transform);
+    let (bounds_min, bounds_max) = mesh
+        .map(|mesh| (mesh.bounds_min, mesh.bounds_max))
+        .unwrap_or_else(|| {
+            if is_block_model {
+                (glam::Vec3::splat(-0.5), glam::Vec3::splat(0.5))
+            } else {
+                (
+                    glam::Vec3::new(-0.5, -0.5, -1.0 / 32.0),
+                    glam::Vec3::new(0.5, 0.5, 1.0 / 32.0),
+                )
+            }
+        });
+    let (min, max) = transform_item_bounds(bounds_min, bounds_max, ground_transform);
+    (ground_transform, min.y, max.z - min.z)
+}
+
+/// Emits the hovering, spinning, multi-copy cluster for one dropped item,
+/// shared by resting items and the pickup fly-animation. `ground_transform`
+/// is the model's resolved GROUND display transform; `min_y` and `z_size` are
+/// the bounds after that transform, matching `ItemStackRenderState`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_item_copies(
+    infos: &mut Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo>,
+    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    item_name: &str,
+    item_id: u32,
+    damage: i32,
+    count: i32,
+    item_stack: Option<&pomme_item::ItemStackData>,
+    anchor_rel_pos: glam::Vec3,
+    age_f: f32,
+    bob_offset: f32,
+    ground_transform: glam::Mat4,
+    min_y: f32,
+    z_size: f32,
+    light: LightLevels,
+    outline_color: Option<u32>,
+) {
+    let bob = (age_f / 10.0 + bob_offset).sin() * 0.1 + 0.1;
+    let spin = age_f / 20.0 + bob_offset;
+    // hover = bob + (-modelBoundingBox.minY) + 0.0625
+    let hover_y = bob - min_y + 0.0625;
+    let base = glam::Mat4::from_translation(anchor_rel_pos + glam::Vec3::new(0.0, hover_y, 0.0))
+        * glam::Mat4::from_rotation_y(spin);
+    emit_item_cluster(
+        infos,
+        render_assets,
+        ClusterItem {
+            name: item_name,
+            id: item_id,
+            damage,
+            count,
+            stack: item_stack,
+        },
+        base,
+        ground_transform,
+        z_size,
+        light,
+        outline_color,
+    );
+}
+
+/// The stack a cluster draws.
+pub(super) struct ClusterItem<'a> {
+    pub(super) name: &'a str,
+    pub(super) id: u32,
+    pub(super) damage: i32,
+    pub(super) count: i32,
+    pub(super) stack: Option<&'a pomme_item::ItemStackData>,
+}
+
+/// `ItemEntityRenderer.renderMultipleFromCount`: the copies of a stack under
+/// `base`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_item_cluster(
+    infos: &mut Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo>,
+    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    item: ClusterItem,
+    base: glam::Mat4,
+    ground_transform: glam::Mat4,
+    z_size: f32,
+    light: LightLevels,
+    outline_color: Option<u32>,
+) {
+    use crate::renderer::pipelines::item_entity::ItemRenderInfo;
+    use crate::util::JavaRandom;
+
+    let copies = stack_render_count(item.count);
+    // Dropped item entities are not LivingEntity owners in vanilla, so a
+    // `team` tint source falls back to the JSON default here.
+    let tints: std::sync::Arc<[u32]> = render_assets
+        .item_tint_palette(item.name, item.stack, None)
+        .into();
+    // Eternal: one shared name per model, not one per item per frame.
+    let name = interned_item_name(render_assets, item.name);
+    // Eternal: a foil stack's copies glint.
+    let glint = item
+        .stack
+        .is_some_and(crate::renderer::pipelines::item_glint::has_foil);
+    let mut push = |copy_offset: glam::Mat4| {
+        infos.push(ItemRenderInfo {
+            item_name: name.clone(),
+            outline_color,
+            tints: tints.clone(),
+            model_matrix: base * copy_offset * ground_transform,
+            light,
+            overlay: NO_OVERLAY,
+            glint,
+        });
+    };
+
+    // ItemClusterRenderState.getSeedForItemStack: registry id + damage value.
+    let mut rng = JavaRandom::new(item_stack_seed(item.id, item.damage));
+    let mut jitter = |spread: f32| (rng.next_float() * 2.0 - 1.0) * spread;
+
+    if z_size > 0.0625 {
+        push(glam::Mat4::IDENTITY);
+        for _ in 1..copies {
+            let off = glam::Vec3::new(jitter(0.15), jitter(0.15), jitter(0.15));
+            push(glam::Mat4::from_translation(off));
+        }
+    } else {
+        let z_step = z_size * 1.5;
+        let z_start = -(z_step * (copies - 1) as f32 / 2.0);
+        push(glam::Mat4::from_translation(glam::Vec3::new(
+            0.0, 0.0, z_start,
+        )));
+        for i in 1..copies {
+            let z = z_start + z_step * i as f32;
+            let off = glam::Vec3::new(jitter(0.15 * 0.5), jitter(0.15 * 0.5), z);
+            push(glam::Mat4::from_translation(off));
+        }
+    }
+}
+
+/// Vanilla `PistonHeadRenderer.extractRenderState`: each moving block, meshed
+/// as terrain at its offset from the moving piston's cell and lit from the
+/// cell it left. A retracting piston also draws its base, extended, in place.
+pub(super) fn moving_block_renders(
+    game: &GameState,
+    camera_pos: glam::DVec3,
+    partial_tick: f32,
+) -> Vec<crate::renderer::chunk::moving_blocks::MovingBlockRender> {
+    use crate::world::piston;
+    /// Vanilla `PistonHeadRenderer.getViewDistance`.
+    const VIEW_DISTANCE: f64 = 68.0;
+    let blocks = game.block_registry.block_state_table();
+    let mut renders = Vec::new();
+    for (pos, moving) in game.block_entity_anim.pistons.iter() {
+        let state = moving.moved_state;
+        let data = blocks.block_state_data(state);
+        let center = glam::DVec3::new(pos.x as f64, pos.y as f64, pos.z as f64) + 0.5;
+        if data.is_air() || center.distance_squared(camera_pos) >= VIEW_DISTANCE * VIEW_DISTANCE {
+            continue;
+        }
+        let origin = [pos.x, pos.y, pos.z];
+        let cell = piston::relative(*pos, moving.movement_direction().opposite(), 1);
+        let cell = [cell.x, cell.y, cell.z];
+        let mut mesh = |state, cell, base| {
+            renders.push(crate::renderer::chunk::moving_blocks::MovingBlockRender {
+                origin,
+                mesh: game.mesh_dispatcher.mesh_moving_block(
+                    &game.chunk_store,
+                    state,
+                    cell,
+                    cell,
+                    base,
+                ),
+            });
+        };
+        let progress = moving.progress(partial_tick);
+        let offset = moving.offset(partial_tick);
+        if data.id() == "piston_head" && progress <= 4.0 {
+            mesh(
+                piston::with_short(blocks, state, progress <= 0.5),
+                cell,
+                offset,
+            );
+        } else if moving.source && !moving.extending {
+            let Some(head) = piston::head_of(blocks, state, progress >= 0.5) else {
+                continue;
+            };
+            mesh(head, cell, offset);
+            let base = blocks
+                .with_property(state, "extended", "true")
+                .unwrap_or(state);
+            mesh(base, origin, [0.0; 3]);
+        } else {
+            mesh(state, cell, offset);
+        }
+    }
+    renders
+}
+
+/// Vanilla `extractShadow`'s casters: every rendered entity, and each resting
+/// item entity once, at its own position rather than its bobbing copies'.
+/// Items being picked up are gone in vanilla, so they cast none, and the
+/// first-person player is only in the list for shader pack shadows.
+pub(super) fn shadow_casters(
+    entities: &[EntityRenderInfo],
+    items: &crate::entity::ItemEntityStore,
+    camera_pos: glam::DVec3,
+    partial_tick: f32,
+) -> Vec<ShadowCaster> {
+    let (item_radius, item_strength) = crate::entity::shadow::ITEM;
+    let entities = entities
+        .iter()
+        .filter(|e| e.pack_shadow != PackShadow::FirstPersonPlayer)
+        .map(|e| e.shadow);
+    // A full-strength shadow fades out 16 blocks from the camera.
+    let items = items
+        .visible_items(camera_pos, 16.0)
+        .into_iter()
+        .map(|item| ShadowCaster {
+            position: *item.prev_position.lerp(item.position, partial_tick as f64),
+            radius: item_radius,
+            strength: item_strength,
+            ..Default::default()
+        });
+    entities.chain(items).collect()
+}
+
+/// Vanilla `VaultRenderer`: a vault's display item, spinning in its cage.
+pub(super) fn vault_item_render_infos(
+    game: &GameState,
+    world_light: &WorldLight,
+    renderer: &mut Renderer,
+    eye: glam::DVec3,
+    anchor: glam::DVec3,
+    partial_tick: f32,
+) -> Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo> {
+    use pomme_registry::Registry;
+    /// `BlockEntityRenderer.getViewDistance`.
+    const VIEW_DISTANCE: f64 = 64.0;
+    let mut infos = Vec::new();
+    for (pos, be) in game.chunk_store.block_entities.near(eye, VIEW_DISTANCE) {
+        let Some(vault) = &be.vault else { continue };
+        let Some(stack) = &vault.item else { continue };
+        if pos.center().distance_squared(eye) >= VIEW_DISTANCE * VIEW_DISTANCE {
+            continue;
+        }
+        let state = game.chunk_store.get_block_state(pos.x, pos.y, pos.z);
+        if game.block_registry.block_state_data(state).id() != "vault" {
+            continue;
+        }
+        let name = crate::player::inventory::item_resource_name(stack.kind);
+        let Some(model) = dropped_item_model(renderer, &name, Some(stack)) else {
+            continue;
+        };
+        let (ground_transform, _, z_size) = dropped_item_geometry(renderer, &model);
+        let damage = stack
+            .component::<pomme_item::components::Damage>()
+            .map_or(0, |component| component.amount);
+        let origin = (pos.corner() - anchor).as_vec3();
+        let base = glam::Mat4::from_translation(origin + glam::Vec3::new(0.5, 0.4, 0.5))
+            * glam::Mat4::from_rotation_y(vault.spin(partial_tick).to_radians());
+        emit_item_cluster(
+            &mut infos,
+            renderer.render_assets(),
+            ClusterItem {
+                name: &model,
+                id: stack.kind.to_u32(),
+                damage,
+                count: stack.count,
+                stack: Some(stack),
+            },
+            base,
+            ground_transform,
+            z_size,
+            block_lighter::light_coords(world_light, [pos.x, pos.y, pos.z]),
+            None,
+        );
+    }
+    infos
+}
+
+/// A dropped stack's mesh key, its mesh built; none when it draws nothing.
+pub(super) fn dropped_item_model(
+    renderer: &mut Renderer,
+    name: &str,
+    stack: Option<&pomme_item::ItemStackData>,
+) -> Option<String> {
+    let model = renderer
+        .render_assets()
+        .model_key(name, stack, &DROPPED_ITEM)?;
+    renderer.ensure_item_mesh(&model);
+    Some(model)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_item_render_infos(
+    entity_store: &crate::entity::ItemEntityStore,
+    world_light: &WorldLight,
+    renderer: &mut Renderer,
+    camera_pos: glam::DVec3,
+    anchor: glam::DVec3,
+    partial_tick: f32,
+    outline: impl Fn(&crate::entity::ItemEntity) -> Option<u32>,
+) -> Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo> {
+    // TODO: an item's fire flag, and its fire immunity.
+    let light = |pos: Position| {
+        let eye_height = crate::entity::dimensions::EntityDimensions::eye_height(EntityKind::Item);
+        let eye = pos + glam::dvec3(0.0, f64::from(eye_height), 0.0);
+        entity_light(world_light, EntityKind::Item, eye, false, 0)
+    };
+    // Eternal: items out of view skip the model lookups (vanilla's
+    // `EntityRenderer.shouldRender` frustum test), unless a shader pack's
+    // shadow pass may still need them.
+    let frustum = (!renderer.shader_pack_on()).then(|| renderer.frustum_planes());
+    let eye = renderer.camera_render_position();
+    let in_view = |at: glam::DVec3| {
+        // The cluster's copies, bob and spin stay well within a block.
+        const RADIUS: f32 = 1.0;
+        let q = (at - eye).as_vec3() + glam::Vec3::Y * 0.25;
+        frustum.is_none_or(|planes| {
+            planes
+                .iter()
+                .all(|p| p[0] * q.x + p[1] * q.y + p[2] * q.z + p[3] >= -RADIUS)
+        })
+    };
+    let mut infos = Vec::new();
+    for item in entity_store.visible_items(camera_pos, 64.0) {
+        let age_f = item.age as f32 + partial_tick;
+        let lerped = item.prev_position.lerp(item.position, partial_tick as f64);
+        if !in_view(*lerped) {
+            continue;
+        }
+        let Some(model) = dropped_item_model(renderer, &item.item_name, item.stack.as_ref()) else {
+            continue;
+        };
+        let (ground_transform, min_y, z_size) = dropped_item_geometry(renderer, &model);
+        emit_item_copies(
+            &mut infos,
+            renderer.render_assets(),
+            &model,
+            item.item_id,
+            item.damage,
+            item.count,
+            item.stack.as_ref(),
+            (*lerped - anchor).as_vec3(),
+            age_f,
+            item.bob_offset,
+            ground_transform,
+            min_y,
+            z_size,
+            light(lerped),
+            outline(item),
+        );
+    }
+
+    // Pickup fly-animation: the cluster at the lerped position, age frozen at
+    // pickup.
+    for pickup in entity_store.active_pickups(partial_tick) {
+        let age_f = pickup.age as f32 + partial_tick;
+        let Some(model) = dropped_item_model(renderer, &pickup.item_name, pickup.stack.as_ref())
+        else {
+            continue;
+        };
+        let (ground_transform, min_y, z_size) = dropped_item_geometry(renderer, &model);
+        emit_item_copies(
+            &mut infos,
+            renderer.render_assets(),
+            &model,
+            pickup.item_id,
+            pickup.damage,
+            pickup.count,
+            pickup.stack.as_ref(),
+            (*pickup.position - anchor).as_vec3(),
+            age_f,
+            pickup.bob_offset,
+            ground_transform,
+            min_y,
+            z_size,
+            // TODO: vanilla's `ItemPickupParticle` keeps the item's light from
+            // the pickup.
+            light(pickup.position),
+            // Vanilla's `ItemPickupParticle` clears its outline.
+            None,
+        );
+    }
+
+    infos
+}
