@@ -144,3 +144,25 @@ Run `just` with no arguments to list every recipe. The common ones:
 - `just chunk-bench [rd]`: times loading every chunk in render distance `rd` (16 by default) with no window or GPU, in a fixed-seed world or a server passed after the distance, e.g. `just chunk-bench 16 --quick-access-multiplayer dev.pomme.rs`; `just chunk-bench-windowed` runs it in the window for frame times. Results go to `chunk_load.json` in the game folder
 - `just client-pre-pr`: the fmt, clippy, and test checks CI enforces
 - `just protogen` / `just registrygen` / `just knownpackgen` / `just blockgen` / `just stategen`: regenerate a version's packet-id, registry, known-pack, block-state, and per-state property tables from `reference/<version>/`; `stategen` runs vanilla's own code and needs JDK 25 (`just jdk=<bin dir> stategen`, Windows only)
+
+## Releasing
+
+Published builds update themselves: before the menu, a build made with
+`POMME_RELEASE` set checks the Eterneon Forgejo server's releases
+(`pomme-install/src/client.rs`). A newer `eternal-v<version>+<minecraft>`
+release's zip for its platform, checked against the release's
+`sha256sums.txt`, replaces its files, and it relaunches. Local and dev
+builds have no `POMME_RELEASE` and never update.
+
+To publish one from a clean checkout of the commit:
+
+```bash
+tools/eternal-release.sh 0.2.0 26.4
+```
+
+It builds Linux and Windows (zig and `cargo-zigbuild` for the latter),
+packs `eternal-client-linux-x64.zip`, `eternal-client-windows-x64.zip` and
+`sha256sums.txt`, tags and pushes `eternal-v0.2.0+26.4`, and creates the
+release with them. It needs a Forgejo access token with `write:repository`
+in `~/.config/eternal-client/forgejo-token`. Players need no account, so the
+server has to let anyone read the repository and its releases.

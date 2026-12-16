@@ -1,7 +1,8 @@
-//! The Pomme client's own builds, published as GitHub releases: a `client-v*`
-//! one per release and a rolling `nightly` one for master's latest build.
-//! Finding the newest on a channel, and downloading this platform's zip
-//! checked against the release's `sha256sums.txt`.
+//! Eternal Client's own builds, published as releases on the Eterneon
+//! Forgejo server (whose release API answers as GitHub's does): an
+//! `eternal-v*` one per release, and a rolling `nightly` one if ever
+//! published. Finding the newest on a channel, and downloading this
+//! platform's zip checked against the release's `sha256sums.txt`.
 
 use std::path::Path;
 
@@ -10,10 +11,11 @@ use sha2::{Digest, Sha256};
 
 use crate::{Progress, get};
 
-/// Newest first; listed rather than `/releases/latest`, which held the
-/// launcher's releases before the client's.
-const RELEASES_URL: &str = "https://api.github.com/repos/PommeMC/Client/releases?per_page=30";
-const RELEASE_PREFIX: &str = "client-v";
+/// Newest first. Eternal: the Eterneon Forgejo server's release list, which
+/// anyone must be able to read without signing in for updates to reach them.
+const RELEASES_URL: &str =
+    "https://repository.eterneon.net/api/v1/repos/eterneon/Eternal-Client/releases?limit=30";
+const RELEASE_PREFIX: &str = "eternal-v";
 const NIGHTLY_PREFIX: &str = "nightly-";
 /// The tag of the one release each nightly build replaces.
 const NIGHTLY_TAG: &str = "nightly";
@@ -29,7 +31,7 @@ pub enum Channel {
 }
 
 /// A published build, ordered oldest first: release `x.y.z` from
-/// `client-vx.y.z+<minecraft>`, or the `n`th build of master after it from
+/// `eternal-vx.y.z+<minecraft>`, or the `n`th build of master after it from
 /// `nightly-x.y.z.n+<minecraft>`. A nightly is newer than the release it
 /// follows and older than the next one, which is cut from a later master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -98,14 +100,14 @@ struct Asset {
 
 /// The Linux AppImage, which updates by replacing itself: its inside is a
 /// read-only mount.
-pub const APPIMAGE: &str = "pomme-client-linux-x64-gnu.AppImage";
+pub const APPIMAGE: &str = "eternal-client-linux-x64.AppImage";
 
 /// This platform's release zip, the files that sit beside the binary.
 pub fn platform_zip() -> Result<&'static str, String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => Ok("pomme-client-windows-x64.zip"),
-        ("linux", "x86_64") => Ok("pomme-client-linux-x64-gnu.zip"),
-        ("macos", "aarch64") => Ok("pomme-client-macos-arm64.zip"),
+        ("windows", "x86_64") => Ok("eternal-client-windows-x64.zip"),
+        ("linux", "x86_64") => Ok("eternal-client-linux-x64.zip"),
+        ("macos", "aarch64") => Ok("eternal-client-macos-arm64.zip"),
         (os, arch) => Err(format!("No client build for {os}/{arch}")),
     }
 }
@@ -230,20 +232,20 @@ mod tests {
 
     #[test]
     fn newer_compares_the_release_core() {
-        assert!(is_newer("client-v0.1.9+26.2", "client-v0.1.10+26.2"));
-        assert!(is_newer("client-v0.1.0+26.2", "client-v1.0.0+26.3"));
-        assert!(!is_newer("client-v0.2.0+26.2", "client-v0.2.0+26.3"));
-        assert!(!is_newer("client-v0.2.0+26.2", "client-v0.1.5+26.2"));
-        assert!(!is_newer("client-v0.2.0+26.2", "launcher-v0.3.0"));
-        assert!(!is_newer("dev", "client-v0.3.0+26.2"));
+        assert!(is_newer("eternal-v0.1.9+26.2", "eternal-v0.1.10+26.2"));
+        assert!(is_newer("eternal-v0.1.0+26.2", "eternal-v1.0.0+26.3"));
+        assert!(!is_newer("eternal-v0.2.0+26.2", "eternal-v0.2.0+26.3"));
+        assert!(!is_newer("eternal-v0.2.0+26.2", "eternal-v0.1.5+26.2"));
+        assert!(!is_newer("eternal-v0.2.0+26.2", "launcher-v0.3.0"));
+        assert!(!is_newer("dev", "eternal-v0.3.0+26.2"));
     }
 
     #[test]
     fn a_nightly_sits_between_the_release_it_follows_and_the_next() {
-        let (release, nightly) = ("client-v0.2.12+26.2", "nightly-0.2.12.345+26.2");
+        let (release, nightly) = ("eternal-v0.2.12+26.2", "nightly-0.2.12.345+26.2");
         assert!(is_newer(release, nightly));
         assert!(is_newer(nightly, "nightly-0.2.12.346+26.2"));
-        assert!(is_newer(nightly, "client-v0.2.13+26.2"));
+        assert!(is_newer(nightly, "eternal-v0.2.13+26.2"));
         assert!(!is_newer(nightly, release));
         assert!(!is_newer(nightly, nightly));
         // A nightly names the run that built it.
@@ -255,8 +257,8 @@ mod tests {
     #[test]
     fn a_build_shows_as_its_version() {
         let shown = |id| Build::parse(id).map(|build| build.to_string());
-        assert_eq!(shown("client-v0.2.8+26.2").as_deref(), Some("0.2.8"));
-        assert_eq!(shown("client-v0.2.8").as_deref(), Some("0.2.8"));
+        assert_eq!(shown("eternal-v0.2.8+26.2").as_deref(), Some("0.2.8"));
+        assert_eq!(shown("eternal-v0.2.8").as_deref(), Some("0.2.8"));
         assert_eq!(
             shown("nightly-0.2.8.345+26.2").as_deref(),
             Some("0.2.8-nightly.345")
@@ -276,13 +278,13 @@ mod tests {
         // then the releases newest first.
         let listed = r#"[
             {"tag_name": "nightly", "name": "nightly-0.2.12.345+26.2", "assets": []},
-            {"tag_name": "client-v0.2.12+26.2", "name": "client-v0.2.12+26.2", "assets": []},
-            {"tag_name": "client-v0.2.11+26.2", "name": null, "assets": []},
+            {"tag_name": "eternal-v0.2.12+26.2", "name": "eternal-v0.2.12+26.2", "assets": []},
+            {"tag_name": "eternal-v0.2.11+26.2", "name": null, "assets": []},
             {"tag_name": "launcher-v0.1.2", "name": null, "assets": []}
         ]"#;
         assert_eq!(
             newest_id(listed, Channel::Stable).as_deref(),
-            Some("client-v0.2.12+26.2")
+            Some("eternal-v0.2.12+26.2")
         );
         assert_eq!(
             newest_id(listed, Channel::Nightly).as_deref(),
@@ -293,24 +295,24 @@ mod tests {
     #[test]
     fn the_newest_build_is_the_highest_however_they_are_listed() {
         let listed = r#"[
-            {"tag_name": "client-v0.2.11+26.2", "name": null, "assets": []},
-            {"tag_name": "client-v0.2.12+26.2", "name": null, "assets": []}
+            {"tag_name": "eternal-v0.2.11+26.2", "name": null, "assets": []},
+            {"tag_name": "eternal-v0.2.12+26.2", "name": null, "assets": []}
         ]"#;
         assert_eq!(
             newest_id(listed, Channel::Stable).as_deref(),
-            Some("client-v0.2.12+26.2")
+            Some("eternal-v0.2.12+26.2")
         );
     }
 
     #[test]
     fn the_nightly_channel_takes_a_release_newer_than_the_nightly() {
         let listed = r#"[
-            {"tag_name": "client-v0.2.13+26.2", "name": null, "assets": []},
+            {"tag_name": "eternal-v0.2.13+26.2", "name": null, "assets": []},
             {"tag_name": "nightly", "name": "nightly-0.2.12.345+26.2", "assets": []}
         ]"#;
         assert_eq!(
             newest_id(listed, Channel::Nightly).as_deref(),
-            Some("client-v0.2.13+26.2")
+            Some("eternal-v0.2.13+26.2")
         );
     }
 
