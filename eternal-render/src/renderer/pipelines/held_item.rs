@@ -8,12 +8,12 @@ use glam::{Mat3, Mat4, Vec3};
 // Eternal: in `eternal_game::player::hand_anim` (2026-12-15 crate split).
 pub use crate::player::hand_anim::{EatAnim, HandRenderSelection, UseAnim};
 use crate::renderer::camera::CameraUniform;
-use crate::renderer::pipelines::hand;
 use crate::renderer::pipelines::item_display::{DisplayKeys, DisplayResolver, DisplayTransform};
 use crate::renderer::pipelines::item_entity::{
     self, ItemEntityPipeline, ItemMarks, ItemPipelineShared,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
+use crate::renderer::pipelines::{core_item, hand};
 
 pub struct HeldItemInfo {
     /// The item model whose `display` places it.
@@ -74,6 +74,10 @@ pub struct HeldItemPipeline {
     display: DisplayResolver,
     /// Eternal: foil items' second draw.
     glint: super::item_glint::GlintPass,
+    /// Eternal: a resource pack's core `item` program, which vanilla draws
+    /// the hand's items with too ([`core_item`]).
+    core: Option<core_item::CoreItem>,
+    targets: rhi::backend::PipelineTargets,
 }
 
 impl HeldItemPipeline {
@@ -101,7 +105,23 @@ impl HeldItemPipeline {
             preview,
             display: DisplayResolver::new(inputs),
             glint,
+            core: None,
+            targets,
         }
+    }
+
+    /// Eternal: loads a resource pack's core `item` program, or drops the
+    /// last one. The GPU is idle.
+    pub fn reload_core_shaders(
+        &mut self,
+        device: &rhi::backend::Device,
+        resources: &dyn eternal_resources::ResourceManager,
+    ) {
+        if let Some(old) = self.core.take() {
+            old.destroy(device);
+        }
+        self.core =
+            core_item::CoreItem::load(device, self.targets, self.shared.tint_layout(), resources);
     }
 
     pub fn rebind_atlas(&mut self, device: &rhi::backend::Device, atlas: &TextureAtlas) {
@@ -193,6 +213,21 @@ impl HeldItemPipeline {
         let uniform = CameraUniform::with_view_proj(hand::projection(aspect, hud_fov) * bob)
             .with_cardinal_light(cardinal_light);
         self.shared.update_camera(frame, &uniform);
+        // Eternal: vanilla draws the hand's items with the core `item`
+        // program too, in the hand's own space: the eye at its origin, the
+        // bob as `ModelViewMat`, the hand's projection.
+        let core = match (&mut self.core, meshes.core_frame()) {
+            (Some(core), Some(world)) => {
+                core.set_frame(core_item::CoreItemFrame {
+                    view: bob,
+                    projection: hand::gl_projection(aspect, hud_fov),
+                    eye: Vec3::ZERO,
+                    ..world
+                });
+                core.begin_frame(device, frame, meshes.core_textures())
+            }
+            _ => false,
+        };
 
         let tint_count = hands.iter().map(|hand| hand.item.item_tints.len()).sum();
         // Eternal: room for each hand's glint copy.
@@ -242,12 +277,22 @@ impl HeldItemPipeline {
                 &item.item_tints,
                 ItemMarks::default(),
             );
-            if skin.is_some() {
+            let through_core = core
+                && skin.is_none()
+                && self.core.as_ref().is_some_and(|program| {
+                    let translucent = meshes.is_translucent(&item.model);
+                    program.bind(pass, frame, translucent, self.shared.tint_set(frame))
+                });
+            if through_core {
+                self.shared.bind_core_inputs(pass, frame);
+            } else if skin.is_some() {
                 self.shared.bind_texture(pass, skin);
             }
             pass.set_vertex_buffer(0, buffer);
             pass.draw(vertex_count, 1, 0, instance);
-            if skin.is_some() {
+            if through_core {
+                self.shared.bind(pass, frame, self.pipeline);
+            } else if skin.is_some() {
                 self.shared.bind_texture(pass, None);
             }
             if item.glint && self.glint.ready() {
@@ -326,9 +371,16 @@ impl HeldItemPipeline {
         self.pipeline.destroy(device);
         self.pipeline = item_entity::create_pipeline(device, targets, self.shared.pipeline_layout);
         self.glint.recreate_pipeline(device, targets, &self.shared);
+        self.targets = targets;
+        if let Some(core) = &mut self.core {
+            core.recreate_pipelines(device, targets);
+        }
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
+        if let Some(core) = self.core.take() {
+            core.destroy(device);
+        }
         self.glint.destroy(device);
         self.pipeline.destroy(device);
         self.shared.destroy(device);

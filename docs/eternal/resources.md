@@ -73,13 +73,17 @@ it, and one that fails to compile is logged and left to our own drawing.
   projection, fog and light directions, vanilla's overlay texture as
   `Sampler1` and the lightmap as `Sampler2`. Heads with their own skin, the
   glint and glowing outlines keep our drawing.
+- **Held items** (`held_item.rs`): the first-person hand's items go through
+  their own copy of the `item` program, in the hand's space as vanilla
+  draws them: the eye at the origin, the view bob as `ModelViewMat`, the
+  hand's projection (`hand::gl_projection`) as `ProjMat`, the world's fog,
+  light and camera block otherwise.
 - **`rendertype_lines`** is not run: its one effect in MineTanki, no outline
   for the block the camera is inside, is done natively when a pack overrides
   that program.
 
-Not covered: held items (the hand pass) still draw with our shader, as does
-everything vanilla draws with other core programs (terrain, entities,
-particles). Tests: `packs/eternal_core_text_minetanki` and
+Not covered: everything vanilla draws with other core programs (terrain,
+entities, particles). Tests: `packs/eternal_core_text_minetanki` and
 `packs/eternal_core_item_minetanki`, with the server's pack as the git-ignored
 fixture `MineTanki_test.zip`. What MineTanki does with them only shows on its
 server.

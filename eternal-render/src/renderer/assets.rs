@@ -276,6 +276,8 @@ impl Renderer {
             .reload_resource_images(resources, device, menu_fonts);
         self.item_entity_pipeline
             .reload_core_shaders(device, resources);
+        self.held_item_pipeline
+            .reload_core_shaders(device, resources);
         // Eternal: MineTanki's `rendertype_lines` leaves the outline of the
         // block the camera is in unexpanded, so it shows nothing.
         self.core_lines_hide_camera_block =

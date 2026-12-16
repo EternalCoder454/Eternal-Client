@@ -571,11 +571,15 @@ impl ItemPipelineShared {
 
     /// Eternal: binds the frame's tint palette at set 3 and its instances,
     /// for a pack's core item program bound with its own groups.
-    fn bind_core_inputs(&self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
+    pub(super) fn bind_core_inputs(
+        &self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+    ) {
         pass.set_vertex_buffer(1, self.instances.buffer(frame).handle());
     }
 
-    fn tint_set(&self, frame: usize) -> rhi::backend::BindGroup {
+    pub(super) fn tint_set(&self, frame: usize) -> rhi::backend::BindGroup {
         self.tint_sets[frame]
     }
 
@@ -791,6 +795,22 @@ impl ItemEntityPipeline {
         }
         self.core =
             core_item::CoreItem::load(device, self.targets, self.shared.tint_layout(), resources);
+    }
+
+    /// Eternal: the values [`Self::set_core_frame`] last gave, when a pack
+    /// overrides the core item program.
+    pub fn core_frame(&self) -> Option<core_item::CoreItemFrame> {
+        self.core.as_ref().and_then(core_item::CoreItem::frame)
+    }
+
+    /// Eternal: the atlas and lightmap a core item program samples.
+    pub fn core_textures(&self) -> core_item::CoreItemTextures {
+        self.core_textures
+    }
+
+    /// Whether the mesh `name` draws in the translucent layer.
+    pub fn is_translucent(&self, name: &str) -> bool {
+        self.meshes.get(name).is_some_and(|mesh| mesh.translucent)
     }
 
     /// Eternal: the world's values a pack's core item program reads this

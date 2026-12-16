@@ -315,6 +315,12 @@ fn arm_matrix(swing_progress: f32, invert: f32) -> Mat4 {
         * arm_local_rot
 }
 
+/// Eternal: [`projection`] in OpenGL's convention, as a core shader reads
+/// `ProjMat`.
+pub fn gl_projection(aspect: f32, hud_fov: f32) -> Mat4 {
+    proj::opengl::perspective(hud_fov, aspect, NEAR, FAR)
+}
+
 pub fn projection(aspect: f32, hud_fov: f32) -> Mat4 {
     let mut proj = proj::directx::perspective(hud_fov, aspect, NEAR, FAR);
     proj.y_axis.y *= -1.0;

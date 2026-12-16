@@ -360,6 +360,11 @@ impl CoreItem {
         self.frame_values = Some(values);
     }
 
+    /// What [`Self::set_frame`] last gave.
+    pub fn frame(&self) -> Option<CoreItemFrame> {
+        self.frame_values
+    }
+
     /// Starts a frame slot after its fence: writes its blocks and frees the
     /// groups it retired. False when there are no values to draw with yet.
     pub fn begin_frame(
