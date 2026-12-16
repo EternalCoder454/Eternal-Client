@@ -1,0 +1,47 @@
+# Complementary Reimagined (a pack the user supplies, git-ignored in
+# fixtures/shaderpacks) in the rain, looking down at a stone block close by:
+# the rain and the block's selection outline must show over the pack's
+# image (they weren't drawn at all with a pack before 2026-12-16).
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/weather rain"
+
+[[step]]
+chat = "/setblock 60 -60 52 minecraft:stone"
+
+[[step]]
+chat = "/tp @s 60.5 -60 50.5 0 35"
+
+[[step]]
+expect = { player = { position = [60.5, -60.0, 50.5] } }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+wait_ms = 15000
+
+[[step]]
+expect = { terrain = "settled" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+
+# The outline only shows with the GUI on (F1 hides it, as in vanilla).
+[[step]]
+screenshot = "pack_rain_outline_gui"
+
+[[step]]
+press = { action = "key.toggleGui" }
+
+[[step]]
+screenshot = "pack_rain_outline"

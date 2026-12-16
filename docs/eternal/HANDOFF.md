@@ -130,9 +130,12 @@ Splitting `app/` further isn't planned: it is the program.
      whether it's ALU or bandwidth.
    - Compare terrain draw counts with Sodium's in the same view; two-phase
      Hi-Z culling only if ours is higher.
-2. **Pack compatibility (Iris parity):** `indirect` dispatch; the resource
-   pack's LabPBR `_n`/`_s` atlases; `gbuffers_clouds`, `_weather`, `_line`,
-   `_damagedblock`. Programs naga rejects already fall back to glslang.
+2. **Pack compatibility (Iris parity):** the outline, weather, clouds,
+   cracks and name tags draw over the pack's image; next is drawing them
+   through `gbuffers_line`, `_weather`, `_clouds`, `_damagedblock`,
+   `_entities_translucent` (each needs its vertex format as a pack geometry
+   and its own texture in the sampler set). Entities' LabPBR maps. Programs
+   naga rejects already fall back to glslang.
    Before changing the translator, run the `fixture_packs` test (ETERNAL.md
    "Shader packs: custom images...").
 3. **First review's remaining items** (checked against the code in memory

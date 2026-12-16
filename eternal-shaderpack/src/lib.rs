@@ -206,9 +206,19 @@ impl ShaderPack {
                     .map_err(|error| tracing::warn!("Shader pack {path}.csh: {error}"))
                     .ok()?;
                 let text = preprocess::prepare(&text, &self.overrides);
-                compute::compile(&path, &text, &self.images)
+                let mut compiled = compute::compile(&path, &text, &self.images)
                     .map_err(|error| tracing::warn!("Shader pack {path}.csh: {error}"))
-                    .ok()
+                    .ok()?;
+                // `indirect.<program> = <buffer> <offset>`.
+                let program = path.rsplit('/').next().unwrap_or(&path);
+                compiled.indirect = self.property(&format!("indirect.{program}")).and_then(|v| {
+                    let mut parts = v.split_whitespace();
+                    Some((
+                        parts.next()?.parse().ok()?,
+                        parts.next().unwrap_or("0").parse().ok()?,
+                    ))
+                });
+                Some(compiled)
             })
             .collect()
     }

@@ -46,6 +46,9 @@ pub struct CompiledCompute {
     pub interface: Translated,
     pub local_size: [u32; 3],
     pub work_groups: WorkGroups,
+    /// Iris's `indirect.<program> = <buffer> <offset>`: the workgroup counts
+    /// are read from that `bufferObject` at that byte offset instead.
+    pub indirect: Option<(u32, u64)>,
 }
 
 /// Translates and compiles the compute program `text` (preprocessed, with
@@ -60,6 +63,7 @@ pub fn compile(path: &str, text: &str, images: &[ImageDecl]) -> Result<CompiledC
         local_size: local_size(source),
         work_groups: work_groups(source),
         interface,
+        indirect: None,
     })
 }
 

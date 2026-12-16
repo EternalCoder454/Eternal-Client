@@ -192,9 +192,69 @@ pub struct TextureAtlas {
     animation_staging: Vec<rhi::backend::Buffer>,
     /// Eternal: resource packs' custom animations of block-atlas sprites.
     custom_anim: Vec<crate::custom_anim::Target>,
+    /// Eternal: LabPBR normal (`_n`) and specular (`_s`) atlases with the
+    /// colour atlas's layout, when a resource pack has any of those files.
+    pub pbr: Option<[rhi::backend::Texture; 2]>,
 }
 
 const MISSING_TILE: u32 = 16;
+
+/// Eternal: LabPBR's values where a sprite has no `_n` / `_s` file: a flat
+/// normal with no occlusion and full height, and no specular.
+const PBR_DEFAULTS: [[u8; 4]; 2] = [[128, 128, 255, 255], [0, 0, 0, 0]];
+
+/// Eternal: the `_n` and `_s` images laid out as the colour atlas, `None`
+/// when no sprite has either (the usual case, and no memory spent).
+fn pbr_atlases(
+    inputs: &AtlasInputs,
+    sources: &[Source],
+    placements: &HashMap<String, Option<(u32, u32)>>,
+    atlas_size: u32,
+    mip_level: u32,
+) -> Option<Box<[Vec<u8>; 2]>> {
+    let mut images: Option<Box<[Vec<u8>; 2]>> = None;
+    for src in sources {
+        let Some(Some(origin)) = placements.get(src.name.as_str()) else {
+            continue;
+        };
+        for (i, suffix) in ["_n", "_s"].into_iter().enumerate() {
+            let Some(resource) = atlas_resource_id(&format!("{}{suffix}", src.name))
+                .and_then(|id| inputs.sprites.get(&id))
+            else {
+                continue;
+            };
+            let Some((data, width, height)) = util::load_resource_png(&resource.content) else {
+                continue;
+            };
+            let images = images.get_or_insert_with(|| {
+                Box::new(PBR_DEFAULTS.map(|texel| texel.repeat((atlas_size * atlas_size) as usize)))
+            });
+            // The first frame, scaled to the sprite's size (packs often ship
+            // these at a higher resolution).
+            let frame_height = (width * src.h / src.w.max(1)).clamp(1, height);
+            let mut scaled = vec![0u8; util::rgba_len(src.w, src.h)];
+            for y in 0..src.h {
+                for x in 0..src.w {
+                    let sx = (x * width / src.w).min(width - 1);
+                    let sy = (y * frame_height / src.h).min(frame_height - 1);
+                    let from = ((sy * width + sx) * 4) as usize;
+                    let to = ((y * src.w + x) * 4) as usize;
+                    scaled[to..to + 4].copy_from_slice(&data[from..from + 4]);
+                }
+            }
+            copy_rect_rgba(
+                &scaled,
+                src.w,
+                src.h,
+                &mut images[i],
+                atlas_size,
+                *origin,
+                src.padding(mip_level),
+            );
+        }
+    }
+    images
+}
 
 /// Maximum block-atlas mip level. Vanilla requests four levels and then lowers
 /// this globally when any stitched block-atlas sprite cannot support them.
@@ -777,6 +837,8 @@ pub struct AtlasCpu {
         Arc<crate::custom_anim::Defs>,
         Vec<crate::custom_anim::Target>,
     ),
+    /// Eternal: the LabPBR atlases' pixels, see [`TextureAtlas::pbr`].
+    pbr: Option<Box<[Vec<u8>; 2]>>,
 }
 
 impl TextureAtlas {
@@ -791,7 +853,36 @@ impl TextureAtlas {
             placements,
             missing,
             custom_anim: (custom_anim_defs, mut custom_anim),
+            pbr,
         } = cpu;
+        // Eternal: one level each; a pack's sampler clamps to it.
+        let pbr = match pbr {
+            Some(images) => {
+                let [normal, specular] = *images;
+                let mut textures = Vec::new();
+                for (label, pixels) in [("atlas_normals", normal), ("atlas_specular", specular)] {
+                    let texture = rhi::backend::Texture::try_new(
+                        device,
+                        &util::sampled_texture_desc(label, atlas_size, atlas_size),
+                    )?;
+                    util::try_upload_image_level(
+                        device,
+                        texture.handle(),
+                        0,
+                        &pixels,
+                        atlas_size,
+                        atlas_size,
+                        "atlas_pbr_staging",
+                    )?;
+                    textures.push(texture);
+                }
+                tracing::info!("Atlas: LabPBR normal and specular atlases from the resource packs");
+                let [normal, specular]: [rhi::backend::Texture; 2] =
+                    textures.try_into().ok().expect("two textures");
+                Some([normal, specular])
+            }
+            None => None,
+        };
 
         let sprite_rects = rhi::backend::Buffer::try_with_data(
             device,
@@ -909,6 +1000,7 @@ impl TextureAtlas {
             animation_ticked: false,
             animation_staging,
             custom_anim,
+            pbr,
         })
     }
 
@@ -1145,6 +1237,8 @@ impl TextureAtlas {
         ));
 
         // Eternal: custom animations of sprites, now they have a place.
+        // Eternal: LabPBR atlases, before the colour pixels move on.
+        let pbr = pbr_atlases(inputs, &sources, &placements, atlas_size, mip_level);
         let custom_anim = crate::custom_anim::plan_atlas(
             &inputs.custom_anim,
             &|name| {
@@ -1163,6 +1257,7 @@ impl TextureAtlas {
             placements,
             missing,
             custom_anim,
+            pbr,
         }
     }
 
@@ -1179,6 +1274,11 @@ impl TextureAtlas {
         self.sampler.destroy(device);
         std::mem::take(&mut self.texture).destroy(device);
         std::mem::take(&mut self.sprite_rects).destroy(device);
+        if let Some(pbr) = self.pbr.take() {
+            for texture in pbr {
+                texture.destroy(device);
+            }
+        }
     }
 }
 
@@ -2581,6 +2681,70 @@ mod tests {
         assert!(mask.is_opaque_in_any_frame(1, 3));
         assert_eq!(source.data[alpha_index(1, 3, 2)], 255);
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Eternal: a resource pack's `_n` / `_s` land where their sprite does,
+    /// scaled to it; sprites without them read LabPBR's defaults; no files,
+    /// no atlases.
+    #[test]
+    fn labpbr_atlases_follow_the_colour_atlas() {
+        let root = test_temp_dir("labpbr_atlas");
+        let dir = root.join("jar/assets/minecraft/textures/block");
+        std::fs::create_dir_all(&dir).unwrap();
+        let solid = |w, h, c: [u8; 4]| image::RgbaImage::from_pixel(w, h, image::Rgba(c));
+        solid(16, 16, [90, 90, 90, 255])
+            .save(dir.join("stone.png"))
+            .unwrap();
+        solid(16, 16, [200, 100, 50, 255])
+            .save(dir.join("dirt.png"))
+            .unwrap();
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
+        let names: HashSet<&str> = ["minecraft:block/stone", "minecraft:block/dirt"].into();
+        let cpu = TextureAtlas::build_cpu(
+            &AtlasInputs::prepare(&resources).unwrap(),
+            &names,
+            &HashSet::new(),
+            None,
+        );
+        assert!(cpu.pbr.is_none(), "no _n / _s files, no atlases");
+
+        // A 32x32 normal map for a 16x16 sprite, and a specular map.
+        solid(32, 32, [255, 0, 0, 200])
+            .save(dir.join("stone_n.png"))
+            .unwrap();
+        solid(16, 16, [10, 20, 30, 40])
+            .save(dir.join("stone_s.png"))
+            .unwrap();
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
+        let cpu = TextureAtlas::build_cpu(
+            &AtlasInputs::prepare(&resources).unwrap(),
+            &names,
+            &HashSet::new(),
+            None,
+        );
+        let [normal, specular] = *cpu.pbr.expect("atlases");
+        let texel = |image: &[u8], name: &str, x: u32, y: u32| {
+            let (cx, cy) = cpu.placements[name].unwrap();
+            let i = (((cy + y) * cpu.atlas_size + cx + x) * 4) as usize;
+            [image[i], image[i + 1], image[i + 2], image[i + 3]]
+        };
+        assert_eq!(
+            texel(&normal, "minecraft:block/stone", 15, 15),
+            [255, 0, 0, 200]
+        );
+        assert_eq!(
+            texel(&specular, "minecraft:block/stone", 0, 0),
+            [10, 20, 30, 40]
+        );
+        assert_eq!(
+            texel(&normal, "minecraft:block/dirt", 3, 3),
+            PBR_DEFAULTS[0]
+        );
+        assert_eq!(
+            texel(&specular, "minecraft:block/dirt", 3, 3),
+            PBR_DEFAULTS[1]
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

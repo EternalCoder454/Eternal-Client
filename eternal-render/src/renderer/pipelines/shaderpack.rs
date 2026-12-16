@@ -530,6 +530,12 @@ pub struct PackRenderer {
     /// Eternal: `normals` and `specular` without LabPBR maps.
     flat_normal: rhi::backend::Texture,
     black: rhi::backend::Texture,
+    /// Eternal: the resource packs' LabPBR atlases, when they have any. The
+    /// pack is rebuilt with every new atlas, so these stay valid.
+    pbr_atlas: Option<[rhi::backend::TextureHandle; 2]>,
+    /// Eternal: `clouds` in `shaders.properties` isn't `off`: vanilla's
+    /// clouds draw too, as Iris does.
+    vanilla_clouds: bool,
     /// Eternal: the pack's `image.*` storage images.
     images: super::shaderpack_images::PackImages,
     /// Eternal: the pack's `bufferObject.*` storage buffers.
@@ -932,6 +938,8 @@ impl PackRenderer {
                 1,
             ),
             black: util::create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
+            pbr_atlas: atlas.pbr.as_ref().map(|[n, s]| [n.handle(), s.handle()]),
+            vanilla_clouds: pack.property("clouds").is_none_or(|v| v.trim() != "off"),
             images: super::shaderpack_images::PackImages::new(device, &pack.images, extent),
             buffer_objects: super::shaderpack_images::PackBuffers::new(
                 device,
@@ -1162,7 +1170,7 @@ impl PackRenderer {
             .to_owned();
         for i in 0..count {
             let p = &self.compute[name][i];
-            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage);
+            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, false);
             let groups = p.compiled.work_groups.count(
                 p.compiled.local_size,
                 self.extent.width,
@@ -1170,6 +1178,10 @@ impl PackRenderer {
             );
             let storage = self.storage_groups();
             let empty = self.empty_group;
+            let indirect = p
+                .compiled
+                .indirect
+                .and_then(|(index, offset)| Some((self.buffer_objects.buffer(index)?, offset)));
             let p = &mut self.compute.get_mut(name).expect("counted")[i];
             let layout = p.sampler_layout;
             let sampler_set = cached_set(&mut p.sampler_sets, bindings, |bindings| {
@@ -1181,8 +1193,14 @@ impl PackRenderer {
             encoder.transition_buffers_many(&[
                 (rhi::BufferUse::ColorOutput, rhi::BufferUse::AnyShader),
                 (rhi::BufferUse::AnyShader, rhi::BufferUse::AnyShader),
+                (rhi::BufferUse::AnyShader, rhi::BufferUse::DrawInput),
             ]);
-            encoder.dispatch_sets(&p.pipeline, &sets, groups);
+            match indirect {
+                Some((buffer, offset)) => {
+                    encoder.dispatch_sets_indirect(&p.pipeline, &sets, buffer, offset);
+                }
+                None => encoder.dispatch_sets(&p.pipeline, &sets, groups),
+            }
         }
         self.images.barrier(encoder);
     }
@@ -1233,6 +1251,11 @@ impl PackRenderer {
 
     pub fn dimension(&self) -> &str {
         &self.dimension
+    }
+
+    /// Eternal: vanilla's clouds draw with this pack (`clouds` isn't `off`).
+    pub fn vanilla_clouds(&self) -> bool {
+        self.vanilla_clouds
     }
 
     /// Builds a program's pipeline: a geometry one draws into its buffers and
@@ -1545,6 +1568,10 @@ impl PackRenderer {
         mipmapped: &[u8],
         full_screen: bool,
         stage: &str,
+        // Eternal: the program draws with the block atlas, so `normals` and
+        // `specular` are its LabPBR atlases (Iris binds the bound texture's
+        // `_n` / `_s`; other textures have none here).
+        block_atlas: bool,
     ) -> SamplerBindings {
         use rhi::backend::BindingResource as R;
         let mut bindings = Vec::new();
@@ -1589,10 +1616,16 @@ impl PackRenderer {
                     }
                     "lightmap" => self.lightmap,
                     "noisetex" => (self.noise.handle(), self.linear_repeat),
-                    // Eternal: no LabPBR maps in the resource pack: flat
+                    // Eternal: the resource packs' LabPBR atlases, else flat
                     // normals and no specular, as Iris binds then.
-                    "normals" => (self.flat_normal.handle(), self.nearest),
-                    "specular" => (self.black.handle(), self.nearest),
+                    "normals" => match self.pbr_atlas.filter(|_| block_atlas) {
+                        Some([normal, _]) => (normal, self.nearest),
+                        None => (self.flat_normal.handle(), self.nearest),
+                    },
+                    "specular" => match self.pbr_atlas.filter(|_| block_atlas) {
+                        Some([_, specular]) => (specular, self.nearest),
+                        None => (self.black.handle(), self.nearest),
+                    },
                     // Eternal: custom images read zero.
                     _ if matches!(
                         s.kind,
@@ -1774,9 +1807,26 @@ impl PackRenderer {
             ProgramRef::FullScreen(Stage::Composite, _) => "composite",
             ProgramRef::Final => "final",
         };
+        let block_atlas = matches!(
+            program,
+            ProgramRef::Geometry(
+                PackGeometry::ShadowTerrain
+                    | PackGeometry::ShadowWater
+                    | PackGeometry::Terrain
+                    | PackGeometry::Water
+                    | PackGeometry::Particles
+                    | PackGeometry::ParticlesTranslucent
+            )
+        );
         let p = self.program_ref(program)?;
         let mipmapped: &[u8] = if full_screen { &p.mipmapped } else { &[] };
-        let bindings = self.sampler_bindings(&p.compiled.interface, mipmapped, full_screen, stage);
+        let bindings = self.sampler_bindings(
+            &p.compiled.interface,
+            mipmapped,
+            full_screen,
+            stage,
+            block_atlas,
+        );
         let program = self.program_mut(program)?;
         let layout = program.sampler_layout;
         Some(cached_set(

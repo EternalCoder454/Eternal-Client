@@ -1868,6 +1868,24 @@ impl CommandEncoder {
     /// bound from set 0 (a shader pack's compute program: its uniforms,
     /// samplers and storage images), and no push constants.
     pub fn dispatch_sets(&self, pipeline: &ComputePipeline, sets: &[BindGroup], groups: [u32; 3]) {
+        self.bind_compute_sets(pipeline, sets);
+        self.cmd.dispatch(groups[0], groups[1], groups[2]);
+    }
+
+    /// Eternal: as [`Self::dispatch_sets`], the workgroup counts read from
+    /// `buffer` at `offset` (Iris's `indirect.<program>`).
+    pub fn dispatch_sets_indirect(
+        &self,
+        pipeline: &ComputePipeline,
+        sets: &[BindGroup],
+        buffer: BufferHandle,
+        offset: u64,
+    ) {
+        self.bind_compute_sets(pipeline, sets);
+        self.cmd.dispatch_indirect(buffer.0, offset);
+    }
+
+    fn bind_compute_sets(&self, pipeline: &ComputePipeline, sets: &[BindGroup]) {
         self.cmd
             .bind_pipeline(vk::PipelineBindPoint::Compute, pipeline.raw);
         let raw: Vec<_> = sets.iter().map(|s| s.raw).collect();
@@ -1878,7 +1896,6 @@ impl CommandEncoder {
             &raw,
             &[],
         );
-        self.cmd.dispatch(groups[0], groups[1], groups[2]);
     }
 
     /// As [`Self::dispatch`], the workgroup counts read from `buffer` at

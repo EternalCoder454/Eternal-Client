@@ -3945,11 +3945,54 @@ impl Renderer {
                 eyes_in_water,
             } => {
                 let cull_ms = if pack_drawn {
-                    // TODO: the block outline, which packs draw through
-                    // `gbuffers_line`.
+                    let mut vanilla_clouds = false;
                     if let Some((_, Some(pack))) = &mut self.shader_pack {
                         pack.draw_final(&self.ctx.device, &mut pass, frame);
+                        vanilla_clouds = pack.vanilla_clouds();
                     }
+                    // Eternal: packs that don't turn them off get vanilla's
+                    // clouds, as with Iris.
+                    if vanilla_clouds && !*eyes_in_water {
+                        self.cloud_pipeline.update_and_draw(
+                            &mut pass,
+                            frame,
+                            &self.camera,
+                            sky,
+                            *cloud_mode,
+                        );
+                    }
+                    // Eternal: what vanilla draws late, over the pack's final
+                    // image against its depth (Iris draws these through
+                    // `gbuffers_line` and `gbuffers_weather`): the block
+                    // outline, rain and snow, chunk borders, hitboxes.
+                    let anchor = self.camera.anchor();
+                    let hidden = block_outline.as_ref().is_some_and(|(origin, _)| {
+                        self.core_lines_hide_camera_block && {
+                            let eye = self.camera.eye_from_anchor() - (*origin - anchor).as_vec3();
+                            eye.cmpge(glam::Vec3::splat(-0.001)).all()
+                                && eye.cmple(glam::Vec3::splat(1.001)).all()
+                        }
+                    });
+                    if let Some((origin, boxes)) = block_outline.as_ref().filter(|_| !hidden) {
+                        let origin = (*origin - anchor).as_vec3();
+                        let screen = [
+                            self.swapchain.extent.width as f32,
+                            self.swapchain.extent.height as f32,
+                        ];
+                        self.block_outline_pipeline
+                            .draw(&mut pass, frame, boxes, origin, screen);
+                    }
+                    self.weather_pipeline.update_and_draw(
+                        &mut pass,
+                        frame,
+                        &self.camera,
+                        sky,
+                        weather,
+                    );
+                    if *show_chunk_borders {
+                        self.chunk_border_pipeline.draw(&mut pass, frame);
+                    }
+                    self.hitbox_pipeline.draw(&mut pass, frame);
                     // Eternal: block-break cracks, over the final image against
                     // the pack's depth.
                     if !destroy_info.is_empty() {
@@ -3971,6 +4014,14 @@ impl Renderer {
                     );
                     // Eternal: holograms and name tags, over the final image.
                     self.world_text_pipeline.draw(&mut pass, frame);
+                    // Last, as in vanilla: its walls write depth.
+                    self.world_border_pipeline.update_and_draw(
+                        &mut pass,
+                        frame,
+                        &self.camera,
+                        world_border,
+                        *render_distance as f32 * 16.0,
+                    );
                     0.0
                 } else {
                     // Vanilla water fog hides the sky dome and clouds; the

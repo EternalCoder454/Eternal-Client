@@ -315,7 +315,9 @@ impl PackBuffers {
                     device,
                     "pack_buffer_object",
                     sizes.get(&i).copied().unwrap_or(16),
-                    rhi::BufferUsages::STORAGE | rhi::BufferUsages::COPY_DST,
+                    rhi::BufferUsages::STORAGE
+                        | rhi::BufferUsages::COPY_DST
+                        | rhi::BufferUsages::INDIRECT,
                     rhi::MemoryLocation::Device,
                 )
             })
@@ -341,6 +343,11 @@ impl PackBuffers {
 
     pub fn group(&self) -> Option<rhi::backend::BindGroup> {
         self.group
+    }
+
+    /// Buffer `index`, for an indirect dispatch.
+    pub fn buffer(&self, index: u32) -> Option<rhi::backend::BufferHandle> {
+        self.buffers.get(index as usize).map(|b| b.handle())
     }
 
     /// Zeroes new buffers before any shader reads them.

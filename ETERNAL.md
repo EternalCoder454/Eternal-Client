@@ -1328,8 +1328,26 @@ zero.
   in-game pack tests now `expect = { shader_pack = "ready" }`: a pack that
   failed used to fall back to the plain world and still pass.
 
-Not built yet: `indirect` dispatch and the resource pack's own LabPBR
-atlases.
+- **LabPBR atlases:** when the resource packs have `<texture>_n.png` /
+  `_s.png` files, the atlas build lays them out as the colour atlas (scaled
+  to each sprite, first frame), with LabPBR's defaults elsewhere (normal
+  128,128,255,255; specular 0). Terrain, water and particle programs read
+  them as `normals` / `specular`; other programs keep the flat normal and
+  black, as Iris binds the bound texture's maps. Without such files nothing
+  is allocated (a 4096 atlas would cost 64 MB each).
+- **`indirect.<program> = <buffer> <offset>`:** that compute program's
+  workgroup counts are read from the pack's storage buffer.
+- **Late geometry with a pack:** the block outline, rain and snow, chunk
+  borders, hitboxes and the world border draw over the pack's final image
+  against its depth, as items and name tags already did (before
+  2026-12-16 the outline and the weather weren't drawn at all with a pack).
+  Packs whose `shaders.properties` doesn't say `clouds=off` also get
+  vanilla's clouds there, as with Iris.
+
+Not built yet: drawing these through the pack's own `gbuffers_line`,
+`gbuffers_weather`, `gbuffers_clouds`, `gbuffers_damagedblock` and
+`gbuffers_entities_translucent` (so they get its lighting and fog), and
+entities' own LabPBR maps.
 
 ## GPU profile: small BAR, Reflex, Anti-Lag
 
