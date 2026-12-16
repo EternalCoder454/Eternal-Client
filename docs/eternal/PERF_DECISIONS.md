@@ -421,7 +421,13 @@ launches, 2026-12-16): the whole start, from the installation line to the
 chunk arenas, takes about 0.4 s; block models bake in 31-32 ms (1,217
 blocks) and item models in 9-10 ms (931 models). Lazy baking could save at
 most about 40 ms once, and would move that cost into the first frames that
-meet each block (meshing would wait on a bake), so it was not built. The
+meet each block (meshing would wait on a bake), so it was not built.
+Memory, measured again 2026-12-16 on the owner's request: the baked quads
+are about 10 MB (86,376 block-model quads in 8,596 models, 9,212 item-model
+quads, 108 bytes each). Baking lazily needs the model and blockstate JSON
+kept (3.2 MB) and a lock around the model loader for the mesher threads,
+and a world meshes most common blocks early, so the saving would be a few
+MB. Still not built; shrinking `BakedQuad` would save more. The
 30-second gap before "Atlas built" in harness logs is the test runner's own
 wait, not the client.
 
