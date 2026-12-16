@@ -42,6 +42,7 @@ impl ChatState {
             hit_regions: Vec::new(),
             suggestion_regions: Vec::new(),
             queue_region: None,
+            pending_suggestion: None,
             last_suggestion_cursor: None,
             modal: None,
             modal_buttons: Vec::new(),

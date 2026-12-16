@@ -150,7 +150,7 @@ pub fn update_game(
     let disconnect_reason =
         core.drain_network_events(connection, None, &mut gfx.renderer, &gfx.window, game);
     crate::app::pack_options::sync_resource_packs(core);
-    if let Some(reason) = disconnect_reason {
+    if let Some(reason) = disconnect_reason.or_else(|| game.dialog_disconnect.take()) {
         return GameUpdateResult::Disconnected { reason };
     }
 

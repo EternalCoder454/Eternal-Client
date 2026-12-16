@@ -1,0 +1,51 @@
+# Server dialog pieces: an item widget draws its stack's durability bar, a
+# footer button with a label wider than itself scrolls it, and the warning
+# button opens vanilla's note about custom screens, which Back leaves.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = '/dialog show @s {type:"minecraft:notice",title:"Extras",body:[{type:"minecraft:item",item:{id:"minecraft:diamond_sword",components:{"minecraft:damage":900}}}],action:{label:"A label far too long to fit inside this small button",width:80}}'
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "item_and_label"
+
+# The warning button sits right of the title.
+[[step]]
+cursor = [342, 17]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "warning"
+
+[[step]]
+differ_screenshots = ["item_and_label", "warning"]
+min_differing_pixels = 2000
+
+# Back returns to the dialog. (A real Escape does too, through the
+# dialog's key handler, which the harness's key presses don't reach.)
+[[step]]
+cursor = [398, 239]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "back"
+
+[[step]]
+differ_screenshots = ["warning", "back"]
+min_differing_pixels = 2000

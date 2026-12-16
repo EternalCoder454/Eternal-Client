@@ -138,6 +138,20 @@ pub(crate) fn settle_server_dialog(
             game.open_server_dialog(reference);
             (false, None)
         }
+        // `Screen.defaultHandleClickEvent`: into the chat under the dialog
+        // (if any), then the dialog's after-action.
+        Some(ServerDialogAction::SuggestCommand(text)) => {
+            game.chat.suggest(text);
+            (true, None)
+        }
+        // `DialogScreen.WarningScreen`'s Disconnect.
+        Some(ServerDialogAction::Disconnect(reason)) => {
+            game.server_dialog = None;
+            game.dialog_disconnect = Some(eternal_text::chat_component::ComponentText::plain_text(
+                &reason,
+            ));
+            return;
+        }
     };
     if activate && let Some(dialog) = game.server_dialog.as_mut() {
         dialog.activate();

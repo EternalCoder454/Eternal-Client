@@ -443,6 +443,9 @@ pub struct ChatState {
     /// Physical rectangles of the visible command-suggestion rows.
     suggestion_regions: Vec<(usize, [f32; 4])>,
     queue_region: Option<[f32; 4]>,
+    /// A dialog's `suggest_command` for the chat under it
+    /// (`ChatScreen.insertText`), set into the input at the next build.
+    pending_suggestion: Option<String>,
     last_suggestion_cursor: Option<(f32, f32)>,
     modal: Option<ChatModal>,
     /// The modal's button rectangles as last drawn; a click only counts once

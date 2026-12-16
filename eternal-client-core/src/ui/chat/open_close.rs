@@ -29,6 +29,14 @@ impl ChatState {
         self.open
     }
 
+    /// Vanilla `ChatScreen.insertText(text, true)`, which a dialog's
+    /// `suggest_command` runs on the chat it returns to: replaces the input.
+    pub fn suggest(&mut self, text: String) {
+        if self.open {
+            self.pending_suggestion = Some(text);
+        }
+    }
+
     pub fn is_in_bed(&self) -> bool {
         self.open && self.in_bed
     }

@@ -70,6 +70,10 @@ pub enum ServerDialogAction {
         id: String,
         payload: Option<simdnbt::owned::NbtTag>,
     },
+    /// The warning screen's Disconnect, with the reason vanilla gives.
+    Disconnect(Component),
+    /// `suggest_command`: the text for the screen the dialog returns to.
+    SuggestCommand(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +193,9 @@ struct DialogItem {
     /// The raw `components` tag, so the tooltip's own components keep what
     /// the JSON shape loses.
     components: Option<NbtCompound>,
+    /// The stack itself, for its model, durability bar and cooldown; `None`
+    /// when its components name entries only the server's registries hold.
+    stack: Option<pomme_item::ItemStackData>,
 }
 
 impl DialogItem {
@@ -491,6 +498,9 @@ pub struct ServerDialogState {
     slider_can_change_value: bool,
     /// The `CycleButton` the cursor was over when the frame was built.
     wheel_target: Option<usize>,
+    /// `DialogScreen.WarningScreen`, opened from the warning button over the
+    /// dialog.
+    warning_open: bool,
 }
 
 /// Where keyboard focus can sit, in the order vanilla's Tab walks the screen
@@ -544,6 +554,7 @@ impl ServerDialogState {
             click_sound: false,
             slider_can_change_value: false,
             wheel_target: None,
+            warning_open: false,
         })
     }
 
@@ -643,6 +654,9 @@ impl ServerDialogState {
     }
 
     pub fn handle_escape(&mut self) -> Option<ServerDialogAction> {
+        if std::mem::take(&mut self.warning_open) {
+            return None;
+        }
         match &self.mode {
             // `shouldCloseOnEsc` is the Back button's `active`.
             DialogMode::Waiting { ticks, .. } => {
@@ -683,7 +697,12 @@ impl ServerDialogState {
         let w = screen_w / gs;
         let h = screen_h / gs;
         let cursor = (input.cursor.0 / gs, input.cursor.1 / gs);
-        let mut draw = Draw { gs, elements };
+        let label_w = |spans: &[TextSpan]| m.spans_w(spans);
+        let mut draw = Draw {
+            gs,
+            elements,
+            label_w: Some(&label_w),
+        };
         common::push_menu_background(draw.elements, screen_w, screen_h);
 
         if let DialogMode::Waiting {
@@ -708,6 +727,24 @@ impl ServerDialogState {
                 self.mode = DialogMode::Finished;
             }
             return None;
+        }
+        if self.warning_open {
+            return match build_warning(draw, w, h, cursor, input.clicked, &m) {
+                Some(WarningChoice::Disconnect) => {
+                    self.click_sound = true;
+                    self.warning_open = false;
+                    Some(ServerDialogAction::Disconnect(Component::translate(
+                        "menu.custom_screen_info.disconnect",
+                        Vec::new(),
+                    )))
+                }
+                Some(WarningChoice::Back) => {
+                    self.click_sound = true;
+                    self.warning_open = false;
+                    None
+                }
+                None => None,
+            };
         }
         let DialogMode::Dialog(dialog) = &mut self.mode else {
             return None;
@@ -776,8 +813,7 @@ impl ServerDialogState {
         }
         if focus.pressed(warning_hovered, warning_focused) {
             self.click_sound = true;
-            // TODO: vanilla opens `DialogScreen.WarningScreen`, which offers
-            // to disconnect; Pomme only shows the tooltip.
+            self.warning_open = true;
         }
 
         // Body, clipped and scrolled by the container.
@@ -982,11 +1018,9 @@ fn click_to_action(click: ClickEvent) -> Option<ServerDialogAction> {
             common::set_clipboard(&value);
             None
         }
-        // TODO: `suggest_command` inserts into the screen the dialog returns
-        // to, which is the chat screen when the dialog was opened from chat;
-        // Pomme closes chat on the way in, so there is nothing to insert into.
+        ClickEvent::SuggestCommand(text) => Some(ServerDialogAction::SuggestCommand(text)),
         // `change_page` is book-only and only logs.
-        ClickEvent::SuggestCommand(_) | ClickEvent::ChangePage(_) => None,
+        ClickEvent::ChangePage(_) => None,
     }
 }
 
@@ -1388,12 +1422,33 @@ fn parse_item(node: &Node) -> Result<DialogItem, String> {
             raw = Some(components.compound()?);
         }
     }
+    let stack = stack_of(&id, count, raw.as_ref());
     Ok(DialogItem {
         id,
         count,
         template: Value::Object(template),
         components: raw,
+        stack,
     })
+}
+
+/// The stack a dialog item shows, through `ItemStack.OPTIONAL_CODEC`.
+fn stack_of(
+    id: &str,
+    count: i32,
+    components: Option<&NbtCompound>,
+) -> Option<pomme_item::ItemStackData> {
+    use simdnbt::owned::NbtTag;
+    let mut compound = NbtCompound::new();
+    compound.insert("id", NbtTag::String(id.into()));
+    compound.insert("count", NbtTag::Int(count));
+    if let Some(components) = components {
+        compound.insert("components", NbtTag::Compound(components.clone()));
+    }
+    match pomme_item::ItemStack::from_nbt(&compound, &pomme_item::hash::Unnamed)? {
+        pomme_item::ItemStack::Present(data) => Some(data),
+        pomme_item::ItemStack::Empty => None,
+    }
 }
 
 /// `PlainMessage.CODEC`: the message record, or a bare component at width 200.
@@ -1683,6 +1738,8 @@ impl Measure<'_> {
 struct Draw<'a> {
     gs: f32,
     elements: &'a mut Vec<MenuElement>,
+    /// A label's width in GUI units, for labels that scroll when too wide.
+    label_w: Option<&'a dyn Fn(&[TextSpan]) -> f32>,
 }
 
 impl Draw<'_> {
@@ -1690,6 +1747,7 @@ impl Draw<'_> {
         Draw {
             gs: self.gs,
             elements: self.elements,
+            label_w: self.label_w,
         }
     }
 
@@ -1731,14 +1789,33 @@ impl Draw<'_> {
             border: 3.0 * gs,
             tint: common::WHITE,
         });
-        // TODO: a label wider than the button scrolls in vanilla
-        // (`extractScrollingStringOverContents`, margin 2).
-        self.spans(
-            rect[0] + rect[2] / 2.0,
-            rect[1] + (rect[3] - common::FONT_SIZE) / 2.0 + 1.0 / gs,
-            format_component_spans(label, common::WHITE),
-            true,
-        );
+        let spans = format_component_spans(label, common::WHITE);
+        let y = rect[1] + (rect[3] - common::FONT_SIZE) / 2.0 + 1.0 / gs;
+        // `AbstractWidget.extractScrollingStringOverContents`: a label wider
+        // than the button, less a margin of 2, slides to and fro, clipped.
+        const MARGIN: f32 = 2.0;
+        let avail = rect[2] - 2.0 * MARGIN;
+        let width = self.label_w.map_or(0.0, |measure| measure(&spans));
+        if width > avail {
+            let max_scroll = width - avail;
+            let period = (f64::from(max_scroll) * 0.5).max(3.0);
+            let time = scroll_clock();
+            let alpha =
+                (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * time / period).cos()).sin()
+                    / 2.0
+                    + 0.5;
+            let left = rect[0] + MARGIN;
+            self.elements.push(MenuElement::ScissorPush {
+                x: left * gs,
+                y: rect[1] * gs,
+                w: avail * gs,
+                h: rect[3] * gs,
+            });
+            self.spans(left - alpha as f32 * max_scroll, y, spans, false);
+            self.elements.push(MenuElement::ScissorPop);
+            return;
+        }
+        self.spans(rect[0] + rect[2] / 2.0, y, spans, true);
     }
     /// `GuiGraphics.outline`: the one-unit frame a focused body widget draws
     /// around itself.
@@ -1780,16 +1857,22 @@ impl Draw<'_> {
             y: rect[1] * gs,
             w: common::SLOT_SIZE * gs,
             h: common::SLOT_SIZE * gs,
-            // TODO: the widget's stack, whose `item_model` vanilla draws.
             item_name: item.icon_name().to_owned(),
-            item_stack: None,
+            item_stack: item.stack.clone(),
             owner: None,
             item_tints: Vec::new(),
             tint: common::WHITE,
         });
-        // TODO: vanilla also draws the durability bar and the cooldown
-        // overlay; Pomme has no renderer for either yet.
-        if decorations && item.count != 1 {
+        if decorations && let Some(stack) = &item.stack {
+            common::push_item_decorations(
+                self.elements,
+                rect[0] * gs,
+                rect[1] * gs,
+                common::SLOT_SIZE * gs,
+                gs,
+                stack,
+            );
+        } else if decorations && item.count != 1 {
             common::push_item_count(
                 self.elements,
                 rect[0] * gs,
@@ -2031,6 +2114,69 @@ fn build_waiting(
     let hovered = active && common::hit_test(cursor, rect);
     draw.button(rect, &label, hovered);
     hovered && clicked
+}
+
+/// Seconds on vanilla's `Util.getMillis` clock, which every scrolling label
+/// shares.
+fn scroll_clock() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
+
+enum WarningChoice {
+    Disconnect,
+    Back,
+}
+
+/// `DialogScreen.WarningScreen`: the note about custom screens, with a way
+/// out of the server.
+fn build_warning(
+    mut draw: Draw,
+    w: f32,
+    h: f32,
+    cursor: (f32, f32),
+    clicked: bool,
+    m: &Measure,
+) -> Option<WarningChoice> {
+    const WIDTH: f32 = 310.0;
+    let title = Component::translate("menu.custom_screen_info.title", Vec::new());
+    let contents = Component::translate("menu.custom_screen_info.contents", Vec::new());
+    let lines = crate::ui::chat::wrapped_tooltip_lines(&contents, WIDTH, &|line| m.spans_w(line));
+    let body_h = LINE_H + 12.0 + lines.len() as f32 * LINE_H + 16.0 + BUTTON_H;
+    let mut y = ((h - body_h) / 2.0).max(8.0);
+    draw.spans(
+        w / 2.0,
+        y,
+        format_component_spans(&title, common::WHITE),
+        true,
+    );
+    y += LINE_H + 12.0;
+    for line in lines {
+        draw.spans(w / 2.0, y, line.spans, true);
+        y += LINE_H;
+    }
+    y += 16.0;
+    let button_w = 150.0;
+    let left = w / 2.0 - button_w - 4.0;
+    let disconnect = [left, y, button_w, BUTTON_H];
+    let back = [w / 2.0 + 4.0, y, button_w, BUTTON_H];
+    let over_disconnect = common::hit_test(cursor, disconnect);
+    let over_back = common::hit_test(cursor, back);
+    draw.button(
+        disconnect,
+        &Component::translate("menu.disconnect", Vec::new()),
+        over_disconnect,
+    );
+    draw.button(
+        back,
+        &Component::translate("gui.back", Vec::new()),
+        over_back,
+    );
+    match (clicked, over_disconnect, over_back) {
+        (true, true, _) => Some(WarningChoice::Disconnect),
+        (true, _, true) => Some(WarningChoice::Back),
+        _ => None,
+    }
 }
 
 /// `WaitingForResponseScreen.BUTTON_LABELS`: the seconds left are the

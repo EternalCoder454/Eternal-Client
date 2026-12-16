@@ -265,6 +265,19 @@ switches to Pomme's own Pomme and Bedrock themes. There is no narrator.
   `// Eternal:` in `app/input/mod.rs` (wheel), `ui/common.rs`, `ui/creative_inventory.rs`
   and `renderer/mod.rs`. In-game tests: `items/shulker_preview`, `items/tooltip_scroll`.
 
+## Server dialogs
+
+Vanilla 1.21.6+ dialogs (`ui/server_dialog.rs`, `DialogScreen`), opened by
+`/dialog` or the server. Item widgets draw the stack itself (its model,
+durability bar and cooldown) when its components read without the server's
+registries. Footer and list buttons whose label is wider than the button
+scroll it to and fro, clipped (`extractScrollingStringOverContents`). The
+warning button opens vanilla's note about custom screens (`WarningScreen`),
+whose Disconnect leaves the server with "Custom screen rejected" and whose
+Back (or Escape) returns to the dialog. A `suggest_command` click puts its
+text into the chat under the dialog, if chat was open, then applies the
+dialog's after-action. Tests: `ui/dialog_inputs`, `ui/dialog_extras`.
+
 ## Advancements and statistics
 
 - **Advancements**, in the style of the Better Advancements mod

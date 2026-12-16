@@ -252,6 +252,7 @@ impl GameState {
             boss_darken: [0.0; 2],
             darkness_blend: [0.0; 2],
             water_vision_time: 0,
+            dialog_disconnect: None,
             deterministic: false,
             hold_packets: false,
             bundle: Default::default(),

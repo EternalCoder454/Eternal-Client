@@ -439,6 +439,9 @@ impl ChatState {
             let text_x = INPUT_X * gs;
             let inner_w = screen_w - text_x;
             let wf = |s: &str| text_width_fn(s, ui_fs);
+            if let Some(text) = self.pending_suggestion.take() {
+                self.set_input_value(&text, inner_w, &wf, command_tree);
+            }
             let info = self.input.render_info(inner_w, true, &wf);
             let shown = &self.input.value()[info.display_start..info.display_end];
 

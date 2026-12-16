@@ -480,6 +480,9 @@ pub struct GameState {
     pub darkness_blend: [f32; 2],
     /// Vanilla `LocalPlayer.waterVisionTime`.
     pub water_vision_time: i32,
+    /// The reason a server dialog's warning screen disconnected with, which
+    /// the next frame leaves the server for.
+    pub dialog_disconnect: Option<String>,
     /// Set by the test harness's `deterministic` step.
     pub deterministic: bool,
     /// Set by the test harness's `hold_packets` step: incoming packets wait,
