@@ -1,0 +1,213 @@
+# Eternal: MineTanki's arena maps are item displays of `<map>/g<n>`
+# items, each picking one of ~100 tinted map piece models by a
+# custom_model_data string. Needs the git-ignored `MineTanki_test.zip`
+# fixture in `fixtures/resourcepacks/`.
+
+[[step]]
+wait_ms = 2000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 6000 -50 6000 0 30"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+option = { resource_pack = "MineTanki_test.zip" }
+
+[[step]]
+wait_ms = 20000
+
+[[step]]
+chat = "/summon item_display 5994 -55 6008 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5994 -55 6012 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5994 -55 6016 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5994 -55 6020 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5998 -55 6008 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5998 -55 6012 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5998 -55 6016 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5998 -55 6020 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6002 -55 6008 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"8\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6002 -55 6012 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"9\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6002 -55 6016 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"10\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6002 -55 6020 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"11\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6006 -55 6008 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"12\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6006 -55 6012 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"13\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6006 -55 6016 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"14\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 6006 -55 6020 {item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"15\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5952 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5968 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 5984 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6000 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6016 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"2\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6032 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"3\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6010 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"4\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6026 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"5\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6042 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"6\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6058 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"7\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6074 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"0\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+chat = "/summon item_display 6048 -59 6090 {brightness:{block:9,sky:15},item:{id:\"minecraft:paper\",components:{\"minecraft:item_model\":\"minetanki:sandbox/g0\",\"minecraft:custom_model_data\":{strings:[\"1\"]}}},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[32f,32f,32f]}}"
+
+[[step]]
+wait_ms = 4000
+
+[[step]]
+screenshot = "map_pieces"
+
+[[step]]
+chat = "/tp @s 6000 -40 5990 0 25"
+
+[[step]]
+wait_ms = 3000
+
+[[step]]
+screenshot = "map_bright_far"
+
