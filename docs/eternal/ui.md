@@ -345,3 +345,9 @@ still finds `Name...`. Settings rows, headings, page titles, sidebar tabs,
 search results, the Done button and every `push_button_label` button draw the
 translated text, while clicks and the test harness keep matching the English
 label. Test: `ui/eternal_settings_language` (German).
+
+The UI node tree (`eternal-gui`) does the same: `Content::translated` makes a
+text node from an English label, and a plugin's `text` edit is shown in the
+player's language where a language file has it. Node text is measured as it
+is drawn, right-to-left runs reordered and Arabic letters joined, so a
+column's width fits the shaped text.

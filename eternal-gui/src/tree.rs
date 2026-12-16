@@ -167,6 +167,17 @@ impl Content {
         }
     }
 
+    /// Text in the player's language: an Eternal label in English, looked
+    /// up like the menus' (`eternal_text::lang::ui_str`), so a language
+    /// file or resource pack can translate what a node or plugin shows.
+    pub fn translated(english: &str, color: Color, shadow: bool) -> Self {
+        Self::text(
+            eternal_text::lang::ui_str(english).into_owned(),
+            color,
+            shadow,
+        )
+    }
+
     /// Its text, if it has any.
     pub fn plain_text(&self) -> Option<String> {
         match self {
@@ -298,7 +309,17 @@ fn content_size(content: &Content, m: &Metrics) -> (f32, f32) {
     match content {
         Content::None | Content::Rect { .. } => (0.0, 0.0),
         Content::Text { spans, .. } => {
-            let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+            // Measured as drawn: right-to-left runs reordered and Arabic
+            // joined into presentation forms, whose glyphs have their own
+            // widths.
+            let spans: Vec<TextSpan> = spans
+                .iter()
+                .map(|span| TextSpan::new(span.text.clone(), span.color))
+                .collect();
+            let text: String = eternal_text::text::font_spans(&spans)
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect();
             (
                 (m.text_width)(&text, m.font_size * m.gs) / m.gs,
                 m.line_height,
@@ -546,6 +567,16 @@ mod tests {
 
     fn line(id: &str, text: &str) -> Node {
         Node::new(id).content(Content::text(text, [1.0; 4], false))
+    }
+
+    #[test]
+    fn arabic_text_is_measured_as_it_is_drawn_joined() {
+        // A lam then an alef join into one ligature glyph when drawn.
+        let joined = Content::text("\u{0644}\u{0627}", [1.0; 4], false);
+        let (w, _) = content_size(&joined, &metrics());
+        // The test width counts UTF-8 bytes: the ligature U+FEFB is 3 bytes
+        // where the two letters are 4, at 16 px font over a GUI scale of 2.
+        assert_eq!(w, 3.0 * 16.0 * 0.75 / 2.0);
     }
 
     #[test]

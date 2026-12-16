@@ -42,7 +42,8 @@ pub enum Action {
     Scale(f32),
     /// Text colour, a fill's colour or a sprite's tint.
     Color(Color),
-    /// Replaces the text, keeping the first colour.
+    /// Replaces the text, keeping the first colour. English is shown in the
+    /// player's language where a language file has it.
     Text(String),
     /// Draws a node over the surface, placed by its own anchor and offset
     /// against the whole screen. The target is ignored.
@@ -170,7 +171,7 @@ pub fn apply_to_tree(surface: &str, root: &mut Node) {
                     if let Content::Text { spans, .. } = &mut node.content {
                         let color = spans.first().map_or([1.0; 4], |s| s.color);
                         *spans = vec![SpanSpec {
-                            text: text.clone(),
+                            text: eternal_text::lang::ui_str(text).into_owned(),
                             color,
                         }];
                     }
@@ -224,7 +225,7 @@ pub(crate) fn apply_to_elements(
                         }
                     }
                     Action::Color(color) => set_color(element, *color),
-                    Action::Text(text) => set_text(element, text),
+                    Action::Text(text) => set_text(element, &eternal_text::lang::ui_str(text)),
                     Action::Insert(_) => {}
                 }
             }
@@ -258,7 +259,7 @@ pub(crate) fn apply_to_elements(
                     }
                 }
                 Action::Color(color) => set_color(element, *color),
-                Action::Text(text) => set_text(element, text),
+                Action::Text(text) => set_text(element, &eternal_text::lang::ui_str(text)),
                 Action::Insert(_) => {}
             }
         }
