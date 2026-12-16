@@ -1785,11 +1785,16 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "eternal-core",
+ "eternal-resources",
  "eternal-rhi",
  "eternal-world",
  "glam",
  "pomme-registry",
+ "regex",
  "serde",
+ "serde_json",
+ "tracing",
+ "uuid 1.29.3",
 ]
 
 [[package]]
@@ -1833,7 +1838,9 @@ name = "eternal-resources"
 version = "0.1.0"
 dependencies = [
  "eternal-http",
+ "eternal-image",
  "flate2",
+ "image",
  "pomme-protocol",
  "pomme-text",
  "regex",

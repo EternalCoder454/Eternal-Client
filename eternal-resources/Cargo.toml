@@ -7,6 +7,8 @@ description = "Resource and data packs: sources, metadata, overlays, the vanilla
 
 [dependencies]
 eternal-http = { path = "../eternal-http" }
+eternal-image = { path = "../eternal-image" }
+image = "0.25"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 pomme-protocol = { path = "../pomme-protocol" }
 pomme-text = { path = "../pomme-text" }

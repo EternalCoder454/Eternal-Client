@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AssetId<'a> {
+pub struct AssetId<'a> {
     pub namespace: &'a str,
     pub path: &'a str,
 }
@@ -21,11 +21,8 @@ impl<'a> AssetId<'a> {
         self,
         category: &str,
         suffix: &str,
-    ) -> Result<crate::resources::ResourceId, crate::resources::ResourceError> {
-        crate::resources::ResourceId::from_parts(
-            self.namespace,
-            &format!("{category}/{}{suffix}", self.path),
-        )
+    ) -> Result<crate::ResourceId, crate::ResourceError> {
+        crate::ResourceId::from_parts(self.namespace, &format!("{category}/{}{suffix}", self.path))
     }
 
     pub fn canonical(self) -> String {
@@ -39,7 +36,7 @@ impl<'a> AssetId<'a> {
 
 /// `Identifier.toString` omits the default namespace, so ids written either
 /// way compare equal once stripped.
-pub(crate) fn strip_default_namespace(value: &str) -> &str {
+pub fn strip_default_namespace(value: &str) -> &str {
     value.strip_prefix("minecraft:").unwrap_or(value)
 }
 
@@ -47,9 +44,9 @@ pub(crate) fn strip_default_namespace(value: &str) -> &str {
 pub use eternal_image::{load_image_bytes, png_size_ignoring_checksums};
 
 pub fn resource_content(
-    resources: &dyn crate::resources::ResourceManager,
-    id: &crate::resources::ResourceId,
-) -> std::io::Result<crate::resources::ResourceContent> {
+    resources: &dyn crate::ResourceManager,
+    id: &crate::ResourceId,
+) -> std::io::Result<crate::ResourceContent> {
     resources
         .get_resource(id)?
         .map(|resource| resource.content().clone())
@@ -62,8 +59,8 @@ pub fn resource_content(
 }
 
 pub fn load_resource_image(
-    resources: &dyn crate::resources::ResourceManager,
-    id: &crate::resources::ResourceId,
+    resources: &dyn crate::ResourceManager,
+    id: &crate::ResourceId,
 ) -> Result<image::DynamicImage, image::ImageError> {
     use std::io::Read;
     let content = resource_content(resources, id).map_err(image::ImageError::IoError)?;

@@ -9,7 +9,7 @@
 
 use glam::Vec3;
 
-use crate::renderer::entity_model::EntityPart;
+use crate::entity_model::EntityPart;
 
 /// The index of a bare animation-only `root` among `parts[n..]`, if any.
 fn pseudo_root(parts: &[EntityPart], n: usize) -> Option<usize> {

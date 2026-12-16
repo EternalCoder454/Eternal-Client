@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde::de::{MapAccess, Visitor};
 
 use super::cem::{self, JemModel};
-use crate::renderer::entity_model::{BakedEntityModel, PartAnim};
+use crate::entity_model::{BakedEntityModel, PartAnim};
 
 /// One `animations` block's entries, in file order.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -852,7 +852,7 @@ struct Store {
 }
 
 /// Eternal: part `i`'s pivot from the model's origin.
-fn absolute_pivot(parts: &[crate::renderer::entity_model::EntityPart], mut i: usize) -> Vec3 {
+fn absolute_pivot(parts: &[crate::entity_model::EntityPart], mut i: usize) -> Vec3 {
     let mut p = Vec3::ZERO;
     loop {
         p += parts[i].offset;
@@ -876,11 +876,7 @@ fn unscaled_pivot(model: &BakedEntityModel, mut i: usize) -> Vec3 {
             }
             None => {
                 let k = model.part_scales.get(i).copied().unwrap_or(1.0);
-                let rebase = Vec3::new(
-                    0.0,
-                    crate::renderer::entity_model::MODEL_REBASE_Y * (1.0 - k),
-                    0.0,
-                );
+                let rebase = Vec3::new(0.0, crate::entity_model::MODEL_REBASE_Y * (1.0 - k), 0.0);
                 let offset = if k == 0.0 {
                     part.offset
                 } else {
@@ -1478,7 +1474,7 @@ fn call(f: Func, a: &[f32], rng: &mut u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::entity_model::bake_pig_model;
+    use crate::entity_model::bake_pig_model;
 
     fn eval(src: &str) -> f32 {
         eval_with(src, &Inputs::default())
@@ -1786,7 +1782,7 @@ mod tests {
              "boxes": [{"coordinates": [-4, 24, -4, 8, 10, 8], "textureOffset": [0, 0]}]}
         ]}"#;
         let jem = super::super::cem::parse_jem(VILLAGER, &|_| None).unwrap();
-        let vanilla = crate::renderer::entity_model::bake_villager_model(false);
+        let vanilla = crate::entity_model::bake_villager_model(false);
         let model = super::super::cem::apply(&jem, &vanilla).unwrap();
         let anims = compile_over(&jem, &model, Some(&vanilla)).unwrap();
         let mut anim = PartAnim::default();

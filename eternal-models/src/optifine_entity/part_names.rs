@@ -8,7 +8,7 @@
 //! silverfish, endermite, magma cube, snow golem and turtle egg went
 //! missing.
 
-use crate::renderer::entity_model::EntityPart;
+use crate::entity_model::EntityPart;
 
 /// The vanilla part OptiFine's `name` means on this mob, if the mob names
 /// it its own way.
@@ -91,8 +91,9 @@ pub fn by_mob(parts: &[EntityPart], name: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use glam::Vec3;
+
+    use super::*;
 
     fn model(names: &[&str]) -> Vec<EntityPart> {
         names
@@ -117,7 +118,13 @@ mod tests {
         assert_eq!(by_mob(&guardian, "spine2"), Some(2));
         assert_eq!(by_mob(&guardian, "tail1"), Some(3));
         assert_eq!(by_mob(&guardian, "spine0"), None);
-        let spider = model(&["head", "body0", "body1", "right_front_leg", "right_middle_hind_leg"]);
+        let spider = model(&[
+            "head",
+            "body0",
+            "body1",
+            "right_front_leg",
+            "right_middle_hind_leg",
+        ]);
         assert_eq!(by_mob(&spider, "body"), Some(2));
         assert_eq!(by_mob(&spider, "leg3"), Some(4));
         assert_eq!(by_mob(&spider, "leg7"), Some(3));

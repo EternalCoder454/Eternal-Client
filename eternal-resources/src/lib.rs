@@ -26,6 +26,7 @@
 //! application-thread-local; selected ResourceContent handles and their owned
 //! readers can move across threads.
 
+pub mod assets;
 pub mod managers;
 pub mod pack_resources;
 pub mod packs;

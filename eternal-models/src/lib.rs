@@ -5,3 +5,4 @@
 pub mod block_entity_model;
 pub mod block_entity_model_more;
 pub mod entity_model;
+pub mod optifine_entity;

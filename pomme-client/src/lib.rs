@@ -14,9 +14,9 @@ pub const WORDMARK: &str = "Eternal";
 mod account;
 mod app;
 mod args;
-mod assets;
+use eternal_audio as audio;
 use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
-use eternal_audio as audio; // Eternal: its own crate (2026-12-15)
+pub(crate) use eternal_resources::assets; // Eternal: in eternal-resources // Eternal: its own crate (2026-12-15)
 mod benchmark;
 mod chat_component;
 #[cfg(feature = "cpu-bench")]

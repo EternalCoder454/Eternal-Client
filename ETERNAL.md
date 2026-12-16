@@ -1351,6 +1351,11 @@ their old paths so callers don't change:
   table), `wrap_degrees`, `unorm_to_u16`/`pack_uv` into `eternal_core::util`;
   `FlightSample`, `is_raft`, `is_chest_boat` and `PlayerModelPart` into
   `eternal_models::entity_model` (re-exported where they were).
+  Since also `renderer/optifine_entity/` (CEM models, `.jpm` animation,
+  random/emissive texture rules) as `eternal_models::optifine_entity`; the
+  client keeps `living.rs` (the random-texture choice, which reads the
+  game's live state) in its own `renderer/optifine_entity/mod.rs`, which
+  glob re-exports the rest. `assets.rs` moved to `eternal_resources::assets`.
 - **`eternal-net`**: protocol-side code with no client state:
   `net/translate/` (older servers' wire to and from 26.4) and
   `net/commands.rs` (the command tree; its test nodes are

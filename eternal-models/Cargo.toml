@@ -8,8 +8,13 @@ description = "The client's vanilla entity and block-entity models: part trees, 
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 eternal-core = { path = "../eternal-core" }
+eternal-resources = { path = "../eternal-resources" }
 eternal-rhi = { path = "../eternal-rhi" }
 eternal-world = { path = "../eternal-world" }
 glam = { workspace = true }
 pomme-registry = { path = "../pomme-registry" }
+regex = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }

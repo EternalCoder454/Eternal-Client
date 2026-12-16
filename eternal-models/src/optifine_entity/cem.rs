@@ -19,7 +19,7 @@
 use glam::Vec3;
 use serde_json::Value;
 
-use crate::renderer::entity_model::{
+use crate::entity_model::{
     BakedEntityModel, EntityPart, EntityVertex, ModelConvention, ModelCube, cube_face_normal,
     cube_face_positions, cube_face_uvs, push_face,
 };
@@ -609,7 +609,7 @@ fn emit_boxes(node: &Node, shift: Vec3, [tw, th]: [f32; 2], out: &mut Vec<Entity
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::entity_model::bake_pig_model;
+    use crate::entity_model::bake_pig_model;
 
     const PIG: &str = r#"{
         "texture": "textures/entity/pig/fancy_pig.png",
@@ -798,7 +798,7 @@ mod tests {
     /// sets it.
     #[test]
     fn an_empty_entry_keeps_the_vanilla_pivot() {
-        let vanilla = crate::renderer::entity_model::bake_donkey_model(1.0, false);
+        let vanilla = crate::entity_model::bake_donkey_model(1.0, false);
         let jem = parse_jem(
             r#"{"models": [
                 {"part": "root", "id": "root", "invertAxis": "xy", "translate": [0, 0, 0]},
@@ -817,7 +817,7 @@ mod tests {
     /// a humanoid whose hat is drawn inside `head` needs it as its own part.
     #[test]
     fn headwear_splits_off_a_humanoids_hat() {
-        use crate::renderer::entity_model::bake_zombie_model;
+        use crate::entity_model::bake_zombie_model;
         let vanilla = bake_zombie_model();
         assert!(vanilla.parts.iter().all(|p| p.name != "hat"));
         let j = parse_jem(
@@ -893,7 +893,7 @@ mod tests {
             {"part": "headwear", "id": "headwear", "invertAxis": "xy", "translate": [0, 0, 0]}
         ]}"#;
         let jem = parse_jem(WITCH, &|_| None).unwrap();
-        let vanilla = crate::renderer::entity_model::bake_witch_model();
+        let vanilla = crate::entity_model::bake_witch_model();
         let m = apply(&jem, &vanilla).unwrap();
         for name in ["hat", "hat2", "hat3", "hat4"] {
             let i = m.parts.iter().position(|p| p.name == name).unwrap();
