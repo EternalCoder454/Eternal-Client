@@ -1,0 +1,101 @@
+# Vanilla's fog environments: lava (orange, a block out), powder snow (pale
+# blue, two blocks), blindness (black, five blocks) and night vision
+# (brightened fog).
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/tp @s 1000.5 -60 1000.5 0 0"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+# The server has the spot loaded once its ground has arrived.
+[[step]]
+expect = { block = "grass_block", at = [1000, -61, 1000] }
+timeout_ms = 30000
+
+[[step]]
+look_at = [1000.5, -59, 1010.5]
+
+[[step]]
+screenshot = "air"
+
+[[step]]
+chat = "/effect give @s fire_resistance infinite 0 true"
+
+[[step]]
+chat = "/fill 999 -60 999 1001 -58 1001 minecraft:lava"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "lava"
+
+[[step]]
+chat = "/fill 999 -60 999 1001 -58 1001 minecraft:powder_snow"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "powder_snow"
+
+[[step]]
+chat = "/fill 999 -60 999 1001 -58 1001 minecraft:air"
+
+[[step]]
+chat = "/effect give @s blindness infinite 0 true"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "blindness"
+
+[[step]]
+chat = "/effect clear @s blindness"
+
+[[step]]
+chat = "/time set midnight"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "night"
+
+[[step]]
+chat = "/effect give @s night_vision infinite 0 true"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+screenshot = "night_vision"
+
+[[step]]
+differ_screenshots = ["air", "lava"]
+min_differing_pixels = 100000
+
+[[step]]
+differ_screenshots = ["lava", "powder_snow"]
+min_differing_pixels = 100000
+
+[[step]]
+differ_screenshots = ["air", "blindness"]
+min_differing_pixels = 100000
+
+[[step]]
+differ_screenshots = ["night", "night_vision"]
+min_differing_pixels = 100000

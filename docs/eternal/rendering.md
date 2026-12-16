@@ -101,6 +101,20 @@ Anti-Lag (`VK_AMD_anti_lag`) pace frames when the driver offers them.
   Pixels: vanilla shots match within noise; native shots differ only on
   waving leaves and drifting cloud edges (time-driven), not on terrain.
 
+- **Fog environments and screen effects** (`renderer/fog.rs`
+  `frame_fog_color`, `effect_fog`; the client's `fog_effects`,
+  `lightmap_info`, `tick_screen_effects`): vanilla's `FOG_ENVIRONMENTS` in
+  order. Lava fogs orange a block out (5 with fire resistance, half the
+  render distance for spectators), powder snow pale blue at 2 blocks,
+  blindness black to 5 blocks (fading back over its last second), darkness
+  to 15 blocks with its 22-tick blend, then water and the atmosphere. A boss
+  bar's `create_world_fog` pulls the atmosphere in, its `darken_screen`
+  dims fog and lightmap (`darkenWorldAmount`, +0.05 a tick, -0.0125 after);
+  night vision brightens fog and lightmap (flickering over its last ten
+  seconds); darkness pulses the lightmap and lowers the gamma. A shader pack
+  sees `isEyeInWater` 2 and 3, `nightVision` and `darknessFactor`. Test:
+  `world/effect_fog`. Not yet: the water vision ramp.
+
 - **Single-biome tint fast path** (`renderer/chunk/mesher/uniform_tints.rs`, `// Eternal:` hooks in `mesher.rs`): when every biome cell a column's Biome Blend can read is one biome, grass, foliage, dry foliage and water tints are computed once per column instead of blended per face (swamp grass, which varies by position, still blends). Mesh hashes are identical; unit tests put one different cell at every corner and Y edge of the kernel's reach at radius 0, 2 and 7 and check the slow path takes over, and one just outside keeps the fast path. `--cpu-bench mesh`: foliage at blend 7 9.8 → 1.6 ms, plains at blend 2 1.36 → 0.56 ms. `POMME_BENCH_BLEND=<r>` sets the radius for benches and mesh hashes.
 
 - **Slime's inner cube isn't shadowed by slime** (`block_lighter.rs`

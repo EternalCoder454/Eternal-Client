@@ -472,6 +472,12 @@ pub struct GameState {
     pub biome_weights: eternal_game::world::environment::BiomeWeights,
     /// Vanilla `LightmapRenderStateExtractor.blockLightFlicker`.
     pub block_light_flicker: f32,
+    /// Vanilla `GameRenderer.darkenWorldAmountO` and `darkenWorldAmount`:
+    /// a boss bar's world darkening, last tick and now.
+    pub boss_darken: [f32; 2],
+    /// The darkness effect's blend factor (`MobEffectInstance.BlendState`),
+    /// last tick and now.
+    pub darkness_blend: [f32; 2],
     /// Set by the test harness's `deterministic` step.
     pub deterministic: bool,
     /// Set by the test harness's `hold_packets` step: incoming packets wait,
@@ -639,17 +645,107 @@ fn sky_partial_tick(core: &AppCore) -> f32 {
 }
 
 /// Vanilla `LightmapRenderStateExtractor.extract`, which samples the
-/// attribute probe at the frame's partial tick.
-/// TODO: night vision, darkness, boss fog and the lightning and end flashes.
+/// attribute probe at the frame's partial tick: night vision, the darkness
+/// effect's pulse and dimmed gamma, and a boss's world darkening.
+/// TODO: the lightning and End flashes.
 fn lightmap_info(game: &GameState, brightness: f32, partial_tick: f32) -> LightmapInfo {
     let attributes = game.environment_probe.at(partial_tick);
     let with = |rgb: glam::Vec3, w: f32| rgb.extend(w).to_array();
+    let darkness = lerp_pair(game.darkness_blend, partial_tick);
+    // `calculateDarknessScale`, at the default Darkness Effect scale of 1.
+    let darkness_scale = (0.45 * darkness)
+        * ((game.tick_count as f32 - partial_tick) * std::f32::consts::PI * 0.025).cos();
     LightmapInfo {
         block_light_tint: with(attributes.block_light_tint, game.block_light_flicker + 1.4),
         sky_light_color: with(attributes.sky_light_color, attributes.sky_light_factor),
-        ambient_color: with(attributes.ambient_light_color, brightness),
-        night_vision_color: with(attributes.night_vision_color, 0.0),
+        // `getDarknessGamma`: the darkness effect takes from the gamma.
+        ambient_color: with(
+            attributes.ambient_light_color,
+            (brightness - darkness).max(0.0),
+        ),
+        night_vision_color: with(
+            attributes.night_vision_color,
+            night_vision_scale(game, partial_tick),
+        ),
+        darkness_scale: darkness_scale.max(0.0),
+        boss_overlay_world_darkening_factor: lerp_pair(game.boss_darken, partial_tick),
         ..bytemuck::Zeroable::zeroed()
+    }
+}
+
+fn lerp_pair([previous, now]: [f32; 2], partial_tick: f32) -> f32 {
+    previous + (now - previous) * partial_tick
+}
+
+/// Vanilla `GameRenderer.getNightVisionScale`: full, then flickering over
+/// the last ten seconds.
+pub(super) fn night_vision_scale(game: &GameState, partial_tick: f32) -> f32 {
+    match game.player.effects.duration("night_vision") {
+        None => 0.0,
+        Some(ticks) if ticks < 0 || ticks > 200 => 1.0,
+        Some(ticks) => {
+            0.7 + ((ticks as f32 - partial_tick) * std::f32::consts::PI * 0.2).sin() * 0.3
+        }
+    }
+}
+
+/// Vanilla `GameRenderer.tick`'s boss world darkening and the darkness
+/// effect's `BlendState.tick` (its 22-tick blend).
+fn tick_screen_effects(game: &mut GameState) {
+    let [_, darken] = game.boss_darken;
+    let next = if game.boss_bars.iter().any(|bar| bar.flags.darken_screen) {
+        (darken + 0.05).min(1.0)
+    } else {
+        (darken - 0.0125).max(0.0)
+    };
+    game.boss_darken = [darken, next];
+    let [_, blend] = game.darkness_blend;
+    let target = if game.player.effects.has("darkness") {
+        1.0
+    } else {
+        0.0
+    };
+    let step = 1.0 / 22.0;
+    let next = if blend < target {
+        (blend + step).min(target)
+    } else {
+        (blend - step).max(target)
+    };
+    game.darkness_blend = [blend, next];
+}
+
+/// What pulls the frame's fog in or tints it: the fluid at the camera
+/// (`Camera.getFluidInCamera`), blindness, darkness, night vision and boss
+/// bars.
+pub(super) fn fog_effects(
+    game: &GameState,
+    camera: glam::DVec3,
+    partial_tick: f32,
+) -> eternal_render::renderer::fog::FogEffects {
+    use eternal_render::renderer::fog::{CameraFluid, FogEffects};
+    let effects = &game.player.effects;
+    let [x, y, z] = camera.floor().as_ivec3().to_array();
+    let state = game.chunk_store.get_block_state(x, y, z);
+    let fluid = match game.block_registry.block_state_data(state).id() {
+        "lava" => CameraFluid::Lava,
+        "powder_snow" => CameraFluid::PowderSnow,
+        _ => CameraFluid::None,
+    };
+    FogEffects {
+        fluid,
+        spectator: eternal_game::player::is_spectator(game.player.game_mode),
+        fire_resistant: effects.has("fire_resistance"),
+        blindness: effects.duration("blindness").map_or(0.0, |ticks| {
+            if ticks < 0 {
+                1.0
+            } else {
+                (ticks as f32 / 20.0).min(1.0)
+            }
+        }),
+        darkness: lerp_pair(game.darkness_blend, partial_tick),
+        night_vision: night_vision_scale(game, partial_tick),
+        boss_darken: lerp_pair(game.boss_darken, partial_tick),
+        boss_fog: game.boss_bars.iter().any(|bar| bar.flags.create_world_fog),
     }
 }
 

@@ -1583,6 +1583,7 @@ pub fn update_game(
             < horizon
             && !game.player.eyes_in_water,
         cardinal_light: game.cardinal_light,
+        fog_effects: fog_effects(game, gfx.renderer.camera_render_position(), partial_tick),
         ..game.sky_state.clone()
     };
     if game.show_chunk_borders {

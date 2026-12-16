@@ -828,8 +828,7 @@ pub struct CameraUniform {
 
 // Vanilla FogType.WATER defaults (EnvironmentAttributes): color 0xFF050533,
 // start -8, end 96. Vanilla scales end by getWaterVision() (min 0.25); we use
-// vision = 1.0. TODO: water-vision ramp (fog brightens as the eyes adjust) and
-// lava fog.
+// vision = 1.0. TODO: water-vision ramp (fog brightens as the eyes adjust).
 pub const WATER_FOG_COLOR: [f32; 3] = [5.0 / 255.0, 5.0 / 255.0, 51.0 / 255.0];
 const WATER_FOG_START: f32 = -8.0;
 const WATER_FOG_END: f32 = 96.0;
@@ -880,6 +879,9 @@ impl CameraUniform {
         let (fog_start, fog_end, env_start, env_end, fog_rgb) = if camera.top_down().is_some() {
             let far = camera.depth_far;
             (far, far, far, far, fog_color)
+        } else if let Some((start, end, _)) = super::fog::effect_fog(&sky.fog_effects, blocks) {
+            // Lava, powder snow, blindness and darkness come before water.
+            (blocks - span, blocks, start, end, fog_color)
         } else if eyes_in_water {
             // Vanilla's water fog is the environmental pair; the
             // render-distance band still applies on top (FogRenderer always
@@ -889,8 +891,11 @@ impl CameraUniform {
                 blocks,
                 WATER_FOG_START,
                 WATER_FOG_END,
-                WATER_FOG_COLOR,
+                fog_color,
             )
+        } else if sky.fog_effects.boss_fog {
+            let (start, end) = super::fog::boss_fog(blocks);
+            (blocks - span, blocks, start, end, fog_color)
         } else {
             let attributes = &sky.attributes;
             (

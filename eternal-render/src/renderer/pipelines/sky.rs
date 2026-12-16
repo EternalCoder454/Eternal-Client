@@ -141,6 +141,8 @@ pub struct SkyState {
     pub fog_color: Vec3,
     /// The dimension's directional light, vanilla `Lighting.updateLevel`.
     pub cardinal_light: CardinalLightType,
+    /// What pulls the fog in or tints it besides the atmosphere.
+    pub fog_effects: crate::renderer::fog::FogEffects,
 }
 
 impl SkyState {
@@ -157,6 +159,7 @@ impl SkyState {
             dark_disc: false,
             fog_color: Vec3::ZERO,
             cardinal_light: CardinalLightType::Default,
+            fog_effects: Default::default(),
         }
     }
 
@@ -305,8 +308,14 @@ impl SkyPipeline {
         sky: &SkyState,
         render_distance: u32,
     ) {
-        // `AtmosphericFogEnvironment.setupFog`'s sky end.
-        let sky_fog_end = ((render_distance * 16) as f32).min(sky.attributes.sky_fog_end_distance);
+        // `AtmosphericFogEnvironment.setupFog`'s sky end, or the sky end of
+        // the lava, powder snow, blindness or darkness fog, or a boss's.
+        let blocks = (render_distance * 16) as f32;
+        let sky_fog_end = match crate::renderer::fog::effect_fog(&sky.fog_effects, blocks) {
+            Some((_, _, sky_end)) => sky_end,
+            None if sky.fog_effects.boss_fog => crate::renderer::fog::boss_fog(blocks).1,
+            None => blocks.min(sky.attributes.sky_fog_end_distance),
+        };
         let uniform = SkyUniform {
             view_proj: camera.sky_view_projection().to_cols_array_2d(),
             fog_color: sky.fog_color.extend(sky_fog_end).to_array(),

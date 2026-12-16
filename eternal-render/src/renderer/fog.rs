@@ -1,7 +1,8 @@
-//! Vanilla `FogRenderer.computeFogColor` for the atmosphere: the colour the
-//! world fogs to, the sky disc fades into at its rim, and the screen clears
-//! to. Colours are vanilla's sRGB values.
-//! TODO: boss darkening, night vision, and the lava and powder snow colours.
+//! Vanilla `FogRenderer.computeFogColor` and the fog environments
+//! (`FogRenderer.FOG_ENVIRONMENTS`): the colour the world fogs to, the sky
+//! disc fades into at its rim, and the screen clears to, and how close the
+//! fog comes in lava, powder snow, blindness and darkness. Colours are
+//! vanilla's sRGB values.
 
 use glam::{FloatExt, Vec3};
 
@@ -38,6 +39,117 @@ fn base_color(sky: &SkyState, forward: Vec3, render_distance: u32) -> Vec3 {
             .lerp(1.0, (sky_fog_end / 32.0).clamp(0.0, 1.0))
             .powf(0.25);
     fog.lerp(sky_color, mix)
+}
+
+/// What the camera is inside that replaces the atmosphere's fog (vanilla
+/// `FogType`; water keeps its own flag).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraFluid {
+    #[default]
+    None,
+    Lava,
+    PowderSnow,
+}
+
+/// What pulls the fog in or tints it besides the atmosphere.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FogEffects {
+    pub fluid: CameraFluid,
+    pub spectator: bool,
+    pub fire_resistant: bool,
+    /// Blindness: `min(1, duration / 20)`, 1 while infinite, 0 without.
+    pub blindness: f32,
+    /// The darkness effect's blend factor (`MobEffectInstance.BlendState`).
+    pub darkness: f32,
+    /// `GameRenderer.getNightVisionScale`, 0 without night vision.
+    pub night_vision: f32,
+    /// `GameRenderer.getBossOverlayWorldDarkening`.
+    pub boss_darken: f32,
+    /// A boss bar asks for world fog
+    /// (`BossHealthOverlay.shouldCreateWorldFog`).
+    pub boss_fog: bool,
+}
+
+/// `LavaFogEnvironment.getBaseColor`.
+pub const LAVA_FOG_COLOR: Vec3 = Vec3::new(0x99 as f32 / 255.0, 0x19 as f32 / 255.0, 0.0);
+/// `PowderSnowFogEnvironment.getBaseColor`.
+pub const POWDER_SNOW_FOG_COLOR: Vec3 = Vec3::new(
+    0x9F as f32 / 255.0,
+    0xBB as f32 / 255.0,
+    0xCC as f32 / 255.0,
+);
+
+/// The frame's fog colour: the environment's base colour (lava, powder
+/// snow, water or the atmosphere), darkened by the void, blindness and
+/// darkness except in lava and powder snow, dimmed by a boss's world
+/// darkening and brightened by night vision.
+pub fn frame_fog_color(
+    sky: &SkyState,
+    forward: Vec3,
+    render_distance: u32,
+    eyes_in_water: bool,
+) -> Vec3 {
+    let fx = &sky.fog_effects;
+    let (mut color, darkens) = match fx.fluid {
+        CameraFluid::Lava => (LAVA_FOG_COLOR, false),
+        CameraFluid::PowderSnow => (POWDER_SNOW_FOG_COLOR, false),
+        CameraFluid::None if eyes_in_water => (Vec3::from(super::camera::WATER_FOG_COLOR), true),
+        CameraFluid::None => (base_color(sky, forward, render_distance), true),
+    };
+    if darkens {
+        // The fog environments' `getModifiedDarkness`: blindness ending
+        // fades its black out over its last second, darkness by its blend.
+        let mut light = 1.0 - sky.void_darkness;
+        if fx.blindness > 0.0 {
+            light = light.min(1.0 - fx.blindness);
+        }
+        if fx.darkness > 0.0 {
+            light = light.min(1.0 - fx.darkness);
+        }
+        color *= light * light;
+    }
+    if fx.boss_darken > 0.0 {
+        color *= 1.0 - 0.3 * fx.boss_darken;
+    }
+    if fx.night_vision > 0.0 && fx.blindness == 0.0 && fx.darkness == 0.0 {
+        let brightest = color.max_element();
+        if brightest > 0.0 {
+            color = color.lerp(color / brightest, fx.night_vision);
+        }
+    }
+    color
+}
+
+/// The fog band of the environment that comes before water and the
+/// atmosphere: environmental start, end and the sky's end, in blocks.
+/// Lava, then powder snow, then blindness, then darkness, as vanilla's
+/// `FOG_ENVIRONMENTS` order them.
+pub fn effect_fog(fx: &FogEffects, render_blocks: f32) -> Option<(f32, f32, f32)> {
+    let spectator = (-8.0, render_blocks * 0.5);
+    let band = |(start, end): (f32, f32)| Some((start, end, end));
+    match fx.fluid {
+        CameraFluid::Lava if fx.spectator => return band(spectator),
+        CameraFluid::Lava if fx.fire_resistant => return band((0.0, 5.0)),
+        CameraFluid::Lava => return band((0.25, 1.0)),
+        CameraFluid::PowderSnow if fx.spectator => return band(spectator),
+        CameraFluid::PowderSnow => return band((0.0, 2.0)),
+        CameraFluid::None => {}
+    }
+    if fx.blindness > 0.0 {
+        let f = render_blocks.lerp(5.0, fx.blindness);
+        return Some((f * 0.25, f, f * 0.8));
+    }
+    if fx.darkness > 0.0 {
+        let f = render_blocks.lerp(15.0, fx.darkness);
+        return Some((f * 0.75, f, f));
+    }
+    None
+}
+
+/// `AtmosphericFogEnvironment.setupFog` while a boss bar asks for world
+/// fog: environmental start and end.
+pub fn boss_fog(render_blocks: f32) -> (f32, f32) {
+    (render_blocks * 0.05, render_blocks.min(192.0) * 0.5)
 }
 
 /// `AtmosphericFogEnvironment.applyWeatherDarken`.
@@ -93,6 +205,42 @@ mod tests {
         let away = fog_color(&sky, Vec3::X, 32);
         assert_eq!(away, rgb_hex(0xC0D8FF));
         assert_eq!(toward, rgb_hex(0xC0D8FF).lerp(rgb_hex(0xFFDA63), 0.5));
+    }
+
+    #[test]
+    fn lava_and_powder_snow_fog_close_in_and_take_their_colours() {
+        let mut sky = noon();
+        sky.fog_effects.fluid = CameraFluid::Lava;
+        assert_eq!(frame_fog_color(&sky, Vec3::Z, 12, false), LAVA_FOG_COLOR);
+        assert_eq!(effect_fog(&sky.fog_effects, 192.0), Some((0.25, 1.0, 1.0)));
+        sky.fog_effects.fire_resistant = true;
+        assert_eq!(effect_fog(&sky.fog_effects, 192.0), Some((0.0, 5.0, 5.0)));
+        sky.fog_effects.fluid = CameraFluid::PowderSnow;
+        assert_eq!(
+            frame_fog_color(&sky, Vec3::Z, 12, false),
+            POWDER_SNOW_FOG_COLOR
+        );
+        assert_eq!(effect_fog(&sky.fog_effects, 192.0), Some((0.0, 2.0, 2.0)));
+    }
+
+    #[test]
+    fn blindness_blacks_out_and_pulls_the_fog_to_five_blocks() {
+        let mut sky = noon();
+        sky.fog_effects.blindness = 1.0;
+        assert_eq!(frame_fog_color(&sky, Vec3::Z, 12, false), Vec3::ZERO);
+        assert_eq!(effect_fog(&sky.fog_effects, 192.0), Some((1.25, 5.0, 4.0)));
+        // Its last second fades back toward the render distance.
+        sky.fog_effects.blindness = 0.5;
+        let (_, end, _) = effect_fog(&sky.fog_effects, 192.0).unwrap();
+        assert_eq!(end, 98.5);
+    }
+
+    #[test]
+    fn night_vision_lifts_the_brightest_channel_to_full() {
+        let mut sky = noon();
+        sky.fog_effects.night_vision = 1.0;
+        let fog = frame_fog_color(&sky, Vec3::Z, 32, false);
+        assert!((fog.max_element() - 1.0).abs() < 1e-6);
     }
 
     #[test]

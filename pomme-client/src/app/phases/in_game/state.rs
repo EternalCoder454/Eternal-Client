@@ -249,6 +249,8 @@ impl GameState {
             environment_probe: Default::default(),
             biome_weights: Default::default(),
             block_light_flicker: 0.0,
+            boss_darken: [0.0; 2],
+            darkness_blend: [0.0; 2],
             deterministic: false,
             hold_packets: false,
             bundle: Default::default(),

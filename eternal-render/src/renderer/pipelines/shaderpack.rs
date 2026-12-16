@@ -361,7 +361,11 @@ pub struct PackFrame {
     pub far: f32,
     /// `eyeBrightness`: the eye's block and sky light, 0..240.
     pub eye_light: [f32; 2],
-    pub eye_in_water: bool,
+    /// `isEyeInWater`: 0 in air, 1 water, 2 lava, 3 powder snow.
+    pub eye_in_water: i32,
+    /// `nightVision` and `darknessFactor`.
+    pub night_vision: f32,
+    pub darkness: f32,
     pub screen_brightness: f32,
     /// The block atlas's width and height, in texels.
     pub atlas_size: u32,
@@ -3415,7 +3419,7 @@ impl UniformValues {
                 eye_brightness_smooth.map(|l| l.round() as i32),
             )),
         );
-        set("isEyeInWater", Value::Int(i32::from(data.eye_in_water)));
+        set("isEyeInWater", Value::Int(data.eye_in_water));
         set("blindness", Value::Float(data.world.blindness));
         set("eyeAltitude", Value::Float(camera.y as f32));
         // Eternal: Complementary's volumetric clouds sit at `cloudHeight`.
@@ -3432,8 +3436,8 @@ impl UniformValues {
         set("biome_precipitation", Value::Int(data.world.precipitation));
         set("temperature", Value::Float(data.world.temperature));
         set("rainfall", Value::Float(data.world.rainfall));
-        set("darknessFactor", Value::Float(0.0));
-        set("nightVision", Value::Float(0.0));
+        set("darknessFactor", Value::Float(data.darkness));
+        set("nightVision", Value::Float(data.night_vision));
         set("screenBrightness", Value::Float(data.screen_brightness));
         set("heldBlockLightValue", Value::Int(0));
         set("heldBlockLightValue2", Value::Int(0));

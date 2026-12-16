@@ -20,8 +20,9 @@ pub struct BossBar {
     pub color: u8,
     /// Wire ordinal: progress, then notched_6/10/12/20 (sprite index - 1).
     pub overlay: u8,
-    // TODO: darken_screen (lightmap tint), play_music (End boss music), and
-    // create_world_fog (fog pull-in, sky hidden) have no client effects yet.
+    /// `darken_screen` and `create_world_fog` drive the world's darkening
+    /// and fog (the in-game phase's `tick_screen_effects`, `fog_effects`).
+    /// TODO: `play_music`, the End boss music, once in-game music plays.
     pub flags: BossFlags,
 }
 
