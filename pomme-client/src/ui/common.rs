@@ -1,3 +1,4 @@
+pub use eternal_text::text::WHITE;
 use pomme_item::components::{CustomName, ItemName};
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_registry::tags::items::BUNDLES;
@@ -13,8 +14,6 @@ use crate::ui::bundle::Frac;
 use crate::ui::text::TextSpan;
 use crate::ui::text_edit::TextFieldRenderInfo;
 use crate::world::block::item_model::ItemHolder;
-
-pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub const FONT_SIZE: f32 = 8.0;
 /// Vanilla `Font.lineHeight`: one line of text plus its spacing.
 pub const LINE_HEIGHT: i32 = 9;
@@ -133,14 +132,7 @@ pub fn item_display_spans(
         })
 }
 
-pub const fn rgb(hex: u32) -> [f32; 4] {
-    [
-        ((hex >> 16) & 0xff) as f32 / 255.0,
-        ((hex >> 8) & 0xff) as f32 / 255.0,
-        (hex & 0xff) as f32 / 255.0,
-        1.0,
-    ]
-}
+pub use eternal_text::text::rgb;
 
 // TODO: the widget tooltips on the title, worlds, server and friends screens
 // still come through here; they belong on `push_widget_tooltip`.

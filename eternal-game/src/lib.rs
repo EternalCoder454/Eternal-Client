@@ -3,14 +3,12 @@
 //! the renderer, the UI or the network connection.
 
 pub mod entity;
-pub mod lang;
 pub mod net;
 pub mod particle;
 pub mod physics;
 pub mod player;
 pub mod recipe;
 pub mod scoreboard;
-pub mod text_span;
 pub mod tool;
 pub mod trade;
 pub mod user;
@@ -19,6 +17,7 @@ pub mod world;
 pub use eternal_audio as audio;
 pub use eternal_core::{attribute, mob_effect, shrink, util, version};
 pub use eternal_resources as resources;
+pub use eternal_text::{lang, text_span};
 pub use eternal_world::position;
 
 /// The renderer crates the game state reads: terrain lighting and the entity

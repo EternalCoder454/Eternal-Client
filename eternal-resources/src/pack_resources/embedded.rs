@@ -25,11 +25,11 @@ pub const ETERNAL_TITLE: ResourceId = resource_id!("pomme:gui/title/eternal_titl
 const ENTRIES: &[(ResourceId, &[u8])] = &[
     (
         POMME_UI_FONT,
-        include_bytes!("../../../pomme-client/src/renderer/fonts/Montserrat-Medium.ttf"),
+        include_bytes!("../../fonts/Montserrat-Medium.ttf"),
     ),
     (
         POMME_ICONS_FONT,
-        include_bytes!("../../../pomme-client/src/renderer/fonts/fa-solid-900.ttf"),
+        include_bytes!("../../fonts/fa-solid-900.ttf"),
     ),
     (
         POMME_ICON,
@@ -269,13 +269,13 @@ mod pack_resources_tests {
                 (
                     resource_id!("pomme:font/ui.ttf"),
                     include_bytes!(
-                        "../../../pomme-client/src/renderer/fonts/Montserrat-Medium.ttf"
+                        "../../fonts/Montserrat-Medium.ttf"
                     )
                     .to_vec(),
                 ),
                 (
                     resource_id!("pomme:font/icons.ttf"),
-                    include_bytes!("../../../pomme-client/src/renderer/fonts/fa-solid-900.ttf")
+                    include_bytes!("../../fonts/fa-solid-900.ttf")
                         .to_vec(),
                 ),
             ],

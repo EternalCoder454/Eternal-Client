@@ -18,7 +18,7 @@ use eternal_audio as audio;
 use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
 pub(crate) use eternal_resources::assets; // Eternal: in eternal-resources // Eternal: its own crate (2026-12-15)
 mod benchmark;
-mod chat_component;
+mod chat_component; // Eternal: in eternal-text (2026-12-15), plus the client's key names
 #[cfg(feature = "cpu-bench")]
 mod cpu_bench;
 mod dirs;
@@ -150,6 +150,8 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     update::clean_up();
     // Eternal: the block atlas packs the particles' sprites.
     renderer::chunk::atlas::set_extra_sprites(|| particle::atlas_sprites().collect());
+    // Eternal: text shows the default key bindings' keys.
+    chat_component::set_default_key_names(app::input::KeyBindings::defaults());
     // Eternal: custom item texture rules read names in the client's language.
     world::block::cit::set_plain_text(|component| {
         use chat_component::ComponentText;

@@ -1,18 +1,29 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use super::common;
-use crate::app::input::KeyBindings;
-use crate::chat_component::{Component, ComponentText, ResolvedStyle};
+use crate::chat_component::{Component, ComponentText, KeyNames, ResolvedStyle, default_key_names};
 // Eternal: the span type is in `crate::text_span` (2026-12-15 crate split).
 pub use crate::text_span::{InlineObject, TextSpan, span_text, with_alpha};
+
+/// Opaque white.
+pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// An opaque colour from `0xRRGGBB`.
+pub const fn rgb(hex: u32) -> [f32; 4] {
+    [
+        ((hex >> 16) & 0xff) as f32 / 255.0,
+        ((hex >> 8) & 0xff) as f32 / 255.0,
+        (hex & 0xff) as f32 / 255.0,
+        1.0,
+    ]
+}
 
 /// `StringSplitter.splitLines`' walk: where the line that starts the run
 /// breaks. `chars` yields each item's index, character and width in order;
 /// `None` means the rest fits on one line. The pair is the line's end and
 /// where the next one starts, so the newline (or the space the line broke on)
 /// belongs to neither.
-pub(crate) fn find_line_break(
+pub fn find_line_break(
     chars: impl Iterator<Item = (usize, char, f32)>,
     max_w: f32,
 ) -> Option<(usize, usize)> {
@@ -43,7 +54,7 @@ pub(crate) fn find_line_break(
 
 /// Vanilla `Font.split` for unstyled text: `text` broken into lines no wider
 /// than `max_w`, with `char_width` measuring each character.
-pub(crate) fn wrap_plain(text: &str, max_w: f32, char_width: impl Fn(char) -> f32) -> Vec<String> {
+pub fn wrap_plain(text: &str, max_w: f32, char_width: impl Fn(char) -> f32) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut lines = Vec::new();
     let mut start = 0;
@@ -75,7 +86,7 @@ pub fn format_component_spans(component: &Component, base_color: [f32; 4]) -> Ve
 pub fn format_component_spans_with_bindings(
     component: &Component,
     base_color: [f32; 4],
-    bindings: &KeyBindings,
+    bindings: &dyn KeyNames,
 ) -> Vec<TextSpan> {
     format_component_spans_with_parent_and_bindings(
         component,
@@ -97,7 +108,7 @@ pub fn format_component_spans_with_parent(
         component,
         parent,
         base_color,
-        KeyBindings::defaults(),
+        default_key_names(),
     )
 }
 
@@ -106,7 +117,7 @@ pub fn format_component_spans_with_parent_and_bindings(
     component: &Component,
     parent: &ResolvedStyle,
     base_color: [f32; 4],
-    bindings: &KeyBindings,
+    bindings: &dyn KeyNames,
 ) -> Vec<TextSpan> {
     let mut spans = Vec::new();
     component.visit_text_with_bindings(parent, bindings, &mut |text, style| {
@@ -187,7 +198,7 @@ fn parse_player_profile(
 }
 
 /// Vanilla `UUIDUtil.LENIENT_CODEC`: a four-int array or a UUID string.
-pub(crate) fn parse_uuid_value(value: &serde_json::Value) -> Option<uuid::Uuid> {
+pub fn parse_uuid_value(value: &serde_json::Value) -> Option<uuid::Uuid> {
     if let Some(value) = value.as_str() {
         return uuid::Uuid::parse_str(value).ok();
     }
@@ -232,7 +243,8 @@ fn find_textures_property(value: &serde_json::Value) -> Option<String> {
 
 /// A `Style.font` identifier with its namespace made explicit.
 fn font_id(id: &str) -> String {
-    let crate::assets::AssetId { namespace, path } = crate::assets::AssetId::parse(id);
+    let eternal_resources::assets::AssetId { namespace, path } =
+        eternal_resources::assets::AssetId::parse(id);
     format!("{namespace}:{path}")
 }
 
@@ -240,7 +252,7 @@ fn rgb24(value: u32) -> [f32; 4] {
     argb32(value | 0xff00_0000)
 }
 
-pub(crate) fn argb32(value: u32) -> [f32; 4] {
+pub fn argb32(value: u32) -> [f32; 4] {
     [
         ((value >> 16) & 0xff) as f32 / 255.0,
         ((value >> 8) & 0xff) as f32 / 255.0,
@@ -251,14 +263,14 @@ pub(crate) fn argb32(value: u32) -> [f32; 4] {
 
 /// Vanilla `ChatFormatting.PREFIX_CODE`, the section sign that starts a
 /// legacy formatting code.
-pub(crate) const PREFIX_CODE: char = '\u{00a7}';
+pub const PREFIX_CODE: char = '\u{00a7}';
 
 fn legacy_color(code: char) -> Option<[f32; 4]> {
-    legacy_rgb(code).map(common::rgb)
+    legacy_rgb(code).map(rgb)
 }
 
 /// The color of legacy formatting code `code` (`ChatFormatting`'s `0`-`f`).
-pub(crate) fn legacy_rgb(code: char) -> Option<u32> {
+pub fn legacy_rgb(code: char) -> Option<u32> {
     Some(match code.to_ascii_lowercase() {
         '0' => 0x000000,
         '1' => 0x0000aa,
@@ -281,7 +293,7 @@ pub(crate) fn legacy_rgb(code: char) -> Option<u32> {
 }
 
 /// Vanilla `ChatFormatting.stripFormatting`: drops `§` codes.
-pub(crate) fn strip_formatting(text: &str) -> String {
+pub fn strip_formatting(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -300,7 +312,7 @@ pub(crate) fn strip_formatting(text: &str) -> String {
 
 /// The spans as vanilla's `Font` draws them: legacy codes are decomposed in
 /// every string it renders, not only chat. Borrows when there are none.
-pub(crate) fn font_spans(spans: &[TextSpan]) -> Cow<'_, [TextSpan]> {
+pub fn font_spans(spans: &[TextSpan]) -> Cow<'_, [TextSpan]> {
     if spans.iter().any(|span| span.text.contains(PREFIX_CODE)) {
         Cow::Owned(legacy_format_spans(spans, true))
     } else {
@@ -311,7 +323,7 @@ pub(crate) fn font_spans(spans: &[TextSpan]) -> Cow<'_, [TextSpan]> {
 /// Vanilla `StringDecomposer.iterateFormatted` over each span: legacy codes
 /// never carry into the next span, whose own style is both the current and
 /// the reset style.
-pub(crate) fn legacy_format_spans(spans: &[TextSpan], colors_enabled: bool) -> Vec<TextSpan> {
+pub fn legacy_format_spans(spans: &[TextSpan], colors_enabled: bool) -> Vec<TextSpan> {
     let mut out = Vec::new();
     for base in spans {
         let mut current = base.with_text(String::new());
@@ -530,14 +542,14 @@ two"
 
     #[test]
     fn legacy_formatting_matches_vanilla_segment_reset_rules() {
-        let white = common::WHITE;
+        let white = WHITE;
         let spans = legacy_format_spans(&[TextSpan::new("a§cb§lc§rd".to_owned(), white)], true);
         assert_eq!(span_text(&spans), "abcd");
         assert_eq!(spans.len(), 4);
         assert_eq!(spans[0].color, white);
-        assert_eq!(spans[1].color, common::rgb(0xff5555));
+        assert_eq!(spans[1].color, rgb(0xff5555));
         assert!(!spans[1].bold);
-        assert_eq!(spans[2].color, common::rgb(0xff5555));
+        assert_eq!(spans[2].color, rgb(0xff5555));
         assert!(spans[2].bold);
         assert_eq!(spans[3].color, white);
         assert!(!spans[3].bold);
@@ -545,22 +557,19 @@ two"
 
     #[test]
     fn font_spans_consume_unknown_and_trailing_codes() {
-        let plain = [TextSpan::new("plain".to_owned(), common::WHITE)];
+        let plain = [TextSpan::new("plain".to_owned(), WHITE)];
         assert!(matches!(font_spans(&plain), Cow::Borrowed(_)));
-        let coded = [TextSpan::new(
-            "a\u{00a7}zb\u{00a7}".to_owned(),
-            common::WHITE,
-        )];
+        let coded = [TextSpan::new("a\u{00a7}zb\u{00a7}".to_owned(), WHITE)];
         assert_eq!(span_text(&font_spans(&coded)), "ab");
     }
 
     #[test]
     fn chat_colors_off_strips_only_legacy_codes() {
-        let mut base = TextSpan::new("a§cb§lc§rd".to_owned(), common::rgb(0x55ffff));
+        let mut base = TextSpan::new("a§cb§lc§rd".to_owned(), rgb(0x55ffff));
         base.italic = true;
         let spans = legacy_format_spans(&[base], false);
         assert_eq!(span_text(&spans), "abcd");
-        assert!(spans.iter().all(|span| span.color == common::rgb(0x55ffff)));
+        assert!(spans.iter().all(|span| span.color == rgb(0x55ffff)));
         assert!(spans.iter().all(|span| span.italic));
         assert!(spans.iter().all(|span| !span.bold));
     }

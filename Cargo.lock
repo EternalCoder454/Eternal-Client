@@ -1796,6 +1796,7 @@ dependencies = [
  "eternal-net",
  "eternal-resources",
  "eternal-terrain",
+ "eternal-text",
  "eternal-world",
  "fastrand",
  "glam",
@@ -1979,6 +1980,23 @@ dependencies = [
  "shaderc",
  "tracing",
  "zstd",
+]
+
+[[package]]
+name = "eternal-text"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "eternal-resources",
+ "eternal-world",
+ "image",
+ "pomme-registry",
+ "pomme-text",
+ "serde_json",
+ "sha2",
+ "tracing",
+ "uuid 1.29.3",
+ "zip",
 ]
 
 [[package]]
@@ -5094,6 +5112,7 @@ dependencies = [
  "eternal-server-plugin-api",
  "eternal-shaderpack",
  "eternal-terrain",
+ "eternal-text",
  "eternal-ui",
  "eternal-world",
  "fastrand",

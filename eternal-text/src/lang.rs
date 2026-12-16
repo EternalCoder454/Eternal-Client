@@ -1,10 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, RwLock};
 
+use eternal_resources::{ResourceId, ResourceManager};
 use pomme_registry::builtin::ItemKind;
-
-use crate::player::inventory::item_resource_name;
-use crate::resources::{ResourceId, ResourceManager};
 
 const LANG_PATH: &str = "lang/en_us.json";
 
@@ -134,7 +132,11 @@ pub fn translate(key: &str) -> Option<&'static str> {
 }
 
 pub fn item_display_name(kind: ItemKind) -> String {
-    let bare = item_resource_name(kind);
+    let bare = kind
+        .to_string()
+        .strip_prefix("minecraft:")
+        .unwrap_or("air")
+        .to_string();
     let block_key = format!("block.minecraft.{bare}");
     if let Some(name) = translate(&block_key) {
         return name.to_string();
@@ -161,9 +163,10 @@ pub fn title_case_snake(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use eternal_resources::test_dir::TempDir;
+    use eternal_resources::test_util::test_resources;
+
     use super::read;
-    use crate::resources::test_dir::TempDir;
-    use crate::test_util::test_resources;
 
     fn write(root: &std::path::Path, namespace: &str, body: &str) {
         let lang = root.join(format!("assets/{namespace}/lang"));

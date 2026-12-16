@@ -1,0 +1,22 @@
+[package]
+name = "eternal-text"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Text: components, styled spans, fonts and language strings"
+
+[dependencies]
+ab_glyph = "0.2"
+image = "0.25"
+sha2 = { workspace = true }
+zip = { workspace = true }
+eternal-resources = { path = "../eternal-resources" }
+eternal-world = { path = "../eternal-world" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-text = { path = "../pomme-text" }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }

@@ -21,6 +21,7 @@ eternal-models = { path = "../eternal-models" }
 eternal-net = { path = "../eternal-net" }
 eternal-resources = { path = "../eternal-resources" }
 eternal-terrain = { path = "../eternal-terrain" }
+eternal-text = { path = "../eternal-text" }
 eternal-world = { path = "../eternal-world" }
 fastrand = "2"
 glam = { workspace = true }

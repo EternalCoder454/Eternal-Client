@@ -33,7 +33,7 @@ pub mod mouse_tweaks;
 pub mod sort_plan; // Eternal: fewest-click inventory sort
 // Eternal: the F3 screen as cards.
 pub mod eternal_debug;
-pub mod font;
+pub use eternal_text::font; // Eternal: in eternal-text (2026-12-15)
 pub mod friends;
 pub mod furnace;
 pub mod game_mode_switcher;
@@ -67,7 +67,7 @@ pub mod subtitles;
 // Eternal: chat lines for the log, with their colours.
 pub mod chat_log;
 pub mod shulker; // Eternal: shulker box contents in the tooltip
-pub mod text;
+pub use eternal_text::text; // Eternal: in eternal-text (2026-12-15)
 pub mod text_edit;
 pub mod title;
 pub mod toast;

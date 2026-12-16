@@ -3,19 +3,18 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Cursor};
 
+use eternal_resources::assets::AssetId;
+use eternal_resources::{ResourceContent, ResourceId, ResourceManager};
 use serde_json::{Map, Value};
 
-use crate::assets::AssetId;
-use crate::resources::{ResourceContent, ResourceId, ResourceManager};
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FontOptions {
+pub struct FontOptions {
     pub uniform: bool,
     pub japanese_variants: bool,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FontSources<'a> {
+pub struct FontSources<'a> {
     pub resources: &'a dyn ResourceManager,
     pub options: FontOptions,
 }
@@ -45,7 +44,7 @@ impl GlyphMetrics {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct GlyphInfo {
+pub struct GlyphInfo {
     /// Pixel rectangle in the glyph atlas.
     pub atlas_layer: u32,
     pub colored: bool,
@@ -73,7 +72,7 @@ impl GlyphInfo {
 
     /// The glyph's atlas UVs, nudged 0.01 texel inward like vanilla
     /// `FontTexture.add`, so sampling never reaches a neighbour's texels.
-    pub(crate) fn uv_bounds(&self) -> [f32; 4] {
+    pub fn uv_bounds(&self) -> [f32; 4] {
         const NUDGE: f32 = 0.01;
         let size = GLYPH_ATLAS_SIZE as f32;
         [
@@ -88,7 +87,7 @@ impl GlyphInfo {
 /// A stitched glyph's pixels waiting for the GPU: `width` x `height` texels,
 /// tightly packed at `offset` in [`GlyphMap::pending_uploads`]' bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GlyphUpload {
+pub struct GlyphUpload {
     pub colored: bool,
     pub layer: u32,
     pub x: u32,
@@ -107,7 +106,7 @@ impl GlyphUpload {
 
     /// Whether its page is in a GPU array of `layers` pages, grayscale then
     /// colour.
-    pub(crate) fn fits(&self, layers: [u32; 2]) -> bool {
+    pub fn fits(&self, layers: [u32; 2]) -> bool {
         self.layer < layers[usize::from(self.colored)]
     }
 }
@@ -294,12 +293,14 @@ fn load_bitmap_image_bounded(path: &ResourceContent) -> Result<image::DynamicIma
     let (width, height) = match reader.into_dimensions() {
         Ok(size) => size,
         // Eternal: broken PNG checksums, which vanilla never checks.
-        Err(error) => crate::assets::png_size_ignoring_checksums(&bytes).ok_or_else(|| {
-            format!(
-                "failed to read bitmap font dimensions {}: {error}",
-                path.id()
-            )
-        })?,
+        Err(error) => {
+            eternal_resources::assets::png_size_ignoring_checksums(&bytes).ok_or_else(|| {
+                format!(
+                    "failed to read bitmap font dimensions {}: {error}",
+                    path.id()
+                )
+            })?
+        }
     };
     let decoded_bytes = decoded_rgba_bytes(width, height)
         .ok_or_else(|| format!("bitmap font {} dimensions overflow", path.id()))?;
@@ -309,7 +310,7 @@ fn load_bitmap_image_bounded(path: &ResourceContent) -> Result<image::DynamicIma
             path.id()
         ));
     }
-    crate::assets::load_image_bytes(&bytes)
+    eternal_resources::assets::load_image_bytes(&bytes)
         .map_err(|error| format!("failed to decode bitmap font {}: {error}", path.id()))
 }
 
@@ -581,7 +582,7 @@ struct ResolvedProvider {
     filter: FontFilter,
 }
 
-pub(crate) struct FontSetData {
+pub struct FontSetData {
     /// The provider of each codepoint's first glyph. A `u32` index, not a
     /// `usize`: the map holds every codepoint Unifont covers, and the narrower
     /// entry halves it.
@@ -593,7 +594,7 @@ pub(crate) struct FontSetData {
     /// Vanilla `FontSet.glyphsByWidth`.
     obfuscation_glyphs: HashMap<i32, Vec<char>>,
     /// Vanilla `FontSet.glyphCache`: the glyphs drawn or measured so far.
-    cache: RefCell<crate::world::light::fast_hash::Map<char, GlyphInfo>>,
+    cache: RefCell<eternal_world::light::fast_hash::Map<char, GlyphInfo>>,
     /// Eternal: ASCII glyphs by codepoint, in front of `cache`, so a plain
     /// character is an array read, not a hash.
     ascii: RefCell<[Option<GlyphInfo>; 128]>,
@@ -743,7 +744,7 @@ pub struct GlyphMap {
     /// Vanilla bakes `SpecialGlyphs.MISSING` into every font set.
     missing_glyph: GlyphInfo,
     /// Font pixels per line (the default font's 8px cell).
-    pub(crate) cell_h: u32,
+    pub cell_h: u32,
 }
 
 impl GlyphMap {
@@ -808,21 +809,21 @@ impl GlyphMap {
     }
 
     /// `SpecialGlyphs.MISSING`, which vanilla's missing font set renders.
-    pub(crate) fn missing(&self) -> GlyphInfo {
+    pub fn missing(&self) -> GlyphInfo {
         self.missing_glyph
     }
 
     /// `font`'s set, looked up once per run of text; unknown fonts render
     /// MISSING rather than falling back to the default, like vanilla
     /// `FontManager.getFontSetRaw`.
-    pub(crate) fn font_set(&self, font: Option<&str>) -> Option<&FontSetData> {
+    pub fn font_set(&self, font: Option<&str>) -> Option<&FontSetData> {
         self.font_sets.get(font.unwrap_or(DEFAULT_FONT))
     }
 
     /// The glyph for `ch` in `set` (from [`Self::font_set`]). Measuring bakes
     /// it as drawing does, like vanilla `FontSet.DelayedBake`, so a glyph
     /// that can't be stitched is MISSING, advance included, everywhere.
-    pub(crate) fn glyph_in(&self, set: Option<&FontSetData>, ch: char) -> GlyphInfo {
+    pub fn glyph_in(&self, set: Option<&FontSetData>, ch: char) -> GlyphInfo {
         let Some(set) = set else {
             return self.missing_glyph;
         };
@@ -846,13 +847,13 @@ impl GlyphMap {
 
     /// The glyph for `ch` in `font`.
     #[cfg(test)]
-    pub(crate) fn glyph(&self, ch: char, font: Option<&str>) -> GlyphInfo {
+    pub fn glyph(&self, ch: char, font: Option<&str>) -> GlyphInfo {
         self.glyph_in(self.font_set(font), ch)
     }
 
     /// Vanilla `FontSet.getRandomGlyph`: `pick` chooses an index among the
     /// codepoints of this width, whose non-fishy glyph is returned.
-    pub(crate) fn random_glyph(
+    pub fn random_glyph(
         &self,
         width: i32,
         set: Option<&FontSetData>,
@@ -896,7 +897,7 @@ impl GlyphMap {
 
     /// GPU layers for the pages stitching has opened: a power of two, so the
     /// texture arrays rarely grow, within the atlas's page cap.
-    pub(crate) fn wanted_layers(&self, colored: bool) -> u32 {
+    pub fn wanted_layers(&self, colored: bool) -> u32 {
         let store = self.store.borrow();
         let atlas = store.atlases.get(colored);
         atlas
@@ -908,7 +909,7 @@ impl GlyphMap {
 
     /// The pixels of glyphs stitched since [`Self::clear_uploads`], and where
     /// each goes.
-    pub(crate) fn pending_uploads(&mut self) -> (&[u8], &[GlyphUpload]) {
+    pub fn pending_uploads(&mut self) -> (&[u8], &[GlyphUpload]) {
         let store = self.store.get_mut();
         (&store.upload_bytes, &store.uploads)
     }
@@ -916,7 +917,7 @@ impl GlyphMap {
     /// Drops the queued glyphs on the first `layers` pages of each atlas,
     /// grayscale then colour, which were uploaded, keeping the rest for when
     /// the atlas has grown to hold them.
-    pub(crate) fn clear_uploads(&mut self, layers: [u32; 2]) {
+    pub fn clear_uploads(&mut self, layers: [u32; 2]) {
         let store = self.store.get_mut();
         let pending = std::mem::take(&mut store.upload_bytes);
         store.uploads.retain_mut(|upload| {
@@ -1864,9 +1865,10 @@ mod tests {
     use std::cell::OnceCell;
     use std::path::{Path, PathBuf};
 
+    use eternal_resources::managers::MultiPackResourceManager;
+    use eternal_resources::test_util::test_resources;
+
     use super::*;
-    use crate::resources::managers::MultiPackResourceManager;
-    use crate::test_util::test_resources;
 
     /// A temp dir with resource fixtures, removed on drop.
     struct Fixture {
@@ -2678,7 +2680,7 @@ mod tests {
         );
         fixture.write(
             "jar_assets/example/font/test.ttf",
-            include_bytes!("../renderer/fonts/Montserrat-Medium.ttf"),
+            include_bytes!("../../eternal-resources/fonts/Montserrat-Medium.ttf"),
         );
         let map = fixture.load().unwrap();
         let set = map.font_sets.get("example:custom").unwrap();

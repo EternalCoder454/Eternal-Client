@@ -1,71 +1,15 @@
-//! Pomme's text components (`pomme-text`), resolved against the client's
-//! language and key bindings.
+//! Text components: in `eternal-text` (Eternal, 2026-12-15 crate split),
+//! with the client's key bindings as their key names.
 
 use std::borrow::Cow;
 
-pub use pomme_text::*;
+pub use eternal_text::chat_component::*;
 
 use crate::app::input::{Action, KeyBindings};
 
-/// The client's language and the given key bindings.
-struct ClientText<'a>(&'a KeyBindings);
-
-impl Resolver for ClientText<'_> {
-    fn translate(&self, key: &str) -> Option<&str> {
-        crate::lang::translate(key)
-    }
-
-    /// The bound key's name, or the translated id for an unknown mapping.
-    fn keybind<'a>(&self, key: &'a str) -> Cow<'a, str> {
-        match Action::from_id(key) {
-            // Chat presents a single key, so use the first effective
-            // assignment.
-            Some(action) => self.0.key_name(action),
-            None => Cow::Borrowed(crate::lang::translate(key).unwrap_or(key)),
-        }
-    }
-}
-
-/// A component's text in the client's language.
-pub trait ComponentText {
-    /// [`Component::visit_text_with`] under the default bindings.
-    fn visit_text(&self, parent: &ResolvedStyle, visitor: &mut impl FnMut(&str, &ResolvedStyle));
-
-    /// [`Component::visit_text_with`] under the bindings in effect.
-    fn visit_text_with_bindings(
-        &self,
-        parent: &ResolvedStyle,
-        bindings: &KeyBindings,
-        visitor: &mut impl FnMut(&str, &ResolvedStyle),
-    );
-
-    /// [`Component::plain_text_with`] under the default bindings.
-    fn plain_text(&self) -> String;
-
-    /// [`Component::plain_text_with`] under the bindings in effect.
-    fn plain_text_with_bindings(&self, bindings: &KeyBindings) -> String;
-}
-
-impl ComponentText for Component {
-    fn visit_text(&self, parent: &ResolvedStyle, visitor: &mut impl FnMut(&str, &ResolvedStyle)) {
-        self.visit_text_with_bindings(parent, KeyBindings::defaults(), visitor);
-    }
-
-    fn visit_text_with_bindings(
-        &self,
-        parent: &ResolvedStyle,
-        bindings: &KeyBindings,
-        visitor: &mut impl FnMut(&str, &ResolvedStyle),
-    ) {
-        self.visit_text_with(parent, &ClientText(bindings), visitor);
-    }
-
-    fn plain_text(&self) -> String {
-        self.plain_text_with_bindings(KeyBindings::defaults())
-    }
-
-    fn plain_text_with_bindings(&self, bindings: &KeyBindings) -> String {
-        self.plain_text_with(&ClientText(bindings))
+impl KeyNames for KeyBindings {
+    fn key_name(&self, mapping: &str) -> Option<Cow<'static, str>> {
+        Action::from_id(mapping).map(|action| KeyBindings::key_name(self, action))
     }
 }
 
@@ -73,8 +17,14 @@ impl ComponentText for Component {
 mod tests {
     use super::*;
 
+    /// The client's default bindings, as at startup.
+    fn default_keys() {
+        set_default_key_names(KeyBindings::defaults());
+    }
+
     #[test]
     fn keybind_component_uses_actual_pomme_binding_label() {
+        default_keys();
         let component = Component::from_value(&serde_json::json!({"keybind":"key.jump"})).unwrap();
         assert_eq!(component.plain_text(), "Space");
         let mut rendered = String::new();
@@ -137,6 +87,7 @@ mod tests {
 
     #[test]
     fn keybind_component_unknown_ids_use_translation_or_raw_id() {
+        default_keys();
         for key in [
             "unknown.keybind.test",
             "key.advancements",

@@ -1304,7 +1304,7 @@ their old paths so callers don't change:
   embedded assets, resource lookup); `crate::resources` re-exports it and
   `resources::resource_id!` is `#[macro_export]`. The embedded icon and
   fonts are still `include_bytes!` from `pomme-client/assets` and
-  `pomme-client/src/renderer/fonts`. Test helpers (`test_dir`, `test_pack`,
+  `eternal-resources/fonts`. Test helpers (`test_dir`, `test_pack`,
   `::test` constructors) are behind its `test-util` feature.
 
 - **`eternal-core`**: dependency-free basics: `entity/components.rs`
