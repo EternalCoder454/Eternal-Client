@@ -1366,6 +1366,19 @@ their old paths so callers don't change:
   click-hash check against vanilla stays a client test
   (`net/item_hash_vanilla_tests.rs`), since it hashes with the client's
   item codec.
+- **`eternal-bake`**: model baking, was the client's `world/block/`
+  `model.rs`, `render_assets.rs`, `item_model.rs`, `special_items.rs`,
+  `cit.rs` and `json_bundle.rs`, plus `Colormap` from the chunk mesher. To
+  free it: the compass item model's view (`set_compass_view`,
+  `compass_angle`) went to `eternal_world::compass`; the block-entity name
+  tables (`is_block_entity_block`, `is_invisible_block`, `DYE_COLOR_NAMES`)
+  and the dye tints (`DYE_COLOR_RGBA`, `dye_color_tint`) to
+  `eternal_world::block::entity_kinds`; the PNG loaders and the texture size
+  limit to `eternal_resources::png`; `pottery_pattern` into `model.rs`. The
+  custom item texture rules read a name's plain text through a hook
+  (`cit::set_plain_text`), which the client sets at start to its translated
+  text; without it, translation keys stay as they are. The client re-exports
+  every moved item at its old path.
 
 ### Item models: composing large combinations on demand (2026-12-15)
 

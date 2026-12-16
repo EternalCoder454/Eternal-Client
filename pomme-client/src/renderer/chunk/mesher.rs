@@ -12,7 +12,7 @@ mod uniform_tints; // Eternal: single-biome tint fast path
 use super::occlusion_graph::{VisibilitySet, compute_visibility};
 use crate::position::ChunkPos;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
-use crate::resources::{ResourceId, resource_id};
+use crate::resources::resource_id;
 use crate::world::block::model::{
     CardinalLighting, Direction, direction_from_positions, face_positions, face_uvs,
 };
@@ -468,62 +468,8 @@ fn tint_color(
 /// bound on drained ones still waiting for room in a frame's upload.
 const MAX_PENDING_RESULTS: usize = 256;
 
-pub struct Colormap {
-    pixels: Vec<[u8; 3]>,
-}
-
-impl Colormap {
-    pub fn load(
-        resources: &dyn crate::resources::managers::ResourceManager,
-        colormap_id: &ResourceId,
-    ) -> Self {
-        let resource = resources.get_resource(colormap_id).ok().flatten();
-        Self::from_content(resource.as_ref().map(|resource| resource.content()))
-    }
-
-    pub(crate) fn from_content(content: Option<&crate::resources::ResourceContent>) -> Self {
-        let pixels = content
-            .and_then(crate::renderer::util::load_cpu_resource_png)
-            .map(|(data, _w, _h)| {
-                data.chunks(4)
-                    .take(256 * 256)
-                    .map(|c| [c[0], c[1], c[2]])
-                    .collect()
-            })
-            .unwrap_or_else(|| Self::fallback().pixels);
-        Self { pixels }
-    }
-
-    /// A map filled with vanilla's default grass color, used when the PNG
-    /// can't be loaded.
-    pub(crate) fn fallback() -> Self {
-        Self::from_pixels(vec![[145, 189, 89]; 256 * 256])
-    }
-
-    pub(crate) fn from_pixels(pixels: Vec<[u8; 3]>) -> Self {
-        Self { pixels }
-    }
-
-    fn pixel(&self, temperature: f32, downfall: f32) -> [u8; 3] {
-        let t = temperature.clamp(0.0, 1.0);
-        let d = (downfall.clamp(0.0, 1.0)) * t;
-        let x = ((1.0 - t) * 255.0) as usize;
-        let y = ((1.0 - d) * 255.0) as usize;
-        let idx = (y * 256 + x).min(256 * 256 - 1);
-        self.pixels[idx]
-    }
-
-    fn lookup(&self, temperature: f32, downfall: f32) -> [f32; 3] {
-        self.pixel(temperature, downfall)
-            .map(|channel| channel as f32 / 255.0)
-    }
-
-    /// Vanilla `GrassColor.get` as packed `0xRRGGBB`.
-    pub(crate) fn rgb(&self, temperature: f32, downfall: f32) -> u32 {
-        let [r, g, b] = self.pixel(temperature, downfall);
-        u32::from_be_bytes([0, r, g, b])
-    }
-}
+// Eternal: in eternal-bake with the model baking (2026-12-15 crate split).
+pub use eternal_bake::colormap::Colormap;
 
 pub fn grass_color(climate: &BiomeClimate, colormap: &Colormap, x: i32, z: i32) -> [f32; 3] {
     let base = climate

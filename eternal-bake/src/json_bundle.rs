@@ -10,11 +10,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use eternal_resources::ResourceContent;
 use serde::{Deserialize, Serialize};
 
-use super::model::{ModelInputs, read_model_json};
-use super::render_assets::{LoadProgress, LoadStage, load_cache, save_cache};
-use crate::resources::ResourceContent;
+use crate::model::{ModelInputs, read_model_json};
+use crate::render_assets::{LoadProgress, LoadStage, load_cache, save_cache};
 
 const BUNDLE_FILE: &str = "asset_json_v1.json";
 
@@ -69,7 +69,7 @@ impl JsonBundle {
         let items = inputs
             .items
             .keys()
-            .filter_map(super::model::item_definition_key)
+            .filter_map(crate::model::item_definition_key)
             .collect();
         let keyed: Vec<(String, &ResourceContent)> = inputs
             .models
@@ -83,7 +83,7 @@ impl JsonBundle {
             .chain(keyed.iter().map(|(_, content)| *content))
             .collect();
         LoadProgress::begin_stage(progress, LoadStage::Files, selected.len());
-        let mut contents = crate::util::parallel_map(&selected, |content| {
+        let mut contents = eternal_core::util::parallel_map(&selected, |content| {
             let contents = read_model_json(content);
             LoadProgress::step(progress);
             contents
@@ -107,15 +107,15 @@ impl JsonBundle {
         }
     }
 
-    pub(super) fn blockstates(&self) -> &[(String, String)] {
+    pub fn blockstates(&self) -> &[(String, String)] {
         &self.blockstates
     }
 
-    pub(super) fn item_names(&self) -> &[String] {
+    pub fn item_names(&self) -> &[String] {
         &self.items
     }
 
-    pub(super) fn get(&self, asset_key: &str) -> Option<&str> {
+    pub fn get(&self, asset_key: &str) -> Option<&str> {
         self.files.get(asset_key).map(String::as_str)
     }
 }
@@ -139,7 +139,7 @@ mod tests {
         std::fs::write(mc.join("items/stone.json"), "{\"model\":{}}").unwrap();
 
         let cache = root.join("cache");
-        let resources = crate::test_util::test_resources(std::slice::from_ref(&root));
+        let resources = eternal_resources::test_util::test_resources(std::slice::from_ref(&root));
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let built = JsonBundle::load(&inputs, Some(&cache), None);
         let names: Vec<_> = built

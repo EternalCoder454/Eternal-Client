@@ -3,37 +3,36 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::io::{self, Read};
 use std::sync::{Arc, LazyLock, RwLock};
 
+use eternal_models::block_entity_model::{
+    POT_BASE_PARTS, SkullKind, bake_decorated_pot_model, bake_shield_model, bake_skull_model,
+};
+use eternal_models::entity_model::{PartAnim, cube_face_positions, cube_face_uvs};
+use eternal_resources::assets::AssetId;
+use eternal_resources::managers::ResourceManager;
+use eternal_resources::{ResourceContent, ResourceId};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use pomme_item::components::PotDecorations;
 use pomme_registry::DataRegistryKey;
 use pomme_registry::data::DecoratedPotPatternKey;
 use serde::Deserialize;
 
-use super::json_bundle::JsonBundle;
-use super::render_assets::{FaceTextures, LoadProgress, Tint};
-use crate::assets::AssetId;
-use crate::renderer::block_entity_model::{
-    POT_BASE_PARTS, SkullKind, bake_decorated_pot_model, bake_shield_model, bake_skull_model,
-};
-use crate::renderer::chunk::mesher::Colormap;
-use crate::renderer::entity_model::{PartAnim, cube_face_positions, cube_face_uvs};
-use crate::resources::managers::ResourceManager;
-use crate::resources::{ResourceContent, ResourceId};
-use crate::world::block_entity::pottery_pattern;
+use crate::colormap::Colormap;
+use crate::json_bundle::JsonBundle;
+use crate::render_assets::{FaceTextures, LoadProgress, Tint};
 
 /// Source-pinned selections prepared before the model worker starts. Only
 /// content suppliers cross the thread boundary; parsing and baking stay there.
-pub(crate) struct ModelInputs {
-    pub(super) blockstates: BTreeMap<ResourceId, Vec<ResourceContent>>,
-    pub(crate) models: BTreeMap<ResourceId, ResourceContent>,
-    pub(crate) items: BTreeMap<ResourceId, ResourceContent>,
+pub struct ModelInputs {
+    pub blockstates: BTreeMap<ResourceId, Vec<ResourceContent>>,
+    pub models: BTreeMap<ResourceId, ResourceContent>,
+    pub items: BTreeMap<ResourceId, ResourceContent>,
     grass_colormap: Option<ResourceContent>,
     /// Eternal: the pack's custom item texture rules.
-    pub(crate) cit: std::sync::Arc<super::cit::CitRules>,
+    pub cit: std::sync::Arc<crate::cit::CitRules>,
 }
 
 impl ModelInputs {
-    pub(crate) fn prepare(resources: &dyn ResourceManager) -> io::Result<Self> {
+    pub fn prepare(resources: &dyn ResourceManager) -> io::Result<Self> {
         // COMPAT: retain the existing shallow Minecraft blockstate scope;
         // item definitions and models may use any namespace and folder.
         let shallow_minecraft_json = |id: &ResourceId| {
@@ -61,7 +60,7 @@ impl ModelInputs {
             .collect();
         // Eternal: custom item textures bake as generated models and item
         // definitions beside the pack's own.
-        let cit = super::cit::load(resources);
+        let cit = crate::cit::load(resources);
         if !cit.is_empty() {
             let synth = cit.synthesize(resources);
             for (id, bytes) in synth.models {
@@ -72,7 +71,7 @@ impl ModelInputs {
             }
         }
         let grass_colormap = resources
-            .get_resource(&crate::resources::resource_id!(
+            .get_resource(&eternal_resources::resource_id!(
                 "minecraft:textures/colormap/grass.png"
             ))?
             .map(|resource| resource.content().clone());
@@ -86,7 +85,7 @@ impl ModelInputs {
     }
 }
 
-pub(crate) fn read_model_json(content: &ResourceContent) -> Option<String> {
+pub fn read_model_json(content: &ResourceContent) -> Option<String> {
     let mut text = String::new();
     content.open().ok()?.read_to_string(&mut text).ok()?;
     Some(text)
@@ -171,21 +170,21 @@ impl<'a> ModelLoader<'a> {
 
 #[derive(Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum GuiLight {
+pub enum GuiLight {
     Front,
     #[default]
     Side,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DisplayTransform {
-    pub(crate) rotation: Vec3,
-    pub(crate) translation: Vec3,
-    pub(crate) scale: Vec3,
+pub struct DisplayTransform {
+    pub rotation: Vec3,
+    pub translation: Vec3,
+    pub scale: Vec3,
 }
 
 impl DisplayTransform {
-    pub(crate) const IDENTITY: Self = Self {
+    pub const IDENTITY: Self = Self {
         rotation: Vec3::ZERO,
         translation: Vec3::ZERO,
         scale: Vec3::ONE,
@@ -193,7 +192,7 @@ impl DisplayTransform {
 
     /// Vanilla `ItemTransform.apply`'s left-hand fix: X translation and the
     /// Y and Z rotations mirrored.
-    pub(crate) fn mirrored(self) -> Self {
+    pub fn mirrored(self) -> Self {
         Self {
             rotation: self.rotation * Vec3::new(1.0, -1.0, -1.0),
             translation: self.translation * Vec3::new(-1.0, 1.0, 1.0),
@@ -201,7 +200,7 @@ impl DisplayTransform {
         }
     }
 
-    pub(crate) fn to_matrix(self) -> Mat4 {
+    pub fn to_matrix(self) -> Mat4 {
         Mat4::from_translation(self.translation)
             * Mat4::from_rotation_x(self.rotation.x.to_radians())
             * Mat4::from_rotation_y(self.rotation.y.to_radians())
@@ -210,7 +209,7 @@ impl DisplayTransform {
     }
 }
 
-pub(crate) fn parse_display_transform(json: &serde_json::Value) -> Option<DisplayTransform> {
+pub fn parse_display_transform(json: &serde_json::Value) -> Option<DisplayTransform> {
     let obj = json.as_object()?;
     let rotation = obj
         .get("rotation")
@@ -243,7 +242,7 @@ fn gui_transform(y_rot_deg: f32) -> DisplayTransform {
     }
 }
 
-pub(crate) fn default_block_ground_transform() -> Mat4 {
+pub fn default_block_ground_transform() -> Mat4 {
     DisplayTransform {
         rotation: Vec3::ZERO,
         translation: Vec3::new(0.0, 3.0 / 16.0, 0.0),
@@ -393,7 +392,7 @@ pub struct BakedQuad {
     pub uvs: [[f32; 2]; 4],
     pub texture: TextureId,
     pub cullface: Option<Direction>,
-    pub tint: super::render_assets::Tint,
+    pub tint: crate::render_assets::Tint,
     /// Raw vanilla face `tintindex`. Terrain resolves this through `tint`,
     /// while item models use it to index the `ItemTintSource` palette from
     /// their item definition.
@@ -441,7 +440,7 @@ impl WeightedModels {
     /// first without one.
     pub fn pick_with(
         &self,
-        random: impl FnOnce() -> Option<crate::util::JavaRandom>,
+        random: impl FnOnce() -> Option<eternal_core::util::JavaRandom>,
     ) -> &BakedModel {
         if self.entries.len() > 1
             && let Some(mut random) = random()
@@ -455,7 +454,7 @@ impl WeightedModels {
     /// `WeightedList.getRandomOrThrow` (its `Compact` selector; `Flat` picks
     /// the same entry).
     #[inline]
-    pub fn pick(&self, random: &mut crate::util::JavaRandom) -> &BakedModel {
+    pub fn pick(&self, random: &mut eternal_core::util::JavaRandom) -> &BakedModel {
         let mut selection = random.next_int(self.total_weight as i32) as u32;
         for (model, weight) in &self.entries {
             if selection < *weight {
@@ -472,7 +471,7 @@ impl WeightedModels {
 }
 
 pub struct MultipartEntry {
-    pub when: super::condition::Condition,
+    pub when: eternal_world::block::condition::Condition,
     pub models: WeightedModels,
 }
 
@@ -498,12 +497,12 @@ pub fn load_all_block_textures(
     results
 }
 
-pub(crate) struct BakedBlockstate {
-    pub(crate) variants: HashMap<String, Arc<WeightedModels>>,
-    pub(crate) multipart: Vec<MultipartEntry>,
+pub struct BakedBlockstate {
+    pub variants: HashMap<String, Arc<WeightedModels>>,
+    pub multipart: Vec<MultipartEntry>,
 }
 
-pub(crate) type BakedModelMap = HashMap<String, Vec<BakedBlockstate>>;
+pub type BakedModelMap = HashMap<String, Vec<BakedBlockstate>>;
 
 pub fn bake_all_models(
     inputs: &ModelInputs,
@@ -565,7 +564,7 @@ pub fn bake_all_models(
             let mut entries = Vec::new();
             for case in multipart {
                 if let Some(models) = bake_weighted(&case.apply) {
-                    match super::condition::Condition::parse(case.when.as_ref()) {
+                    match eternal_world::block::condition::Condition::parse(case.when.as_ref()) {
                         Ok(when) => entries.push(MultipartEntry { when, models }),
                         Err(error) => {
                             tracing::warn!(block_name, %error, "Invalid multipart selector")
@@ -591,8 +590,8 @@ pub fn bake_all_models(
     let mut missing_names: Vec<String> = Vec::new();
     for_each_blockstate(bundle, |block_name, _| {
         if !results.contains_key(block_name)
-            && !crate::world::block_entity::is_block_entity_block(block_name)
-            && !crate::world::block_entity::is_invisible_block(block_name)
+            && !eternal_world::block::entity_kinds::is_block_entity_block(block_name)
+            && !eternal_world::block::entity_kinds::is_invisible_block(block_name)
         {
             missing_names.push(block_name.to_string());
         }
@@ -616,11 +615,11 @@ pub struct BakedItemModels {
     pub models: HashMap<String, BakedModel>,
     pub generated_textures: HashSet<String>,
     pub flat_texture_keys: HashMap<String, Vec<Option<String>>>,
-    pub(crate) gui_transforms: HashMap<String, DisplayTransform>,
+    pub gui_transforms: HashMap<String, DisplayTransform>,
     pub ground_transforms: HashMap<String, Mat4>,
     pub tint_sources: HashMap<String, Vec<ItemTintSource>>,
     /// Each decoded item definition's model tree, by its key.
-    pub trees: HashMap<String, super::item_model::ItemModelTree>,
+    pub trees: HashMap<String, crate::item_model::ItemModelTree>,
     /// The definitions whose `bundle/has_selected_item` composes the selected
     /// stack, with layers baked under `selected_bundle_layer_key`.
     pub bundle_selections: HashSet<String>,
@@ -833,7 +832,7 @@ pub fn bake_item_models(
     let mut lazy_parts: HashMap<String, Vec<Arc<PreparedPart>>> = HashMap::new();
 
     // Eternal: each chest item's special mesh, in its own texture.
-    let christmas = super::chest_items::is_christmas();
+    let christmas = eternal_world::block::chest_items::is_christmas();
     let mut chest_items = Vec::new();
     // Eternal: shulker boxes, banners, the conduit and copper golem statues.
     let mut special_items = Vec::new();
@@ -850,10 +849,10 @@ pub fn bake_item_models(
             continue;
         };
         // Eternal: see `chest_items`.
-        if let Some(chest) = super::chest_items::chest_item(&json, christmas) {
+        if let Some(chest) = eternal_world::block::chest_items::chest_item(&json, christmas) {
             chest_items.push((item_name.to_owned(), chest));
         }
-        if let Some(special) = super::special_items::special_item(item_name, &json) {
+        if let Some(special) = crate::special_items::special_item(item_name, &json) {
             special_items.push(special);
         }
 
@@ -861,7 +860,7 @@ pub fn bake_item_models(
         // then draws the missing model.
         // TODO: its `ClientItem.Properties` (`hand_animation_on_swap`,
         // `swap_animation_scale`, `oversized_in_gui`).
-        let tree = super::item_model::ItemModelTree::parse(item_name, &json).and_then(|tree| {
+        let tree = crate::item_model::ItemModelTree::parse(item_name, &json).and_then(|tree| {
             tree.parts()
                 .iter()
                 .try_for_each(|part| {
@@ -940,7 +939,7 @@ pub fn bake_item_models(
     // Eternal: see `special_items`.
     for special in &special_items {
         let base = resolve_model(&special.base, inputs, &mut model_cache);
-        let model = super::special_items::bake(special, base.gui_transform, base.gui_light);
+        let model = crate::special_items::bake(special, base.gui_transform, base.gui_light);
         if !special.tints.is_empty() {
             tint_sources.insert(
                 special.name.clone(),
@@ -1042,7 +1041,7 @@ pub struct PreparedPart {
     tints: Vec<ItemTintSource>,
     /// A generated (element-less) model's layer textures.
     layers: Option<Vec<Option<String>>>,
-    pub(crate) baked: Option<BakedModel>,
+    pub baked: Option<BakedModel>,
 }
 
 /// What a combination of parts draws with, before it goes into the item
@@ -1221,7 +1220,7 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
 /// item's `transformation`, each face lit by its own normal as the GUI's item
 /// lighting does.
 fn bake_entity_item_model(
-    model: &crate::renderer::entity_model::BakedEntityModel,
+    model: &eternal_models::entity_model::BakedEntityModel,
     item: Mat4,
     texture: &str,
     (tex_w, tex_h): (u32, u32),
@@ -1256,7 +1255,7 @@ fn bake_entity_item_model(
                     uvs,
                     texture: TextureId::intern(texture),
                     cullface: None,
-                    tint: super::render_assets::Tint::None,
+                    tint: crate::render_assets::Tint::None,
                     tint_index: None,
                     shade_light: lambert_shade(n_gui, l0, l1),
                     shade_face: None,
@@ -1382,7 +1381,7 @@ fn bake_decorated_pot_item_model(gui: DisplayTransform, gui_light: GuiLight) -> 
                 uvs,
                 texture,
                 cullface: None,
-                tint: super::render_assets::Tint::None,
+                tint: crate::render_assets::Tint::None,
                 tint_index: None,
                 shade_light: lambert_shade(n_gui, l0, l1),
                 shade_face: None,
@@ -1485,20 +1484,20 @@ fn items_flat_lights() -> ([f32; 3], [f32; 3]) {
     (transform(0.2, 1.0, -0.7), transform(-0.2, 1.0, 0.7))
 }
 
-pub(super) fn gui_lights(gui_light: GuiLight) -> ([f32; 3], [f32; 3]) {
+pub fn gui_lights(gui_light: GuiLight) -> ([f32; 3], [f32; 3]) {
     match gui_light {
         GuiLight::Front => items_flat_lights(),
         GuiLight::Side => items_3d_lights(),
     }
 }
 
-pub(super) fn lambert_shade(world_normal: [f32; 3], l0: [f32; 3], l1: [f32; 3]) -> f32 {
+pub fn lambert_shade(world_normal: [f32; 3], l0: [f32; 3], l1: [f32; 3]) -> f32 {
     let d0 = (l0[0] * world_normal[0] + l0[1] * world_normal[1] + l0[2] * world_normal[2]).max(0.0);
     let d1 = (l1[0] * world_normal[0] + l1[1] * world_normal[1] + l1[2] * world_normal[2]).max(0.0);
     ((d0 + d1) * 0.6 + 0.4).min(1.0)
 }
 
-pub(super) fn transform_gui_normal(n_mesh: [f32; 3], display: DisplayTransform) -> [f32; 3] {
+pub fn transform_gui_normal(n_mesh: [f32; 3], display: DisplayTransform) -> [f32; 3] {
     // GuiItemAtlas applies (slot, -slot, slot) before ItemTransform. Vanilla's
     // PoseStack transforms normals by the inverse-transpose of that composed
     // pose, including each model's actual GUI rotation/scale.
@@ -1626,7 +1625,7 @@ fn add_chest_cube(
                 .map(|[u_px, v_px]| [u_px / TEX_SIZE, v_px / TEX_SIZE]),
             texture: TextureId::intern(texture),
             cullface: None,
-            tint: super::render_assets::Tint::None,
+            tint: crate::render_assets::Tint::None,
             tint_index: None,
             shade_light: spec.shade,
             shade_face: None,
@@ -1643,21 +1642,21 @@ struct FaceSpec {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct ModelPart {
-    pub(super) path: String,
-    pub(super) transform: Option<Mat4>,
-    pub(super) tints: Vec<serde_json::Value>,
+pub struct ModelPart {
+    pub path: String,
+    pub transform: Option<Mat4>,
+    pub tints: Vec<serde_json::Value>,
 }
 
 /// An item-model node's `type`, without the `minecraft:` prefix.
-pub(super) fn node_type(node: &serde_json::Value) -> Option<&str> {
+pub fn node_type(node: &serde_json::Value) -> Option<&str> {
     node.get("type")
         .and_then(|t| t.as_str())
         .map(strip_mc_prefix)
 }
 
 /// A select or condition node's `property`, without the `minecraft:` prefix.
-pub(super) fn node_property(node: &serde_json::Value) -> Option<&str> {
+pub fn node_property(node: &serde_json::Value) -> Option<&str> {
     node.get("property")
         .and_then(serde_json::Value::as_str)
         .map(strip_mc_prefix)
@@ -1694,7 +1693,7 @@ const MISSING_MODEL_JSON: &str = r##"{
 pub fn item_definition_key(id: &ResourceId) -> Option<String> {
     let path = id.path().strip_prefix("items/")?.strip_suffix(".json")?;
     Some(
-        crate::assets::AssetId {
+        eternal_resources::assets::AssetId {
             namespace: id.namespace(),
             path,
         }
@@ -1713,7 +1712,7 @@ pub fn selected_bundle_layer_key(item_name: &str, front: bool) -> String {
 /// leftRotation · scale · rightRotation`, translation in block units. Pomme
 /// currently supports the stock quaternion-array encoding. Other valid codec
 /// forms are rejected by the caller instead of silently becoming identity.
-pub(super) fn parse_item_transformation(json: &serde_json::Value) -> Option<Mat4> {
+pub fn parse_item_transformation(json: &serde_json::Value) -> Option<Mat4> {
     let object = json.as_object()?;
     let quat = |key: &str| -> Option<Quat> {
         let Some(value) = object.get(key) else {
@@ -1956,7 +1955,7 @@ fn bake_resolved_model(
     rot_x: i32,
     rot_y: i32,
     uvlock: bool,
-    tint: super::render_assets::Tint,
+    tint: crate::render_assets::Tint,
 ) -> Option<BakedModel> {
     if resolved.elements.is_empty() {
         return None;
@@ -2002,7 +2001,7 @@ fn bake_resolved_model(
             let quad_tint = if face_def.tint_index.is_some() {
                 tint
             } else {
-                super::render_assets::Tint::None
+                crate::render_assets::Tint::None
             };
 
             if let Some(rotation) = rotation {
@@ -2079,7 +2078,7 @@ fn check_full_cube(quads: &[BakedQuad]) -> bool {
 /// Vanilla `FaceInfo`: the per-face vertex order all the UV rules are defined
 /// against. Every face winds CCW viewed from outside, which the chunk
 /// pipeline's backface culling needs.
-pub(crate) fn face_positions(dir: Direction, from: [f32; 3], to: [f32; 3]) -> [[f32; 3]; 4] {
+pub fn face_positions(dir: Direction, from: [f32; 3], to: [f32; 3]) -> [[f32; 3]; 4] {
     let [x0, y0, z0] = from;
     let [x1, y1, z1] = to;
     match dir {
@@ -2092,7 +2091,7 @@ pub(crate) fn face_positions(dir: Direction, from: [f32; 3], to: [f32; 3]) -> [[
     }
 }
 
-pub(crate) fn face_uvs(
+pub fn face_uvs(
     dir: Direction,
     from: [f32; 3],
     to: [f32; 3],
@@ -2201,7 +2200,7 @@ fn euler_rotation(mut positions: [[f32; 3]; 4], rot: &ElementRotation) -> [[f32;
 }
 
 /// The quad's winding normal, or `None` when it is degenerate.
-pub(crate) fn quad_normal(positions: &[[f32; 3]; 4]) -> Option<Vec3> {
+pub fn quad_normal(positions: &[[f32; 3]; 4]) -> Option<Vec3> {
     let p0 = Vec3::from_array(positions[0]);
     let p1 = Vec3::from_array(positions[1]);
     let p2 = Vec3::from_array(positions[2]);
@@ -2211,7 +2210,7 @@ pub(crate) fn quad_normal(positions: &[[f32; 3]; 4]) -> Option<Vec3> {
 /// Vanilla `FaceBakery.findClosestDirection`: the cardinal with the largest
 /// positive dot product, first in `Direction` order on a tie; `None` when the
 /// normal points nowhere.
-pub(crate) fn nearest_cardinal_direction(normal: Vec3) -> Option<Direction> {
+pub fn nearest_cardinal_direction(normal: Vec3) -> Option<Direction> {
     let mut best = None;
     let mut closest_product = 0.0f32;
     for candidate in [
@@ -2231,12 +2230,12 @@ pub(crate) fn nearest_cardinal_direction(normal: Vec3) -> Option<Direction> {
     best
 }
 
-pub(crate) fn direction_from_positions(positions: &[[f32; 3]; 4]) -> Option<Direction> {
+pub fn direction_from_positions(positions: &[[f32; 3]; 4]) -> Option<Direction> {
     nearest_cardinal_direction(quad_normal(positions)?)
 }
 
 /// A quad's smallest and largest corner coordinates, per axis.
-pub(crate) fn quad_bounds(positions: &[[f32; 3]; 4]) -> ([f32; 3], [f32; 3]) {
+pub fn quad_bounds(positions: &[[f32; 3]; 4]) -> ([f32; 3], [f32; 3]) {
     let mut min = [f32::MAX; 3];
     let mut max = [f32::MIN; 3];
     for p in positions {
@@ -2461,7 +2460,7 @@ mod tests {
         WeightedModels::new(weights.iter().map(|&weight| (model(), weight)).collect()).unwrap()
     }
 
-    fn picked_index(models: &WeightedModels, random: &mut crate::util::JavaRandom) -> usize {
+    fn picked_index(models: &WeightedModels, random: &mut eternal_core::util::JavaRandom) -> usize {
         let picked = models.pick(random);
         models
             .models()
@@ -2474,19 +2473,19 @@ mod tests {
         // Seeds and draws from `java.util.Random` on the JVM.
         let four = weighted(&[1, 1, 1, 1]);
         assert_eq!(
-            picked_index(&four, &mut crate::util::JavaRandom::new(2_402_721)),
+            picked_index(&four, &mut eternal_core::util::JavaRandom::new(2_402_721)),
             3
         );
         assert_eq!(
             picked_index(
                 &four,
-                &mut crate::util::JavaRandom::new(133_226_188_124_491)
+                &mut eternal_core::util::JavaRandom::new(133_226_188_124_491)
             ),
             1
         );
         // nextLong reseeds each multipart case: nextInt(7) = 6 lands in the
         // last entry of 1 + 4 + 2.
-        let mut random = crate::util::JavaRandom::new(132_190_812_565_532);
+        let mut random = eternal_core::util::JavaRandom::new(132_190_812_565_532);
         let seed = random.next_long();
         assert_eq!(seed, -8_168_169_770_280_528_905);
         random.set_seed(seed);
@@ -2999,9 +2998,7 @@ mod tests {
     /// branch's `base`: a shield in use by `item/shield_blocking`.
     #[test]
     fn an_item_in_use_takes_its_using_item_model() {
-        use super::super::item_model::{
-            DisplayContext, ItemContext, ItemHolder, ItemModelTree, ItemUse,
-        };
+        use crate::item_model::{DisplayContext, ItemContext, ItemHolder, ItemModelTree, ItemUse};
         let json: serde_json::Value = serde_json::from_str(
             r#"{"model":{
                 "type":"minecraft:condition",
@@ -3260,7 +3257,7 @@ mod tests {
 
     /// The leaf model `json` resolves `stack` to, unheld in the GUI.
     fn resolved_model(json: &serde_json::Value, stack: &pomme_item::ItemStackData) -> String {
-        use super::super::item_model::{DisplayContext, ItemContext, ItemModelTree};
+        use crate::item_model::{DisplayContext, ItemContext, ItemModelTree};
         let mut tree = ItemModelTree::parse("item", json).unwrap();
         tree.meshes();
         let context = ItemContext::new(DisplayContext::Gui, None);
@@ -3269,7 +3266,7 @@ mod tests {
 
     /// Parts of the combination a stack with no context reaches.
     fn default_parts(json: &serde_json::Value) -> Vec<ModelPart> {
-        let mut tree = super::super::item_model::ItemModelTree::parse("item", json).unwrap();
+        let mut tree = crate::item_model::ItemModelTree::parse("item", json).unwrap();
         tree.meshes()
             .into_iter()
             .find_map(|(key, parts)| (key == "item").then_some(parts))
@@ -3385,7 +3382,7 @@ mod tests {
             }}],
             "fallback": {"type": "minecraft:model", "model": "minecraft:item/bundle"}
         }});
-        let tree = |json| super::super::item_model::ItemModelTree::parse("bundle", json).unwrap();
+        let tree = |json| crate::item_model::ItemModelTree::parse("bundle", json).unwrap();
         let [back, front] = tree(&json).selected_bundle_layers().unwrap();
         let paths = |parts: &[ModelPart]| parts.iter().map(|p| p.path.clone()).collect::<Vec<_>>();
         assert_eq!(paths(&back), ["item/bundle_open_back"]);
@@ -3394,7 +3391,7 @@ mod tests {
         assert!(tree(&plain).selected_bundle_layers().is_none());
     }
 
-    use crate::test_util::test_temp_dir;
+    use eternal_resources::test_util::test_temp_dir;
 
     /// A definition that doesn't decode is dropped, so it draws the missing
     /// model; `minecraft:empty` decodes.
@@ -3422,7 +3419,7 @@ mod tests {
             r#"{"model":{"type":"minecraft:empty"}}"#,
         );
 
-        let resources = crate::test_util::test_resources(&[root.join("jar")]);
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let baked = bake_item_models(&inputs, None, None);
         assert!(baked.trees.contains_key("pack:good"));
@@ -3435,7 +3432,7 @@ mod tests {
     fn the_missing_item_model_bakes() {
         let root = test_temp_dir("missing_item_model");
         std::fs::create_dir_all(root.join("jar/assets/minecraft")).unwrap();
-        let resources = crate::test_util::test_resources(&[root.join("jar")]);
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let baked = bake_item_models(&inputs, None, None);
         assert!(baked.models.contains_key(MISSING_ITEM));
@@ -3460,7 +3457,7 @@ mod tests {
         )
         .unwrap();
 
-        let resources = crate::test_util::test_resources(&[root.join("jar")]);
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let baked = bake_item_models(&inputs, None, None);
         assert_eq!(
@@ -3517,7 +3514,7 @@ mod tests {
         .unwrap();
         std::fs::write(models.join("generated.json"), r#"{}"#).unwrap();
 
-        let resources = crate::test_util::test_resources(&[root.join("jar")]);
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let baked = bake_item_models(&inputs, None, None);
         assert_eq!(
@@ -3560,7 +3557,7 @@ mod tests {
         .unwrap();
 
         let mut cache = ModelLoader::new(None);
-        let resources = crate::test_util::test_resources(std::slice::from_ref(&root));
+        let resources = eternal_resources::test_util::test_resources(std::slice::from_ref(&root));
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let resolved = resolve_model("block/child", &inputs, &mut cache);
         assert_eq!(resolved.gui_transform, gui_transform(135.0));
@@ -3619,7 +3616,7 @@ mod tests {
         )
         .unwrap();
 
-        let resources = crate::test_util::test_resources(&[
+        let resources = eternal_resources::test_util::test_resources(&[
             root.join("jar"),
             instance.join("resourcepacks/test_pack"),
         ]);
@@ -3670,7 +3667,7 @@ mod tests {
         .unwrap();
 
         let mut cache = ModelLoader::new(None);
-        let resources = crate::test_util::test_resources(std::slice::from_ref(&root));
+        let resources = eternal_resources::test_util::test_resources(std::slice::from_ref(&root));
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let resolved = resolve_model("block/test_core", &inputs, &mut cache);
         let baked = bake_resolved_model(&resolved, 0, 0, false, Tint::None).unwrap();
@@ -3751,4 +3748,18 @@ mod tests {
         );
         assert_eq!(variant.quads.len(), plain.quads.len());
     }
+}
+
+/// `PROVIDES_POTTERY_PATTERN`: the pattern `stack` puts on a pot's side.
+// TODO: read the id by the connection's registry; it is taken as the game's
+// own, as the defaults' are (`pomme_item::defaults`).
+pub fn pottery_pattern(stack: &pomme_item::ItemStackData) -> Option<pomme_registry::Identifier> {
+    use pomme_registry::DataRegistry;
+
+    let id = stack
+        .component::<pomme_item::components::ProvidesPotteryPattern>()?
+        .pattern
+        .protocol_id();
+    let key = DecoratedPotPatternKey::ALL.get(id as usize)?.clone();
+    Some(key.into_ident())
 }

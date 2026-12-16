@@ -146,6 +146,11 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     }
 
     update::clean_up();
+    // Eternal: custom item texture rules read names in the client's language.
+    world::block::cit::set_plain_text(|component| {
+        use chat_component::ComponentText;
+        component.plain_text()
+    });
     let check_for_update = update::enabled(&args);
     std::thread::spawn(pomme_item::defaults::prewarm);
 

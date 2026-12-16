@@ -30,6 +30,7 @@ pub mod assets;
 pub mod managers;
 pub mod pack_resources;
 pub mod packs;
+pub mod png;
 mod resource;
 
 /// Builds a resource ID value from a static string expression, validated at

@@ -1754,6 +1754,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-bake"
+version = "0.1.0"
+dependencies = [
+ "eternal-core",
+ "eternal-models",
+ "eternal-resources",
+ "eternal-world",
+ "glam",
+ "pomme-block",
+ "pomme-item",
+ "pomme-registry",
+ "pomme-text",
+ "regex",
+ "serde",
+ "serde_json",
+ "simdnbt",
+ "tracing",
+]
+
+[[package]]
 name = "eternal-core"
 version = "0.1.0"
 dependencies = [
@@ -1841,6 +1861,7 @@ dependencies = [
  "eternal-image",
  "flate2",
  "image",
+ "png 0.17.16",
  "pomme-protocol",
  "pomme-text",
  "regex",
@@ -4993,6 +5014,7 @@ dependencies = [
  "crossbeam-channel",
  "discord-rich-presence",
  "eternal-audio",
+ "eternal-bake",
  "eternal-core",
  "eternal-http",
  "eternal-image",

@@ -1,0 +1,26 @@
+[package]
+name = "eternal-bake"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Baking a resource pack's block and item models: block states, item definitions, custom item textures and biome colormaps"
+
+[dependencies]
+eternal-core = { path = "../eternal-core" }
+eternal-models = { path = "../eternal-models" }
+eternal-resources = { path = "../eternal-resources" }
+eternal-world = { path = "../eternal-world" }
+glam = { workspace = true }
+pomme-block = { path = "../pomme-block" }
+pomme-item = { path = "../pomme-item" }
+pomme-registry = { path = "../pomme-registry" }
+pomme-text = { path = "../pomme-text" }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+simdnbt = "0.10"
+tracing = { workspace = true }
+
+[dev-dependencies]
+eternal-world = { path = "../eternal-world", features = ["test-util"] }
+eternal-resources = { path = "../eternal-resources", features = ["test-util"] }

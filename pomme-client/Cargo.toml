@@ -53,6 +53,7 @@ eternal-image = { path = "../eternal-image" }
 eternal-rhi = { path = "../eternal-rhi" }
 eternal-http = { path = "../eternal-http" }
 eternal-modrinth = { path = "../eternal-modrinth" }
+eternal-bake = { path = "../eternal-bake" }
 eternal-resources = { path = "../eternal-resources" }
 eternal-core = { path = "../eternal-core" }
 eternal-audio = { path = "../eternal-audio" }

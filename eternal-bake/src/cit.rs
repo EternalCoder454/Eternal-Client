@@ -15,12 +15,15 @@
 //!
 //! Without a pack that has CIT files nothing here runs.
 //!
-//! [`BlockRenderAssets::resolve_item`]: super::render_assets::BlockRenderAssets::resolve_item
+//! [`BlockRenderAssets::resolve_item`]: crate::render_assets::BlockRenderAssets::resolve_item
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
+use eternal_models::optifine_entity::properties::{Properties, parse_ranges};
+use eternal_resources::managers::ResourceManager;
+use eternal_resources::{ResourceContent, ResourceId};
 use pomme_item::ItemStackData;
 use pomme_item::components::{
     CustomData, CustomName, Damage, Enchantments, ItemName, Lore, MaxDamage, StoredEnchantments,
@@ -31,11 +34,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use simdnbt::owned::NbtTag;
 
-use super::item_model::{DisplayContext, ItemContext};
-use crate::chat_component::ComponentText;
-use crate::renderer::optifine_entity::properties::{Properties, parse_ranges};
-use crate::resources::managers::ResourceManager;
-use crate::resources::{ResourceContent, ResourceId};
+use crate::item_model::{DisplayContext, ItemContext};
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -182,8 +181,36 @@ pub struct StackView<'a> {
     stack: &'a ItemStackData,
 }
 
+/// Eternal: how a name reads as plain text: the client's language and key
+/// bindings, which it sets at start ([`set_plain_text`]); untranslated keys
+/// until then.
+static PLAIN_TEXT: std::sync::OnceLock<fn(&pomme_text::Component) -> String> =
+    std::sync::OnceLock::new();
+
+/// Sets how rules read a stack's name as plain text.
+pub fn set_plain_text(plain_text: fn(&pomme_text::Component) -> String) {
+    let _ = PLAIN_TEXT.set(plain_text);
+}
+
+/// Text with translation keys and key binds left as they are.
+struct Untranslated;
+
+impl pomme_text::Resolver for Untranslated {
+    fn translate(&self, _key: &str) -> Option<&str> {
+        None
+    }
+
+    fn keybind<'a>(&self, key: &'a str) -> std::borrow::Cow<'a, str> {
+        std::borrow::Cow::Borrowed(key)
+    }
+}
+
 fn plain(text: &pomme_item::components::Text) -> Option<String> {
-    text.component().map(|c| c.plain_text())
+    let component = text.component()?;
+    Some(match PLAIN_TEXT.get() {
+        Some(plain_text) => plain_text(&component),
+        None => component.plain_text_with(&Untranslated),
+    })
 }
 
 fn tag_strings(tag: &NbtTag, out: &mut Vec<String>) {

@@ -13,13 +13,15 @@ use pomme_registry::Registry;
 use pomme_registry::builtin::{ItemKind, MobEffect, Potion};
 use serde::{Deserialize, Serialize};
 
-use super::item_model::{ItemContext, ItemModelTree, ResolvedItem};
+use crate::item_model::{ItemContext, ItemModelTree, ResolvedItem};
 
 const BLOCK_CACHE_FILE: &str = "block_cache_v4.json";
 
-use super::json_bundle::JsonBundle;
-use super::model::{BakedModel, WeightedModels};
-use super::{BlockStateTable, BlockTags, model};
+use eternal_world::block::{BlockStateTable, BlockTags};
+
+use crate::json_bundle::JsonBundle;
+use crate::model;
+use crate::model::{BakedModel, WeightedModels};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tint {
@@ -130,7 +132,7 @@ pub struct BlockRenderAssets {
     /// Per block-state table slot, every state's resolved model lookups,
     /// indexed by state id; built on first use of the slot. The mesher queries
     /// these for every block and neighbour, so they must not hash or parse.
-    state_render: [OnceLock<Box<[StateRender]>>; super::TABLE_SLOTS],
+    state_render: [OnceLock<Box<[StateRender]>>; eternal_world::block::TABLE_SLOTS],
     item_models: HashMap<String, BakedModel>,
     flat_item_textures: std::collections::HashSet<String>,
     flat_item_texture_keys: HashMap<String, Vec<Option<String>>>,
@@ -145,13 +147,13 @@ pub struct BlockRenderAssets {
     item_lazy_parts: HashMap<String, Vec<Arc<model::PreparedPart>>>,
     item_composed: std::sync::Mutex<ComposedItems>,
     /// Eternal: the pack's custom item texture rules.
-    cit: Arc<super::cit::CitRules>,
+    cit: Arc<crate::cit::CitRules>,
 }
 
 /// Lightweight view of CPU assets paired with the session's explicitly selected
 /// state table.
 #[derive(Clone, Copy)]
-pub(crate) struct BlockRenderView<'a> {
+pub struct BlockRenderView<'a> {
     assets: &'a BlockRenderAssets,
     block_state_table: BlockStateTable,
 }
@@ -160,7 +162,7 @@ pub(crate) struct BlockRenderView<'a> {
 /// rendering work. Cloning shares the assets; queries borrow the existing
 /// render view.
 #[derive(Clone)]
-pub(crate) struct OwnedBlockRenderView {
+pub struct OwnedBlockRenderView {
     assets: Arc<BlockRenderAssets>,
     block_state_table: BlockStateTable,
     /// The server's block tags, for the few the renderer reads.
@@ -168,11 +170,11 @@ pub(crate) struct OwnedBlockRenderView {
 }
 
 impl OwnedBlockRenderView {
-    pub(crate) fn block_state_table(&self) -> BlockStateTable {
+    pub fn block_state_table(&self) -> BlockStateTable {
         self.block_state_table
     }
 
-    pub(crate) fn new(
+    pub fn new(
         assets: Arc<BlockRenderAssets>,
         block_state_table: BlockStateTable,
         tags: Arc<BlockTags>,
@@ -184,15 +186,15 @@ impl OwnedBlockRenderView {
         }
     }
 
-    pub(crate) fn tags(&self) -> &Arc<BlockTags> {
+    pub fn tags(&self) -> &Arc<BlockTags> {
         &self.tags
     }
 
-    pub(crate) fn set_tags(&mut self, tags: Arc<BlockTags>) {
+    pub fn set_tags(&mut self, tags: Arc<BlockTags>) {
         self.tags = tags;
     }
 
-    pub(crate) fn as_view(&self) -> BlockRenderView<'_> {
+    pub fn as_view(&self) -> BlockRenderView<'_> {
         self.assets.for_version(self.block_state_table)
     }
 }
@@ -220,7 +222,7 @@ pub struct LoadProgress {
 }
 
 impl LoadProgress {
-    pub(crate) fn begin_stage(progress: Option<&Self>, stage: LoadStage, total: usize) {
+    pub fn begin_stage(progress: Option<&Self>, stage: LoadStage, total: usize) {
         if let Some(progress) = progress {
             progress.done.store(0, Ordering::Relaxed);
             progress.total.store(total as u32, Ordering::Relaxed);
@@ -228,7 +230,7 @@ impl LoadProgress {
         }
     }
 
-    pub(crate) fn step(progress: Option<&Self>) {
+    pub fn step(progress: Option<&Self>) {
         if let Some(progress) = progress {
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
@@ -316,7 +318,7 @@ impl BlockRenderAssets {
         Self {
             textures,
             baked,
-            state_render: [const { OnceLock::new() }; super::TABLE_SLOTS],
+            state_render: [const { OnceLock::new() }; eternal_world::block::TABLE_SLOTS],
             item_models,
             flat_item_textures,
             flat_item_texture_keys,
@@ -332,7 +334,7 @@ impl BlockRenderAssets {
         }
     }
 
-    pub(crate) fn for_version(&self, block_state_table: BlockStateTable) -> BlockRenderView<'_> {
+    pub fn for_version(&self, block_state_table: BlockStateTable) -> BlockRenderView<'_> {
         BlockRenderView {
             assets: self,
             block_state_table,
@@ -500,7 +502,7 @@ impl BlockRenderAssets {
         }
     }
 
-    pub(crate) fn get_item_gui_transform(&self, name: &str) -> model::DisplayTransform {
+    pub fn get_item_gui_transform(&self, name: &str) -> model::DisplayTransform {
         self.item_gui_transforms
             .get(model::pot_item_base(name))
             .copied()
@@ -546,7 +548,10 @@ impl BlockRenderAssets {
                             occludes,
                             hidden_when_enclosed: occludes
                                 && all_quads_cull
-                                && matches!(block_state_data.fluid.kind, super::FluidKind::Empty),
+                                && matches!(
+                                    block_state_data.fluid.kind,
+                                    eternal_world::block::FluidKind::Empty
+                                ),
                         }
                     })
                     .collect()
@@ -554,7 +559,11 @@ impl BlockRenderAssets {
             .get(u32::from(state) as usize)
     }
 
-    fn resolve_model(&self, block: &str, props: &super::PropMap) -> Option<&Arc<WeightedModels>> {
+    fn resolve_model(
+        &self,
+        block: &str,
+        props: &eternal_world::block::PropMap,
+    ) -> Option<&Arc<WeightedModels>> {
         let variants = &self.blockstate_layer(block, props)?.variants;
 
         if variants.len() == 1 {
@@ -576,7 +585,7 @@ impl BlockRenderAssets {
     fn blockstate_layer(
         &self,
         block: &str,
-        props: &super::PropMap,
+        props: &eternal_world::block::PropMap,
     ) -> Option<&model::BakedBlockstate> {
         let layers = self.baked.get(block)?;
         // Vanilla merges instantiated states, not JSON keys: a higher partial
@@ -637,28 +646,24 @@ impl BlockRenderAssets {
 }
 
 impl<'a> BlockRenderView<'a> {
-    pub(crate) fn block_state_table(self) -> BlockStateTable {
+    pub fn block_state_table(self) -> BlockStateTable {
         self.block_state_table
     }
 
-    pub(crate) fn get_textures(self, state: BlockState) -> Option<&'a FaceTextures> {
+    pub fn get_textures(self, state: BlockState) -> Option<&'a FaceTextures> {
         self.assets
             .textures
             .get(self.block_state_table.block_state_data(state).id)
     }
 
     /// Whether the state's assets give it geometry to mesh.
-    pub(crate) fn has_block_model(self, state: BlockState) -> bool {
+    pub fn has_block_model(self, state: BlockState) -> bool {
         self.get_baked_model(state, ModelSeed::First).is_some()
             || self.get_multipart_quads(state, ModelSeed::First).is_some()
     }
 
     /// The state's variant model as `seed` picks it from a weighted list.
-    pub(crate) fn get_baked_model(
-        self,
-        state: BlockState,
-        seed: ModelSeed,
-    ) -> Option<&'a BakedModel> {
+    pub fn get_baked_model(self, state: BlockState, seed: ModelSeed) -> Option<&'a BakedModel> {
         let models = self
             .assets
             .state_render(self.block_state_table, state)?
@@ -668,7 +673,7 @@ impl<'a> BlockRenderView<'a> {
     }
 
     /// The state's model quads, its variant model's or its multipart cases'.
-    pub(crate) fn model_quads(
+    pub fn model_quads(
         self,
         state: BlockState,
         seed: ModelSeed,
@@ -681,7 +686,7 @@ impl<'a> BlockRenderView<'a> {
 
     /// `BlockStateModelWrapper.updateTints`: each of `quads`' tint layers as
     /// `BlockTintSource.color` gives it away from the world, by tint index.
-    pub(crate) fn display_tints(self, state: BlockState, quads: &[&model::BakedQuad]) -> Vec<u32> {
+    pub fn display_tints(self, state: BlockState, quads: &[&model::BakedQuad]) -> Vec<u32> {
         let data = self.block_state_table.block_state_data(state);
         let len = quads.iter().filter_map(|quad| quad.tint_index).max();
         let mut tints = vec![WHITE_TINT; len.map_or(0, |last| last as usize + 1)];
@@ -697,7 +702,7 @@ impl<'a> BlockRenderView<'a> {
     /// Vanilla `MultiPartModel.collectParts`: every matching case reseeded
     /// from one draw, so each picks as if alone. The draw waits for the first
     /// weighted case, as a single model's pick takes none.
-    pub(crate) fn get_multipart_quads(
+    pub fn get_multipart_quads(
         self,
         state: BlockState,
         seed: ModelSeed,
@@ -714,7 +719,7 @@ impl<'a> BlockRenderView<'a> {
                 let model = entry.models.pick_with(|| {
                     let draw =
                         *draw.get_or_insert_with(|| seed.random().map(|mut r| r.next_long()));
-                    draw.map(crate::util::JavaRandom::new)
+                    draw.map(eternal_core::util::JavaRandom::new)
                 });
                 quads.extend(model.quads.iter());
             }
@@ -722,7 +727,7 @@ impl<'a> BlockRenderView<'a> {
         if quads.is_empty() { None } else { Some(quads) }
     }
 
-    pub(crate) fn is_opaque_full_cube(self, state: BlockState) -> bool {
+    pub fn is_opaque_full_cube(self, state: BlockState) -> bool {
         self.assets
             .state_render(self.block_state_table, state)
             .is_some_and(|r| r.opaque_full_cube)
@@ -730,14 +735,14 @@ impl<'a> BlockRenderView<'a> {
 
     /// Full cubes that can occlude, excluding glass and other no-occlusion
     /// cubes.
-    pub(crate) fn occludes_neighbor(self, state: BlockState) -> bool {
+    pub fn occludes_neighbor(self, state: BlockState) -> bool {
         self.assets
             .state_render(self.block_state_table, state)
             .is_some_and(|r| r.occludes)
     }
 
     /// Non-fluid occluders whose every quad has a cullface.
-    pub(crate) fn hidden_when_enclosed(self, state: BlockState) -> bool {
+    pub fn hidden_when_enclosed(self, state: BlockState) -> bool {
         self.assets
             .state_render(self.block_state_table, state)
             .is_some_and(|r| r.hidden_when_enclosed)
@@ -747,7 +752,11 @@ impl<'a> BlockRenderView<'a> {
 const WHITE_TINT: u32 = 0xFFFF_FFFF;
 
 /// `BlockTintSource.color`: a tint layer's ARGB colour away from the world.
-fn display_tint(data: &super::BlockStateData, tint: Tint, default_grass: u32) -> u32 {
+fn display_tint(
+    data: &eternal_world::block::BlockStateData,
+    tint: Tint,
+    default_grass: u32,
+) -> u32 {
     let opaque = |[r, g, b]: [f32; 3]| {
         u32::from_be_bytes([
             0xFF,
@@ -773,7 +782,7 @@ fn display_tint(data: &super::BlockStateData, tint: Tint, default_grass: u32) ->
 
 /// Where a block model's weighted choices draw from.
 #[derive(Clone, Copy)]
-pub(crate) enum ModelSeed {
+pub enum ModelSeed {
     /// The first choice, drawing nothing.
     First,
     /// A placed block's: `ModelBlockRenderer`'s random, seeded by
@@ -789,13 +798,13 @@ pub(crate) enum ModelSeed {
 
 impl ModelSeed {
     #[inline]
-    fn random(self) -> Option<crate::util::JavaRandom> {
+    fn random(self) -> Option<eternal_core::util::JavaRandom> {
         match self {
             Self::First => None,
-            Self::At([x, y, z]) => {
-                Some(crate::util::JavaRandom::new(super::position_seed(x, y, z)))
-            }
-            Self::Fixed(seed) => Some(crate::util::JavaRandom::new(seed)),
+            Self::At([x, y, z]) => Some(eternal_core::util::JavaRandom::new(
+                eternal_world::block::position_seed(x, y, z),
+            )),
+            Self::Fixed(seed) => Some(eternal_core::util::JavaRandom::new(seed)),
         }
     }
 }
@@ -940,13 +949,13 @@ fn potion_effect_colors(potion: Potion, out: &mut Vec<(u32, u32)>) {
 }
 
 fn mob_effect_color(effect: MobEffect) -> u32 {
-    crate::mob_effect::info(effect.to_u32()).map_or(0xFFFFFF, |info| info.color)
+    eternal_core::mob_effect::info(effect.to_u32()).map_or(0xFFFFFF, |info| info.color)
 }
 
 /// Whether every `key=value` constraint holds for `props`. A value may list
 /// alternatives separated by `|`, as vanilla multipart `when` clauses do.
 fn constraints_match<'a>(
-    props: &super::PropMap,
+    props: &eternal_world::block::PropMap,
     mut constraints: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> bool {
     constraints.all(|(k, v)| {
@@ -956,18 +965,18 @@ fn constraints_match<'a>(
     })
 }
 
-pub(super) fn load_cache<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+pub fn load_cache<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let data = std::fs::read(path).ok()?;
     serde_json::from_slice(&data).ok()
 }
 
 /// Atomic, since every client of a version shares the one cache.
-pub(super) fn save_cache<T: Serialize>(path: &Path, value: &T) {
+pub fn save_cache<T: Serialize>(path: &Path, value: &T) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_vec(value)
-        && let Err(e) = crate::util::write_atomic(path, &json)
+        && let Err(e) = eternal_core::util::write_atomic(path, &json)
     {
         tracing::warn!("Failed to write {}: {e}", path.display());
     }
@@ -1052,7 +1061,7 @@ mod tint_tests {
     fn a_flat_special_drops_its_base_display() {
         use serde_json::json;
 
-        use crate::world::block::item_model::DisplayContext;
+        use crate::item_model::DisplayContext;
         let special = |base| json!({"model": {"type": "special", "base": base, "model": {"type": "minecraft:shield"}}});
         let mut assets = BlockRenderAssets {
             textures: HashMap::new(),

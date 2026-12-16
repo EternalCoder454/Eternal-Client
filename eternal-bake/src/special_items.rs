@@ -11,22 +11,21 @@
 //! draw time; the base colour draws), a held trident's special model, and a
 //! statue's `block_state` pose (the item always stands).
 
-use glam::{Mat3, Mat4, Vec3};
-use serde_json::Value;
-
-use super::model::{
-    BakedModel, BakedQuad, DisplayTransform, GuiLight, TextureId, gui_lights, lambert_shade,
-    parse_item_transformation, transform_gui_normal,
-};
-use super::render_assets::Tint;
-use crate::renderer::block_entity_model::{BANNER_FLAG, bake_banner_models};
-use crate::renderer::block_entity_model_more::bake_conduit_models;
-use crate::renderer::entity_model::{
+use eternal_models::block_entity_model::{BANNER_FLAG, bake_banner_models};
+use eternal_models::block_entity_model_more::bake_conduit_models;
+use eternal_models::entity_model::{
     BakedEntityModel, EntityPart, MODEL_REBASE_Y, ModelCube, PartAnim, bake_copper_golem_model,
     bake_model_y_up,
 };
-use crate::renderer::pipelines::entity_renderer::dye_color_tint;
-use crate::world::block_entity::DYE_COLOR_NAMES;
+use eternal_world::block::entity_kinds::{DYE_COLOR_NAMES, dye_color_tint};
+use glam::{Mat3, Mat4, Vec3};
+use serde_json::Value;
+
+use crate::model::{
+    BakedModel, BakedQuad, DisplayTransform, GuiLight, TextureId, gui_lights, lambert_shade,
+    parse_item_transformation, transform_gui_normal,
+};
+use crate::render_assets::Tint;
 
 /// One textured piece of a special item's model.
 pub struct Layer {

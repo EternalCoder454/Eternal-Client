@@ -30,6 +30,7 @@ members = [
     "eternal-world",
     "eternal-models",
     "eternal-net",
+    "eternal-bake",
     "plugins/example-hud",
     "plugins/example-terrain",
     "tools/blockgen",

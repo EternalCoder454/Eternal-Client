@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
-use pomme_item::components::ProvidesPotteryPattern;
 use pomme_item::{ItemStack, ItemStackData};
+use pomme_registry::Identifier;
 use pomme_registry::builtin::{BlockEntityKind, ItemKind};
-use pomme_registry::data::DecoratedPotPatternKey;
-use pomme_registry::{DataRegistry, DataRegistryKey, Identifier};
 use simdnbt::owned::{NbtCompound, NbtTag};
 
 use crate::chat_component::{Component, list_elements};
@@ -13,6 +11,7 @@ use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::physics::movement::mth_sin;
 use crate::position::{BlockPos, ChunkPos};
+use crate::world::block::model::pottery_pattern;
 use crate::world::block::{BlockStateData, PropMap};
 use crate::world::spawner::Spawner;
 
@@ -475,93 +474,10 @@ impl BlockEntities {
     }
 }
 
-/// Blocks vanilla backs with a block entity. Used to suppress missing-model
-/// warnings and to detect stale block-entity map entries; the subset the BE
-/// pipeline actually draws is [`rendered_kind`].
-pub fn is_block_entity_block(name: &str) -> bool {
-    rendered_kind(name).is_some() // chests, copper chests, shulker boxes
-        || matches!(
-        name,
-        // Signs
-        | "oak_sign" | "spruce_sign" | "birch_sign" | "jungle_sign" | "acacia_sign" | "dark_oak_sign"
-        | "mangrove_sign" | "cherry_sign" | "pale_oak_sign" | "bamboo_sign"
-        | "crimson_sign" | "warped_sign"
-        | "oak_wall_sign" | "spruce_wall_sign" | "birch_wall_sign" | "jungle_wall_sign"
-        | "acacia_wall_sign" | "dark_oak_wall_sign" | "mangrove_wall_sign" | "cherry_wall_sign"
-        | "pale_oak_wall_sign" | "bamboo_wall_sign"
-        | "crimson_wall_sign" | "warped_wall_sign"
-        | "oak_hanging_sign" | "spruce_hanging_sign" | "birch_hanging_sign" | "jungle_hanging_sign"
-        | "acacia_hanging_sign" | "dark_oak_hanging_sign" | "mangrove_hanging_sign"
-        | "cherry_hanging_sign" | "pale_oak_hanging_sign" | "bamboo_hanging_sign"
-        | "crimson_hanging_sign" | "warped_hanging_sign"
-        | "oak_wall_hanging_sign" | "spruce_wall_hanging_sign" | "birch_wall_hanging_sign"
-        | "jungle_wall_hanging_sign" | "acacia_wall_hanging_sign" | "dark_oak_wall_hanging_sign"
-        | "mangrove_wall_hanging_sign" | "cherry_wall_hanging_sign" | "pale_oak_wall_hanging_sign"
-        | "bamboo_wall_hanging_sign" | "crimson_wall_hanging_sign" | "warped_wall_hanging_sign"
-        // Banners
-        | "white_banner" | "orange_banner" | "magenta_banner" | "light_blue_banner"
-        | "yellow_banner" | "lime_banner" | "pink_banner" | "gray_banner"
-        | "light_gray_banner" | "cyan_banner" | "purple_banner" | "blue_banner"
-        | "brown_banner" | "green_banner" | "red_banner" | "black_banner"
-        | "white_wall_banner" | "orange_wall_banner" | "magenta_wall_banner" | "light_blue_wall_banner"
-        | "yellow_wall_banner" | "lime_wall_banner" | "pink_wall_banner" | "gray_wall_banner"
-        | "light_gray_wall_banner" | "cyan_wall_banner" | "purple_wall_banner" | "blue_wall_banner"
-        | "brown_wall_banner" | "green_wall_banner" | "red_wall_banner" | "black_wall_banner"
-        // Skulls / heads
-        | "skeleton_skull" | "skeleton_wall_skull"
-        | "wither_skeleton_skull" | "wither_skeleton_wall_skull"
-        | "zombie_head" | "zombie_wall_head"
-        | "player_head" | "player_wall_head"
-        | "creeper_head" | "creeper_wall_head"
-        | "dragon_head" | "dragon_wall_head"
-        | "piglin_head" | "piglin_wall_head"
-        // Misc block entities
-        | "conduit" | "decorated_pot" | "end_portal" | "end_gateway"
-        | "beacon" | "spawner" | "trial_spawner" | "vault"
-        | "brewing_stand" | "chiseled_bookshelf" | "lectern" | "campfire" | "soul_campfire" | "enchanting_table"
-        | "beehive" | "bee_nest" | "bell" | "suspicious_sand" | "suspicious_gravel"
-        | "crafter"
-    )
-}
-
-/// Vanilla `RenderShape.INVISIBLE`: blocks with no model of their own.
-pub fn is_invisible_block(name: &str) -> bool {
-    matches!(
-        name,
-        "air"
-            | "cave_air"
-            | "void_air"
-            | "barrier"
-            | "light"
-            | "structure_void"
-            | "moving_piston"
-            | "water"
-            | "lava"
-            | "bubble_column"
-            | "end_portal"
-            | "end_gateway"
-    )
-}
-
-/// 16 dye colors in vanilla `DyeColor` ordinal order.
-pub(crate) const DYE_COLOR_NAMES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
+// Eternal: in eternal-world beside `rendered_kind` (2026-12-15 crate split).
+pub use eternal_world::block::entity_kinds::{
+    DYE_COLOR_NAMES, is_block_entity_block, is_invisible_block,
+};
 
 /// `DyeColor.getTextColor`, by [`DYE_COLOR_NAMES`] index.
 const DYE_TEXT_COLORS: [u32; 16] = [
@@ -829,18 +745,6 @@ pub fn decorated_pot_patterns(
         let asset_id = patterns?.map.get(&pattern)?.string("asset_id")?;
         Some(Identifier::new(&*asset_id.to_str()).to_string())
     })
-}
-
-/// `PROVIDES_POTTERY_PATTERN`: the pattern `stack` puts on a pot's side.
-// TODO: read the id by the connection's registry; it is taken as the game's
-// own, as the defaults' are (`pomme_item::defaults`).
-pub fn pottery_pattern(stack: &ItemStackData) -> Option<Identifier> {
-    let id = stack
-        .component::<ProvidesPotteryPattern>()?
-        .pattern
-        .protocol_id();
-    let key = DecoratedPotPatternKey::ALL.get(id as usize)?.clone();
-    Some(key.into_ident())
 }
 
 const DECORATED_POT_PATTERN_REGISTRY: &str = "minecraft:decorated_pot_pattern";

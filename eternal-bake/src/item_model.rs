@@ -13,7 +13,7 @@ use pomme_item::components::{
 };
 use pomme_registry::builtin::{DataComponentKind, ItemKind};
 
-use super::model::{
+use crate::model::{
     MISSING_ITEM, MISSING_MODEL, ModelPart, node_property, node_type, parse_item_transformation,
     strip_mc_prefix,
 };
@@ -265,7 +265,7 @@ pub struct ItemModelTree {
 impl ItemModelTree {
     /// The definition `name`'s tree, from its JSON, or why it doesn't decode
     /// (vanilla `ClientItem.CODEC`).
-    pub(super) fn parse(name: &str, json: &serde_json::Value) -> Result<Self, String> {
+    pub fn parse(name: &str, json: &serde_json::Value) -> Result<Self, String> {
         let mut tree = Self {
             name: name.to_owned(),
             parts: Vec::new(),
@@ -430,13 +430,13 @@ impl ItemModelTree {
     }
 
     /// Every leaf's part.
-    pub(super) fn parts(&self) -> &[ModelPart] {
+    pub fn parts(&self) -> &[ModelPart] {
         &self.parts
     }
 
     /// Each leaf combination to bake, with its key and parts: the one a
     /// stack with no context reaches under the definition's own key.
-    pub(super) fn meshes(&mut self) -> Vec<(String, Vec<ModelPart>)> {
+    pub fn meshes(&mut self) -> Vec<(String, Vec<ModelPart>)> {
         let default = self.leaves(None, &ItemContext::default());
         let mut combinations = self.root.combinations();
         // Only a composite multiplies its children's choices into more
@@ -477,11 +477,6 @@ impl ItemModelTree {
         self.lazy
     }
 
-    /// Eternal: the parts (leaf indices) `stack` draws in `context`.
-    pub fn combination(&self, stack: &ItemStackData, context: &ItemContext) -> Vec<usize> {
-        self.leaves(Some(stack), context)
-    }
-
     fn leaves(&self, stack: Option<&ItemStackData>, context: &ItemContext) -> Vec<usize> {
         let mut leaves = Vec::new();
         self.root.collect(stack, context, &mut leaves);
@@ -515,7 +510,7 @@ impl ItemModelTree {
     /// around its `bundle/selected_item` (vanilla
     /// `BundleSelectedItemSpecialRenderer`).
     // TODO: an `on_true` without `bundle/selected_item` draws in vanilla.
-    pub(super) fn selected_bundle_layers(&self) -> Option<[Vec<ModelPart>; 2]> {
+    pub fn selected_bundle_layers(&self) -> Option<[Vec<ModelPart>; 2]> {
         let on_true = self.root.bundle_selection()?;
         let children = match on_true {
             Node::Composite(children) => children.as_slice(),
@@ -1015,7 +1010,7 @@ impl Range {
                 .component::<CustomModelData>()
                 .and_then(|data| data.floats.get(*i).copied())
                 .unwrap_or(0.0),
-            Self::CompassSpawn => crate::world::server_state::compass_angle(),
+            Self::CompassSpawn => eternal_world::compass::compass_angle(),
             Self::Unsupported => 0.0,
         }
     }
@@ -1350,10 +1345,12 @@ mod tests {
             ..Default::default()
         });
         let resolved = tank.resolve(&with, &gui()).unwrap();
-        let parts: Vec<&str> = tank
-            .combination(&with, &gui())
-            .into_iter()
-            .map(|leaf| tank.parts()[leaf].path.as_str())
+        // The key lists the parts, which is how a combination composes
+        // again after it leaves the cache.
+        let (_, ids) = resolved.model.rsplit_once("#c").unwrap();
+        let parts: Vec<&str> = ids
+            .split('.')
+            .map(|leaf| tank.parts()[leaf.parse::<usize>().unwrap()].path.as_str())
             .collect();
         assert_eq!(parts, ["item/hull", "item/turret3", "item/paint7"]);
         assert!(resolved.model.starts_with("tank#c"), "{}", resolved.model);

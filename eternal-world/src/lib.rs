@@ -6,5 +6,6 @@ pub mod block;
 pub mod block_shape;
 pub mod chunk;
 pub mod chunk_reader;
+pub mod compass;
 pub mod light;
 pub mod position;
