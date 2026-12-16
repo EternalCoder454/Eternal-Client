@@ -87,3 +87,5 @@ entities, particles). Tests: `packs/eternal_core_text_minetanki` and
 `packs/eternal_core_item_minetanki`, with the server's pack as the git-ignored
 fixture `MineTanki_test.zip`. What MineTanki does with them only shows on its
 server.
+
+- **Modrinth: dependencies and Update All** (`modrinth/state.rs` `install_dependencies`, `update_all`): installing a pack also downloads its version's required dependencies (the version named, else the newest for this game version), skipping any already in the folder; one that fails is logged and the pack still installs. When the update check finds newer versions, an "Update All (N)" button beside Done updates each, replacing its old file.

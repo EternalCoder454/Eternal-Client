@@ -68,6 +68,42 @@ struct Finished {
     replaced: Option<String>,
 }
 
+/// Eternal: downloads `version`'s required dependencies into `dir`, each the
+/// version it names or the newest for this game version, skipping those
+/// whose file is already there. A dependency that fails is logged and left
+/// out: the pack itself is installed.
+fn install_dependencies(version: &Version, dir: &Path, progress: &Arc<Progress>) {
+    for dependency in version.dependencies.iter().filter(|d| d.required()) {
+        let Some(project) = &dependency.project_id else {
+            continue;
+        };
+        let found = client::versions(project, Some(DEFAULT_GAME_VERSION)).map(|versions| {
+            versions
+                .into_iter()
+                .find(|v| dependency.version_id.as_ref().is_none_or(|id| *id == v.id))
+        });
+        let file = match found {
+            Ok(Some(v)) => v.primary_file().cloned(),
+            Ok(None) => None,
+            Err(e) => {
+                tracing::info!("Modrinth dependency {project}: {e}");
+                continue;
+            }
+        };
+        let Some(file) = file else {
+            tracing::info!("Modrinth dependency {project} has no file for this version");
+            continue;
+        };
+        if dir.join(&file.filename).exists() {
+            continue;
+        }
+        match install::download(&file, dir, progress) {
+            Ok(path) => tracing::info!("Installed dependency {}", path.display()),
+            Err(e) => tracing::info!("Modrinth dependency {project}: {e}"),
+        }
+    }
+}
+
 pub struct ProjectState {
     pub id: String,
     pub hit: Hit,
@@ -461,8 +497,10 @@ impl ModrinthUi {
         let reenable = replaces
             .as_deref()
             .is_some_and(|name| self.is_enabled(name));
+        let version = version.clone();
         let load = BgLoad::spawn(move || {
             let path = install::download(&file, &dir, &shared)?;
+            install_dependencies(&version, &dir, &shared);
             let file_name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -487,6 +525,32 @@ impl ModrinthUi {
             kind: self.kind,
             reenable,
         });
+    }
+
+    /// Eternal: how many installed packs the last check found an update for.
+    pub fn update_count(&self) -> usize {
+        self.installed
+            .values()
+            .filter(|i| i.update.is_some())
+            .count()
+    }
+
+    /// Eternal: starts every update the last check found, each replacing its
+    /// old file in `dir`.
+    pub fn update_all(&mut self, dir: &Path) {
+        let mut updates: Vec<_> = self
+            .installed
+            .values()
+            .filter_map(|i| {
+                let update = i.update.clone()?;
+                Some((i.project_id.clone(), update, i.file_name.clone()))
+            })
+            .collect();
+        updates.sort_by(|a, b| a.2.cmp(&b.2));
+        for (project_id, version, old) in updates {
+            let title = version.name.clone();
+            self.start_install(&project_id, &title, &version, dir.to_path_buf(), Some(old));
+        }
     }
 
     // ---- the frame's polling ----
@@ -740,6 +804,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(4));
         }
         panic!("no download finished");
+    }
+
+    #[test]
+    fn a_required_dependency_is_installed_alongside() {
+        let _g = BASE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let fixture = Fixture::start();
+        set_api_base(Some(fixture.base.clone()));
+        let dir = std::env::temp_dir().join(format!("eternal-modrinth-dep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut version = client::versions("fixgothic", None).unwrap().remove(0);
+        version.dependencies = vec![
+            eternal_modrinth::api::Dependency {
+                project_id: Some("fixpastel".to_owned()),
+                version_id: None,
+                dependency_type: "required".to_owned(),
+            },
+            eternal_modrinth::api::Dependency {
+                project_id: Some("nothere".to_owned()),
+                version_id: None,
+                dependency_type: "optional".to_owned(),
+            },
+        ];
+        let progress = Arc::new(Progress::default());
+        install_dependencies(&version, &dir, &progress);
+        let files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(files, ["Fixture-Pastel-2.0.zip"]);
+        // Already there: nothing more.
+        install_dependencies(&version, &dir, &progress);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        set_api_base(None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

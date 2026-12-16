@@ -507,6 +507,27 @@ impl MainMenu {
         if h && clicked {
             return self.leave_modrinth(key_bindings);
         }
+        // Eternal: every update the check found, in one click.
+        let updates = self.modrinth.update_count();
+        if updates > 0 {
+            let update_w = 100.0 * gs;
+            let h = common::push_button(
+                &mut elements,
+                cursor,
+                cx - done_w / 2.0 - gap - update_w,
+                done_y,
+                update_w,
+                common::BTN_H * gs,
+                gs,
+                fs,
+                &format!("Update All ({updates})"),
+                true,
+            );
+            hovered_any |= h;
+            if h && clicked {
+                self.modrinth.update_all(&dir);
+            }
+        }
 
         if let Some(hit) = opened {
             self.modrinth.browse_scroll = self.scroll_offset;

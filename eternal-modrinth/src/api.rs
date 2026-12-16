@@ -227,6 +227,28 @@ pub struct Version {
     pub downloads: u64,
     #[serde(default)]
     pub files: Vec<VersionFile>,
+    /// Eternal: what it needs installed with it.
+    #[serde(default)]
+    pub dependencies: Vec<Dependency>,
+}
+
+/// A version's dependency: a project, or one version of it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Dependency {
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub version_id: Option<String>,
+    /// `required`, `optional`, `incompatible` or `embedded`.
+    #[serde(default)]
+    pub dependency_type: String,
+}
+
+impl Dependency {
+    /// Whether it has to be installed for the version to work.
+    pub fn required(&self) -> bool {
+        self.dependency_type == "required"
+    }
 }
 
 impl Version {
