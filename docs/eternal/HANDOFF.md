@@ -167,9 +167,12 @@ Splitting `app/` further isn't planned: it is the program.
    Solas and Ethereal).
    Open: a thin band of sky colour where the chunks end and distant terrain
    starts under Complementary.
-3. **Architecture items left:** lazy model baking (faster start, less RAM),
-   one level-of-detail system shared by distant terrain and chunks, Vulkan
-   1.3 dynamic rendering / bindless. Done: 56-byte terrain quad records,
+3. **Architecture items left:** Vulkan 1.3 dynamic rendering / bindless.
+   Measured and not built: lazy model baking (40 ms and 10 MB at most, see
+   `PERF_DECISIONS.md`); one depth buffer shared by distant terrain and
+   chunks (needs reversed depth renderer-wide for 0.29 ms at 18.7 MP,
+   about 0.03 ms at 1080p; the owner chose to leave it, 2026-12-16; the
+   bound pass was cut 0.25 -> 0.09 ms instead). Done: 56-byte terrain quad records,
    light engine lookups, crate split (90%), protocol engine (26.4 native),
    retained UI engine (`eternal-gui`; F3, HUD, chat, menus and Settings are
    named groups plugins edit; left: text shaping/i18n), WASM plugins, entity
