@@ -1,0 +1,27 @@
+{
+  "_comment": "Vanilla WitherBossModel.setupAnim.",
+  "animations": [
+    {
+      "right_head.rx": "torad(rig_side_pitch_right)",
+      "right_head.ry": "torad(rig_side_yaw_right)",
+      "right_head.rz": "0",
+      "left_head.rx": "torad(rig_side_pitch_left)",
+      "left_head.ry": "torad(rig_side_yaw_left)",
+      "left_head.rz": "0",
+      "var.breath": "mth_cos(age * 0.1)",
+      "var.rib": "(0.065 + 0.05 * var.breath) * pi",
+      "ribcage.rx": "var.rib",
+      "ribcage.ry": "0",
+      "ribcage.rz": "0",
+      "tail.rx": "(0.265 + 0.1 * var.breath) * pi",
+      "tail.ry": "0",
+      "tail.rz": "0",
+      "tail.tx": "0",
+      "tail.ty": "(6.9 + mth_cos(var.rib) * 10) - (6.9 + mth_cos(0.20420352) * 10)",
+      "tail.tz": "(-0.5 + mth_sin(var.rib) * 10) - (-0.5 + mth_sin(0.20420352) * 10)",
+      "center_head.rx": "torad(head_pitch)",
+      "center_head.ry": "torad(head_yaw)",
+      "center_head.rz": "0"
+    }
+  ]
+}

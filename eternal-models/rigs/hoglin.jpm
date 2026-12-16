@@ -1,0 +1,20 @@
+{
+  "_comment": "Vanilla HoglinModel.setupAnim.",
+  "animations": [
+    {
+      "var.swing": "limb_speed * mth_sin(limb_swing)",
+      "right_ear.rz": "-0.6981317 - var.swing",
+      "left_ear.rz": "0.6981317 + var.swing",
+      "var.butt": "1 - abs(10 - 2 * floor(rig_attack_ticks)) / 10",
+      "head.ry": "torad(head_yaw)",
+      "head.rx": "0.87266463 + var.butt * (-0.34906584 - 0.87266463)",
+      "head.ty": "if(is_child, var.butt * 2.5, 0)",
+      "var.r": "mth_cos(limb_swing) * 1.2 * limb_speed",
+      "var.l": "mth_cos(limb_swing + pi) * 1.2 * limb_speed",
+      "right_front_leg.rx": "var.r",
+      "left_front_leg.rx": "var.l",
+      "right_hind_leg.rx": "var.l",
+      "left_hind_leg.rx": "var.r"
+    }
+  ]
+}

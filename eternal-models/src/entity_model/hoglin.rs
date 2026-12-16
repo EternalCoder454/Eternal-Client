@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Hoglin and zoglin: `HoglinModel`/`BabyHoglinModel` meshes and
 //! `HoglinModel.setupAnim`.
 
@@ -11,6 +14,7 @@ use super::{
 /// `HoglinModel.DEFAULT_HEAD_X_ROT`.
 const DEFAULT_HEAD_X_ROT: f32 = 0.87266463;
 /// `HoglinModel.ATTACK_HEAD_X_ROT_END`.
+#[cfg_attr(not(test), allow(dead_code))]
 const ATTACK_HEAD_X_ROT_END: f32 = -0.34906584;
 /// The ears' rest roll `setupAnim` swings around.
 const EAR_Z_ROT: f32 = 0.6981317;
@@ -173,6 +177,8 @@ pub fn bake_baby_hoglin_model() -> BakedEntityModel {
 
 /// Vanilla `HoglinModel.setupAnim` (and `BabyHoglinModel.animateHeadbutt`).
 /// `attack_ticks` is `HoglinRenderState.attackAnimationRemainingTicks`.
+/// Eternal: the reference its rig (`rigs/hoglin.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_hoglin_anim(
     model: &BakedEntityModel,
     local_head_y_rot_deg: f32,

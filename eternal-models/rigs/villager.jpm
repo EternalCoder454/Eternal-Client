@@ -1,0 +1,16 @@
+{
+  "_comment": "Vanilla VillagerModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "if(rig_unhappy, 0.4, torad(head_pitch))",
+      "head.ry": "torad(head_yaw)",
+      "head.rz": "if(rig_unhappy, 0.3 * sin(0.45 * age), 0)",
+      "right_leg.rx": "cos(limb_swing * 0.6662) * 1.4 * limb_speed * 0.5",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0",
+      "left_leg.rx": "cos(limb_swing * 0.6662 + pi) * 1.4 * limb_speed * 0.5",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0"
+    }
+  ]
+}

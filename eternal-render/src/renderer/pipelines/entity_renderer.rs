@@ -3534,16 +3534,7 @@ impl EntityRenderer {
                     info.walk_anim_speed / info.fall_flying.map_or(1.0, |glide| glide.speed_value),
                 );
             }),
-            AnimationType::Enderman => entity_model::compute_enderman_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.age_in_ticks,
-                info.is_creepy,
-                info.layer_block.is_some(),
-            ),
+            AnimationType::Enderman => rig("enderman"),
             AnimationType::Zombie => rig("zombie"),
             AnimationType::Skeleton => rig("skeleton"),
             AnimationType::Spider => rig("spider"),
@@ -3555,15 +3546,7 @@ impl EntityRenderer {
             AnimationType::Endermite => rig("endermite"),
             AnimationType::Tadpole => rig("tadpole"),
             AnimationType::Silverfish => rig("silverfish"),
-            AnimationType::Villager => entity_model::compute_villager_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.is_unhappy,
-                info.age_in_ticks,
-            ),
+            AnimationType::Villager => rig("villager"),
             AnimationType::Witch => entity_model::compute_witch_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3649,14 +3632,7 @@ impl EntityRenderer {
                 info.is_baby,
                 &info.armadillo,
             ),
-            AnimationType::Hoglin => entity_model::compute_hoglin_anim(
-                model,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.is_baby,
-                info.golem_attack_ticks as i32,
-            ),
+            AnimationType::Hoglin => rig("hoglin"),
             AnimationType::Goat => entity_model::compute_goat_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3666,14 +3642,7 @@ impl EntityRenderer {
                 info.is_baby,
                 &info.goat,
             ),
-            AnimationType::Wither => entity_model::compute_wither_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.body_y_rot_deg,
-                info.age_in_ticks,
-                &info.wither,
-            ),
+            AnimationType::Wither => rig("wither"),
             AnimationType::Blaze => rig("blaze"),
             AnimationType::Ghast => rig("ghast"),
             AnimationType::Piglin => entity_model::compute_piglin_anim(
@@ -3802,13 +3771,7 @@ impl EntityRenderer {
                 info.age_in_ticks,
                 &info.parrot,
             ),
-            AnimationType::Dolphin => entity_model::compute_dolphin_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.age_in_ticks,
-                info.dolphin_moving,
-            ),
+            AnimationType::Dolphin => rig("dolphin"),
             AnimationType::Turtle => entity_model::compute_turtle_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3834,9 +3797,7 @@ impl EntityRenderer {
                 info.age_in_ticks,
                 &info.allay,
             ),
-            AnimationType::SnowGolem => {
-                entity_model::compute_snow_golem_anim(model, info.head_x_rot_deg, local_head_y)
-            }
+            AnimationType::SnowGolem => rig("snow_golem"),
             AnimationType::CopperGolem => entity_model::compute_copper_golem_anim(
                 model,
                 info.head_x_rot_deg,
@@ -3845,21 +3806,8 @@ impl EntityRenderer {
                 info.walk_anim_speed,
                 &info.copper_golem,
             ),
-            AnimationType::Fish => entity_model::compute_fish_anim(
-                model,
-                info.age_in_ticks,
-                info.is_in_water,
-                info.entity_kind == EntityKind::Pufferfish,
-            ),
-            AnimationType::Golem => entity_model::compute_golem_anim(
-                model,
-                info.head_x_rot_deg,
-                local_head_y,
-                info.walk_anim_pos,
-                info.walk_anim_speed,
-                info.golem_attack_ticks,
-                info.golem_offer_flower_ticks,
-            ),
+            AnimationType::Fish => rig("fish"),
+            AnimationType::Golem => rig("iron_golem"),
             AnimationType::Boat => entity_model::compute_boat_anim(
                 model,
                 info.rowing_time_left,

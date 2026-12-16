@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Wither: `WitherBossModel`, the body and its `WitherArmorLayer` mesh.
 
 use std::f32::consts::PI;
@@ -102,6 +105,8 @@ pub struct WitherAnims {
 
 /// Vanilla `WitherBossModel.setupAnim`: the side heads turn to their own
 /// targets, the ribcage and tail breathe, and the center head looks.
+/// Eternal: the reference its rig (`rigs/wither.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_wither_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,

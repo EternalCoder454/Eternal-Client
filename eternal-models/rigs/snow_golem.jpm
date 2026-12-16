@@ -1,0 +1,25 @@
+{
+  "_comment": "Vanilla SnowGolemModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.by": "torad(head_yaw) * 0.25",
+      "upper_body.rx": "0",
+      "upper_body.ry": "var.by",
+      "upper_body.rz": "0",
+      "left_arm.rx": "left_arm.rx",
+      "left_arm.ry": "var.by",
+      "left_arm.rz": "left_arm.rz",
+      "left_arm.tx": "cos(var.by) * 5 - 5",
+      "left_arm.ty": "0",
+      "left_arm.tz": "-sin(var.by) * 5 - 1",
+      "right_arm.rx": "right_arm.rx",
+      "right_arm.ry": "var.by + pi",
+      "right_arm.rz": "right_arm.rz",
+      "right_arm.tx": "-cos(var.by) * 5 + 5",
+      "right_arm.ty": "0",
+      "right_arm.tz": "sin(var.by) * 5 + 1"
+    }
+  ]
+}

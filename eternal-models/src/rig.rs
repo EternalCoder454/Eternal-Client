@@ -39,6 +39,14 @@ const RIGS: &[(&str, &str)] = &[
     ("humanoid", include_str!("../rigs/humanoid.jpm")),
     ("zombie", include_str!("../rigs/zombie.jpm")),
     ("skeleton", include_str!("../rigs/skeleton.jpm")),
+    ("villager", include_str!("../rigs/villager.jpm")),
+    ("enderman", include_str!("../rigs/enderman.jpm")),
+    ("iron_golem", include_str!("../rigs/iron_golem.jpm")),
+    ("snow_golem", include_str!("../rigs/snow_golem.jpm")),
+    ("dolphin", include_str!("../rigs/dolphin.jpm")),
+    ("fish", include_str!("../rigs/fish.jpm")),
+    ("hoglin", include_str!("../rigs/hoglin.jpm")),
+    ("wither", include_str!("../rigs/wither.jpm")),
 ];
 
 fn entries(name: &str) -> Option<Vec<(String, String)>> {
@@ -330,6 +338,116 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_villager_and_golem_rigs_pose_as_vanilla() {
+        let mut rng = Rng(31);
+        let models = [
+            ("villager", em::bake_villager_model(false)),
+            ("villager", em::bake_villager_model(true)),
+            ("enderman", em::bake_enderman_model()),
+            ("iron_golem", em::bake_iron_golem_model()),
+            ("snow_golem", em::bake_snow_golem_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let (unhappy, creepy, carrying) = (
+                    rng.next(0.0, 1.0) > 0.5,
+                    rng.next(0.0, 1.0) > 0.5,
+                    rng.next(0.0, 1.0) > 0.5,
+                );
+                // Each golem state half the time: idle, punching, offering.
+                let attack = if rng.next(0.0, 1.0) > 0.5 {
+                    rng.next(0.0, 10.0)
+                } else {
+                    0.0
+                };
+                let flower = if rng.next(0.0, 1.0) > 0.5 {
+                    rng.next(0.0, 400.0) as u32
+                } else {
+                    0
+                };
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::RigUnhappy, unhappy);
+                c.inputs.set_bool(Param::RigCreepy, creepy);
+                c.inputs.set_bool(Param::RigCarrying, carrying);
+                c.inputs.set(Param::RigAttackTicks, attack);
+                c.inputs.set(Param::RigOfferFlower, flower as f32);
+                let rust = match *name {
+                    "villager" => em::compute_villager_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, unhappy, age,
+                    ),
+                    "enderman" => em::compute_enderman_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, age, creepy, carrying,
+                    ),
+                    "iron_golem" => em::compute_golem_anim(
+                        model, c.pitch, c.yaw, c.swing, c.speed, attack, flower,
+                    ),
+                    _ => em::compute_snow_golem_anim(model, c.pitch, c.yaw),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
+    #[test]
+    fn the_water_and_nether_rigs_pose_as_vanilla() {
+        let mut rng = Rng(47);
+        let models = [
+            ("dolphin", em::bake_dolphin_model()),
+            ("fish", em::bake_cod_model()),
+            ("fish", em::bake_salmon_model(1.0)),
+            ("fish", em::bake_tropical_fish_model(true, 0.0)),
+            ("fish", em::bake_pufferfish_model(2)),
+            ("fish", em::bake_pufferfish_model(0)),
+            ("hoglin", em::bake_hoglin_model()),
+            ("wither", em::bake_wither_model()),
+        ];
+        for (name, model) in &models {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let (water, flag, baby) = (
+                    rng.next(0.0, 1.0) > 0.5,
+                    rng.next(0.0, 1.0) > 0.5,
+                    rng.next(0.0, 1.0) > 0.5,
+                );
+                let attack = rng.next(0.0, 10.0);
+                let heads = [rng.next(-60.0, 60.0), rng.next(-60.0, 60.0)];
+                let yaws = [rng.next(-300.0, 300.0), rng.next(-300.0, 300.0)];
+                let body = rng.next(-180.0, 180.0);
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::IsInWater, water);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set_bool(Param::RigMoving, flag);
+                c.inputs.set_bool(Param::RigPufferfish, flag);
+                c.inputs.set(Param::RigAttackTicks, attack);
+                c.inputs.set(Param::RigSidePitchRight, heads[0]);
+                c.inputs.set(Param::RigSidePitchLeft, heads[1]);
+                c.inputs.set(Param::RigSideYawRight, yaws[0] - body);
+                c.inputs.set(Param::RigSideYawLeft, yaws[1] - body);
+                let rust = match *name {
+                    "dolphin" => em::compute_dolphin_anim(model, c.pitch, c.yaw, age, flag),
+                    "fish" => em::compute_fish_anim(model, age, water, flag),
+                    "hoglin" => {
+                        em::compute_hoglin_anim(model, c.yaw, c.swing, c.speed, baby, attack as i32)
+                    }
+                    _ => em::compute_wither_anim(
+                        model,
+                        c.pitch,
+                        c.yaw,
+                        body,
+                        age,
+                        &em::WitherAnims {
+                            x_head_rots: heads,
+                            y_head_rots: yaws,
+                        },
+                    ),
+                };
+                assert_same(name, model, &pose(name, model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -342,6 +460,14 @@ mod tests {
             ("humanoid", em::bake_player_model(false)),
             ("zombie", em::bake_zombie_model()),
             ("skeleton", em::bake_skeleton_model()),
+            ("villager", em::bake_villager_model(false)),
+            ("enderman", em::bake_enderman_model()),
+            ("iron_golem", em::bake_iron_golem_model()),
+            ("snow_golem", em::bake_snow_golem_model()),
+            ("dolphin", em::bake_dolphin_model()),
+            ("fish", em::bake_cod_model()),
+            ("hoglin", em::bake_hoglin_model()),
+            ("wither", em::bake_wither_model()),
             ("quadruped", em::bake_pig_model()),
             ("chicken", em::bake_chicken_model()),
             ("spider", em::bake_spider_model()),

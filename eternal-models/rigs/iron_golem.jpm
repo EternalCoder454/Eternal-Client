@@ -1,0 +1,23 @@
+{
+  "_comment": "Vanilla IronGolemModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "var.sw": "((abs(rem(limb_swing, 13) - 13 * 0.5) - 13 * 0.25) / (13 * 0.25))",
+      "var.punch": "-2 + 1.5 * ((abs(rem(rig_attack_ticks, 10) - 10 * 0.5) - 10 * 0.25) / (10 * 0.25))",
+      "right_arm.rx": "if(rig_attack_ticks > 0, var.punch, rig_offer_flower > 0, -0.8 + 0.025 * ((abs(rem(rig_offer_flower, 70) - 70 * 0.5) - 70 * 0.25) / (70 * 0.25)), (-0.2 + 1.5 * var.sw) * limb_speed)",
+      "right_arm.ry": "0",
+      "right_arm.rz": "0",
+      "left_arm.rx": "if(rig_attack_ticks > 0, var.punch, rig_offer_flower > 0, 0, (-0.2 - 1.5 * var.sw) * limb_speed)",
+      "left_arm.ry": "0",
+      "left_arm.rz": "0",
+      "right_leg.rx": "-1.5 * var.sw * limb_speed",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0",
+      "left_leg.rx": "1.5 * var.sw * limb_speed",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0"
+    }
+  ]
+}

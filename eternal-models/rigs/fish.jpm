@@ -1,0 +1,32 @@
+{
+  "_comment": "Vanilla CodModel, SalmonModel, TropicalFishModel and PufferfishModel.setupAnim.",
+  "animations": [
+    {
+      "var.amp": "if(is_in_water, 1, 1.5)",
+      "var.a": "if(is_in_water, 1, 1.3)",
+      "var.ang": "if(is_in_water, 1, 1.7)",
+      "var.fin": "sin(age * 0.2)",
+      "tail_fin.rx": "0",
+      "tail_fin.ry": "-var.amp * 0.45 * sin(0.6 * age)",
+      "tail_fin.rz": "0",
+      "tail.rx": "0",
+      "tail.ry": "-var.amp * 0.45 * sin(0.6 * age)",
+      "tail.rz": "0",
+      "body_back.rx": "0",
+      "body_back.ry": "-var.a * 0.25 * sin(var.ang * 0.6 * age)",
+      "body_back.rz": "0",
+      "right_fin.rx": "if(rig_pufferfish, 0, right_fin.rx)",
+      "right_fin.ry": "if(rig_pufferfish, 0, right_fin.ry)",
+      "right_fin.rz": "if(rig_pufferfish, -0.2 + 0.4 * var.fin, right_fin.rz)",
+      "right_blue_fin.rx": "if(rig_pufferfish, 0, right_blue_fin.rx)",
+      "right_blue_fin.ry": "if(rig_pufferfish, 0, right_blue_fin.ry)",
+      "right_blue_fin.rz": "if(rig_pufferfish, -0.2 + 0.4 * var.fin, right_blue_fin.rz)",
+      "left_fin.rx": "if(rig_pufferfish, 0, left_fin.rx)",
+      "left_fin.ry": "if(rig_pufferfish, 0, left_fin.ry)",
+      "left_fin.rz": "if(rig_pufferfish, 0.2 - 0.4 * var.fin, left_fin.rz)",
+      "left_blue_fin.rx": "if(rig_pufferfish, 0, left_blue_fin.rx)",
+      "left_blue_fin.ry": "if(rig_pufferfish, 0, left_blue_fin.ry)",
+      "left_blue_fin.rz": "if(rig_pufferfish, 0.2 - 0.4 * var.fin, left_blue_fin.rz)"
+    }
+  ]
+}

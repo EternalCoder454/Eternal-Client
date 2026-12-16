@@ -1,0 +1,13 @@
+{
+  "_comment": "Vanilla DolphinModel.setupAnim.",
+  "animations": [
+    {
+      "var.beat": "cos(age * 0.3)",
+      "body.rx": "torad(head_pitch) + if(rig_moving, -0.05 - 0.05 * var.beat, 0)",
+      "body.ry": "torad(head_yaw)",
+      "body.rz": "0",
+      "tail.rx": "if(rig_moving, -0.1 * var.beat, tail.rx)",
+      "tail_fin.rx": "if(rig_moving, -0.2 * var.beat, tail_fin.rx)"
+    }
+  ]
+}

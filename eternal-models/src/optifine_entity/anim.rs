@@ -235,9 +235,31 @@ pub enum Param {
     RigAttack,
     /// Eternal, rigs only: holding a bow.
     RigHoldingBow,
+    /// Eternal, rigs only: an unhappy villager (shaking its head).
+    RigUnhappy,
+    /// Eternal, rigs only: an angry enderman.
+    RigCreepy,
+    /// Eternal, rigs only: an enderman carrying a block.
+    RigCarrying,
+    /// Eternal, rigs only: an iron golem's punch ticks left.
+    RigAttackTicks,
+    /// Eternal, rigs only: an iron golem's flower-offer ticks left.
+    RigOfferFlower,
+    /// Eternal, rigs only: a dolphin swimming.
+    RigMoving,
+    /// Eternal, rigs only: a pufferfish.
+    RigPufferfish,
+    /// Eternal, rigs only: a wither's right head pitch, degrees.
+    RigSidePitchRight,
+    /// Eternal, rigs only: its yaw from the body, degrees.
+    RigSideYawRight,
+    /// Eternal, rigs only: a wither's left head pitch, degrees.
+    RigSidePitchLeft,
+    /// Eternal, rigs only: its yaw from the body, degrees.
+    RigSideYawLeft,
 }
 
-const PARAMS: [(&str, Param); 78] = [
+const PARAMS: [(&str, Param); 89] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -316,6 +338,17 @@ const PARAMS: [(&str, Param); 78] = [
     ("rig_raise_arms", Param::RigRaiseArms),
     ("rig_attack", Param::RigAttack),
     ("rig_holding_bow", Param::RigHoldingBow),
+    ("rig_unhappy", Param::RigUnhappy),
+    ("rig_creepy", Param::RigCreepy),
+    ("rig_carrying", Param::RigCarrying),
+    ("rig_attack_ticks", Param::RigAttackTicks),
+    ("rig_offer_flower", Param::RigOfferFlower),
+    ("rig_moving", Param::RigMoving),
+    ("rig_pufferfish", Param::RigPufferfish),
+    ("rig_side_pitch_right", Param::RigSidePitchRight),
+    ("rig_side_yaw_right", Param::RigSideYawRight),
+    ("rig_side_pitch_left", Param::RigSidePitchLeft),
+    ("rig_side_yaw_left", Param::RigSideYawLeft),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.
@@ -440,10 +473,11 @@ enum Func {
     In,
     MthSin,
     MthCos,
+    Rem,
 }
 
 /// Name, function, fewest and most arguments.
-const FUNCS: [(&str, Func, usize, usize); 34] = [
+const FUNCS: [(&str, Func, usize, usize); 35] = [
     ("sin", Func::Sin, 1, 1),
     ("cos", Func::Cos, 1, 1),
     ("tan", Func::Tan, 1, 1),
@@ -479,6 +513,8 @@ const FUNCS: [(&str, Func, usize, usize); 34] = [
     // Eternal: Mojang's table sine and cosine (`Mth.sin`), for rigs.
     ("mth_sin", Func::MthSin, 1, 1),
     ("mth_cos", Func::MthCos, 1, 1),
+    // Eternal: Java's truncating `%` (fmod floors), for Mth.triangleWave.
+    ("rem", Func::Rem, 2, 2),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1555,6 +1591,7 @@ fn call(f: Func, a: &[f32], rng: &mut u32) -> f32 {
         Func::Sin => a[0].sin(),
         Func::MthSin => eternal_core::util::mth_sin(a[0]),
         Func::MthCos => eternal_core::util::mth_cos(a[0]),
+        Func::Rem => a[0] % a[1],
         Func::Cos => a[0].cos(),
         Func::Tan => a[0].tan(),
         Func::Asin => a[0].asin(),

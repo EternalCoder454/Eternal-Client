@@ -632,6 +632,27 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
         Param::RigRaiseArms,
         !info.is_baby || info.main_hand.is_none_or(|kind| kind == ItemKind::Air),
     );
+    inputs.set_bool(Param::RigUnhappy, info.is_unhappy);
+    inputs.set_bool(Param::RigCreepy, info.is_creepy);
+    inputs.set_bool(Param::RigCarrying, info.layer_block.is_some());
+    inputs.set(Param::RigAttackTicks, info.golem_attack_ticks);
+    inputs.set(Param::RigOfferFlower, info.golem_offer_flower_ticks as f32);
+    inputs.set_bool(Param::RigMoving, info.dolphin_moving);
+    inputs.set_bool(
+        Param::RigPufferfish,
+        info.entity_kind == EntityKind::Pufferfish,
+    );
+    let wither = &info.wither;
+    inputs.set(Param::RigSidePitchRight, wither.x_head_rots[0]);
+    inputs.set(Param::RigSidePitchLeft, wither.x_head_rots[1]);
+    inputs.set(
+        Param::RigSideYawRight,
+        wither.y_head_rots[0] - info.body_y_rot_deg,
+    );
+    inputs.set(
+        Param::RigSideYawLeft,
+        wither.y_head_rots[1] - info.body_y_rot_deg,
+    );
     inputs
 }
 

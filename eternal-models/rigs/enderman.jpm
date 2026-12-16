@@ -1,0 +1,28 @@
+{
+  "_comment": "Vanilla EndermanModel.setupAnim.",
+  "animations": [
+    {
+      "head.rx": "torad(head_pitch)",
+      "head.ry": "torad(head_yaw)",
+      "head.ty": "if(rig_creepy, -5, 0)",
+      "hat.ty": "if(rig_creepy, 5, 0)",
+      "var.sw": "cos(limb_swing * 0.6662)",
+      "var.bx": "sin(age * 0.067) * 0.05",
+      "var.bz": "cos(age * 0.09) * 0.05 + 0.05",
+      "var.ax": "clamp((var.bx - var.sw * limb_speed) * 0.5, -0.4, 0.4)",
+      "var.lx": "clamp(var.sw * 1.4 * limb_speed * 0.5, -0.4, 0.4)",
+      "right_arm.rx": "if(rig_carrying, -0.5, var.ax)",
+      "right_arm.ry": "0",
+      "right_arm.rz": "if(rig_carrying, 0.05, var.bz)",
+      "left_arm.rx": "if(rig_carrying, -0.5, -var.ax)",
+      "left_arm.ry": "0",
+      "left_arm.rz": "if(rig_carrying, -0.05, -var.bz)",
+      "right_leg.rx": "var.lx",
+      "right_leg.ry": "0.005",
+      "right_leg.rz": "0.005",
+      "left_leg.rx": "-var.lx",
+      "left_leg.ry": "-0.005",
+      "left_leg.rz": "-0.005"
+    }
+  ]
+}

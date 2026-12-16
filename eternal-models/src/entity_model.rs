@@ -4654,6 +4654,8 @@ pub fn compute_zombie_anim(
 /// Vanilla `IronGolemModel.setupAnim`: triangle-wave limb swing, the attack
 /// punch (both arms, 10-tick countdown) and the flower-offer hold (right arm,
 /// 400-tick countdown). `attack_ticks` is already partial-tick adjusted.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_golem_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -4763,6 +4765,8 @@ pub fn compute_allay_anim(
 
 /// Vanilla `SnowGolemModel.setupAnim`: the upper body turns a quarter of the
 /// head yaw and carries the arms round with it.
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_snow_golem_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -5020,6 +5024,8 @@ pub fn compute_villager_anim(
 // TODO: carried-block arm pose and the humanoid attack swing once carried
 // blocks / attack animation land.
 #[allow(clippy::too_many_arguments)]
+/// Eternal: the reference its rig (`rigs/*.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_enderman_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
@@ -6533,6 +6539,8 @@ pub fn compute_sniffer_anim(
 /// The four fish (`CodModel`/`SalmonModel`/`TropicalFish*Model`/
 /// `Pufferfish*Model` `setupAnim`). The pufferfish gate keeps the other
 /// fishes' identically-named static pectoral fins on their default pose.
+/// Eternal: the reference its rig (`rigs/fish.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_fish_anim(
     model: &BakedEntityModel,
     age_in_ticks: f32,

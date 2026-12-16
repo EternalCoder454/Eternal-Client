@@ -1,3 +1,6 @@
+// Eternal: some imports serve only the test reference for this mob's rig.
+#![cfg_attr(not(test), allow(unused_imports))]
+
 //! Dolphin: `DolphinModel`, `BabyDolphinModel` and `DolphinModel.setupAnim`,
 //! which both meshes share.
 
@@ -151,6 +154,8 @@ pub fn bake_baby_dolphin_model() -> BakedEntityModel {
 /// Vanilla `DolphinModel.setupAnim`: the whole body takes the entity pitch and
 /// head yaw; a swimming dolphin (`DolphinRenderState.isMoving`) also beats its
 /// body and tail.
+/// Eternal: the reference its rig (`rigs/dolphin.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_dolphin_anim(
     model: &BakedEntityModel,
     x_rot_deg: f32,
