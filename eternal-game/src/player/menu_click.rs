@@ -586,6 +586,8 @@ pub fn drag_distribution(
     let place = match kind {
         QuickCraftKind::Left => carried.count / n,
         QuickCraftKind::Right => 1,
+        // Creative's clone drag: a full stack each, the cursor untouched.
+        QuickCraftKind::Middle => carried.kind.max_stack_size(),
     };
     let mut remaining = carried.count;
     let mut changed = Vec::new();

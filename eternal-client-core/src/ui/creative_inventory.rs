@@ -522,6 +522,7 @@ pub fn build_creative_inventory(
     advanced_tooltips: bool,
     left_held: bool,
     right_held: bool,
+    middle_held: bool,
     cursor_moved: bool,
     shift: bool,
     text_width_fn: &dyn Fn(&str, f32) -> f32,
@@ -601,6 +602,7 @@ pub fn build_creative_inventory(
         advanced: advanced_tooltips,
         clicked,
         right_clicked,
+        middle_clicked,
         carrying: state.cursor_item.is_present(),
         operator_tab: state.operator_tab,
     };
@@ -746,7 +748,7 @@ pub fn build_creative_inventory(
         .filter(|&slot| slot != SLOT_TRASH);
 
     // Real-slot clicks and click-drag distribution.
-    let held = [left_held, right_held];
+    let held = [left_held, right_held, middle_held];
     if let Some(drag) = &mut state.drag {
         if !extend_drag(
             drag,
@@ -825,7 +827,7 @@ pub fn build_creative_inventory(
                 inventory,
             );
             state.drag = Some(started);
-        } else if shift && state.cursor_item.is_empty() {
+        } else if shift && state.cursor_item.is_empty() && !matches!(kind, ClickKind::Middle) {
             action = quick_move_slot(state, inventory, hit.slot, kind, bundle);
         } else {
             action = click_slot(state, inventory, hit.slot, kind, bundle);
@@ -1124,6 +1126,7 @@ struct TooltipCtx<'a> {
     advanced: bool,
     clicked: bool,
     right_clicked: bool,
+    middle_clicked: bool,
     carrying: bool,
     operator_tab: bool,
 }
@@ -1132,6 +1135,8 @@ struct TooltipCtx<'a> {
 enum ClickKind {
     Left,
     Right,
+    /// The pick-block button: picks up a full copy, or drags to fill slots.
+    Middle,
 }
 
 /// A hovered real slot, plus which button (if any) was just pressed on it.
@@ -1293,6 +1298,8 @@ fn slot_with_tooltip(
                 Some(ClickKind::Left)
             } else if tt.right_clicked {
                 Some(ClickKind::Right)
+            } else if tt.middle_clicked {
+                Some(ClickKind::Middle)
             } else {
                 None
             };
@@ -1311,10 +1318,25 @@ fn click_slot(
     kind: ClickKind,
     bundle: &mut BundleClick,
 ) -> CreativeAction {
+    if matches!(kind, ClickKind::Middle) {
+        // Vanilla creative CLONE: an empty cursor picks up a full copy; a
+        // one-slot fill drag fills that slot.
+        return match (&state.cursor_item, inventory.slot(slot as usize)) {
+            (ItemStack::Present(carried), _) if drag_slot_eligible(carried, inventory, slot) => {
+                let full = stack_with_count(carried, carried.kind.max_stack_size());
+                CreativeAction::SetSlots(vec![(slot, full)])
+            }
+            (ItemStack::Empty, ItemStack::Present(data)) => {
+                state.cursor_item = stack_with_count(data, data.kind.max_stack_size());
+                CreativeAction::None
+            }
+            _ => CreativeAction::None,
+        };
+    }
     let slot = Some(slot);
     let op = ClickOperation::Pickup(match kind {
         ClickKind::Left => PickupClick::Left { slot },
-        ClickKind::Right => PickupClick::Right { slot },
+        _ => PickupClick::Right { slot },
     });
     let changed = menu_click::apply_click(
         ContainerKind::Player,
@@ -1351,7 +1373,7 @@ fn quick_move_slot(
     }
     let op = ClickOperation::QuickMove(match kind {
         ClickKind::Left => QuickMoveClick::Left { slot },
-        ClickKind::Right => QuickMoveClick::Right { slot },
+        _ => QuickMoveClick::Right { slot },
     });
     let changed = menu_click::apply_click(
         ContainerKind::Player,
@@ -1447,7 +1469,7 @@ fn drag_slot_eligible(carried: &ItemStackData, inventory: &Inventory, slot_num: 
 /// and items remain to share. Returns whether the button is still held.
 fn extend_drag(
     drag: &mut DragState,
-    held: [bool; 2],
+    held: [bool; 3],
     cursor_moved: bool,
     hit: &Option<SlotHit>,
     cursor_item: &ItemStack,
@@ -1456,6 +1478,7 @@ fn extend_drag(
     let held = match drag.button {
         ClickKind::Left => held[0],
         ClickKind::Right => held[1],
+        ClickKind::Middle => held[2],
     };
     if held
         && cursor_moved
@@ -1463,7 +1486,7 @@ fn extend_drag(
         && hit.slot != SLOT_TRASH
         && let ItemStack::Present(carried) = cursor_item
         && !drag.slots.contains(&hit.slot)
-        && carried.count as usize > drag.slots.len()
+        && (matches!(drag.button, ClickKind::Middle) || carried.count as usize > drag.slots.len())
         && drag_slot_eligible(carried, inventory, hit.slot)
     {
         drag.slots.push(hit.slot);
@@ -1480,11 +1503,23 @@ fn compute_drag_preview(
     inventory: &Inventory,
 ) -> DragPreview {
     let n = drag.slots.len() as i32;
+    let max = carried.kind.max_stack_size();
+    if matches!(drag.button, ClickKind::Middle) {
+        // Creative's fill drag: a full stack in each slot, the cursor kept.
+        let slots = drag
+            .slots
+            .iter()
+            .map(|&slot| (slot, stack_with_count(carried, max)))
+            .collect();
+        return DragPreview {
+            slots,
+            remainder: carried.count,
+        };
+    }
     let place = match drag.button {
         ClickKind::Left => carried.count / n.max(1),
-        ClickKind::Right => 1,
+        _ => 1,
     };
-    let max = carried.kind.max_stack_size();
     let mut remainder = carried.count;
     let mut slots = HashMap::new();
     for &slot in &drag.slots {
@@ -2129,6 +2164,7 @@ mod tests {
             inventory,
             &Default::default(),
             2.0,
+            false,
             false,
             false,
             false,

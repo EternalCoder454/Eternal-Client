@@ -2534,23 +2534,42 @@ impl MainMenu {
                 color: name_color,
                 centered: false,
             });
+            // Two description lines, as vanilla's list shows; an
+            // incompatible pack's warning takes the second one's place.
+            let mut lines = desc.lines();
+            let first = lines.next().unwrap_or("");
+            let second = lines.next();
             elements.push(MenuElement::Text {
                 x: panel_x + text_x,
                 y: ey + 4.0 * gs + fs + gs,
-                text: fit(desc),
+                text: fit(first),
                 scale: small_fs,
                 color: desc_color,
                 centered: false,
             });
-            let (ct, cc) = compat_label(compat);
-            elements.push(MenuElement::Text {
-                x: panel_x + text_x,
-                y: ey + 4.0 * gs + fs + gs + small_fs + gs,
-                text: ct.into(),
-                scale: small_fs,
-                color: cc,
-                centered: false,
-            });
+            let third_y = ey + 4.0 * gs + fs + gs + small_fs + gs;
+            if compat == PackCompat::Compatible {
+                if let Some(second) = second {
+                    elements.push(MenuElement::Text {
+                        x: panel_x + text_x,
+                        y: third_y,
+                        text: fit(second),
+                        scale: small_fs,
+                        color: desc_color,
+                        centered: false,
+                    });
+                }
+            } else {
+                let (ct, cc) = compat_label(compat);
+                elements.push(MenuElement::Text {
+                    x: panel_x + text_x,
+                    y: third_y,
+                    text: ct.into(),
+                    scale: small_fs,
+                    color: cc,
+                    centered: false,
+                });
+            }
             *any_hovered |= hovered;
             hovered
         };

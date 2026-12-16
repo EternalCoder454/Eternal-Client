@@ -58,13 +58,13 @@ pub struct QuickCraftClick {
     pub status: QuickCraftStatus,
 }
 
-/// The button a drag is made with, in `getQuickcraftType`'s order.
-// TODO: creative's middle-button drag (type 2), which fills each slot, is
-// not started anywhere yet.
+/// The button a drag is made with, in `getQuickcraftType`'s order. `Middle`
+/// (type 2) is creative's: it fills each covered slot with a full stack.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QuickCraftKind {
     Left,
     Right,
+    Middle,
 }
 
 /// Where in a drag a step is, in `getQuickcraftHeader`'s order.

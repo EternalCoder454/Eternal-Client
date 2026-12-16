@@ -5146,6 +5146,8 @@ pub fn update_game(
             mouse_released: core.input.mouse_just_released(),
             left_held: core.input.left_held() && !book_blocks_pointer,
             right_held: core.input.right_held() && !book_blocks_pointer,
+            middle_held: core.input.action_held(Action::PickBlock) && !book_blocks_pointer,
+            creative: crate::player::is_creative(game.player.game_mode),
             cursor_moved: core.input.cursor_moved_this_frame(),
             middle_pressed: core
                 .input
@@ -5900,6 +5902,7 @@ pub fn update_game(
             core.menu.advanced_item_tooltips,
             core.input.left_held(),
             core.input.right_held(),
+            core.input.action_held(Action::PickBlock),
             core.input.cursor_moved_this_frame(),
             core.input.shift_held(),
             &|t, s| gfx.renderer.menu_text_width(t, s),

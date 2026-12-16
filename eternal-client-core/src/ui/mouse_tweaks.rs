@@ -234,6 +234,7 @@ pub fn step(
         let held = match drag.kind {
             QuickCraftKind::Left => input.left_held,
             QuickCraftKind::Right => input.right_held,
+            QuickCraftKind::Middle => input.middle_held,
         };
         if !held || settings().blocked {
             // Released without leaving the pressed slot: the vanilla click.
@@ -548,6 +549,8 @@ mod tests {
             mouse_released: false,
             left_held: held,
             right_held: held,
+            middle_held: false,
+            creative: false,
             cursor_moved: true,
             shift: false,
             hotbar_swap: None,

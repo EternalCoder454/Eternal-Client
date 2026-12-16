@@ -50,6 +50,10 @@ pub struct ContainerInput {
     pub mouse_released: bool,
     pub left_held: bool,
     pub right_held: bool,
+    /// The pick-block button (middle mouse) held: creative's fill drag.
+    pub middle_held: bool,
+    /// The player is in creative, where a middle drag fills slots.
+    pub creative: bool,
     /// The cursor moved this frame, which is when vanilla `mouseDragged`
     /// runs.
     pub cursor_moved: bool,
@@ -528,7 +532,8 @@ fn resolve_key_ops(
         }
     }
     if slots.get(slot as usize).is_some_and(ItemStack::is_present) {
-        if input.middle_pressed {
+        // Carrying in creative, the middle press starts a fill drag instead.
+        if input.middle_pressed && !(input.creative && cursor_item.is_present()) {
             ops.push(ClickOperation::Clone(CloneClick { slot }));
         } else if input.throw {
             ops.push(ClickOperation::Throw(if input.throw_all {
@@ -622,7 +627,7 @@ pub fn resolve_gesture(
                 ops.push(quick_craft(&drag_kind, QuickCraftStatus::Add { slot: s }));
             }
             ops.push(quick_craft(&drag_kind, QuickCraftStatus::End));
-        } else if carrying {
+        } else if carrying && drag_kind != QuickCraftKind::Middle {
             // Vanilla only falls back to a click while still carrying.
             if let Some(s) = hovered {
                 ops.push(pickup(&drag_kind, Some(s)));
@@ -630,6 +635,15 @@ pub fn resolve_gesture(
                 ops.push(pickup(&drag_kind, None));
             }
         }
+        return (ops, false);
+    }
+
+    // Vanilla `mouseClicked`: in creative, a middle press while carrying
+    // starts a type-2 drag, which fills every slot it covers.
+    if input.middle_pressed && input.creative && carrying && !outside && hovered.is_some() {
+        let mut started = (QuickCraftKind::Middle, Vec::new());
+        extend_drag(&mut started, input, hovered, kind, slots, cursor_item);
+        *drag = Some(started);
         return (ops, false);
     }
 
@@ -723,12 +737,17 @@ fn extend_drag(
     let held = match drag_kind {
         QuickCraftKind::Left => input.left_held,
         QuickCraftKind::Right => input.right_held,
+        QuickCraftKind::Middle => input.middle_held,
     };
+    // A fill drag gives each slot its own stack, so any count covers any
+    // number of slots.
+    let enough =
+        *drag_kind == QuickCraftKind::Middle || (cursor_item.count() as usize) > covered.len();
     if held
         && input.cursor_moved
         && let Some(slot) = hovered
         && !covered.contains(&slot)
-        && (cursor_item.count() as usize) > covered.len()
+        && enough
         && menu_click::drag_slot_eligible(kind, slots, cursor_item, slot)
     {
         covered.push(slot);
@@ -783,6 +802,8 @@ mod tests {
             mouse_released: false,
             left_held: held,
             right_held: false,
+            middle_held: false,
+            creative: false,
             cursor_moved,
             shift: false,
             hotbar_swap: None,
@@ -1016,6 +1037,55 @@ mod tests {
             ]
         ));
         assert!(drag.is_none());
+    }
+
+    /// The middle button held and the cursor moving, with `creative` set.
+    fn middle(pressed: bool, held: bool, creative: bool) -> ContainerInput {
+        ContainerInput {
+            middle_pressed: pressed,
+            middle_held: held,
+            creative,
+            ..left(false, false, true)
+        }
+    }
+
+    /// Creative's middle drag covers slots past the carried count and sends
+    /// a type-2 drag, which fills each one.
+    #[test]
+    fn a_creative_middle_drag_fills_every_slot_it_covers() {
+        let mut drag = None;
+        drag_frame(middle(true, true, true), 9, &mut drag);
+        for slot in 10..30 {
+            drag_frame(middle(false, true, true), slot, &mut drag);
+        }
+        let ops = drag_frame(middle(false, false, true), 29, &mut drag);
+        let adds = ops
+            .iter()
+            .filter(|op| {
+                matches!(
+                    op,
+                    ClickOperation::QuickCraft(QuickCraftClick {
+                        kind: QuickCraftKind::Middle,
+                        status: QuickCraftStatus::Add { .. },
+                    })
+                )
+            })
+            .count();
+        // 21 slots from a stack of 16: a fill drag isn't limited by count.
+        assert_eq!(adds, 21);
+        assert!(drag.is_none());
+    }
+
+    /// Outside creative the middle button starts no drag.
+    #[test]
+    fn a_survival_middle_drag_does_nothing() {
+        let mut drag = None;
+        let ops = drag_frame(middle(true, true, false), 9, &mut drag);
+        assert!(drag.is_none());
+        assert!(
+            !ops.iter()
+                .any(|op| matches!(op, ClickOperation::QuickCraft(_)))
+        );
     }
 }
 
