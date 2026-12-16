@@ -1,0 +1,31 @@
+{
+  "_comment": "Vanilla StriderModel.setupAnim with the adult's and baby's customAnimations.",
+  "animations": [
+    {
+      "var.sp": "min(limb_speed, 0.25)",
+      "var.p": "limb_swing",
+      "var.flow": "mth_cos(var.p * 1.5 + pi) * var.sp",
+      "body.rx": "if(is_ridden, 0, torad(head_pitch))",
+      "body.ry": "if(is_ridden, 0, torad(head_yaw))",
+      "body.rz": "0.1 * mth_sin(var.p * 1.5) * 4 * var.sp",
+      "body.ty": "if(is_child, 0.5, 1) - if(is_child, 1, 2) * mth_cos(var.p * 1.5) * 2 * var.sp",
+      "left_leg.rx": "mth_sin(var.p * 0.75) * 2 * var.sp",
+      "left_leg.ry": "0",
+      "left_leg.rz": "0.17453292 * mth_cos(var.p * 0.75) * var.sp",
+      "left_leg.ty": "2 * mth_sin(var.p * 0.75 + pi) * 2 * var.sp",
+      "right_leg.rx": "mth_sin(var.p * 0.75 + pi) * 2 * var.sp",
+      "right_leg.ry": "0",
+      "right_leg.rz": "0.17453292 * mth_cos(var.p * 0.75 + pi) * var.sp",
+      "right_leg.ty": "2 * mth_sin(var.p * 0.75) * 2 * var.sp",
+      "bristle2.rx": "bristle2.rx + var.flow * 0.6 + 0.1 * mth_sin(age * 0.4)",
+      "bristle1.rx": "bristle1.rx + var.flow * 1.2 + 0.1 * mth_sin(age * 0.2)",
+      "bristle0.rx": "bristle0.rx + var.flow * 1.3 + 0.05 * mth_sin(age * -0.4)",
+      "right_top_bristle.rz": "right_top_bristle.rz + var.flow * 0.6 + 0.1 * mth_sin(age * 0.4)",
+      "right_middle_bristle.rz": "right_middle_bristle.rz + var.flow * 1.2 + 0.1 * mth_sin(age * 0.2)",
+      "right_bottom_bristle.rz": "right_bottom_bristle.rz + var.flow * 1.3 + 0.05 * mth_sin(age * -0.4)",
+      "left_top_bristle.rz": "left_top_bristle.rz + var.flow * 0.6 + 0.1 * mth_sin(age * 0.4)",
+      "left_middle_bristle.rz": "left_middle_bristle.rz + var.flow * 1.2 + 0.1 * mth_sin(age * 0.2)",
+      "left_bottom_bristle.rz": "left_bottom_bristle.rz + var.flow * 1.3 + 0.05 * mth_sin(age * -0.4)"
+    }
+  ]
+}

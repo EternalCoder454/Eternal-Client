@@ -4,18 +4,21 @@
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
 #![allow(clippy::approx_constant)]
 
+#[cfg(test)]
 use std::f32::consts::PI;
 
+#[cfg(test)]
 use eternal_core::util::mth_cos;
 use glam::Vec3;
 
+use super::animation_utils::ArmedAnims;
+#[cfg(test)]
 use super::animation_utils::{
-    ArmedAnims, Arms, animate_crossbow_charge, animate_crossbow_hold, bob_arms, swing_weapon_down,
+    Arms, animate_crossbow_charge, animate_crossbow_hold, bob_arms, swing_weapon_down,
 };
-use super::{
-    BakedEntityModel, ModelPose, PartAnim, bake_model, deformed, find_part, mirrored, rotated,
-    vbox, vpart, zombie_arms,
-};
+use super::{BakedEntityModel, bake_model, deformed, mirrored, rotated, vbox, vpart};
+#[cfg(test)]
+use super::{ModelPose, PartAnim, find_part, zombie_arms};
 
 /// Vanilla `AbstractIllager.IllagerArmPose`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,6 +147,8 @@ pub fn bake_illager_model(hat: bool) -> BakedEntityModel {
 }
 
 /// Vanilla `IllagerModel.setupAnim`.
+/// Eternal: the reference its rig (`rigs/illager.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_illager_anim(model: &BakedEntityModel, s: &IllagerState) -> PartAnim {
     let mut m = ModelPose::new(model);
     let find = |name| find_part(&model.parts, name);

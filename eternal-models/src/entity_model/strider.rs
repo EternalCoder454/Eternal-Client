@@ -4,14 +4,19 @@
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
 #![allow(clippy::approx_constant)]
 
+#[cfg(test)]
 use std::f32::consts::PI;
 
+#[cfg(test)]
 use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
-use super::{BakedEntityModel, PartAnim, bake_model, mirrored, part_index, rotated, vbox, vpart};
+use super::{BakedEntityModel, bake_model, mirrored, rotated, vbox, vpart};
+#[cfg(test)]
+use super::{PartAnim, part_index};
 
 /// `StriderModel.SPEED`.
+#[cfg(test)]
 const SPEED: f32 = 1.5;
 
 /// Vanilla `AdultStriderModel.createBodyLayer`, 64x128.
@@ -126,6 +131,8 @@ pub fn bake_baby_strider_model() -> BakedEntityModel {
 /// Vanilla `StriderModel.setupAnim` with `AdultStriderModel`'s or
 /// `BabyStriderModel`'s `customAnimations`. `head_x_rot_deg` and
 /// `head_y_rot_deg` are the render state's `xRot` and body-relative `yRot`.
+/// Eternal: the reference its rig (`rigs/strider.jpm`) is tested against.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_strider_anim(
     model: &BakedEntityModel,
@@ -217,6 +224,7 @@ pub fn compute_strider_anim(
 
 /// Vanilla `StriderModel.animateBristle`, adding to the axis `axis` picks
 /// on top of each bristle's rest rotation.
+#[cfg(test)]
 fn animate_bristles(
     anim: &mut PartAnim,
     model: &BakedEntityModel,

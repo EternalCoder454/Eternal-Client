@@ -1,14 +1,20 @@
 //! End crystal: `EndCrystalModel` and its `setupAnim`. `EndCrystalRenderer`
 //! submits it without a flip, so it bakes in vanilla's literal y-up space.
 
+#[cfg(test)]
 use std::f32::consts::FRAC_PI_3;
 
 use eternal_core::util::mth_sin;
-use glam::{EulerRot, Quat, Vec3};
+use glam::Vec3;
+#[cfg(test)]
+use glam::{EulerRot, Quat};
 
-use super::{BakedEntityModel, PartAnim, bake_model_y_up, find_part, vbox, vpart};
+#[cfg(test)]
+use super::PartAnim;
+use super::{BakedEntityModel, bake_model_y_up, find_part, vbox, vpart};
 
 /// `EndCrystalModel.SIN_45`: the glass tilts about this axis.
+#[cfg(test)]
 const TILT_AXIS: Vec3 = Vec3::new(
     std::f32::consts::FRAC_1_SQRT_2,
     0.0,
@@ -56,6 +62,7 @@ pub fn bake_end_crystal_model() -> BakedEntityModel {
 
 /// `ModelPart.rotateBy` from the rest pose: the rotation as the ZYX angles
 /// `translateAndRotate` applies.
+#[cfg(test)]
 fn euler(rotation: Quat) -> Vec3 {
     let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
     Vec3::new(x, y, z)
@@ -64,6 +71,8 @@ fn euler(rotation: Quat) -> Vec3 {
 /// Vanilla `EndCrystalModel.setupAnim`: the glass bobs and the three layers
 /// spin about the tilted axis, each the other way round; the base shows
 /// only if `shows_bottom`.
+/// Eternal: the reference its rig (`rigs/end_crystal.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_end_crystal_anim(
     model: &BakedEntityModel,
     age_in_ticks: f32,

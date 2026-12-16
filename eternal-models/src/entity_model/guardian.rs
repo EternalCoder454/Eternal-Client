@@ -2,13 +2,16 @@
 
 use std::f32::consts::PI;
 
-use eternal_core::util::{mth_cos, mth_sin};
+use eternal_core::util::mth_cos;
+#[cfg(test)]
+use eternal_core::util::mth_sin;
 use glam::{DVec3, Vec3};
 
 use super::{
-    BakedEntityModel, EntityPart, ModelPose, PartAnim, bake_model, bake_scaled, find_part,
-    mirrored, rotated, vbox, vpart,
+    BakedEntityModel, EntityPart, bake_model, bake_scaled, mirrored, rotated, vbox, vpart,
 };
+#[cfg(test)]
+use super::{ModelPose, PartAnim, find_part};
 
 const SPIKE_X_ROT: [f32; 12] = [
     1.75, 0.25, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 1.25, 0.75, 0.0, 0.0,
@@ -140,7 +143,21 @@ pub fn bake_guardian_model(elder: bool) -> BakedEntityModel {
     }
 }
 
+/// What a guardian's eye watches, as its rig reads it (`rig_eye_up`,
+/// `rig_eye_side`): whether it is above the eye, and how far to the side
+/// it is (`GuardianModel.setupAnim`'s dot product).
+pub fn guardian_eye(eye_position: DVec3, look_at: DVec3, look_direction: DVec3) -> (bool, f32) {
+    let view = DVec3::new(look_direction.x, 0.0, look_direction.z);
+    let away =
+        DVec3::new(eye_position.x - look_at.x, 0.0, eye_position.z - look_at.z).normalize_or_zero();
+    // `Vec3.yRot(PI / 2)`.
+    let side = DVec3::new(away.z, 0.0, -away.x);
+    (look_at.y - eye_position.y > 0.0, view.dot(side) as f32)
+}
+
 /// Vanilla `GuardianModel.setupAnim`.
+/// Eternal: the reference its rig (`rigs/guardian.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_guardian_anim(model: &BakedEntityModel, s: &GuardianState) -> PartAnim {
     let mut m = ModelPose::new(model);
     let find = |name: &str| find_part(&model.parts, name);

@@ -10,9 +10,11 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
+#[cfg(test)]
+use super::rot_lerp_rad;
 use super::{
-    BakedEntityModel, PartAnim, bake_model, deformed, find_part, mirrored, part_index,
-    rot_lerp_rad, rotated, vbox, vpart,
+    BakedEntityModel, PartAnim, bake_model, deformed, find_part, mirrored, part_index, rotated,
+    vbox, vpart,
 };
 
 /// `BeeRenderState`'s animation inputs (`BeeRenderer.extractRenderState`).

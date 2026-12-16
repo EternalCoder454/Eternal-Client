@@ -4,15 +4,19 @@
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
 #![allow(clippy::approx_constant)]
 
+#[cfg(test)]
 use std::f32::consts::PI;
 
+#[cfg(test)]
 use eternal_core::util::{mth_cos, mth_sin};
 
+#[cfg(test)]
 use super::{ModelPose, bob_arm};
 
 /// `CrossbowItem.getChargeDuration` without Quick Charge: 1.25 s.
 // TODO: `EnchantmentHelper.modifyCrossbowChargingTime` (Quick Charge
 // shortens it).
+#[cfg(test)]
 const CROSSBOW_CHARGE_DURATION: f32 = 25.0;
 
 /// The arm pose a renderer picks, and the `ArmedEntityRenderState` fields
@@ -26,6 +30,7 @@ pub struct ArmedAnims<P> {
     pub ticks_using_item: f32,
 }
 
+#[cfg(test)]
 /// A model's right and left arm parts.
 #[derive(Clone, Copy)]
 pub struct Arms {
@@ -33,12 +38,15 @@ pub struct Arms {
     pub left: usize,
 }
 
+#[cfg(test)]
 impl Arms {
+    #[cfg(test)]
     pub fn get(self, right: bool) -> usize {
         if right { self.right } else { self.left }
     }
 }
 
+#[cfg(test)]
 /// Vanilla `AnimationUtils.bobArms`.
 pub fn bob_arms(m: &mut ModelPose, arms: Arms, age_in_ticks: f32) {
     for (arm, side) in [(arms.right, 1.0), (arms.left, -1.0)] {
@@ -48,6 +56,7 @@ pub fn bob_arms(m: &mut ModelPose, arms: Arms, age_in_ticks: f32) {
     }
 }
 
+#[cfg(test)]
 /// Vanilla `AnimationUtils.swingWeaponDown`.
 pub fn swing_weapon_down(
     m: &mut ModelPose,
@@ -70,6 +79,7 @@ pub fn swing_weapon_down(
     bob_arms(m, arms, age_in_ticks);
 }
 
+#[cfg(test)]
 /// Vanilla `AnimationUtils.animateCrossbowHold`.
 pub fn animate_crossbow_hold(
     m: &mut ModelPose,
@@ -87,6 +97,7 @@ pub fn animate_crossbow_hold(
     shooting.x = -1.5 + head.x;
 }
 
+#[cfg(test)]
 /// Vanilla `AnimationUtils.animateCrossbowCharge`.
 pub fn animate_crossbow_charge(
     m: &mut ModelPose,

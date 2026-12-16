@@ -6,22 +6,30 @@
 // Vanilla's radian literals are kept verbatim, not swapped for `consts`.
 #![allow(clippy::approx_constant)]
 
+#[cfg(test)]
 use std::f32::consts::PI;
 
+#[cfg(test)]
 use eternal_core::util::{mth_cos, mth_sin};
 use glam::Vec3;
 
+use super::animation_utils::ArmedAnims;
+#[cfg(test)]
 use super::animation_utils::{
-    ArmedAnims, Arms, animate_crossbow_charge, animate_crossbow_hold, bob_arms, swing_weapon_down,
+    Arms, animate_crossbow_charge, animate_crossbow_hold, bob_arms, swing_weapon_down,
 };
 use super::{
-    BakedEntityModel, EntityPart, HumanoidArmorSlot, ModelPose, PartAnim, bake_model, deformed,
-    find_part, humanoid_armor_parts, inflate, rotated, vbox, vpart, zombie_arms,
+    BakedEntityModel, EntityPart, HumanoidArmorSlot, bake_model, deformed, humanoid_armor_parts,
+    inflate, rotated, vbox, vpart,
 };
+#[cfg(test)]
+use super::{ModelPose, PartAnim, find_part, zombie_arms};
 
+#[cfg(test)]
 /// `AbstractPiglinModel.ADULT_EAR_ANGLE_IN_DEGREES` and
 /// `BABY_EAR_ANGLE_IN_DEGREES`.
 const ADULT_EAR_ANGLE_IN_DEGREES: f32 = 30.0;
+#[cfg(test)]
 const BABY_EAR_ANGLE_IN_DEGREES: f32 = 5.0;
 
 /// A player-mesh limb: the base box and its 0.25-inflated overlay (sleeve or
@@ -224,6 +232,7 @@ pub struct PiglinState {
     pub piglin: PiglinAnims,
 }
 
+#[cfg(test)]
 /// The part indices the piglin models pose. The armour meshes have no ears.
 struct Parts {
     head: usize,
@@ -236,7 +245,9 @@ struct Parts {
     ears: Option<[usize; 2]>,
 }
 
+#[cfg(test)]
 impl Parts {
+    #[cfg(test)]
     fn find(model: &BakedEntityModel) -> Option<Self> {
         let find = |name| find_part(&model.parts, name);
         Some(Self {
@@ -252,6 +263,7 @@ impl Parts {
         })
     }
 
+    #[cfg(test)]
     fn arms(&self) -> Arms {
         Arms {
             right: self.right_arm,
@@ -259,6 +271,7 @@ impl Parts {
         }
     }
 
+    #[cfg(test)]
     fn arm(&self, right: bool) -> usize {
         self.arms().get(right)
     }
@@ -267,6 +280,7 @@ impl Parts {
 /// Vanilla `HumanoidModel.setupAttackAnimation`'s `WHACK` swing.
 // TODO: the swinging hand (pomme's swing doesn't keep the `Animate` packet's
 // hand, so the main arm swings) and the `STAB` swing.
+#[cfg(test)]
 fn humanoid_attack(m: &mut ModelPose, p: &Parts, s: &PiglinState) {
     let swing = s.swing_animation;
     if swing <= 0.0 {
@@ -302,6 +316,8 @@ fn humanoid_attack(m: &mut ModelPose, p: &Parts, s: &PiglinState) {
 /// `model` has: the body or an armour mesh.
 // TODO: `HumanoidModel.setupSwimAnimation`, and the `SPEAR` arm pose
 // (`HumanoidMobRenderer.getArmPose`).
+/// Eternal: the reference its rig (`rigs/piglin.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_piglin_anim(model: &BakedEntityModel, s: &PiglinState) -> PartAnim {
     let mut m = ModelPose::new(model);
     let Some(p) = Parts::find(model) else {

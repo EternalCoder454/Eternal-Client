@@ -671,6 +671,58 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set(Param::RigFlapAngle, info.parrot.flap_angle);
     inputs.set_bool(Param::RigOnGround, info.bee.is_on_ground);
     inputs.set_bool(Param::RigAngry, info.bee.is_angry);
+    inputs.set(Param::RigTailAngle, info.tail_angle);
+    inputs.set(Param::RigHeadRoll, info.head_roll_angle);
+    inputs.set(Param::RigWetShake, info.shake_anim);
+    inputs.set_bool(Param::RigWolfAngry, info.is_angry);
+    inputs.set(Param::RigLieDown, info.lie_down_amount);
+    inputs.set(Param::RigLieDownTail, info.lie_down_amount_tail);
+    inputs.set(Param::RigRelax, info.relax_state_one_amount);
+    inputs.set_bool(Param::RigShowsBottom, info.crystal_shows_bottom);
+    let illager_pose = info.illager.arm_pose as u8;
+    let piglin_pose = info.piglin.arm_pose as u8;
+    inputs.set(Param::RigIllagerPose, f32::from(illager_pose));
+    inputs.set(Param::RigPiglinPose, f32::from(piglin_pose));
+    // The armed state of whichever armed mob this is.
+    let (left_handed, ticks_using) = match info.entity_kind {
+        EntityKind::Piglin | EntityKind::PiglinBrute | EntityKind::ZombifiedPiglin => {
+            (info.piglin.left_handed, info.piglin.ticks_using_item)
+        }
+        _ => (info.illager.left_handed, info.illager.ticks_using_item),
+    };
+    inputs.set_bool(Param::RigLeftHanded, left_handed);
+    inputs.set(Param::RigTicksUsing, ticks_using);
+    inputs.set_bool(
+        Param::RigHasItem,
+        info.held_items[left_handed as usize].is_some(),
+    );
+    inputs.set(Param::RigSwing, info.swing_animation());
+    inputs.set(
+        Param::RigSpeedValue,
+        info.fall_flying.map_or(1.0, |glide| glide.speed_value),
+    );
+    inputs.set_bool(Param::RigFallFlying, info.fall_flying.is_some());
+    inputs.set_bool(
+        Param::RigZombified,
+        info.entity_kind == EntityKind::ZombifiedPiglin,
+    );
+    let panda = &info.panda;
+    inputs.set_bool(Param::RigPandaUnhappy, panda.is_unhappy);
+    inputs.set_bool(Param::RigSneezing, panda.is_sneezing);
+    inputs.set(Param::RigSneezeTime, panda.sneeze_time as f32);
+    inputs.set_bool(Param::RigEating, panda.is_eating);
+    inputs.set_bool(Param::RigScared, panda.is_scared);
+    inputs.set(Param::RigSit, panda.sit_amount);
+    inputs.set(Param::RigLieOnBack, panda.lie_on_back_amount);
+    inputs.set(Param::RigRollAmount, panda.roll_amount);
+    inputs.set(Param::RigSpikes, info.guardian.spikes);
+    inputs.set(Param::RigGuardianTail, info.guardian.tail);
+    if let Some((eye, look_at, direction)) = info.guardian.look {
+        let (up, side) = eternal_models::entity_model::guardian_eye(eye, look_at, direction);
+        inputs.set_bool(Param::RigLooking, true);
+        inputs.set_bool(Param::RigEyeUp, up);
+        inputs.set(Param::RigEyeSide, side);
+    }
     inputs.set(Param::RigRoll, info.bee.roll_amount);
     inputs.set_bool(Param::RigStinger, info.bee.has_stinger);
     inputs.set_bool(Param::RigOnLand, info.turtle.on_land);

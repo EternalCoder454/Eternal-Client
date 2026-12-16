@@ -344,9 +344,74 @@ pub enum Param {
     RigShowArms,
     /// Eternal, rigs only: an armor stand shows its base plate.
     RigShowBasePlate,
+    /// Eternal, rigs only: a wolf's tail angle, radians.
+    RigTailAngle,
+    /// Eternal, rigs only: a begging wolf's head tilt, radians.
+    RigHeadRoll,
+    /// Eternal, rigs only: a wet wolf's shake progress, 0 to 2.
+    RigWetShake,
+    /// Eternal, rigs only: an angry wolf (its tail stops wagging).
+    RigWolfAngry,
+    /// Eternal, rigs only: a cat lying down, 0 to 1.
+    RigLieDown,
+    /// Eternal, rigs only: its tail's lie-down amount.
+    RigLieDownTail,
+    /// Eternal, rigs only: a cat's relax (head down) amount.
+    RigRelax,
+    /// Eternal, rigs only: an end crystal shows its base.
+    RigShowsBottom,
+    /// Eternal, rigs only: a guardian's spikes out, 0 to 1.
+    RigSpikes,
+    /// Eternal, rigs only: a guardian's tail animation.
+    RigGuardianTail,
+    /// Eternal, rigs only: a guardian has something to look at.
+    RigLooking,
+    /// Eternal, rigs only: what it watches is above its eye.
+    RigEyeUp,
+    /// Eternal, rigs only: how far to the side it watches (a dot product, -1 to
+    /// 1).
+    RigEyeSide,
+    /// Eternal, rigs only: an illager's arm pose (0 crossed, 1 attacking, 2
+    /// spellcasting, 3 bow, 4 crossbow hold, 5 crossbow charge, 6 celebrating,
+    /// 7 neutral).
+    RigIllagerPose,
+    /// Eternal, rigs only: a piglin's arm pose (0 melee attack, 1 crossbow
+    /// hold, 2 crossbow charge, 3 admiring, 4 dancing, 5 default).
+    RigPiglinPose,
+    /// Eternal, rigs only: its main arm is the left.
+    RigLeftHanded,
+    /// Eternal, rigs only: ticks spent using its item.
+    RigTicksUsing,
+    /// Eternal, rigs only: something in its main hand.
+    RigHasItem,
+    /// Eternal, rigs only: the attack swing, 0 once it ends.
+    RigSwing,
+    /// Eternal, rigs only: the walk swing's divisor while fall flying (1
+    /// otherwise).
+    RigSpeedValue,
+    /// Eternal, rigs only: fall flying (elytra).
+    RigFallFlying,
+    /// Eternal, rigs only: a zombified piglin.
+    RigZombified,
+    /// Eternal, rigs only: an unhappy panda.
+    RigPandaUnhappy,
+    /// Eternal, rigs only: a sneezing panda.
+    RigSneezing,
+    /// Eternal, rigs only: its sneeze ticks.
+    RigSneezeTime,
+    /// Eternal, rigs only: a panda eating.
+    RigEating,
+    /// Eternal, rigs only: a scared panda.
+    RigScared,
+    /// Eternal, rigs only: a panda's sit amount.
+    RigSit,
+    /// Eternal, rigs only: its lie-on-back amount.
+    RigLieOnBack,
+    /// Eternal, rigs only: its roll amount.
+    RigRollAmount,
 }
 
-const PARAMS: [(&str, Param); 132] = [
+const PARAMS: [(&str, Param); 162] = [
     ("limb_swing", Param::LimbSwing),
     ("limb_speed", Param::LimbSpeed),
     ("age", Param::Age),
@@ -479,6 +544,36 @@ const PARAMS: [(&str, Param); 132] = [
     ("rig_stand_yaw", Param::RigStandYaw),
     ("rig_show_arms", Param::RigShowArms),
     ("rig_show_base_plate", Param::RigShowBasePlate),
+    ("rig_tail_angle", Param::RigTailAngle),
+    ("rig_head_roll", Param::RigHeadRoll),
+    ("rig_wet_shake", Param::RigWetShake),
+    ("rig_wolf_angry", Param::RigWolfAngry),
+    ("rig_lie_down", Param::RigLieDown),
+    ("rig_lie_down_tail", Param::RigLieDownTail),
+    ("rig_relax", Param::RigRelax),
+    ("rig_shows_bottom", Param::RigShowsBottom),
+    ("rig_spikes", Param::RigSpikes),
+    ("rig_guardian_tail", Param::RigGuardianTail),
+    ("rig_looking", Param::RigLooking),
+    ("rig_eye_up", Param::RigEyeUp),
+    ("rig_eye_side", Param::RigEyeSide),
+    ("rig_illager_pose", Param::RigIllagerPose),
+    ("rig_piglin_pose", Param::RigPiglinPose),
+    ("rig_left_handed", Param::RigLeftHanded),
+    ("rig_ticks_using", Param::RigTicksUsing),
+    ("rig_has_item", Param::RigHasItem),
+    ("rig_swing", Param::RigSwing),
+    ("rig_speed_value", Param::RigSpeedValue),
+    ("rig_fall_flying", Param::RigFallFlying),
+    ("rig_zombified", Param::RigZombified),
+    ("rig_panda_unhappy", Param::RigPandaUnhappy),
+    ("rig_sneezing", Param::RigSneezing),
+    ("rig_sneeze_time", Param::RigSneezeTime),
+    ("rig_eating", Param::RigEating),
+    ("rig_scared", Param::RigScared),
+    ("rig_sit", Param::RigSit),
+    ("rig_lie_on_back", Param::RigLieOnBack),
+    ("rig_roll_amount", Param::RigRollAmount),
 ];
 
 /// The living entity's numbers the renderer info doesn't already carry.

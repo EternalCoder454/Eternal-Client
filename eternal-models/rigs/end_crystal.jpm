@@ -1,0 +1,24 @@
+{
+  "_comment": "Vanilla EndCrystalModel.setupAnim.",
+  "animations": [
+    {
+      "var.spin": "torad(age * 3)",
+      "var.c": "cos(var.spin)",
+      "var.s": "sin(var.spin)",
+      "var.bob": "mth_sin(age * 0.2) / 2 + 0.5",
+      "outer_glass.rx": "atan2(0.6123724 * var.s + 0.6123724 * var.c, 0.75 * var.c - 0.25 * var.s)",
+      "outer_glass.ry": "asin(clamp(-(0.25 * var.c - 0.75 * var.s), -1, 1))",
+      "outer_glass.rz": "atan2(0.6123724, 0.75 * var.c + 0.25 * var.s)",
+      "inner_glass.rx": "atan2(0.6123724, 0.25 * var.s + 0.75 * var.c)",
+      "inner_glass.ry": "asin(clamp(-(0.25 * var.c - 0.75 * var.s), -1, 1))",
+      "inner_glass.rz": "atan2(0.6123724 * var.c + 0.6123724 * var.s, 0.75 * var.c - 0.25 * var.s)",
+      "cube.rx": "atan2(0.6123724, 0.25 * var.s + 0.75 * var.c)",
+      "cube.ry": "asin(clamp(-(0.25 * var.c - 0.75 * var.s), -1, 1))",
+      "cube.rz": "atan2(0.6123724 * var.c + 0.6123724 * var.s, 0.75 * var.c - 0.25 * var.s)",
+      "outer_glass.ty": "((var.bob * var.bob + var.bob) * 0.4 - 1.4) * 16 / 2",
+      "base.sx": "if(rig_shows_bottom, 1, 0)",
+      "base.sy": "if(rig_shows_bottom, 1, 0)",
+      "base.sz": "if(rig_shows_bottom, 1, 0)"
+    }
+  ]
+}

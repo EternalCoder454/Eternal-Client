@@ -57,6 +57,14 @@ const RIGS: &[(&str, &str)] = &[
     ("bee", include_str!("../rigs/bee.jpm")),
     ("turtle", include_str!("../rigs/turtle.jpm")),
     ("armor_stand", include_str!("../rigs/armor_stand.jpm")),
+    ("wolf", include_str!("../rigs/wolf.jpm")),
+    ("feline", include_str!("../rigs/feline.jpm")),
+    ("strider", include_str!("../rigs/strider.jpm")),
+    ("end_crystal", include_str!("../rigs/end_crystal.jpm")),
+    ("guardian", include_str!("../rigs/guardian.jpm")),
+    ("illager", include_str!("../rigs/illager.jpm")),
+    ("piglin", include_str!("../rigs/piglin.jpm")),
+    ("panda", include_str!("../rigs/panda.jpm")),
     (
         "armor_stand_armor",
         include_str!("../rigs/armor_stand_armor.jpm"),
@@ -724,6 +732,323 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_wolf_feline_and_strider_rigs_pose_as_vanilla() {
+        let mut rng = Rng(103);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        for (baby, model) in [
+            (false, em::bake_wolf_model()),
+            (true, em::bake_baby_wolf_model()),
+        ] {
+            for mut c in cases() {
+                let w = em::WolfAnimInputs {
+                    is_sitting: flip(&mut rng),
+                    is_angry: flip(&mut rng),
+                    is_baby: baby,
+                    tail_angle: rng.next(0.0, 2.0),
+                    head_roll_angle: rng.next(-0.5, 0.5),
+                    shake_anim: if flip(&mut rng) {
+                        rng.next(0.0, 2.0)
+                    } else {
+                        0.0
+                    },
+                };
+                c.inputs.set_bool(Param::IsSitting, w.is_sitting);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set_bool(Param::RigWolfAngry, w.is_angry);
+                c.inputs.set(Param::RigTailAngle, w.tail_angle);
+                c.inputs.set(Param::RigHeadRoll, w.head_roll_angle);
+                c.inputs.set(Param::RigWetShake, w.shake_anim);
+                let rust = em::compute_wolf_anim(&model, c.pitch, c.yaw, c.swing, c.speed, &w);
+                assert_same("wolf", &model, &pose("wolf", &model, &c.inputs), &rust);
+            }
+        }
+        for (baby, model) in [
+            (false, em::bake_cat_model()),
+            (true, em::bake_baby_cat_model()),
+            (false, em::bake_ocelot_model()),
+            (true, em::bake_baby_ocelot_model()),
+        ] {
+            for mut c in cases() {
+                let lying = flip(&mut rng);
+                let f = em::FelineAnimInputs {
+                    is_crouching: flip(&mut rng),
+                    is_sprinting: flip(&mut rng),
+                    is_sitting: flip(&mut rng),
+                    lie_down_amount: if lying { rng.next(0.0, 1.0) } else { 0.0 },
+                    lie_down_amount_tail: if lying { rng.next(0.0, 1.0) } else { 0.0 },
+                    relax_state_one_amount: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    is_baby: baby,
+                };
+                c.inputs.set_bool(Param::IsSneaking, f.is_crouching);
+                c.inputs.set_bool(Param::IsSprinting, f.is_sprinting);
+                c.inputs.set_bool(Param::IsSitting, f.is_sitting);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set(Param::RigLieDown, f.lie_down_amount);
+                c.inputs.set(Param::RigLieDownTail, f.lie_down_amount_tail);
+                c.inputs.set(Param::RigRelax, f.relax_state_one_amount);
+                let rust = em::compute_feline_anim(&model, c.pitch, c.yaw, c.swing, c.speed, &f);
+                assert_same("feline", &model, &pose("feline", &model, &c.inputs), &rust);
+            }
+        }
+        for (baby, model) in [
+            (false, em::bake_strider_model()),
+            (true, em::bake_baby_strider_model()),
+        ] {
+            for mut c in cases() {
+                let (age, ridden) = (rng.next(0.0, 24000.0), flip(&mut rng));
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set_bool(Param::IsRidden, ridden);
+                let rust = em::compute_strider_anim(
+                    &model, baby, c.pitch, c.yaw, c.swing, c.speed, age, ridden,
+                );
+                assert_same(
+                    "strider",
+                    &model,
+                    &pose("strider", &model, &c.inputs),
+                    &rust,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_crystal_and_guardian_rigs_pose_as_vanilla() {
+        let mut rng = Rng(107);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        let crystal = em::bake_end_crystal_model();
+        for mut c in cases() {
+            let (age, bottom) = (rng.next(0.0, 24000.0), flip(&mut rng));
+            c.inputs.set(Param::Age, age);
+            c.inputs.set_bool(Param::RigShowsBottom, bottom);
+            let rust = em::compute_end_crystal_anim(&crystal, age, bottom);
+            assert_same(
+                "end_crystal",
+                &crystal,
+                &pose("end_crystal", &crystal, &c.inputs),
+                &rust,
+            );
+        }
+        for model in [
+            em::bake_guardian_model(false),
+            em::bake_guardian_model(true),
+        ] {
+            for mut c in cases() {
+                let age = rng.next(0.0, 24000.0);
+                let look = flip(&mut rng).then(|| {
+                    let mut v = || {
+                        glam::DVec3::new(
+                            rng.next(-20.0, 20.0) as f64,
+                            rng.next(-20.0, 20.0) as f64,
+                            rng.next(-20.0, 20.0) as f64,
+                        )
+                    };
+                    (v(), v(), v().normalize())
+                });
+                let guardian = em::GuardianAnims {
+                    spikes: rng.next(0.0, 1.0),
+                    tail: rng.next(0.0, 100.0),
+                    look,
+                    beam: None,
+                };
+                c.inputs.set(Param::Age, age);
+                c.inputs.set(Param::RigSpikes, guardian.spikes);
+                c.inputs.set(Param::RigGuardianTail, guardian.tail);
+                if let Some((eye, at, dir)) = look {
+                    let (up, side) = em::guardian_eye(eye, at, dir);
+                    c.inputs.set_bool(Param::RigLooking, true);
+                    c.inputs.set_bool(Param::RigEyeUp, up);
+                    c.inputs.set(Param::RigEyeSide, side);
+                }
+                let rust = em::compute_guardian_anim(
+                    &model,
+                    &em::GuardianState {
+                        head_x_rot_deg: c.pitch,
+                        local_head_y_rot_deg: c.yaw,
+                        age_in_ticks: age,
+                        guardian,
+                    },
+                );
+                assert_same(
+                    "guardian",
+                    &model,
+                    &pose("guardian", &model, &c.inputs),
+                    &rust,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_illager_piglin_and_panda_rigs_pose_as_vanilla() {
+        let mut rng = Rng(109);
+        let flip = |rng: &mut Rng| rng.next(0.0, 1.0) > 0.5;
+        let illager_poses = [
+            em::IllagerArmPose::Crossed,
+            em::IllagerArmPose::Attacking,
+            em::IllagerArmPose::Spellcasting,
+            em::IllagerArmPose::BowAndArrow,
+            em::IllagerArmPose::CrossbowHold,
+            em::IllagerArmPose::CrossbowCharge,
+            em::IllagerArmPose::Celebrating,
+            em::IllagerArmPose::Neutral,
+        ];
+        for model in [em::bake_illager_model(false), em::bake_illager_model(true)] {
+            for mut c in cases() {
+                let n = (rng.next(0.0, 7.99)) as usize;
+                let s = em::IllagerState {
+                    head_x_rot_deg: c.pitch,
+                    local_head_y_rot_deg: c.yaw,
+                    walk_pos: c.swing,
+                    walk_speed: c.speed,
+                    age_in_ticks: rng.next(0.0, 24000.0),
+                    swing_animation: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    is_riding: flip(&mut rng),
+                    has_main_hand_item: flip(&mut rng),
+                    illager: em::IllagerAnims {
+                        arm_pose: illager_poses[n],
+                        left_handed: flip(&mut rng),
+                        ticks_using_item: rng.next(0.0, 40.0),
+                    },
+                };
+                c.inputs.set(Param::Age, s.age_in_ticks);
+                c.inputs.set(Param::RigSwing, s.swing_animation);
+                c.inputs.set_bool(Param::IsRiding, s.is_riding);
+                c.inputs.set_bool(Param::RigHasItem, s.has_main_hand_item);
+                c.inputs.set(Param::RigIllagerPose, n as f32);
+                c.inputs
+                    .set_bool(Param::RigLeftHanded, s.illager.left_handed);
+                c.inputs
+                    .set(Param::RigTicksUsing, s.illager.ticks_using_item);
+                let rust = em::compute_illager_anim(&model, &s);
+                assert_same(
+                    "illager",
+                    &model,
+                    &pose("illager", &model, &c.inputs),
+                    &rust,
+                );
+            }
+        }
+        let piglin_poses = [
+            em::PiglinArmPose::AttackingWithMeleeWeapon,
+            em::PiglinArmPose::CrossbowHold,
+            em::PiglinArmPose::CrossbowCharge,
+            em::PiglinArmPose::AdmiringItem,
+            em::PiglinArmPose::Dancing,
+            em::PiglinArmPose::Default,
+        ];
+        for (baby, model) in [
+            (false, em::bake_piglin_model()),
+            (true, em::bake_baby_piglin_model()),
+        ] {
+            for mut c in cases() {
+                let n = (rng.next(0.0, 5.99)) as usize;
+                let zombified = flip(&mut rng);
+                let gliding = flip(&mut rng) && flip(&mut rng);
+                let s = em::PiglinState {
+                    head_x_rot_deg: c.pitch,
+                    local_head_y_rot_deg: c.yaw,
+                    walk_pos: c.swing,
+                    walk_speed: c.speed,
+                    speed_value: if gliding { rng.next(0.5, 1.0) } else { 1.0 },
+                    is_fall_flying: gliding,
+                    age_in_ticks: rng.next(0.0, 24000.0),
+                    swing_animation: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    is_baby: baby,
+                    is_crouching: flip(&mut rng),
+                    is_passenger: flip(&mut rng),
+                    has_main_hand_item: flip(&mut rng),
+                    zombified_aggressive: zombified.then(|| flip(&mut rng)),
+                    piglin: em::PiglinAnims {
+                        arm_pose: if zombified {
+                            em::PiglinArmPose::Default
+                        } else {
+                            piglin_poses[n]
+                        },
+                        left_handed: flip(&mut rng),
+                        ticks_using_item: rng.next(0.0, 40.0),
+                    },
+                };
+                c.inputs.set(Param::Age, s.age_in_ticks);
+                c.inputs.set(Param::RigSwing, s.swing_animation);
+                c.inputs.set(Param::RigSpeedValue, s.speed_value);
+                c.inputs.set_bool(Param::RigFallFlying, gliding);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set_bool(Param::IsSneaking, s.is_crouching);
+                c.inputs.set_bool(Param::IsRiding, s.is_passenger);
+                c.inputs.set_bool(Param::RigHasItem, s.has_main_hand_item);
+                c.inputs.set_bool(Param::RigZombified, zombified);
+                c.inputs
+                    .set_bool(Param::RigAggressive, s.zombified_aggressive == Some(true));
+                c.inputs
+                    .set(Param::RigPiglinPose, s.piglin.arm_pose as u8 as f32);
+                c.inputs
+                    .set_bool(Param::RigLeftHanded, s.piglin.left_handed);
+                c.inputs
+                    .set(Param::RigTicksUsing, s.piglin.ticks_using_item);
+                let rust = em::compute_piglin_anim(&model, &s);
+                assert_same("piglin", &model, &pose("piglin", &model, &c.inputs), &rust);
+            }
+        }
+        for (baby, model) in [
+            (false, em::bake_panda_model()),
+            (true, em::bake_baby_panda_model()),
+        ] {
+            for mut c in cases() {
+                let p = em::PandaAnims {
+                    is_unhappy: flip(&mut rng),
+                    is_sneezing: flip(&mut rng),
+                    sneeze_time: rng.next(0.0, 25.0) as i32,
+                    is_eating: flip(&mut rng),
+                    is_scared: flip(&mut rng),
+                    sit_amount: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    lie_on_back_amount: if flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    roll_amount: if !baby && flip(&mut rng) {
+                        rng.next(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    roll_time: 0.0,
+                };
+                let age = rng.next(0.0, 24000.0);
+                c.inputs.set(Param::Age, age);
+                c.inputs.set_bool(Param::IsChild, baby);
+                c.inputs.set_bool(Param::RigPandaUnhappy, p.is_unhappy);
+                c.inputs.set_bool(Param::RigSneezing, p.is_sneezing);
+                c.inputs.set(Param::RigSneezeTime, p.sneeze_time as f32);
+                c.inputs.set_bool(Param::RigEating, p.is_eating);
+                c.inputs.set_bool(Param::RigScared, p.is_scared);
+                c.inputs.set(Param::RigSit, p.sit_amount);
+                c.inputs.set(Param::RigLieOnBack, p.lie_on_back_amount);
+                c.inputs.set(Param::RigRollAmount, p.roll_amount);
+                let rust =
+                    em::compute_panda_anim(&model, baby, c.pitch, c.yaw, c.swing, c.speed, age, &p);
+                assert_same("panda", &model, &pose("panda", &model, &c.inputs), &rust);
+            }
+        }
+    }
+
     /// Every line of every rig compiles against the model it poses: a typo
     /// would otherwise only show as a part that stopped moving.
     #[test]
@@ -768,6 +1093,14 @@ mod tests {
             ("endermite", em::bake_endermite_model()),
             ("blaze", em::bake_blaze_model()),
             ("tadpole", em::bake_tadpole_model()),
+            ("wolf", em::bake_wolf_model()),
+            ("feline", em::bake_cat_model()),
+            ("strider", em::bake_strider_model()),
+            ("end_crystal", em::bake_end_crystal_model()),
+            ("guardian", em::bake_guardian_model(false)),
+            ("illager", em::bake_illager_model(true)),
+            ("piglin", em::bake_piglin_model()),
+            ("panda", em::bake_panda_model()),
         ];
         assert_eq!(models.len(), RIGS.len(), "a rig without a model here");
         for (name, model) in &models {

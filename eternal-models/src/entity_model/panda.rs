@@ -6,10 +6,9 @@
 
 use glam::{Mat4, Vec3};
 
-use super::{
-    BakedEntityModel, ModelPose, PartAnim, bake_model, lerp, part_index, rot_lerp_rad, rotated,
-    vbox, vpart, walk_swing,
-};
+use super::{BakedEntityModel, bake_model, lerp, rotated, vbox, vpart};
+#[cfg(test)]
+use super::{ModelPose, PartAnim, part_index, rot_lerp_rad, walk_swing};
 
 /// Vanilla `PandaModel.createBodyLayer`, 64x64. The nose and ears are named
 /// head cubes, not parts.
@@ -106,6 +105,8 @@ pub struct PandaAnims {
 
 /// Vanilla `PandaModel.setupAnim` (`QuadrupedModel.setupAnim` first), with
 /// `BabyPandaModel.animateSitting` for the baby.
+/// Eternal: the reference its rig (`rigs/panda.jpm`) is tested against.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_panda_anim(
     model: &BakedEntityModel,

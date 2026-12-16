@@ -215,6 +215,7 @@ pub struct PartAnim {
 impl PartAnim {
     /// Part `idx`'s emitted rotation, starting from its rest rotation if it
     /// has none yet.
+    #[cfg(test)]
     fn rotation_mut(&mut self, model: &BakedEntityModel, idx: usize) -> &mut Vec3 {
         let slot = match self.rotation.iter().position(|&(i, _)| i == idx) {
             Some(slot) => slot,
@@ -3966,6 +3967,7 @@ fn deformed(cube: ModelCube, g: f32) -> ModelCube {
     }
 }
 
+#[cfg(test)]
 /// Vanilla `Mth.rotLerpRad`.
 fn rot_lerp_rad(a: f32, from: f32, to: f32) -> f32 {
     use std::f32::consts::PI;
@@ -4576,6 +4578,7 @@ pub fn triangle_wave(index: f32, period: f32) -> f32 {
     ((index % period - period * 0.5).abs() - period * 0.25) / (period * 0.25)
 }
 
+#[cfg(test)]
 /// Vanilla `AnimationUtils.bobModelPart`: a gentle idle sway added to undead
 /// arms. Returns the (xRot, zRot) delta; `side` is +1.0 for the right arm, -1.0
 /// left.
@@ -4589,6 +4592,7 @@ fn bob_arm(age_in_ticks: f32, side: f32) -> (f32, f32) {
 /// rotations. `raise_arms` is false for a baby holding an item, whose arms
 /// stay down.
 // TODO: the `SPEAR` and `THROW_TRIDENT` arm poses it leaves the arms alone for.
+#[cfg(test)]
 fn zombie_arms(aggressive: bool, raise_arms: bool, swing: f32) -> [Vec3; 2] {
     use std::f32::consts::PI;
 
@@ -5138,12 +5142,15 @@ pub struct WolfAnimInputs {
 }
 
 /// The head-to-tail shake ripple (`WolfRenderState.getBodyRollAngle`).
+#[cfg(test)]
 fn wolf_body_roll(shake_anim: f32, offset: f32) -> f32 {
     use std::f32::consts::PI;
     let progress = ((shake_anim + offset) / 1.8).clamp(0.0, 1.0);
     (progress * PI).sin() * (progress * PI * 11.0).sin() * 0.15 * PI
 }
 
+/// Eternal: the reference its rig (`rigs/wolf.jpm`) is tested against.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_wolf_anim(
     model: &BakedEntityModel,
@@ -5263,6 +5270,8 @@ pub struct FelineAnimInputs {
 /// Ported line-by-line from the two vanilla `setupAnim` bodies; the adult and
 /// baby sitting/lying blocks differ materially. Vanilla's `rotLerp` here is a
 /// plain lerp (every span is far below the wrap threshold).
+/// Eternal: the reference its rig (`rigs/feline.jpm`) is tested against.
+#[cfg(test)]
 pub fn compute_feline_anim(
     model: &BakedEntityModel,
     head_x_rot_deg: f32,
