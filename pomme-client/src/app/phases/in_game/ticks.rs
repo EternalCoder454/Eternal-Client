@@ -212,6 +212,25 @@ pub(super) fn run_ticks(
                     .add_server_particle(kind, false, pos, vel, camera_pos);
             }
         }
+        // `Entity.doWaterSplashEffect` for the other entities touching
+        // water this tick; their sound comes from the server.
+        for (at, width, movement) in std::mem::take(&mut game.entity_store.splashes) {
+            if game.deterministic {
+                continue;
+            }
+            let surface = at.y.floor() + 1.0;
+            for (bubble, pos, vel) in
+                eternal_game::particle::water_entry_particles(at.x, at.z, surface, width, movement)
+            {
+                let kind = if bubble {
+                    ServerParticleKind::Bubble
+                } else {
+                    ServerParticleKind::Splash
+                };
+                game.particle_store
+                    .add_server_particle(kind, false, pos, vel, camera_pos);
+            }
+        }
         eternal_render::particle_probe::time(eternal_render::particle_probe::Phase::Tick, || {
             game.particle_store
                 .tick(&game.chunk_store, game.block_registry.block_state_table())

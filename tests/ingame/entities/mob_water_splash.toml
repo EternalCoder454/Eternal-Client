@@ -1,0 +1,42 @@
+# Vanilla `Entity.doWaterSplashEffect` for other entities: a pig dropped into
+# a pool throws splash and bubble particles where it lands.
+
+deterministic = false
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode creative"
+
+[[step]]
+chat = "/gamerule advance_time false"
+
+[[step]]
+chat = "/time set 6000"
+
+[[step]]
+chat = "/fill -3 -61 4 3 -61 10 minecraft:water"
+
+[[step]]
+chat = "/tp @s 0.5 -60 0.5 0 30"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+look_at = [0.5, -61.0, 7.5]
+
+[[step]]
+chat = "/summon minecraft:pig 0.5 -57 7.5"
+
+[[step]]
+expect = { entity = "pig" }
+
+# The pig falls about four blocks, which takes game time.
+[[step]]
+wait_ticks = 14
+
+[[step]]
+screenshot = "pig_splash"

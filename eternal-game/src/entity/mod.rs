@@ -2025,7 +2025,14 @@ impl LivingEntity {
     /// bottom. The AABB matches the entity's actual dimensions, including the
     /// baby-squid override and the salmon/pufferfish variant scale.
     fn probe_water(&self, chunks: &ChunkStore, block_state_table: BlockStateTable) -> bool {
-        let (w, h): (f64, f64) = match self.entity_type {
+        let (w, h) = self.water_probe_size();
+        self.box_touches_water(w, h, chunks, block_state_table)
+    }
+
+    /// The box `probe_water` reads: each aquatic kind's own size, else the
+    /// kind's dimensions (halved for a baby).
+    fn water_probe_size(&self) -> (f64, f64) {
+        match self.entity_type {
             // `Squid.BABY_DIMENSIONS` is an explicit 0.5x0.5.
             EntityKind::Squid | EntityKind::GlowSquid if self.is_baby => (0.5, 0.5),
             EntityKind::Squid | EntityKind::GlowSquid => (0.8, 0.8),
@@ -2053,8 +2060,24 @@ impl LivingEntity {
                 };
                 (0.7 * scale, 0.7 * scale)
             }
-            _ => (0.6, 0.6),
-        };
+            kind => {
+                let dims = EntityDimensions::of(kind);
+                let scale = if self.is_baby { 0.5 } else { 1.0 };
+                (
+                    f64::from(dims.width) * scale,
+                    f64::from(dims.height) * scale,
+                )
+            }
+        }
+    }
+
+    fn box_touches_water(
+        &self,
+        w: f64,
+        h: f64,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+    ) -> bool {
         let min_x = self.position.x - w / 2.0 + 0.001;
         let min_y = self.position.y + 0.001;
         let min_z = self.position.z - w / 2.0 + 0.001;
@@ -2675,6 +2698,9 @@ pub struct EntityStore {
     pub living: HashMap<i32, LivingEntity>,
     /// Vanilla `Level.isThundering`, set by the caller before each tick.
     pub thundering: bool,
+    /// Entities that touched water this tick (`Entity.doWaterSplashEffect`),
+    /// for the caller to splash: position, width and movement.
+    pub splashes: Vec<(DVec3, f32, DVec3)>,
 }
 
 impl EntityStore {
@@ -2682,6 +2708,7 @@ impl EntityStore {
         Self {
             living: HashMap::new(),
             thundering: false,
+            splashes: Vec::new(),
         }
     }
 
@@ -3312,6 +3339,7 @@ impl EntityStore {
     ) -> DVec3 {
         let mut local_push = DVec3::ZERO;
         let thundering = self.thundering;
+        let mut splashes = Vec::new();
         for (&id, entity) in &mut self.living {
             if is_boat(entity.entity_type) {
                 // The boat the player steers ticks before its rider.
@@ -3365,8 +3393,13 @@ impl EntityStore {
             // TODO: vanilla's `baseTick` reads the water state before the
             // interpolation step; this probes after it, so in-water mobs
             // (axolotl, fish) can lag a tick at a water edge.
-            if probes_water(&entity.entity_type) {
-                entity.is_in_water = entity.probe_water(chunks, block_state_table);
+            let was_in_water = entity.is_in_water;
+            entity.is_in_water = entity.probe_water(chunks, block_state_table);
+            // `Entity.updateInWaterStateAndDoWaterCurrentPushing`: touching
+            // water splashes, except on an entity's first tick.
+            if entity.is_in_water && !was_in_water && entity.age_in_ticks > 1 {
+                let (width, _) = entity.water_probe_size();
+                splashes.push((*entity.position, width as f32, entity.velocity));
             }
             if entity.entity_type == EntityKind::Parrot {
                 entity.tick_party(chunks, block_state_table);
@@ -3430,6 +3463,7 @@ impl EntityStore {
                 }
             }
         }
+        self.splashes.extend(splashes);
         local_push
     }
 }
@@ -3642,23 +3676,6 @@ fn omnidirectional_air_mover(kind: EntityKind) -> bool {
         kind,
         EntityKind::Bee | EntityKind::Parrot | EntityKind::SulfurCube
     )
-}
-
-/// Kinds whose `wasTouchingWater` matters for rendering (fish flop pose,
-/// squid body rotation).
-fn probes_water(kind: &EntityKind) -> bool {
-    matches!(
-        kind,
-        EntityKind::Squid
-            | EntityKind::GlowSquid
-            | EntityKind::Cod
-            | EntityKind::Salmon
-            | EntityKind::TropicalFish
-            | EntityKind::Pufferfish
-            | EntityKind::Panda
-            | EntityKind::Turtle
-            | EntityKind::Axolotl
-    ) || is_guardian(*kind)
 }
 
 #[cfg(test)]
