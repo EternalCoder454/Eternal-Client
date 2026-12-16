@@ -313,3 +313,17 @@ after Plugins and Zoom's settings joined Settings on 2026-12-13, so the
 crate and its glue were removed on 2026-12-16; they are in git history
 before that date. In-game menus use the retained node tree (`eternal-gui`).
 The launcher is still a GPUI app, in its own workspace.
+
+## Eternal's menus in the player's language (2026-12-16)
+
+`eternal_text::lang::ui` / `ui_str` look an Eternal label up in the chosen
+language: first a language-file entry keyed by the English text itself
+(Eternal's own strings; a resource pack can translate them under any
+namespace), then vanilla's key whose English is the same text (built on each
+load from the `en_us` files: menu keys such as `options.*`, `menu.*`,
+`gui.*` win over item or advancement keys with the same words). A trailing
+`:` or `...` stays outside the lookup, and a row that dropped vanilla's dots
+still finds `Name...`. Settings rows, headings, page titles, sidebar tabs,
+search results, the Done button and every `push_button_label` button draw the
+translated text, while clicks and the test harness keep matching the English
+label. Test: `ui/eternal_settings_language` (German).

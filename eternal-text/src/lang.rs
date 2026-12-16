@@ -66,6 +66,17 @@ pub fn load(resources: &dyn ResourceManager) {
         return;
     }
     let map = parse(&files);
+    // Eternal: English text to its key, from the `en_us` files alone, for
+    // `ui` to find Eternal's labels in the chosen language.
+    let english = english_index(&parse(
+        &files
+            .iter()
+            .filter(|(id, _)| id.ends_with(LANG_PATH))
+            .cloned()
+            .collect(),
+    ));
+    *ENGLISH.write().unwrap_or_else(|e| e.into_inner()) = english;
+    UI_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *last = Some(digest);
     drop(last);
     let mut interned = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
@@ -147,6 +158,136 @@ fn read_files(resources: &dyn ResourceManager) -> Option<Files> {
     found.then_some(files)
 }
 
+/// Eternal: English text to its key, for [`ui`].
+static ENGLISH: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+/// Eternal: [`ui`]'s answers since the last load.
+static UI_CACHE: LazyLock<Mutex<HashMap<&'static str, &'static str>>> =
+    LazyLock::new(Default::default);
+
+/// Keys an English string is looked up by, most preferred first: the menus'
+/// own wording before an item's or an advancement's.
+fn key_rank(key: &str) -> u8 {
+    const PREFERRED: [&str; 7] = [
+        "options.",
+        "menu.",
+        "gui.",
+        "controls.",
+        "key.",
+        "selectWorld.",
+        "multiplayer.",
+    ];
+    PREFERRED
+        .iter()
+        .position(|p| key.starts_with(p))
+        .map_or(u8::MAX, |i| i as u8)
+}
+
+fn english_index(english: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut index: HashMap<String, String> = HashMap::new();
+    for (key, value) in english {
+        // Only plain labels: no format arguments.
+        if value.contains('%') || value.is_empty() {
+            continue;
+        }
+        match index.get(value) {
+            Some(existing)
+                if (key_rank(existing), existing.as_str()) <= (key_rank(key), key.as_str()) => {}
+            _ => {
+                index.insert(value.clone(), key.clone());
+            }
+        }
+    }
+    index
+}
+
+/// Eternal: an Eternal menu label, `english`, in the chosen language.
+///
+/// A language file entry keyed by the English text itself wins (Eternal's
+/// own strings, which a resource pack can translate under any namespace);
+/// else the vanilla key whose English is the same text, so a label that
+/// reads like vanilla's reads as vanilla's does in every language. A
+/// trailing `:` or `...` is kept outside the lookup. Untranslated text
+/// comes back as it is.
+pub fn ui(english: &'static str) -> &'static str {
+    if english.is_empty() || language() == "en_us" && !has_override(english) {
+        return english;
+    }
+    let mut cache = UI_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = cache.get(english) {
+        return found;
+    }
+    let found = ui_uncached(english).map_or(english, |text| {
+        let mut interned = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
+        match interned.get(text.as_str()) {
+            Some(existing) => *existing,
+            None => {
+                let leaked: &'static str = Box::leak(text.into_boxed_str());
+                interned.insert(leaked);
+                leaked
+            }
+        }
+    });
+    cache.insert(english, found);
+    found
+}
+
+/// Eternal: [`ui`] for a label built at runtime (`Name: value` rows): the
+/// text itself while the language is English and nothing overrides it.
+pub fn ui_str(english: &str) -> std::borrow::Cow<'_, str> {
+    let english_only = LANGUAGE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_str()
+        .is_empty_or_english();
+    if english.is_empty() || english_only && !has_override(english) {
+        return std::borrow::Cow::Borrowed(english);
+    }
+    ui_uncached(english).map_or(std::borrow::Cow::Borrowed(english), std::borrow::Cow::Owned)
+}
+
+trait EnglishCode {
+    fn is_empty_or_english(&self) -> bool;
+}
+
+impl EnglishCode for str {
+    fn is_empty_or_english(&self) -> bool {
+        self.is_empty() || self == "en_us"
+    }
+}
+
+fn has_override(english: &str) -> bool {
+    translate(english).is_some()
+}
+
+fn ui_uncached(english: &str) -> Option<String> {
+    if let Some(own) = translate(english) {
+        return Some(own.to_owned());
+    }
+    let index = ENGLISH.read().unwrap_or_else(|e| e.into_inner());
+    let found = |text: &str| index.get(text).and_then(|key| translate(key));
+    if let Some(text) = found(english) {
+        return (text != english).then(|| text.to_owned());
+    }
+    // `Name:` or `Name...` as vanilla words `Name`.
+    if let Some((stem, suffix)) = [": ", ":", "...", "\u{2026}"]
+        .iter()
+        .find_map(|suffix| english.strip_suffix(suffix).map(|stem| (stem, *suffix)))
+        && let Some(text) = found(stem)
+    {
+        return Some(format!("{text}{suffix}"));
+    }
+    // `Name` as vanilla words `Name...` (a row that drops its dots).
+    let dotted = found(&format!("{english}..."))?;
+    Some(
+        dotted
+            .strip_suffix("...")
+            .or_else(|| dotted.strip_suffix('\u{2026}'))
+            .unwrap_or(dotted)
+            .to_owned(),
+    )
+}
+
 pub fn translate(key: &str) -> Option<&'static str> {
     LANG.read()
         .unwrap_or_else(|e| e.into_inner())
@@ -225,5 +366,27 @@ mod tests {
         assert_eq!(map["a"], "base a");
         assert_eq!(map["b"], "pack b");
         assert_eq!(map["c"], "other c");
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+
+    #[test]
+    fn menu_wording_wins_over_other_keys() {
+        let english: HashMap<String, String> = [
+            ("item.minecraft.done", "Done"),
+            ("gui.done", "Done"),
+            ("options.fov", "FOV"),
+            ("chat.type.text", "<%s> %s"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+        let index = english_index(&english);
+        assert_eq!(index["Done"], "gui.done");
+        assert_eq!(index["FOV"], "options.fov");
+        assert!(!index.contains_key("<%s> %s"));
     }
 }

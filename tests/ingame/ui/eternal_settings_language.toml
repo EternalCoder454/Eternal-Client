@@ -1,0 +1,40 @@
+# Eternal Settings in the player's language: rows, tabs and buttons worded
+# as vanilla's are drawn in that language (`eternal_text::lang::ui_str`),
+# while clicks and this harness still find them by their English label.
+# German: "FOV" reads "Sichtfeld", "Music & Sounds" "Musik & Geräusche",
+# "Done" "Fertig"; Eternal-only labels stay English until a language file
+# keyed by their English text translates them.
+
+pomme_only = true
+options_json = '{ "gui_scale": 0, "render_distance": 12, "simulation_distance": 12, "language": "de_de" }'
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+screenshot = "settings_de"
+
+# Found by its English label though drawn in German.
+[[step]]
+cursor_to_button = "VSync: OFF"

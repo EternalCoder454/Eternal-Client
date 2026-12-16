@@ -1035,6 +1035,16 @@ pub fn push_button_label(
         });
     }
 
+    // Eternal: the text in the chosen language; the harness and the group
+    // name above keep the English.
+    let shown;
+    let label = match label {
+        WidgetLabel::Text(text, color) => {
+            shown = eternal_text::lang::ui_str(text);
+            WidgetLabel::Text(shown.as_ref(), color)
+        }
+        other => other,
+    };
     let label = if enabled { label } else { label.disabled() };
     push_widget_label(elements, x, y, w, h, gs, fs, label, scroll);
     eternal_gui::group_end(elements);

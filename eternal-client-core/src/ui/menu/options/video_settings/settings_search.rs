@@ -476,6 +476,9 @@ impl MainMenu {
             any_hovered |= hovered;
             rect(&mut elements, area, if hovered { ROW_HOVERED } else { ROW });
             let (name, value) = split_label(&entry.label);
+            // Eternal: drawn in the chosen language, as Settings rows are.
+            let name_shown = eternal_text::lang::ui_str(name);
+            let name = name_shown.as_ref();
             let color = if entry.enabled { WHITE } else { DIM };
             text(
                 &mut elements,

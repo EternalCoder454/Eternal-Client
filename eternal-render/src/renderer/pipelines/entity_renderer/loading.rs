@@ -231,8 +231,9 @@ pub fn load_entity_pbr(
     ])
 }
 
-// TODO: frames in flight may still read a replaced, removed or cleared skin;
-// free it once they finish.
+/// Frees a skin at shutdown, after the device has gone idle. A skin replaced,
+/// removed or cleared while frames are in flight goes through
+/// `util::Retired` instead (`setup.rs`), freed once those frames finish.
 pub(super) fn free_player_skin_texture(device: &rhi::backend::Device, skin: PlayerSkinTexture) {
     skin.texture.destroy(device);
     skin.set.destroy(device);

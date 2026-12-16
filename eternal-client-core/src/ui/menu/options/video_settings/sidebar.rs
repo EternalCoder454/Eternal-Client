@@ -147,7 +147,7 @@ pub fn push_sidebar(
                     color,
                 });
             }
-            let name = tab.name();
+            let name = eternal_text::lang::ui_str(tab.name());
             elements.push(MenuElement::Text {
                 x: x + px(STRIP_W + 5.0),
                 y: text_y(y, entry_h),

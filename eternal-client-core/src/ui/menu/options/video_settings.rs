@@ -160,6 +160,21 @@ fn slider(
 
 /// A label's name and its value, as Sodium shows them: no colon, and
 /// `On`/`Off` for vanilla's `ON`/`OFF`.
+/// Eternal: a row's value in the chosen language: On and Off as vanilla's
+/// `options.on`/`options.off`, others as [`eternal_text::lang::ui_str`] finds
+/// them.
+fn shown_value(value: String) -> String {
+    let key = match value.as_str() {
+        "On" => "options.on",
+        "Off" => "options.off",
+        _ => return eternal_text::lang::ui_str(&value).into_owned(),
+    };
+    if eternal_text::lang::language() == "en_us" {
+        return value;
+    }
+    eternal_text::lang::translate(key).map_or(value, str::to_owned)
+}
+
 fn split_label(label: &str) -> (&str, String) {
     let Some((name, value)) = label.split_once(": ") else {
         return (label, String::new());
@@ -867,7 +882,7 @@ impl MainMenu {
             &mut elements,
             col_x + px(2.0),
             px(TOP) + px(SECTION_TITLE_H) - fs - px(1.0),
-            self.video_tab.name(),
+            &eternal_text::lang::ui_str(self.video_tab.name()),
             self.video_tab.color(),
         );
         rect(
@@ -1000,7 +1015,7 @@ impl MainMenu {
                         &mut elements,
                         col_x + px(2.0),
                         text_y(y, px(ROW_H)) + px(2.0),
-                        &opt.label,
+                        &eternal_text::lang::ui_str(&opt.label),
                         HEADER,
                     );
                     y += px(ROW_H);
@@ -1026,6 +1041,12 @@ impl MainMenu {
                 let name = name.strip_suffix("...").unwrap_or(name);
                 let toggle =
                     matches!(opt.control, Control::Button) && (value == "On" || value == "Off");
+                let toggle_on = value == "On";
+                // Eternal: drawn in the chosen language; clicks and the
+                // harness still go by the English label.
+                let name_shown = eternal_text::lang::ui_str(name);
+                let name = name_shown.as_ref();
+                let value = shown_value(value);
                 // Eternal: a value too long for the row (a shader pack's file
                 // name) is cut with an ellipsis instead of drawing over the
                 // name.
@@ -1133,7 +1154,7 @@ impl MainMenu {
                     _ if toggle => {
                         // Eternal: a box, filled while on, and the value in
                         // green or grey, so what's active shows at a glance.
-                        let on = value == "On";
+                        let on = toggle_on;
                         let b = px(7.0);
                         let bx = value_right - b;
                         let by = y + (px(ROW_H) - b) / 2.0;
@@ -1222,7 +1243,11 @@ impl MainMenu {
                 } else if let Some((tip, _)) = &profile_tip {
                     push_wrapped(&mut lines, tip, WHITE);
                 } else {
-                    push_wrapped(&mut lines, self.video_tab.name(), ACCENT);
+                    push_wrapped(
+                        &mut lines,
+                        &eternal_text::lang::ui_str(self.video_tab.name()),
+                        ACCENT,
+                    );
                     lines.push((String::new(), WHITE));
                     push_wrapped(&mut lines, tab_description(self.video_tab), DIM);
                     lines.push((String::new(), WHITE));
@@ -1263,7 +1288,7 @@ impl MainMenu {
             done,
             if done_hovered { ROW_HOVERED } else { ROW },
         );
-        let done_label = "Done";
+        let done_label = eternal_text::lang::ui("Done");
         text(
             &mut elements,
             done[0] + (done[2] - text_w(done_label)) / 2.0,
