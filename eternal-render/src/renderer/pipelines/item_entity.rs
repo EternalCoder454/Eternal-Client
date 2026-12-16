@@ -109,6 +109,27 @@ struct MeshEntry {
     bounds_max: glam::Vec3,
     /// Eternal: the [`ItemEntityPipeline::clock`] it was last looked up at.
     last_used: std::cell::Cell<u64>,
+    /// Eternal: `(first, count, tint index)` runs of its vertices, for a
+    /// shader pack's item program, which takes one tint a draw.
+    tint_runs: Box<[(u32, u32, u32)]>,
+}
+
+/// Eternal: `vertices` split into runs of one tint index.
+fn tint_runs(vertices: &[ItemVertex]) -> Box<[(u32, u32, u32)]> {
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for (i, v) in vertices.iter().enumerate() {
+        match runs.last_mut() {
+            Some((_, count, tint)) if *tint == v.tint_index => *count += 1,
+            _ => runs.push((i as u32, 1, v.tint_index)),
+        }
+    }
+    runs.into_boxed_slice()
+}
+
+/// Eternal: `0xAARRGGBB` as the tint a pack's push block takes.
+fn argb_tint(color: u32) -> [f32; 4] {
+    let [b, g, r, a] = color.to_le_bytes();
+    [r, g, b, a].map(|c| f32::from(c) / 255.0)
 }
 
 /// Eternal: how many meshes of on-demand item combinations
@@ -256,6 +277,12 @@ fn draw_order(
         })
     });
     order_by_mesh(meshes, order);
+}
+
+/// Eternal: whether a shader pack's item program draws `item`: a mesh on the
+/// cutout sheet with the atlas (a head's skin is a texture of its own).
+fn pack_draws(item: &ItemRenderInfo, mesh: &MeshEntry) -> bool {
+    !mesh.translucent && !item.item_name.starts_with(HEAD_SKIN_ITEM_PREFIX)
 }
 
 /// What [`order_by_mesh`] groups an item's copy by.
@@ -657,6 +684,9 @@ pub struct ItemEntityPipeline {
     clock: u64,
     /// Eternal: how many meshes are of on-demand combinations.
     combination_meshes: usize,
+    /// Eternal: a shader pack drew this frame's cutout, unskinned copies
+    /// ([`Self::draw_pack`]): [`Self::draw`] leaves them out.
+    pub pack_drew: bool,
     /// Eternal: freed combination meshes a frame in flight may still read,
     /// for the renderer to destroy once none can ([`Self::take_evicted`]).
     evicted: Vec<rhi::backend::Buffer>,
@@ -703,6 +733,7 @@ impl ItemEntityPipeline {
             order: Vec::new(),
             clock: 0,
             combination_meshes: 0,
+            pack_drew: false,
             evicted: Vec::new(),
         }
     }
@@ -794,6 +825,7 @@ impl ItemEntityPipeline {
                 bounds_min,
                 bounds_max,
                 last_used: std::cell::Cell::new(self.clock),
+                tint_runs: tint_runs(vertices),
             },
         );
         if is_combination(name) {
@@ -941,6 +973,8 @@ impl ItemEntityPipeline {
     ) {
         self.clock += 1;
         self.outline_runs.clear();
+        // Eternal: this frame's pack draw, if it ran, and none the next.
+        let pack_drew = std::mem::take(&mut self.pack_drew);
         if items.is_empty() {
             return;
         }
@@ -992,10 +1026,17 @@ impl ItemEntityPipeline {
             Some(core) => core.begin_frame(device, frame, self.core_textures),
             None => false,
         };
+        let pack_drew = pack_drew && !core;
         for (pipeline, translucent) in [(self.cutout, false), (self.translucent, true)] {
-            let runs = runs(items, &order, &self.meshes, &self.head_skins, |_, mesh| {
-                mesh.translucent == translucent
-            });
+            let runs = runs(
+                items,
+                &order,
+                &self.meshes,
+                &self.head_skins,
+                |item, mesh| {
+                    mesh.translucent == translucent && !(pack_drew && pack_draws(item, mesh))
+                },
+            );
             if core {
                 self.draw_runs_core(pass, frame, pipeline, translucent, &runs);
             } else {
@@ -1014,6 +1055,49 @@ impl ItemEntityPipeline {
             item.outline_color.is_some()
         });
         self.order = order;
+    }
+
+    /// Eternal: the cutout, unskinned copies through a shader pack's item
+    /// program (`gbuffers_entities`), as Iris draws them: the caller begins
+    /// the pack's `Items` geometry and binds its sets and the atlas. Sets
+    /// [`Self::pack_drew`], so the late [`Self::draw`] leaves them out. Not
+    /// with a resource pack's core item program, which draws them all.
+    pub fn draw_pack(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        pipeline: rhi::backend::RenderPipeline,
+        items: &[ItemRenderInfo],
+    ) {
+        self.pack_drew = self.core.is_none();
+        if !self.pack_drew || items.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&pipeline);
+        for item in items {
+            let Some(mesh) = self.meshes.get(&*item.item_name) else {
+                continue;
+            };
+            if !pack_draws(item, mesh) {
+                continue;
+            }
+            mesh.last_used.set(self.clock);
+            pass.set_vertex_buffer(0, mesh.buffer.handle());
+            for &(first, count, tint_index) in mesh.tint_runs.iter() {
+                let tint = item
+                    .tints
+                    .get(tint_index as usize)
+                    .map_or([1.0; 4], |&c| argb_tint(c));
+                let uv = [0.0f32, 0.0, 0.1, item.light.lane()];
+                let mut bytes = [0u8; 112];
+                bytes[..64]
+                    .copy_from_slice(bytemuck::cast_slice(&item.model_matrix.to_cols_array()));
+                bytes[64..80].copy_from_slice(bytemuck::cast_slice(&tint));
+                bytes[80..96].copy_from_slice(bytemuck::cast_slice(&item.overlay));
+                bytes[96..112].copy_from_slice(bytemuck::cast_slice(&uv));
+                pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, &bytes);
+                pass.draw(count, 1, first, 0);
+            }
+        }
     }
 
     /// Whether the last `draw` left any glowing copy to outline.
@@ -1485,6 +1569,11 @@ fn build_flat_quad(region: AtlasRegion, tint_index: Option<u32>) -> Vec<ItemVert
 }
 
 /// Eternal: the item meshes' vertex and instance layouts, for the glint.
+/// Eternal: an item mesh's vertices alone, which a shader pack's item
+/// program reads (with the block-entity push constants in place of an
+/// instance).
+pub const ITEM_VERTEX_BUFFER: rhi::VertexBufferLayout<'static> = ItemVertex::BUFFER;
+
 pub const ITEM_VERTEX_BUFFERS: &[rhi::VertexBufferLayout<'static>] =
     &[ItemVertex::BUFFER, ItemInstance::BUFFER];
 

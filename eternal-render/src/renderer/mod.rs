@@ -445,6 +445,8 @@ pub struct Renderer {
     particle_pipeline: ParticlePipeline,
     cloud_pipeline: CloudPipeline,
     world_text_pipeline: WorldTextPipeline,
+    /// Eternal: this frame's shader pack drew the block-break cracks.
+    pack_drew_cracks: bool,
     /// Eternal: the world text lists, kept for their room between frames.
     world_text_scratch: WorldTextVertices,
     /// Eternal: what mobs' held and worn items resolve to.
@@ -890,6 +892,7 @@ impl Renderer {
             particle_pipeline,
             cloud_pipeline,
             world_text_pipeline,
+            pack_drew_cracks: false,
             world_text_scratch: WorldTextVertices::default(),
             held_memo: Default::default(),
             dynamic_lights: Default::default(),
@@ -1251,6 +1254,9 @@ impl Renderer {
             hand_light,
             eyes_in_water,
             weather,
+            item_entities,
+            destroy_info,
+            block_render,
             ..
         } = mode
         else {
@@ -1553,6 +1559,34 @@ impl Renderer {
             DrawTarget::Camera,
         );
         draw_block_entities(&mut pack, PackGeometry::BlockEntities);
+        // Eternal: dropped and thrown items through `gbuffers_entities`,
+        // the block-break cracks through `gbuffers_damagedblock`, as Iris
+        // draws them; what they leave out still draws late.
+        if !item_entities.is_empty()
+            && let Some((mut pass, binding)) =
+                pack.begin_geometry(device, encoder, frame, PackGeometry::Items)
+        {
+            pass.set_bind_group(3, pack.atlas_group);
+            self.item_entity_pipeline
+                .draw_pack(&mut pass, binding.pipeline, item_entities);
+            pack.end_geometry(encoder, pass, PackGeometry::Items, frame);
+        }
+        self.pack_drew_cracks = false;
+        if !destroy_info.is_empty()
+            && let Some((mut pass, binding)) =
+                pack.begin_geometry(device, encoder, frame, PackGeometry::DamagedBlock)
+        {
+            self.block_overlay_pipeline.draw_pack(
+                &mut pass,
+                frame,
+                binding.pipeline,
+                *block_render,
+                destroy_info,
+                anchor,
+            );
+            self.pack_drew_cracks = true;
+            pack.end_geometry(encoder, pass, PackGeometry::DamagedBlock, frame);
+        }
         // TODO: `separateEntityDraws`, which draws these after translucent
         // terrain instead.
         for layer in PackLayer::ALL {
@@ -4014,8 +4048,9 @@ impl Renderer {
                     }
                     self.hitbox_pipeline.draw(&mut pass, frame);
                     // Eternal: block-break cracks, over the final image against
-                    // the pack's depth.
-                    if !destroy_info.is_empty() {
+                    // the pack's depth, unless its `gbuffers_damagedblock` drew
+                    // them.
+                    if !destroy_info.is_empty() && !self.pack_drew_cracks {
                         self.block_overlay_pipeline.draw_all(
                             &mut pass,
                             frame,

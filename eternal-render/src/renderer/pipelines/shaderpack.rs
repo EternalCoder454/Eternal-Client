@@ -63,6 +63,11 @@ pub enum PackGeometry {
     ParticlesTranslucent,
     /// Eternal: rain and snow (`gbuffers_weather`), after translucents.
     Weather,
+    /// Eternal: dropped and thrown items on the cutout sheet, through
+    /// `gbuffers_entities` as Iris draws them.
+    Items,
+    /// Eternal: the block-break cracks (`gbuffers_damagedblock`).
+    DamagedBlock,
 }
 
 /// Eternal: whether `ETERNAL_PACK_STAMPS` asks for a GPU stamp after each
@@ -106,6 +111,8 @@ impl PackGeometry {
             Self::Water => "pack geo water",
             Self::ParticlesTranslucent => "pack geo particles translucent",
             Self::Weather => "pack geo weather",
+            Self::Items => "pack geo items",
+            Self::DamagedBlock => "pack geo damaged block",
         }
     }
 
@@ -153,6 +160,8 @@ impl PackGeometry {
             Self::Water => Gbuffers::Water,
             Self::ParticlesTranslucent => Gbuffers::ParticlesTrans,
             Self::Weather => Gbuffers::Weather,
+            Self::Items => Gbuffers::Entities,
+            Self::DamagedBlock => Gbuffers::DamagedBlock,
         })
     }
 
@@ -192,6 +201,10 @@ impl PackGeometry {
 
     /// The vertices it draws.
     fn vertices(self) -> Geometry {
+        // Eternal: items read `gbuffers_entities` with their own vertices.
+        if self == Self::Items {
+            return Geometry::Item;
+        }
         let program = self.drawn().gbuffers();
         shaderpack::gbuffers_geometry(program.expect("drawn geometry has a gbuffers program"))
     }
@@ -686,6 +699,8 @@ impl PackPrograms {
             PackGeometry::Water,
             PackGeometry::ParticlesTranslucent,
             PackGeometry::Weather,
+            PackGeometry::Items,
+            PackGeometry::DamagedBlock,
         ]
         .into_iter()
         .filter(|&g| shadow_casters.draws(g))
@@ -1349,10 +1364,17 @@ impl PackRenderer {
         );
         let push_constants = match geometry {
             // The block-entity push block: model, tint, overlay, uv params.
-            Some(g) if g.drawn() == PackGeometry::BlockEntities => Some(rhi::PushConstants {
-                visibility: rhi::ShaderStages::VERTEX,
-                size: 112,
-            }),
+            Some(g)
+                if matches!(
+                    g.drawn(),
+                    PackGeometry::BlockEntities | PackGeometry::Items | PackGeometry::DamagedBlock
+                ) =>
+            {
+                Some(rhi::PushConstants {
+                    visibility: rhi::ShaderStages::VERTEX,
+                    size: 112,
+                })
+            }
             // Eternal: the terrain layer's alpha reference.
             Some(g) if g.drawn() == PackGeometry::Terrain => Some(rhi::PushConstants {
                 visibility: rhi::ShaderStages::FRAGMENT,
@@ -1378,6 +1400,7 @@ impl PackRenderer {
         let fragment = bytemuck::cast_slice(&compiled.fragment);
         let entity_buffers = crate::renderer::pipelines::entity_renderer::INSTANCED_BUFFERS;
         let block_entity_buffers = [EntityVertex::BUFFER];
+        let item_buffers = [super::item_entity::ITEM_VERTEX_BUFFER];
         let sky_buffers = [SkyVertex::BUFFER];
         let particle_buffers = [ParticleVertex::BUFFER];
         let vertex_buffers: &[rhi::VertexBufferLayout] = match geometry.map(PackGeometry::drawn) {
@@ -1388,7 +1411,8 @@ impl PackRenderer {
                 | PackGeometry::EntitiesTranslucent
                 | PackGeometry::EntityEyes,
             ) => &entity_buffers,
-            Some(PackGeometry::BlockEntities) => &block_entity_buffers,
+            Some(PackGeometry::BlockEntities | PackGeometry::DamagedBlock) => &block_entity_buffers,
+            Some(PackGeometry::Items) => &item_buffers,
             Some(
                 PackGeometry::Particles
                 | PackGeometry::ParticlesTranslucent
@@ -1409,7 +1433,16 @@ impl PackRenderer {
             // Vanilla's sky and `EYES` write no depth.
             // Eternal: nor do rain and snow (`rain.depth` defaults off).
             depth: geometry.map(|g| {
-                if sky || matches!(g, PackGeometry::EntityEyes | PackGeometry::Weather) {
+                if g == PackGeometry::DamagedBlock {
+                    // Eternal: vanilla's crumbling offset, no depth write.
+                    rhi::DepthState {
+                        bias: Some(rhi::DepthBias {
+                            constant: -10,
+                            slope: -1.0,
+                        }),
+                        ..rhi::DepthState::READ_ONLY
+                    }
+                } else if sky || matches!(g, PackGeometry::EntityEyes | PackGeometry::Weather) {
                     rhi::DepthState::READ_ONLY
                 } else {
                     rhi::DepthState::WRITE
@@ -1417,6 +1450,14 @@ impl PackRenderer {
             }),
             blend: match geometry {
                 Some(PackGeometry::EntityEyes) => Some(SPIDER_EYES_BLEND),
+                // Eternal: vanilla's `CRUMBLING` multiply.
+                Some(PackGeometry::DamagedBlock) => Some(rhi::BlendState {
+                    color: rhi::BlendComponent {
+                        src: rhi::BlendFactor::DstColor,
+                        dst: rhi::BlendFactor::SrcColor,
+                    },
+                    alpha: rhi::BlendComponent::REPLACE,
+                }),
                 Some(g)
                     if sky
                         || g.water()
@@ -1833,6 +1874,7 @@ impl PackRenderer {
                     | PackGeometry::Water
                     | PackGeometry::Particles
                     | PackGeometry::ParticlesTranslucent
+                    | PackGeometry::Items
             )
         );
         let p = self.program_ref(program)?;

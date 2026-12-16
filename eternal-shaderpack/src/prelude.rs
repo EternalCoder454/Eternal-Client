@@ -37,6 +37,12 @@ pub enum Geometry {
     Entity,
     /// `EntityVertex` with the block-entity push constants.
     BlockEntity,
+    /// Eternal: a dropped or thrown item's vertices (`ItemVertex`) with the
+    /// block-entity push constants, at Iris's `ENTITIES` stage.
+    Item,
+    /// Eternal: the block-break cracks, `EntityVertex` with the block-entity
+    /// push constants, at Iris's `DESTROY` stage.
+    DamagedBlock,
     /// `SkyVertex` with the sky push block (`SkyPipeline::draws`).
     Sky,
     /// `ParticleVertex`: billboard corners, anchor-relative.
@@ -177,8 +183,13 @@ impl Preludes {
                 ENTITY_SETUP.to_owned(),
                 ENTITY_MODEL_VIEW,
             ),
-            Geometry::BlockEntity => (
+            Geometry::BlockEntity | Geometry::DamagedBlock => (
                 BLOCK_ENTITY_INPUTS.to_owned(),
+                ENTITY_SETUP.to_owned(),
+                ENTITY_MODEL_VIEW,
+            ),
+            Geometry::Item => (
+                ITEM_INPUTS.to_owned(),
                 ENTITY_SETUP.to_owned(),
                 ENTITY_MODEL_VIEW,
             ),
@@ -202,7 +213,8 @@ impl Preludes {
                 // TODO: cutout terrain reads TERRAIN_CUTOUT.
                 Geometry::Terrain => "TERRAIN_SOLID",
                 Geometry::Water => "TERRAIN_TRANSLUCENT",
-                Geometry::Entity => "ENTITIES",
+                Geometry::Entity | Geometry::Item => "ENTITIES",
+                Geometry::DamagedBlock => "DESTROY",
                 Geometry::BlockEntity => "BLOCK_ENTITIES",
                 Geometry::Particle => "PARTICLES",
                 Geometry::Weather => "RAIN_SNOW",
@@ -480,6 +492,25 @@ const BLOCK_ENTITY_INPUTS: &str = "
 layout(location = 0) in vec3 pomme_in_position;
 layout(location = 1) in vec2 pomme_in_tex_coords;
 layout(location = 2) in vec4 pomme_in_normal;
+
+layout(push_constant) uniform PommeDraw {
+    mat4 pomme_draw_model;
+    vec4 pomme_in_tint;
+    vec4 pomme_in_overlay;
+    vec4 pomme_in_uv;
+};
+
+mat4 pomme_model() {
+    return pomme_draw_model;
+}
+";
+
+/// Eternal: `ItemVertex` (float UVs, the normal at location 3), with the
+/// block-entity push constants.
+const ITEM_INPUTS: &str = "
+layout(location = 0) in vec3 pomme_in_position;
+layout(location = 1) in vec2 pomme_in_tex_coords;
+layout(location = 3) in vec4 pomme_in_normal;
 
 layout(push_constant) uniform PommeDraw {
     mat4 pomme_draw_model;

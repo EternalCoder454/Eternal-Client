@@ -413,6 +413,18 @@ ever matters. The final tree was not rebuilt after the revert.
 - **PGO:** meshing 15-20% faster but no clear fps change. Opt-in only
   (`just pgo`).
 
+### Lazy block and item model building (not built, 2026-12-16)
+
+The architecture review proposed baking block and item models on first
+sight instead of at startup. Measured in the user's own launch logs (four
+launches, 2026-12-16): the whole start, from the installation line to the
+chunk arenas, takes about 0.4 s; block models bake in 31-32 ms (1,217
+blocks) and item models in 9-10 ms (931 models). Lazy baking could save at
+most about 40 ms once, and would move that cost into the first frames that
+meet each block (meshing would wait on a bake), so it was not built. The
+30-second gap before "Atlas built" in harness logs is the test runner's own
+wait, not the client.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

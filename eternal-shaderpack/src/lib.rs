@@ -383,6 +383,7 @@ pub fn gbuffers_geometry(program: Gbuffers) -> Geometry {
     match program {
         Gbuffers::Entities | Gbuffers::EntitiesTrans | Gbuffers::SpiderEyes => Geometry::Entity,
         Gbuffers::Block => Geometry::BlockEntity,
+        Gbuffers::DamagedBlock => Geometry::DamagedBlock,
         Gbuffers::Water => Geometry::Water,
         Gbuffers::SkyBasic | Gbuffers::SkyTextured => Geometry::Sky,
         Gbuffers::Particles | Gbuffers::ParticlesTrans => Geometry::Particle,
@@ -683,6 +684,11 @@ mod fixture_packs {
                 ("gbuffers_water", G::Water),
                 ("gbuffers_entities", G::Entity),
                 ("gbuffers_block", G::BlockEntity),
+                // Eternal: items read the entity program, cracks their own
+                // or terrain's.
+                ("gbuffers_entities", G::Item),
+                ("gbuffers_damagedblock", G::DamagedBlock),
+                ("gbuffers_terrain", G::DamagedBlock),
                 ("gbuffers_skybasic", G::Sky),
                 ("gbuffers_skytextured", G::Sky),
                 ("shadow", G::Terrain),

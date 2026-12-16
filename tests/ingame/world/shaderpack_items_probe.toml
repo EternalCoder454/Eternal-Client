@@ -13,6 +13,10 @@ expect = { player = { position = [71.5, -60.0, 46.5] } }
 chat = "/summon minecraft:item 70.5 -58.5 50.5 {Item:{id:\"minecraft:diamond_sword\",count:1},NoGravity:1b,Age:-32768,PickupDelay:32767,Tags:[\"pack\"]}"
 [[step]]
 chat = "/summon minecraft:snowball 72.5 -58.5 50.5 {NoGravity:1b,Tags:[\"pack\"]}"
+# Eternal: a tinted block item (its leaves keep their green through the
+# pack's entity program).
+[[step]]
+chat = "/summon minecraft:item 71.5 -58.5 50.5 {Item:{id:\"minecraft:oak_leaves\",count:1},NoGravity:1b,Age:-32768,PickupDelay:32767,Tags:[\"pack\"]}"
 [[step]]
 chat = "/summon minecraft:item 70.5 -48 56.5 {Item:{id:\"minecraft:diamond_sword\",count:1},NoGravity:1b,Age:-32768,PickupDelay:32767,Tags:[\"pack\"]}"
 [[step]]

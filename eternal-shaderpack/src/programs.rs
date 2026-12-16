@@ -20,6 +20,8 @@ pub enum Gbuffers {
     ParticlesTrans,
     /// Eternal: rain and snow.
     Weather,
+    /// Eternal: the block-break cracks.
+    DamagedBlock,
 }
 
 impl Gbuffers {
@@ -39,6 +41,7 @@ impl Gbuffers {
             Self::Particles => "gbuffers_particles",
             Self::ParticlesTrans => "gbuffers_particles_translucent",
             Self::Weather => "gbuffers_weather",
+            Self::DamagedBlock => "gbuffers_damagedblock",
         }
     }
 
@@ -52,7 +55,7 @@ impl Gbuffers {
             Self::Terrain | Self::Entities | Self::Particles | Self::Weather => Self::TexturedLit,
             Self::EntitiesTrans => Self::Entities,
             Self::ParticlesTrans => Self::Particles,
-            Self::Block | Self::Water => Self::Terrain,
+            Self::Block | Self::Water | Self::DamagedBlock => Self::Terrain,
         })
     }
 }

@@ -6,6 +6,7 @@ use pomme_block::BlockState;
 use crate::position::BlockPos;
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::chunk::mesher::{CUBE_FACE_DIRS, cube_face_geometry};
+use crate::renderer::entity_model::EntityVertex;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 use crate::resources::{ResourceId, ResourceManager, resource_id};
 use crate::world::block::BlockStateData;
@@ -41,6 +42,9 @@ pub struct BlockOverlayPipeline {
     texture_set: rhi::backend::BindGroup,
     camera_buffers: Vec<rhi::backend::Buffer>,
     vertex_buffers: Vec<rhi::backend::Buffer>,
+    /// Eternal: the cracks as `EntityVertex`es, for a shader pack's
+    /// `gbuffers_damagedblock` ([`Self::draw_pack`]).
+    pack_vertex_buffers: Vec<rhi::backend::Buffer>,
     atlas: rhi::backend::Texture,
     atlas_sampler: rhi::backend::Sampler,
 }
@@ -96,9 +100,21 @@ impl BlockOverlayPipeline {
                 )
             })
             .collect();
+        let pack_vertex_buffers = (0..MAX_FRAMES_IN_FLIGHT)
+            .map(|_| {
+                rhi::backend::Buffer::new(
+                    device,
+                    "block_overlay_pack_vertices",
+                    (MAX_OVERLAY_VERTS * size_of::<EntityVertex>()) as u64,
+                    rhi::BufferUsages::VERTEX,
+                    rhi::MemoryLocation::Host,
+                )
+            })
+            .collect();
 
         Self {
             pipeline,
+            pack_vertex_buffers,
             pipeline_layout,
             camera_layout,
             texture_layout,
@@ -156,6 +172,51 @@ impl BlockOverlayPipeline {
         }
     }
 
+    /// Eternal: the cracks through a shader pack's `gbuffers_damagedblock`
+    /// (`pipeline`, its sets bound by the caller), as Iris draws them: each
+    /// face's crack UVs moved into one tile, the stage's row given by the
+    /// push block's UV offset.
+    pub fn draw_pack(
+        &mut self,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        pipeline: rhi::backend::RenderPipeline,
+        registry: BlockRenderView<'_>,
+        blocks: &[(BlockPos, u32, BlockState)],
+        anchor: glam::DVec3,
+    ) {
+        let mut vertices: Vec<EntityVertex> = Vec::new();
+        let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
+        for (block_pos, stage, state) in blocks {
+            let built = build_overlay_vertices(registry, *state, block_pos, anchor);
+            if built.is_empty() || vertices.len() + built.len() > MAX_OVERLAY_VERTS {
+                continue;
+            }
+            ranges.push((vertices.len() as u32, built.len() as u32, *stage));
+            vertices.extend(pack_overlay_vertices(&built));
+        }
+        if vertices.is_empty() {
+            return;
+        }
+        self.pack_vertex_buffers[frame].write(bytemuck::cast_slice(&vertices));
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(3, self.texture_set);
+        pass.set_vertex_buffer(0, self.pack_vertex_buffers[frame].handle());
+        // Full light: the cracks take the colour under them (the multiply).
+        let light = crate::renderer::LightLevels::new(15, 15).lane();
+        for (first, count, stage) in ranges {
+            let uv = [0.0f32, stage as f32 / STAGE_COUNT as f32, 0.1, light];
+            let mut bytes = [0u8; 112];
+            bytes[..64]
+                .copy_from_slice(bytemuck::cast_slice(&glam::Mat4::IDENTITY.to_cols_array()));
+            bytes[64..80].copy_from_slice(bytemuck::cast_slice(&[1.0f32; 4]));
+            bytes[80..96].copy_from_slice(bytemuck::cast_slice(&[0.0f32, 0.0, 0.0, 1.0]));
+            bytes[96..112].copy_from_slice(bytemuck::cast_slice(&uv));
+            pass.set_push_constants(rhi::ShaderStages::VERTEX, 0, &bytes);
+            pass.draw(count, 1, first, 0);
+        }
+    }
+
     pub fn recreate_pipeline(
         &mut self,
         device: &rhi::backend::Device,
@@ -168,6 +229,7 @@ impl BlockOverlayPipeline {
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.camera_buffers);
         util::destroy_buffers(device, &mut self.vertex_buffers);
+        util::destroy_buffers(device, &mut self.pack_vertex_buffers);
 
         self.atlas_sampler.destroy(device);
         std::mem::take(&mut self.atlas).destroy(device);
@@ -199,6 +261,33 @@ fn overlay_origin(
 /// vanilla's per-face crack projection (`SheetedDecalTextureGenerator`). There
 /// is no geometry inflation: the overlay sits exactly on the block and relies
 /// on the pipeline's polygon offset to avoid z-fighting, matching vanilla.
+/// Eternal: crack vertices as `EntityVertex`es: each face's raw projected
+/// UVs moved by whole tiles into 0..1 (vanilla's shader wraps them per
+/// fragment instead), V squeezed into one stage's row of the ten.
+fn pack_overlay_vertices(built: &[OverlayVertex]) -> Vec<EntityVertex> {
+    let face = if built.len().is_multiple_of(6) { 6 } else { 3 };
+    built
+        .chunks(face)
+        .flat_map(|face| {
+            let min = face
+                .iter()
+                .fold([f32::MAX; 2], |m, v| [m[0].min(v.uv[0]), m[1].min(v.uv[1])]);
+            let tile = min.map(|m| (m + 1e-4).floor());
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(face[i.min(face.len() - 1)].position));
+            let normal = crate::renderer::entity_model::pack_normal((b - a).cross(c - a));
+            face.iter().map(move |v| {
+                let u = (v.uv[0] - tile[0]).clamp(0.0, 1.0);
+                let w = (v.uv[1] - tile[1]).clamp(0.0, 1.0) / STAGE_COUNT as f32;
+                EntityVertex {
+                    position: v.position,
+                    tex_coords: [(u * 65535.0).round() as u16, (w * 65535.0).round() as u16],
+                    normal,
+                }
+            })
+        })
+        .collect()
+}
+
 fn build_overlay_vertices(
     registry: BlockRenderView<'_>,
     state: BlockState,
