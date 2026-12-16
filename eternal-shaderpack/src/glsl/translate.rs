@@ -289,7 +289,7 @@ impl SamplerKind {
 }
 
 /// Eternal: the element type of an Iris custom image uniform. Images aren't
-/// backed by storage yet (see ETERNAL.md, "Custom images"): each one becomes
+/// backed by storage yet (see docs/eternal/shaderpacks.md, "Custom images"): each one becomes
 /// a constant of its element type, `imageLoad` reads zero from it and
 /// `imageStore` does nothing, so a pack that only uses them as an optional
 /// extra (voxel lighting) still runs.

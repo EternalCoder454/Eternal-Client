@@ -1,0 +1,43 @@
+# Friends, LAN, voice and Discord
+
+The Friends screen and presence, Open to LAN for SteelMC worlds, voice chat
+compatible with Simple Voice Chat (`pomme-voice`), and Discord Rich Presence.
+
+## Friends screen
+
+- **Friends screen** (`ui/menu/friends_screen.rs`, layout in
+  `ui/menu/friends_layout.rs`): a vanilla header/footer screen instead of
+  Pomme's overlay, whose tab and remove sprites 26.4 no longer ships. The
+  title sits over Friends / Requests / Add Friend tabs, with the list in the
+  dark panel and Refresh and Done in the footer. Friends get a search
+  field, heads, a coloured status dot with what they're playing (server,
+  Realms, hosted world, offline), and Remove on hover, which asks first.
+  Requests show Accept / Decline or Cancel on hover. Add Friend says
+  whether the request went through. Every tab has an empty state, plus
+  sign-in, loading and error states with a button. In test builds,
+  `option = { fake_friends = "populated" }` (or `requests`, `empty`,
+  `loading`, `failed`) signs the menu in to made-up lists that never touch
+  the network. Test: `ui/eternal_friends`.
+
+## Friends and Open to LAN
+
+- **Friends and Open to LAN** (`ui/menu/friends_screen.rs`, `ui/menu/presence.rs`, `online.rs`, `app/online_host.rs`, `pomme-singleplayer/src/lan.rs`; hooks in `ui/pause.rs`, `app/mod.rs`, `app/phases/in_game.rs`, `app/input/mod.rs`, `ui/menu/servers.rs`): the pause menu has Friends and Open to LAN / Close to LAN. Opening serves the SteelMC world over TCP (up to 8 players) and announces it with vanilla's LAN beacon (UDP multicast 224.0.2.60:4445, `[MOTD]…[/MOTD][AD]port[/AD]`). The Friends key (`key.friends`) is unbound by default because O is the shader pack selection key. Online Options > Visibility (Hidden, Limited, Full; default Full) replaces the two old switches and decides what our presence post says (Online, Online (World), Online (Server), Online (LAN), Online (Realm)), as vanilla 26.4 does. Opening to LAN prints an invite code `EC-XXXX-XXXX-XXXX` (the host's LAN IPv4 and port plus a check byte) that Direct Connection accepts in place of an address. What 26.4 actually has: presence is only a status word POSTed to `/presence`, and the only push channel (authlib's signalling WebSocket) delivers presence and friend-list updates; `MultiplayerScope` is OFF or LAN, and the online hosting, Invite and Ask to join strings in the lang file are used by no code. So friend invites, Ask to join, an Online scope, UPnP and listing LAN worlds in Multiplayer are not built. **Guest login:** the server config stays offline (the host's own connection is the in-process pipe), but each TCP guest carries a per-connection `GuestLogin` (SteelMC patch `steel-login/src/eternal_guest.rs`, hooks marked `// Eternal:` in `handlers/login.rs`). With a signed-in host, guests get the encrypted handshake and the session server's `hasJoined` (kicked with vanilla's "unverified username" message if it refuses); with an offline host they are admitted unverified, and the opening chat line says guests are not verified. In both modes a guest whose name (case-insensitive) or UUID matches a connected player, the host included, is kicked ("name taken"); the host's UUID is the offline UUID of its name, so the same account on another PC is refused by name. `ETERNAL_SESSION_SERVER` points `hasJoined` at a mock (default Mojang's). Not done: compression for guests (SteelMC pre-encodes broadcast and chunk packets with the server's single threshold, so guests stay uncompressed). Tests: `online/open_to_lan`, `online/visibility_option`, `ui/eternal_friends`, unit tests for presence, invite codes and the beacon.
+
+## Voice chat
+
+- **Voice chat, compatible with Simple Voice Chat** (crate `pomme-voice` for the protocol, Opus and the relay core; client `voice/`, `audio/voice_capture.rs`, `audio/voice_out.rs`, `net/voice_wire.rs`, Settings' Voice Chat tab `ui/menu/options/video_settings/voice_tab.rs`; host `pomme-singleplayer/src/voice_host.rs` and SteelMC `steel-core/src/eternal_voice.rs`). Speaks SVC compatibility version 20 (SVC 2.6.28 for 26.4): the `voicechat:*` plugin-channel handshake (secret request and response), then UDP to the voice server, AES-128-GCM with a 12-byte IV, with authentication, keepalive, Mic and PlayerSound packets, an end-of-speech packet and player-state messages. Written from the protocol's packet layouts, without SVC's code. Opus is `libopus_sys` with `bundled` + `static` (builds libopus with CMake on Linux and Windows; `audiopus_sys` and `opus-static-sys` install to `lib64` on Fedora and fail to link). Capture and playback go through OpenAL (capture device, sources at the speaking player for proximity, per-speaker volume, gap concealment). Push to talk (Caps Lock, as in SVC) is the default activation; voice activation with a threshold is an option. M mutes the mic, N turns voice chat off, Whisper is unbound. A HUD icon shows talking, muted or deafened, and a speaker mark is drawn over speaking players. The Voice Chat tab has activation, threshold, input and output device, mic and output volume, a level meter, a mic test (loopback), mute and deafen. On a server without SVC nothing happens. The integrated server hosts an SVC-compatible voice server on a system-chosen UDP port, relaying by distance within a dimension, so LAN guests can talk; `CRawCustomPayload` was added to SteelMC because its `CCustomPayload` length-prefixes plugin payloads. Not done: groups, per-player volume UI, output device changes before restart, the host's voice-state broadcast, and a test against a real SVC server (the harness runs one client; audio between players is covered by an integration test with three protocol clients against the relay core). Tests: `cargo test -p pomme-voice` (17), client `voice` unit tests, `voice/voice_singleplayer` (fake mic, silent).
+
+## Discord Rich Presence (2026-12-16)
+
+`eternal-client-core/src/discord.rs`. A worker thread connects to Discord
+and sends updates, so a slow Discord never stalls the game; with Discord
+closed it retries every 20 s. Discord shows the application's name and
+logo as the title, then "Playing Minecraft <version>" and "In the menus" /
+"Singleplayer: <world>" / "Multiplayer: <server>" (a bare IP never shows),
+with the time in it. Settings > Discord turns it off or hides each piece,
+at once (`DiscordOptions`, saved as `discord` in options.json).
+`AppCore::tick_discord` syncs options and state each frame and starts the
+worker the first time it's enabled. It needs the "Eternal Client" Discord
+application's id in `APP_ID` (or `ETERNAL_DISCORD_APP_ID`) and an art
+asset named `logo` (`tools/windows/eternal-icon.png`); until then it stays
+off and Discord's own game detection shows the process name.

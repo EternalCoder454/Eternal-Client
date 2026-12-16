@@ -8,7 +8,8 @@ Client's audits 5, 6 and 7 (2026-12-14 and 2026-12-15). For each one it gives:
 - whether the code was kept;
 - where the code of a dropped attempt can be read.
 
-ETERNAL.md describes the shipped features. This file covers the reasoning,
+ETERNAL.md and the topic docs it lists describe the shipped features
+(`changelog.md` has removed ones). This file covers the reasoning,
 especially for ideas that are **not** in the code.
 
 ## How things were measured
@@ -45,7 +46,7 @@ terrain ideas below were dropped.
 | Shadow Updates, Smart by default (audit 7 item 7) | The built-in shader reuses its shadow map while nothing that casts shadows changed: shadow 0.30 to 0.01 ms, Eternal Classic 616 to 751 fps standing still. No stale shadows after block placement, time change or teleport. The map is never reused more than 2 blocks from where it was drawn. | `renderer/native_shader/shadow_cache.rs`; commits 5fac65fd, e70dcac8 |
 | `LivingEntity` 3136 to 1168 bytes (audit 5) | Rare per-mob state boxed behind `entity::rare::Rare<T>`; equipment is a boxed slot array. | `entity/rare.rs`, test `living_entity_size` |
 | Mesher snapshot as fixed arrays (audit 5) | 2-5% faster meshing where it moved (caves 1.16 to 1.13 ms, glass 1.90 to 1.80 ms); mesh hashes unchanged. | `renderer/chunk/mesher.rs` |
-| Particle culling, Unfocused FPS (audit 6) | See ETERNAL.md. | `particle/cull.rs`, `ui/menu/unfocused_fps.rs` |
+| Particle culling, Unfocused FPS (audit 6) | See [rendering.md](rendering.md) ("Particles and block effects", "Video options and frame pacing"). | `particle/cull.rs`, `ui/menu/unfocused_fps.rs` |
 | Shader pack 4K batch (audit 10, 2026-12-15) | Complementary at 4K with the user's settings, two runs each, each change switched off alone with `ETERNAL_PERF_OFF`: all on 194.7 fps / 5.03 ms GPU, all off 181.1 fps / 5.38 ms (the session's starting point was 179.1 fps / 5.58 ms). Sky after opaque terrain: sky 0.19 to 0.06 ms. Cutout depth pre-pass then early-Z shading: terrain 1.67 to 1.54 ms. Extruded view-frustum shadow culling (the camera frustum's light-facing planes plus its silhouette edges pushed along the light, honouring `shadow.culling`): shadow terrain 0.60 to 0.53 ms. Narrow colortex formats as the pack asks: no measurable time here, kept for the VRAM. Screenshots on vs off differ less than two identical runs do (the pack's sky and water move). | `eternal-terrain/shaders/cull.comp`, `chunk/buffer.rs` (`extruded_view_planes`), `pipelines/shaderpack.rs` (`buffer_format`, the cutout pair), `renderer/mod.rs` (late sky) |
 
 ## Dropped, with reasons
@@ -132,8 +133,8 @@ passes failed naga validation; the translator now drops function prototypes
 - *Gain:* no remesh on toggle (`world/shaderpack_toggle`, `terrain = "kept"`).
 
 **Step 5: Iris's buffer settings, mipmaps, shadow distances and view culling.**
-Kept. See `ETERNAL.md` ("Iris's buffer sizes, scales, mipmaps and shadow
-distances"). GPU at 4K, Complementary: 5.47/5.83 ms before step 5, 4.75/5.04
+Kept. See [shaderpacks.md](shaderpacks.md) ("Iris's buffer sizes, scales,
+mipmaps and shadow distances"). GPU at 4K, Complementary: 5.47/5.83 ms before step 5, 4.75/5.04
 ms after (about 176 to 193 fps; fps swing with the desktop's GPU use).
 
 **Step 6: pack atlas without anisotropic filtering.** Dropped: no gain.

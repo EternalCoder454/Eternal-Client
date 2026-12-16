@@ -34,7 +34,7 @@ pub mod cull_options;
 const BIG_SCREENSHOT: [u32; 2] = [3840, 2160];
 pub mod shader;
 
-// Eternal: 2 was measured and lost 1% lows; see ETERNAL.md, "Frames in flight".
+// Eternal: 2 was measured and lost 1% lows; see docs/eternal/rendering.md, "Frames in flight".
 pub use eternal_rhi::MAX_FRAMES_IN_FLIGHT;
 
 /// The overworld's ambient haze end (`fog_end_distance`), which distant

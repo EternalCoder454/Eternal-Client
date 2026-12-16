@@ -106,7 +106,7 @@ open = { workspace = true }
 discord-rich-presence = "1.1"
 criterion = { version = "=0.8.2", default-features = false, optional = true }
 # Eternal: pure-Rust inflater candidates for `cpu_bench/net.rs` (neither beat
-# flate2/zlib-rs on chunk packets; see ETERNAL.md).
+# flate2/zlib-rs on chunk packets; see docs/eternal/protocol.md).
 zune-inflate = { version = "0.2", default-features = false, features = ["zlib"], optional = true }
 fdeflate = { version = "0.3", optional = true }
 symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }

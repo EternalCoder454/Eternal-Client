@@ -1,7 +1,8 @@
 # Eternal Client: handoff (2026-12-16)
 
 For whoever continues this work (a person, or another AI agent). Read this,
-then `ETERNAL.md` (what the client does and why) and
+then `ETERNAL.md` (an index of the topic docs in `docs/eternal/`: what the
+client does and why) and
 `docs/eternal/PERF_DECISIONS.md` (what was measured, kept and dropped).
 
 ## The project in one paragraph
@@ -94,7 +95,8 @@ Remaining GPU cost per frame (ms): terrain 1.45, Composite #1 0.61,
 shadow terrain 0.65, deferred 0.46, composites #4/#5 0.37 each, sky 0.20,
 water 0.24-0.55, hand 0.13. Composite and deferred are the pack's own maths.
 
-Done on 2026-12-15 (see `ETERNAL.md` sections of that date):
+Done on 2026-12-15 (see [shaderpacks.md](shaderpacks.md) and
+[singleplayer.md](singleplayer.md), sections of that date):
 - one 20-byte terrain vertex for vanilla and packs; pack toggle without
   remeshing (`terrain = "kept"` test check);
 - early depth test for solid pack terrain;
@@ -110,11 +112,13 @@ Done on 2026-12-15 (see `ETERNAL.md` sections of that date):
 - pack storage images (`image.*`), compute programs (`*.csh`: setup, begin,
   shadowcomp, per-stage), storage buffers (`bufferObject.*`), exact
   `at_midBlock.xyz`, `shadow.culling`, `IRIS_FEATURE_FADE_VARIABLE`,
-  integer colortex formats, flat `normals` / black `specular` (ETERNAL.md
-  "Shader packs: custom images, compute programs and `at_midBlock`");
+  integer colortex formats, flat `normals` / black `specular`
+  ([shaderpacks.md](shaderpacks.md) "Custom images, compute programs and
+  `at_midBlock`");
 - singleplayer on a downloaded server: Fabric (default), Paper, Pumpkin or
   SteelMC, per world, with Modrinth server mods, Java args, Adoptium Java
-  and in-game config editing (ETERNAL.md "Singleplayer servers").
+  and in-game config editing ([singleplayer.md](singleplayer.md)
+  "Singleplayer servers").
 
 Measured and dropped (details in `PERF_DECISIONS.md`): optimizing SPIR-V
 compiler (glslang + spirv-opt), near-to-far terrain order, pack atlas
@@ -132,7 +136,7 @@ The crates, bottom to top: `eternal-core`, `eternal-image`, `eternal-http`,
 `eternal-models`, `eternal-bake`, `eternal-terrain`, `eternal-text`,
 `eternal-game` (entities, physics, player, world state), `eternal-render`,
 `eternal-client-core` (UI, network layer, voice, zoom, plugins, accounts,
-updates). Details per crate are in `ETERNAL.md`, "Crate split".
+updates). Details per crate are in [crates.md](crates.md), "Crate split".
 
 The recipe that worked: `git mv` the folder into `<crate>/src`; `pub(crate)`
 -> `pub`; in the client replace `mod x;` with `use eternal_x::x;`; the new
@@ -160,8 +164,8 @@ Splitting `app/` further isn't planned: it is the program.
 2. **Pack compatibility (Iris parity):** done 2026-12-16: `gbuffers_line`
    (block outline, including Iris core-profile names), `gbuffers_clouds`,
    `gbuffers_damagedblock`, weather, entity LabPBR maps, and distant terrain
-   through `dh_terrain` / `dh_water` (ETERNAL.md "Distant terrain under a
-   shader pack"). Left: name tags through `gbuffers_entities_translucent`.
+   through `dh_terrain` / `dh_water` ([shaderpacks.md](shaderpacks.md)
+   "Distant terrain under a shader pack"). Left: name tags through `gbuffers_entities_translucent`.
    Before changing the translator, run the corpus test (`just
    shaderpack-corpus <dir>`: 258 of 258 programs compile for Complementary,
    Solas and Ethereal).

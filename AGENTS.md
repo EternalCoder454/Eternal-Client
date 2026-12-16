@@ -7,7 +7,10 @@ Eternal Client is a Minecraft Java 26.4 client in Rust on Vulkan. It started
 as a fork of Pomme and has been its own project since 2026-12-15. Goal: a
 clean, vanilla-faithful, fast client (not a PvP client).
 
-- **What each feature does and why:** [ETERNAL.md](ETERNAL.md), by section.
+- **What each feature does and why:** [ETERNAL.md](ETERNAL.md), an index of
+  topic docs in `docs/eternal/` (rendering, shader packs, entities, UI,
+  singleplayer, protocol...); history is in
+  [docs/eternal/changelog.md](docs/eternal/changelog.md).
 - **Where work stands, what's next:** [docs/eternal/HANDOFF.md](docs/eternal/HANDOFF.md).
 - **Ideas measured and dropped:** [docs/eternal/PERF_DECISIONS.md](docs/eternal/PERF_DECISIONS.md).
 - **Building, including Windows:** [BUILDING.md](BUILDING.md).
@@ -26,7 +29,7 @@ the thing, so less recompiles.
 | | `eternal-terrain` | chunk meshing, terrain drawing, distant terrain (`distant/`) |
 | | `eternal-shaderpack` | OptiFine/Iris pack parsing, GLSL preludes per geometry, program fallbacks |
 | | `eternal-rhi`, `pomme-gpu-allocator` | the Vulkan layer and its memory |
-| | `eternal-gui`, `eternal-ui` | the retained UI node tree (plugins can edit every surface); GPUI for the Plugins and Zoom pages |
+| | `eternal-gui`, `eternal-ui` | the retained UI node tree (plugins can edit every surface); GPUI (`eternal-ui`, an optional feature no screen uses) |
 | Game | `eternal-game` | entities, the local player, physics, interaction, inventory clicks, options data |
 | | `eternal-models` | vanilla entity and block-entity models; poses as data in `rigs/*.jpm` run by `rig.rs` |
 | | `eternal-bake` | block and item model baking |
