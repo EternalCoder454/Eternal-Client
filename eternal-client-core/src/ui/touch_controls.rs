@@ -1,10 +1,12 @@
 //! Draws the touch controls (`app::input::touch`) over the HUD: the move
 //! stick, resting bottom-left until a press places it, and the buttons.
 
+use eternal_input::input::touch::{
+    BUTTON_RADIUS, STICK_RADIUS, TouchButton, TouchControls, TouchLayout,
+};
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use glam::Vec2;
 
-use crate::input::touch::{BUTTON_RADIUS, STICK_RADIUS, TouchButton, TouchControls, TouchLayout};
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common::{FONT_SIZE, WHITE};
 
 const BASE: [f32; 4] = [0.0, 0.0, 0.0, 0.35];

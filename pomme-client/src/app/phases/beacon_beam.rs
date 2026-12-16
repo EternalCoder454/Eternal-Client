@@ -1,11 +1,10 @@
 //! Vanilla `BeaconRenderer.submitBeaconBeam`, which the end gateway draws its
 //! beam with.
 
-use glam::{Quat, Vec3};
-
-use crate::renderer::pipelines::custom_geometry::{
+use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
+use glam::{Quat, Vec3};
 
 /// `submitBeaconBeam`'s arguments.
 pub struct BeaconBeam {

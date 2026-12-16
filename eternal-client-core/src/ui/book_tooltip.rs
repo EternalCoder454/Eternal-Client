@@ -4,13 +4,12 @@
 //! lectern's book is not sent to the client by vanilla servers, so the book
 //! is known once the lectern's screen has shown it (or if a server sends it).
 
+use eternal_game::world::block_entity::StoredBlockEntity;
+use eternal_game::world::block_entity_client::ClientState;
+use eternal_world::block::PropMap;
+use eternal_world::block::direction::Direction;
 use pomme_item::ItemStackData;
 use pomme_item::components::{DyedColor, WrittenBookContent};
-
-use crate::world::block::PropMap;
-use crate::world::block::model::Direction;
-use crate::world::block_entity::StoredBlockEntity;
-use crate::world::block_entity_client::ClientState;
 
 /// `ChiseledBookShelfBlock.getHitSlot`: the slot of a shelf facing `facing`
 /// that a hit on `face` at `hit` (relative to the block) lands in.

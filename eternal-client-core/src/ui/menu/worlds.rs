@@ -4,8 +4,9 @@
 //! Its geometry differs from the server list's: a taller header to fit the
 //! search box, narrower rows, and a six-button footer.
 
+use eternal_text::text_span::TextSpan;
+
 use super::*;
-use crate::ui::text::TextSpan;
 use crate::ui::world_list::{Difficulty, GameMode, WorldSummary};
 
 const WORLD_ROW_W: f32 = 270.0;
@@ -258,7 +259,7 @@ impl MainMenu {
                     w: icon[2],
                     h: icon[3],
                     corner_radius: 0.0,
-                    color: crate::ui::text::argb32(ICON_HOVER_FILL),
+                    color: eternal_text::text::argb32(ICON_HOVER_FILL),
                 });
                 let sprite = match (world.incompatible, on_icon) {
                     (true, true) => SpriteId::WorldErrorHighlighted,

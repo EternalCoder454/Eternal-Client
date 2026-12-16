@@ -5,10 +5,10 @@
 //! entity event 3 plays `getDeathSound()` the same way. (A baby's higher
 //! `getVoicePitch` is only for ambient sounds, not these.)
 
+use eternal_audio::{AudioEngine, CATEGORY_PLAYERS, SoundRef};
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_PLAYERS, SoundRef};
 
 const GENERIC_HURT: &str = "entity.generic.hurt";
 const GENERIC_DEATH: &str = "entity.generic.death";
@@ -46,7 +46,7 @@ fn no_hurt_sound(damage_type: u32) -> bool {
 
 /// The `effects` string of damage type `protocol_id` in the synced registry.
 fn damage_effects(
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     protocol_id: u32,
 ) -> Option<String> {
     let id = pomme_registry::identifier::Identifier::new("minecraft:damage_type");
@@ -280,7 +280,7 @@ fn play(
     audio: &AudioEngine,
     name: &str,
     category: u8,
-    pos: crate::entity::components::Position,
+    pos: eternal_core::components::Position,
     volume: f32,
 ) {
     audio.play_world_sound(

@@ -1,12 +1,12 @@
 //! The ender dragon's client tick: the flap clock and flight history from
 //! `EnderDragon.aiStep`, and the wing flap and growl it plays locally.
 
+use eternal_audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
+use eternal_game::entity::ender_dragon::DragonCrystal;
+use eternal_world::chunk::HeightmapKind;
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
-use crate::entity::ender_dragon::DragonCrystal;
-use crate::world::chunk::HeightmapKind;
 
 /// Runs after the living entities tick.
 pub(super) fn tick(audio: &AudioEngine, game: &mut GameState) {

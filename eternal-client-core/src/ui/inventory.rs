@@ -1,5 +1,11 @@
 use std::time::Instant;
 
+use eternal_game::entity::render_data::armor_render_infos;
+use eternal_game::player::click::ClickOperation;
+use eternal_game::player::inventory::{self, Inventory};
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::PlayerPreview;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::SLOT_STRIDE;
@@ -7,12 +13,6 @@ use super::container::{
     ContainerInput, DragState, Panel, SlotCtx, push_cursor_stack, push_panel_offset,
     resolve_gesture,
 };
-use crate::player::click::ClickOperation;
-use crate::player::inventory::{self, Inventory};
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::PlayerPreview;
-use crate::renderer::pipelines::entity_renderer::armor_render_infos;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 // Vanilla player-menu slot indices, as u16 for click ops.
 const SLOT_CRAFT_RESULT: u16 = inventory::CRAFT_OUTPUT as u16;

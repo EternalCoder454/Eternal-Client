@@ -8,31 +8,33 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use eternal_client_core::benchmark::{BenchMode, CHUNK_LOAD_MIN_RD, ChunkLoadBench, ChunkLoadStep};
+use eternal_client_core::singleplayer::World;
+use eternal_client_core::ui::menu::{SkinOptions, saved_chunk_detail};
+use eternal_client_core::ui::world_list::WorldList;
+use eternal_client_services::dirs::DataDirs;
+use eternal_game::client_options::ChatOptions;
+use eternal_game::user::UserData;
+use eternal_game::world::block::block_registry::BlockDefinitions;
+use eternal_net_client::net::NetworkEvent;
+use eternal_net_client::net::connection::{
+    ConnectArgs, ConnectionHandle, Transport, spawn_connection,
+};
+use eternal_render::renderer::RenderTimings;
+use eternal_resources::managers::{MultiPackResourceManager, ResourceManager};
+use eternal_resources::pack_resources::{PackType, VanillaResourcesSupplier};
+use eternal_resources::packs::{
+    Pack, PackCompat, PackEnablementConfig, PackLocationInfo, PackMetadata, PackPosition,
+};
+use eternal_terrain::chunk::mesh_source::CpuMeshAssets;
+use eternal_world::position::ChunkPos;
 use pomme_protocol::serverbound::{GamePacket, ResourcePackAction};
+use pomme_text::Component;
 
 use crate::app::core::AppCore;
 use crate::app::phases::in_game::{GameState, section_bits};
 use crate::app::{QuickPlay, TICK_RATE};
 use crate::args::LaunchArgs;
-use crate::benchmark::{BenchMode, CHUNK_LOAD_MIN_RD, ChunkLoadBench, ChunkLoadStep};
-use crate::chat_component::Component;
-use crate::dirs::DataDirs;
-use crate::net::NetworkEvent;
-use crate::net::connection::{ConnectArgs, ConnectionHandle, Transport, spawn_connection};
-use crate::position::ChunkPos;
-use crate::renderer::RenderTimings;
-use crate::renderer::chunk::mesh_source::CpuMeshAssets;
-use crate::resources::managers::{MultiPackResourceManager, ResourceManager};
-use crate::resources::pack_resources::{PackType, VanillaResourcesSupplier};
-use crate::resources::packs::{
-    Pack, PackCompat, PackEnablementConfig, PackLocationInfo, PackMetadata, PackPosition,
-};
-use crate::singleplayer::World;
-use crate::ui::chat::ChatOptions;
-use crate::ui::menu::{SkinOptions, saved_chunk_detail};
-use crate::ui::world_list::WorldList;
-use crate::user::UserData;
-use crate::world::block::block_registry::BlockDefinitions;
 
 /// Opens only the explicit installation's extracted/indexed Vanilla layers.
 /// CPU entry points do not need a client JAR, theme, or user/server packs.
@@ -87,8 +89,8 @@ pub fn user(
 ) -> UserData {
     let stored = (args.username.is_none() && matches!(play, QuickPlay::Multiplayer(_)))
         .then(|| {
-            rt.block_on(crate::account::restore(
-                &*crate::account::store(game_dir),
+            rt.block_on(eternal_client_services::account::restore(
+                &*eternal_client_services::account::store(game_dir),
                 None,
             ))
         })
@@ -162,7 +164,7 @@ pub fn run(
         chat_options,
         skin_options,
         Rc::new(BlockDefinitions::new()),
-        crate::version::selected_protocol(),
+        eternal_core::version::selected_protocol(),
         None,
     );
 
@@ -197,17 +199,21 @@ fn open(play: QuickPlay, dirs: &DataDirs, rd: u32) -> Result<(Transport, Option<
             None,
         )),
         QuickPlay::Singleplayer(folder) => {
-            let saves_dir = crate::ui::world_list::saves_dir(&dirs.game_dir);
+            let saves_dir = eternal_client_core::ui::world_list::saves_dir(&dirs.game_dir);
             let worlds = WorldList::scan(&saves_dir);
             let summary = worlds
                 .get(&folder)
                 .ok_or_else(|| format!("No world in {}", saves_dir.join(&folder).display()))?;
-            let (world, end) =
-                crate::singleplayer::open(summary, &saves_dir.join(&folder), rd as u8, rd as u8)?;
+            let (world, end) = eternal_client_core::singleplayer::open(
+                summary,
+                &saves_dir.join(&folder),
+                rd as u8,
+                rd as u8,
+            )?;
             Ok((
                 Transport::Memory {
                     end,
-                    protocol: crate::singleplayer::PROTOCOL,
+                    protocol: eternal_client_core::singleplayer::PROTOCOL,
                 },
                 Some(world),
             ))
@@ -269,7 +275,7 @@ fn drive(
                     game.start_level_load();
                 }
                 NetworkEvent::ChunkLoaded { pos, chunk, light } => {
-                    crate::net::level_shape::column_taken();
+                    eternal_net_client::net::level_shape::column_taken();
                     game.load_chunk(pos, *chunk, &light);
                 }
                 NetworkEvent::LightUpdate { pos, light } => game.apply_light_update(pos, &light),

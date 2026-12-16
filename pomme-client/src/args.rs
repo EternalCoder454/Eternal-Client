@@ -1,6 +1,5 @@
 use clap::Parser;
-
-use crate::dirs::DataDirs;
+use eternal_client_services::dirs::DataDirs;
 
 #[derive(Parser, Debug)]
 #[command(name = "eternal-client", about = "Minecraft client")]
@@ -70,8 +69,8 @@ pub struct LaunchArgs {
         long,
         value_name = "RD",
         value_parser = clap::value_parser!(u32)
-            .range(crate::benchmark::CHUNK_LOAD_MIN_RD as i64 + 1
-                ..=crate::world::chunk::MAX_VIEW_DISTANCE as i64)
+            .range(eternal_client_core::benchmark::CHUNK_LOAD_MIN_RD as i64 + 1
+                ..=eternal_world::chunk::MAX_VIEW_DISTANCE as i64)
     )]
     pub chunk_bench: Option<u32>,
 

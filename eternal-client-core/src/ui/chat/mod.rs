@@ -8,27 +8,27 @@ use std::time::Instant;
 pub use eternal_game::chat::{ChatMessageSource, ChatMessageTag, ChatSuggestion};
 // Eternal: in `eternal_game::client_options` (2026-12-15 crate split).
 pub use eternal_game::client_options::{ChatOptions, ChatVisibilitySetting};
+use eternal_game::net::sender::ChatMark;
+use eternal_input::chat_component::{
+    Argument, ClickEvent, Component, HoverEvent, ResolvedStyle, list_elements, normalize_identifier,
+};
+use eternal_input::input::KeyBindings;
+use eternal_net::commands::{
+    CommandParse, CommandTokenKind, CommandTokenRange, CommandTree, SyntaxError,
+    UnattendedCommandCheck, UsageLine,
+};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_text::text::{
+    TextSpan, format_component_spans, format_component_spans_with_bindings,
+    format_component_spans_with_parent_and_bindings, legacy_format_spans, parse_uuid_value,
+    with_alpha,
+};
 use pomme_item::components::{AttributeModifiers, MaxDamage, Rarity};
 use pomme_registry::builtin::ItemKind;
 use simdnbt::owned::{NbtCompound, NbtTag};
 
 use super::confirm_screen::{CONFIRM_BUTTON_WIDTH, ConfirmScreen};
 use super::{chat_extras, chat_mention, common};
-use crate::chat_component::{
-    Argument, ClickEvent, Component, HoverEvent, ResolvedStyle, list_elements, normalize_identifier,
-};
-use crate::input::KeyBindings;
-use crate::net::commands::{
-    CommandParse, CommandTokenKind, CommandTokenRange, CommandTree, SyntaxError,
-    UnattendedCommandCheck, UsageLine,
-};
-use crate::net::sender::ChatMark;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::ui::text::{
-    TextSpan, format_component_spans, format_component_spans_with_bindings,
-    format_component_spans_with_parent_and_bindings, legacy_format_spans, parse_uuid_value,
-    with_alpha,
-};
 // Eternal: in `eternal_text::text` (2026-12-15 crate split).
 pub use crate::ui::text::{clip_spans, wrap_spans};
 use crate::ui::text_edit::{
@@ -200,7 +200,7 @@ pub enum ChatUiAction {
         id: String,
         payload: Option<simdnbt::owned::NbtTag>,
     },
-    ShowDialog(crate::chat_component::DialogHolder),
+    ShowDialog(pomme_text::DialogHolder),
 }
 
 pub struct ChatBuildContext<'a> {

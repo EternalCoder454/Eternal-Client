@@ -4,19 +4,19 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 // Eternal: in `eternal_game::dialog` (2026-12-15 crate split).
 pub use eternal_game::dialog::{DialogReference, DialogRegistry, ServerLink};
-use serde_json::Value;
-use simdnbt::owned::{NbtCompound, NbtTag};
-
-use crate::assets::strip_default_namespace;
-use crate::chat_component::{
+use eternal_input::chat_component::{
     Argument, ClickEvent, Component, ComponentText, DialogHolder, java_float_text,
     normalize_identifier,
 };
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_resources::assets::strip_default_namespace;
+use eternal_text::text::{TextSpan, format_component_spans};
+use serde_json::Value;
+use simdnbt::owned::{NbtCompound, NbtTag};
+
 use crate::ui::chat::{push_hit_regions, style_at, wrap_spans};
 use crate::ui::common;
 use crate::ui::menu::helpers::{push_outline, push_scrollbar};
-use crate::ui::text::{TextSpan, format_component_spans};
 use crate::ui::text_edit::{
     MultilineField, SystemClipboard, TextFieldRenderInfo, TextFieldState, TextInputEvent,
 };
@@ -1015,7 +1015,7 @@ struct ResolvedDialog {
 impl ResolvedDialog {
     fn from_tag(tag: NbtTag) -> Self {
         Self {
-            value: crate::chat_component::nbt_to_value(&tag),
+            value: pomme_text::nbt_to_value(&tag),
             nbt: Some(tag),
         }
     }
@@ -1099,7 +1099,7 @@ impl<'a> Node<'a> {
             return vec![self.reborrow()];
         };
         let tags = match self.nbt.as_deref() {
-            Some(NbtTag::List(list)) => crate::chat_component::list_elements(list),
+            Some(NbtTag::List(list)) => pomme_text::list_elements(list),
             _ => Vec::new(),
         };
         let mut tags = tags.into_iter();
@@ -1112,7 +1112,7 @@ impl<'a> Node<'a> {
                     nbt: Some(Cow::Owned(tag)),
                 },
                 None => Node {
-                    value: crate::chat_component::unwrap_json_marker(value).unwrap_or(value),
+                    value: pomme_text::unwrap_json_marker(value).unwrap_or(value),
                     nbt: None,
                 },
             })
@@ -1144,8 +1144,7 @@ impl<'a> Node<'a> {
     fn tag(&self) -> Result<NbtTag, String> {
         match self.nbt.as_deref() {
             Some(tag) => Ok(tag.clone()),
-            None => crate::chat_component::json_payload_to_nbt(self.value)
-                .map_err(|error| error.to_string()),
+            None => pomme_text::json_payload_to_nbt(self.value).map_err(|error| error.to_string()),
         }
     }
 
@@ -1571,7 +1570,7 @@ fn parse_action(node: &Node) -> Result<BoundAction, String> {
         }),
         "dynamic/custom" => {
             let id = node.string_field("id")?;
-            if !crate::chat_component::valid_identifier(&id) {
+            if !pomme_text::valid_identifier(&id) {
                 return Err(format!("invalid custom click id `{id}`"));
             }
             Ok(BoundAction::DynamicCustom {
@@ -1591,10 +1590,10 @@ fn parse_action(node: &Node) -> Result<BoundAction, String> {
                 .value
                 .as_object()
                 .ok_or_else(|| "dialog action must be an object".to_owned())?;
-            let mut click = crate::chat_component::click_event_value(kind, map)
-                .map_err(|error| error.to_string())?;
+            let mut click =
+                pomme_text::click_event_value(kind, map).map_err(|error| error.to_string())?;
             if let Some(NbtTag::Compound(fields)) = node.nbt.as_deref() {
-                crate::chat_component::preserve_click_event(&mut click, fields);
+                pomme_text::preserve_click_event(&mut click, fields);
             }
             Ok(BoundAction::Static(click))
         }
@@ -2677,19 +2676,21 @@ fn dialog_reference_label(reference: &DialogReference) -> String {
         DialogReference::Holder(DialogHolder::Json(Value::String(id))) => id.clone(),
         DialogReference::Holder(DialogHolder::Nbt(NbtTag::String(id))) => id.to_string(),
         DialogReference::ProtocolId(id) => format!("#{id}"),
-        DialogReference::Holder(_) => crate::lang::translate("menu.custom_screen_info.title")
-            .unwrap_or("Server Dialog")
-            .to_owned(),
+        DialogReference::Holder(_) => {
+            eternal_text::lang::translate("menu.custom_screen_info.title")
+                .unwrap_or("Server Dialog")
+                .to_owned()
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use pomme_text::Content;
     use serde_json::json;
     use simdnbt::owned::NbtList;
 
     use super::*;
-    use crate::chat_component::Content;
 
     fn json_dialog(value: &Value) -> Result<DialogData, String> {
         parse_dialog(&Node::new(value, None), &DialogRegistry::default())
@@ -3187,7 +3188,7 @@ mod tests {
         list.insert(
             "dialogs",
             NbtTag::List(NbtList::from(vec![
-                crate::chat_component::wrapped("pomme:third".into()),
+                pomme_text::wrapped("pomme:third".into()),
                 NbtTag::Compound(notice("Inline")),
             ])),
         );

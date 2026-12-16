@@ -1,15 +1,15 @@
 //! Eternal: applies the packets pomme used to skip (see `net::misc_wire`).
 
+use eternal_core::components::LookDirection;
+use eternal_game::world::server_state::look_at_angles;
+use eternal_net_client::net::misc_wire::{LookTarget, ServerEvent};
+use eternal_render::renderer::Renderer;
 use glam::DVec3;
 
 use crate::app::phases::in_game::GameState;
-use crate::entity::components::LookDirection;
-use crate::net::misc_wire::{LookTarget, ServerEvent};
-use crate::renderer::Renderer;
-use crate::world::server_state::look_at_angles;
 
 /// Applies `event` to the game; `LookAt` turns the camera, the rest is
-/// [`crate::world::server_state::ServerState`]'s.
+/// [`eternal_game::world::server_state::ServerState`]'s.
 pub fn apply(game: &mut GameState, renderer: &mut Renderer, event: ServerEvent) {
     let ServerEvent::LookAt { from_eyes, target } = &event else {
         let tick = game.tick_count;

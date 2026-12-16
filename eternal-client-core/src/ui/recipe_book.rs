@@ -1,6 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use eternal_bake::item_model::ItemHolder;
+use eternal_game::net::sender::PacketSender;
+use eternal_game::recipe::{
+    Ingredient, ItemTags, RecipeBookEntry, RecipeBookState, RecipeBookType, RecipeDisplay,
+    RecipeDisplayId, SlotDisplay, TrimPatternHolder,
+};
+// Eternal: in `eternal_game::recipe` (2026-12-15 crate split).
+use eternal_game::recipe::{ingredient_items, stonecutter_recipes_for};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_text::chat_component::ComponentText;
 use pomme_item::components::{
     self, Component as ItemComponent, CustomName, Damage, Dye, DyeColor, DyedColor, Enchantments,
     PotionContents, ProvidesTrimMaterial, Trim,
@@ -16,16 +26,6 @@ use super::common::{
 };
 use super::text::strip_formatting;
 use super::text_edit::{SystemClipboard, TextFieldState, TextInputEvent};
-use crate::chat_component::ComponentText;
-use crate::net::sender::PacketSender;
-use crate::recipe::{
-    Ingredient, ItemTags, RecipeBookEntry, RecipeBookState, RecipeBookType, RecipeDisplay,
-    RecipeDisplayId, SlotDisplay, TrimPatternHolder,
-};
-// Eternal: in `crate::recipe` (2026-12-15 crate split).
-use crate::recipe::{ingredient_items, stonecutter_recipes_for};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::world::block::item_model::ItemHolder;
 
 const BOOK_W: f32 = 147.0;
 const BOOK_H: f32 = 166.0;
@@ -510,7 +510,7 @@ struct PageButton {
 }
 
 struct GhostView {
-    recipe: crate::recipe::GhostRecipe,
+    recipe: eternal_game::recipe::GhostRecipe,
     slots: Vec<GhostSlot>,
 }
 
@@ -1139,7 +1139,9 @@ fn render_toggle(
 
 /// A vanilla lang string, or `fallback` when the key is missing.
 fn lang_or(key: &str, fallback: &str) -> String {
-    crate::lang::translate(key).unwrap_or(fallback).to_owned()
+    eternal_text::lang::translate(key)
+        .unwrap_or(fallback)
+        .to_owned()
 }
 
 pub fn click_hits_book(
@@ -1265,10 +1267,13 @@ fn direct_trim_pattern_name(pattern: &TrimPatternHolder) -> String {
             };
             let ident: pomme_registry::identifier::Identifier = key.clone().into_ident();
             let translation_key = format!("trim_pattern.minecraft.{}", ident.path());
-            crate::lang::translate(&translation_key)
+            eternal_text::lang::translate(&translation_key)
                 .map(str::to_owned)
                 .unwrap_or_else(|| {
-                    format!("{} Armor Trim", crate::lang::title_case_snake(ident.path()))
+                    format!(
+                        "{} Armor Trim",
+                        eternal_text::lang::title_case_snake(ident.path())
+                    )
                 })
         }
     }
@@ -1291,9 +1296,9 @@ fn direct_trim_material_name(
             };
             let ident: pomme_registry::identifier::Identifier = key.clone().into_ident();
             let translation_key = format!("trim_material.minecraft.{}", ident.path());
-            crate::lang::translate(&translation_key)
+            eternal_text::lang::translate(&translation_key)
                 .map(str::to_owned)
-                .unwrap_or_else(|| crate::lang::title_case_snake(ident.path()))
+                .unwrap_or_else(|| eternal_text::lang::title_case_snake(ident.path()))
         }
     }
 }
@@ -1305,7 +1310,7 @@ fn stack_tooltip_lines(stack: &ResolvedSlotStack) -> Vec<TooltipLine> {
     let mut lines = crate::ui::chat::item_tooltip_lines(&value, None, false);
     if let Some(trim) = &stack.direct_trim {
         let insert_at = lines.len().min(1);
-        let upgrade = crate::lang::translate("item.minecraft.smithing_template.upgrade")
+        let upgrade = eternal_text::lang::translate("item.minecraft.smithing_template.upgrade")
             .unwrap_or("Upgrade")
             .to_owned();
         lines.insert(insert_at, TooltipLine::new(upgrade, WHITE));
@@ -1914,7 +1919,7 @@ fn push_book_stack(
     push_item_glyph(
         elements,
         [x, y, size, size],
-        crate::player::inventory::item_resource_name(stack.stack.kind),
+        eternal_game::player::inventory::item_resource_name(stack.stack.kind),
         Some(&stack.stack),
         Some(ItemHolder::RIGHT_HANDED),
     );
@@ -2067,7 +2072,8 @@ fn collection_search_text(collection: &Collection, book: &RecipeBookState) -> Ve
         .iter()
         .flat_map(|entry| display_result_stacks(&entry.display, book))
         .map(|stack| SearchText {
-            path: crate::player::inventory::item_resource_name(stack.stack.kind).to_lowercase(),
+            path: eternal_game::player::inventory::item_resource_name(stack.stack.kind)
+                .to_lowercase(),
             lines: stack_tooltip_lines(&stack)
                 .into_iter()
                 .map(|line| strip_formatting(&line_text(line)).trim().to_lowercase())
@@ -2290,7 +2296,7 @@ fn render_search(
     let info = state.search.render_info(inner_w, state.search_focused, &wf);
     let shown = &state.search.value()[info.display_start..info.display_end];
     if shown.is_empty() && !state.search_focused {
-        let mut hint = crate::ui::text::TextSpan::new(
+        let mut hint = eternal_text::text_span::TextSpan::new(
             lang_or("gui.recipebook.search_hint", "Search..."),
             [170.0 / 255.0, 170.0 / 255.0, 170.0 / 255.0, 1.0],
         );
@@ -2591,8 +2597,9 @@ fn crafting_grid_slots(
 
 #[cfg(test)]
 mod tests {
+    use eternal_game::recipe::{RecipeBookAddEntry, RecipeBookEntry, RecipeDisplay, SlotDisplay};
+
     use super::*;
-    use crate::recipe::{RecipeBookAddEntry, RecipeBookEntry, RecipeDisplay, SlotDisplay};
 
     fn recipe(id: u32, category: u32, requirements: Vec<Ingredient>) -> RecipeBookAddEntry {
         RecipeBookAddEntry {
@@ -2969,7 +2976,7 @@ mod tests {
             id: 9,
             display: RecipeDisplay::Shapeless {
                 ingredients: Vec::new(),
-                result: SlotDisplay::ItemStack(crate::recipe::ItemStackTemplate {
+                result: SlotDisplay::ItemStack(eternal_game::recipe::ItemStackTemplate {
                     item: ItemKind::Diamond.to_u32(),
                     count: 1,
                     components: patch,
@@ -2999,7 +3006,7 @@ mod tests {
     #[test]
     fn a_closed_book_keeps_its_recipes_highlighted() {
         let spec = RecipeBookScreenSpec::player(0);
-        let slots = vec![ItemStack::Empty; crate::player::inventory::PLAYER_SLOTS];
+        let slots = vec![ItemStack::Empty; eternal_game::player::inventory::PLAYER_SLOTS];
         let mut state = RecipeBookUiState::new();
         state.ensure_screen(spec);
         let mut book = RecipeBookState::default();
@@ -3085,7 +3092,7 @@ mod tests {
 
     #[test]
     fn repeat_selection_stays_pinned_to_exact_clicked_recipe_across_cycle_change() {
-        use crate::net::sender::Outbound;
+        use eternal_game::net::sender::Outbound;
 
         let spec = RecipeBookScreenSpec::player(0);
         let mut state = RecipeBookUiState::new();
@@ -3151,7 +3158,7 @@ mod tests {
         state.tab_animation_started.insert(0, Instant::now());
 
         let mut book = RecipeBookState::default();
-        book.ghost_recipe = Some(crate::recipe::GhostRecipe {
+        book.ghost_recipe = Some(eternal_game::recipe::GhostRecipe {
             container_id: 3,
             recipe: recipe(1, 0, Vec::new()).contents.display,
         });
@@ -3299,7 +3306,7 @@ mod tests {
             material: Box::new(SlotDisplay::Item(ItemKind::Diamond.to_u32())),
             trim_pattern: TrimPatternHolder::Direct {
                 asset_id: "minecraft:test".into(),
-                description: Box::new(crate::chat_component::Component::text("Test Trim")),
+                description: Box::new(pomme_text::Component::text("Test Trim")),
                 decal: false,
             },
         };
@@ -3336,11 +3343,13 @@ mod tests {
         let book = RecipeBookState::default();
         let slot = SlotDisplay::SmithingTrim {
             base: Box::new(SlotDisplay::Item(ItemKind::IronChestplate.to_u32())),
-            material: Box::new(SlotDisplay::ItemStack(crate::recipe::ItemStackTemplate {
-                item: ItemKind::Diamond.to_u32(),
-                count: 1,
-                components: patch,
-            })),
+            material: Box::new(SlotDisplay::ItemStack(
+                eternal_game::recipe::ItemStackTemplate {
+                    item: ItemKind::Diamond.to_u32(),
+                    count: 1,
+                    components: patch,
+                },
+            )),
             trim_pattern: TrimPatternHolder::Reference(0),
         };
         let stacks = slot_stacks(&slot, &book);

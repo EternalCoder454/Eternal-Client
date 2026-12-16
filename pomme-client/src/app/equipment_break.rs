@@ -3,6 +3,8 @@
 //! slot update follows), so it plays the stack's break sound and throws its
 //! item crumbs (`LivingEntity.breakItem`).
 
+use eternal_audio::{AudioEngine, CATEGORY_HOSTILE, CATEGORY_NEUTRAL, CATEGORY_PLAYERS, SoundRef};
+use eternal_core::components::Position;
 use pomme_item::components::EquipmentSlot;
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_protocol::codec::Reader;
@@ -10,8 +12,6 @@ use pomme_registry::Registry;
 use pomme_registry::builtin::{DataComponentKind, SoundEvent};
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_HOSTILE, CATEGORY_NEUTRAL, CATEGORY_PLAYERS, SoundRef};
-use crate::entity::components::Position;
 
 /// `LivingEntity.breakItem`'s crumb count.
 const BREAK_PARTICLES: u32 = 5;
@@ -37,7 +37,7 @@ fn parse_sound(bytes: &[u8]) -> Option<SoundRef> {
 pub fn sound_category(kind: pomme_registry::builtin::EntityKind) -> u8 {
     if kind == pomme_registry::builtin::EntityKind::Player {
         CATEGORY_PLAYERS
-    } else if crate::ui::eternal_debug::is_hostile(kind) {
+    } else if eternal_client_core::ui::eternal_debug::is_hostile(kind) {
         CATEGORY_HOSTILE
     } else {
         CATEGORY_NEUTRAL
@@ -72,7 +72,7 @@ fn break_item(
     }
     game.particle_store.add_item_use_particles(
         BREAK_PARTICLES,
-        &crate::particle::item_particle_texture(stack.kind),
+        &eternal_game::particle::item_particle_texture(stack.kind),
         eye.into(),
         look.0,
         look.1,
@@ -120,10 +120,10 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
+    use eternal_net_client::net::entity_wire::slot_for_event;
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
-    use crate::net::entity_wire::slot_for_event;
 
     #[test]
     fn events_map_to_vanilla_slots() {

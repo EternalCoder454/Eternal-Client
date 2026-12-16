@@ -3,11 +3,12 @@
 //! over the end portal, then `PERFORM_RESPAWN`.
 // TODO: `Musics.CREDITS` (pomme plays no music in game).
 
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::resources::{ResourceId, ResourceManager, resource_id};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_resources::{ResourceId, ResourceManager, resource_id};
+use eternal_text::text_span::TextSpan;
+
 use crate::ui::common;
 use crate::ui::credits_roll::{self, CreditsRoll, RollLine};
-use crate::ui::text::TextSpan;
 
 const END_POEM: ResourceId = resource_id!("minecraft:texts/end.txt");
 const CREDITS: ResourceId = resource_id!("minecraft:texts/credits.json");
@@ -88,7 +89,8 @@ impl WinScreen {
             return true;
         }
         if let Some(texts) = self.texts.take() {
-            let wrap = |spans: &[TextSpan]| crate::ui::chat::wrap_spans(spans, POEM_WIDTH, width0);
+            let wrap =
+                |spans: &[TextSpan]| eternal_text::text::wrap_spans(spans, POEM_WIDTH, width0);
             self.lines = credits_roll::poem_roll(
                 &texts.end_poem,
                 &texts.credits,

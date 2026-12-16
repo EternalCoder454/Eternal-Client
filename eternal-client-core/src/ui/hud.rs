@@ -1,14 +1,14 @@
+use eternal_bake::item_model::{ItemHolder, ItemUse};
+use eternal_core::mob_effect::ActiveMobEffects;
+use eternal_game::world::waypoints::{LocatorDot, PitchDirection, WaypointStyleId};
+// Eternal: in `eternal_render::renderer::gui` (2026-12-15 crate split).
+pub use eternal_render::renderer::gui::gui_scale;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text_span::TextSpan;
 use pomme_item::ItemStack;
 
 use super::common::{self, FONT_SIZE, TextWidthFn, WHITE, push_item_icon_with_owner};
-use crate::mob_effect::ActiveMobEffects;
-// Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
-pub use crate::renderer::gui::gui_scale;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::boss_bar::BossBarState;
-use crate::ui::text::TextSpan;
-use crate::world::block::item_model::{ItemHolder, ItemUse};
-use crate::world::waypoints::{LocatorDot, PitchDirection, WaypointStyleId};
 
 /// Which bar occupies the slot above the hotbar (vanilla `ContextualInfo`).
 pub enum ContextualBarKind<'a> {
@@ -25,9 +25,9 @@ pub enum ContextualBarKind<'a> {
     },
 }
 
-// Eternal: the scoreboard's data is in `crate::scoreboard` (2026-12-15 crate
-// split); the sidebar is drawn here.
-pub use crate::scoreboard::{
+// Eternal: the scoreboard's data is in `eternal_game::scoreboard` (2026-12-15
+// crate split); the sidebar is drawn here.
+pub use eternal_game::scoreboard::{
     CollisionRule, NameTagVisibility, ScoreNumberFormat, Scoreboard, TeamOptions,
 };
 
@@ -439,7 +439,7 @@ pub fn build_hud(
     eternal_gui::group(elements, "action_bar");
     if let Some((spans, ticks)) = action_bar {
         let alpha = ((ACTION_BAR_TICKS - ticks).min(20) as f32) / 20.0;
-        let spans = crate::ui::text::with_alpha(spans, alpha);
+        let spans = eternal_text::text_span::with_alpha(spans, alpha);
         elements.push(MenuElement::McText {
             x: cx,
             // Vanilla translates to height - 68 and draws at local y -4.
@@ -476,11 +476,12 @@ pub fn build_hud(
     let status_bar_y = (hotbar_y - (XP_BAR_H + 1.0 + 2.0) * gs).round();
     // Vanilla Hud shares one Random across heart jitter, food shake and bubble
     // wobble, seeded once per frame; `tickCount * 312871` wraps at 32 bits.
-    let mut hud_rng = crate::util::JavaRandom::new((tick as i32).wrapping_mul(312871) as i64);
+    let mut hud_rng =
+        eternal_core::util::JavaRandom::new((tick as i32).wrapping_mul(312871) as i64);
     // Vanilla getVehicleMaxHearts: (maxHealth + 0.5) / 2 hearts, capped at 30.
     let vehicle_hearts = vehicle_health.map_or(0, |(_, max)| ((max + 0.5) as i32 / 2).min(30));
     let vehicle_rows = (vehicle_hearts + 9) / 10;
-    let is_survival = crate::player::is_survival(game_mode);
+    let is_survival = eternal_game::player::is_survival(game_mode);
     if is_survival {
         let absorption_halves = absorption.ceil().max(0.0) as i32;
         let layout = heart_layout(max_health, health, absorption_halves);
@@ -701,7 +702,7 @@ fn build_effect_icons(
         if !instance.show_icon {
             continue;
         }
-        let Some(info) = crate::mob_effect::info(instance.effect_id) else {
+        let Some(info) = eternal_core::mob_effect::info(instance.effect_id) else {
             continue;
         };
         let (n, y_gui) = if info.beneficial {
@@ -903,7 +904,7 @@ fn build_scoreboard(
 
 /// Vanilla `Gui.SAVING_LEVEL`, shared by the indicator and the saving screen.
 pub fn saving_level_text() -> &'static str {
-    crate::lang::translate("menu.savingLevel").unwrap_or("Saving world")
+    eternal_text::lang::translate("menu.savingLevel").unwrap_or("Saving world")
 }
 
 /// Vanilla `Hud.extractSavingIndicator`: "Saving world" text 5 GUI units from
@@ -947,7 +948,7 @@ pub struct AirBubbles {
 
 /// None when the air row is hidden (full air and not underwater).
 pub fn air_bubbles(air_supply: i32, eyes_in_water: bool) -> Option<AirBubbles> {
-    let max_air = crate::player::MAX_AIR_SUPPLY;
+    let max_air = eternal_game::player::MAX_AIR_SUPPLY;
     if !eyes_in_water && air_supply >= max_air {
         return None;
     }
@@ -1185,7 +1186,7 @@ fn build_hearts(
     health: f32,
     absorption_halves: i32,
     hardcore: bool,
-    rng: &mut crate::util::JavaRandom,
+    rng: &mut eternal_core::util::JavaRandom,
     gs: f32,
 ) {
     let icon_size = ICON_SIZE * gs;
@@ -1334,7 +1335,7 @@ mod tests {
     fn heart_sprites(hardcore: bool, health: f32, absorption_halves: i32) -> Vec<SpriteId> {
         let layout = heart_layout(20.0, health, absorption_halves);
         let mut elements = Vec::new();
-        let mut rng = crate::util::JavaRandom::new(0);
+        let mut rng = eternal_core::util::JavaRandom::new(0);
         build_hearts(
             &mut elements,
             0.0,

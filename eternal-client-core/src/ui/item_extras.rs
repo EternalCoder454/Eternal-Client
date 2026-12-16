@@ -21,13 +21,13 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use eternal_game::player::click::{ClickOperation, PickupClick, SwapClick};
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
 use pomme_item::ItemStack;
 use pomme_item::components::{Food, MaxStackSize};
 use pomme_item::defaults::ItemKindExt;
 
-use crate::player::click::{ClickOperation, PickupClick, SwapClick};
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
 use crate::ui::common;
 use crate::ui::text_edit::{SystemClipboard, TextFieldState, TextInputEvent};
 
@@ -154,10 +154,10 @@ fn stack_matches(stack: &ItemStack, query: &str) -> bool {
         return false;
     };
     let query = query.to_lowercase();
-    crate::lang::item_display_name(data.kind)
+    eternal_text::lang::item_display_name(data.kind)
         .to_lowercase()
         .contains(&query)
-        || crate::player::inventory::item_resource_name(data.kind)
+        || eternal_game::player::inventory::item_resource_name(data.kind)
             .contains(&query.replace(' ', "_"))
 }
 
@@ -502,10 +502,10 @@ pub fn may_drop(col: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use eternal_game::player::menu_click::{self, BundleClick};
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
-    use crate::player::menu_click::{self, BundleClick};
 
     fn play(kind: ContainerKind, slots: &mut [ItemStack], clicks: &[ClickOperation]) {
         let mut cursor = ItemStack::Empty;

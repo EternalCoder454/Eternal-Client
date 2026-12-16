@@ -2,10 +2,10 @@
 //! to the last result, per scene.
 
 use criterion::Criterion;
+use eternal_terrain::chunk::mesher::MeshRequest;
+use eternal_world::position::ChunkPos;
 
 use super::fixtures::{Assets, EYE, Scene, build_world_within, columns_within};
-use crate::position::ChunkPos;
-use crate::renderer::chunk::mesher::MeshRequest;
 
 /// Columns meshed per iteration: every one within this radius, each with its
 /// full neighbourhood loaded.

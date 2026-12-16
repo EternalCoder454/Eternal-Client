@@ -1,5 +1,6 @@
+use eternal_text::text_span::TextSpan;
+
 use super::*;
-use crate::ui::text::TextSpan;
 
 /// A screen with nothing on it yet: its blurred background only.
 pub fn empty_result() -> MainMenuResult {
@@ -584,7 +585,7 @@ pub fn push_bottom_text(
     });
 
     let name = "Pomme";
-    let tag = crate::update::version();
+    let tag = eternal_client_services::update::version();
     let tag_size = fs * 0.65;
     let gap = 2.0 * gs;
     let nw = text_width_fn(name, fs);
@@ -1361,7 +1362,7 @@ impl MainMenu {
             let report =
                 |p: pomme_install::Progress| *state.lock() = BedrockDownload::Running(p.fraction());
             let result =
-                pomme_install::bedrock::install(crate::net::http::client(), &root, &report).await;
+                pomme_install::bedrock::install(eternal_http::client(), &root, &report).await;
             *state.lock() = match result {
                 Ok(()) => BedrockDownload::Done,
                 Err(reason) => {

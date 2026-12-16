@@ -14,9 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+use eternal_game::player::tab_list::TabList;
 use uuid::Uuid;
-
-use crate::player::tab_list::TabList;
 
 /// The screen's tabs, in vanilla's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

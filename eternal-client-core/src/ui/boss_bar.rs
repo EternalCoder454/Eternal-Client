@@ -6,9 +6,8 @@ use std::time::Instant;
 
 // Eternal: in `eternal_game::boss_bar` (2026-12-15 crate split).
 pub use eternal_game::boss_bar::BossBarOp;
+use eternal_text::text_span::TextSpan;
 use pomme_protocol::hud::BossFlags;
-
-use crate::ui::text::TextSpan;
 
 /// One tracked bar. Displayed progress chases the server value linearly over
 /// 100ms of wall clock (vanilla `LerpingBossEvent.LERP_MILLISECONDS`).

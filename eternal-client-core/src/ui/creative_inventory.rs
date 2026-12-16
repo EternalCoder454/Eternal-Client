@@ -2,6 +2,15 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use eternal_bake::item_model::ItemHolder;
+use eternal_game::entity::render_data::armor_render_infos;
+use eternal_game::player::click::{ClickOperation, PickupClick, QuickMoveClick};
+use eternal_game::player::inventory::{Inventory, item_resource_name};
+use eternal_game::player::menu_click::{self, BundleClick, ContainerKind};
+use eternal_render::renderer::PlayerPreview;
+use eternal_render::renderer::pipelines::menu_overlay::{
+    CREATIVE_TAB_SPRITES, MenuElement, SpriteId, TooltipLine,
+};
 use pomme_item::components::{BlockItemStateProperties, EquipmentSlot, Equippable, PotionContents};
 use pomme_item::defaults::ItemKindExt;
 use pomme_item::{ItemStack, ItemStackData};
@@ -16,15 +25,6 @@ use super::creative_tab_data::{
     FUNCTIONAL_BLOCKS_ITEMS, INGREDIENTS_ITEMS, NATURAL_BLOCKS_ITEMS, OP_BLOCKS_ITEMS,
     REDSTONE_BLOCKS_ITEMS, SPAWN_EGGS_ITEMS, TOOLS_AND_UTILITIES_ITEMS,
 };
-use crate::player::click::{ClickOperation, PickupClick, QuickMoveClick};
-use crate::player::inventory::{Inventory, item_resource_name};
-use crate::player::menu_click::{self, BundleClick, ContainerKind};
-use crate::renderer::PlayerPreview;
-use crate::renderer::pipelines::entity_renderer::armor_render_infos;
-use crate::renderer::pipelines::menu_overlay::{
-    CREATIVE_TAB_SPRITES, MenuElement, SpriteId, TooltipLine,
-};
-use crate::world::block::item_model::ItemHolder;
 
 const TEX_W: f32 = 195.0;
 const TEX_H: f32 = 136.0;
@@ -516,7 +516,7 @@ pub fn build_creative_inventory(
     drop: Option<bool>,
     can_drop: bool,
     inventory: &Inventory,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     gs: f32,
     advanced_tooltips: bool,
     left_held: bool,
@@ -540,12 +540,13 @@ pub fn build_creative_inventory(
     let swap_target: Option<u16> = if state.cursor_item.is_present() {
         None
     } else {
-        let hotbar = hotbar_swap.map(|i| crate::player::inventory::HOTBAR_START as u16 + i as u16);
+        let hotbar =
+            hotbar_swap.map(|i| eternal_game::player::inventory::HOTBAR_START as u16 + i as u16);
         if matches!(state.tab, CreativeTab::Search) {
             hotbar
         } else {
             swap_offhand
-                .then_some(crate::player::inventory::OFFHAND as u16)
+                .then_some(eternal_game::player::inventory::OFFHAND as u16)
                 .or(hotbar)
         }
     };
@@ -1117,7 +1118,7 @@ fn item_or_empty(slots: &[ItemStack], idx: usize) -> ItemStack {
 }
 
 struct TooltipCtx<'a> {
-    registries: &'a crate::net::registry_holder::RegistryHolder,
+    registries: &'a eternal_game::net::registry_holder::RegistryHolder,
     cursor: (f32, f32),
     screen_w: f32,
     screen_h: f32,
@@ -1182,7 +1183,7 @@ fn tabs_containing(kind: ItemKind, operator_tab: bool) -> &'static [&'static str
 // TODO: the search tab's matching item tags, which follow the name there.
 fn build_item_tooltip_lines(
     data: &ItemStackData,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced: bool,
     tab_names: bool,
     operator_tab: bool,
@@ -1287,8 +1288,10 @@ fn slot_with_tooltip(
     let hovered = push_slot(elements, x, y, size, scale, tt.cursor, item, empty_sprite);
     if hovered {
         // A bundle in a real slot gets its own tooltip, from the caller.
-        let bundle =
-            slot_num.is_some() && item.as_present().is_some_and(crate::ui::bundle::is_bundle);
+        let bundle = slot_num.is_some()
+            && item
+                .as_present()
+                .is_some_and(eternal_game::player::bundle::is_bundle);
         if !bundle {
             push_item_tooltip(elements, item, tt, true);
         }
@@ -1826,7 +1829,7 @@ fn visible_items(state: &CreativeState) -> Vec<ItemStack> {
 /// mode, a light per level from the brightest, and a painting of each variant
 /// `#minecraft:placeable` leaves out, smallest first.
 pub fn operator_stacks(
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     placeable_paintings: &[i32],
 ) -> Vec<ItemStack> {
     let with_state = |kind, property: &str, value: String| {
@@ -1844,7 +1847,7 @@ pub fn operator_stacks(
         .map(|level| with_state(ItemKind::Light, "level", level.to_string()));
 
     let sizes: Vec<(i32, i32)> = registries
-        .get(&crate::net::PAINTING_VARIANT_REGISTRY.into())
+        .get(&eternal_net_client::net::PAINTING_VARIANT_REGISTRY.into())
         .into_iter()
         .flat_map(|registry| registry.map.values())
         .map(|variant| {
@@ -2239,7 +2242,7 @@ mod tests {
         let bundle_of = |stack: &ItemStack| {
             stack
                 .as_present()
-                .and_then(crate::ui::bundle::contents)
+                .and_then(eternal_game::player::bundle::contents)
                 .map_or(0, |contents| {
                     contents.items.iter().map(ItemStack::count).sum()
                 })

@@ -1,11 +1,11 @@
 //! The phantom's client tick from `Phantom.tick`: the wing flap it plays
 //! locally.
 
+use eternal_audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
+use eternal_core::util::mth_cos;
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
-use crate::physics::movement::mth_cos;
 
 /// `Phantom.getUniqueFlapTickOffset` plus `tick_count`: where in its wing
 /// beat phantom `id` is.

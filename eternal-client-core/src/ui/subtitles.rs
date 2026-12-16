@@ -2,11 +2,11 @@
 
 use std::time::Instant;
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text_span::TextSpan;
 use glam::DVec3;
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common::{FONT_SIZE, LINE_HEIGHT};
-use crate::ui::text::TextSpan;
 
 /// Vanilla `SubtitleOverlay.DISPLAY_TIME` (times the notification-display-time
 /// option, which pomme doesn't have).
@@ -75,7 +75,9 @@ impl SubtitleOverlayState {
         }
         self.subtitles.push(Subtitle {
             key: key.to_string(),
-            text: crate::lang::translate(key).unwrap_or(key).to_string(),
+            text: eternal_text::lang::translate(key)
+                .unwrap_or(key)
+                .to_string(),
             range,
             played_at: vec![PlayedAt { pos, time: now }],
         });
@@ -160,7 +162,7 @@ impl SubtitleOverlayState {
 
             // Brightness fades 255 -> 75 over the display time; alpha stays 1.
             let t = ms_since(now, closest.time) / DISPLAY_TIME_MS;
-            let b = crate::util::clamped_lerp(t, 255.0, 75.0).floor() / 255.0;
+            let b = eternal_core::util::clamped_lerp(t, 255.0, 75.0).floor() / 255.0;
             let color = [b, b, b, 1.0];
             let text_y = cy - half_height as f32 * gs;
             let mut push_text = |text: String, x: f32| {

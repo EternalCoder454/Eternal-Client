@@ -3,16 +3,16 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::time::Instant;
 
+use eternal_client_core::singleplayer::World;
+use eternal_client_core::ui::common;
+use eternal_net_client::net::connection::ConnectionHandle;
+use eternal_render::renderer::Renderer;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use winit::window::Window;
 
 use crate::app::core::AppCore;
 use crate::app::phases::in_game::GameState;
 use crate::app::state_slot::StateSlot;
-use crate::net::connection::ConnectionHandle;
-use crate::renderer::Renderer;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::singleplayer::World;
-use crate::ui::common;
 
 pub mod beacon_beam;
 // Eternal: the book and lectern screens.
@@ -140,7 +140,7 @@ impl FpsCounter {
         let mut sorted: Vec<f32> = self.window.iter().copied().collect();
         sorted.sort_by(f32::total_cmp);
         let fps = |per| {
-            let secs = crate::util::slowest_mean(&sorted, per);
+            let secs = eternal_core::util::slowest_mean(&sorted, per);
             if secs > 0.0 {
                 (1.0 / secs).round() as u32
             } else {
@@ -238,7 +238,7 @@ pub enum AppPhase {
 pub struct Loading {
     /// Declared before `window`, so its Vulkan resources go before the
     /// surface's window does.
-    pub boot: crate::renderer::RendererBoot,
+    pub boot: eternal_render::renderer::RendererBoot,
     pub window: Arc<Window>,
     pub next_frame: Instant,
 }

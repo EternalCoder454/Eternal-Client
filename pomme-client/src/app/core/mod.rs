@@ -4,6 +4,42 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use eternal_audio::minecart::{MinecartSound, RidingMinecartSound};
+use eternal_client_core::ui::menu::{
+    CREDITS_KEY_CTRL_L, CREDITS_KEY_CTRL_R, CREDITS_KEY_SPACE, CREDITS_KEY_UP, MainMenu, MenuInput,
+    PanoramaTheme,
+};
+use eternal_client_core::ui::pack_prompt::PackPrompt;
+use eternal_client_core::ui::server_list::{JoinedServer, ServerPackStatus};
+use eternal_client_services::dirs::DataDirs;
+use eternal_client_services::discord::DiscordPresence;
+use eternal_core::attribute::{AttributeInstance, AttributeKind, AttributeMap};
+use eternal_core::components::{LookDirection, Position, Velocity};
+use eternal_core::entity_kinds::is_minecart;
+use eternal_game::physics::movement;
+use eternal_game::player::LocalPlayer;
+use eternal_game::player::head_profile::HeadProfile;
+use eternal_game::player::skin::{self, SkinData};
+use eternal_game::player::tab_list::{PlayerChatValidation, TabList};
+use eternal_game::user::UserData;
+use eternal_game::world::block::block_registry::BlockDefinitions;
+use eternal_game::world::block_entity::PotWobble;
+use eternal_game::world::chunk::ChunkStore;
+use eternal_game::world::environment::EnvironmentProbe;
+use eternal_net_client::net::connection::ConnectionHandle;
+use eternal_net_client::net::{DimensionInfo, NetworkEvent};
+use eternal_render::renderer::Renderer;
+use eternal_resources::ResourceManager;
+use eternal_resources::managers::ReloadableResourceManager;
+use eternal_resources::pack_resources::{FileResourcesSupplier, PackType};
+use eternal_resources::packs::{
+    BuiltinRepositorySource, FolderRepositorySource, Pack, PackEnablementConfig, PackId,
+    PackLocationInfo, PackPosition, PackRepository, PhysicalPack, RegisteredRepositorySource,
+    ServerPackRequest, SymlinkPolicy, ThemeSpecification, download_server_pack, pack_url,
+};
+use eternal_terrain::chunk::mesh_source::MeshSource;
+use eternal_terrain::chunk::occlusion_graph::Update as VisUpdate;
+use eternal_text::text_span::InlineObject;
 use glam::{FloatExt, dvec3};
 use pomme_protocol::serverbound::{
     ClientCommand, GamePacket, Input, InteractionHand, MoveFlags, PlayerCommand, ResourcePackAction,
@@ -17,44 +53,8 @@ use crate::app::level_load::ReadyInputs;
 use crate::app::phases::in_game::{GameState, root_vehicle};
 use crate::app::phases::{ConnectionPhase, Gfx};
 use crate::app::{POSITION_SEND_INTERVAL, POSITION_THRESHOLD_SQ};
-use crate::attribute::{AttributeInstance, AttributeKind, AttributeMap};
-use crate::audio::minecart::{MinecartSound, RidingMinecartSound};
-use crate::dirs::DataDirs;
-use crate::discord::DiscordPresence;
 pub use crate::display_mode::DisplayMode;
-use crate::entity::components::{LookDirection, Position, Velocity};
-use crate::entity::minecart::is_minecart;
 pub(crate) use crate::net::chat::accepted_player_chat_tag;
-use crate::net::connection::ConnectionHandle;
-use crate::net::{DimensionInfo, NetworkEvent};
-use crate::physics::movement;
-use crate::player::LocalPlayer;
-use crate::player::skin::{self, SkinData};
-use crate::player::tab_list::{PlayerChatValidation, TabList};
-use crate::renderer::Renderer;
-use crate::renderer::chunk::mesh_source::MeshSource;
-use crate::renderer::chunk::occlusion_graph::Update as VisUpdate;
-use crate::resources::ResourceManager;
-use crate::resources::managers::ReloadableResourceManager;
-use crate::resources::pack_resources::{FileResourcesSupplier, PackType};
-use crate::resources::packs::{
-    BuiltinRepositorySource, FolderRepositorySource, Pack, PackEnablementConfig, PackId,
-    PackLocationInfo, PackPosition, PackRepository, PhysicalPack, RegisteredRepositorySource,
-    ServerPackRequest, SymlinkPolicy, ThemeSpecification, download_server_pack, pack_url,
-};
-use crate::ui::common::HeadProfile;
-use crate::ui::menu::{
-    CREDITS_KEY_CTRL_L, CREDITS_KEY_CTRL_R, CREDITS_KEY_SPACE, CREDITS_KEY_UP, MainMenu, MenuInput,
-    PanoramaTheme,
-};
-use crate::ui::pack_prompt::PackPrompt;
-use crate::ui::server_list::{JoinedServer, ServerPackStatus};
-use crate::ui::text::InlineObject;
-use crate::user::UserData;
-use crate::world::block::block_registry::BlockDefinitions;
-use crate::world::block_entity::PotWobble;
-use crate::world::chunk::ChunkStore;
-use crate::world::environment::EnvironmentProbe;
 
 mod world_edits;
 #[allow(unused_imports)]
@@ -118,7 +118,7 @@ struct PendingPackDownload {
 /// Eternal: a resource reload whose models and atlas are being built on a
 /// worker; the GPU swap and the follow-up run when it lands.
 struct PendingReload {
-    handle: std::thread::JoinHandle<crate::renderer::PreparedResources>,
+    handle: std::thread::JoinHandle<eternal_render::renderer::PreparedResources>,
     follow: ReloadFollowUp,
 }
 
@@ -129,7 +129,7 @@ enum ReloadFollowUp {
     ServerPack(uuid::Uuid),
 }
 
-type PackDownloadResult = Result<std::path::PathBuf, crate::resources::packs::PackDownloadError>;
+type PackDownloadResult = Result<std::path::PathBuf, eternal_resources::packs::PackDownloadError>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PlayerSkinSource {
@@ -195,7 +195,7 @@ struct InlineObjectEntry {
 enum InlineObjectContent {
     /// A stitched sprite's frames, and the one showing now.
     Sprite {
-        frames: crate::ui::object_glyph::SpriteFrames,
+        frames: eternal_render::renderer::object_glyph::SpriteFrames,
         frame: usize,
     },
     /// A head: the profile whose skin it shows, and its layer.
@@ -215,14 +215,14 @@ const LOADING_BUDGET_SCALE: u32 = 4;
 pub struct AppCore {
     pub user: UserData,
     /// Native plugins (Eternal Client).
-    pub plugins: crate::plugins::PluginHost,
-    /// Eternal: Zoom (`crate::zoom`), built in.
-    pub zoom: crate::zoom::Zoom,
+    pub plugins: eternal_client_core::plugins::PluginHost,
+    /// Eternal: Zoom (`eternal_input::zoom`), built in.
+    pub zoom: eternal_input::zoom::Zoom,
     pub presence: Option<DiscordPresence>,
     /// Eternal: whether the presence has been started once (it starts when
     /// first enabled), and what it should show.
     presence_tried: bool,
-    pub discord_state: crate::discord::PresenceState,
+    pub discord_state: eternal_client_services::discord::PresenceState,
     /// Eternal: the singleplayer world's name, for the presence.
     pub presence_world: String,
     pub display_mode: DisplayMode,
@@ -246,7 +246,7 @@ pub struct AppCore {
     // Unlike the manager's active IDs, these advance only after asset refresh
     // succeeds.
     completed_custom_resource_ids: Vec<PackId>,
-    completed_resource_packs: Vec<crate::resources::packs::Pack>,
+    completed_resource_packs: Vec<eternal_resources::packs::Pack>,
     completed_server_resource_ids: HashSet<PackId>,
     resource_completion_revision: u64,
     asset_reload_revision: u64,
@@ -261,12 +261,12 @@ pub struct AppCore {
     pub(crate) reload_queued: bool,
     /// Eternal: the server's `transfer`, taken by the app when it leaves this
     /// connection.
-    pub(crate) pending_transfer: Option<(String, u16, crate::net::cookies::Cookies)>,
+    pub(crate) pending_transfer: Option<(String, u16, eternal_net_client::net::cookies::Cookies)>,
     server_pack_queue: VecDeque<ServerPackRequest>,
     /// Vanilla `ClientCommonPacketListenerImpl.serverData`; `None` in a world.
     joined_server: Option<JoinedServer>,
     pack_prompt_status: PackPromptStatus,
-    pub audio: crate::audio::AudioEngine,
+    pub audio: eternal_audio::AudioEngine,
     pub tick_accumulator: f32,
     pub time_tick_accumulator: f32,
     /// Ticks the loading screen handed to the game phase: the join tick, which
@@ -406,7 +406,7 @@ impl AppCore {
         ]);
         let resources = ReloadableResourceManager::new(pack_type);
 
-        crate::net::protocol_hint::init(&data_dirs.game_dir); // Eternal
+        eternal_net_client::net::protocol_hint::init(&data_dirs.game_dir); // Eternal
         let mut input = InputState::new();
         let menu = MainMenu::new(
             &data_dirs.game_dir,
@@ -420,17 +420,17 @@ impl AppCore {
 
         let display_mode = menu.display_mode;
 
-        let audio = crate::audio::AudioEngine::new(&resources, menu.category_volumes());
+        let audio = eternal_audio::AudioEngine::new(&resources, menu.category_volumes());
         let (player_skin_tx, player_skin_rx) = crossbeam_channel::unbounded();
         let (head_tx, head_rx) = crossbeam_channel::unbounded();
 
         let mut core = Self {
-            plugins: crate::plugins::PluginHost::default(),
-            zoom: crate::zoom::Zoom::load(&data_dirs.game_dir),
+            plugins: eternal_client_core::plugins::PluginHost::default(),
+            zoom: eternal_input::zoom::Zoom::load(&data_dirs.game_dir),
             user,
             presence,
             presence_tried: false,
-            discord_state: crate::discord::PresenceState::Loading,
+            discord_state: eternal_client_services::discord::PresenceState::Loading,
             presence_world: String::new(),
             display_mode,
             display_mode_override: None,

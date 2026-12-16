@@ -3,18 +3,18 @@
 
 use std::time::Instant;
 
+use eternal_game::world::block_entity::{SignBlock, SignText};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::chat_component::ComponentText;
+use eternal_world::position::BlockPos;
 use winit::keyboard::KeyCode;
 
-use crate::chat_component::ComponentText;
-use crate::position::BlockPos;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::common::{
     FIELD_SELECTION, FONT_SIZE, WHITE, gui_centered, gui_float_half_width, gui_half_width,
     gui_quarter_height, push_button, rgb,
 };
 use crate::ui::container::push_transparent_background;
 use crate::ui::text_edit::{SystemClipboard, TextFieldHelper, TextInputEvent, caret_visible};
-use crate::world::block_entity::{SignBlock, SignText};
 
 pub struct SignEditState {
     pub pos: BlockPos,
@@ -105,7 +105,7 @@ impl SignEditState {
         elements.push(MenuElement::Text {
             x: gui_half_width(screen_w, gs),
             y: 40.0 * gs,
-            text: crate::lang::translate(title).unwrap_or(title).into(),
+            text: eternal_text::lang::translate(title).unwrap_or(title).into(),
             scale: FONT_SIZE * gs,
             color: WHITE,
             centered: true,
@@ -186,7 +186,7 @@ impl SignEditState {
             btn_h,
             gs,
             FONT_SIZE * gs,
-            crate::lang::translate("gui.done").unwrap_or("Done"),
+            eternal_text::lang::translate("gui.done").unwrap_or("Done"),
             true,
         );
         clicked && done_hovered

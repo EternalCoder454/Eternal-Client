@@ -1,20 +1,19 @@
 //! Eternal: the book screens in the game: a written book opened by the
 //! server, a book and quill in hand, and a lectern's book.
 
+use eternal_client_core::ui::book::{BookEdit, BookView, pages_of};
+use eternal_client_core::ui::common;
+use eternal_game::net::sender::PacketSender;
+use eternal_net_client::net::connection::ConnectionHandle;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use pomme_item::ItemStack;
 use pomme_item::components::WritableBookContent;
-use pomme_protocol::serverbound::GamePacket;
+use pomme_protocol::serverbound::{GamePacket, InteractionHand};
 use winit::keyboard::KeyCode;
 
 use crate::app::core::AppCore;
 use crate::app::phases::Gfx;
 use crate::app::phases::in_game::{GameState, handle_chat_ui_action, handle_unattended_command};
-use crate::net::connection::ConnectionHandle;
-use crate::net::sender::PacketSender;
-use crate::player::interaction::InteractionHand;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::ui::book::{BookEdit, BookView, pages_of};
-use crate::ui::common;
 
 /// The lectern menu's page, and its button ids (`LecternMenu`).
 pub struct Lectern {
@@ -188,7 +187,7 @@ pub fn build_book_screen(
     gfx: &Gfx,
     connection: &ConnectionHandle,
     game: &mut GameState,
-    text_events: &[crate::ui::text_edit::TextInputEvent],
+    text_events: &[eternal_client_core::ui::text_edit::TextInputEvent],
 ) {
     // `LocalPlayer.openItemGui`, from this frame's use of a book and quill.
     if let Some(hand) = game.interaction.pending_book_edit.take() {
@@ -204,7 +203,7 @@ pub fn build_book_screen(
     }
     let cursor = core.input.cursor_pos();
     let clicked = core.input.left_just_pressed();
-    let width0 = |spans: &[crate::ui::text::TextSpan]| {
+    let width0 = |spans: &[eternal_text::text_span::TextSpan]| {
         gfx.renderer.menu_spans_width(spans, common::FONT_SIZE)
     };
     let width = |s: &str| gfx.renderer.menu_text_width(s, common::FONT_SIZE).ceil();

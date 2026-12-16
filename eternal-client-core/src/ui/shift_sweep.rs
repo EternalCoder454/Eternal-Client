@@ -5,10 +5,10 @@
 
 use std::cell::RefCell;
 
+use eternal_game::player::click::{ClickOperation, QuickCraftKind, QuickMoveClick};
 use pomme_item::ItemStack;
 
 use super::container::ContainerInput;
-use crate::player::click::{ClickOperation, QuickCraftKind, QuickMoveClick};
 
 thread_local! {
     /// The sweep under way: its button and the slots it has moved. One

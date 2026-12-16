@@ -1,11 +1,10 @@
 //! The selected bundle item and its tooltip; the bundle rules are in
-//! `crate::player::bundle` (Eternal, 2026-12-15 crate split).
+//! `eternal_game::player::bundle` (Eternal, 2026-12-15 crate split).
 
+pub use eternal_game::player::bundle::*;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use pomme_item::ItemStackData;
 use pomme_item::components::TooltipDisplay;
-
-pub use crate::player::bundle::*;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 
 /// Vanilla's selected-bundle GUI model in place of the hovered slot's closed
 /// icon: the definition's back layers, the selected stack, its front layers.
@@ -18,11 +17,11 @@ pub fn push_selected_icon(
     elements: &mut Vec<MenuElement>,
     data: &ItemStackData,
     selected: i32,
-    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
 ) {
-    use crate::player::inventory::item_resource_name;
-    use crate::world::block::model::selected_bundle_layer_key;
-    let Some(bundle) = crate::world::block::render_assets::item_definition(data)
+    use eternal_bake::model::selected_bundle_layer_key;
+    use eternal_game::player::inventory::item_resource_name;
+    let Some(bundle) = eternal_bake::render_assets::item_definition(data)
         .filter(|def| render_assets.composes_bundle_selection(def))
     else {
         return;
@@ -73,7 +72,7 @@ pub fn push_selected_icon(
     };
     // `BundleSelectedItemSpecialRenderer` draws a stack of its own, which
     // its holder neither uses nor selects.
-    let inner = owner.map(|holder| crate::world::block::item_model::ItemHolder {
+    let inner = owner.map(|holder| eternal_bake::item_model::ItemHolder {
         using: None,
         selected: false,
         ..holder
@@ -105,9 +104,9 @@ pub fn push_tooltip(
     if display.as_ref().is_some_and(|d| d.hide_tooltip) {
         return;
     }
-    let title = crate::ui::common::styled_hover_name(data);
+    let title = eternal_game::item_display::styled_hover_name(data);
     let (x, y) = cursor;
-    let scale = crate::ui::common::FONT_SIZE * gui_scale;
+    let scale = eternal_text::text::FONT_SIZE * gui_scale;
     let contents_shown = display.is_none_or(|d| {
         !d.hidden_components
             .contains(&pomme_registry::builtin::DataComponentKind::BundleContents)

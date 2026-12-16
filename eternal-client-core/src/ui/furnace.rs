@@ -5,14 +5,14 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, centred_title_x, gesture_result,
     push_clipped_sprite, push_cursor_stack, push_panel_offset,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 const SLOT_INGREDIENT: u16 = 0;
 const SLOT_FUEL: u16 = 1;
@@ -35,11 +35,11 @@ pub enum FurnaceVariant {
 }
 
 impl FurnaceVariant {
-    pub fn recipe_book_type(self) -> crate::recipe::RecipeBookType {
+    pub fn recipe_book_type(self) -> eternal_game::recipe::RecipeBookType {
         match self {
-            Self::Furnace => crate::recipe::RecipeBookType::Furnace,
-            Self::BlastFurnace => crate::recipe::RecipeBookType::BlastFurnace,
-            Self::Smoker => crate::recipe::RecipeBookType::Smoker,
+            Self::Furnace => eternal_game::recipe::RecipeBookType::Furnace,
+            Self::BlastFurnace => eternal_game::recipe::RecipeBookType::BlastFurnace,
+            Self::Smoker => eternal_game::recipe::RecipeBookType::Smoker,
         }
     }
 

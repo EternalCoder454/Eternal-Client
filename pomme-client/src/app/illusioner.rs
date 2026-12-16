@@ -2,13 +2,13 @@
 //! `IllusionerRenderer.submit`: the mirror images an invisible one shows,
 //! and the sound they make moving.
 
+use eternal_audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
+use eternal_core::util::mth_cos;
+use eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo;
 use glam::DVec3;
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
-use crate::physics::movement::mth_cos;
-use crate::renderer::pipelines::entity_renderer::EntityRenderInfo;
 
 /// Runs after the living entities tick.
 // TODO: the 16 `CLOUD` particles the images scatter with (no cloud particle

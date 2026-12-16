@@ -1,12 +1,12 @@
 //! Vanilla `WinScreen`'s scrolling roll, shared by the main menu's credits
 //! (`poem = false`) and the end of the game (`poem = true`).
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text_span::TextSpan;
 use serde::Deserialize;
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common::{self, WHITE};
 use crate::ui::menu::{CREDITS_KEY_CTRL_L, CREDITS_KEY_CTRL_R, CREDITS_KEY_SPACE, CREDITS_KEY_UP};
-use crate::ui::text::TextSpan;
 
 /// `WinScreen`'s line pitch.
 const LINE_H: f32 = 12.0;
@@ -163,7 +163,8 @@ fn poem_lines(
         }
         // `StringSplitter.splitLines` gives an empty line none.
         if !line.is_empty() {
-            let spans = crate::ui::text::legacy_format_spans(&[TextSpan::new(line, WHITE)], true);
+            let spans =
+                eternal_text::text::legacy_format_spans(&[TextSpan::new(line, WHITE)], true);
             lines.extend(wrap(&spans).into_iter().map(|spans| RollLine {
                 spans,
                 centered: false,
@@ -303,7 +304,7 @@ mod tests {
     #[test]
     fn credits_parse_into_vanilla_shaped_lines() {
         let lines = credits_lines(CREDITS);
-        let text = |i: usize| crate::ui::text::span_text(&lines[i].spans);
+        let text = |i: usize| eternal_text::text_span::span_text(&lines[i].spans);
         assert_eq!(text(0), SECTION_HEADING);
         assert_eq!(text(1), "Mojang");
         assert!(lines[1].centered);
@@ -325,10 +326,13 @@ mod tests {
         poem_lines(&text, "Steve", &wrap, &mut lines);
         // The empty line between adds only its blank.
         assert_eq!(lines.len(), 5 + 8);
-        assert_eq!(crate::ui::text::span_text(&lines[0].spans), "Hello Steve");
+        assert_eq!(
+            eternal_text::text_span::span_text(&lines[0].spans),
+            "Hello Steve"
+        );
         assert!(lines[1].spans.is_empty());
         assert!(lines[2].spans.is_empty());
-        let garbled = crate::ui::text::span_text(&lines[3].spans);
+        let garbled = eternal_text::text_span::span_text(&lines[3].spans);
         let xs = garbled.trim_end_matches("friend");
         assert!((3..=6).contains(&xs.len()) && xs.chars().all(|c| c == 'X'));
         assert!(lines[3].spans[0].obfuscated);
@@ -341,7 +345,7 @@ mod tests {
         let wrap = |spans: &[TextSpan]| vec![spans.to_vec()];
         let file = OBFUSCATE_TOKEN;
         let lines = poem_roll(file, "[]", file, "Steve", &wrap);
-        let text = |i: usize| crate::ui::text::span_text(&lines[i].spans);
+        let text = |i: usize| eternal_text::text_span::span_text(&lines[i].spans);
         assert_eq!(text(0), text(lines.len() - 10));
     }
 

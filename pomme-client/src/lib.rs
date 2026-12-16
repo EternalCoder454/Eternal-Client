@@ -10,59 +10,50 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 pub use eternal_client_core::APP_NAME;
 /// The title screen's wordmark.
 pub use eternal_client_core::WORDMARK;
-use eternal_client_core::account;
 mod app;
-use eternal_client_core::display_mode; // Eternal
-use eternal_client_core::input; // Eternal: bindings (2026-12-15)
+use eternal_client_services::display_mode;
+use eternal_input::input;
 mod args;
-use eternal_audio as audio;
-use eternal_client_core::{benchmark, chat_component};
-use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
+use eternal_client_core::benchmark;
+use eternal_input::chat_component;
+// Eternal: in eternal-core (2026-12-15)
 // Eternal: in eternal-resources Eternal: its own crate (2026-12-15)
-pub(crate) use eternal_resources::assets; // Eternal: in eternal-text (2026-12-15), plus the client's key names
+// Eternal: in eternal-text (2026-12-15), plus the client's key names
 #[cfg(feature = "cpu-bench")]
 mod cpu_bench;
-use eternal_client_core::{dirs, discord};
-use eternal_game::entity; // Eternal: in eternal-game (2026-12-15)
+// Eternal: in eternal-game (2026-12-15)
 #[cfg(feature = "test-harness")]
 mod harness;
 mod headless;
 // Eternal: the languages the Language screen offers.
 // Eternal: crash reports, offered on the next launch.
-use eternal_client_core::online; // Eternal
+// Eternal
 // Eternal: its own crate (2026-12-15)
-use eternal_client_core::zoom;
-use eternal_client_core::{crash_report, local_server, logging, net, plugins, singleplayer};
+use eternal_client_services::{crash_report, logging};
 // Eternal: shrinks collections left mostly empty by an unload.
 // Eternal: opening a world's plugins is singleplayer-only.
-#[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
-use eternal_core::shrink;
-use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
+// Eternal: in eternal-game (2026-12-15)
 use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
 use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
-use eternal_game::{player, recipe};
+use eternal_net_client::net;
 // Eternal: the Modrinth pack browser's data side (API, installs, markdown).
-#[cfg_attr(not(feature = "test-harness"), allow(unused_imports))]
-use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
+// Eternal: its own crate (2026-12-15)
 // Eternal: main-thread particle timing for test builds.
 // Eternal: in eternal-render (2026-12-15) Eternal: in eternal-game (2026-12-15)
-use eternal_render::particle_probe;
 use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
 // Eternal: in eternal-render (2026-12-15) Eternal: its own crate (2026-12-15)
-use eternal_render::shaderpack;
-pub(crate) use eternal_resources as resources;
 // Eternal: in eternal-world (2026-12-15) Eternal: in eternal-game (2026-12-15)
-use eternal_world::position;
 mod sky_probe; // Eternal
 #[cfg(test)]
 mod test_util;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use eternal_client_core::voice; // Eternal
-use eternal_client_core::{ui, update, util, world};
+// Eternal
+use eternal_client_core::{ui, world};
+use eternal_client_services::update;
 use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
-use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
+// Eternal: in eternal-game (2026-12-15)
 use eternal_game::user; // Eternal: in eternal-game (2026-12-15)
 use pomme_protocol::ProtocolVersion;
 use pomme_protocol::version::{NATIVE, VERSIONS};
@@ -223,7 +214,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     );
     {
         let _runtime = rt.enter();
-        crate::net::chat_security::ProfileKeyServices::prefetch();
+        eternal_net_client::net::chat_security::ProfileKeyServices::prefetch();
     }
 
     let quick_play = args.quick_play().or_else(|| {
@@ -276,7 +267,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     #[cfg(feature = "test-harness")]
     {
         if let Some(path) = &args.capture_frames
-            && let Err(e) = crate::net::capture::start(path)
+            && let Err(e) = eternal_net_client::net::capture::start(path)
         {
             tracing::error!("Couldn't record frames into {}: {e}", path.display());
             std::process::exit(2);
@@ -314,7 +305,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     // Dropped first, so the distant terrain thread is told to write what it
     // kept; then waited for, the window already gone.
     drop(app);
-    crate::renderer::distant::worker::wait_for_stopped(std::time::Duration::from_secs(30));
+    eternal_terrain::distant::worker::wait_for_stopped(std::time::Duration::from_secs(30));
     if let Some(code) = code {
         std::process::exit(code);
     }

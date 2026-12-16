@@ -1,11 +1,12 @@
 //! Vanilla `EffectsInInventory`: the active effects listed to the right of
 //! the inventory and creative screens.
 
+use eternal_core::mob_effect::{ActiveMobEffects, MobEffectInstance};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+
 use super::common::{FONT_SIZE, SpansWidthFn, WHITE, rgb};
 use super::container::Panel;
 use super::text::TextSpan;
-use crate::mob_effect::{ActiveMobEffects, MobEffectInstance};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 
 const SPACING: f32 = 7.0;
 const TEXT_X_OFFSET: f32 = 32.0;
@@ -123,7 +124,7 @@ pub fn push(
 
 /// Vanilla `getEffectName`: the effect's name, with levels II to X appended.
 fn effect_name(effect: &MobEffectInstance) -> String {
-    let key = crate::mob_effect::info(effect.effect_id).map_or_else(String::new, |info| {
+    let key = eternal_core::mob_effect::info(effect.effect_id).map_or_else(String::new, |info| {
         format!("effect.minecraft.{}", info.name)
     });
     let mut name = translated(&key);
@@ -140,7 +141,7 @@ fn effect_name(effect: &MobEffectInstance) -> String {
 /// Vanilla `MobEffectUtil.formatDuration` at scale 1, in seconds of the
 /// server's `tick_rate`.
 fn format_duration(effect: &MobEffectInstance, tick_rate: f32) -> String {
-    if effect.duration == crate::mob_effect::INFINITE_DURATION {
+    if effect.duration == eternal_core::mob_effect::INFINITE_DURATION {
         return translated("effect.duration.infinite");
     }
     format_tick_duration(effect.duration, tick_rate)
@@ -159,7 +160,7 @@ fn format_tick_duration(ticks: i32, tick_rate: f32) -> String {
 
 /// A translation, or its key when missing, as vanilla shows it.
 fn translated(key: &str) -> String {
-    crate::lang::translate(key).unwrap_or(key).to_owned()
+    eternal_text::lang::translate(key).unwrap_or(key).to_owned()
 }
 
 #[cfg(test)]

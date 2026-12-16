@@ -70,14 +70,14 @@ impl MainMenu {
     fn switch_account(&mut self, uuid: String) {
         let store = Arc::clone(&self.account_store);
         self.run_sign_in(true, |_| async move {
-            Ok(crate::account::restore(&*store, Some(&uuid)).await)
+            Ok(eternal_client_services::account::restore(&*store, Some(&uuid)).await)
         });
     }
 
     fn start_sign_in(&mut self) {
         let store = Arc::clone(&self.account_store);
         self.run_sign_in(true, |progress| async move {
-            let http = crate::net::http::client();
+            let http = eternal_http::client();
             if cfg!(mobile) {
                 pomme_auth::device_code_sign_in(http, &*store, |code| {
                     progress.set(SignIn::Code(code.clone()));
@@ -106,7 +106,7 @@ impl MainMenu {
         let store = Arc::clone(&self.account_store);
         let preferred = self.preferred_account.clone();
         self.run_sign_in(false, |_| async move {
-            Ok(crate::account::restore(&*store, preferred.as_deref()).await)
+            Ok(eternal_client_services::account::restore(&*store, preferred.as_deref()).await)
         });
     }
 
@@ -147,7 +147,7 @@ impl MainMenu {
         // Eternal: off the main thread, as the credential store can block.
         let store = Arc::clone(&self.account_store);
         let uuid = *uuid;
-        std::thread::spawn(move || crate::account::forget(&*store, &uuid));
+        std::thread::spawn(move || eternal_client_services::account::forget(&*store, &uuid));
     }
 
     fn close_account(&mut self, key_bindings: &KeyBindings) {
@@ -389,8 +389,9 @@ impl MainMenu {
 
 #[cfg(test)]
 mod tests {
+    use eternal_render::renderer::pipelines::menu_overlay::ICON_USER;
+
     use super::*;
-    use crate::renderer::pipelines::menu_overlay::ICON_USER;
 
     const W: f32 = 1200.0;
     const H: f32 = 800.0;

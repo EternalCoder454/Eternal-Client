@@ -8,12 +8,13 @@
 
 use std::path::PathBuf;
 
+use eternal_input::input::key_bindings::KeyBindings;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_shaderpack::preprocess::{OptionValue, Overrides};
+use eternal_shaderpack::settings::{self, Entry, Settings};
+
 use super::bg_load::BgLoad;
 use super::{MainMenu, MainMenuResult, MenuAction, MenuInput, Screen};
-use crate::input::key_bindings::KeyBindings;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::shaderpack::preprocess::{OptionValue, Overrides};
-use crate::shaderpack::settings::{self, Entry, Settings};
 use crate::ui::common::{self, WHITE};
 
 /// The Shaders tab's button into this screen.

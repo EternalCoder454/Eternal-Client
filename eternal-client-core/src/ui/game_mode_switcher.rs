@@ -1,10 +1,11 @@
 //! F3+F4 game-mode switcher overlay, vanilla `GameModeSwitcherScreen`:
 //! F4 cycles the selection while F3 stays held; releasing F3 applies it.
 
+use eternal_bake::item_model::ItemHolder;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text_span::TextSpan;
+
 use super::common;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::ui::text::TextSpan;
-use crate::world::block::item_model::ItemHolder;
 
 const SLOT_AREA: f32 = 26.0;
 const SLOT_STRIDE: f32 = 31.0;

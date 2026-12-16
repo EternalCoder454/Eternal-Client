@@ -4,8 +4,9 @@
 
 use std::time::Instant;
 
+use eternal_input::input::key_bindings::KeyBindings;
+
 use super::{MainMenu, Screen};
-use crate::input::key_bindings::KeyBindings;
 
 /// What the shader keys remember between frames.
 #[derive(Default)]

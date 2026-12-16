@@ -6,6 +6,11 @@
 
 use std::time::Instant;
 
+use eternal_core::util::JavaRandom;
+use eternal_game::net::registry_holder::RegistryHolder;
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::BookPreview;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use glam::FloatExt;
 use pomme_item::ItemStack;
 
@@ -15,11 +20,6 @@ use super::container::{
     resolve_gesture,
 };
 use super::text::TextSpan;
-use crate::net::registry_holder::RegistryHolder;
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::BookPreview;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::util::JavaRandom;
 
 /// Indices into the menu's data values, matching vanilla `EnchantmentMenu`'s
 /// data-slot order.
@@ -562,15 +562,18 @@ fn clue_spans(registries: &RegistryHolder, clue: i16, level: i16) -> Option<Vec<
     if clue < 0 {
         return None;
     }
-    let id = registries.name(&crate::net::ENCHANTMENT_REGISTRY.into(), clue as u32)?;
+    let id = registries.name(
+        &eternal_net_client::net::ENCHANTMENT_REGISTRY.into(),
+        clue as u32,
+    )?;
     let path = id.path();
 
     let key = format!("enchantment.{}.{}", id.namespace(), path);
-    let mut name = crate::lang::translate(&key)
+    let mut name = eternal_text::lang::translate(&key)
         .map(str::to_string)
-        .unwrap_or_else(|| crate::lang::title_case_snake(path));
+        .unwrap_or_else(|| eternal_text::lang::title_case_snake(path));
     if level != 1 || !MAX_LEVEL_ONE.contains(&path) {
-        let numeral = crate::lang::translate(&format!("enchantment.level.{level}"))
+        let numeral = eternal_text::lang::translate(&format!("enchantment.level.{level}"))
             .map(str::to_string)
             .unwrap_or_else(|| level.to_string());
         name = format!("{name} {numeral}");

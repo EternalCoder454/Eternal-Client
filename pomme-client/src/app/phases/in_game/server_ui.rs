@@ -12,10 +12,10 @@ pub(crate) fn handle_chat_ui_action(
 ) {
     match action {
         ChatUiAction::OpenUrl(url) => {
-            let Ok(url) = crate::chat_component::parse_untrusted_url(url) else {
+            let Ok(url) = pomme_text::parse_untrusted_url(url) else {
                 return;
             };
-            crate::util::open_url(&url);
+            eternal_client_core::util::open_url(&url);
         }
         ChatUiAction::OpenChatSettings => {
             game.chat.close_for_settings();
@@ -29,12 +29,14 @@ pub(crate) fn handle_chat_ui_action(
         ChatUiAction::RunCommandUnsigned(command) => {
             connection
                 .packet_tx
-                .send_raw(crate::net::chat::encode_outbound_command(&command));
+                .send_raw(eternal_net_client::net::chat::encode_outbound_command(
+                    &command,
+                ));
         }
         ChatUiAction::Custom { id, payload } => connection.packet_tx.send_custom_click(id, payload),
         // The chat screen stays as the dialog's `previousScreen`.
         ChatUiAction::ShowDialog(dialog) => {
-            game.open_server_dialog(crate::ui::server_dialog::DialogReference::Holder(dialog));
+            game.open_server_dialog(eternal_game::dialog::DialogReference::Holder(dialog));
         }
     }
 }
@@ -44,8 +46,8 @@ pub(crate) fn handle_unattended_command(
     connection: &ConnectionHandle,
     game: &mut GameState,
 ) {
-    use crate::net::commands::UnattendedCommandCheck;
-    use crate::ui::chat::CommandConfirmationKind;
+    use eternal_client_core::ui::chat::CommandConfirmationKind;
+    use eternal_net::commands::UnattendedCommandCheck;
 
     let command = command.strip_prefix('/').unwrap_or(command);
     let check = game
@@ -61,7 +63,9 @@ pub(crate) fn handle_unattended_command(
         None => {
             connection
                 .packet_tx
-                .send_raw(crate::net::chat::encode_outbound_command(command));
+                .send_raw(eternal_net_client::net::chat::encode_outbound_command(
+                    command,
+                ));
             // `setScreen(screenAfterCommand)` re-adds ChatScreen, whose
             // `removed` resets the scroll.
             game.chat.reset_chat_scroll();
@@ -74,7 +78,7 @@ pub(crate) fn handle_unattended_command(
 pub(crate) fn announce_screenshots(gfx: &mut Gfx, game: &mut GameState) {
     // TODO: vanilla makes the filename a clickable open-file link; pomme chat
     // has no click handling yet.
-    use crate::ui::text::TextSpan;
+    use eternal_text::text_span::TextSpan;
     for result in gfx.renderer.take_screenshot_messages() {
         let spans = match result {
             Ok(name) => {
@@ -97,12 +101,12 @@ pub(crate) fn announce_screenshots(gfx: &mut Gfx, game: &mut GameState) {
 /// Drops the dialog if the input just handled finished it, then carries out
 /// the action it reported.
 pub(crate) fn settle_server_dialog(
-    action: Option<crate::ui::server_dialog::ServerDialogAction>,
+    action: Option<eternal_client_core::ui::server_dialog::ServerDialogAction>,
     core: &mut AppCore,
     connection: &ConnectionHandle,
     game: &mut GameState,
 ) {
-    use crate::ui::server_dialog::ServerDialogAction;
+    use eternal_client_core::ui::server_dialog::ServerDialogAction;
 
     // Vanilla swaps in the after-action screen only where the click event
     // reaches `setScreen` (`DialogScreen.runAction`).
@@ -165,7 +169,7 @@ pub(crate) fn build_server_screens(
     game: &mut GameState,
     // The client tick count, or `None` where the phase runs no game ticks.
     tick: Option<u64>,
-    text_events: &[crate::ui::text_edit::TextInputEvent],
+    text_events: &[eternal_client_core::ui::text_edit::TextInputEvent],
 ) {
     // The pack prompt replaces whatever screen was up until it's answered.
     if let Some(prompt) = game.pack_prompt.as_mut() {
@@ -230,7 +234,7 @@ pub(crate) fn build_server_screens(
             sw,
             sh,
             gs,
-            crate::ui::server_dialog::WidgetInput {
+            eternal_client_core::ui::server_dialog::WidgetInput {
                 cursor: core.input.cursor_pos(),
                 clicked: core.input.left_just_pressed() && !modal_open,
                 held: core.input.left_held() && !modal_open,

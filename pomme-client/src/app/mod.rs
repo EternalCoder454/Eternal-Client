@@ -32,6 +32,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use eternal_client_core::singleplayer::World;
+use eternal_client_core::ui::menu::Disconnection;
+use eternal_client_services::dirs::DataDirs;
+use eternal_game::user::UserData;
+use eternal_input::input::action::Action;
+use eternal_input::input::touch::TouchLayout;
+use eternal_net_client::net::connection::{
+    ConnectArgs, ConnectionHandle, Transport, spawn_connection,
+};
+use eternal_render::renderer::{self, Renderer};
 use thiserror::Error;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
@@ -39,8 +49,6 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 use crate::app::core::AppCore;
-use crate::app::input::Action;
-use crate::app::input::touch::TouchLayout;
 use crate::app::phases::connecting::{ConnectingUpdateResult, update_connecting};
 use crate::app::phases::in_game::{GameState, GameUpdateResult, start_chunk_load, update_game};
 use crate::app::phases::in_menu::{self, MenuUpdateResult, update_menu};
@@ -49,12 +57,6 @@ use crate::app::phases::{
     AfterSaving, AppPhase, ConnectionPhase, FpsCounter, Gfx, Loading, Panorama,
 };
 use crate::app::state_slot::StateSlot;
-use crate::dirs::DataDirs;
-use crate::net::connection::{ConnectArgs, ConnectionHandle, Transport, spawn_connection};
-use crate::renderer::{self, Renderer};
-use crate::singleplayer::World;
-use crate::ui::menu::Disconnection;
-use crate::user::UserData;
 
 #[derive(Error, Debug)]
 pub enum WindowError {
@@ -285,18 +287,18 @@ fn start_connecting(
     match &connect_args.transport {
         Transport::Remote { server, .. } => {
             let joined = core.menu.saved_server(server);
-            crate::net::server_separator::begin_join(
+            eternal_net_client::net::server_separator::begin_join(
                 server,
-                &crate::net::server_separator::label(&joined.name, server),
+                &eternal_net_client::net::server_separator::label(&joined.name, server),
             );
         }
         Transport::Memory { .. } | Transport::Local { .. } => {
-            crate::net::server_separator::begin_join("singleplayer", "Singleplayer")
+            eternal_net_client::net::server_separator::begin_join("singleplayer", "Singleplayer")
         }
     }
     // Capture the requested version before the connection task can negotiate
     // a different session protocol. The registry receives explicit metadata.
-    let protocol = crate::version::selected_protocol();
+    let protocol = eternal_core::version::selected_protocol();
     let block_definitions = Rc::clone(&core.block_definitions);
     // A world keeps its distant terrain in its own folder; a server's goes
     // under the game folder.
@@ -306,7 +308,7 @@ fn start_connecting(
             core.data_dirs
                 .game_dir
                 .join("distant_terrain")
-                .join(crate::renderer::distant::worker::folder_name(server)),
+                .join(eternal_terrain::distant::worker::folder_name(server)),
         ),
         (None, Transport::Memory { .. } | Transport::Local { .. }) => None,
     };
@@ -341,7 +343,7 @@ impl App {
         version: String,
         data_dirs: DataDirs,
         tokio_rt: Arc<tokio::runtime::Runtime>,
-        presence: Option<crate::discord::DiscordPresence>,
+        presence: Option<eternal_client_services::discord::DiscordPresence>,
         user: UserData,
         quick_play: Option<QuickPlay>,
         window_size: winit::dpi::LogicalSize<u32>,
@@ -510,7 +512,7 @@ impl App {
                     }
                 };
 
-                self.core.discord_state = crate::discord::PresenceState::InMenu;
+                self.core.discord_state = eternal_client_services::discord::PresenceState::InMenu;
 
                 renderer.load_player_skin(
                     &self.core.user,
@@ -563,7 +565,8 @@ impl App {
     /// Starts the built-in plugins and those in the game folder's `plugins`
     /// directory.
     pub fn load_plugins(&mut self) {
-        self.core.plugins = crate::plugins::PluginHost::load(&self.core.data_dirs.game_dir);
+        self.core.plugins =
+            eternal_client_core::plugins::PluginHost::load(&self.core.data_dirs.game_dir);
     }
 
     /// No launcher passed an account; see `MainMenu::require_account`.
@@ -587,7 +590,7 @@ impl App {
             // runs several clients in one kiosk compositor, which shows only
             // the newest window; with VSync on, a hidden one blocked in
             // `vkQueuePresent` for good. A script can still turn it on.
-            self.core.menu.vsync = crate::renderer::vsync_mode::VsyncMode::Off;
+            self.core.menu.vsync = eternal_rhi::vsync_mode::VsyncMode::Off;
         }
         self.harness = harness;
         self
@@ -640,8 +643,8 @@ impl App {
         };
         // A script or a benchmark runs without input and isn't idle.
         let attended = !(self.core.test_window || self.chunk_bench.is_some() || benchmarking);
-        let limits_afk =
-            self.core.menu.inactivity_fps_limit == crate::ui::menu::InactivityFpsLimit::Afk;
+        let limits_afk = self.core.menu.inactivity_fps_limit
+            == eternal_client_core::ui::menu::InactivityFpsLimit::Afk;
         let idle = (attended && limits_afk).then(|| {
             self.last_input
                 .max(self.core.input.gamepad_used_at())
@@ -653,18 +656,19 @@ impl App {
         let refresh_hz = self
             .phase
             .gfx_mut()
-            .and_then(|gfx| crate::ui::eternal_debug::refresh_rate_hz(&gfx.window));
+            .and_then(|gfx| eternal_client_core::ui::eternal_debug::refresh_rate_hz(&gfx.window));
         let max_framerate = self.core.menu.max_framerate;
         let paced = frame_pacing::adjust(
             limit,
             menu,
             self.core.menu.vsync.paces_frames(),
             refresh_hz,
-            (max_framerate < crate::ui::menu::MAX_FRAMERATE_UNLIMITED).then_some(max_framerate),
+            (max_framerate < eternal_client_core::ui::menu::MAX_FRAMERATE_UNLIMITED)
+                .then_some(max_framerate),
         );
         // Eternal: the Unfocused FPS cap, for a window without focus. Never in
         // a script or benchmark (`attended`), which run without focus.
-        crate::ui::menu::unfocused_fps::apply(
+        eternal_client_core::ui::menu::unfocused_fps::apply(
             paced,
             unfocused && attended,
             self.core.menu.unfocused_fps,
@@ -693,7 +697,8 @@ fn framerate_limit(
     } else if !in_level {
         Some(60)
     } else {
-        (max_framerate < crate::ui::menu::MAX_FRAMERATE_UNLIMITED).then_some(max_framerate)
+        (max_framerate < eternal_client_core::ui::menu::MAX_FRAMERATE_UNLIMITED)
+            .then_some(max_framerate)
     }
 }
 
@@ -761,9 +766,9 @@ fn create_window(
         let img = window_icon::user_icon()
             .map(image::DynamicImage::from)
             .unwrap_or_else(|| {
-                crate::assets::load_resource_image(
+                eternal_resources::assets::load_resource_image(
                     core.resources(),
-                    &crate::resources::pack_resources::POMME_ICON,
+                    &eternal_resources::pack_resources::POMME_ICON,
                 )
                 .expect("failed to decode icon")
             });
@@ -778,7 +783,7 @@ fn create_window(
     // otherwise make it the desktop size, and it never reports visibility, so
     // the first frame couldn't show a hidden one.
     let mut window_attrs = Window::default_attributes()
-        .with_title(crate::APP_NAME)
+        .with_title(eternal_client_core::APP_NAME)
         .with_fullscreen(core.display_mode.fullscreen_for(monitor))
         .with_visible(cfg!(mobile))
         .with_active(!core.test_window)
@@ -837,7 +842,7 @@ fn show_error_dialog(text: &str) {
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide(crate::APP_NAME).as_ptr(),
+            wide(eternal_client_core::APP_NAME).as_ptr(),
             MB_ICONERROR,
         );
     }
@@ -853,7 +858,7 @@ impl ApplicationHandler for App {
         // Minecraft.exitWorldAndClose runs screen().removed() before close().
         self.core.menu.flush_settings(&self.core.input.key_bindings);
         // Eternal: the menus write their files on their own thread.
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
@@ -1188,9 +1193,9 @@ impl ApplicationHandler for App {
                                             .matches_key(Action::Close, code) =>
                                         {
                                             let closed = game.escape_chat();
-                                            self.core
-                                                .input
-                                                .clear_action(crate::app::input::Action::OpenMenu);
+                                            self.core.input.clear_action(
+                                                eternal_input::input::action::Action::OpenMenu,
+                                            );
                                             if closed {
                                                 self.core.apply_cursor_grab(
                                                     &gfx.window,
@@ -1221,9 +1226,9 @@ impl ApplicationHandler for App {
                                             .matches_key(Action::Close, code) =>
                                         {
                                             game.close_creative_inventory();
-                                            self.core
-                                                .input
-                                                .clear_action(crate::app::input::Action::OpenMenu);
+                                            self.core.input.clear_action(
+                                                eternal_input::input::action::Action::OpenMenu,
+                                            );
                                             self.core
                                                 .apply_cursor_grab(&gfx.window, Some(&mut game));
                                         }
@@ -1273,11 +1278,11 @@ impl ApplicationHandler for App {
                                         {
                                             game.paused = true;
                                             game.pause_screen =
-                                                crate::ui::pause::PauseScreen::Hidden;
+                                                eternal_client_core::ui::pause::PauseScreen::Hidden;
                                             game.f3_chord_consumed = true;
-                                            self.core
-                                                .input
-                                                .clear_action(crate::app::input::Action::OpenMenu);
+                                            self.core.input.clear_action(
+                                                eternal_input::input::action::Action::OpenMenu,
+                                            );
                                             self.core
                                                 .apply_cursor_grab(&gfx.window, Some(&mut game));
                                         }
@@ -1287,7 +1292,7 @@ impl ApplicationHandler for App {
                                             .key_bindings
                                             .matches_key(Action::Close, code)
                                             && game.death_confirm
-                                            && crate::ui::death::buttons_ready(
+                                            && eternal_client_core::ui::death::buttons_ready(
                                                 game.death_confirm_ticks,
                                             ) =>
                                         {
@@ -1370,7 +1375,7 @@ impl ApplicationHandler for App {
                     AppPhase::InGame {
                         game, connection, ..
                     } if game.input_live()
-                        && crate::player::is_spectator(game.player.game_mode) =>
+                        && eternal_game::player::is_spectator(game.player.game_mode) =>
                     {
                         if game.spectator.is_menu_active() {
                             // f32::signum maps 0.0 to 1.0; skip empty deltas.
@@ -1484,7 +1489,8 @@ impl ApplicationHandler for App {
                         mut panorama,
                     } => {
                         // Eternal: signed in, friends see us as online.
-                        core.menu.tick_presence(crate::online::Activity::default());
+                        core.menu
+                            .tick_presence(eternal_client_core::online::Activity::default());
                         crate::app::online_host::reset();
                         let update_result = update_menu(core, dt, &mut gfx, &mut panorama);
 
@@ -1539,7 +1545,7 @@ impl ApplicationHandler for App {
                             // Eternal: "Incompatible client! Please use 26.4".
                             ConnectingUpdateResult::Disconnected { .. }
                                 if world.is_none()
-                                    && crate::net::protocol_hint::rejoin_pending() =>
+                                    && eternal_net_client::net::protocol_hint::rejoin_pending() =>
                             {
                                 rejoin::rejoin(core, gfx, panorama, connection)
                             }
@@ -1564,11 +1570,11 @@ impl ApplicationHandler for App {
                             }
                             ConnectingUpdateResult::JoinGame => {
                                 core.discord_state = if world.is_some() {
-                                    crate::discord::PresenceState::Singleplayer {
+                                    eternal_client_services::discord::PresenceState::Singleplayer {
                                         world: core.presence_world.clone(),
                                     }
                                 } else {
-                                    crate::discord::PresenceState::Multiplayer {
+                                    eternal_client_services::discord::PresenceState::Multiplayer {
                                         server: core.presence_server(),
                                     }
                                 };
@@ -1629,7 +1635,7 @@ impl ApplicationHandler for App {
                             GameUpdateResult::None | GameUpdateResult::Disconnected { .. }
                                 if world.is_none()
                                     && core.pending_transfer.is_none()
-                                    && crate::net::protocol_hint::rejoin_pending() =>
+                                    && eternal_net_client::net::protocol_hint::rejoin_pending() =>
                             {
                                 rejoin::rejoin(core, gfx, Panorama::new(), connection)
                             }
@@ -1799,7 +1805,7 @@ mod framerate_limit_tests {
     #[test]
     fn follows_vanillas_throttle_order() {
         let secs = |s| Some(Duration::from_secs(s));
-        let unlimited = crate::ui::menu::MAX_FRAMERATE_UNLIMITED;
+        let unlimited = eternal_client_core::ui::menu::MAX_FRAMERATE_UNLIMITED;
 
         assert_eq!(framerate_limit(false, secs(0), true, 120), Some(120));
         assert_eq!(framerate_limit(false, secs(0), true, unlimited), None);

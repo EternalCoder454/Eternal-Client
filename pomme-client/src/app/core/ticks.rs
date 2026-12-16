@@ -33,10 +33,10 @@ impl AppCore {
             now,
             &ReadyInputs {
                 // 26.3's `isLevelReady` checks only the camera's height.
-                player_outside_build_height: crate::version::session_protocol() < 777
+                player_outside_build_height: eternal_core::version::session_protocol() < 777
                     && outside_build_height(game.player.position.y.floor() as i32),
                 camera_outside_build_height: outside_build_height(camera_block.y),
-                spectator: crate::player::is_spectator(game.player.game_mode),
+                spectator: eternal_game::player::is_spectator(game.player.game_mode),
                 alive: !game.dead,
                 // Until the server's first position the camera sits at the
                 // origin, whose section says nothing about where we spawn.
@@ -106,11 +106,11 @@ impl AppCore {
         let silent = game.silent_entities.contains(&id);
         if let Some((sound, pos)) = game.entity_store.mob_event(id, event, silent) {
             self.audio.play_world_sound(
-                &crate::audio::SoundRef::event(sound),
-                crate::audio::CATEGORY_HOSTILE,
+                &eternal_audio::SoundRef::event(sound),
+                eternal_audio::CATEGORY_HOSTILE,
                 pos,
                 1.0,
-                crate::entity::voice_pitch(false),
+                eternal_game::entity::voice_pitch(false),
                 fastrand::u64(..),
             );
         }
@@ -123,7 +123,7 @@ impl AppCore {
         let local_name = self.user.username.as_str();
         let vehicle = game.riding_vehicle_id;
         let (scoreboard, tab_list) = (&game.scoreboard, &game.tab_list);
-        let pusher_allowed = |id: i32, entity: &crate::entity::LivingEntity| {
+        let pusher_allowed = |id: i32, entity: &eternal_game::entity::LivingEntity| {
             // `isPassengerOfSameVehicle`. TODO: co-passengers.
             if Some(id) == vehicle {
                 return false;
@@ -133,7 +133,7 @@ impl AppCore {
             let spectator = entity
                 .player_uuid
                 .and_then(|uuid| tab_list.players.get(&uuid))
-                .is_some_and(|info| crate::player::is_spectator(info.game_mode));
+                .is_some_and(|info| eternal_game::player::is_spectator(info.game_mode));
             !spectator && scoreboard.pushable_by(&entity.scoreboard_name(tab_list), local_name)
         };
         // Vanilla `Level.isThundering`.
@@ -157,7 +157,7 @@ impl AppCore {
             // TODO: kinds outside the living store have only their last
             // server position, not the interpolated one vanilla aims at.
             let eye_height =
-                crate::entity::dimensions::EntityDimensions::eye_height(*kinds.get(&id)?);
+                eternal_game::entity::dimensions::EntityDimensions::eye_height(*kinds.get(&id)?);
             Some(**positions.get(&id)? + glam::DVec3::Y * f64::from(eye_height))
         });
     }
@@ -166,7 +166,7 @@ impl AppCore {
     pub(super) fn update_fov_modifier(
         renderer: &mut Renderer,
         player: &LocalPlayer,
-        interaction: &crate::player::interaction::InteractionState,
+        interaction: &eternal_game::player::interaction::InteractionState,
         effect_scale: f32,
     ) {
         // Eternal: `getFieldOfViewModifier` returns 0.1 while scoping in
@@ -245,7 +245,7 @@ impl AppCore {
                 game.player.position.into(),
                 game.player.eye_pos().into(),
                 game.player.look_dir,
-                &mut crate::player::interaction::BreakEffects {
+                &mut eternal_game::player::interaction::BreakEffects {
                     particles: &mut game.particle_store,
                     registry: game.block_registry.render_view(),
                     biome_climate: &game.biome_climate,
@@ -260,7 +260,7 @@ impl AppCore {
                 let extra_boxes = game.collidable_player_boxes();
                 movement::tick_dead(
                     &mut game.player,
-                    crate::physics::collision::CollisionWorld::with_block_entities(
+                    eternal_game::physics::collision::CollisionWorld::with_block_entities(
                         &game.chunk_store,
                         game.block_registry.block_state_table(),
                         &game.block_entity_anim,
@@ -269,7 +269,7 @@ impl AppCore {
                     game.block_registry.tags(),
                     game.riding_vehicle_id.is_some(),
                 );
-                crate::entity::stop_walk_animation(
+                eternal_game::entity::stop_walk_animation(
                     &mut game.player_walk_pos,
                     &mut game.player_walk_speed,
                     &mut game.player_prev_walk_speed,
@@ -315,26 +315,30 @@ impl AppCore {
             }
             while self.input.consume_click(Action::SwapOffhand) {
                 if !spectator {
-                    crate::player::interaction::send_swap_offhand(&connection.packet_tx);
+                    eternal_game::player::interaction::send_swap_offhand(&connection.packet_tx);
                 }
             }
             while self.input.consume_click(Action::DropItem) {
                 let whole_stack = self.input.ctrl_held();
                 // Eternal: a locked hotbar slot doesn't drop.
-                let locked = !crate::ui::item_extras::may_drop(self.input.selected_slot());
+                let locked =
+                    !eternal_client_core::ui::item_extras::may_drop(self.input.selected_slot());
                 if !spectator && !locked {
                     // Vanilla `LocalPlayer.drop` always sends the action
                     // packet; only the swing is gated on something actually
                     // dropping.
-                    crate::player::interaction::send_drop(&connection.packet_tx, whole_stack);
+                    eternal_game::player::interaction::send_drop(
+                        &connection.packet_tx,
+                        whole_stack,
+                    );
                     if game
                         .player
                         .inventory
                         .remove_from_selected(self.input.selected_slot(), whole_stack)
                     {
-                        crate::player::interaction::send_use_swing(
+                        eternal_game::player::interaction::send_use_swing(
                             &connection.packet_tx,
-                            crate::player::interaction::InteractionHand::MainHand,
+                            pomme_protocol::serverbound::InteractionHand::MainHand,
                         );
                     }
                 }
@@ -360,7 +364,7 @@ impl AppCore {
             }
         }
         let clicks = if input_live {
-            crate::player::interaction::Clicks {
+            eternal_game::player::interaction::Clicks {
                 attack: self.input.take_clicks(Action::Destroy),
                 use_item: self.input.take_clicks(Action::Use),
                 pick: self.input.take_clicks(Action::PickBlock),
@@ -439,10 +443,10 @@ impl AppCore {
             .map(Option::<&_>::cloned);
         let hand_stacks = hand_stacks.each_ref().map(Option::as_ref);
         let held_stack = hand_stacks[0];
-        let creative = crate::player::is_creative(game.player.game_mode);
+        let creative = eternal_game::player::is_creative(game.player.game_mode);
         let held_item = held_stack
             .as_ref()
-            .map(|data| crate::player::inventory::item_resource_name(data.kind));
+            .map(|data| eternal_game::player::inventory::item_resource_name(data.kind));
         let vehicle_of = game.every_rider_vehicle();
         let player_root = root_vehicle(&vehicle_of, game.player.entity_id);
         game.interaction.update_target(
@@ -458,7 +462,7 @@ impl AppCore {
             creative,
             held_item.as_deref(),
         );
-        let legacy_mining = crate::tool::legacy_mining(
+        let legacy_mining = eternal_game::tool::legacy_mining(
             held_stack,
             game.player
                 .inventory
@@ -476,16 +480,17 @@ impl AppCore {
                 .player
                 .inventory
                 .has_arrows(game.recipe_book.item_tags());
-        let hands = hand_stacks.map(|stack| crate::player::interaction::HandItem {
+        let hands = hand_stacks.map(|stack| eternal_game::player::interaction::HandItem {
             stack,
             projectile: arrows,
             place_block: stack.and_then(|s| {
-                game.block_registry
-                    .placeable_block_for_item(&crate::player::inventory::item_resource_name(s.kind))
+                game.block_registry.placeable_block_for_item(
+                    &eternal_game::player::inventory::item_resource_name(s.kind),
+                )
             }),
             // Eternal: see `HandItem::block_item`.
             block_item: stack.and_then(|s| {
-                let name = crate::player::inventory::item_resource_name(s.kind);
+                let name = eternal_game::player::inventory::item_resource_name(s.kind);
                 (name != "air")
                     .then(|| {
                         game.block_registry
@@ -503,7 +508,7 @@ impl AppCore {
             ),
         });
         let player_aabb = game.player.bounding_box();
-        let mut effects = crate::player::interaction::BreakEffects {
+        let mut effects = eternal_game::player::interaction::BreakEffects {
             particles: &mut game.particle_store,
             registry: game.block_registry.render_view(),
             biome_climate: &game.biome_climate,
@@ -531,8 +536,8 @@ impl AppCore {
             &game.player.effects,
             game.player.eyes_in_water,
             legacy_mining,
-            crate::player::interaction::EntityUse {
-                spectator: crate::player::is_spectator(game.player.game_mode),
+            eternal_game::player::interaction::EntityUse {
+                spectator: eternal_game::player::is_spectator(game.player.game_mode),
                 game_master: game.player.can_use_game_master_blocks(),
                 entities: &game.entity_store,
                 non_living: &game.non_living_store,
@@ -563,7 +568,7 @@ impl AppCore {
         );
 
         if game.chunk_load_bench.is_some() {
-            game.player.velocity = crate::entity::components::Velocity::new(0.0, 0.0, 0.0);
+            game.player.velocity = eternal_core::components::Velocity::new(0.0, 0.0, 0.0);
         }
         // The vehicle ticks before its passenger.
         Self::tick_steered_boat(game, connection);
@@ -574,7 +579,7 @@ impl AppCore {
         movement::tick(
             &mut game.player,
             input,
-            crate::physics::collision::CollisionWorld::with_block_entities(
+            eternal_game::physics::collision::CollisionWorld::with_block_entities(
                 &game.chunk_store,
                 game.block_registry.block_state_table(),
                 &game.block_entity_anim,
@@ -587,7 +592,7 @@ impl AppCore {
         );
         let dx = game.player.position.x - game.player.prev_position.x;
         let dz = game.player.position.z - game.player.prev_position.z;
-        crate::entity::update_walk_animation(
+        eternal_game::entity::update_walk_animation(
             pomme_registry::builtin::EntityKind::Player,
             dx,
             0.0,
@@ -612,7 +617,7 @@ impl AppCore {
             .steered_boat()
             .and_then(|id| game.entity_store.living.get_mut(&id))
         {
-            boat.boat_sim.input = crate::entity::boat::BoatInput {
+            boat.boat_sim.input = eternal_game::entity::boat::BoatInput {
                 left: input.action_held(Action::StrafeLeft),
                 right: input.action_held(Action::StrafeRight),
                 up: input.action_held(Action::Forward),
@@ -625,7 +630,7 @@ impl AppCore {
         // Eternal: `FirstPersonHandsAndItems.tick`.
         // TODO: `LocalPlayer.isHandsBusy` (paddling a boat) isn't tracked.
         let attack_delay =
-            crate::player::interaction::attack_strength_delay(&game.player.attributes);
+            eternal_game::player::interaction::attack_strength_delay(&game.player.attributes);
         game.interaction
             .hand_heights
             .tick(hand_stacks, attack_delay, false);
@@ -644,7 +649,7 @@ impl AppCore {
         if !dirty.is_empty() {
             let min_y = game.chunk_store.min_y();
             let n = game.chunk_store.section_count();
-            let mut sections: Vec<(crate::position::ChunkPos, i32)> = Vec::new();
+            let mut sections: Vec<(eternal_world::position::ChunkPos, i32)> = Vec::new();
             for b in dirty {
                 // Light lands in this frame's update_light, matching vanilla's
                 // prediction timing (setBlockState queues; the per-frame
@@ -654,7 +659,7 @@ impl AppCore {
             }
             // One span per column so each column builds its mesh snapshot
             // once (the sections of an edit are contiguous per column).
-            let mut spans: Vec<(crate::position::ChunkPos, i32, i32)> = Vec::new();
+            let mut spans: Vec<(eternal_world::position::ChunkPos, i32, i32)> = Vec::new();
             for (col, si) in sections {
                 match spans.iter_mut().find(|(c, ..)| *c == col) {
                     Some((_, lo, hi)) => {
@@ -749,7 +754,7 @@ impl AppCore {
         let Some(boat) = game.entity_store.living.get_mut(&id) else {
             return;
         };
-        let [left, right] = crate::entity::boat::tick_controlled(
+        let [left, right] = eternal_game::entity::boat::tick_controlled(
             boat,
             &colliders,
             &game.chunk_store,

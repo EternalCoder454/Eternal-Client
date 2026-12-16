@@ -3,9 +3,9 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_world::position::ChunkPos;
 
 use super::fixtures::{Assets, Scene, build_glass_world, build_world};
-use crate::position::ChunkPos;
 
 pub fn bench(c: &mut Criterion, assets: &Assets) {
     // `mesh_sections_now` meshes on the calling thread; the dispatcher's
@@ -32,7 +32,7 @@ pub fn bench(c: &mut Criterion, assets: &Assets) {
     let store = build_glass_world(assets.block_state_table);
     let sections = 0..store.section_count();
     for (name, on) in [("glass", true), ("glass_unconnected", false)] {
-        crate::renderer::chunk::ctm::set_options(true, on);
+        eternal_terrain::chunk::ctm::set_options(true, on);
         group.bench_function(name, |b| {
             b.iter(|| {
                 black_box(dispatcher.mesh_sections_now(
@@ -44,6 +44,6 @@ pub fn bench(c: &mut Criterion, assets: &Assets) {
             })
         });
     }
-    crate::renderer::chunk::ctm::set_options(true, true);
+    eternal_terrain::chunk::ctm::set_options(true, true);
     group.finish();
 }

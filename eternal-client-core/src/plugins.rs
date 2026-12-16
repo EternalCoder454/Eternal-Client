@@ -10,13 +10,12 @@
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
+use eternal_input::input::{Action, InputKey, InputQuery};
 use eternal_plugin_api::{self as api, HostApi, HostCtx, PluginVTable, RStr, ViewTweaks};
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text::FONT_SIZE;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
-
-use crate::input::{Action, InputKey, InputQuery};
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::ui::common::FONT_SIZE;
 
 /// The folder plugins load from: `plugins` in the game folder (the
 /// profile), as Fabric keeps `mods` in `.minecraft`.
@@ -26,8 +25,8 @@ pub fn plugins_dir(game_dir: &Path) -> PathBuf {
 
 /// The plugins that ship inside the game, as if installed: each runs
 /// through the same table a library's does, and can be turned off. None
-/// now: Zoom, the one there was, is part of the game (`crate::zoom`) since
-/// 2026-12-15. Tests run a probe through it.
+/// now: Zoom, the one there was, is part of the game (`eternal_input::zoom`)
+/// since 2026-12-15. Tests run a probe through it.
 fn builtins() -> Vec<&'static PluginVTable> {
     #[cfg(test)]
     {

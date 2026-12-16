@@ -5,6 +5,8 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 use pomme_registry::builtin::EntityKind;
 
@@ -12,8 +14,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, SlotCtx, gesture_result, push_cursor_stack,
     push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 /// The saddle slot's and body slot's menu indices.
 const SADDLE: u16 = 0;
@@ -194,21 +194,22 @@ pub fn build_mount(
 /// `at` is where the mount stands, which picks its render among
 /// `renders`' same-kind entities.
 pub fn portrait_preview(
-    renders: &[crate::renderer::pipelines::entity_renderer::EntityRenderInfo],
+    renders: &[eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo],
     entity: EntityKind,
     at: glam::DVec3,
     portrait: [f32; 4],
     scale: f32,
-) -> Option<crate::renderer::EntityPreview> {
+) -> Option<eternal_render::renderer::EntityPreview> {
     use glam::{Mat4, Vec3};
 
     let nearest = renders
         .iter()
         .filter(|info| info.entity_kind == entity)
         .min_by(|a, b| {
-            let dist = |info: &crate::renderer::pipelines::entity_renderer::EntityRenderInfo| {
-                (*info.position - at).length_squared()
-            };
+            let dist =
+                |info: &eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo| {
+                    (*info.position - at).length_squared()
+                };
             dist(a).total_cmp(&dist(b))
         })?;
     let mut info = nearest.clone();
@@ -222,16 +223,16 @@ pub fn portrait_preview(
         * Mat4::from_translation(Vec3::new(0.0, height / 2.0 + 0.25, 0.0))
         * Mat4::from_rotation_x(0.1)
         * Mat4::from_rotation_z(std::f32::consts::PI);
-    info.position = crate::entity::components::Position::new(0.0, 0.0, 0.0);
+    info.position = eternal_core::components::Position::new(0.0, 0.0, 0.0);
     info.body_y_rot_deg = 195.0;
     info.head_y_rot_deg = 195.0;
     info.head_x_rot_deg = 0.0;
     info.walk_anim_pos = 0.0;
     info.walk_anim_speed = 0.0;
-    info.light = crate::renderer::chunk::block_lighter::LightLevels::FULL_BRIGHT;
+    info.light = eternal_terrain::chunk::block_lighter::LightLevels::FULL_BRIGHT;
     info.skip_cull = true;
     info.gui_pose = Some(gui_pose);
-    Some(crate::renderer::EntityPreview {
+    Some(eternal_render::renderer::EntityPreview {
         rect: portrait,
         info,
     })

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 
 /// How long a highlight takes to come up, and to go.
 const HOVER_IN: Duration = Duration::from_millis(80);

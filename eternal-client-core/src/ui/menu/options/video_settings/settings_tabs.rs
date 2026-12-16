@@ -9,8 +9,9 @@
 //! The options those screens drew but never did anything (High Contrast,
 //! Glint Speed and the like) are left out.
 
+use eternal_input::zoom::{Overlay, Settings, Transition, ZoomMode};
+
 use super::*;
-use crate::zoom::{Overlay, Settings, Transition, ZoomMode};
 
 /// Opens Key Binds from a row.
 pub const KEY_BINDS: &str = "Key Binds...";
@@ -367,7 +368,7 @@ impl MainMenu {
             .parent()
             .unwrap_or(&self.plugins_dir)
             .join("config")
-            .join(crate::zoom::SETTINGS_FILE)
+            .join(eternal_input::zoom::SETTINGS_FILE)
     }
 
     /// Saves `changed` if it differs from what's loaded, and hands it to
@@ -433,7 +434,7 @@ impl MainMenu {
         vec![plugins]
     }
 
-    /// The Zoom tab: Zoom's settings (`crate::zoom`).
+    /// The Zoom tab: Zoom's settings (`eternal_input::zoom`).
     pub fn zoom_groups(&mut self) -> Vec<Vec<Opt>> {
         let s = self.zoom_settings_now();
         let zoom = vec![

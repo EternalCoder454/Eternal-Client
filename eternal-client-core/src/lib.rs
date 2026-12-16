@@ -27,62 +27,12 @@ pub const APP_NAME: &str = "Eternal Client";
 /// The title screen's wordmark.
 pub const WORDMARK: &str = "Eternal";
 
-pub use eternal_client_services::account; // Eternal: in eternal-client-services (2026-12-16)
-pub use eternal_client_services::display_mode; /* Eternal: in eternal-client-services
-                                            * (2026-12-16) // Eternal */
-pub use eternal_input::input; // Eternal: in eternal-input (2026-12-16)
-#[cfg(test)]
-pub mod test_util; // Eternal: bindings (2026-12-15)
-pub use eternal_audio as audio;
-pub use eternal_core::attribute; // Eternal: in eternal-core (2026-12-15)
-pub use eternal_resources::assets; // Eternal: in eternal-resources // Eternal: its own crate (2026-12-15)
 pub mod benchmark;
-pub use eternal_client_services::dirs; // Eternal: in eternal-client-services (2026-12-16)
-pub use eternal_client_services::discord;
-pub use eternal_input::chat_component; /* Eternal: in eternal-input (2026-12-16) // Eternal: in eternal-text (2026-12-15), plus the client's key names */
-// Eternal: in eternal-client-services (2026-12-16)
 pub mod friends; // Eternal: friends services behind one trait
-// Eternal: crash reports, offered on the next launch.
-pub use eternal_client_services::crash_report; /* Eternal: in eternal-client-services
-                                                 * (2026-12-16) */
-// Eternal: the languages the Language screen offers.
-pub use eternal_client_services::lang_names; /* Eternal: in eternal-client-services
-                                               * (2026-12-16) */
-pub use eternal_client_services::logging; // Eternal: in eternal-client-services (2026-12-16)
-// Eternal: the Modrinth pack browser's data side (API, installs, markdown).
-pub use eternal_core::mob_effect; // Eternal: in eternal-core (2026-12-15)
-pub use eternal_game::entity; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_game::lang; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_modrinth as modrinth; // Eternal: its own crate (2026-12-15)
-pub use eternal_net_client::net; // Eternal: in eternal-net-client (2026-12-16)
-pub mod online; // Eternal
-pub use eternal_game::particle; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_game::physics; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_game::player;
-// Eternal: main-thread particle timing for test builds.
-pub use eternal_render::particle_probe; // Eternal: in eternal-render (2026-12-15) // Eternal: in eternal-game (2026-12-15)
-pub mod plugins;
-// Eternal: shrinks collections left mostly empty by an unload.
-// Eternal: opening a world's plugins is singleplayer-only.
-#[cfg_attr(not(feature = "singleplayer"), allow(dead_code))]
-pub use eternal_client_services::server_plugins; /* Eternal: in eternal-client-services
-                                                  * (2026-12-16) */
-pub use eternal_core::shrink;
-pub use eternal_game::recipe;
-pub use eternal_game::scoreboard; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_input::zoom; // Eternal: in eternal-input (2026-12-16)
-pub use eternal_render::renderer; // Eternal: in eternal-render (2026-12-15)
-pub use eternal_render::shaderpack;
-pub use eternal_resources as resources;
-pub use eternal_world::position; // Eternal: in eternal-world (2026-12-15) // Eternal: in eternal-render (2026-12-15) // Eternal: its own crate (2026-12-15)
 pub mod local_server; // Eternal: downloaded singleplayer servers
+pub mod online; // Eternal
+pub mod plugins;
 pub mod singleplayer;
-pub use eternal_game::tool; // Eternal: in eternal-game (2026-12-15)
-pub use eternal_game::trade; // Eternal: in eternal-game (2026-12-15)
 pub mod ui;
-pub use eternal_client_services::update; // Eternal: in eternal-client-services (2026-12-16)
-pub use eternal_game::user; // Eternal: in eternal-game (2026-12-15)
 pub mod util;
-pub use eternal_core::version; // Eternal: in eternal-core (2026-12-15)
-pub use eternal_net_client::voice; // Eternal: in eternal-net-client (2026-12-16) // Eternal
 pub mod world;

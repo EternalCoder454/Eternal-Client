@@ -6,6 +6,11 @@
 
 use std::time::Instant;
 
+use eternal_bake::item_model::ItemHolder;
+use eternal_game::player::inventory::item_resource_name;
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_game::recipe::RecipeBookState;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::{SLOT_SIZE, push_item_glyph, push_stack_tooltip};
@@ -13,11 +18,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, SlotCtx, gesture_result, push_cursor_stack,
     push_panel,
 };
-use crate::player::inventory::item_resource_name;
-use crate::player::menu_click::ContainerKind;
-use crate::recipe::RecipeBookState;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::world::block::item_model::ItemHolder;
 
 /// `StonecutterScreen.RECIPES_X` and `RECIPES_Y`.
 const RECIPES_ORIGIN: (f32, f32) = (52.0, 14.0);
@@ -143,7 +143,7 @@ pub fn build_stonecutter(
     data: &mut [i16],
     title: &str,
     state: &mut StonecutterState,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced_tooltips: bool,
     cursor_item: &ItemStack,
     drag: &mut Option<DragState>,

@@ -4,19 +4,19 @@
 
 use std::time::{Duration, Instant};
 
+use eternal_input::chat_component::{ClickEvent, Component, ComponentText};
+use eternal_input::input::KeyBindings;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text::{TextSpan, format_component_spans};
 use pomme_item::ItemStack;
 use pomme_item::components::{WritableBookContent, WrittenBookContent};
 
-use crate::chat_component::{ClickEvent, Component, ComponentText};
-use crate::input::KeyBindings;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::book_extras::{self, Found, History, Snapshot};
 use crate::ui::book_files;
 use crate::ui::book_format::{self, Format};
 use crate::ui::book_spread::{self as spread};
 use crate::ui::chat::{StyleHitRegion, push_hit_regions, push_hover_tooltip, style_at, wrap_spans};
 use crate::ui::common::{self, FIELD_SELECTION, FONT_SIZE, hit_test, push_button};
-use crate::ui::text::{TextSpan, format_component_spans};
 use crate::ui::text_edit::{
     ClipboardAccess, MultilineField, SystemClipboard, TextInputEvent, caret_visible, split_lines,
 };
@@ -357,7 +357,7 @@ impl BookView {
             if number >= page_count || (self.pages.is_empty() && side > 0) {
                 continue;
             }
-            let indicator = crate::lang::translate("book.pageIndicator")
+            let indicator = eternal_text::lang::translate("book.pageIndicator")
                 .unwrap_or("Page %1$s of %2$s")
                 .replace("%1$s", &(number + 1).to_string())
                 .replace("%2$s", &page_count.to_string());
@@ -428,8 +428,8 @@ impl BookView {
         // The menu buttons under the page: Done, and a lectern's Take Book.
         let gui_w = common::gui_size(screen_w, gs);
         let menu_top = (top + spread::IMAGE + 12.0) * gs;
-        let done = crate::lang::translate("gui.done").unwrap_or("Done");
-        let take = crate::lang::translate("lectern.take_book").unwrap_or("Take Book");
+        let done = eternal_text::lang::translate("gui.done").unwrap_or("Done");
+        let take = eternal_text::lang::translate("lectern.take_book").unwrap_or("Take Book");
         let mut buttons = vec![];
         if self.lectern && may_build {
             let half = (gui_w / 2.0).floor();
@@ -1097,7 +1097,7 @@ impl BookEdit {
             });
         };
         let tr = |key: &'static str, fallback: &'static str| {
-            crate::lang::translate(key).unwrap_or(fallback)
+            eternal_text::lang::translate(key).unwrap_or(fallback)
         };
         if self
             .note
@@ -1475,7 +1475,7 @@ impl BookEdit {
             });
         };
         let tr = |key: &'static str, fallback: &'static str| {
-            crate::lang::translate(key).unwrap_or(fallback)
+            eternal_text::lang::translate(key).unwrap_or(fallback)
         };
         let (lx, rx) = (spread::TEXT_X[0], spread::TEXT_X[1]);
         let centered = |s: &str, x: f32| x + (TEXT_WIDTH - width(s)) / 2.0;

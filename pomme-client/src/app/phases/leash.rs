@@ -2,16 +2,16 @@
 //! segments with alternating shades, running from a leashed mob to its
 //! holder, lit by the light at either end.
 
+use eternal_game::entity::dimensions::EntityDimensions;
+use eternal_models::entity_model::pack_normal;
+use eternal_render::renderer::pipelines::custom_geometry::{
+    CustomQuad, CustomRender, CustomTexture, CustomVertex,
+};
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{DVec3, Vec3};
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::entity::dimensions::EntityDimensions;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::pack_normal;
-use crate::renderer::pipelines::custom_geometry::{
-    CustomQuad, CustomRender, CustomTexture, CustomVertex,
-};
 
 const SEGMENTS: u32 = 24;
 /// A light grey opaque texel of the fishing hook texture, which carries the

@@ -212,7 +212,7 @@ impl ChatState {
             // `ClientboundCustomChatCompletions` entries.
             let typed = &value[..cursor.min(value.len())];
             let start = last_word_index(typed);
-            let list = crate::world::server_state::matching_completions(
+            let list = eternal_game::world::server_state::matching_completions(
                 &self.custom_completions,
                 &typed[start..],
             )

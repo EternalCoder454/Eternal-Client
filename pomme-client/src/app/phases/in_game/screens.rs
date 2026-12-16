@@ -17,11 +17,11 @@ pub(super) fn container_screens(
     elements: &mut Vec<MenuElement>,
     (sw, sh, gs): (f32, f32, f32),
     partial_tick: f32,
-    text_events: &[crate::ui::text_edit::TextInputEvent],
+    text_events: &[eternal_client_core::ui::text_edit::TextInputEvent],
     dialog_open: bool,
-    player_preview: &mut Option<crate::renderer::PlayerPreview>,
-    book_preview: &mut Option<crate::renderer::BookPreview>,
-    entity_preview: &mut Option<crate::renderer::EntityPreview>,
+    player_preview: &mut Option<eternal_render::renderer::PlayerPreview>,
+    book_preview: &mut Option<eternal_render::renderer::BookPreview>,
+    entity_preview: &mut Option<eternal_render::renderer::EntityPreview>,
     mount_portrait: &mut Option<([f32; 4], f32, i32)>,
     screen_pointer: &mut bool,
     close_inventory: &mut bool,
@@ -40,10 +40,12 @@ pub(super) fn container_screens(
         let raw_right = core.input.right_just_pressed();
         // Eternal: Mouse Tweaks' options for this frame (`ui/mouse_tweaks.rs`).
         {
-            use crate::ui::mouse_tweaks;
+            use eternal_client_core::ui::mouse_tweaks;
             let c = &core.menu.controls;
             let on_hypixel = !game.singleplayer
-                && crate::app::input::inv_move::is_hypixel(&crate::net::connection::last_server());
+                && crate::app::input::inv_move::is_hypixel(
+                    &eternal_net_client::net::connection::last_server(),
+                );
             mouse_tweaks::configure(mouse_tweaks::Settings {
                 rmb_drag: c.mt_rmb_drag,
                 lmb_drag: c.mt_lmb_drag,
@@ -58,7 +60,7 @@ pub(super) fn container_screens(
         }
         let recipe_context = if game.inventory_open {
             Some((
-                crate::ui::recipe_book::RecipeBookScreenSpec::player(0),
+                eternal_client_core::ui::recipe_book::RecipeBookScreenSpec::player(0),
                 game.player.inventory.slots().to_vec(),
             ))
         } else {
@@ -66,11 +68,13 @@ pub(super) fn container_screens(
                 .as_ref()
                 .and_then(|container| match container.screen {
                     ContainerScreen::CraftingTable => Some((
-                        crate::ui::recipe_book::RecipeBookScreenSpec::crafting_table(container.id),
+                        eternal_client_core::ui::recipe_book::RecipeBookScreenSpec::crafting_table(
+                            container.id,
+                        ),
                         container.slots.clone(),
                     )),
                     ContainerScreen::Furnace(variant) => Some((
-                        crate::ui::recipe_book::RecipeBookScreenSpec::furnace(
+                        eternal_client_core::ui::recipe_book::RecipeBookScreenSpec::furnace(
                             container.id,
                             variant.recipe_book_type(),
                         ),
@@ -90,7 +94,7 @@ pub(super) fn container_screens(
                     .input
                     .key_just_pressed(winit::keyboard::KeyCode::NumpadEnter));
         let recipe_frame = recipe_context.as_ref().map(|(spec, slots)| {
-            crate::ui::recipe_book::handle_input(
+            eternal_client_core::ui::recipe_book::handle_input(
                 &mut game.recipe_book_ui,
                 &mut game.recipe_book,
                 &connection.packet_tx,
@@ -114,7 +118,7 @@ pub(super) fn container_screens(
             .is_some_and(|((spec, _), frame)| {
                 frame.consumed_left_click
                     || frame.consumed_right_click
-                    || crate::ui::recipe_book::click_hits_book(
+                    || eternal_client_core::ui::recipe_book::click_hits_book(
                         &game.recipe_book,
                         spec.kind,
                         sw,
@@ -128,7 +132,7 @@ pub(super) fn container_screens(
         let keys_live = !game.wants_text_input();
         let menu_scroll = core.input.consume_menu_scroll_xy();
         let bundle_scrolls = bundle_takes_scroll(game);
-        let input = crate::ui::container::ContainerInput {
+        let input = eternal_client_core::ui::container::ContainerInput {
             left_pressed: raw_left && !book_blocks_pointer,
             right_pressed: raw_right && !book_blocks_pointer,
             mouse_pressed: core.input.mouse_just_pressed() && !book_blocks_pointer,
@@ -136,7 +140,7 @@ pub(super) fn container_screens(
             left_held: core.input.left_held() && !book_blocks_pointer,
             right_held: core.input.right_held() && !book_blocks_pointer,
             middle_held: core.input.action_held(Action::PickBlock) && !book_blocks_pointer,
-            creative: crate::player::is_creative(game.player.game_mode),
+            creative: eternal_game::player::is_creative(game.player.game_mode),
             cursor_moved: core.input.cursor_moved_this_frame(),
             middle_pressed: core
                 .input
@@ -160,7 +164,7 @@ pub(super) fn container_screens(
         if let Some(c) = &mut game.open_container
             && let Some(state) = &mut c.anvil
             && let Some(name) =
-                crate::ui::anvil::update_rename(state, &c.slots, &text_events, &|s| {
+                eternal_client_core::ui::anvil::update_rename(state, &c.slots, &text_events, &|s| {
                     gfx.renderer.menu_text_width(s, common::FONT_SIZE)
                 })
         {
@@ -180,25 +184,26 @@ pub(super) fn container_screens(
             let cursor = core.input.cursor_pos();
             match game.open_container.as_ref().map(|c| (c.screen, &c.data)) {
                 Some((ContainerScreen::CraftingTable, _)) => {
-                    crate::ui::crafting_table::push_crafting_table_background(
+                    eternal_client_core::ui::crafting_table::push_crafting_table_background(
                         elements, sw, sh, gs, 0.0,
                     );
                 }
                 Some((ContainerScreen::Furnace(variant), data)) => {
-                    crate::ui::furnace::push_furnace_background(
+                    eternal_client_core::ui::furnace::push_furnace_background(
                         elements, sw, sh, gs, variant, data, 0.0,
                     );
                 }
                 _ => {
-                    let (_, preview) = crate::ui::inventory::push_inventory_background(
-                        elements,
-                        sw,
-                        sh,
-                        gs,
-                        0.0,
-                        cursor,
-                        &game.player.inventory,
-                    );
+                    let (_, preview) =
+                        eternal_client_core::ui::inventory::push_inventory_background(
+                            elements,
+                            sw,
+                            sh,
+                            gs,
+                            0.0,
+                            cursor,
+                            &game.player.inventory,
+                        );
                     elements.append(&mut effects);
                     *player_preview = Some(preview);
                 }
@@ -206,40 +211,44 @@ pub(super) fn container_screens(
             (false, Vec::new(), None, false)
         } else if let Some(container) = &mut game.open_container {
             let result = match container.screen {
-                ContainerScreen::CraftingTable => crate::ui::crafting_table::build_crafting_table(
-                    elements,
-                    sw,
-                    sh,
-                    core.input.cursor_pos(),
-                    &input,
-                    &container.slots,
-                    &container.title,
-                    &game.cursor_item,
-                    &mut game.inv_drag,
-                    &mut game.inv_last_click,
-                    gs,
-                    main_x_offset,
-                    recipe_book_visible.then_some(&mut deferred_recipe_cursor),
-                ),
-                ContainerScreen::Furnace(variant) => crate::ui::furnace::build_furnace(
-                    elements,
-                    sw,
-                    sh,
-                    core.input.cursor_pos(),
-                    &input,
-                    variant,
-                    &container.slots,
-                    &container.data,
-                    &container.title,
-                    &game.cursor_item,
-                    &mut game.inv_drag,
-                    &mut game.inv_last_click,
-                    gs,
-                    main_x_offset,
-                    recipe_book_visible.then_some(&mut deferred_recipe_cursor),
-                    &|t, s| gfx.renderer.menu_text_width(t, s),
-                ),
-                ContainerScreen::Chest { rows } => crate::ui::chest::build_chest(
+                ContainerScreen::CraftingTable => {
+                    eternal_client_core::ui::crafting_table::build_crafting_table(
+                        elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        &container.slots,
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                        main_x_offset,
+                        recipe_book_visible.then_some(&mut deferred_recipe_cursor),
+                    )
+                }
+                ContainerScreen::Furnace(variant) => {
+                    eternal_client_core::ui::furnace::build_furnace(
+                        elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        variant,
+                        &container.slots,
+                        &container.data,
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                        main_x_offset,
+                        recipe_book_visible.then_some(&mut deferred_recipe_cursor),
+                        &|t, s| gfx.renderer.menu_text_width(t, s),
+                    )
+                }
+                ContainerScreen::Chest { rows } => eternal_client_core::ui::chest::build_chest(
                     elements,
                     sw,
                     sh,
@@ -255,7 +264,7 @@ pub(super) fn container_screens(
                 ),
                 ContainerScreen::ShulkerBox
                 | ContainerScreen::Hopper
-                | ContainerScreen::Dispenser => crate::ui::chest::build_grid_screen(
+                | ContainerScreen::Dispenser => eternal_client_core::ui::chest::build_grid_screen(
                     elements,
                     sw,
                     sh,
@@ -270,17 +279,36 @@ pub(super) fn container_screens(
                     gs,
                     &|t, s| gfx.renderer.menu_text_width(t, s),
                 ),
-                ContainerScreen::BrewingStand => crate::ui::brewing_stand::build_brewing_stand(
+                ContainerScreen::BrewingStand => {
+                    eternal_client_core::ui::brewing_stand::build_brewing_stand(
+                        elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        &container.slots,
+                        &container.data,
+                        // 26.3 added the total fuel and brew time data slots.
+                        eternal_core::version::session_protocol() >= 777,
+                        container.click_kind(&game.recipe_book),
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                        &|t, s| gfx.renderer.menu_text_width(t, s),
+                    )
+                }
+                ContainerScreen::Crafter => eternal_client_core::ui::crafter::build_crafter(
                     elements,
                     sw,
                     sh,
                     core.input.cursor_pos(),
                     &input,
+                    container.click_kind(&game.recipe_book),
                     &container.slots,
                     &container.data,
-                    // 26.3 added the total fuel and brew time data slots.
-                    crate::version::session_protocol() >= 777,
-                    container.click_kind(&game.recipe_book),
+                    eternal_game::player::is_spectator(game.player.game_mode),
                     &container.title,
                     &game.cursor_item,
                     &mut game.inv_drag,
@@ -288,24 +316,7 @@ pub(super) fn container_screens(
                     gs,
                     &|t, s| gfx.renderer.menu_text_width(t, s),
                 ),
-                ContainerScreen::Crafter => crate::ui::crafter::build_crafter(
-                    elements,
-                    sw,
-                    sh,
-                    core.input.cursor_pos(),
-                    &input,
-                    container.click_kind(&game.recipe_book),
-                    &container.slots,
-                    &container.data,
-                    crate::player::is_spectator(game.player.game_mode),
-                    &container.title,
-                    &game.cursor_item,
-                    &mut game.inv_drag,
-                    &mut game.inv_last_click,
-                    gs,
-                    &|t, s| gfx.renderer.menu_text_width(t, s),
-                ),
-                ContainerScreen::Anvil => crate::ui::anvil::build_anvil(
+                ContainerScreen::Anvil => eternal_client_core::ui::anvil::build_anvil(
                     elements,
                     sw,
                     sh,
@@ -316,7 +327,7 @@ pub(super) fn container_screens(
                     &container.title,
                     container.anvil.as_ref().expect("anvil screen has state"),
                     game.player.experience_level,
-                    crate::player::is_creative(game.player.game_mode),
+                    eternal_game::player::is_creative(game.player.game_mode),
                     &game.cursor_item,
                     &mut game.inv_drag,
                     &mut game.inv_last_click,
@@ -324,7 +335,7 @@ pub(super) fn container_screens(
                     &|t, s| gfx.renderer.menu_text_width(t, s),
                 ),
                 ContainerScreen::Smithing => {
-                    let result = crate::ui::smithing::build_smithing(
+                    let result = eternal_client_core::ui::smithing::build_smithing(
                         elements,
                         sw,
                         sh,
@@ -351,7 +362,7 @@ pub(super) fn container_screens(
                 ContainerScreen::Stonecutter => {
                     let scroll = if bundle_scrolls { 0.0 } else { menu_scroll.1 };
                     let kind = container.click_kind(&game.recipe_book);
-                    let result = crate::ui::stonecutter::build_stonecutter(
+                    let result = eternal_client_core::ui::stonecutter::build_stonecutter(
                         elements,
                         sw,
                         sh,
@@ -389,7 +400,7 @@ pub(super) fn container_screens(
                         .expect("merchant screen has state");
                     let keys = {
                         use winit::keyboard::KeyCode as Key;
-                        crate::ui::merchant::Keys {
+                        eternal_client_core::ui::merchant::Keys {
                             tab: core.input.key_just_pressed(Key::Tab),
                             shift: core.input.shift_held(),
                             up: core.input.key_just_pressed(Key::ArrowUp),
@@ -401,7 +412,7 @@ pub(super) fn container_screens(
                                 .any(|key| core.input.key_just_pressed(key)),
                         }
                     };
-                    let frame = crate::ui::merchant::build_merchant(
+                    let frame = eternal_client_core::ui::merchant::build_merchant(
                         elements,
                         sw,
                         sh,
@@ -437,38 +448,42 @@ pub(super) fn container_screens(
                     }
                     frame.container
                 }
-                ContainerScreen::Grindstone => crate::ui::workstation::build_grindstone(
-                    elements,
-                    sw,
-                    sh,
-                    core.input.cursor_pos(),
-                    &input,
-                    container.click_kind(&game.recipe_book),
-                    &container.slots,
-                    &container.title,
-                    &game.cursor_item,
-                    &mut game.inv_drag,
-                    &mut game.inv_last_click,
-                    gs,
-                ),
-                ContainerScreen::CartographyTable => crate::ui::workstation::build_cartography(
-                    elements,
-                    sw,
-                    sh,
-                    core.input.cursor_pos(),
-                    &input,
-                    container.click_kind(&game.recipe_book),
-                    &container.slots,
-                    &container.title,
-                    &game.cursor_item,
-                    &mut game.inv_drag,
-                    &mut game.inv_last_click,
-                    gs,
-                ),
+                ContainerScreen::Grindstone => {
+                    eternal_client_core::ui::workstation::build_grindstone(
+                        elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        container.click_kind(&game.recipe_book),
+                        &container.slots,
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                    )
+                }
+                ContainerScreen::CartographyTable => {
+                    eternal_client_core::ui::workstation::build_cartography(
+                        elements,
+                        sw,
+                        sh,
+                        core.input.cursor_pos(),
+                        &input,
+                        container.click_kind(&game.recipe_book),
+                        &container.slots,
+                        &container.title,
+                        &game.cursor_item,
+                        &mut game.inv_drag,
+                        &mut game.inv_last_click,
+                        gs,
+                    )
+                }
                 ContainerScreen::Loom => {
                     let scroll = if bundle_scrolls { 0.0 } else { menu_scroll.1 };
                     let kind = container.click_kind(&game.recipe_book);
-                    let frame = crate::ui::workstation::build_loom(
+                    let frame = eternal_client_core::ui::workstation::build_loom(
                         elements,
                         sw,
                         sh,
@@ -495,7 +510,7 @@ pub(super) fn container_screens(
                 }
                 ContainerScreen::Beacon => {
                     let kind = container.click_kind(&game.recipe_book);
-                    let frame = crate::ui::workstation::build_beacon(
+                    let frame = eternal_client_core::ui::workstation::build_beacon(
                         elements,
                         sw,
                         sh,
@@ -525,7 +540,7 @@ pub(super) fn container_screens(
                 }
                 ContainerScreen::Mount { columns, entity } => {
                     let kind = container.click_kind(&game.recipe_book);
-                    let frame = crate::ui::mount::build_mount(
+                    let frame = eternal_client_core::ui::mount::build_mount(
                         elements,
                         sw,
                         sh,
@@ -545,7 +560,7 @@ pub(super) fn container_screens(
                     frame.container
                 }
                 ContainerScreen::Enchantment => {
-                    let result = crate::ui::enchantment::build_enchantment(
+                    let result = eternal_client_core::ui::enchantment::build_enchantment(
                         elements,
                         sw,
                         sh,
@@ -561,7 +576,7 @@ pub(super) fn container_screens(
                         partial_tick,
                         &game.registries,
                         game.player.experience_level,
-                        crate::player::is_creative(game.player.game_mode),
+                        eternal_game::player::is_creative(game.player.game_mode),
                         &game.cursor_item,
                         &mut game.inv_drag,
                         &mut game.inv_last_click,
@@ -586,7 +601,7 @@ pub(super) fn container_screens(
                 result.pointer,
             )
         } else {
-            let result = crate::ui::inventory::build_inventory(
+            let result = eternal_client_core::ui::inventory::build_inventory(
                 elements,
                 sw,
                 sh,
@@ -616,7 +631,7 @@ pub(super) fn container_screens(
         }
 
         if let (Some((spec, _)), Some(frame)) = (recipe_context.as_ref(), recipe_frame) {
-            crate::ui::recipe_book::render(
+            eternal_client_core::ui::recipe_book::render(
                 elements,
                 &mut game.recipe_book_ui,
                 &game.recipe_book,
@@ -635,7 +650,7 @@ pub(super) fn container_screens(
                 } else {
                     &deferred_recipe_cursor
                 };
-                crate::ui::container::push_cursor_stack(
+                eternal_client_core::ui::container::push_cursor_stack(
                     elements,
                     cursor,
                     frame.panel_scale,
@@ -647,7 +662,7 @@ pub(super) fn container_screens(
         // Eternal: the search box, sorting and hotbar locks
         // (`ui/item_extras.rs`).
         let (clicked_outside, ops) = {
-            use crate::ui::item_extras;
+            use eternal_client_core::ui::item_extras;
             let mut ops = ops;
             let mut clicked_outside = clicked_outside;
             let search = item_extras::SearchInput {
@@ -662,7 +677,7 @@ pub(super) fn container_screens(
                 clicked_outside = false;
             }
             if input.middle_pressed
-                && !crate::player::is_creative(game.player.game_mode)
+                && !eternal_game::player::is_creative(game.player.game_mode)
                 && let Some(slot) = hovered
             {
                 let slots = game.menu_slots();
@@ -689,7 +704,9 @@ pub(super) fn container_screens(
                     .map_or(ContainerKind::Player, |c| c.click_kind(&game.recipe_book));
                 if item_extras::middle_click(slot, kind, slots, &game.cursor_item, container, main)
                 {
-                    ops.retain(|op| !matches!(op, crate::player::click::ClickOperation::Clone(_)));
+                    ops.retain(|op| {
+                        !matches!(op, eternal_game::player::click::ClickOperation::Clone(_))
+                    });
                 }
             }
             item_extras::filter_locked(&mut ops);
@@ -726,24 +743,24 @@ pub(super) fn container_screens(
                     )
                 );
                 let sides = match &game.open_container {
-                    None => Some(crate::ui::mouse_tweaks::Sides {
+                    None => Some(eternal_client_core::ui::mouse_tweaks::Sides {
                         above: 9..36,
                         below: 36..45,
                     }),
-                    Some(_) if storage => Some(crate::ui::mouse_tweaks::Sides {
+                    Some(_) if storage => Some(eternal_client_core::ui::mouse_tweaks::Sides {
                         above: 0..n.saturating_sub(36),
                         below: n.saturating_sub(36)..n,
                     }),
                     Some(_) => None,
                 };
                 if let Some(sides) = sides
-                    && !crate::player::is_creative(game.player.game_mode)
+                    && !eternal_game::player::is_creative(game.player.game_mode)
                 {
                     let kind = game
                         .open_container
                         .as_ref()
                         .map_or(ContainerKind::Player, |c| c.click_kind(&game.recipe_book));
-                    ops.extend(crate::ui::mouse_tweaks::wheel(
+                    ops.extend(eternal_client_core::ui::mouse_tweaks::wheel(
                         kind,
                         slots,
                         &game.cursor_item,
@@ -762,7 +779,7 @@ pub(super) fn container_screens(
         // Vanilla `onMouseClickAction`: a shift-click or number-key swap on a
         // bundle unselects it before the click goes out.
         for op in &ops {
-            use crate::player::click::{ClickOperation, QuickMoveClick};
+            use eternal_game::player::click::{ClickOperation, QuickMoveClick};
             let slot = match op {
                 ClickOperation::QuickMove(
                     QuickMoveClick::Left { slot } | QuickMoveClick::Right { slot },
@@ -777,7 +794,7 @@ pub(super) fn container_screens(
                     menu_id,
                     slot,
                     0,
-                    crate::ui::bundle::NO_SELECTION,
+                    eternal_game::player::bundle::NO_SELECTION,
                 );
             }
         }
@@ -803,7 +820,7 @@ pub(super) fn container_screens(
                 .get(usize::from(slot))
                 .and_then(pomme_item::ItemStack::as_present)
         {
-            crate::ui::common::push_stack_tooltip(
+            eternal_client_core::ui::common::push_stack_tooltip(
                 elements,
                 stack,
                 &game.registries,
@@ -815,7 +832,9 @@ pub(super) fn container_screens(
             );
         }
         if let Some(lines) = effect_tooltip {
-            crate::ui::common::push_tooltip_lines(elements, cursor, sw, sh, gs, lines);
+            eternal_client_core::ui::common::push_tooltip_lines(
+                elements, cursor, sw, sh, gs, lines,
+            );
         }
         core.input.clear_just_pressed_actions();
     }
@@ -835,9 +854,9 @@ pub(super) fn creative_screen(
     sw: f32,
     sh: f32,
     gs: f32,
-    text_events: &[crate::ui::text_edit::TextInputEvent],
+    text_events: &[eternal_client_core::ui::text_edit::TextInputEvent],
     dialog_open: bool,
-    player_preview: &mut Option<crate::renderer::PlayerPreview>,
+    player_preview: &mut Option<eternal_render::renderer::PlayerPreview>,
 ) {
     if game.creative_inventory_open && !dialog_open {
         eternal_gui::mark(&*elements, "screen.creative");
@@ -874,12 +893,12 @@ pub(super) fn creative_screen(
         let operator_tab =
             core.menu.controls.operator_items_tab && game.player.can_use_game_master_blocks();
         game.creative_state.set_operator_tab(operator_tab.then(|| {
-            crate::ui::creative_inventory::operator_stacks(
+            eternal_client_core::ui::creative_inventory::operator_stacks(
                 &game.registries,
                 &game.placeable_paintings,
             )
         }));
-        let action = crate::ui::creative_inventory::build_creative_inventory(
+        let action = eternal_client_core::ui::creative_inventory::build_creative_inventory(
             elements,
             &mut game.creative_state,
             sw,
@@ -910,9 +929,11 @@ pub(super) fn creative_screen(
         );
         game.finish_bundle_click(0, bundle, &core.audio);
         if let Some(lines) = effect_tooltip {
-            crate::ui::common::push_tooltip_lines(elements, cursor, sw, sh, gs, lines);
+            eternal_client_core::ui::common::push_tooltip_lines(
+                elements, cursor, sw, sh, gs, lines,
+            );
         }
-        *player_preview = crate::ui::creative_inventory::player_preview(
+        *player_preview = eternal_client_core::ui::creative_inventory::player_preview(
             &game.creative_state,
             sw,
             sh,
@@ -921,11 +942,14 @@ pub(super) fn creative_screen(
             gs,
         );
         match action {
-            crate::ui::creative_inventory::CreativeAction::SetSlot(slot_num, item) => {
+            eternal_client_core::ui::creative_inventory::CreativeAction::SetSlot(
+                slot_num,
+                item,
+            ) => {
                 set_creative_slot(game, connection, slot_num, item);
                 broadcast_creative_slots(game, connection);
             }
-            crate::ui::creative_inventory::CreativeAction::SetSlots(items) => {
+            eternal_client_core::ui::creative_inventory::CreativeAction::SetSlots(items) => {
                 for (slot_num, item) in items {
                     set_creative_slot(game, connection, slot_num, item);
                 }
@@ -935,11 +959,11 @@ pub(super) fn creative_screen(
             // then the slot it left.
             // TODO: vanilla's client `LivingEntity.drop` also starts the local
             // arm swing; only the packet is sent here, as for the world drop.
-            crate::ui::creative_inventory::CreativeAction::DropItem(item) => {
+            eternal_client_core::ui::creative_inventory::CreativeAction::DropItem(item) => {
                 send_use_swing(&connection.packet_tx, InteractionHand::MainHand);
                 drop_creative_item(game, connection, item);
             }
-            crate::ui::creative_inventory::CreativeAction::DropSlot {
+            eternal_client_core::ui::creative_inventory::CreativeAction::DropSlot {
                 slot,
                 dropped,
                 remaining,
@@ -948,7 +972,7 @@ pub(super) fn creative_screen(
                 drop_creative_item(game, connection, dropped);
                 set_creative_slot(game, connection, slot, remaining);
             }
-            crate::ui::creative_inventory::CreativeAction::None => {}
+            eternal_client_core::ui::creative_inventory::CreativeAction::None => {}
         }
         bundle_slot_hover(
             elements,
@@ -992,7 +1016,7 @@ pub(super) fn game_menus(
         // Eternal: the Social Interactions screen lists the tab list's players.
         if core.menu.is_social_screen() {
             core.menu.set_social_players(
-                crate::ui::social::online_players(&game.tab_list),
+                eternal_client_core::ui::social::online_players(&game.tab_list),
                 core.user.uuid,
             );
         }
@@ -1083,7 +1107,7 @@ pub(super) fn game_menus(
             PauseScreen::Advancements | PauseScreen::Statistics
         ) {
             let (_, scroll) = core.input.consume_menu_scroll_xy();
-            let input = crate::ui::progress::ProgressInput {
+            let input = eternal_client_core::ui::progress::ProgressInput {
                 cursor,
                 clicked,
                 held: core.input.left_held(),
@@ -1097,7 +1121,7 @@ pub(super) fn game_menus(
                 {
                     game.server.pending_tab = Some(tab);
                 }
-                crate::ui::progress::build_advancements(
+                eternal_client_core::ui::progress::build_advancements(
                     elements,
                     sw,
                     sh,
@@ -1107,7 +1131,7 @@ pub(super) fn game_menus(
                     &mut game.progress,
                 )
             } else {
-                crate::ui::progress::build_statistics(
+                eternal_client_core::ui::progress::build_statistics(
                     elements,
                     sw,
                     sh,
@@ -1116,7 +1140,7 @@ pub(super) fn game_menus(
                     &mut game.progress,
                 )
             };
-            if action == crate::ui::progress::ProgressAction::Back {
+            if action == eternal_client_core::ui::progress::ProgressAction::Back {
                 *pause_action = PauseAction::Back;
             }
         } else {
@@ -1132,7 +1156,7 @@ pub(super) fn game_menus(
                 game.singleplayer,
                 // Eternal: Benchmark only with developer tools on.
                 core.menu.dev_tools,
-                crate::online::lan_port() != 0,
+                eternal_client_core::online::lan_port() != 0,
             );
         }
         core.input.clear_just_pressed_actions();
@@ -1178,18 +1202,20 @@ pub(super) fn hud(
             // Eternal: the spyglass scope and the powder snow outline.
             {
                 let scoping = gfx.renderer.is_first_person() && game.interaction.is_scoping();
-                let scale = crate::ui::camera_overlays::scope_scale(scoping);
+                let scale = eternal_client_core::ui::camera_overlays::scope_scale(scoping);
                 scoping.then_some(scale)
             },
-            crate::ui::camera_overlays::percent_frozen(game.player.ticks_frozen),
-            crate::ui::camera_overlays::nausea_strength(game.player.effects.duration("nausea")),
-            crate::ui::camera_overlays::low_health_strength(
+            eternal_client_core::ui::camera_overlays::percent_frozen(game.player.ticks_frozen),
+            eternal_client_core::ui::camera_overlays::nausea_strength(
+                game.player.effects.duration("nausea"),
+            ),
+            eternal_client_core::ui::camera_overlays::low_health_strength(
                 core.menu.low_health_warning,
                 game.player.health,
                 game.player.max_health,
             ),
         );
-        let is_survival = crate::player::is_survival(game.player.game_mode);
+        let is_survival = eternal_game::player::is_survival(game.player.game_mode);
         let air_bubbles = hud::air_bubbles(game.player.air_supply, game.player.eyes_in_water)
             .filter(|_| is_survival);
         // The pop sound only plays while the bubbles render (HUD visible).
@@ -1243,7 +1269,7 @@ pub(super) fn hud(
         let show_locator = matches!(bar_choice, BarChoice::Locator);
         let locator_dots = if show_locator {
             let (yaw_deg, pitch_deg) = gfx.renderer.camera_effective_look_deg();
-            let cam = crate::world::waypoints::WaypointCamera {
+            let cam = eternal_game::world::waypoints::WaypointCamera {
                 position: gfx.renderer.camera_render_position(),
                 yaw_deg,
                 pitch_deg,
@@ -1287,7 +1313,8 @@ pub(super) fn hud(
         // weapon is slow enough to matter (delay > 5).
         // TODO: vanilla also skips it when the active item's ATTACK_RANGE
         // component says the hit is out of range (spears).
-        let delay = crate::player::interaction::attack_strength_delay(&game.player.attributes);
+        let delay =
+            eternal_game::player::interaction::attack_strength_delay(&game.player.attributes);
         let scale = game.interaction.attack_strength_scale(delay);
         let show_full = scale >= 1.0
             && delay > 5.0
@@ -1296,15 +1323,15 @@ pub(super) fn hud(
                     .entity_store
                     .living
                     .get(&hit.entity_id)
-                    .is_some_and(|e| !crate::entity::is_boat(e.entity_type) && e.health > 0.0));
+                    .is_some_and(|e| !eternal_game::entity::is_boat(e.entity_type) && e.health > 0.0));
         let attack = hud::AttackIndicatorState {
             mode: core.menu.attack_indicator,
             scale,
             show_full,
         };
         eternal_gui::mark(&*elements, "hud");
-        if crate::player::is_spectator(game.player.game_mode) {
-            crate::ui::spectator_menu::build_spectator_menu(
+        if eternal_game::player::is_spectator(game.player.game_mode) {
+            eternal_client_core::ui::spectator_menu::build_spectator_menu(
                 elements,
                 &mut game.spectator,
                 &game.tab_list,
@@ -1315,7 +1342,7 @@ pub(super) fn hud(
             );
         }
         // Eternal: Hotbar Height, read by the HUD and chat.
-        crate::ui::raised::set(core.menu.hotbar_height);
+        eternal_client_core::ui::raised::set(core.menu.hotbar_height);
         hud::build_hud(
             elements,
             sw,
@@ -1345,8 +1372,9 @@ pub(super) fn hud(
             &|spans, s| gfx.renderer.menu_spans_width(spans, s),
             &game.scoreboard,
             &game.player.effects,
-            game.effects_screen_panel(sw, sh, gs)
-                .is_some_and(|panel| crate::ui::effects_in_inventory::can_see_effects(&panel, sw)),
+            game.effects_screen_panel(sw, sh, gs).is_some_and(|panel| {
+                eternal_client_core::ui::effects_in_inventory::can_see_effects(&panel, sw)
+            }),
             &game.boss_bars,
             game.show_debug,
             // Eternal: "first person" here only gates the crosshair,
@@ -1368,7 +1396,11 @@ pub(super) fn hud(
                 height: sh,
                 gs,
             };
-            crate::ui::touch_controls::build_touch_controls(elements, &layout, core.input.touch());
+            eternal_client_core::ui::touch_controls::build_touch_controls(
+                elements,
+                &layout,
+                core.input.touch(),
+            );
         }
     }
 }
@@ -1410,7 +1442,7 @@ pub(super) fn chat_overlay(
         eternal_gui::mark(&*elements, "chat");
         let chat_action = game.chat.build(
             elements,
-            crate::ui::chat::ChatBuildContext {
+            eternal_client_core::ui::chat::ChatBuildContext {
                 screen_w: sw,
                 screen_h: sh,
                 gui_scale: gs,
@@ -1440,7 +1472,7 @@ pub(super) fn chat_overlay(
                 20.0 * gs,
                 gs,
                 common::FONT_SIZE * gs,
-                crate::lang::translate("multiplayer.stopSleeping").unwrap_or("Leave Bed"),
+                eternal_text::lang::translate("multiplayer.stopSleeping").unwrap_or("Leave Bed"),
                 true,
             );
             if hovered && core.input.left_just_pressed() && !chat_takes_click {
@@ -1505,7 +1537,7 @@ pub(super) fn chunk_load_results(
             ),
             "Saved to chunk_load.json".to_string(),
         ];
-        if crate::benchmark::is_debug_build() {
+        if eternal_client_core::benchmark::is_debug_build() {
             lines.push("Debug build - frame times are not representative".to_string());
         }
         let json = serde_json::to_string_pretty(result).unwrap_or_default();

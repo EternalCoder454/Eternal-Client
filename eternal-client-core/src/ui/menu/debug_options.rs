@@ -1,9 +1,10 @@
 //! Vanilla `DebugOptionsScreen`, opened with F3 + F6: each debug entry's
 //! status, the two profiles, and a search over entry paths.
 
+use eternal_text::text_span::TextSpan;
+
 use super::*;
 use crate::ui::debug_entries::{self, DebugEntryStatus, DebugProfile};
-use crate::ui::text::TextSpan;
 
 const TITLE: &str = "Debug Options";
 const WARNING: &str = "These options are for testing purposes only. They may slow down your \
@@ -74,7 +75,7 @@ impl MainMenu {
 
         // The header's column, centred in it: the title row (a spacer, the
         // title and the search box) and the warning below.
-        let warning = crate::ui::text::wrap_plain(WARNING, LIST_ROW_W, |ch| {
+        let warning = eternal_text::text::wrap_plain(WARNING, LIST_ROW_W, |ch| {
             text_width_fn(ch.encode_utf8(&mut [0; 4]), common::FONT_SIZE)
         });
         let column_h = common::BTN_H + GAP + (common::LINE_HEIGHT as usize * warning.len()) as f32;

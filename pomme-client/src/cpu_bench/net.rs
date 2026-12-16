@@ -8,12 +8,12 @@ use aes::Aes128;
 use aes::cipher::inout::InOutBuf;
 use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use criterion::{Criterion, Throughput};
+use eternal_net_client::net::{crypt, frame};
+use eternal_world::block::BlockStateTable;
 use pomme_protocol::wire::write_varint;
 
 use super::chunk_decode::scene_frame;
 use super::fixtures::Scene;
-use crate::net::{crypt, frame};
-use crate::world::block::BlockStateTable;
 
 pub fn bench(c: &mut Criterion, block_state_table: BlockStateTable) {
     bench_split(c);

@@ -27,7 +27,7 @@ pub(super) fn scroll_wheel(accumulated: &mut (f32, f32), (x, y): (f32, f32)) -> 
 /// naming the slot `packet_offset` on from `slot` (see [`bundle_slot_hover`]).
 pub(super) fn toggle_bundle_selection(
     game: &mut GameState,
-    sender: &crate::net::sender::PacketSender,
+    sender: &eternal_game::net::sender::PacketSender,
     menu: i32,
     slot: u16,
     packet_offset: u16,
@@ -43,7 +43,7 @@ pub(super) fn is_bundle_slot(game: &GameState, slot: u16) -> bool {
     game.menu_slots()
         .get(usize::from(slot))
         .and_then(pomme_item::ItemStack::as_present)
-        .is_some_and(crate::ui::bundle::is_bundle)
+        .is_some_and(eternal_game::player::bundle::is_bundle)
 }
 
 /// `AbstractContainerScreen.mouseScrolled`: a hovered bundle with items to
@@ -58,9 +58,9 @@ pub(super) fn shown_bundle_items(game: &GameState, slot: u16) -> usize {
     game.menu_slots()
         .get(usize::from(slot))
         .and_then(pomme_item::ItemStack::as_present)
-        .and_then(crate::ui::bundle::contents)
+        .and_then(eternal_game::player::bundle::contents)
         .map_or(0, |contents| {
-            crate::ui::bundle::shown_count(contents.items.len())
+            eternal_game::player::bundle::shown_count(contents.items.len())
         })
 }
 
@@ -75,8 +75,8 @@ pub(super) fn shown_bundle_items(game: &GameState, slot: u16) -> usize {
 pub(super) fn bundle_slot_hover(
     elements: &mut Vec<MenuElement>,
     game: &mut GameState,
-    sender: &crate::net::sender::PacketSender,
-    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    sender: &eternal_game::net::sender::PacketSender,
+    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
     menu_id: i32,
     hovered: Option<u16>,
     packet_offset: u16,
@@ -84,7 +84,7 @@ pub(super) fn bundle_slot_hover(
     scroll: (f32, f32),
     (cursor, sw, sh, gs): ((f32, f32), f32, f32, f32),
 ) -> bool {
-    use crate::ui::bundle::{self, NO_SELECTION};
+    use eternal_client_core::ui::bundle::{self, NO_SELECTION};
     if let Some((menu, slot, _)) = game.bundle_hovered
         && menu == menu_id
         && Some(slot) != hovered
@@ -125,7 +125,7 @@ pub(super) fn bundle_slot_hover(
 }
 
 pub(super) fn send_bundle_selection(
-    sender: &crate::net::sender::PacketSender,
+    sender: &eternal_game::net::sender::PacketSender,
     slot: u16,
     selected: i32,
 ) {
@@ -184,7 +184,7 @@ pub(super) fn send_creative_slot(
     slot_num: u16,
     item: pomme_item::ItemStack,
 ) -> bool {
-    if !crate::player::is_creative(game.player.game_mode) {
+    if !eternal_game::player::is_creative(game.player.game_mode) {
         return false;
     }
     connection.packet_tx.send(GamePacket::SetCreativeModeSlot {
@@ -200,11 +200,13 @@ pub(super) fn send_creative_slot(
 pub(crate) fn send_container_clicks(
     game: &mut GameState,
     connection: &ConnectionHandle,
-    audio: &crate::audio::AudioEngine,
-    ops: Vec<crate::player::click::ClickOperation>,
+    audio: &eternal_audio::AudioEngine,
+    ops: Vec<eternal_game::player::click::ClickOperation>,
 ) {
-    use crate::player::click::{ClickOperation, QuickCraftClick, QuickCraftKind, QuickCraftStatus};
-    use crate::player::menu_click;
+    use eternal_game::player::click::{
+        ClickOperation, QuickCraftClick, QuickCraftKind, QuickCraftStatus,
+    };
+    use eternal_game::player::menu_click;
 
     let (container_id, state_id) = match &game.open_container {
         Some(c) => (c.id, c.state_id),
@@ -215,7 +217,7 @@ pub(crate) fn send_container_clicks(
     let mut drag_slots: Vec<u16> = Vec::new();
     for op in &ops {
         // Eternal: so a server answer to this click is counted.
-        crate::player::click_sync::note_click(container_id);
+        eternal_game::player::click_sync::note_click(container_id);
         crafter_slot_clicked(game, connection, audio, op);
         // After the toggle, so a re-enabled crafter slot takes the click.
         let kind = game
@@ -266,7 +268,7 @@ pub(crate) fn send_container_clicks(
                         game.menu_slots(),
                         &mut cursor,
                         other,
-                        crate::player::is_creative(game.player.game_mode),
+                        eternal_game::player::is_creative(game.player.game_mode),
                         &mut bundle,
                     )
                 });
@@ -292,7 +294,7 @@ pub(crate) fn send_container_clicks(
         if drops {
             send_use_swing(&connection.packet_tx, InteractionHand::MainHand);
         }
-        let hashed = |item| crate::net::item_codec::hashed_stack(item, &game.registries);
+        let hashed = |item| eternal_game::net::item_codec::hashed_stack(item, &game.registries);
         connection
             .packet_tx
             .send(GamePacket::ContainerClick(ContainerClick {
@@ -317,16 +319,18 @@ pub(crate) fn send_container_clicks(
 pub(super) fn crafter_slot_clicked(
     game: &mut GameState,
     connection: &ConnectionHandle,
-    audio: &crate::audio::AudioEngine,
-    op: &crate::player::click::ClickOperation,
+    audio: &eternal_audio::AudioEngine,
+    op: &eternal_game::player::click::ClickOperation,
 ) {
-    use crate::player::click::{ClickOperation, PickupClick};
-    use crate::ui::crafter::{GRID_SLOTS, slot_disabled};
+    use eternal_client_core::ui::crafter::{GRID_SLOTS, slot_disabled};
+    use eternal_game::player::click::{ClickOperation, PickupClick};
 
     let Some(c) = &mut game.open_container else {
         return;
     };
-    if c.screen != ContainerScreen::Crafter || crate::player::is_spectator(game.player.game_mode) {
+    if c.screen != ContainerScreen::Crafter
+        || eternal_game::player::is_spectator(game.player.game_mode)
+    {
         return;
     }
     let (slot, enable) = match op {
@@ -372,8 +376,8 @@ pub(super) fn crafter_slot_clicked(
         });
     // `player.playSound`: a local sound at the player, in the players source.
     audio.play_world_sound(
-        &crate::audio::SoundRef::event("ui.button.click"),
-        crate::audio::CATEGORY_PLAYERS,
+        &eternal_audio::SoundRef::event("ui.button.click"),
+        eternal_audio::CATEGORY_PLAYERS,
         game.player.position,
         0.4,
         if enable { 1.0 } else { 0.75 },

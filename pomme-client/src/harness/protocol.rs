@@ -3,14 +3,14 @@
 
 use std::path::PathBuf;
 
+use eternal_client_core::ui::pause::PauseScreen;
+use eternal_render::renderer::pipelines::entity_renderer::{
+    CAT_VARIANT_ORDER, CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER,
+};
 use pomme_item::ItemStack;
 use serde::{Deserialize, Serialize};
 
 use crate::app::phases::in_game::GameState;
-use crate::renderer::pipelines::entity_renderer::{
-    CAT_VARIANT_ORDER, CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER,
-};
-use crate::ui::pause::PauseScreen;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -186,11 +186,12 @@ pub struct OptionSet {
     /// Chunk Fade in seconds, 0 (none) to 2, in twentieths.
     pub chunk_fade: Option<f32>,
     /// Reduce fps when: `minimized` or `afk`.
-    pub inactivity_fps_limit: Option<crate::ui::menu::InactivityFpsLimit>,
+    pub inactivity_fps_limit: Option<eternal_client_core::ui::menu::InactivityFpsLimit>,
     /// Eternal: Unfocused FPS: `off`, `15`, `30` or `60`.
-    pub unfocused_fps: Option<crate::ui::menu::UnfocusedFps>,
+    pub unfocused_fps: Option<eternal_client_core::ui::menu::UnfocusedFps>,
     /// Skin Customization toggles to set, shown or not, by part.
-    pub skin_parts: Option<std::collections::BTreeMap<crate::player::PlayerModelPart, bool>>,
+    pub skin_parts:
+        Option<std::collections::BTreeMap<eternal_models::entity_model::PlayerModelPart, bool>>,
     /// GUI Scale: a scale, or 0 for Auto.
     pub gui_scale: Option<u32>,
     /// Mipmap Levels, 0 to 4; the block atlas rebuilds at once.
@@ -361,8 +362,8 @@ pub enum ClickKind {
 }
 
 impl Click {
-    pub fn operation(self) -> crate::player::click::ClickOperation {
-        use crate::player::click::{ClickOperation, PickupClick, QuickMoveClick, SwapClick};
+    pub fn operation(self) -> eternal_game::player::click::ClickOperation {
+        use eternal_game::player::click::{ClickOperation, PickupClick, QuickMoveClick, SwapClick};
         let slot = self.slot;
         match self.op {
             ClickKind::PickupLeft => ClickOperation::Pickup(PickupClick::Left { slot: Some(slot) }),
@@ -390,7 +391,7 @@ impl StackInfo {
     pub fn of(stack: &ItemStack) -> Option<Self> {
         let data = stack.as_present()?;
         Some(Self {
-            item: crate::player::inventory::item_resource_name(data.kind),
+            item: eternal_game::player::inventory::item_resource_name(data.kind),
             count: data.count,
             components: data
                 .component_patch
@@ -491,7 +492,7 @@ pub fn inventory(game: &GameState) -> InventoryInfo {
             let state = &game.creative_state;
             CreativeInfo {
                 tab: state.tab.id(),
-                row: crate::ui::creative_inventory::scroll_row(state),
+                row: eternal_client_core::ui::creative_inventory::scroll_row(state),
                 search: state.search.value().to_owned(),
             }
         }),
@@ -617,7 +618,7 @@ pub fn entities(game: &GameState) -> EntitiesInfo {
                 item: entity
                     .item
                     .as_ref()
-                    .map(|stack| crate::player::inventory::item_resource_name(stack.kind)),
+                    .map(|stack| eternal_game::player::inventory::item_resource_name(stack.kind)),
             }
         }))
         .collect();
@@ -673,7 +674,7 @@ pub fn player(game: &GameState) -> PlayerInfo {
         effects: player.effects.names().collect(),
         max_health: player
             .attributes
-            .value(crate::attribute::AttributeKind::MaxHealth),
+            .value(eternal_core::attribute::AttributeKind::MaxHealth),
         raining: game.sky_state.rain_level > 0.0,
         hand: crate::app::phases::in_game::renders_first_person_hand(game),
         dimension: bare(&game.dimension),
@@ -723,7 +724,7 @@ pub struct BossBarInfo {
 }
 
 pub fn hud(game: &GameState) -> HudInfo {
-    use crate::ui::text::span_text;
+    use eternal_text::text_span::span_text;
 
     let shown = game.title.shown();
     let sidebar = game.scoreboard.sidebar();
@@ -796,7 +797,7 @@ pub fn block_properties(game: &GameState, [x, y, z]: [i32; 3]) -> String {
 /// The biome the client stores at `at`, e.g. `swamp`.
 pub fn biome(game: &GameState, [x, y, z]: [i32; 3]) -> String {
     let id = game.chunk_store.biome_id(x, y, z) as usize;
-    crate::net::connection::biome_registry(&game.registries)
+    eternal_net_client::net::connection::biome_registry(&game.registries)
         .and_then(|registry| registry.map.get_index(id))
         .map_or_else(|| format!("#{id}"), |(name, _)| bare(&name.to_string()))
 }
@@ -806,7 +807,7 @@ pub fn block_entity(game: &GameState, [x, y, z]: [i32; 3]) -> Option<String> {
     let stored = game
         .chunk_store
         .block_entities
-        .get(&crate::position::BlockPos { x, y, z })?;
+        .get(&eternal_world::position::BlockPos { x, y, z })?;
     Some(bare(&stored.kind.to_string()))
 }
 

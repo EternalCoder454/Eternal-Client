@@ -1,12 +1,13 @@
 //! Vanilla `ClientCommonPacketListenerImpl.PackConfirmScreen`: the prompt a
 //! server's resource pack raises unless the server is set to Enabled.
 
-use crate::chat_component::{Argument, Component};
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::resources::packs::ServerPackRequest;
+use eternal_input::chat_component::{Argument, Component};
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_resources::packs::ServerPackRequest;
+use eternal_text::text_span::TextSpan;
+
 use crate::ui::common;
 use crate::ui::confirm_screen::{CONFIRM_BUTTON_WIDTH, ConfirmScreen};
-use crate::ui::text::TextSpan;
 
 /// `ChatFormatting.YELLOW`.
 const YELLOW: u32 = 0xFFFF55;
@@ -153,8 +154,7 @@ mod tests {
         let screen = slot.unwrap().confirm_screen();
         assert_eq!(screen.buttons[0].0, "gui.yes");
         assert_eq!(screen.buttons[1].0, "gui.no");
-        let crate::chat_component::Content::Translate { key, args, .. } = &screen.message.content
-        else {
+        let pomme_text::Content::Translate { key, args, .. } = &screen.message.content else {
             panic!("expected the server prompt wrapper");
         };
         assert_eq!(key, "multiplayer.texturePrompt.serverPrompt");

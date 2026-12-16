@@ -528,7 +528,7 @@ impl TextFieldHelper {
             }
             KeyCode::KeyC if clean => clipboard.set(self.selected(message)),
             KeyCode::KeyV if clean => {
-                let text = crate::ui::text::strip_formatting(&clipboard.get().replace('\r', ""));
+                let text = eternal_text::text::strip_formatting(&clipboard.get().replace('\r', ""));
                 self.insert_text(message, &text, valid);
                 self.selection = self.cursor;
             }
@@ -1098,7 +1098,7 @@ pub fn split_lines(value: &str, width: f32, width_fn: &dyn Fn(&str) -> f32) -> V
             let index = start + offset;
             (index, c, width_fn(&value[index..index + c.len_utf8()]))
         });
-        match crate::ui::text::find_line_break(widths, width) {
+        match eternal_text::text::find_line_break(widths, width) {
             Some((end, next)) => {
                 lines.push((start, end));
                 start = next;

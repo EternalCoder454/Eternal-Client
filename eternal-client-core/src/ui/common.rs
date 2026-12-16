@@ -1,16 +1,16 @@
+use eternal_bake::item_model::ItemHolder;
+// Eternal: in `player::head_profile` (2026-12-15 crate split).
+pub use eternal_game::player::head_profile::HeadProfile;
+use eternal_game::player::inventory::item_resource_name;
+use eternal_game::player::item_cooldowns::{CooldownGroup, ItemCooldowns};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_text::chat_component::ComponentText;
 pub use eternal_text::text::{FONT_SIZE, SLOT_LABEL_COLOR, WHITE};
+use eternal_text::text_span::TextSpan;
 use pomme_item::{ItemStack, ItemStackData};
 
 use crate::benchmark::UploadStatus;
-use crate::chat_component::ComponentText;
-// Eternal: in `player::head_profile` (2026-12-15 crate split).
-pub use crate::player::head_profile::HeadProfile;
-use crate::player::inventory::item_resource_name;
-use crate::player::item_cooldowns::{CooldownGroup, ItemCooldowns};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::ui::text::TextSpan;
 use crate::ui::text_edit::TextFieldRenderInfo;
-use crate::world::block::item_model::ItemHolder;
 /// Vanilla `Font.lineHeight`: one line of text plus its spacing.
 pub const LINE_HEIGHT: i32 = 9;
 pub const BTN_H: f32 = 20.0;
@@ -25,7 +25,7 @@ pub const SLOT_SIZE: f32 = 16.0;
 pub const SLOT_STRIDE: f32 = 18.0;
 const BTN_BORDER: f32 = 3.0;
 
-pub type SpansWidthFn<'a> = &'a dyn Fn(&[crate::ui::text::TextSpan], f32) -> f32;
+pub type SpansWidthFn<'a> = &'a dyn Fn(&[eternal_text::text_span::TextSpan], f32) -> f32;
 
 /// Vanilla `Window.getGuiScaledWidth` and `getGuiScaledHeight`: `px` in GUI
 /// units, rounded up (`Window.calculateScale`).
@@ -77,7 +77,7 @@ pub fn gui_from_bottom(screen_h: f32, n: f32, gs: f32) -> f32 {
 pub fn item_display_name(data: &ItemStackData) -> String {
     item_hover_component(data)
         .map(|name| name.plain_text())
-        .unwrap_or_else(|| crate::lang::item_display_name(data.kind))
+        .unwrap_or_else(|| eternal_text::lang::item_display_name(data.kind))
 }
 
 // Eternal: in `eternal_game::item_display` (2026-12-15 crate split).
@@ -138,7 +138,7 @@ fn push_tooltip_for(
 pub fn push_stack_tooltip(
     elements: &mut Vec<MenuElement>,
     stack: &pomme_item::ItemStackData,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced: bool,
     cursor: (f32, f32),
     screen_w: f32,
@@ -428,7 +428,7 @@ pub fn push_field_text(
     elements: &mut Vec<MenuElement>,
     info: &TextFieldRenderInfo,
     shown: &str,
-    spans: Option<&[crate::ui::text::TextSpan]>,
+    spans: Option<&[eternal_text::text_span::TextSpan]>,
     text_x: f32,
     text_y: f32,
     fs: f32,
@@ -828,14 +828,14 @@ pub enum WidgetLabel<'a> {
     Text(&'a str, [f32; 4]),
     /// Spans with their own colours, which an inactive widget keeps, as a
     /// component's style colour wins over the label colour in vanilla.
-    Spans(Vec<crate::ui::text::TextSpan>),
+    Spans(Vec<eternal_text::text_span::TextSpan>),
 }
 
 impl WidgetLabel<'_> {
     fn text(&self) -> String {
         match self {
             Self::Text(text, _) => (*text).to_owned(),
-            Self::Spans(spans) => crate::ui::text::span_text(spans),
+            Self::Spans(spans) => eternal_text::text_span::span_text(spans),
         }
     }
 
@@ -1169,6 +1169,7 @@ pub fn push_minecraft_logo(
 #[cfg(test)]
 mod tests {
     use eternal_game::item_display::{BUNDLE_BAR_COLOR, BUNDLE_FULL_BAR_COLOR};
+    use eternal_game::player::item_cooldowns::ItemCooldowns;
     use pomme_item::components::{BundleContents, Damage, MaxDamage, Unbreakable};
     use pomme_item::{ItemStack, ItemStackData};
     use pomme_registry::builtin::ItemKind;
@@ -1177,7 +1178,6 @@ mod tests {
         HeadProfile, MenuElement, item_bar, push_item_count, push_item_icon, push_slot_with_owner,
         resolve_item_cooldowns,
     };
-    use crate::player::item_cooldowns::ItemCooldowns;
 
     #[test]
     fn a_custom_names_own_italic_false_beats_the_italic_default() {
@@ -1186,8 +1186,8 @@ mod tests {
             ..Default::default()
         };
         let spans = |json| {
-            crate::ui::text::format_component_spans_with_parent(
-                &crate::ui::text::component_from_json(&json),
+            eternal_text::text::format_component_spans_with_parent(
+                &eternal_text::text::component_from_json(&json),
                 &parent,
                 [1.0; 4],
             )
@@ -1302,7 +1302,7 @@ mod tests {
         assert_eq!(
             head(None, Some("Steve"), None).asset_skin(),
             head(
-                Some(crate::user::UserData::offline_uuid("Steve")),
+                Some(eternal_game::user::UserData::offline_uuid("Steve")),
                 None,
                 None
             )
@@ -1485,7 +1485,7 @@ mod tests {
                 cursor,
                 &item,
                 None,
-                Some(crate::world::block::item_model::ItemHolder::RIGHT_HANDED),
+                Some(eternal_bake::item_model::ItemHolder::RIGHT_HANDED),
             )
         };
         assert!(hovered((18.0, 30.0)));

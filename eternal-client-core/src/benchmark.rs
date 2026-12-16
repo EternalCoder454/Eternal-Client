@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::time::Instant;
 
-use crate::renderer::RenderTimings;
+use eternal_render::renderer::RenderTimings;
+
 use crate::ui::world_list::{Difficulty, GameMode, WorldList, WorldSummary, saves_dir};
 
 const DURATION_SECS: f32 = 10.0;
@@ -784,7 +785,7 @@ struct DocResponse {
 
 /// POST the result JSON to paste.marshall.dev and return the shareable link.
 async fn post_paste(json: String) -> Result<String, String> {
-    let resp = crate::net::http::client()
+    let resp = eternal_http::client()
         .post(PASTE_URL)
         .header(reqwest::header::CONTENT_TYPE, "text/plain")
         .body(json)

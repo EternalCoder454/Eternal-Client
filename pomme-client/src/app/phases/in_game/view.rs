@@ -11,8 +11,8 @@ pub(super) fn sleeping_head_pitch_deg(is_sleeping: bool, head_x_rot_deg: f32) ->
 /// What a shader pack reads about the player's surroundings (Iris's
 /// `BiomeUniforms` and `blindness`).
 pub(super) fn pack_world(game: &mut GameState) -> PackWorld {
-    use crate::renderer::pipelines::weather::{Precip, precipitation_for};
-    let registry = crate::net::connection::biome_registry(&game.registries);
+    use eternal_render::renderer::pipelines::weather::{Precip, precipitation_for};
+    let registry = eternal_net_client::net::connection::biome_registry(&game.registries);
     if registry.is_some_and(|r| r.map.len() != game.pack_biome_names.len()) {
         game.pack_biome_names = registry
             .into_iter()
@@ -64,10 +64,7 @@ pub(crate) fn renders_first_person_hand(game: &GameState) -> bool {
 pub(super) fn block_outline(
     game: &GameState,
     selected_slot: u8,
-) -> Option<(
-    glam::DVec3,
-    &'static [crate::physics::block_shape::LocalBox],
-)> {
+) -> Option<(glam::DVec3, &'static [eternal_world::block_shape::LocalBox])> {
     let Some(HitResult::Block(hit)) = camera_target(game) else {
         return None;
     };
@@ -85,7 +82,7 @@ pub(super) fn block_outline(
     // TODO: gate on `abilities.mayBuild` rather than the game mode once it's
     // tracked.
     match game.player.game_mode {
-        3 if !crate::player::interaction::interactable_in_spectator(block_state_data) => {
+        3 if !eternal_game::player::interaction::interactable_in_spectator(block_state_data) => {
             return None;
         }
         // TODO: shown while the held item's `can_break` or `can_place_on`
@@ -94,8 +91,8 @@ pub(super) fn block_outline(
         _ => {}
     }
     let held_item = game.player.inventory.hand_stacks(selected_slot)[0]
-        .map(|data| crate::player::inventory::item_resource_name(data.kind));
-    let boxes = crate::physics::block_shape::outline_shape_holding_data(
+        .map(|data| eternal_game::player::inventory::item_resource_name(data.kind));
+    let boxes = eternal_world::block_shape::outline_shape_holding_data(
         block_state_data,
         held_item.as_deref(),
     );
@@ -121,7 +118,7 @@ pub(super) struct BoatSeat {
 /// Vanilla `AbstractBoat.clampRotation` for a passenger that isn't a mob:
 /// `yaw` held within 105 degrees of the boat's `body` yaw.
 pub(crate) fn clamp_rider_yaw(yaw: f32, body: f32) -> f32 {
-    let delta = crate::entity::wrap_degrees(yaw - body);
+    let delta = eternal_core::util::wrap_degrees(yaw - body);
     yaw + delta.clamp(-105.0, 105.0) - delta
 }
 
@@ -136,8 +133,8 @@ pub(super) fn camera_target(game: &GameState) -> Option<HitResult> {
 
 pub(super) fn block_state_data_at(
     game: &GameState,
-    pos: crate::position::BlockPos,
-) -> &crate::world::block::BlockStateData {
+    pos: eternal_world::position::BlockPos,
+) -> &eternal_world::block::BlockStateData {
     game.block_registry
         .block_state_data(game.chunk_store.get_block_state(pos.x, pos.y, pos.z))
 }
@@ -146,9 +143,12 @@ pub(super) fn block_state_data_at(
 /// as interactable in spectator mode, or a menu-providing entity.
 pub(super) fn spectator_crosshair(game: &GameState) -> bool {
     match camera_target(game) {
-        Some(HitResult::Block(hit)) => crate::player::interaction::interactable_in_spectator(
-            block_state_data_at(game, hit.block_pos),
-        ),
+        Some(HitResult::Block(hit)) => {
+            eternal_game::player::interaction::interactable_in_spectator(block_state_data_at(
+                game,
+                hit.block_pos,
+            ))
+        }
         // `MenuProvider`: the `ContainerEntity`s.
         Some(HitResult::Entity(hit)) => game
             .entity_kinds
@@ -179,15 +179,18 @@ pub(super) fn eye_lightmap_brightness(game: &GameState) -> f32 {
         eye.z.floor() as i32,
         game.sky_darken(),
     );
-    crate::world::light::lightmap_brightness(level, game.ambient_light)
+    eternal_world::light::lightmap_brightness(level, game.ambient_light)
 }
 
 /// Approximates vanilla's data-driven `equippable.camera_overlay` component
 /// check (item components aren't tracked): a carved pumpkin in the head slot.
 pub(super) fn head_is_carved_pumpkin(player: &LocalPlayer) -> bool {
-    match player.inventory.slot(crate::player::inventory::ARMOR_START) {
+    match player
+        .inventory
+        .slot(eternal_game::player::inventory::ARMOR_START)
+    {
         pomme_item::ItemStack::Present(d) => {
-            crate::player::inventory::item_resource_name(d.kind) == "carved_pumpkin"
+            eternal_game::player::inventory::item_resource_name(d.kind) == "carved_pumpkin"
         }
         _ => false,
     }
@@ -220,7 +223,7 @@ pub(super) fn riding_cart_eye(game: &GameState, partial_tick: f32) -> Option<Pos
 /// Vanilla `LivingEntity.getBedOrientation` for a sleeper's bed.
 pub(super) fn bed_orientation(
     game: &GameState,
-    sleeping_pos: Option<crate::position::BlockPos>,
+    sleeping_pos: Option<eternal_world::position::BlockPos>,
 ) -> Option<BedDirection> {
     block_state_data_at(game, sleeping_pos?).bed_direction()
 }

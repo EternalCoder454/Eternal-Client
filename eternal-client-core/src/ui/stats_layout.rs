@@ -13,13 +13,13 @@
 
 use std::collections::HashMap;
 
+// Eternal: in `eternal_render::renderer::gui` (2026-12-15 crate split).
+pub use eternal_render::renderer::gui::statistics_sprite as sprite;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_registry::builtin::{BlockKind, CustomStat, ItemKind, StatKind};
 
 use super::common::{self, rgb};
 use super::progress::{ProgressAction, ProgressInput};
-// Eternal: in `crate::renderer::gui` (2026-12-15 crate split).
-pub use crate::renderer::gui::statistics_sprite as sprite;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::anim::Glide;
 use crate::ui::menu::helpers::{push_menu_backdrop, push_scrollbar};
 
@@ -429,7 +429,7 @@ fn words(id: &str) -> String {
 }
 
 fn custom_name(key: &str) -> String {
-    crate::lang::translate(&format!("stat.minecraft.{key}"))
+    eternal_text::lang::translate(&format!("stat.minecraft.{key}"))
         .map(str::to_owned)
         .unwrap_or_else(|| words(key))
 }
@@ -604,9 +604,9 @@ pub struct TableRow {
 
 fn item_name(id: &str) -> String {
     id.parse::<ItemKind>()
-        .map(crate::lang::item_display_name)
+        .map(eternal_text::lang::item_display_name)
         .unwrap_or_else(|_| {
-            crate::lang::translate(&format!("block.minecraft.{id}"))
+            eternal_text::lang::translate(&format!("block.minecraft.{id}"))
                 .map(str::to_owned)
                 .unwrap_or_else(|| words(id))
         })
@@ -636,7 +636,7 @@ fn table_rows(stats: &StatMap, tab: Tab) -> Vec<TableRow> {
         .map(|id| {
             let (icon, name) = if tab == Tab::Mobs {
                 let egg = format!("{id}_spawn_egg");
-                let name = crate::lang::translate(&format!("entity.minecraft.{id}"))
+                let name = eternal_text::lang::translate(&format!("entity.minecraft.{id}"))
                     .map(str::to_owned)
                     .unwrap_or_else(|| words(id));
                 (egg.parse::<ItemKind>().is_ok().then_some(egg), name)
@@ -933,7 +933,7 @@ pub fn build(
     }
 
     if !received {
-        let msg = crate::lang::translate("multiplayer.downloadingStats")
+        let msg = eternal_text::lang::translate("multiplayer.downloadingStats")
             .unwrap_or("Retrieving statistics...");
         let w = (input.text_width)(msg, fs);
         text(

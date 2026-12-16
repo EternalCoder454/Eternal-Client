@@ -159,7 +159,7 @@ fn request_view(f: Friend) -> FriendView {
 }
 
 async fn get_friends(access_token: &str) -> Result<FriendsList, String> {
-    let resp = crate::net::http::client()
+    let resp = eternal_http::client()
         .get(FRIENDS_URL)
         .bearer_auth(access_token)
         .send()
@@ -174,7 +174,7 @@ async fn get_friends(access_token: &str) -> Result<FriendsList, String> {
 /// Posts our presence ("ONLINE", idle) and reads back friends' presence,
 /// returned keyed by undashed profile id.
 async fn get_presence(access_token: &str) -> Result<HashMap<String, FriendStatus>, String> {
-    let resp = crate::net::http::client()
+    let resp = eternal_http::client()
         .post(PRESENCE_URL)
         .bearer_auth(access_token)
         // Eternal: what the Visibility option and the activity say.
@@ -243,7 +243,7 @@ async fn put_action(
     body: FriendActionRequest<'_>,
     by_name: bool,
 ) -> Result<(), String> {
-    let resp = crate::net::http::client()
+    let resp = eternal_http::client()
         .put(FRIENDS_URL)
         .bearer_auth(access_token)
         .json(&body)
@@ -271,7 +271,7 @@ fn check_status(resp: &reqwest::Response, by_name: bool) -> Result<(), String> {
 /// Eternal: posts our presence on its own, without reading the friends back.
 fn post_presence(rt: &tokio::runtime::Runtime, access_token: String, status: &'static str) {
     rt.spawn(async move {
-        let result = crate::net::http::client()
+        let result = eternal_http::client()
             .post(PRESENCE_URL)
             .bearer_auth(access_token)
             .json(&serde_json::json!({ "status": status }))

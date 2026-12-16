@@ -1,34 +1,35 @@
 //! Each frame's draws for the non-living entities
-//! ([`crate::entity::non_living`]), as their vanilla renderers'
+//! ([`eternal_game::entity::non_living`]), as their vanilla renderers'
 //! `extractRenderState` and `submit` build them: arrows and tridents through
 //! the entity model pipeline, thrown items, fireworks, item frames and lit
 //! TNT through the item one, falling blocks as moving blocks, paintings and
 //! orbs as custom geometry.
 
-use glam::{DVec3, Mat3, Mat4, Vec3};
-use pomme_registry::builtin::EntityKind;
-
-use crate::entity::components::Position;
-use crate::entity::dimensions::EntityDimensions;
-use crate::entity::light::entity_light;
-use crate::entity::minecart::{is_minecart, rail_points};
-use crate::entity::non_living::{self, NonLivingEntity, PaintingShape, is_arrow, is_item_frame};
-use crate::position::BlockPos;
-use crate::renderer::Renderer;
-use crate::renderer::chunk::block_lighter::{self, LightLevels};
-use crate::renderer::chunk::mesher::MeshDispatcher;
-use crate::renderer::chunk::moving_blocks::MovingBlockRender;
-use crate::renderer::pipelines::custom_geometry::{
+use eternal_bake::item_model::DisplayContext;
+use eternal_bake::render_assets::BlockRenderView;
+use eternal_core::components::Position;
+use eternal_game::entity::dimensions::EntityDimensions;
+use eternal_game::entity::light::entity_light;
+use eternal_game::entity::minecart::{is_minecart, rail_points};
+use eternal_game::entity::non_living::{
+    self, NonLivingEntity, PaintingShape, is_arrow, is_item_frame,
+};
+use eternal_game::world::chunk::WorldLight;
+use eternal_render::renderer::Renderer;
+use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
-use crate::renderer::pipelines::entity_renderer::{
+use eternal_render::renderer::pipelines::entity_renderer::{
     EntityRenderInfo, MAX_OVERLAYS, NO_OVERLAY, white_overlay,
 };
-use crate::renderer::pipelines::entity_shadow::ShadowCaster;
-use crate::renderer::pipelines::item_entity::ItemRenderInfo;
-use crate::world::block::item_model::DisplayContext;
-use crate::world::block::render_assets::BlockRenderView;
-use crate::world::chunk::WorldLight;
+use eternal_render::renderer::pipelines::entity_shadow::ShadowCaster;
+use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
+use eternal_terrain::chunk::block_lighter::{self, LightLevels};
+use eternal_terrain::chunk::mesher::MeshDispatcher;
+use eternal_terrain::chunk::moving_blocks::MovingBlockRender;
+use eternal_world::position::BlockPos;
+use glam::{DVec3, Mat3, Mat4, Vec3};
+use pomme_registry::builtin::EntityKind;
 
 /// The draws one frame's non-living entities add.
 #[derive(Default)]
@@ -38,9 +39,10 @@ pub struct NonLivingRenders {
     pub quads: Vec<CustomQuad>,
     pub moving_blocks: Vec<MovingBlockRender>,
     pub shadows: Vec<ShadowCaster>,
-    pub text_displays: Vec<crate::renderer::pipelines::text_display::TextDisplayRenderInfo>,
+    pub text_displays:
+        Vec<eternal_render::renderer::pipelines::text_display::TextDisplayRenderInfo>,
     /// Eternal: framed maps.
-    pub maps: Vec<crate::renderer::pipelines::map::MapQuad>,
+    pub maps: Vec<eternal_render::renderer::pipelines::map::MapQuad>,
 }
 
 /// `ExperienceOrbRenderer`'s `shadowRadius` and `shadowStrength`.
@@ -201,7 +203,7 @@ fn push_entity(
         kind if is_item_frame(kind) => {
             // Eternal: More Culling: a frame the terrain hides shows no
             // map or item.
-            let hidden = crate::renderer::cull_options::frames()
+            let hidden = eternal_render::renderer::cull_options::frames()
                 && frame.world_light.chunks.min_y() != i32::MIN
                 && renderer.box_occluded(
                     *e.position - DVec3::splat(0.75),
@@ -240,7 +242,7 @@ fn push_entity(
             entity_kind: e.kind,
             // `entity_matrix` turns by 180 minus this: no turn.
             body_y_rot_deg: 180.0,
-            body_transform: Some(crate::renderer::entity_model::cushion_body_transform(
+            body_transform: Some(eternal_models::entity_model::cushion_body_transform(
                 e.lerped_y_rot(partial),
             )),
             variant_index: e.color.into(),
@@ -266,13 +268,11 @@ fn push_entity(
                 entity_kind: e.kind,
                 // `entity_matrix` turns by 180 minus this: no turn.
                 body_y_rot_deg: 180.0,
-                body_transform: Some(
-                    crate::renderer::entity_model::shulker_bullet_body_transform(
-                        age_in_ticks,
-                        e.lerped_y_rot(partial),
-                        e.lerped_x_rot(partial),
-                    ),
-                ),
+                body_transform: Some(eternal_models::entity_model::shulker_bullet_body_transform(
+                    age_in_ticks,
+                    e.lerped_y_rot(partial),
+                    e.lerped_x_rot(partial),
+                )),
                 age_in_ticks,
                 overlay_tints,
                 outline_color: outline,
@@ -302,7 +302,7 @@ fn push_entity(
                 };
                 // Eternal: where the camera is in the painting's frame, for
                 // More Culling's unseen faces.
-                let camera = crate::renderer::cull_options::frames()
+                let camera = eternal_render::renderer::cull_options::frames()
                     .then(|| (frame.camera - frame.anchor).as_vec3());
                 painting(
                     &mut out.quads,
@@ -360,8 +360,8 @@ fn should_render(frame: &Frame<'_>, e: &NonLivingEntity, position: DVec3) -> boo
     }
     let size = (aabb.max - aabb.min).element_sum() / 3.0;
     // Eternal: at Video Settings' Entity Distance.
-    let reach =
-        render_reach(e.kind, size) * f64::from(crate::renderer::view_options::entity_distance());
+    let reach = render_reach(e.kind, size)
+        * f64::from(eternal_game::entity::view_distance::entity_distance());
     if position.distance_squared(frame.camera) >= reach * reach {
         return false;
     }
@@ -398,7 +398,7 @@ fn render_reach(kind: EntityKind, size: f64) -> f64 {
 /// grown by half a block, in the frame's view.
 pub(super) fn in_frustum(frame: &Frame<'_>, min: DVec3, max: DVec3) -> bool {
     let corner = |at: DVec3| (at - frame.camera).as_vec3().to_array();
-    crate::renderer::chunk::occlusion_graph::aabb_in_frustum(
+    eternal_terrain::chunk::occlusion_graph::aabb_in_frustum(
         &corner(min - 0.5),
         &corner(max + 0.5),
         &frame.frustum,
@@ -457,7 +457,7 @@ fn push_ground_item(
         model_matrix: pose * ground,
         light,
         overlay: NO_OVERLAY,
-        glint: crate::renderer::pipelines::item_glint::has_foil(stack),
+        glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
     });
 }
 
@@ -549,7 +549,7 @@ fn minecart(
         position,
         entity_kind: e.kind,
         body_y_rot_deg: 180.0,
-        body_transform: Some(crate::renderer::entity_model::minecart_body_transform(pose)),
+        body_transform: Some(eternal_models::entity_model::minecart_body_transform(pose)),
         outline_color,
         light,
         ..Default::default()
@@ -708,7 +708,7 @@ fn item_frame(
     let map = e
         .item
         .as_ref()
-        .and_then(crate::world::map::map_id)
+        .and_then(eternal_game::world::map::map_id)
         .filter(|&id| renderer.has_map(id));
     if !e.is_invisible() {
         let frame = renderer.item_frame_model(glow, map.is_some());
@@ -761,7 +761,7 @@ fn item_frame(
             light
         },
         overlay: NO_OVERLAY,
-        glint: crate::renderer::pipelines::item_glint::has_foil(stack),
+        glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
     });
 }
 
@@ -786,7 +786,7 @@ fn orb(
     let pose = Mat4::from_translation(relative + Vec3::new(0.0, 0.1, 0.0))
         * Mat4::from_mat3(orientation)
         * Mat4::from_scale(Vec3::splat(0.3));
-    let normal = crate::renderer::entity_model::pack_normal(orientation * Vec3::Y);
+    let normal = eternal_models::entity_model::pack_normal(orientation * Vec3::Y);
     let vertex = |x: f32, y: f32, u: f32, v: f32| CustomVertex {
         position: pose.transform_point3(Vec3::new(x, y, 0.0)).into(),
         uv: [u, v],
@@ -865,7 +865,7 @@ fn painting(
                 position: pose.transform_point3(Vec3::new(x, y, z)).into(),
                 uv: [u, v],
                 color: [255; 4],
-                normal: crate::renderer::entity_model::pack_normal(rotation * normal),
+                normal: eternal_models::entity_model::pack_normal(rotation * normal),
                 light,
             };
             let quad = |texture: &CustomTexture, corners| CustomQuad {
@@ -998,7 +998,7 @@ mod tests {
             0,
         );
         // 37 xp is icon 4: column 0, row 1.
-        store.apply_entity_data(1, 8, crate::entity::MetaValue::Int(37));
+        store.apply_entity_data(1, 8, eternal_game::entity::MetaValue::Int(37));
         let quad = orb(
             store.get(1).unwrap(),
             Vec3::ZERO,

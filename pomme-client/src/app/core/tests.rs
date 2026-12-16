@@ -1,3 +1,12 @@
+use eternal_core::attribute::{
+    AttributeKind, AttributeMap, AttributeModifier, AttributeModifierOperation, AttributeSnapshot,
+};
+use eternal_core::components::{LookDirection, Position, Velocity};
+use eternal_game::chat::ChatMessageTag;
+use eternal_game::net::chat_verify::SignedChatBody;
+use eternal_game::player::tab_list::{PlayerInfoEntry, TabList};
+use eternal_game::player::{LocalPlayer, valid_player_name};
+
 use super::{
     CHUNK_PACKET_BUDGET, CursorOp, DeathRoute, HeadProfile, MENU_REPEAT_DELAY,
     MENU_REPEAT_INTERVAL, RepeatStepper, accepted_player_chat_tag, cursor_step, death_route,
@@ -6,14 +15,6 @@ use super::{
     sync_player_attribute_mirrors, sync_respawn_attributes,
 };
 use crate::app::input::{InputState, gamepad_movement_axes};
-use crate::attribute::{
-    AttributeKind, AttributeMap, AttributeModifier, AttributeModifierOperation, AttributeSnapshot,
-};
-use crate::entity::components::{LookDirection, Position, Velocity};
-use crate::net::chat_security::SignedChatBody;
-use crate::player::tab_list::{PlayerInfoEntry, TabList};
-use crate::player::{LocalPlayer, valid_player_name};
-use crate::ui::chat::ChatMessageTag;
 
 fn tab_list_with(uuid: uuid::Uuid, name: &str, textures: Option<&str>) -> TabList {
     let mut tab_list = TabList::new();
@@ -59,7 +60,7 @@ fn the_fov_follows_the_movement_speed_attribute() {
     player.walk_speed = 0.2;
     player
         .attributes
-        .apply_snapshot(&crate::attribute::AttributeSnapshot {
+        .apply_snapshot(&eternal_core::attribute::AttributeSnapshot {
             attribute: AttributeKind::MovementSpeed,
             base: f64::from(0.2_f32),
             modifiers: Vec::new(),
@@ -85,7 +86,7 @@ fn a_player_goes_by_the_name_it_spawned_with() {
     use pomme_registry::builtin::EntityKind;
 
     let uuid = uuid::Uuid::from_u128(7);
-    let mut npc = crate::entity::LivingEntity::new(
+    let mut npc = eternal_game::entity::LivingEntity::new(
         EntityKind::Player,
         Default::default(),
         Default::default(),
@@ -326,8 +327,8 @@ fn chat_body() -> SignedChatBody {
         salt: 0,
         last_seen: Vec::new(),
         message_index: 0,
-        decorated_content: Box::new(crate::chat_component::Component::text("hello")),
-        decorated_signed_content: Box::new(crate::chat_component::Component::text("hello")),
+        decorated_content: Box::new(pomme_text::Component::text("hello")),
+        decorated_signed_content: Box::new(pomme_text::Component::text("hello")),
         modified_style: true,
         fully_filtered: false,
     }
@@ -336,7 +337,7 @@ fn chat_body() -> SignedChatBody {
 #[test]
 fn integrated_server_own_chat_is_always_secure() {
     let body = chat_body();
-    let bindings = crate::app::input::KeyBindings::default();
+    let bindings = eternal_input::input::key_bindings::KeyBindings::default();
     let expired_now = 1_000 + 8 * 60 * 1000;
     assert_eq!(
         accepted_player_chat_tag(true, false, &body, expired_now, false, &bindings),
@@ -496,12 +497,12 @@ fn max_absorption_update_clamps_absorption() {
 
 #[test]
 fn chunk_detail_off_keeps_every_column_at_full_detail() {
-    use crate::position::ChunkPos;
+    use eternal_world::position::ChunkPos;
     let player = ChunkPos::new(0, 0);
     let far = ChunkPos::new(100, -100);
     assert_eq!(super::chunk_lod(far, player, 8), 2);
     assert_eq!(
-        super::chunk_lod(far, player, crate::ui::menu::CHUNK_DETAIL_OFF),
+        super::chunk_lod(far, player, eternal_client_core::ui::menu::CHUNK_DETAIL_OFF),
         0
     );
 }

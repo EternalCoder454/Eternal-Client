@@ -17,8 +17,7 @@ mod occlusion;
 mod tab_list;
 
 use criterion::Criterion;
-
-use crate::dirs::DataDirs;
+use eternal_client_services::dirs::DataDirs;
 
 /// Runs every bench whose id contains `filter` (all when `None`); returns the
 /// process exit code.
@@ -83,11 +82,11 @@ fn apply_blend_env() {
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
     {
-        crate::renderer::chunk::mesh_options::set(true, false, r);
+        eternal_terrain::chunk::mesh_options::set(true, false, r);
     }
 }
 
-fn block_state_table(version: &str) -> crate::world::block::BlockStateTable {
+fn block_state_table(version: &str) -> eternal_world::block::BlockStateTable {
     let protocol = pomme_protocol::ProtocolVersion::from_name(version)
         .map(|v| v.protocol)
         .unwrap_or_else(|| {
@@ -97,13 +96,13 @@ fn block_state_table(version: &str) -> crate::world::block::BlockStateTable {
             );
             pomme_protocol::version::NATIVE.protocol
         });
-    crate::world::block::BlockStateTable::for_protocol(protocol)
+    eternal_world::block::BlockStateTable::for_protocol(protocol)
 }
 
 fn load_assets(
     version: &str,
     dirs: &DataDirs,
-    block_state_table: crate::world::block::BlockStateTable,
+    block_state_table: eternal_world::block::BlockStateTable,
 ) -> Option<fixtures::Assets> {
     fixtures::Assets::load(version, dirs, block_state_table)
         .inspect_err(|e| eprintln!("cpu-bench: {e}"))

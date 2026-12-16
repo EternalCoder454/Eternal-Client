@@ -7,16 +7,16 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
+use eternal_core::util::mth_sin;
+use eternal_game::world::block_entity::StoredBlockEntity;
+use eternal_game::world::block_entity_client::{ClientState, skull_kind};
+use eternal_models::block_entity_model_more::{WIND_FRAME_HEIGHT, WIND_FRAMES, conduit_part};
+use eternal_render::renderer::pipelines::block_entity::{BlockEntityRenderInfo, Pose};
+use eternal_world::block::PropMap;
+use eternal_world::block::entity_kinds::SkullKind;
 use glam::{Mat4, Vec3};
 use pomme_registry::builtin::BlockEntityKind;
 
-use crate::physics::movement::mth_sin;
-use crate::renderer::block_entity_model::SkullKind;
-use crate::renderer::block_entity_model_more::{WIND_FRAME_HEIGHT, WIND_FRAMES, conduit_part};
-use crate::renderer::pipelines::block_entity::{BlockEntityRenderInfo, Pose};
-use crate::world::block::PropMap;
-use crate::world::block_entity::StoredBlockEntity;
-use crate::world::block_entity_client::{ClientState, skull_kind};
 use crate::world::block_entity_render::FrameInput;
 
 /// What moves a block entity beyond what its kept item holds.
@@ -250,7 +250,7 @@ impl More {
 /// wind twice and the eye.
 fn conduit_infos(
     base: &BlockEntityRenderInfo,
-    conduit: &crate::world::block_entity_client::ConduitClient,
+    conduit: &eternal_game::world::block_entity_client::ConduitClient,
     input: &FrameInput<'_>,
     out: &mut Vec<BlockEntityRenderInfo>,
 ) {

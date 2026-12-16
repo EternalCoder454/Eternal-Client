@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use crate::ui::common::rgb;
-use crate::ui::text::TextSpan;
+use eternal_text::text::rgb;
+use eternal_text::text_span::TextSpan;
 
 const GREY: [f32; 4] = [0.667, 0.667, 0.667, 1.0];
 const DARK_GREY: [f32; 4] = [0.333, 0.333, 0.333, 1.0];
@@ -51,7 +51,7 @@ pub fn plain(spans: &[TextSpan]) -> String {
 /// inline object (a head, a badge sprite) before the sender's name. Our own
 /// face would then sit next to the server's, two icons for one sender.
 pub fn server_marks_sender(spans: &[TextSpan]) -> bool {
-    use crate::ui::text::InlineObject;
+    use eternal_text::text_span::InlineObject;
     if spans
         .iter()
         .any(|span| matches!(span.inline_object, Some(InlineObject::Player { .. })))
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_server_mark_by_the_name_replaces_our_face() {
-        use crate::ui::text::InlineObject;
+        use eternal_text::text_span::InlineObject;
         let span = |text: &str| TextSpan::new(text.to_owned(), GREY);
         let object = |object: InlineObject| TextSpan {
             inline_object: Some(object),

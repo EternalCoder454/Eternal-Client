@@ -10,10 +10,11 @@
 
 use std::collections::HashMap;
 
+use eternal_net_client::net::stats_wire::Stat;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_text::text_span::TextSpan;
+
 use super::common::{self, rgb};
-use crate::net::stats_wire::Stat;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::ui::text::TextSpan;
 use crate::ui::toast::{AdvancementFrame, AdvancementStore};
 
 /// Vanilla `AdvancementsScreen`'s window, its inside, and a tab.
@@ -86,7 +87,7 @@ impl ProgressState {
 
 /// A vanilla string, or its English where the language lacks it.
 fn translate(key: &str) -> &'static str {
-    if let Some(s) = crate::lang::translate(key) {
+    if let Some(s) = eternal_text::lang::translate(key) {
         return s;
     }
     match key {
@@ -276,7 +277,7 @@ fn panel(elements: &mut Vec<MenuElement>, x: f32, y: f32, w: f32, h: f32, gs: f3
 fn criterion_name(id: &str) -> String {
     let bare = id.rsplit(':').next().unwrap_or(id);
     for key in ["biome", "entity", "block", "item"] {
-        if let Some(name) = crate::lang::translate(&format!("{key}.minecraft.{bare}")) {
+        if let Some(name) = eternal_text::lang::translate(&format!("{key}.minecraft.{bare}")) {
             return name.to_owned();
         }
     }

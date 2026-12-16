@@ -3,14 +3,13 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use glam::{Mat4, Vec3};
-
-use crate::physics::movement::{mth_cos, mth_sin};
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::GuardianBeam;
-use crate::renderer::pipelines::custom_geometry::{
+use eternal_game::physics::movement::{mth_cos, mth_sin};
+use eternal_models::entity_model::GuardianBeam;
+use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
+use eternal_terrain::chunk::block_lighter::LightLevels;
+use glam::{Mat4, Vec3};
 
 /// The beam of a guardian standing at `origin` (anchor-relative), its
 /// colour warming as it charges and its texture scrolling with time.

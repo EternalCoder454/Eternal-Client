@@ -1,21 +1,20 @@
 //! Vanilla `FlameFeatureRenderer`: the flames over a burning entity, layer
 //! on layer up its height, turned with the camera.
 
-use glam::{Mat3, Mat4, Quat, Vec3};
-use pomme_registry::builtin::EntityKind;
-
-use crate::entity::dimensions::EntityDimensions;
-use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::pack_normal;
-use crate::renderer::pipelines::custom_geometry::{
+use eternal_game::entity::dimensions::EntityDimensions;
+use eternal_models::entity_model::pack_normal;
+use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
+use eternal_terrain::chunk::atlas::{AtlasRegion, AtlasUVMap};
+use eternal_terrain::chunk::block_lighter::LightLevels;
+use glam::{Mat3, Mat4, Quat, Vec3};
+use pomme_registry::builtin::EntityKind;
 
 /// `Entity.displayFireAnimation`: burning, as `isOnFire` reads the shared
 /// flag, and not a falling block, which never shows it.
 pub fn displays_fire(kind: EntityKind, on_fire_flag: bool) -> bool {
-    kind != EntityKind::FallingBlock && crate::entity::light::is_on_fire(kind, on_fire_flag)
+    kind != EntityKind::FallingBlock && eternal_game::entity::light::is_on_fire(kind, on_fire_flag)
 }
 
 /// `Mth.rotationAroundAxis(Y_AXIS, orientation)`: the camera's turn about the

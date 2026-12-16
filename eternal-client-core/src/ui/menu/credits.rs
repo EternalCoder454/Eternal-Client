@@ -230,6 +230,9 @@ mod tests {
         let lines = credits();
         assert!(!lines.is_empty());
         assert!(!lines[0].centered);
-        assert_ne!(crate::ui::text::span_text(&lines[0].spans), "============");
+        assert_ne!(
+            eternal_text::text_span::span_text(&lines[0].spans),
+            "============"
+        );
     }
 }

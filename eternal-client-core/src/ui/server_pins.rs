@@ -40,7 +40,7 @@ pub struct ServerPins {
 
 impl ServerPins {
     pub fn load(game_dir: &Path) -> Self {
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
         let path = game_dir.join(FILE);
         let pins = std::fs::read_to_string(&path)
             .ok()
@@ -51,7 +51,7 @@ impl ServerPins {
 
     fn save(&self) {
         match serde_json::to_string_pretty(&self.pins) {
-            Ok(json) => crate::ui::menu::disk_writer::write(
+            Ok(json) => eternal_client_services::disk_writer::write(
                 self.path.clone(),
                 json.into_bytes(),
                 "the pinned servers",
@@ -199,7 +199,7 @@ mod tests {
         let mut pins = ServerPins::load(&dir);
         pins.toggle(&servers[2]);
         pins.toggle(&servers[0]);
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
 
         let mut pins = ServerPins::load(&dir);
         assert_eq!(pins.display_order(&servers, ""), vec![2, 0, 1, 3]);
@@ -210,7 +210,7 @@ mod tests {
         let mut after = servers.clone();
         after[2] = edited;
         assert_eq!(pins.display_order(&after, ""), vec![2, 0, 1, 3]);
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
         let pins2 = ServerPins::load(&dir);
         assert_eq!(pins2.display_order(&after, ""), vec![2, 0, 1, 3]);
 
@@ -218,7 +218,7 @@ mod tests {
         pins.remove(&after[2]);
         assert!(!pins.is_pinned(&after[2]));
         assert_eq!(pins.display_order(&after, ""), vec![0, 1, 2, 3]);
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,10 +1,13 @@
+use eternal_input::input::controls::{
+    MAX_SPRINT_WINDOW, SORT_DELAY_MAX, SORT_DELAY_MIN, SORT_DELAY_STEP,
+};
+use eternal_input::input::{InputKey, NOT_BOUND};
+use eternal_resources::packs::{Pack, PackCompat};
+use eternal_text::chat_component::ComponentText;
+use eternal_text::text_span::TextSpan;
+
 use super::*;
-use crate::chat_component::ComponentText;
-use crate::input::controls::{MAX_SPRINT_WINDOW, SORT_DELAY_MAX, SORT_DELAY_MIN, SORT_DELAY_STEP};
-use crate::input::{InputKey, NOT_BOUND};
-use crate::resources::packs::{Pack, PackCompat};
 use crate::ui::common::BTN_H;
-use crate::ui::text::TextSpan;
 
 // Eternal: Video Settings in Sodium's layout, with Pomme Settings' pages.
 pub mod video_settings;
@@ -456,11 +459,11 @@ impl MainMenu {
                 f32::from((SORT_DELAY_MAX - SORT_DELAY_MIN) / SORT_DELAY_STEP)
             }
             // Eternal: Video Settings.
-            BIOME_BLEND => crate::renderer::chunk::mesh_options::MAX_BIOME_BLEND as f32,
+            BIOME_BLEND => eternal_terrain::chunk::mesh_options::MAX_BIOME_BLEND as f32,
             HOTBAR_HEIGHT => f32::from(crate::ui::raised::MAX),
             ENTITY_DISTANCE => 18.0,
             WEATHER_RADIUS => 7.0,
-            CLOUD_RANGE => (crate::renderer::view_options::max_cloud_range() - 2) as f32,
+            CLOUD_RANGE => (eternal_render::renderer::view_options::max_cloud_range() - 2) as f32,
             _ => return None,
         })
     }
@@ -483,8 +486,9 @@ impl MainMenu {
     }
 
     pub fn dynamic_lights_label(&self) -> String {
-        let mode =
-            crate::renderer::dynamic_lights::DynamicLightMode::from_index(self.dynamic_lights);
+        let mode = eternal_render::renderer::dynamic_lights::DynamicLightMode::from_index(
+            self.dynamic_lights,
+        );
         format!("{DYNAMIC_LIGHTS} {}", mode.label())
     }
 
@@ -595,7 +599,7 @@ impl MainMenu {
     #[cfg(feature = "test-harness")]
     pub fn set_mipmap_levels_now(&mut self, levels: u8) {
         self.mipmap_levels = levels.min(super::MAX_MIPMAP_LEVELS);
-        crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(self.mipmap_levels));
+        eternal_terrain::chunk::atlas::set_mipmap_levels(u32::from(self.mipmap_levels));
         self.reload_assets = true;
     }
 
@@ -952,7 +956,7 @@ impl MainMenu {
                 if !collisions.is_empty()
                     && common::hit_test(row_cursor, [change_x, y, change_w, btn_h])
                 {
-                    let text = crate::lang::translate("controls.keybinds.duplicateKeybinds")
+                    let text = eternal_text::lang::translate("controls.keybinds.duplicateKeybinds")
                         .unwrap_or("This key is also used for:\n%s")
                         .replace("%s", &collisions.join(", "));
                     common::push_wrapped_tooltip(
@@ -1493,7 +1497,8 @@ impl MainMenu {
         if label.starts_with("GUI Scale:") {
             // Capped at what Auto resolves to, as vanilla's range
             // is.
-            let max = crate::ui::hud::gui_scale(sw, sh, 0, self.force_unicode_font) as u32;
+            let max =
+                eternal_render::renderer::gui::gui_scale(sw, sh, 0, self.force_unicode_font) as u32;
             self.gui_scale_setting = (self.gui_scale_setting + 1) % (max + 1);
             self.save_settings(key_bindings);
         }
@@ -1506,12 +1511,12 @@ impl MainMenu {
         }
         if label.starts_with(PARTICLES) {
             self.particles = (self.particles + 1) % 3;
-            crate::particle::set_status(self.particles);
+            eternal_game::particle::set_status(self.particles);
             self.save_settings(key_bindings);
         }
         // Eternal: the Modrinth shader browser.
         if label.starts_with(BROWSE_SHADERS) {
-            self.open_modrinth(crate::modrinth::api::Kind::Shader, key_bindings);
+            self.open_modrinth(eternal_modrinth::api::Kind::Shader, key_bindings);
             return;
         }
         // Eternal: the shader pack's settings screen.
@@ -1549,9 +1554,11 @@ impl MainMenu {
             self.save_settings(key_bindings);
         } else if label.starts_with(DYNAMIC_LIGHTS) {
             self.dynamic_lights =
-                crate::renderer::dynamic_lights::DynamicLightMode::from_index(self.dynamic_lights)
-                    .next()
-                    .index();
+                eternal_render::renderer::dynamic_lights::DynamicLightMode::from_index(
+                    self.dynamic_lights,
+                )
+                .next()
+                .index();
             self.save_settings(key_bindings);
         }
         if label.starts_with(LEAF_CULLING) {
@@ -1592,7 +1599,7 @@ impl MainMenu {
             };
             self.settings_dirty = true;
             // Eternal: applied at once, behind the menu.
-            if crate::renderer::chunk::atlas::set_anisotropy(u32::from(self.anisotropy)) {
+            if eternal_terrain::chunk::atlas::set_anisotropy(u32::from(self.anisotropy)) {
                 self.reload_assets = true;
             }
         }
@@ -1623,7 +1630,7 @@ impl MainMenu {
                     self.settings_dirty = true;
                     // Eternal: rebuilt at once, behind the menu, not when
                     // Video Settings closes.
-                    crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(levels));
+                    eternal_terrain::chunk::atlas::set_mipmap_levels(u32::from(levels));
                     self.reload_assets = true;
                 }
             }
@@ -2411,7 +2418,7 @@ impl MainMenu {
         any_hovered |= h;
         if clicked && h {
             self.pack_search.clear();
-            self.open_modrinth(crate::modrinth::api::Kind::ResourcePack, key_bindings);
+            self.open_modrinth(eternal_modrinth::api::Kind::ResourcePack, key_bindings);
             return MainMenuResult {
                 elements,
                 action: MenuAction::None,
@@ -2489,7 +2496,7 @@ mod tests {
 
     #[test]
     fn a_server_view_distance_widens_the_render_distance_slider_past_32_only() {
-        let mut key_bindings = crate::input::KeyBindings::default();
+        let mut key_bindings = eternal_input::input::KeyBindings::default();
         let mut menu = super::super::test_menu("", &mut key_bindings);
         assert_eq!(menu.render_distance_max(), 32);
         menu.server_render_distance = 10;
@@ -2515,7 +2522,7 @@ mod tests {
 
     #[test]
     fn chat_option_labels_match_vanilla() {
-        let o = crate::ui::chat::ChatOptions::default();
+        let o = eternal_game::client_options::ChatOptions::default();
         assert_eq!(chat_opacity_label(o.opacity), "Chat Text Opacity: 100%");
         assert_eq!(chat_opacity_label(0.0), "Chat Text Opacity: 10%");
         assert_eq!(

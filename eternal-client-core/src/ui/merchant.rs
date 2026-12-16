@@ -5,6 +5,13 @@
 
 use std::time::Instant;
 
+use eternal_game::player::inventory::item_resource_name;
+use eternal_game::player::menu_click::ContainerKind;
+// Eternal: the trade state is in `eternal_game::trade` (2026-12-15 crate
+// split).
+pub use eternal_game::trade::MerchantState;
+use eternal_game::trade::Offer;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::{
@@ -16,12 +23,6 @@ use super::container::{
     push_cursor_stack,
 };
 use super::menu::helpers::{focus_cursor, step_ring};
-use crate::player::inventory::item_resource_name;
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-// Eternal: the trade state is in `crate::trade` (2026-12-15 crate split).
-pub use crate::trade::MerchantState;
-use crate::trade::Offer;
 
 /// `MerchantScreen`'s `imageWidth` and `imageHeight`.
 const PANEL: (f32, f32) = (276.0, 166.0);
@@ -138,7 +139,7 @@ pub fn build_merchant(
     slots: &[ItemStack],
     title: &str,
     state: &mut MerchantState,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced_tooltips: bool,
     cursor_item: &ItemStack,
     drag: &mut Option<DragState>,
@@ -273,7 +274,7 @@ pub fn build_merchant(
                 screen_w,
                 screen_h,
                 gs,
-                crate::lang::translate("merchant.deprecated")
+                eternal_text::lang::translate("merchant.deprecated")
                     .unwrap_or("Villagers restock up to two times per day."),
             );
         }
@@ -331,9 +332,9 @@ fn labels(
     text_width: &dyn Fn(&str, f32) -> f32,
 ) {
     let shown = if (1..=5).contains(&state.level) && state.show_progress {
-        let level =
-            crate::lang::translate(&format!("merchant.level.{}", state.level)).unwrap_or_default();
-        crate::lang::translate("merchant.title")
+        let level = eternal_text::lang::translate(&format!("merchant.level.{}", state.level))
+            .unwrap_or_default();
+        eternal_text::lang::translate("merchant.title")
             .unwrap_or("%s - %s")
             .replacen("%s", title, 1)
             .replacen("%s", level, 1)
@@ -348,7 +349,7 @@ fn labels(
         &shown,
     );
     panel.inventory_label_at(elements, INVENTORY_LABEL_X, 72.0);
-    let trades = crate::lang::translate("merchant.trades").unwrap_or("Trades");
+    let trades = eternal_text::lang::translate("merchant.trades").unwrap_or("Trades");
     let width = text_width(trades, FONT_SIZE).floor();
     panel.label(
         elements,
@@ -560,7 +561,7 @@ fn button_tooltip(
     elements: &mut Vec<MenuElement>,
     offer: &Offer,
     x: f32,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced: bool,
     cursor: (f32, f32),
     screen: (f32, f32),
@@ -584,10 +585,10 @@ fn button_tooltip(
 
 #[cfg(test)]
 mod tests {
+    use eternal_game::trade::offer;
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
-    use crate::trade::offer;
 
     fn menu() -> Vec<ItemStack> {
         vec![ItemStack::Empty; 39]
@@ -705,10 +706,11 @@ mod tests {
         state: &mut MerchantState,
         menu: &mut [ItemStack],
         cursor: &mut ItemStack,
-        op: &crate::player::click::ClickOperation,
+        op: &eternal_game::player::click::ClickOperation,
     ) {
         let changed =
-            crate::player::menu_click::merchant_result_click(state, menu, cursor, op).unwrap();
+            eternal_game::player::menu_click::merchant_result_click(state, menu, cursor, op)
+                .unwrap();
         for (slot, stack) in changed {
             menu[usize::from(slot)] = stack;
         }
@@ -728,7 +730,7 @@ mod tests {
 
     #[test]
     fn taking_the_result_pays_counts_a_use_and_offers_it_again() {
-        use crate::player::click::{ClickOperation, PickupClick};
+        use eternal_game::player::click::{ClickOperation, PickupClick};
 
         let (mut state, mut menu) = paid_for(2);
         let mut cursor = ItemStack::Empty;
@@ -749,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_shift_click_trades_until_the_offer_runs_out() {
-        use crate::player::click::{ClickOperation, QuickMoveClick};
+        use eternal_game::player::click::{ClickOperation, QuickMoveClick};
 
         let (mut state, mut menu) = paid_for(1);
         let mut cursor = ItemStack::Empty;
@@ -768,7 +770,7 @@ mod tests {
 
     #[test]
     fn throwing_the_result_trades_once_or_for_the_stack_until_it_stops() {
-        use crate::player::click::{ClickOperation, ThrowClick};
+        use eternal_game::player::click::{ClickOperation, ThrowClick};
 
         let (mut state, mut menu) = paid_for(5);
         let mut cursor = ItemStack::Empty;
@@ -791,7 +793,7 @@ mod tests {
 
     #[test]
     fn a_take_after_a_shorter_list_goes_by_the_replaced_offer() {
-        use crate::player::click::{ClickOperation, PickupClick};
+        use eternal_game::player::click::{ClickOperation, PickupClick};
 
         let (mut state, mut menu) = paid_for(5);
         state.set_offers(Vec::new(), 1, 0, true, true);
@@ -807,7 +809,7 @@ mod tests {
 
     #[test]
     fn an_unpaid_result_is_not_taken() {
-        use crate::player::click::{ClickOperation, PickupClick};
+        use eternal_game::player::click::{ClickOperation, PickupClick};
 
         let mut state = state(vec![offer((ItemKind::Emerald, 2), (ItemKind::Bread, 3))]);
         let mut menu = menu();

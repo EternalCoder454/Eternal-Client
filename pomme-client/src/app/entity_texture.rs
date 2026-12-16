@@ -1,12 +1,12 @@
 //! Eternal: the game's side of random entity textures: what a living
 //! entity is to the pack's rules, read as it spawns or changes.
 
+use eternal_game::entity::LivingEntity;
+use eternal_models::optifine_entity::random::{EntityProps, Weather};
+use eternal_render::renderer::optifine_entity::{KindRules, LiveProps};
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::entity::LivingEntity;
-use crate::renderer::optifine_entity::random::{EntityProps, Weather};
-use crate::renderer::optifine_entity::{KindRules, LiveProps};
 
 /// Makes every living entity's choices current. Most only compare what the
 /// rules read with what they chose by.
@@ -19,7 +19,7 @@ pub fn choose(game: &mut GameState, rules: &KindRules) {
         sky_state,
         ..
     } = game;
-    let biomes = crate::net::connection::biome_registry(registries);
+    let biomes = eternal_net_client::net::connection::biome_registry(registries);
     let day = sky_state.day_time;
     let weather = if sky_state.thunder_level > 0.9 {
         Weather::Thunder
@@ -85,8 +85,8 @@ fn live_props(e: &LivingEntity) -> LiveProps<'_> {
     }
 }
 
-fn profession_name(p: crate::entity::villager::VillagerProfession) -> &'static str {
-    use crate::entity::villager::VillagerProfession as P;
+fn profession_name(p: eternal_game::entity::villager::VillagerProfession) -> &'static str {
+    use eternal_game::entity::villager::VillagerProfession as P;
     match p {
         P::None => "none",
         P::Armorer => "armorer",

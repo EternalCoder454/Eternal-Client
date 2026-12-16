@@ -1,7 +1,7 @@
+use eternal_net::commands::test_nodes::{argument, literal, root};
 use pomme_protocol::commands::{ArgumentType, CommandsPacket, EntityArgument};
 
 use super::*;
-use crate::net::commands::test_nodes::{argument, literal, root};
 
 fn span(text: &str, color: [f32; 4]) -> TextSpan {
     TextSpan::new(text.to_string(), color)
@@ -221,7 +221,7 @@ fn command_message_argument_is_yellow_without_placeholders() {
     .confirm_screen()
     .message;
     // The lang table isn't loaded in tests; supply the en_us template.
-    let crate::chat_component::Content::Translate { fallback, .. } = &mut message.content else {
+    let pomme_text::Content::Translate { fallback, .. } = &mut message.content else {
         panic!("translatable message");
     };
     *fallback = Some(
@@ -626,9 +626,8 @@ fn tag_tooltip_wraps_at_vanilla_width() {
 
 #[test]
 fn hover_components_use_current_bindings_in_nested_runs() {
+    use eternal_input::input::{Action, InputKey};
     use winit::keyboard::KeyCode;
-
-    use crate::input::{Action, InputKey};
 
     let nested = serde_json::json!({
         "translate": "missing.hover.keybind.test", "fallback": "%s", "bold": true,
@@ -1646,7 +1645,7 @@ fn lore_tooltips(lore: Vec<NbtTag>) -> (Vec<String>, Vec<String>) {
     let mut stack = NbtCompound::new();
     stack.insert("id", "minecraft:stone");
     stack.insert("components", NbtTag::Compound(components.clone()));
-    let value = crate::chat_component::nbt_to_value(&NbtTag::Compound(stack));
+    let value = pomme_text::nbt_to_value(&NbtTag::Compound(stack));
 
     let text = |raw| {
         item_tooltip_lines(&value, raw, false)
@@ -1678,7 +1677,7 @@ fn raw_components_keep_wrapped_lore_lines() {
     styled.insert("text", "styled");
     styled.insert("color", "red");
     let (json, raw) = lore_tooltips(vec![
-        crate::chat_component::wrapped(NbtTag::String("plain".into())),
+        pomme_text::wrapped(NbtTag::String("plain".into())),
         NbtTag::Compound(styled),
     ]);
     for lines in [json, raw] {

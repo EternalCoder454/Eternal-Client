@@ -12,8 +12,9 @@
 //! - The featured server tile shows Pomme's dev server.
 //! - Pomme's link and theme pickers sit in the top-left corner.
 
+use eternal_render::renderer::pipelines::skin_preview;
+
 use super::*;
-use crate::renderer::pipelines::skin_preview;
 
 /// `main_buttons_stack_panel`: the top padding as a fraction of the height.
 const TITLE_TOP_PAD: f32 = 0.12;
@@ -309,7 +310,7 @@ fn push_label(
     elements.push(MenuElement::McText {
         x,
         y,
-        spans: vec![crate::ui::text::TextSpan::new(text.into(), color)],
+        spans: vec![eternal_text::text_span::TextSpan::new(text.into(), color)],
         scale: common::FONT_SIZE * gs,
         centered,
         shadow: false,
@@ -560,7 +561,7 @@ impl MainMenu {
         let viewer_top = skin_top - VIEWER_LIFT;
         let anchor_y =
             viewer_top + MODEL_HEAD_TOP + MODEL_H * skin_preview::MODEL_ANCHOR_BELOW_HEAD;
-        self.bedrock_skin = Some(crate::renderer::MenuSkin {
+        self.bedrock_skin = Some(eternal_render::renderer::MenuSkin {
             at: (skin_cx / uw, anchor_y / uh),
             scale: MODEL_H / (skin_preview::menu_model_height() * uh),
         });
@@ -620,7 +621,7 @@ impl MainMenu {
             None => push_image(
                 buttons.elements,
                 [head[0], head[1], head[2], head[2]],
-                SpriteId::DefaultHead(crate::player::default_skin::STEVE as u8),
+                SpriteId::DefaultHead(eternal_game::player::default_skin::STEVE as u8),
                 WHITE,
             ),
         }

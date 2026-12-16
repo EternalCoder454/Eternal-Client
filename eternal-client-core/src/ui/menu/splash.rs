@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::resources::{ResourceManager, resource_id};
+use eternal_resources::{ResourceManager, resource_id};
 
 /// The one line `SplashManager.prepare` drops from the pool, by hash.
 const FILTERED_HASH: i32 = 125_780_783;
@@ -83,9 +83,10 @@ pub fn pick(splashes: &[String], username: &str, month: u32, day: u32) -> Option
 
 #[cfg(test)]
 mod tests {
+    use eternal_resources::managers::MultiPackResourceManager;
+    use eternal_resources::pack_resources::test_pack::TestPack;
+
     use super::*;
-    use crate::resources::managers::MultiPackResourceManager;
-    use crate::resources::pack_resources::test_pack::TestPack;
 
     #[test]
     fn java_hash_matches_the_jdk() {

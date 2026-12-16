@@ -1,12 +1,13 @@
 //! Vanilla `ConfirmScreen`, shared by the screens that open one: chat's link
 //! and command confirmations and the server resource pack prompt.
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text::{TextSpan, format_component_spans};
+use pomme_text::Component;
+
 use super::chat::{clip_spans, wrap_spans};
 use super::common;
 use super::common::LINE_HEIGHT;
-use crate::chat_component::Component;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::ui::text::{TextSpan, format_component_spans};
 
 /// `Button.DEFAULT_WIDTH`.
 pub const CONFIRM_BUTTON_WIDTH: i32 = 150;
@@ -167,7 +168,7 @@ impl ConfirmScreen {
             .zip(&self.buttons)
             .map(|(rect, (key, _))| {
                 let [x, y, w, h] = rect.map(|v| v as f32 * gs);
-                let label = crate::lang::translate(key).unwrap_or(key);
+                let label = eternal_text::lang::translate(key).unwrap_or(key);
                 common::push_button(elements, cursor, x, y, w, h, gs, fs, label, true);
                 [x, y, w, h]
             })

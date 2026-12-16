@@ -1,7 +1,8 @@
 // Eternal: small drawing helpers shared by the Modrinth screens.
 // GPL-3.0-or-later.
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+
 use crate::ui::common::{self, WHITE};
 
 pub const GREY: [f32; 4] = [0.72, 0.72, 0.72, 1.0];
@@ -133,5 +134,5 @@ pub fn text(
 
 /// A downloads figure, "1.2M downloads".
 pub fn downloads(n: u64) -> String {
-    format!("{} downloads", crate::modrinth::api::short_count(n))
+    format!("{} downloads", eternal_modrinth::api::short_count(n))
 }

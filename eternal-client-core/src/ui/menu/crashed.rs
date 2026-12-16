@@ -12,7 +12,7 @@ pub fn startup_screen(game_dir: &Path) -> Screen {
     if cfg!(feature = "test-harness") {
         return Screen::Main;
     }
-    match crate::crash_report::take_unseen(game_dir) {
+    match eternal_client_services::crash_report::take_unseen(game_dir) {
         Some((path, summary)) => Screen::Crashed(path, summary),
         None => Screen::Main,
     }
@@ -46,7 +46,7 @@ impl MainMenu {
             ("Eternal Client crashed last time.".to_owned(), WHITE),
             (String::new(), WHITE),
         ];
-        for line in crate::ui::text::wrap_plain(&summary, max_w, |ch| {
+        for line in eternal_text::text::wrap_plain(&summary, max_w, |ch| {
             text_width_fn(ch.encode_utf8(&mut [0; 4]), fs)
         }) {
             lines.push((line, [1.0, 0.45, 0.45, 1.0]));

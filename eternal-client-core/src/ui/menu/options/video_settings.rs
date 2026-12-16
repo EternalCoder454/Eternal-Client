@@ -34,11 +34,11 @@ pub enum VideoTab {
     Chat,
     Accessibility,
     Plugins,
-    /// Eternal: Zoom's settings (`crate::zoom`).
+    /// Eternal: Zoom's settings (`eternal_input::zoom`).
     Zoom,
-    /// Eternal: proximity voice chat (`crate::voice`).
+    /// Eternal: proximity voice chat (`eternal_net_client::voice`).
     Voice,
-    /// Eternal: Discord's rich presence (`crate::discord`).
+    /// Eternal: Discord's rich presence (`eternal_client_services::discord`).
     Discord,
     /// Eternal: options still being tried out, in red.
     Experimental,
@@ -184,7 +184,7 @@ fn biome_blend_label(radius: u8) -> String {
 
 /// Cloud Range as it applies, up to what the far plane allows.
 fn cloud_range_chunks(range: u16) -> i32 {
-    i32::from(range).clamp(2, crate::renderer::view_options::max_cloud_range())
+    i32::from(range).clamp(2, eternal_render::renderer::view_options::max_cloud_range())
 }
 
 /// Anisotropic Filtering's value.
@@ -523,7 +523,7 @@ impl MainMenu {
                             BIOME_BLEND,
                             biome_blend_label(self.biome_blend),
                             f32::from(self.biome_blend)
-                                / crate::renderer::chunk::mesh_options::MAX_BIOME_BLEND as f32,
+                                / eternal_terrain::chunk::mesh_options::MAX_BIOME_BLEND as f32,
                             "How far grass, leaf and water colours blend between biomes. \
                              Wider blends are smoother but take longer to build chunks.",
                             "Medium",
@@ -552,7 +552,8 @@ impl MainMenu {
                                 cloud_range_chunks(self.cloud_range)
                             ),
                             (cloud_range_chunks(self.cloud_range) - 2) as f32
-                                / (crate::renderer::view_options::max_cloud_range() - 2) as f32,
+                                / (eternal_render::renderer::view_options::max_cloud_range() - 2)
+                                    as f32,
                             "How far away clouds are drawn.",
                             "Low",
                         ),

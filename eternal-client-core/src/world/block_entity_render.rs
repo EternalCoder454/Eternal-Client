@@ -13,28 +13,28 @@
 //! once and fills in only what moves: a chest or shulker box's lid while it
 //! opens or closes, a banner's sway and a pot's wobble.
 //!
-//! [`BlockEntities::stamp`]: crate::world::block_entity::BlockEntities::stamp
+//! [`BlockEntities::stamp`]: eternal_game::world::block_entity::BlockEntities::stamp
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+use eternal_game::net::registry_holder::RegistryHolder;
+use eternal_game::world::block::block_registry::BlockRegistry;
+use eternal_game::world::block_entity::{
+    self as be, BannerBlock, PotWobble, SignBlock, StoredBlockEntity,
+};
+use eternal_game::world::block_entity_anim::BlockEntityAnimStore;
+use eternal_game::world::chunk::{ChunkLightData, ChunkStore, WorldLight};
+use eternal_render::renderer::pipelines::block_entity::{
+    self as pipeline, BANNER_PATTERN_BASE, BannerRender, BlockEntityRenderInfo, Pose, PotRender,
+};
+use eternal_render::renderer::pipelines::entity_renderer::dye_color_tint;
+use eternal_terrain::chunk::block_lighter;
+use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
 use pomme_registry::builtin::BlockEntityKind;
 
-use crate::net::registry_holder::RegistryHolder;
-use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::chunk::block_lighter;
-use crate::renderer::pipelines::block_entity::{
-    self as pipeline, BANNER_PATTERN_BASE, BannerRender, BlockEntityRenderInfo, Pose, PotRender,
-};
-use crate::renderer::pipelines::entity_renderer::dye_color_tint;
-use crate::world::block::block_registry::BlockRegistry;
-use crate::world::block_entity::{
-    self as be, BannerBlock, PotWobble, SignBlock, StoredBlockEntity,
-};
-use crate::world::block_entity_anim::BlockEntityAnimStore;
 use crate::world::block_entity_render_more::{self, More, Prepared};
-use crate::world::chunk::{ChunkLightData, ChunkStore, WorldLight};
 
 /// Vanilla `BlockEntityRenderer.getViewDistance`'s default.
 pub const VIEW_DISTANCE: f64 = 64.0;
@@ -421,7 +421,7 @@ fn section_in_frustum(
         f64::from(column.z * 16 - 1),
     ) - eye;
     let max = min + DVec3::splat(18.0);
-    crate::renderer::chunk::occlusion_graph::aabb_in_frustum(
+    eternal_terrain::chunk::occlusion_graph::aabb_in_frustum(
         &min.as_vec3().to_array(),
         &max.as_vec3().to_array(),
         frustum,

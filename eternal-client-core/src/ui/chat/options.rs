@@ -120,7 +120,7 @@ impl ChatState {
     }
 
     pub fn request_open_url(&mut self, url: String) -> Option<ChatUiAction> {
-        let Ok(url) = crate::chat_component::parse_untrusted_url(url) else {
+        let Ok(url) = pomme_text::parse_untrusted_url(url) else {
             return None;
         };
         if !self.options.links {

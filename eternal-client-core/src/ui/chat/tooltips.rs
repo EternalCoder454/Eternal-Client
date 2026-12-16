@@ -189,11 +189,11 @@ pub fn item_tooltip_lines(
 /// container slot and the creative inventory show.
 pub fn stack_tooltip_lines(
     data: &pomme_item::ItemStackData,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     advanced: bool,
 ) -> Vec<TooltipLine> {
     item_tooltip_lines_with_bindings(
-        &crate::net::item_codec::stack_json(data, registries),
+        &eternal_game::net::item_codec::stack_json(data, registries),
         None,
         Some(data.component_kinds().len()),
         advanced,
@@ -258,14 +258,14 @@ pub(super) fn item_tooltip_lines_with_bindings(
             .as_str()
             .or_else(|| profile.get("name").and_then(serde_json::Value::as_str))
     });
-    let default_name = crate::lang::translate(&item_key)
-        .or_else(|| crate::lang::translate(&block_key))
+    let default_name = eternal_text::lang::translate(&item_key)
+        .or_else(|| eternal_text::lang::translate(&block_key))
         .map(str::to_owned)
-        .unwrap_or_else(|| crate::lang::title_case_snake(path));
+        .unwrap_or_else(|| eternal_text::lang::title_case_snake(path));
     // `PlayerHeadItem.getName`: the head of the profile's name.
     let default_name = match profile_name {
         Some(name) if path == "player_head" => {
-            crate::lang::translate("block.minecraft.player_head.named").map_or_else(
+            eternal_text::lang::translate("block.minecraft.player_head.named").map_or_else(
                 || format!("{name}'s Head"),
                 |text| text.replacen("%s", name, 1),
             )
@@ -326,7 +326,7 @@ pub(super) fn item_tooltip_lines_with_bindings(
                     .is_none_or(|properties| properties.as_array().is_some_and(Vec::is_empty)));
         if dynamic {
             lines.push(TooltipLine::new(
-                crate::lang::translate("component.profile.dynamic")
+                eternal_text::lang::translate("component.profile.dynamic")
                     .unwrap_or("Dynamic")
                     .to_owned(),
                 common::rgb(0xAAAAAA),
@@ -381,7 +381,7 @@ pub(super) fn item_tooltip_lines_with_bindings(
         && component_value(components, "unbreakable").is_some()
     {
         lines.push(TooltipLine::new(
-            crate::lang::translate("item.unbreakable")
+            eternal_text::lang::translate("item.unbreakable")
                 .unwrap_or("Unbreakable")
                 .to_owned(),
             common::rgb(0x5555ff),
@@ -402,7 +402,7 @@ pub(super) fn item_tooltip_lines_with_bindings(
             .unwrap_or(0);
         if damage > 0 && max_damage > 0 && tooltip_component_visible(tooltip_display, "damage") {
             let remaining = (max_damage - damage).max(0);
-            if crate::lang::translate("item.durability").is_some() {
+            if eternal_text::lang::translate("item.durability").is_some() {
                 let component = Component::translate(
                     "item.durability",
                     vec![
@@ -422,7 +422,7 @@ pub(super) fn item_tooltip_lines_with_bindings(
         let component_count =
             component_count.unwrap_or_else(|| components.map_or(0, serde_json::Map::len));
         if component_count > 0 {
-            if crate::lang::translate("item.components").is_some() {
+            if eternal_text::lang::translate("item.components").is_some() {
                 let component = Component::translate(
                     "item.components",
                     vec![Argument::Number(component_count.to_string())],
@@ -450,7 +450,7 @@ pub(super) fn attribute_tooltip_lines(
     modifiers: &[serde_json::Value],
     bindings: &KeyBindings,
 ) -> Vec<TooltipLine> {
-    use crate::attribute::AttributeKind;
+    use eternal_core::attribute::AttributeKind;
 
     let colored = |component: &Component, rgb| colored_tooltip_lines(component, rgb, bindings);
     let path = |value: Option<&serde_json::Value>| {
@@ -675,9 +675,9 @@ pub(super) fn enchantment_level_fallback(level: i32) -> String {
 pub(super) fn enchantment_tooltip_line(id: &str, level: i32) -> TooltipLine {
     let path = id.split(':').next_back().unwrap_or(id);
     let key = format!("enchantment.minecraft.{path}");
-    let name = crate::lang::translate(&key)
+    let name = eternal_text::lang::translate(&key)
         .map(str::to_owned)
-        .unwrap_or_else(|| crate::lang::title_case_snake(path));
+        .unwrap_or_else(|| eternal_text::lang::title_case_snake(path));
     let curse = matches!(path, "binding_curse" | "vanishing_curse");
     let single_level = matches!(
         path,
@@ -695,7 +695,7 @@ pub(super) fn enchantment_tooltip_line(id: &str, level: i32) -> TooltipLine {
         name
     } else {
         let level_key = format!("enchantment.level.{level}");
-        let level_text = crate::lang::translate(&level_key)
+        let level_text = eternal_text::lang::translate(&level_key)
             .map(str::to_owned)
             .unwrap_or_else(|| enchantment_level_fallback(level));
         format!("{name} {level_text}")

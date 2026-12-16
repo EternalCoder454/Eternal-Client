@@ -17,7 +17,7 @@ pub const PING_SOUND: &str = "entity.experience_orb.pickup";
 pub const PING_VOLUME: f32 = 0.25;
 
 /// Plays the ping.
-pub fn ping(audio: &crate::audio::AudioEngine) {
+pub fn ping(audio: &eternal_audio::AudioEngine) {
     audio.play_ui_sound(PING_SOUND, PING_VOLUME, 1.0);
 }
 

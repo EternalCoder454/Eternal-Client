@@ -456,7 +456,11 @@ impl MainMenu {
             color: footer_col,
             centered: false,
         });
-        let copy = format!("{} {}", crate::APP_NAME, crate::update::version());
+        let copy = format!(
+            "{} {}",
+            crate::APP_NAME,
+            eternal_client_services::update::version()
+        );
         let copy_w = text_width_fn(&copy, footer_size);
         elements.push(MenuElement::Text {
             x: screen_w - footer_pad - copy_w,

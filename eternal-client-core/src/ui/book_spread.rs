@@ -2,10 +2,11 @@
 //! side (the vanilla page picture, the left one mirrored), the formatting
 //! toolbar over a selection, and the list of book files to import.
 
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text::{TextSpan, legacy_rgb};
+
 use crate::ui::book_format::{COLORS, Format};
 use crate::ui::common::{self, hit_test};
-use crate::ui::text::{TextSpan, legacy_rgb};
 
 /// The vanilla page picture's size, in gui units.
 pub const IMAGE: f32 = 192.0;

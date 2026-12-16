@@ -10,7 +10,7 @@ pub(crate) fn scroll_world(core: &mut AppCore, scroll: f32) {
         return;
     }
     let taken = !core.plugins.is_empty() && scroll != 0.0 && {
-        let mut env = crate::plugins::Env {
+        let mut env = eternal_client_core::plugins::Env {
             input: Some(&core.input),
             ..Default::default()
         };

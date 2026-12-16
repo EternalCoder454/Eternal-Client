@@ -11,7 +11,7 @@ impl GameState {
     }
 
     /// The mob a spectator views the world from, if it's one the client knows.
-    pub fn spectated(&self) -> Option<&crate::entity::LivingEntity> {
+    pub fn spectated(&self) -> Option<&eternal_game::entity::LivingEntity> {
         self.entity_store.living.get(&self.camera_entity?)
     }
 
@@ -46,7 +46,7 @@ impl GameState {
     }
 
     /// The environment attributes at the current clock, biomes and weather.
-    pub fn resolve_environment(&self) -> crate::world::environment::EnvAttributes {
+    pub fn resolve_environment(&self) -> eternal_game::world::environment::EnvAttributes {
         let sky = &self.sky_state;
         self.environment.resolve(
             sky.day_time as i64,
@@ -62,7 +62,7 @@ impl GameState {
         let plains = self.environment.plains;
         let chunks = &self.chunk_store;
         self.biome_weights =
-            crate::world::environment::BiomeWeights::sample(camera * 0.25, |x, y, z| {
+            eternal_game::world::environment::BiomeWeights::sample(camera * 0.25, |x, y, z| {
                 chunks.noise_biome(x, y, z).unwrap_or(plains)
             });
     }
@@ -73,8 +73,8 @@ impl GameState {
         resources: &dyn ResourceManager,
         render_distance: u32,
         singleplayer: bool,
-        chat_options: crate::ui::chat::ChatOptions,
-        skin_options: crate::ui::menu::SkinOptions,
+        chat_options: eternal_game::client_options::ChatOptions,
+        skin_options: eternal_game::client_options::SkinOptions,
         block_definitions: Rc<BlockDefinitions>,
         protocol: i32,
         distant_cache: Option<std::path::PathBuf>,
@@ -95,13 +95,13 @@ impl GameState {
         );
 
         let chunk_store = ChunkStore::new(render_distance);
-        let distant = crate::renderer::distant::worker::DistantTerrain::new(
+        let distant = eternal_terrain::distant::worker::DistantTerrain::new(
             mesh_dispatcher.distant_colors(),
             distant_cache,
         );
         Self {
             join_started: std::time::Instant::now(),
-            light_engine: crate::world::light::LightWorker::spawn(
+            light_engine: eternal_world::light::LightWorker::spawn(
                 chunk_store.height(),
                 chunk_store.min_y(),
                 true,
@@ -131,10 +131,10 @@ impl GameState {
             server_simulation_distance: 0,
             tick_rate: TickRateManager::default(),
             item_entity_store: ItemEntityStore::new(),
-            non_living_store: crate::entity::non_living::NonLivingStore::new(),
+            non_living_store: eternal_game::entity::non_living::NonLivingStore::new(),
             particle_store: {
                 let (grass, foliage, dry_foliage) = mesh_dispatcher.colormaps();
-                crate::particle::ParticleStore::new(
+                eternal_game::particle::ParticleStore::new(
                     mesh_source.uv_map().clone(),
                     grass,
                     foliage,
@@ -143,7 +143,7 @@ impl GameState {
             },
             block_entity_anim: BlockEntityAnimStore::default(),
             block_entity_renders: Default::default(),
-            level_runtime: crate::world::level::LevelRuntime::new(),
+            level_runtime: eternal_game::world::level::LevelRuntime::new(),
             player: LocalPlayer::new(),
             last_bubble_pop_sound_played: 0,
             biome_climate: Arc::new(HashMap::new()),
@@ -153,7 +153,7 @@ impl GameState {
             player_prev_walk_speed: 0.0,
             mesh_dispatcher,
             distant,
-            world_key: crate::renderer::distant::world_key::WorldTracker::new(!singleplayer),
+            world_key: eternal_terrain::distant::world_key::WorldTracker::new(!singleplayer),
             edited_columns: HashSet::new(),
             singleplayer,
             paused: false,
@@ -171,7 +171,7 @@ impl GameState {
             inventory_open: false,
             creative_inventory_open: false,
             creative_listener_added: false,
-            creative_state: crate::ui::creative_inventory::CreativeState::new(),
+            creative_state: eternal_client_core::ui::creative_inventory::CreativeState::new(),
             inventory_state_id: 0,
             cursor_item: pomme_item::ItemStack::Empty,
             open_container: None,
@@ -182,11 +182,11 @@ impl GameState {
             bundle_selection: None,
             bundle_hovered: None,
             bundle_scroll: (0.0, 0.0),
-            registries: Arc::new(crate::net::registry_holder::RegistryHolder::default()),
+            registries: Arc::new(eternal_game::net::registry_holder::RegistryHolder::default()),
             block_registry,
-            recipe_book: crate::recipe::RecipeBookState::default(),
+            recipe_book: eternal_game::recipe::RecipeBookState::default(),
             placeable_paintings: Vec::new(),
-            recipe_book_ui: crate::ui::recipe_book::RecipeBookUiState::new(),
+            recipe_book_ui: eternal_client_core::ui::recipe_book::RecipeBookUiState::new(),
             chat: {
                 // Eternal: with the last connection's chat.
                 let mut chat = ChatState::restored();
@@ -205,16 +205,16 @@ impl GameState {
             command_tree: None,
             tab_list: TabList::new(),
             server_enforces_secure_chat: false,
-            waypoints: crate::world::waypoints::WaypointMap::default(),
+            waypoints: eternal_game::world::waypoints::WaypointMap::default(),
             tool_highlight_timer: 0,
             last_tool_highlight: pomme_item::ItemStack::Empty,
             action_bar: None,
-            title: crate::ui::title::TitleState::default(),
-            scoreboard: crate::ui::hud::Scoreboard::default(),
-            boss_bars: crate::ui::boss_bar::BossBarState::default(),
-            toasts: crate::ui::toast::ToastState::default(),
+            title: eternal_client_core::ui::title::TitleState::default(),
+            scoreboard: eternal_game::scoreboard::Scoreboard::default(),
+            boss_bars: eternal_client_core::ui::boss_bar::BossBarState::default(),
+            toasts: eternal_client_core::ui::toast::ToastState::default(),
             progress: Default::default(),
-            subtitles: crate::ui::subtitles::SubtitleOverlayState::default(),
+            subtitles: eternal_client_core::ui::subtitles::SubtitleOverlayState::default(),
             tick_count: 0,
             saving_indicator_value: 0.0,
             last_saving_indicator_value: 0.0,
@@ -225,7 +225,7 @@ impl GameState {
             rider_yaw_turn: 0.0,
             vignette_brightness: 1.0,
             interaction: InteractionState::new(),
-            world_border: crate::world::border::WorldBorder::default(),
+            world_border: eternal_game::world::border::WorldBorder::default(),
             maps: Default::default(),
             sky_state: SkyState::default_day(),
             show_debug: false,
@@ -271,7 +271,7 @@ impl GameState {
             chunk_load_result: None,
             chunk_load_abort: false,
             chunk_load_upload: None,
-            last_update_phases: crate::benchmark::UpdatePhases::default(),
+            last_update_phases: eternal_client_core::benchmark::UpdatePhases::default(),
             mesh_columns: MeshColumns::default(),
             translucent_sorts: Default::default(),
             pending_upload: Vec::new(),
@@ -296,14 +296,14 @@ impl GameState {
         self.controlled_vehicle_id
             .and_then(|id| self.entity_store.living.get(&id))
             .is_some_and(|e| {
-                crate::entity::is_equine(&e.entity_type)
+                eternal_game::entity::is_equine(&e.entity_type)
                     && e.equipment(EquipmentSlot::Saddle).is_some()
             })
     }
 
     /// The ridden vehicle when it is living; the living-store lookup is
     /// vanilla's `instanceof LivingEntity` gate.
-    pub(super) fn riding_vehicle(&self) -> Option<&crate::entity::LivingEntity> {
+    pub(super) fn riding_vehicle(&self) -> Option<&eternal_game::entity::LivingEntity> {
         self.riding_vehicle_id
             .and_then(|id| self.entity_store.living.get(&id))
     }
@@ -317,7 +317,7 @@ impl GameState {
             self.entity_store
                 .living
                 .get(id)
-                .is_some_and(|v| crate::entity::is_boat(v.entity_type))
+                .is_some_and(|v| eternal_game::entity::is_boat(v.entity_type))
         })
     }
 
@@ -326,7 +326,7 @@ impl GameState {
     /// share Pomme's living store but aren't living.
     pub fn vehicle_health(&self) -> Option<(f32, f32)> {
         self.riding_vehicle()
-            .filter(|e| !crate::entity::is_boat(e.entity_type))
+            .filter(|e| !eternal_game::entity::is_boat(e.entity_type))
             .map(|e| (e.health, e.max_health))
     }
 
@@ -375,18 +375,18 @@ impl GameState {
                 )
             }
         };
-        let animal = crate::entity::is_animal(kind);
-        let boat = vehicle.filter(|v| crate::entity::is_boat(v.entity_type));
+        let animal = eternal_game::entity::is_animal(kind);
+        let boat = vehicle.filter(|v| eternal_game::entity::is_boat(v.entity_type));
         let point = match (boat, non_living) {
             (Some(v), _) => {
-                crate::entity::boat::passenger_attachment(v, index, passengers.len(), animal)
+                eternal_game::entity::boat::passenger_attachment(v, index, passengers.len(), animal)
             }
             (None, Some(v)) => v.passenger_attachment(index, kind),
             (None, None) => {
                 EntityDimensions::passenger_attachment(vehicle_kind, height, index, yaw)
             }
         };
-        let full = passengers.len() == crate::entity::boat::max_passengers(vehicle_kind);
+        let full = passengers.len() == eternal_game::entity::boat::max_passengers(vehicle_kind);
         Some(Seat {
             feet: position + point - EntityDimensions::vehicle_attachment(kind, rider_yaw),
             // `EntityTypeTags.CAN_TURN_IN_BOATS` holds only the breeze.
@@ -523,7 +523,7 @@ impl GameState {
             // A mob faces the boat's way and `clampHeadRotationToBody`
             // holds its head within the default 75 degrees.
             e.look_dir = LookDirection::new(boat.body, e.look_dir.x_rot_deg());
-            let delta = crate::entity::wrap_degrees(boat.body - e.head_y_rot_deg);
+            let delta = eternal_core::util::wrap_degrees(boat.body - e.head_y_rot_deg);
             e.head_y_rot_deg += delta - delta.clamp(-75.0, 75.0);
         }
     }
@@ -531,14 +531,14 @@ impl GameState {
     /// Boxes the player collides with (`Level.getEntityCollisions`): boats
     /// other than its own (`AbstractBoat.canBeCollidedWith`).
     // TODO: shulkers and happy ghasts collide too.
-    pub fn collidable_entity_boxes(&self) -> Vec<crate::physics::aabb::Aabb> {
+    pub fn collidable_entity_boxes(&self) -> Vec<eternal_game::physics::aabb::Aabb> {
         self.entity_store
             .living
             .iter()
             .filter(|&(&id, e)| {
-                Some(id) != self.riding_vehicle_id && crate::entity::is_boat(e.entity_type)
+                Some(id) != self.riding_vehicle_id && eternal_game::entity::is_boat(e.entity_type)
             })
-            .map(|(_, e)| crate::entity::boat::boat_aabb(e))
+            .map(|(_, e)| eternal_game::entity::boat::boat_aabb(e))
             .collect()
     }
 
@@ -547,9 +547,9 @@ impl GameState {
     /// world border when close to it.
     // TODO: vanilla tests the box stretched along the move, which only
     // differs for a player moving more than 0.4 of a block a tick.
-    pub fn collidable_player_boxes(&self) -> Vec<crate::physics::aabb::Aabb> {
+    pub fn collidable_player_boxes(&self) -> Vec<eternal_game::physics::aabb::Aabb> {
         let mut boxes = self.collidable_entity_boxes();
-        if !crate::player::is_spectator(self.player.game_mode) {
+        if !eternal_game::player::is_spectator(self.player.game_mode) {
             boxes.extend(
                 self.world_border
                     .collision_boxes(*self.player.position, &self.player.bounding_box())
@@ -563,21 +563,21 @@ impl GameState {
     /// What the boat the player steers collides with
     /// (`AbstractBoat.canVehicleCollide`): other boats and pushable mobs, but
     /// not its own passengers.
-    pub fn boat_colliders(&self, boat_id: i32) -> Vec<crate::physics::aabb::Aabb> {
+    pub fn boat_colliders(&self, boat_id: i32) -> Vec<eternal_game::physics::aabb::Aabb> {
         let passengers = self.vehicle_passengers.get(&boat_id);
-        let mut boxes: Vec<crate::physics::aabb::Aabb> = self
+        let mut boxes: Vec<eternal_game::physics::aabb::Aabb> = self
             .entity_store
             .living
             .iter()
             .filter(|&(&id, e)| {
                 id != boat_id
                     && !passengers.is_some_and(|p| p.contains(&id))
-                    && (crate::entity::is_boat(e.entity_type)
-                        || crate::entity::is_pushable(e, self.tab_list.is_spectator(e)))
+                    && (eternal_game::entity::is_boat(e.entity_type)
+                        || eternal_game::entity::is_pushable(e, self.tab_list.is_spectator(e)))
             })
             .map(|(_, e)| {
-                if crate::entity::is_boat(e.entity_type) {
-                    crate::entity::boat::boat_aabb(e)
+                if eternal_game::entity::is_boat(e.entity_type) {
+                    eternal_game::entity::boat::boat_aabb(e)
                 } else {
                     EntityDimensions::of(e.entity_type).make_bounding_box(*e.position)
                 }
@@ -593,7 +593,7 @@ impl GameState {
                 .map(|(_, e)| EntityDimensions::of(e.kind).make_bounding_box(*e.position)),
         );
         if let Some(boat) = self.entity_store.living.get(&boat_id) {
-            let bounding_box = crate::entity::boat::boat_aabb(boat);
+            let bounding_box = eternal_game::entity::boat::boat_aabb(boat);
             boxes.extend(
                 self.world_border
                     .collision_boxes(*boat.position, &bounding_box)
@@ -615,10 +615,10 @@ impl GameState {
     }
 
     /// The action bar's text and age in ticks while it's up.
-    pub fn shown_action_bar(&self) -> Option<(&[crate::ui::text::TextSpan], u64)> {
+    pub fn shown_action_bar(&self) -> Option<(&[eternal_text::text_span::TextSpan], u64)> {
         let (spans, tick) = self.action_bar.as_ref()?;
         let age = self.tick_count.wrapping_sub(*tick);
-        (age < crate::ui::hud::ACTION_BAR_TICKS).then_some((spans.as_slice(), age))
+        (age < eternal_client_core::ui::hud::ACTION_BAR_TICKS).then_some((spans.as_slice(), age))
     }
 
     /// A server dialog, or the confirm screen one raised, is the top screen.
@@ -647,19 +647,23 @@ impl GameState {
         sw: f32,
         sh: f32,
         gs: f32,
-    ) -> Option<crate::ui::container::Panel> {
+    ) -> Option<eternal_client_core::ui::container::Panel> {
         if self.dialog_open() {
             None
         } else if self.creative_inventory_open {
-            Some(crate::ui::creative_inventory::panel(sw, sh, gs))
+            Some(eternal_client_core::ui::creative_inventory::panel(
+                sw, sh, gs,
+            ))
         } else if self.inventory_open {
-            let x_offset = crate::ui::recipe_book::main_x_offset(
+            let x_offset = eternal_client_core::ui::recipe_book::main_x_offset(
                 &self.recipe_book,
-                crate::recipe::RecipeBookType::Crafting,
+                eternal_game::recipe::RecipeBookType::Crafting,
                 sw,
                 gs,
             );
-            Some(crate::ui::inventory::panel(sw, sh, gs, x_offset))
+            Some(eternal_client_core::ui::inventory::panel(
+                sw, sh, gs, x_offset,
+            ))
         } else {
             None
         }
@@ -673,11 +677,11 @@ impl GameState {
         sh: f32,
         gs: f32,
         cursor: (f32, f32),
-        spans_width_fn: crate::ui::common::SpansWidthFn<'_>,
+        spans_width_fn: eternal_client_core::ui::common::SpansWidthFn<'_>,
     ) -> (Vec<MenuElement>, Option<Vec<TooltipLine>>) {
         let mut effects = Vec::new();
         let tooltip = self.effects_screen_panel(sw, sh, gs).and_then(|panel| {
-            crate::ui::effects_in_inventory::push(
+            eternal_client_core::ui::effects_in_inventory::push(
                 &mut effects,
                 &panel,
                 sw,
@@ -723,9 +727,9 @@ impl GameState {
     pub(super) fn sign_block_at(
         &self,
         pos: BlockPos,
-    ) -> Option<crate::world::block_entity::SignBlock> {
+    ) -> Option<eternal_game::world::block_entity::SignBlock> {
         let data = block_state_data_at(self, pos);
-        crate::world::block_entity::SignBlock::of(data.id(), data.properties())
+        eternal_game::world::block_entity::SignBlock::of(data.id(), data.properties())
     }
 
     /// `ClientPacketListener.handleOpenSignEditor`: the editor for the sign
@@ -734,7 +738,7 @@ impl GameState {
         &self,
         pos: BlockPos,
         is_front_text: bool,
-    ) -> Option<crate::ui::sign_edit::SignEditState> {
+    ) -> Option<eternal_client_core::ui::sign_edit::SignEditState> {
         let texts = self
             .chunk_store
             .block_entities
@@ -744,7 +748,7 @@ impl GameState {
             tracing::warn!("Ignoring openTextEdit on an invalid entity at {pos:?}");
             return None;
         };
-        Some(crate::ui::sign_edit::SignEditState::new(
+        Some(eternal_client_core::ui::sign_edit::SignEditState::new(
             pos,
             is_front_text,
             block,
@@ -754,7 +758,7 @@ impl GameState {
 
     /// `AbstractSignEditScreen.removed`: the lines go to the server however
     /// the screen closes.
-    pub fn close_sign_editor(&mut self, packet_tx: &crate::net::sender::PacketSender) {
+    pub fn close_sign_editor(&mut self, packet_tx: &eternal_game::net::sender::PacketSender) {
         if let Some(editor) = self.sign_editor.take() {
             packet_tx.send(GamePacket::SignUpdate {
                 pos: editor.pos.into(),
@@ -780,7 +784,7 @@ impl GameState {
         };
         let face = texts.face_mut(editor.is_front_text);
         for (message, line) in face.messages.iter_mut().zip(&editor.messages) {
-            *message = crate::chat_component::Component::text(line.as_str());
+            *message = pomme_text::Component::text(line.as_str());
         }
     }
 
@@ -792,11 +796,11 @@ impl GameState {
                 .block_entities
                 .get(&editor.pos)
                 .is_some_and(|be| be.sign.is_some())
-                && crate::player::interaction::within_block_interaction_range(
+                && eternal_game::player::interaction::within_block_interaction_range(
                     self.player.eye_pos().into(),
                     editor.pos,
                     &self.player.attributes,
-                    crate::player::is_creative(self.player.game_mode),
+                    eternal_game::player::is_creative(self.player.game_mode),
                     self.block_registry.protocol(),
                     4.0,
                 )
@@ -893,7 +897,7 @@ impl GameState {
 
     /// Opens the player's inventory, the creative one in creative mode.
     pub fn open_inventory(&mut self) {
-        if crate::player::is_creative(self.player.game_mode) {
+        if eternal_game::player::is_creative(self.player.game_mode) {
             self.open_creative_inventory();
         } else {
             self.inventory_open = true;
@@ -934,7 +938,7 @@ impl GameState {
     /// gesture so a stale drag can't commit on reopen.
     pub fn close_menu(&mut self) {
         // Eternal: a container's search ends with it.
-        crate::ui::item_extras::screen_closed();
+        eternal_client_core::ui::item_extras::screen_closed();
         self.inventory_open = false;
         self.open_container = None;
         // Eternal: the server closed the menu a lectern's screen is.
@@ -969,7 +973,7 @@ impl GameState {
     pub(super) fn selected_bundle_item(&self, menu: i32, slot: u16) -> i32 {
         self.bundle_selection
             .filter(|(m, s, _)| *m == menu && *s == slot)
-            .map_or(crate::ui::bundle::NO_SELECTION, |(_, _, i)| i)
+            .map_or(eternal_game::player::bundle::NO_SELECTION, |(_, _, i)| i)
     }
 
     /// What a click in `menu` reads of the hovered bundle's selection.
@@ -989,7 +993,7 @@ impl GameState {
         &mut self,
         menu: i32,
         bundle: BundleClick,
-        audio: &crate::audio::AudioEngine,
+        audio: &eternal_audio::AudioEngine,
     ) {
         if bundle.selection.is_none() && self.bundle_selection.is_some_and(|(m, _, _)| m == menu) {
             self.bundle_selection = None;
@@ -1012,11 +1016,8 @@ impl GameState {
 
     /// Replaces any open server dialog; false (logged) when `reference`
     /// doesn't resolve to a dialog.
-    pub fn open_server_dialog(
-        &mut self,
-        reference: crate::ui::server_dialog::DialogReference,
-    ) -> bool {
-        match crate::ui::server_dialog::ServerDialogState::open(
+    pub fn open_server_dialog(&mut self, reference: eternal_game::dialog::DialogReference) -> bool {
+        match eternal_client_core::ui::server_dialog::ServerDialogState::open(
             reference,
             &self.dialog_registry,
             &self.server_links,
@@ -1063,7 +1064,7 @@ impl GameState {
         }
         // Eternal: a container's search box.
         if (self.inventory_open || self.open_container.is_some())
-            && crate::ui::item_extras::search_focused()
+            && eternal_client_core::ui::item_extras::search_focused()
         {
             return true;
         }
@@ -1077,7 +1078,7 @@ impl GameState {
     /// Escape on the chat screen; true when it closed chat and the cursor
     /// should be recaptured.
     pub fn escape_chat(&mut self) -> bool {
-        use crate::ui::chat::ChatEscape;
+        use eternal_client_core::ui::chat::ChatEscape;
         match self.chat.handle_escape() {
             ChatEscape::Closed => true,
             ChatEscape::WakeUp => {
@@ -1094,7 +1095,7 @@ impl GameState {
         self.stop_sleeping_requested = false;
         if self.chat.is_in_bed() {
             self.chat
-                .close(crate::ui::chat::ChatExitReason::Interrupted);
+                .close(eternal_client_core::ui::chat::ChatExitReason::Interrupted);
         }
     }
 
@@ -1127,7 +1128,7 @@ impl GameState {
         code: winit::keyboard::KeyCode,
         f3_held: bool,
         bindings: &KeyBindings,
-        menu: &mut crate::ui::menu::MainMenu,
+        menu: &mut eternal_client_core::ui::menu::MainMenu,
         connection: &ConnectionHandle,
     ) -> bool {
         let input = InputKey::Keyboard(code);
@@ -1234,22 +1235,23 @@ impl GameState {
                     // without permission.
                     // TODO: gate on permission level once pomme tracks it
                     // (vanilla canSwitchGameMode / debug.gamemodes.error).
-                    self.game_mode_switcher =
-                        Some(crate::ui::game_mode_switcher::GameModeSwitcherState::open(
+                    self.game_mode_switcher = Some(
+                        eternal_client_core::ui::game_mode_switcher::GameModeSwitcherState::open(
                             self.player.game_mode,
                             self.previous_game_mode,
-                        ));
+                        ),
+                    );
                 }
                 true
             }
             _ if bindings.matches(Action::DebugSpectate, &input) => {
                 // Sent unconditionally; the server refuses without permission.
-                let target = if self.player.game_mode != crate::player::SPECTATOR {
-                    crate::player::SPECTATOR
+                let target = if self.player.game_mode != eternal_game::player::SPECTATOR {
+                    eternal_game::player::SPECTATOR
                 } else {
                     self.previous_game_mode
-                        .filter(|mode| *mode <= crate::player::SPECTATOR)
-                        .unwrap_or(crate::player::CREATIVE)
+                        .filter(|mode| *mode <= eternal_game::player::SPECTATOR)
+                        .unwrap_or(eternal_game::player::CREATIVE)
                 };
                 connection.packet_tx.send(GamePacket::ChangeGameMode {
                     mode: u32::from(target),
@@ -1280,10 +1282,15 @@ impl GameState {
             }
             _ if bindings.matches(Action::DebugDumpVersion, &input) => {
                 self.debug_feedback("Client version info:");
-                self.chat.push_message(vec![crate::ui::text::TextSpan::new(
-                    format!("{} {} (Pomme)", crate::APP_NAME, env!("CARGO_PKG_VERSION")),
-                    [1.0, 1.0, 1.0, 1.0],
-                )]);
+                self.chat
+                    .push_message(vec![eternal_text::text_span::TextSpan::new(
+                        format!(
+                            "{} {} (Pomme)",
+                            eternal_client_core::APP_NAME,
+                            env!("CARGO_PKG_VERSION")
+                        ),
+                        [1.0, 1.0, 1.0, 1.0],
+                    )]);
                 true
             }
             // TODO: F3+P pause-on-lost-focus,
@@ -1327,7 +1334,7 @@ impl GameState {
         };
         if modifier && let Some(switcher) = self.game_mode_switcher.take() {
             if switcher.selected != self.player.game_mode
-                && switcher.selected <= crate::player::SPECTATOR
+                && switcher.selected <= eternal_game::player::SPECTATOR
             {
                 connection.packet_tx.send(GamePacket::ChangeGameMode {
                     mode: u32::from(switcher.selected),
@@ -1347,7 +1354,7 @@ impl GameState {
     /// Yellow bold "[Debug]:" prefix plus a plain message, vanilla
     /// `debugFeedback`.
     pub(super) fn debug_feedback(&mut self, message: &str) {
-        use crate::ui::text::TextSpan;
+        use eternal_text::text_span::TextSpan;
         let yellow = [1.0, 1.0, 85.0 / 255.0, 1.0];
         let mut prefix = TextSpan::new("[Debug]:".into(), yellow);
         prefix.bold = true;
@@ -1364,12 +1371,12 @@ impl GameState {
     pub(super) fn client_information_outdated(
         &self,
         render_distance: u32,
-        chat_options: crate::ui::chat::ChatOptions,
-        skin_options: crate::ui::menu::SkinOptions,
+        chat_options: eternal_game::client_options::ChatOptions,
+        skin_options: eternal_game::client_options::SkinOptions,
     ) -> bool {
         !self.client_information_sent
             // Eternal: a new language.
-            || crate::lang::take_unsent()
+            || eternal_text::lang::take_unsent()
             || self.last_render_distance != render_distance
             || self.client_options_changed(chat_options, skin_options)
     }
@@ -1378,8 +1385,8 @@ impl GameState {
     /// from the last ones sent.
     pub(super) fn client_options_changed(
         &self,
-        chat_options: crate::ui::chat::ChatOptions,
-        skin_options: crate::ui::menu::SkinOptions,
+        chat_options: eternal_game::client_options::ChatOptions,
+        skin_options: eternal_game::client_options::SkinOptions,
     ) -> bool {
         self.last_chat_visibility != chat_options.visibility
             || self.last_chat_colors != chat_options.colors
@@ -1390,8 +1397,8 @@ impl GameState {
         &mut self,
         connection: &ConnectionHandle,
         render_distance: u32,
-        chat_options: crate::ui::chat::ChatOptions,
-        skin_options: crate::ui::menu::SkinOptions,
+        chat_options: eternal_game::client_options::ChatOptions,
+        skin_options: eternal_game::client_options::SkinOptions,
     ) {
         let render_changed = self.last_render_distance != render_distance;
         let options_changed = self.client_options_changed(chat_options, skin_options);
@@ -1413,7 +1420,11 @@ impl GameState {
         }
 
         connection.packet_tx.send(GamePacket::ClientInformation(
-            crate::net::client_information(render_distance as u8, chat_options, skin_options),
+            eternal_net_client::net::client_information(
+                render_distance as u8,
+                chat_options,
+                skin_options,
+            ),
         ));
     }
 
@@ -1471,7 +1482,7 @@ impl GameState {
 
     /// Eternal: Leaf Culling's setting; every column meshes again when it
     /// changes.
-    pub fn apply_leaf_culling(&mut self, mode: crate::renderer::chunk::leaf_culling::LeafCulling) {
+    pub fn apply_leaf_culling(&mut self, mode: eternal_terrain::chunk::leaf_culling::LeafCulling) {
         if self.mesh_dispatcher.set_leaf_culling(mode) {
             self.remesh_all_columns();
         }
@@ -1485,7 +1496,7 @@ impl GameState {
         fast_leaves: bool,
         biome_blend: i32,
     ) {
-        if crate::renderer::chunk::mesh_options::set(smooth_lighting, fast_leaves, biome_blend) {
+        if eternal_terrain::chunk::mesh_options::set(smooth_lighting, fast_leaves, biome_blend) {
             self.remesh_all_columns();
         }
     }
@@ -1510,7 +1521,7 @@ impl GameState {
     /// work: columns whose chunk-load light applied remesh whole like chunk
     /// loads, individual lit sections remesh as edits.
     pub fn update_light(&mut self) {
-        let mut dirty = crate::world::light::LightDirty::default();
+        let mut dirty = eternal_world::light::LightDirty::default();
         self.light_engine.poll(&mut self.chunk_store, &mut dirty);
         if dirty.columns.is_empty() && dirty.sections.is_empty() {
             return;
@@ -1518,7 +1529,7 @@ impl GameState {
         let mut bumped = HashSet::new();
         for &(x, z) in &dirty.columns {
             self.keep_column(ChunkPos::new(x, z));
-            for p in crate::world::chunk::column_neighborhood(ChunkPos::new(x, z)) {
+            for p in eternal_world::chunk::column_neighborhood(ChunkPos::new(x, z)) {
                 if self.chunk_store.get_chunk(&p).is_some() {
                     bumped.insert(p);
                 }
@@ -1672,7 +1683,7 @@ impl GameState {
         // 1.20.1 and 1.20.2 have no LEVEL_CHUNKS_LOAD_START game event (1.20.4
         // added it), so nothing would ever move the tracker on; those clients
         // had the level from the login packet.
-        if crate::version::session_protocol() < 765 {
+        if eternal_core::version::session_protocol() < 765 {
             tracker.loading_packets_received();
         }
         self.level_load = Some(tracker);
@@ -1719,7 +1730,7 @@ impl GameState {
     /// Starved sections aren't drawn, so they aren't compiled; those with
     /// room come free for them are marked dirty again so the next rescan
     /// re-enqueues them.
-    pub(super) fn apply_uploads(&mut self, uploads: crate::renderer::chunk::buffer::ChunkUploads) {
+    pub(super) fn apply_uploads(&mut self, uploads: eternal_terrain::chunk::buffer::ChunkUploads) {
         for (pos, sections) in uploads.starved {
             self.uncompile(pos, section_bits(sections));
         }

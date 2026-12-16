@@ -59,7 +59,7 @@ pub(super) struct ResolvedPlayerCorrection {
 }
 
 /// `ServerboundMoveVehiclePacket.fromEntity`.
-pub(super) fn move_vehicle_packet(vehicle: &crate::entity::LivingEntity) -> Vec<u8> {
+pub(super) fn move_vehicle_packet(vehicle: &eternal_game::entity::LivingEntity) -> Vec<u8> {
     pomme_protocol::wire::encode_move_vehicle(
         *vehicle.position,
         vehicle.body_y_rot_deg,

@@ -4,16 +4,16 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+// Eternal: in `eternal_game::player::menu_rules` (2026-12-15 crate split).
+pub use eternal_game::player::menu_rules::{SLOT_FUEL, SLOT_INGREDIENT};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, centred_title_x, gesture_result,
     push_clipped_sprite, push_cursor_stack, push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-// Eternal: in `crate::player::menu_rules` (2026-12-15 crate split).
-pub use crate::player::menu_rules::{SLOT_FUEL, SLOT_INGREDIENT};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 const SLOT_MAIN_BASE: u16 = 5;
 const SLOT_HOTBAR_BASE: u16 = 32;
 

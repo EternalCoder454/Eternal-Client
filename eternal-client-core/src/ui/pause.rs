@@ -1,6 +1,7 @@
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+
 use super::common;
 use super::common::WHITE;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 
 const FULL_W: f32 = 204.0;
 const HALF_W: f32 = 98.0;

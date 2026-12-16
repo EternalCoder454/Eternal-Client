@@ -4,20 +4,20 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use eternal_bake::model::CardinalLightType;
+use eternal_bake::render_assets::OwnedBlockRenderView;
+use eternal_client_services::dirs::DataDirs;
+use eternal_game::world::chunk::{Chunk, ChunkLightData, ChunkStore};
+use eternal_resources::managers::MultiPackResourceManager;
+use eternal_terrain::chunk::mesh_source::{CpuMeshAssets, MeshSource};
+use eternal_terrain::chunk::mesher::MeshDispatcher;
+use eternal_world::block::BlockStateTable;
+use eternal_world::light::DataLayer;
+use eternal_world::position::ChunkPos;
 use glam::DVec3;
 use pomme_block::BlockState;
 
-use crate::dirs::DataDirs;
 use crate::headless::vanilla_resources;
-use crate::position::ChunkPos;
-use crate::renderer::chunk::mesh_source::{CpuMeshAssets, MeshSource};
-use crate::renderer::chunk::mesher::MeshDispatcher;
-use crate::resources::managers::MultiPackResourceManager;
-use crate::world::block::BlockStateTable;
-use crate::world::block::model::CardinalLightType;
-use crate::world::block::render_assets::OwnedBlockRenderView;
-use crate::world::chunk::{Chunk, ChunkLightData, ChunkStore};
-use crate::world::light::DataLayer;
 
 pub struct Assets {
     pub mesh: CpuMeshAssets,

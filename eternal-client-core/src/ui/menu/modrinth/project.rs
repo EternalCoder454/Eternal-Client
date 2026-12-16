@@ -1,16 +1,17 @@
 // Eternal: a Modrinth project's page: its description, gallery and versions,
 // with the install and update buttons. GPL-3.0-or-later.
 
+use eternal_input::input::key_bindings::KeyBindings;
+use eternal_modrinth::api::{Kind, Version};
+use eternal_modrinth::markdown;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text_span::TextSpan;
+
 use super::state::{Img, Tab};
 use super::widgets::{self, DIM, GREEN, GREY, LINK, RED, YELLOW};
-use crate::input::key_bindings::KeyBindings;
-use crate::modrinth::api::{Kind, Version};
-use crate::modrinth::markdown;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common::{self, WHITE};
 use crate::ui::menu::helpers::push_scrollbar;
 use crate::ui::menu::{MainMenu, MainMenuResult, MenuAction, MenuInput, Screen};
-use crate::ui::text::TextSpan;
 
 impl MainMenu {
     pub fn build_modrinth_project(
@@ -95,7 +96,7 @@ impl MainMenu {
         let counts = format!(
             "{}  {} follows",
             widgets::downloads(p.hit.downloads),
-            crate::modrinth::api::short_count(p.hit.follows)
+            eternal_modrinth::api::short_count(p.hit.follows)
         );
         widgets::text(
             &mut elements,
@@ -490,7 +491,7 @@ impl MainMenu {
                         self.modrinth
                             .game_version
                             .clone()
-                            .unwrap_or_else(|| crate::modrinth::DEFAULT_GAME_VERSION.to_owned())
+                            .unwrap_or_else(|| eternal_modrinth::DEFAULT_GAME_VERSION.to_owned())
                     )
                 };
                 let ty = list_top + 4.0 * gs - scroll;

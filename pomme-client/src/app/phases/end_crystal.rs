@@ -3,19 +3,18 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use glam::{DVec3, Mat4, Vec3};
-use pomme_registry::builtin::EntityKind;
-
-use crate::entity::ender_dragon::DragonCrystal;
-use crate::entity::non_living::{NonLivingEntity, NonLivingStore};
-use crate::physics::movement::{mth_cos, mth_sin};
-use crate::position::BlockPos;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::end_crystal_y;
-use crate::renderer::pipelines::custom_geometry::{
+use eternal_game::entity::ender_dragon::DragonCrystal;
+use eternal_game::entity::non_living::{NonLivingEntity, NonLivingStore};
+use eternal_game::physics::movement::{mth_cos, mth_sin};
+use eternal_models::entity_model::end_crystal_y;
+use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
-use crate::renderer::pipelines::entity_renderer::EntityRenderInfo;
+use eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo;
+use eternal_terrain::chunk::block_lighter::LightLevels;
+use eternal_world::position::BlockPos;
+use glam::{DVec3, Mat4, Vec3};
+use pomme_registry::builtin::EntityKind;
 
 /// `EndCrystalRenderer.submit` and `extractRenderState`: the model doubled
 /// and lowered half its height, and the beam from its target's centre back

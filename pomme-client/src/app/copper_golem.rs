@@ -1,9 +1,9 @@
 //! The copper golem's client-side sound: `CopperGolem.playHeadSpinSound`.
 
+use eternal_audio::{AudioEngine, CATEGORY_NEUTRAL, SoundRef};
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_NEUTRAL, SoundRef};
 
 /// Runs after the entity tick, which flags each idle head spin.
 pub(super) fn tick(audio: &AudioEngine, game: &mut GameState) {

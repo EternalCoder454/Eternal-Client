@@ -1,9 +1,10 @@
+use eternal_client_core::singleplayer::World;
+use eternal_net_client::net::connection::ConnectionHandle;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+
 use crate::app::core::AppCore;
 use crate::app::phases::in_game::{GameState, build_server_screens};
 use crate::app::phases::{ConnectionPhase, Gfx, Panorama, draw_status};
-use crate::net::connection::ConnectionHandle;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::singleplayer::World;
 
 pub enum ConnectingUpdateResult {
     None,

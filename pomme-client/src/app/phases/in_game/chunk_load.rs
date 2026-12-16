@@ -26,7 +26,12 @@ pub fn start_chunk_load(
     game.chunk_load_result = None;
     // Drop to the minimum render distance so the server unloads the far
     // chunks; the driver raises it to the target once the reset settles.
-    apply_render_distance(core, game, connection, crate::benchmark::CHUNK_LOAD_MIN_RD);
+    apply_render_distance(
+        core,
+        game,
+        connection,
+        eternal_client_core::benchmark::CHUNK_LOAD_MIN_RD,
+    );
 }
 
 /// Set the chunk-load benchmark's render distance and push it to the server

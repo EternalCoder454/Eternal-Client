@@ -8,12 +8,11 @@
 
 // Eternal: foldhash, not SipHash; these maps are looked up per entity per
 // frame.
+use eternal_bake::render_assets::BlockRenderView;
+use eternal_game::world::chunk::ChunkStore;
+use eternal_world::position::ChunkPos;
 use foldhash::HashMap;
 use glam::DVec3;
-
-use crate::position::ChunkPos;
-use crate::world::block::render_assets::BlockRenderView;
-use crate::world::chunk::ChunkStore;
 
 /// Entities this close always draw: a trace past the near plane could
 /// clip the camera's own block.
@@ -205,7 +204,7 @@ pub struct StoreCursor<'a> {
     store: &'a StoreOpacity<'a>,
     column: Option<(
         ChunkPos,
-        Option<parking_lot::RwLockReadGuard<'a, crate::world::chunk::Chunk>>,
+        Option<parking_lot::RwLockReadGuard<'a, eternal_world::chunk::Chunk>>,
     )>,
 }
 

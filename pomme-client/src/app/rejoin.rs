@@ -12,7 +12,7 @@ pub(super) fn rejoin(
     panorama: Panorama,
     connection: ConnectionHandle,
 ) -> AppPhase {
-    let Some(request) = crate::net::protocol_hint::take_rejoin() else {
+    let Some(request) = eternal_net_client::net::protocol_hint::take_rejoin() else {
         return leave_world(core, gfx, panorama, connection, None, AfterSaving::Menu);
     };
     tracing::info!(

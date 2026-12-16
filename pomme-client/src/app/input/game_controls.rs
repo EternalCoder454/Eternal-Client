@@ -2,8 +2,9 @@
 //! input state answers [`PlayerControls`] through its key bindings, toggles,
 //! touch and gamepad.
 
+use eternal_game::physics::controls::{Control, PlayerControls};
+
 use super::{Action, InputState};
-use crate::physics::controls::{Control, PlayerControls};
 
 impl PlayerControls for InputState {
     fn performing_action(&self, control: Control) -> bool {
@@ -56,10 +57,10 @@ fn control_action(control: Control) -> Action {
 
 #[cfg(test)]
 mod tests {
+    use eternal_input::input::input_key::InputKey;
     use winit::keyboard::KeyCode;
 
     use super::*;
-    use crate::app::input::InputKey;
 
     /// Rebound movement keys replace the defaults in the game's view (from
     /// the movement tests, which now read a fixed set of controls).
@@ -82,7 +83,7 @@ mod tests {
     }
 }
 
-impl crate::renderer::camera::LookInput for InputState {
+impl eternal_render::renderer::camera::LookInput for InputState {
     fn right_stick(&self) -> Option<glam::Vec2> {
         self.get_gamepad_right_analog()
     }

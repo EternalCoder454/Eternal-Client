@@ -1,16 +1,15 @@
 //! Eternal: the items on a campfire's grill, which the client never drew:
 //! vanilla's `CampfireRenderer`, with the item renderer a framed item uses.
 
+use eternal_bake::item_model::DisplayContext;
+use eternal_game::world::block::block_registry::BlockRegistry;
+use eternal_game::world::block_entity_client::ClientState;
+use eternal_game::world::chunk::{ChunkStore, WorldLight};
+use eternal_render::renderer::Renderer;
+use eternal_render::renderer::pipelines::entity_renderer::NO_OVERLAY;
+use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
+use eternal_terrain::chunk::block_lighter;
 use glam::{DVec3, Mat4, Vec3};
-
-use crate::renderer::Renderer;
-use crate::renderer::chunk::block_lighter;
-use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
-use crate::renderer::pipelines::item_entity::ItemRenderInfo;
-use crate::world::block::block_registry::BlockRegistry;
-use crate::world::block::item_model::DisplayContext;
-use crate::world::block_entity_client::ClientState;
-use crate::world::chunk::{ChunkStore, WorldLight};
 
 /// `BlockEntityRenderer.getViewDistance`.
 const VIEW_DISTANCE: f64 = 64.0;
@@ -80,7 +79,7 @@ pub fn campfire_item_render_infos(
                 model_matrix: origin * item_pose(facing, slot) * fixed,
                 light,
                 overlay: NO_OVERLAY,
-                glint: crate::renderer::pipelines::item_glint::has_foil(stack),
+                glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
             });
         }
     }

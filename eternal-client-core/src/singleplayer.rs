@@ -21,14 +21,14 @@ mod steel {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
+    use eternal_net_client::net::conn::{MemoryEnd, memory_pipes};
+    use eternal_terrain::distant::pregen::TerrainSource;
     pub use pomme_singleplayer::can_open;
     use pomme_singleplayer::{
         Difficulty, GameType, LaunchOptions, PendingWorld, Progress, ServerTransport, WorldHandle,
         WorldOptions, launch,
     };
 
-    use crate::net::conn::{MemoryEnd, memory_pipes};
-    use crate::renderer::distant::pregen::TerrainSource;
     use crate::ui::world_list::{self, WorldSummary};
 
     /// Holds the world folder for the session. Two clients writing the same
@@ -87,15 +87,15 @@ mod steel {
         fn generate_tile(
             &self,
             dimension: &str,
-            min: crate::position::ChunkPos,
+            min: eternal_world::position::ChunkPos,
             size: i32,
-        ) -> Option<Vec<crate::renderer::distant::pregen::SourceColumn>> {
+        ) -> Option<Vec<eternal_terrain::distant::pregen::SourceColumn>> {
             let tile = self.0.generate_tile(dimension, min.x, min.z, size)?;
             Some(
                 tile.into_iter()
                     .map(|(x, z, column)| {
                         (
-                            crate::position::ChunkPos { x, z },
+                            eternal_world::position::ChunkPos { x, z },
                             column.sections,
                             column.min_y,
                         )
@@ -207,10 +207,11 @@ mod steel {
         if world.server_plugins.is_empty() {
             return Ok(Vec::new());
         }
-        let folder = crate::server_plugins::dir_for_save(dir)
+        let folder = eternal_client_services::server_plugins::dir_for_save(dir)
             .ok_or_else(|| "Cannot find the server_plugins folder".to_owned())?;
         let installed = eternal_server_plugin_api::manifest::discover(&folder);
-        let plan = crate::server_plugins::plan_open(&world.server_plugins, &installed)?;
+        let plan =
+            eternal_client_services::server_plugins::plan_open(&world.server_plugins, &installed)?;
         for warning in &plan.warnings {
             tracing::warn!("{warning}");
         }
@@ -291,7 +292,8 @@ It was last played in version {}.",
 mod steel {
     use std::path::Path;
 
-    use crate::net::conn::MemoryEnd;
+    use eternal_net_client::net::conn::MemoryEnd;
+
     use crate::ui::world_list::WorldSummary;
 
     /// Uninhabited without the feature, so `Option<World>` costs nothing and
@@ -337,7 +339,7 @@ mod steel {
 
         pub fn terrain_source(
             &self,
-        ) -> Option<std::sync::Arc<dyn crate::renderer::distant::pregen::TerrainSource>> {
+        ) -> Option<std::sync::Arc<dyn eternal_terrain::distant::pregen::TerrainSource>> {
             match *self {}
         }
     }
@@ -451,7 +453,7 @@ impl World {
 
     pub fn terrain_source(
         &self,
-    ) -> Option<std::sync::Arc<dyn crate::renderer::distant::pregen::TerrainSource>> {
+    ) -> Option<std::sync::Arc<dyn eternal_terrain::distant::pregen::TerrainSource>> {
         match self {
             Self::Steel(w) => w.terrain_source(),
             Self::Local(_) => None,
@@ -461,13 +463,14 @@ impl World {
 
 use std::path::Path;
 
-use crate::net::conn::MemoryEnd;
+use eternal_net_client::net::conn::MemoryEnd;
+
 use crate::ui::world_list::WorldSummary;
 
 #[cfg(test)]
 mod protocol_tests {
     #[test]
     fn integrated_server_is_joinable() {
-        assert!(crate::net::translate::joinable(super::PROTOCOL));
+        assert!(pomme_protocol::version::joinable(super::PROTOCOL));
     }
 }

@@ -16,7 +16,7 @@ pub(super) struct EntityExtras {
     pub(super) body_transform: Option<glam::Mat4>,
     pub(super) white_overlay_progress: f32,
     pub(super) render_offset: glam::DVec3,
-    pub(super) armor_stand: crate::renderer::entity_model::ArmorStandPose,
+    pub(super) armor_stand: eternal_models::entity_model::ArmorStandPose,
     pub(super) nose_wobble_speed: f32,
     pub(super) is_angry: bool,
     pub(super) tail_angle: f32,
@@ -36,31 +36,31 @@ pub(super) struct EntityExtras {
     pub(super) tentacle_angle: f32,
     pub(super) squish: f32,
     pub(super) bat_elapsed_secs: Option<f32>,
-    pub(super) sniffer: crate::renderer::entity_model::SnifferAnims,
-    pub(super) allay: crate::renderer::entity_model::AllayAnims,
-    pub(super) copper_golem: crate::renderer::entity_model::CopperGolemAnims,
-    pub(super) llama_decor: Option<crate::renderer::pipelines::entity_renderer::LlamaDecor>,
-    pub(super) happy_ghast_harness:
-        Option<crate::renderer::pipelines::entity_renderer::ArmorRenderInfo>,
-    pub(super) saddle: Option<crate::renderer::pipelines::entity_renderer::ArmorRenderInfo>,
-    pub(super) happy_ghast: crate::renderer::entity_model::HappyGhastAnims,
-    pub(super) bee: crate::renderer::entity_model::BeeAnims,
-    pub(super) fox: crate::renderer::entity_model::FoxAnims,
-    pub(super) axolotl: crate::renderer::entity_model::AxolotlAnims,
-    pub(super) panda: crate::renderer::entity_model::PandaAnims,
-    pub(super) armadillo: crate::renderer::entity_model::ArmadilloAnims,
-    pub(super) goat: crate::renderer::entity_model::GoatAnims,
-    pub(super) ender_dragon: crate::renderer::entity_model::EnderDragonAnims,
+    pub(super) sniffer: eternal_models::entity_model::SnifferAnims,
+    pub(super) allay: eternal_models::entity_model::AllayAnims,
+    pub(super) copper_golem: eternal_models::entity_model::CopperGolemAnims,
+    pub(super) llama_decor:
+        Option<eternal_render::renderer::pipelines::entity_renderer::LlamaDecor>,
+    pub(super) happy_ghast_harness: Option<eternal_game::entity::render_data::ArmorRenderInfo>,
+    pub(super) saddle: Option<eternal_game::entity::render_data::ArmorRenderInfo>,
+    pub(super) happy_ghast: eternal_models::entity_model::HappyGhastAnims,
+    pub(super) bee: eternal_models::entity_model::BeeAnims,
+    pub(super) fox: eternal_models::entity_model::FoxAnims,
+    pub(super) axolotl: eternal_models::entity_model::AxolotlAnims,
+    pub(super) panda: eternal_models::entity_model::PandaAnims,
+    pub(super) armadillo: eternal_models::entity_model::ArmadilloAnims,
+    pub(super) goat: eternal_models::entity_model::GoatAnims,
+    pub(super) ender_dragon: eternal_models::entity_model::EnderDragonAnims,
     /// A renderer's own yaw, in place of the interpolated body yaw.
     pub(super) body_y_rot_deg: Option<f32>,
-    pub(super) wither: crate::renderer::entity_model::WitherAnims,
-    pub(super) parrot: crate::renderer::entity_model::ParrotAnims,
+    pub(super) wither: eternal_models::entity_model::WitherAnims,
+    pub(super) parrot: eternal_models::entity_model::ParrotAnims,
     pub(super) dolphin_moving: bool,
-    pub(super) turtle: crate::renderer::entity_model::TurtleAnims,
-    pub(super) piglin: crate::renderer::entity_model::PiglinAnims,
-    pub(super) illager: crate::renderer::entity_model::IllagerAnims,
-    pub(super) creaking: crate::renderer::entity_model::CreakingAnims,
-    pub(super) warden: crate::renderer::entity_model::WardenAnims,
+    pub(super) turtle: eternal_models::entity_model::TurtleAnims,
+    pub(super) piglin: eternal_models::entity_model::PiglinAnims,
+    pub(super) illager: eternal_models::entity_model::IllagerAnims,
+    pub(super) creaking: eternal_models::entity_model::CreakingAnims,
+    pub(super) warden: eternal_models::entity_model::WardenAnims,
     pub(super) golem_attack_ticks: f32,
     pub(super) golem_offer_flower_ticks: u32,
 }
@@ -76,7 +76,7 @@ pub(super) const SLOT0_TINTS: [Option<[f32; 4]>; MAX_OVERLAYS] = {
 pub(super) fn is_skull(item: &pomme_item::ItemStack) -> bool {
     item.as_present().is_some_and(|d| {
         matches!(
-            crate::player::inventory::item_resource_name(d.kind).as_str(),
+            eternal_game::player::inventory::item_resource_name(d.kind).as_str(),
             "skeleton_skull"
                 | "wither_skeleton_skull"
                 | "zombie_head"
@@ -107,10 +107,10 @@ pub(super) fn slot0_overlay(id: u32) -> ([Option<[f32; 4]>; MAX_OVERLAYS], [u32;
 /// Eternal: the living entity a conduit's `Target` names, as
 /// `ConduitBlockEntity.animationTick` reads it.
 pub(super) fn conduit_target(
-    entities: &crate::entity::EntityStore,
+    entities: &eternal_game::entity::EntityStore,
     id: uuid::Uuid,
-) -> Option<crate::world::block_entity_client::ConduitTarget> {
-    use crate::entity::dimensions::EntityDimensions;
+) -> Option<eternal_game::world::block_entity_client::ConduitTarget> {
+    use eternal_game::entity::dimensions::EntityDimensions;
     let entity = entities.living.values().find(|entity| entity.uuid == id)?;
     let kind = entity.entity_type;
     let (size, eye_height) = if entity.is_baby {
@@ -124,7 +124,7 @@ pub(super) fn conduit_target(
             EntityDimensions::eye_height(kind),
         )
     };
-    Some(crate::world::block_entity_client::ConduitTarget {
+    Some(eternal_game::world::block_entity_client::ConduitTarget {
         eye: DVec3::new(
             entity.position.x,
             entity.position.y + f64::from(eye_height),
@@ -226,8 +226,8 @@ pub(super) fn local_player_live(
     game: &GameState,
     core: &AppCore,
     partial_tick: f32,
-) -> crate::renderer::optifine_entity::anim::PlayerLive {
-    use crate::renderer::pipelines::held_item::UseAnim;
+) -> eternal_models::optifine_entity::anim::PlayerLive {
+    use eternal_game::player::hand_anim::UseAnim;
     let main_right = core.menu.main_hand_right();
     let main_swing = game
         .interaction
@@ -236,7 +236,7 @@ pub(super) fn local_player_live(
         .interaction
         .swing_progress(InteractionHand::OffHand, partial_tick);
     let using = |h| game.interaction.use_animation(h, partial_tick);
-    crate::renderer::optifine_entity::anim::PlayerLive {
+    eternal_models::optifine_entity::anim::PlayerLive {
         age: game.tick_count as f32 + partial_tick,
         sprinting: game.player.sprinting,
         in_water: game.player.in_water,
@@ -280,8 +280,10 @@ pub(super) fn eternal_debug_overlay<'a>(
     core: &AppCore,
     game: &GameState,
     gfx: &'a Gfx,
-) -> crate::ui::eternal_debug::Overlay<'a> {
-    use crate::ui::eternal_debug::{self as cards, EntityCounts, Location, Network, Overlay};
+) -> eternal_client_core::ui::eternal_debug::Overlay<'a> {
+    use eternal_client_core::ui::eternal_debug::{
+        self as cards, EntityCounts, Location, Network, Overlay,
+    };
     let target = game.interaction.target.and_then(|t| {
         let HitResult::Block(t) = t else {
             return None;
@@ -343,10 +345,10 @@ pub(super) fn eternal_debug_overlay<'a>(
             .players
             .get(&core.user.uuid)
             .map(|player| player.latency);
-        Network::Server(crate::net::connection::last_server(), ping)
+        Network::Server(eternal_net_client::net::connection::last_server(), ping)
     };
     let limit = core.menu.max_framerate;
-    let fps_target = (limit < crate::ui::menu::MAX_FRAMERATE_UNLIMITED)
+    let fps_target = (limit < eternal_client_core::ui::menu::MAX_FRAMERATE_UNLIMITED)
         .then_some(limit as f32)
         .or_else(|| cards::refresh_rate_hz(&gfx.window));
     let look = gfx.renderer.camera_look_dir();
@@ -422,9 +424,9 @@ pub(super) fn rod_tip(
             .prev_position
             .lerp(game.player.position, f64::from(partial));
         let height = if game.player.crouching {
-            crate::player::CROUCH_EYE_HEIGHT
+            eternal_game::player::CROUCH_EYE_HEIGHT
         } else {
-            crate::player::STANDING_EYE_HEIGHT
+            eternal_game::player::STANDING_EYE_HEIGHT
         };
         let yaw = lerp_angle(game.player.prev_body_y_rot, game.player.body_y_rot, partial);
         (

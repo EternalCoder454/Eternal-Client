@@ -2,14 +2,14 @@
 //! a camera-facing sprite, and its line, 16 black segments sagging from the
 //! hook's top to the rod in its owner's hand.
 
+use eternal_models::entity_model::pack_normal;
+use eternal_render::renderer::pipelines::custom_geometry::{
+    CustomQuad, CustomRender, CustomTexture, CustomVertex,
+};
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{DVec3, Mat3, Mat4, Vec3};
 
 use super::non_living::Frame;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::entity_model::pack_normal;
-use crate::renderer::pipelines::custom_geometry::{
-    CustomQuad, CustomRender, CustomTexture, CustomVertex,
-};
 
 /// `FishingHookRenderer`'s line segments.
 const SEGMENTS: u32 = 16;

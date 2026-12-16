@@ -80,7 +80,7 @@ impl AppCore {
     pub(super) fn set_resource_theme(&self, theme: PanoramaTheme) {
         self.builtin_resources.set_bedrock_ui(
             self.data_dirs.bedrock_ui_dir(),
-            crate::renderer::pipelines::menu_overlay::bedrock_ui_aliases(),
+            eternal_render::renderer::pipelines::menu_overlay::bedrock_ui_aliases(),
         );
         self.builtin_resources.set_theme(match theme {
             PanoramaTheme::Java => None,
@@ -94,7 +94,7 @@ impl AppCore {
         });
     }
 
-    pub(crate) fn resources(&self) -> &dyn crate::resources::ResourceManager {
+    pub(crate) fn resources(&self) -> &dyn eternal_resources::ResourceManager {
         &self.resources
     }
 
@@ -120,7 +120,7 @@ impl AppCore {
     pub(super) fn activate_resource_selection<T>(
         &mut self,
         toggle: Option<(PackId, bool)>,
-        prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
+        prepare: impl FnOnce(&dyn eternal_resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         self.activate_resource_toggles(toggle.as_slice(), true, prepare)
     }
@@ -132,7 +132,7 @@ impl AppCore {
         &mut self,
         toggles: &[(PackId, bool)],
         rescan: bool,
-        prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
+        prepare: impl FnOnce(&dyn eternal_resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         if rescan {
             self.resource_repository.reload();
@@ -152,7 +152,7 @@ impl AppCore {
         let prepared = self
             .resources
             .reload_with_preparation(opened, prepare, |resources| {
-                crate::lang::load(resources);
+                eternal_text::lang::load(resources);
                 menu.load_splashes(resources);
                 audio.reload_assets(resources);
             })?;
@@ -178,7 +178,7 @@ impl AppCore {
         &self.resource_repository
     }
 
-    pub(crate) fn completed_resource_packs(&self) -> &[crate::resources::packs::Pack] {
+    pub(crate) fn completed_resource_packs(&self) -> &[eternal_resources::packs::Pack] {
         &self.completed_resource_packs
     }
 
@@ -203,7 +203,7 @@ impl AppCore {
     }
 
     // Eternal: the folder scan's inputs, for a worker to run.
-    pub(crate) fn folder_scan_params(&self) -> crate::resources::packs::FolderScan {
+    pub(crate) fn folder_scan_params(&self) -> eternal_resources::packs::FolderScan {
         self.folder_resources.scan_params()
     }
 
@@ -211,7 +211,7 @@ impl AppCore {
     // main thread reads no pack from the disk.
     pub(crate) fn rescan_resource_packs_with(
         &mut self,
-        scanned: Vec<crate::resources::packs::ScannedPack>,
+        scanned: Vec<eternal_resources::packs::ScannedPack>,
     ) {
         self.folder_resources.set_scanned(scanned);
         self.resource_repository.reload();
@@ -257,7 +257,7 @@ impl AppCore {
     // Eternal: starts building the models and atlas of a reload on a worker.
     pub(super) fn spawn_reload(
         &mut self,
-        inputs: crate::renderer::ResourceInputs,
+        inputs: eternal_render::renderer::ResourceInputs,
         follow: ReloadFollowUp,
     ) {
         let handle = std::thread::Builder::new()
@@ -321,7 +321,7 @@ impl AppCore {
         &mut self,
         renderer: &mut Renderer,
         game: Option<&mut GameState>,
-        prepared: crate::renderer::PreparedResources,
+        prepared: eternal_render::renderer::PreparedResources,
     ) {
         match game {
             Some(game) => self.reload_live_resource_assets(game, renderer, prepared),

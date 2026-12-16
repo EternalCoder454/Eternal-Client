@@ -4,15 +4,15 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_core::components::Velocity;
+use eternal_game::physics::aabb::Aabb;
+use eternal_game::physics::collision::{CollisionWorld, collect_block_aabbs, resolve_collision};
+use eternal_game::player::{PLAYER_HALF_WIDTH, STANDING_HEIGHT};
+use eternal_world::block::BlockStateTable;
+use eternal_world::block_shape::CollisionContext;
 use glam::dvec3;
 
 use super::fixtures::{SURFACE_Y, Scene, build_world};
-use crate::entity::components::Velocity;
-use crate::physics::aabb::Aabb;
-use crate::physics::block_shape::CollisionContext;
-use crate::physics::collision::{CollisionWorld, collect_block_aabbs, resolve_collision};
-use crate::player::{PLAYER_HALF_WIDTH, STANDING_HEIGHT};
-use crate::world::block::BlockStateTable;
 
 /// Player boxes standing on the surface, stepping across the x = 0 border.
 fn boxes() -> Vec<Aabb> {

@@ -2,11 +2,10 @@
 //! frustum, and the occlusion walk's sections. Our own take on the More
 //! Culling mod's ideas.
 
+use eternal_render::renderer::Renderer;
+use eternal_terrain::chunk::occlusion_graph::aabb_in_frustum;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
-
-use crate::position::BlockPos;
-use crate::renderer::Renderer;
-use crate::renderer::chunk::occlusion_graph::aabb_in_frustum;
 
 /// Half the width of the widest beam, plus a pad for its glow and turn.
 const BEAM_HALF_WIDTH: f64 = 0.25;
@@ -44,8 +43,9 @@ pub fn box_visible(
 
 #[cfg(test)]
 mod tests {
+    use eternal_render::renderer::pipelines::sign_text::in_front_of;
+
     use super::*;
-    use crate::renderer::pipelines::sign_text::in_front_of;
 
     #[test]
     fn the_plane_test_takes_the_side_it_faces() {

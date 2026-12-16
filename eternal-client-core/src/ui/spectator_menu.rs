@@ -4,15 +4,15 @@
 
 use std::time::Instant;
 
+use eternal_game::net::sender::PacketSender;
+use eternal_game::player::tab_list::{TabList, TabListPlayer};
+use eternal_game::scoreboard::Scoreboard;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text_span::TextSpan;
 use pomme_protocol::serverbound::GamePacket;
 use uuid::Uuid;
 
 use super::common;
-use crate::net::sender::PacketSender;
-use crate::player::tab_list::{TabList, TabListPlayer};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::ui::hud::Scoreboard;
-use crate::ui::text::TextSpan;
 
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Vanilla `FADE_OUT_DELAY`: ms from the last interaction to fully faded.
@@ -342,7 +342,9 @@ impl SpectatorGuiState {
 }
 
 fn key_spans(key: &str) -> Vec<TextSpan> {
-    let text = crate::lang::translate(key).unwrap_or(key).to_string();
+    let text = eternal_text::lang::translate(key)
+        .unwrap_or(key)
+        .to_string();
     vec![TextSpan::new(text, WHITE)]
 }
 
@@ -432,7 +434,7 @@ pub fn build_spectator_menu(
                 face_uuid,
                 ..
             }) => {
-                if let Some([r, g, bl, _]) = fill_color.map(crate::ui::common::rgb) {
+                if let Some([r, g, bl, _]) = fill_color.map(eternal_text::text::rgb) {
                     // Vanilla team icon: the color fill dims but never fades.
                     elements.push(MenuElement::Rect {
                         x: icon_x + 1.0 * gs,

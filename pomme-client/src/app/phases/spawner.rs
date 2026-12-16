@@ -1,6 +1,5 @@
+use eternal_game::entity::dimensions::EntityDimensions;
 use glam::{DVec3, Mat4, Vec3};
-
-use crate::entity::dimensions::EntityDimensions;
 
 pub const ENTITY_OFFSET: DVec3 = DVec3::new(0.5, 0.4, 0.5);
 

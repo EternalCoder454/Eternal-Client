@@ -19,8 +19,8 @@ pub(super) fn tick_tool_highlight(core: &AppCore, game: &mut GameState) {
         (ItemStack::Empty, _) => game.tool_highlight_timer = 0,
         (ItemStack::Present(new), ItemStack::Present(old))
             if new.kind == old.kind
-                && crate::ui::common::item_display_name(new)
-                    == crate::ui::common::item_display_name(old) =>
+                && eternal_client_core::ui::common::item_display_name(new)
+                    == eternal_client_core::ui::common::item_display_name(old) =>
         {
             game.tool_highlight_timer = game.tool_highlight_timer.saturating_sub(1);
         }
@@ -59,7 +59,7 @@ pub(super) fn flush_plugin_outbox(
     let out = core.plugins.take_outbox();
     for line in out.show {
         game.chat
-            .push_message(vec![crate::ui::text::TextSpan::new(line, [1.0; 4])]);
+            .push_message(vec![eternal_text::text_span::TextSpan::new(line, [1.0; 4])]);
     }
     for line in out.send {
         core.send_chat_message(connection, line);
@@ -200,7 +200,7 @@ pub(super) fn run_ticks(
             let at = *game.player.position;
             let surface = at.y + game.player.fluid_height;
             for (bubble, pos, vel) in
-                crate::particle::water_entry_particles(at.x, at.z, surface, 0.6, velocity)
+                eternal_game::particle::water_entry_particles(at.x, at.z, surface, 0.6, velocity)
             {
                 let kind = if bubble {
                     ServerParticleKind::Bubble
@@ -211,7 +211,7 @@ pub(super) fn run_ticks(
                     .add_server_particle(kind, false, pos, vel, camera_pos);
             }
         }
-        crate::particle_probe::time(crate::particle_probe::Phase::Tick, || {
+        eternal_render::particle_probe::time(eternal_render::particle_probe::Phase::Tick, || {
             game.particle_store
                 .tick(&game.chunk_store, game.block_registry.block_state_table())
         });
@@ -220,7 +220,7 @@ pub(super) fn run_ticks(
         tick_spawners(game, gfx.renderer.camera_render_position());
         // Eternal: skulls, bells, books and conduits.
         let players = spawner_players(game);
-        let nautilus = crate::world::block_entity_client::tick(
+        let nautilus = eternal_game::world::block_entity_client::tick(
             &mut game.chunk_store,
             &game.block_registry,
             &players,
@@ -292,7 +292,7 @@ pub(super) fn run_ticks(
         }
         AppCore::send_client_tick_end(connection);
         if !core.plugins.is_empty() {
-            let mut env = crate::plugins::Env {
+            let mut env = eternal_client_core::plugins::Env {
                 player: Some(crate::app::plugin_hooks::player_info(game)),
                 screen: plugin_screen(core, gfx),
                 input: Some(&core.input),

@@ -5,6 +5,10 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::EntityPreview;
+use eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use pomme_item::ItemStack;
 use pomme_registry::builtin::ItemKind;
 
@@ -13,10 +17,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, gesture_result, push_cursor_stack,
     push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::EntityPreview;
-use crate::renderer::pipelines::entity_renderer::EntityRenderInfo;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 
 /// `SmithingScreen`'s error icon, `[x, y, w, h]`.
 const ERROR_ICON: [f32; 4] = [65.0, 46.0, 28.0, 21.0];
@@ -92,7 +92,7 @@ fn template_in(slots: &[ItemStack]) -> Option<&'static Template> {
     if kind == ItemKind::NetheriteUpgradeSmithingTemplate {
         Some(&NETHERITE_UPGRADE)
     } else {
-        crate::player::inventory::item_resource_name(kind)
+        eternal_game::player::inventory::item_resource_name(kind)
             .ends_with("_armor_trim_smithing_template")
             .then_some(&ARMOR_TRIM)
     }
@@ -235,7 +235,7 @@ pub fn build_smithing(
         has_recipe_error && panel.is_hovering(cursor, ERROR_ICON),
     );
     if let Some(key) = tooltip {
-        let text = crate::lang::translate(key).unwrap_or(key);
+        let text = eternal_text::lang::translate(key).unwrap_or(key);
         let width = |t: &str| text_width_fn(t, FONT_SIZE);
         let lines = crate::ui::text_edit::split_lines(text, TOOLTIP_WIDTH, &width)
             .into_iter()
@@ -267,9 +267,8 @@ pub fn build_smithing(
 // TODO: a head result with no equipment asset goes on as a head item
 // (`updateForTopItem`); no vanilla recipe makes one.
 fn armor_stand_preview(panel: &Panel, result: &ItemStack) -> EntityPreview {
+    use eternal_render::renderer::pipelines::entity_renderer::{ARMOR_SLOTS, armor_render_info};
     use glam::{Mat4, Vec3};
-
-    use crate::renderer::pipelines::entity_renderer::{ARMOR_SLOTS, armor_render_info};
 
     let equipped = result
         .component::<pomme_item::components::Equippable>()
@@ -278,7 +277,7 @@ fn armor_stand_preview(panel: &Panel, result: &ItemStack) -> EntityPreview {
     let mut held_items = [None, None];
     match ARMOR_SLOTS.iter().position(|&slot| Some(slot) == equipped) {
         Some(i) => armor[i] = armor_render_info(Some(result), ARMOR_SLOTS[i]),
-        None => held_items[1] = crate::player::inventory::held_stack(result),
+        None => held_items[1] = eternal_game::player::inventory::held_stack(result),
     }
 
     let [x0, y0, x1, y1] = ARMOR_STAND_BOX;
@@ -310,14 +309,14 @@ fn armor_stand_preview(panel: &Panel, result: &ItemStack) -> EntityPreview {
             head_x_rot_deg: 25.0,
             armor,
             held_items,
-            armor_stand: crate::renderer::entity_model::ArmorStandPose {
-                poses: crate::entity::ArmorStandState::default().poses,
+            armor_stand: eternal_models::entity_model::ArmorStandPose {
+                poses: eternal_game::entity::ArmorStandState::default().poses,
                 show_arms: true,
                 show_base_plate: false,
                 y_rot_deg: body_y_rot_deg,
             },
             // `GuiGraphicsExtractor.entity`'s full-bright light.
-            light: crate::renderer::chunk::block_lighter::LightLevels::FULL_BRIGHT,
+            light: eternal_terrain::chunk::block_lighter::LightLevels::FULL_BRIGHT,
             skip_cull: true,
             gui_pose: Some(gui_pose),
             ..EntityRenderInfo::default()

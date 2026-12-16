@@ -2,9 +2,8 @@
 //! `/title` command (vanilla `Hud.extractTitle` and the title fields around
 //! it).
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::ui::common::FONT_SIZE;
-use crate::ui::text::{TextSpan, with_alpha};
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text::{FONT_SIZE, TextSpan, with_alpha};
 
 pub struct TitleState {
     title: Option<Vec<TextSpan>>,

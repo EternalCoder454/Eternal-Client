@@ -5,13 +5,14 @@
 
 use std::time::{Duration, Instant};
 
+use eternal_client_core::ui::common;
+use eternal_input::input::action::Action;
+use eternal_render::renderer::pack_status::PackStatus;
+use eternal_text::text_span::TextSpan;
+
 use super::Gfx;
 use super::in_game::GameState;
 use crate::app::core::AppCore;
-use crate::app::input::action::Action;
-use crate::renderer::pack_status::PackStatus;
-use crate::ui::common;
-use crate::ui::text::TextSpan;
 
 /// How long a reload may take before it is no longer reported.
 const REPORT_WITHIN: Duration = Duration::from_secs(120);

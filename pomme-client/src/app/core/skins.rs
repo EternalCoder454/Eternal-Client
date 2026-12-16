@@ -33,14 +33,14 @@ impl AppCore {
     }
 
     /// Eternal: a mannequin's skin, held under `key`
-    /// ([`crate::entity::mannequin::Mannequin::skin_uuid`]) as a player's is
-    /// under its id, so the player model draws it.
+    /// ([`eternal_game::entity::mannequin::Mannequin::skin_uuid`]) as a
+    /// player's is under its id, so the player model draws it.
     pub(super) fn queue_mannequin_skin(
         &mut self,
         key: uuid::Uuid,
-        request: crate::entity::mannequin::SkinRequest,
+        request: eternal_game::entity::mannequin::SkinRequest,
     ) {
-        use crate::entity::mannequin::SkinRequest;
+        use eternal_game::entity::mannequin::SkinRequest;
         let source = match request {
             SkinRequest::Textures(textures) => PlayerSkinSource::Textures(textures),
             SkinRequest::Id => PlayerSkinSource::Uuid,
@@ -68,11 +68,13 @@ impl AppCore {
             }
             match skin.result {
                 Ok(data) => {
-                    if let Some(face) = crate::renderer::pipelines::menu_overlay::extract_face_8x8(
-                        &data.pixels,
-                        data.width,
-                        data.height,
-                    ) {
+                    if let Some(face) =
+                        eternal_render::renderer::pipelines::menu_overlay::extract_face_8x8(
+                            &data.pixels,
+                            data.width,
+                            data.height,
+                        )
+                    {
                         self.player_faces.insert(skin.uuid, face);
                         self.player_faces_dirty = true;
                     }
@@ -129,10 +131,10 @@ impl AppCore {
             for profile in self.player_heads.keys() {
                 let texture = profile.asset_skin();
                 if !self.asset_head_skins.contains_key(texture.as_ref()) {
-                    let skin = crate::assets::AssetId::parse(&texture)
+                    let skin = eternal_resources::assets::AssetId::parse(&texture)
                         .resource_id("textures", ".png")
                         .ok()
-                        .and_then(|id| crate::renderer::util::load_asset_png(&self.resources, &id))
+                        .and_then(|id| eternal_resources::png::load_asset_png(&self.resources, &id))
                         .filter(|&(_, width, height)| (width, height) == (64, 64))
                         .map(|(pixels, ..)| pixels);
                     self.asset_head_skins.insert(texture.into_owned(), skin);
@@ -273,14 +275,17 @@ impl AppCore {
     ) -> InlineObjectContent {
         match object {
             InlineObject::AtlasSprite { atlas, sprite } => {
-                let frames =
-                    crate::ui::object_glyph::load_atlas_sprite(&self.resources, atlas, sprite)
-                        .unwrap_or_else(|| {
-                            // A sprite the atlas doesn't have keeps the missing
-                            // texture, as `TextureAtlas.missingSprite` does.
-                            let (pixels, size) = crate::ui::object_glyph::missing_tile();
-                            crate::ui::object_glyph::SpriteFrames::still(pixels, size)
-                        });
+                let frames = eternal_render::renderer::object_glyph::load_atlas_sprite(
+                    &self.resources,
+                    atlas,
+                    sprite,
+                )
+                .unwrap_or_else(|| {
+                    // A sprite the atlas doesn't have keeps the missing
+                    // texture, as `TextureAtlas.missingSprite` does.
+                    let (pixels, size) = eternal_render::renderer::object_glyph::missing_tile();
+                    eternal_render::renderer::object_glyph::SpriteFrames::still(pixels, size)
+                });
                 InlineObjectContent::Sprite { frames, frame: 0 }
             }
             InlineObject::Player {
@@ -319,7 +324,7 @@ impl AppCore {
             (Some(textures), _, _) => Some(PlayerSkinSource::Textures(textures.clone())),
             _ if profile.is_static() => None,
             (_, Some(_), _) => Some(PlayerSkinSource::Uuid),
-            (_, None, Some(name)) if crate::player::valid_player_name(name) => {
+            (_, None, Some(name)) if eternal_game::player::valid_player_name(name) => {
                 Some(PlayerSkinSource::Name(name.clone()))
             }
             _ => None,
@@ -356,7 +361,7 @@ impl AppCore {
             };
             entry.state = match head.result {
                 Ok(data) => {
-                    use crate::renderer::pipelines::menu_overlay::{
+                    use eternal_render::renderer::pipelines::menu_overlay::{
                         extract_face_8x8, extract_face_8x8_with_hat,
                     };
                     match (

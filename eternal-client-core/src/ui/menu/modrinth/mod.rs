@@ -8,16 +8,15 @@ mod project;
 mod state;
 mod widgets;
 
+use eternal_modrinth::api::Kind;
 pub use state::ModrinthUi;
-
-use crate::modrinth::api::Kind;
 
 impl super::MainMenu {
     /// A button's entry into the browser for `kind`.
     pub fn open_modrinth(
         &mut self,
         kind: Kind,
-        key_bindings: &crate::input::key_bindings::KeyBindings,
+        key_bindings: &eternal_input::input::key_bindings::KeyBindings,
     ) {
         self.modrinth.open(kind);
         self.modrinth_search.clear();

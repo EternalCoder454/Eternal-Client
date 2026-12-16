@@ -5,14 +5,14 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use criterion::Criterion;
+use eternal_net_client::net::PacketLightData;
+use eternal_world::block::BlockStateTable;
+use eternal_world::chunk::HeightmapKind;
+use eternal_world::position::ChunkPos;
 use pomme_protocol::wire::write_varint;
 use pomme_protocol::{Direction, PacketTable, Phase};
 
 use super::fixtures::{Scene, build_world};
-use crate::net::PacketLightData;
-use crate::position::ChunkPos;
-use crate::world::block::BlockStateTable;
-use crate::world::chunk::HeightmapKind;
 
 /// Light sections in an overworld column: 24 block sections plus padding.
 const LIGHT_SECTIONS: usize = 26;
@@ -35,7 +35,7 @@ pub fn bench(c: &mut Criterion, block_state_table: BlockStateTable) {
     group.bench_function("pomme", |b| b.iter(|| black_box(pomme(&frame))));
     // What the main thread then does with it: the column's sections and
     // heightmaps parsed into the chunk store.
-    let mut store = crate::world::chunk::ChunkStore::new(8);
+    let mut store = eternal_game::world::chunk::ChunkStore::new(8);
     group.bench_function("column", |b| {
         b.iter(|| {
             store

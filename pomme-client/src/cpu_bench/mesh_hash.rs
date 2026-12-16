@@ -5,9 +5,10 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use eternal_terrain::chunk::mesher::PackedVertex;
+use eternal_world::position::ChunkPos;
+
 use super::fixtures::{Assets, Scene, build_world};
-use crate::position::ChunkPos;
-use crate::renderer::chunk::mesher::PackedVertex;
 
 /// Hashes the centre column of `scene`, meshed like `mesh::bench` does: its
 /// geometry alone (each quad's positions, UVs and sprites, however it splits
@@ -24,7 +25,7 @@ pub fn scene_hashes(assets: &Assets, scene: Scene) -> [u64; 2] {
     for section in &data.sections {
         // Eternal: the layers' indices are implicit, six per quad in turn.
         let quads = |from: u32, count: u32| -> Vec<u32> {
-            crate::renderer::chunk::quad_indices::pattern(from / 6 + count / 6)
+            eternal_terrain::chunk::quad_indices::pattern(from / 6 + count / 6)
                 .split_off(from as usize)
         };
         let solid = quads(0, section.solid_index_count);

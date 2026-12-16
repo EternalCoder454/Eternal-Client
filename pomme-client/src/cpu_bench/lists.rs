@@ -5,11 +5,11 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_terrain::chunk::buffer::Lists;
+use eternal_world::chunk::OVERWORLD_MIN_Y;
+use eternal_world::position::ChunkPos;
 
 use super::fixtures::{EYE, columns_within};
-use crate::position::ChunkPos;
-use crate::renderer::chunk::buffer::Lists;
-use crate::world::chunk::OVERWORLD_MIN_Y;
 
 /// The meshed (non-empty) sections of a typical overworld column.
 const SECTIONS: std::ops::Range<i32> = 2..14;

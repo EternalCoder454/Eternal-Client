@@ -7,11 +7,11 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_text::text_span::TextSpan;
 use glam::DVec3;
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common;
-use crate::ui::text::TextSpan;
 
 /// The card width, in GUI pixels.
 const CARD_W: f32 = 170.0;

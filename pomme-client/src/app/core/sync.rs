@@ -90,11 +90,11 @@ pub(super) fn sync_player_attribute_mirrors(
 /// Detail setting), half resolution to twice that, quarter beyond. Off keeps
 /// every column at full detail.
 pub(crate) fn chunk_lod(
-    pos: crate::position::ChunkPos,
-    player: crate::position::ChunkPos,
+    pos: eternal_world::position::ChunkPos,
+    player: eternal_world::position::ChunkPos,
     detail: u32,
 ) -> u32 {
-    if detail >= crate::ui::menu::CHUNK_DETAIL_OFF {
+    if detail >= eternal_client_core::ui::menu::CHUNK_DETAIL_OFF {
         return 0;
     }
     let dx = (pos.x - player.x).unsigned_abs();
@@ -109,15 +109,15 @@ pub(crate) fn chunk_lod(
     }
 }
 
-/// The [`Worn`](crate::player::interaction::Worn) for `stack`, if it's a
+/// The [`Worn`](eternal_game::player::interaction::Worn) for `stack`, if it's a
 /// swappable equippable.
 pub(super) fn worn_for<'a>(
     stack: Option<&pomme_item::ItemStackData>,
-    inventory: &'a crate::player::inventory::Inventory,
+    inventory: &'a eternal_game::player::inventory::Inventory,
     selected: u8,
     creative: bool,
-    registries: &crate::net::registry_holder::RegistryHolder,
-) -> crate::player::interaction::Worn<'a> {
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
+) -> eternal_game::player::interaction::Worn<'a> {
     use pomme_item::components::{Enchantments, Equippable};
     use pomme_registry::DataRegistry;
 
@@ -136,14 +136,14 @@ pub(super) fn worn_for<'a>(
                     // `EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE`.
                     registries
                         .entry(
-                            &crate::net::ENCHANTMENT_REGISTRY.into(),
+                            &eternal_net_client::net::ENCHANTMENT_REGISTRY.into(),
                             enchantment.protocol_id(),
                         )
                         .and_then(|(_, data)| data.compound("effects"))
                         .is_some_and(|effects| effects.contains("minecraft:prevent_armor_change"))
                 })
             });
-    crate::player::interaction::Worn {
+    eternal_game::player::interaction::Worn {
         stack: worn,
         locked,
     }
@@ -189,16 +189,17 @@ pub(super) fn sync_hanging_position(game: &mut GameState, id: i32) {
 /// A painting's `Holder<PaintingVariant>`: a synced `painting_variant` entry
 /// by id, or the variant sent inline.
 pub(super) fn painting_shape(
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     variant: &pomme_protocol::entity_data::PaintingVariant,
-) -> Option<crate::entity::non_living::PaintingShape> {
+) -> Option<eternal_game::entity::non_living::PaintingShape> {
+    use eternal_game::entity::non_living::PaintingShape;
     use pomme_protocol::entity_data::PaintingVariant;
-
-    use crate::entity::non_living::PaintingShape;
     match variant {
         PaintingVariant::Registered(id) => {
-            let (_, entry) =
-                registries.entry(&crate::net::PAINTING_VARIANT_REGISTRY.into(), *id)?;
+            let (_, entry) = registries.entry(
+                &eternal_net_client::net::PAINTING_VARIANT_REGISTRY.into(),
+                *id,
+            )?;
             Some(PaintingShape {
                 width: entry.int("width")?,
                 height: entry.int("height")?,

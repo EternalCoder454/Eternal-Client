@@ -5,8 +5,9 @@
 //! Only text that comes translated changes: item and block names, chat and
 //! death messages, advancements and the like. Pomme's own menus are English.
 
+use eternal_client_services::lang_names::LANGUAGES;
+
 use super::*;
-use crate::lang_names::LANGUAGES;
 
 /// A language's row: its name and region, marked when chosen.
 fn label(name: &str, region: &str, chosen: bool) -> String {
@@ -35,7 +36,7 @@ impl MainMenu {
         text_width_fn: common::TextWidthFn,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
-        let chosen = crate::lang::language();
+        let chosen = eternal_text::lang::language();
         let labels: Vec<String> = LANGUAGES
             .iter()
             .map(|(code, name, region)| label(name, region, *code == chosen))
@@ -63,7 +64,7 @@ impl MainMenu {
 
     /// Chooses the language `code`, reloading resources when it's new.
     pub fn choose_language(&mut self, code: &str) {
-        if crate::lang::set_language(code) {
+        if eternal_text::lang::set_language(code) {
             self.language = code.to_owned();
             self.settings_dirty = true;
             self.reload_assets = true;

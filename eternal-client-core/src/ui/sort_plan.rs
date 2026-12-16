@@ -13,11 +13,11 @@
 
 use std::collections::HashMap;
 
+use eternal_game::player::click::{ClickOperation, PickupClick};
+use eternal_game::player::menu_click::{self, BundleClick, ContainerKind};
 use pomme_item::ItemStack;
 
 use super::item_extras::{max_stack, same_item};
-use crate::player::click::{ClickOperation, PickupClick};
-use crate::player::menu_click::{self, BundleClick, ContainerKind};
 
 /// One planned left click: the menu slot, and what the section and the
 /// cursor hold afterwards.

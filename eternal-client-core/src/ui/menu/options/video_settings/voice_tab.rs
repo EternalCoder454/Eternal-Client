@@ -1,11 +1,12 @@
 //! Eternal: Settings' Voice Chat tab: activation, devices, volumes, the
 //! microphone test and what shows on screen. The state lives in
-//! `crate::voice`; these rows only read and change it.
+//! `eternal_net_client::voice`; these rows only read and change it.
 
 use std::sync::Mutex;
 
+use eternal_net_client::voice::{self, Mode};
+
 use super::*;
-use crate::voice::{self, Mode};
 
 const DEFAULT_DEVICE: &str = "Default";
 const ACTIVATION: &str = "Activation:";
@@ -31,8 +32,8 @@ fn devices() -> (Vec<String>, Vec<String>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(|| {
             (
-                crate::audio::voice_capture::input_devices(),
-                crate::audio::voice_capture::output_devices(),
+                eternal_audio::voice_capture::input_devices(),
+                eternal_audio::voice_capture::output_devices(),
             )
         })
         .clone()
@@ -222,7 +223,7 @@ impl MainMenu {
                 v.settings.muted = !v.settings.muted;
             } else if name(OUTPUT) {
                 v.settings.output_device = next_device(&outputs, &v.settings.output_device);
-                crate::audio::voice_out::set_preferred_output(Some(
+                eternal_audio::voice_out::set_preferred_output(Some(
                     v.settings.output_device.clone(),
                 ));
             } else if name(DEAFEN) {

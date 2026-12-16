@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use eternal_render::renderer::boot::BootScreen;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
 use crate::app::core::AppCore;
-use crate::renderer::boot::BootScreen;
 
 #[derive(Clone)]
 enum State {
@@ -73,7 +73,7 @@ impl Install {
             Job::Update => {
                 let channel = core.menu.update_channel();
                 Box::pin(async move {
-                    match crate::update::run(channel, &report).await {
+                    match eternal_client_services::update::run(channel, &report).await {
                         Ok(Some(exe)) => State::Updated(exe),
                         Ok(None) => State::Done,
                         Err(reason) => {
@@ -88,7 +88,7 @@ impl Install {
                 let version = core.version.clone();
                 Box::pin(async move {
                     let result = pomme_install::install(
-                        crate::net::http::client(),
+                        eternal_http::client(),
                         &dirs.assets_dir,
                         &dirs.versions_dir,
                         &version,
@@ -191,7 +191,7 @@ impl Install {
                 0.0,
                 "Download failed. Check your connection, then tap or click to retry.".to_owned(),
             ),
-            State::Updated(exe) => match crate::update::relaunch(&exe) {
+            State::Updated(exe) => match eternal_client_services::update::relaunch(&exe) {
                 Ok(()) => return Step::Relaunched,
                 Err(e) => {
                     // This build still runs fine from memory, so it carries

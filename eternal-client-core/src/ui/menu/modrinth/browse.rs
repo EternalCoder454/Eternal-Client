@@ -1,10 +1,11 @@
 // Eternal: the Modrinth search screen. GPL-3.0-or-later.
 
+use eternal_input::input::key_bindings::KeyBindings;
+use eternal_modrinth::api::Kind;
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+
 use super::state::{Event, Img};
 use super::widgets::{self, DIM, GREEN, GREY, RED, YELLOW};
-use crate::input::key_bindings::KeyBindings;
-use crate::modrinth::api::Kind;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 use crate::ui::common::{self, WHITE};
 use crate::ui::menu::helpers::{push_field_hint, push_scrollbar};
 use crate::ui::menu::servers::TextTarget;
@@ -316,7 +317,7 @@ impl MainMenu {
             let mut stats = format!(
                 "{}  {} follows",
                 widgets::downloads(hit.downloads),
-                crate::modrinth::api::short_count(hit.follows)
+                eternal_modrinth::api::short_count(hit.follows)
             );
             if !hit.categories.is_empty() {
                 stats.push_str("  ");

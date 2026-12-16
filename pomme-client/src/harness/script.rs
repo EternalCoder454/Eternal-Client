@@ -410,7 +410,7 @@ static SYNC_TOKEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::
 static SYNC_PONG_AT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
 fn check_synced(
-    connection: &crate::net::connection::ConnectionHandle,
+    connection: &eternal_net_client::net::connection::ConnectionHandle,
     game: &crate::app::phases::in_game::GameState,
 ) -> Result<(), String> {
     use std::sync::atomic::Ordering;
@@ -429,7 +429,7 @@ fn check_synced(
         connection.packet_tx.send_raw(raw);
         return Err("waiting for the server's pong".into());
     }
-    if crate::net::handler::LAST_PONG.load(Ordering::Acquire) != token {
+    if eternal_net_client::net::handler::LAST_PONG.load(Ordering::Acquire) != token {
         return Err("waiting for the server's pong".into());
     }
     let pong_at = *SYNC_PONG_AT
@@ -791,7 +791,7 @@ fn summarize(samples: &[FrameSample]) -> String {
         |f: fn(&FrameSample) -> f32| samples.iter().map(f).sum::<f32>() / samples.len() as f32;
     let mut intervals: Vec<f32> = samples.iter().map(|s| s.interval_ms).collect();
     intervals.sort_by(f32::total_cmp);
-    let low = crate::util::slowest_mean(&intervals, 100);
+    let low = eternal_core::util::slowest_mean(&intervals, 100);
     // Per pass, in the order the frame stamps them.
     let mut passes: Vec<(&str, f32, u32)> = Vec::new();
     for &(name, ms) in samples.iter().flat_map(|s| &s.gpu) {
@@ -1317,7 +1317,7 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             })
         }
         Expect::Voice(VoiceExpect { voice }) => {
-            let report = crate::voice::with(|v| v.harness_report());
+            let report = eternal_net_client::voice::with(|v| v.harness_report());
             ensure(report.contains(voice.as_str()), || {
                 format!("voice is {report}, wanted {voice}")
             })
@@ -1325,7 +1325,7 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
         Expect::Corrections(CorrectionsExpect {
             container_corrections,
         }) => {
-            let seen = crate::player::click_sync::corrections();
+            let seen = eternal_game::player::click_sync::corrections();
             ensure(seen == *container_corrections, || {
                 format!("{seen} predicted clicks were answered by the server")
             })
@@ -1333,19 +1333,19 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
         Expect::PositionCorrections(PositionCorrectionsExpect {
             position_corrections,
         }) => {
-            let seen = crate::physics::corrections::count();
+            let seen = eternal_game::physics::corrections::count();
             ensure(seen == *position_corrections, || {
                 format!("the server sent {seen} position packets")
             })
         }
         Expect::PositionMark(_) => {
-            crate::physics::corrections::mark();
+            eternal_game::physics::corrections::mark();
             Ok(())
         }
         Expect::PositionSinceMark(PositionSinceMarkExpect {
             position_since_mark,
         }) => {
-            let seen = crate::physics::corrections::since_mark();
+            let seen = eternal_game::physics::corrections::since_mark();
             ensure(seen == *position_since_mark, || {
                 format!("the server sent {seen} position packets since the mark")
             })
@@ -1439,7 +1439,7 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
             )
         }
         Expect::ShaderPack(ShaderPackExpect { shader_pack }) => {
-            use crate::renderer::pack_status::PackStatus;
+            use eternal_render::renderer::pack_status::PackStatus;
             match (shader_pack.as_str(), gfx.renderer.pack_status()) {
                 ("ready", PackStatus::Ready) => Ok(()),
                 ("ready", PackStatus::Failed(error)) => {

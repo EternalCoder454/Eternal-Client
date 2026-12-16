@@ -45,25 +45,25 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use eternal_audio::SoundCategory;
+use eternal_client_services::display_mode::DisplayMode;
+use eternal_game::client_options::ChatOptions;
 // Eternal: in `eternal_game::client_options` (2026-12-15 crate split).
 pub use eternal_game::client_options::SkinOptions;
-use pomme_install::client::Channel;
-use serde::{Deserialize, Serialize};
-use winit::keyboard::KeyCode;
-
-use crate::audio::SoundCategory;
-use crate::display_mode::DisplayMode;
-use crate::input::{Action, ControlOptions, KeyBindings};
-use crate::renderer::CloudMode;
-use crate::renderer::pipelines::menu_overlay::{
+use eternal_input::input::{Action, ControlOptions, KeyBindings};
+use eternal_render::renderer::CloudMode;
+use eternal_render::renderer::pipelines::menu_overlay::{
     ICON_CHECK, ICON_CODE, ICON_COMMENT, ICON_DOWNLOAD, ICON_GEAR, ICON_GLOBE, ICON_LINK,
     ICON_PAINTBRUSH, ICON_RETRY, ICON_UNIVERSAL_ACCESS, ICON_USER, ICON_USERS, MenuElement,
     SpriteId, TooltipLine,
 };
-use crate::resources::ResourceManager;
-use crate::resources::packs::{PackCompat, PackId};
-use crate::ui::chat::ChatOptions;
-use crate::ui::font::FontOptions;
+use eternal_resources::ResourceManager;
+use eternal_resources::packs::{PackCompat, PackId};
+use eternal_text::font::FontOptions;
+use pomme_install::client::Channel;
+use serde::{Deserialize, Serialize};
+use winit::keyboard::KeyCode;
+
 use crate::ui::text_edit::{SystemClipboard, TextFieldState, TextInputEvent};
 
 #[derive(Clone)]
@@ -127,7 +127,7 @@ struct Settings {
     vignette: bool,
     /// Eternal: what Discord's presence shows.
     #[serde(default)]
-    discord: crate::discord::DiscordOptions,
+    discord: eternal_client_services::discord::DiscordOptions,
     // Eternal: a pulsing red screen edge below 20% health.
     #[serde(default)]
     low_health_warning: bool,
@@ -142,7 +142,7 @@ struct Settings {
     #[serde(default = "default_true")]
     dynamic_light_entities: bool,
     #[serde(default)]
-    leaf_culling: crate::renderer::chunk::leaf_culling::LeafCulling,
+    leaf_culling: eternal_terrain::chunk::leaf_culling::LeafCulling,
     // Eternal: More Culling toggles.
     #[serde(default = "default_true")]
     beam_culling: bool,
@@ -207,7 +207,7 @@ struct Settings {
     #[serde(default = "default_true")]
     show_autosave_indicator: bool,
     #[serde(default)]
-    vsync: crate::renderer::vsync_mode::VsyncMode,
+    vsync: eternal_rhi::vsync_mode::VsyncMode,
     // Eternal: Render Scale (percent) and Upscale Sharpening.
     #[serde(default = "default_render_scale")]
     render_scale: u32,
@@ -390,7 +390,7 @@ fn default_brightness() -> f32 {
 
 /// Vanilla `menuBackgroundBlurriness`: 0 (off) to 10, default 5.
 const MAX_MENU_BACKGROUND_BLURRINESS: u8 = 10;
-pub use crate::renderer::gui::DEFAULT_MENU_BACKGROUND_BLURRINESS;
+pub use eternal_render::renderer::gui::DEFAULT_MENU_BACKGROUND_BLURRINESS;
 
 fn default_menu_background_blurriness() -> u8 {
     DEFAULT_MENU_BACKGROUND_BLURRINESS
@@ -403,7 +403,7 @@ const DEFAULT_CHUNK_FADE: u8 = 15;
 pub const DEFAULT_CHUNK_FADE_MS: u32 = chunk_fade_ms(DEFAULT_CHUNK_FADE);
 // Eternal: the terrain buffers' default (eternal-terrain) is the same.
 const _: () =
-    assert!(DEFAULT_CHUNK_FADE_MS == crate::renderer::chunk::buffer::DEFAULT_CHUNK_FADE_MS);
+    assert!(DEFAULT_CHUNK_FADE_MS == eternal_terrain::chunk::buffer::DEFAULT_CHUNK_FADE_MS);
 
 fn default_mipmap_levels() -> u8 {
     MAX_MIPMAP_LEVELS
@@ -564,7 +564,7 @@ impl Default for Settings {
             cloud_range: default_cloud_range(),
             anisotropy: default_anisotropy(),
             nightly_builds: false,
-            vsync: crate::renderer::vsync_mode::VsyncMode::On,
+            vsync: eternal_rhi::vsync_mode::VsyncMode::On,
             render_scale: default_render_scale(),
             upscale_sharpening: false,
             max_framerate: 120,
@@ -734,7 +734,7 @@ pub struct MenuInput {
     /// Dedicated Key Binds capture; ordinary menu input is neutral in this
     /// mode.
     pub binding_capture: bool,
-    pub binding_presses: Vec<crate::input::InputKey>,
+    pub binding_presses: Vec<eternal_input::input::InputKey>,
     pub cursor: (f32, f32),
     pub clicked: bool,
     /// Eternal: a right click this frame (a shader option's reset).
@@ -996,7 +996,7 @@ pub enum Screen {
     OptionsCredits,
     /// Eternal: turning plugins on and off.
     OptionsPlugins,
-    /// Eternal: Zoom's settings (`crate::zoom`), a tab of Settings.
+    /// Eternal: Zoom's settings (`eternal_input::zoom`), a tab of Settings.
     OptionsZoom,
     CreditsRoll,
     DebugOptions,
@@ -1124,9 +1124,9 @@ pub struct MainMenu {
     pub plugin_entries: Vec<crate::plugins::PluginEntry>,
     pub plugin_toggles: Vec<(String, bool)>,
     /// The Zoom settings screen's copy of `config/zoom.json`.
-    zoom_settings: Option<crate::zoom::Settings>,
+    zoom_settings: Option<eternal_input::zoom::Settings>,
     /// Zoom settings changed on the Zoom tab, for the game to take.
-    zoom_settings_changed: Option<crate::zoom::Settings>,
+    zoom_settings_changed: Option<eternal_input::zoom::Settings>,
     edit_name: TextFieldState,
     edit_address: TextFieldState,
     /// The add or edit server screen's `CycleButton`.
@@ -1182,7 +1182,7 @@ pub struct MainMenu {
     /// Bedrock was the last theme picked, so its download switches to it.
     bedrock_pending: bool,
     /// Where the Bedrock title screen last placed its skin model.
-    bedrock_skin: Option<crate::renderer::MenuSkin>,
+    bedrock_skin: Option<eternal_render::renderer::MenuSkin>,
     /// The signed-in player's undashed UUID, whose face the Bedrock Profile
     /// button shows.
     player_face: Option<String>,
@@ -1255,8 +1255,9 @@ pub struct MainMenu {
     pub advanced_item_tooltips: bool,
     pub show_autosave_indicator: bool,
     pub vignette: bool,
-    /// Eternal: what Discord's presence shows (`crate::discord`).
-    pub discord: crate::discord::DiscordOptions,
+    /// Eternal: what Discord's presence shows
+    /// (`eternal_client_services::discord`).
+    pub discord: eternal_client_services::discord::DiscordOptions,
     /// Eternal: the low-health screen edge warning.
     pub low_health_warning: bool,
     pub entity_shadows: bool,
@@ -1268,14 +1269,14 @@ pub struct MainMenu {
     pub dynamic_light_entities: bool,
     /// Eternal: skip leaf faces buried deep in a canopy
     /// (`renderer::chunk::mesher::LEAF_CULL_DEPTH`).
-    pub leaf_culling: crate::renderer::chunk::leaf_culling::LeafCulling,
+    pub leaf_culling: eternal_terrain::chunk::leaf_culling::LeafCulling,
     /// Eternal: More Culling's beam, sign text, frame and weather toggles
     /// (`renderer::cull_options`).
     pub beam_culling: bool,
     pub sign_text_culling: bool,
     pub frame_culling: bool,
     pub weather_culling: bool,
-    /// Eternal: Async Particles (`crate::particle::set_async`).
+    /// Eternal: Async Particles (`eternal_game::particle::set_async`).
     pub async_particles: bool,
     /// Eternal: resource packs' connected textures and built-in connected
     /// glass (`renderer::chunk::ctm`).
@@ -1318,7 +1319,7 @@ pub struct MainMenu {
     stored_accounts_load: Option<bg_load::BgLoad<Vec<(String, String)>>>,
     /// Whether updates follow master's nightly builds (Pomme-only).
     nightly_builds: bool,
-    pub vsync: crate::renderer::vsync_mode::VsyncMode,
+    pub vsync: eternal_rhi::vsync_mode::VsyncMode,
     /// Eternal: the 3D world's size as a percent of the window, 50 to 150
     /// in steps of 10.
     pub render_scale: u32,
@@ -1393,7 +1394,7 @@ pub struct MainMenu {
     pub rescan_packs: bool,
     // Eternal: the pack folder scan under way off the main thread; the
     // catalog rebuild waits for it.
-    pub pack_scan: Option<bg_load::BgLoad<Vec<crate::resources::packs::ScannedPack>>>,
+    pub pack_scan: Option<bg_load::BgLoad<Vec<eternal_resources::packs::ScannedPack>>>,
     /// Folders of packs opened in the Available list.
     open_pack_folders: std::collections::HashSet<String>,
     pub reload_assets: bool,
@@ -1493,7 +1494,7 @@ impl MainMenu {
             social_ui: social_screen::SocialUi::new(MAX_SEARCH),
             action_error: Default::default(),
             pending_remove: None,
-            account_store: Arc::from(crate::account::store(game_dir)),
+            account_store: Arc::from(eternal_client_services::account::store(game_dir)),
             preferred_account: None,
             #[cfg(feature = "eternal-ui")]
             eternal: None,
@@ -1554,12 +1555,12 @@ impl MainMenu {
             chunk_fade: settings.chunk_fade.min(MAX_CHUNK_FADE),
             mipmap_levels: {
                 let levels = settings.mipmap_levels.min(MAX_MIPMAP_LEVELS);
-                crate::renderer::chunk::atlas::set_mipmap_levels(u32::from(levels));
+                eternal_terrain::chunk::atlas::set_mipmap_levels(u32::from(levels));
                 levels
             },
             particles: {
                 let status = settings.particles.min(2);
-                crate::particle::set_status(status);
+                eternal_game::particle::set_status(status);
                 status
             },
             show_subtitles: settings.show_subtitles,
@@ -1581,7 +1582,7 @@ impl MainMenu {
             connected_textures: settings.connected_textures,
             connected_glass: settings.connected_glass,
             custom_animations: {
-                crate::renderer::custom_anim::set_enabled(settings.custom_animations);
+                eternal_terrain::custom_anim::set_enabled(settings.custom_animations);
                 settings.custom_animations
             },
             better_grass: settings.better_grass.min(2),
@@ -1594,8 +1595,8 @@ impl MainMenu {
             stored_accounts: Vec::new(),
             stored_accounts_load: None,
             language: {
-                crate::lang::set_language(&settings.language);
-                crate::lang::take_unsent();
+                eternal_text::lang::set_language(&settings.language);
+                eternal_text::lang::take_unsent();
                 settings.language.clone()
             },
             smooth_lighting: settings.smooth_lighting,
@@ -1607,7 +1608,7 @@ impl MainMenu {
             cloud_range: settings.cloud_range.max(2),
             anisotropy: {
                 let samples = settings.anisotropy.clamp(1, 16);
-                crate::renderer::chunk::atlas::set_anisotropy(u32::from(samples));
+                eternal_terrain::chunk::atlas::set_anisotropy(u32::from(samples));
                 samples
             },
             nightly_builds: settings.nightly_builds,
@@ -1848,7 +1849,7 @@ impl MainMenu {
     }
 
     pub fn gui_scale(&self, screen_w: f32, screen_h: f32) -> f32 {
-        crate::ui::hud::gui_scale(
+        eternal_render::renderer::gui::gui_scale(
             screen_w,
             screen_h,
             self.gui_scale_setting,
@@ -1911,7 +1912,7 @@ impl MainMenu {
     }
 
     /// Eternal: Zoom settings changed on the Zoom tab since the last call.
-    pub fn take_zoom_settings(&mut self) -> Option<crate::zoom::Settings> {
+    pub fn take_zoom_settings(&mut self) -> Option<eternal_input::zoom::Settings> {
         self.zoom_settings_changed.take()
     }
 
@@ -2107,8 +2108,12 @@ impl MainMenu {
 
     /// Shows or hides `part`, as its Skin Customization toggle does.
     #[cfg(feature = "test-harness")]
-    pub fn set_model_part(&mut self, part: crate::player::PlayerModelPart, shown: bool) {
-        use crate::player::PlayerModelPart::*;
+    pub fn set_model_part(
+        &mut self,
+        part: eternal_models::entity_model::PlayerModelPart,
+        shown: bool,
+    ) {
+        use eternal_models::entity_model::PlayerModelPart::*;
         *match part {
             Cape => &mut self.skin_cape,
             Jacket => &mut self.skin_jacket,
@@ -2220,12 +2225,12 @@ impl MainMenu {
 
     /// The title screen's rotating 3D skin. Pomme's and Bedrock's screens
     /// have one; the vanilla title screen has no such thing.
-    pub fn skin_preview(&self) -> Option<crate::renderer::MenuSkin> {
+    pub fn skin_preview(&self) -> Option<eternal_render::renderer::MenuSkin> {
         if !self.is_main_screen() {
             return None;
         }
         match self.theme {
-            PanoramaTheme::Pomme => Some(crate::renderer::MenuSkin {
+            PanoramaTheme::Pomme => Some(eternal_render::renderer::MenuSkin {
                 at: (0.7, 0.5),
                 scale: 1.0,
             }),

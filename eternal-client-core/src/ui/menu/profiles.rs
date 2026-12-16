@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
+use eternal_render::renderer::camera::CloudMode;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::renderer::camera::CloudMode;
 
 /// The built-in profiles, each with a preset, in order.
 pub const BUILT_IN: [&str; 5] = ["Performance", "Balanced", "Quality", "PvP", "Building"];
@@ -412,7 +412,7 @@ impl MainMenu {
         self.fov_effect_scale = p.fov_effect_scale;
         self.damage_tilt_strength = p.damage_tilt_strength;
         self.particles = p.particles.min(2);
-        crate::particle::set_status(self.particles);
+        eternal_game::particle::set_status(self.particles);
         self.max_framerate = p.max_framerate;
         self.cloud_mode = CloudMode::from_u8(p.cloud_mode);
         self.smooth_lighting = p.smooth_lighting;

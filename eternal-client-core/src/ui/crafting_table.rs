@@ -3,6 +3,8 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::SLOT_STRIDE;
@@ -10,8 +12,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, gesture_result, push_cursor_stack,
     push_panel_offset,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 const SLOT_RESULT: u16 = 0;
 const SLOT_GRID_BASE: u16 = 1;

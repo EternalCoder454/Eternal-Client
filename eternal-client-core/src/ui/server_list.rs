@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use eternal_text::text::{
+    TextSpan, component_from_json, format_component_spans, legacy_format_spans,
+};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-
-use crate::ui::text::{TextSpan, component_from_json, format_component_spans, legacy_format_spans};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ServerEntry {
@@ -122,7 +123,7 @@ impl JoinedServer {
 
 /// `I18n.get("selectServer.defaultName")`.
 pub fn default_server_name() -> &'static str {
-    crate::lang::translate("selectServer.defaultName").unwrap_or("Minecraft Server")
+    eternal_text::lang::translate("selectServer.defaultName").unwrap_or("Minecraft Server")
 }
 
 /// How the client can speak to a pinged server.
@@ -170,7 +171,7 @@ pub type PingGeneration = Arc<AtomicU64>;
 impl ServerList {
     pub fn load(game_dir: &Path) -> Self {
         // Eternal: a save still queued lands before it's read back.
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
         let path = game_dir.join("servers.json");
         let servers = std::fs::read_to_string(&path)
             .ok()
@@ -184,7 +185,7 @@ impl ServerList {
     /// frame doesn't wait on the disk.
     pub fn save(&self) {
         match serde_json::to_string_pretty(&self.servers) {
-            Ok(json) => crate::ui::menu::disk_writer::write(
+            Ok(json) => eternal_client_services::disk_writer::write(
                 self.path.clone(),
                 json.into_bytes(),
                 "the server list",
@@ -291,9 +292,9 @@ async fn ping_server_within(
     // so a server that accepts and goes quiet can't leave the entry on
     // "Pinging" until the next refresh. Vanilla's pinger gives up the same way.
     let result = tokio::time::timeout(timeout, async {
-        let server_addr = crate::net::address::ServerAddr::parse(&address)
+        let server_addr = eternal_net_client::net::address::ServerAddr::parse(&address)
             .ok_or_else(|| format!("Invalid address: {address}"))?;
-        let (status, mut conn) = crate::net::resolve::request_status(&server_addr)
+        let (status, mut conn) = eternal_net_client::net::resolve::request_status(&server_addr)
             .await
             .map_err(|e| format!("{address}: {e}"))?;
 
@@ -308,7 +309,7 @@ async fn ping_server_within(
             .await
             .map_err(|e| format!("Ping request failed: {e}"))?;
 
-        crate::net::resolve::read_status(&mut conn)
+        eternal_net_client::net::resolve::read_status(&mut conn)
             .await
             .map_err(|e| format!("Pong failed: {e}"))?;
         let latency_ms = ping_start.elapsed().as_millis() as u64;
@@ -322,8 +323,8 @@ async fn ping_server_within(
         // Keyed to the native version, not the launched one.
         let compat = if protocol == pomme_protocol::version::NATIVE.protocol {
             Compat::Native
-        } else if crate::net::translate::joinable(protocol) {
-            tokio::task::spawn_blocking(move || crate::net::translate::prewarm(protocol));
+        } else if pomme_protocol::version::joinable(protocol) {
+            tokio::task::spawn_blocking(move || eternal_net::translate::prewarm(protocol));
             Compat::Translated
         } else {
             Compat::Incompatible
@@ -463,7 +464,7 @@ mod tests {
         let mut joined = JoinedServer::from_entry(&list.servers[1]);
         joined.pack_status = ServerPackStatus::Enabled;
         list.save_pack_status(&joined);
-        crate::ui::menu::disk_writer::flush();
+        eternal_client_services::disk_writer::flush();
         let saved = ServerList::load(&dir);
         assert_eq!(saved.servers[0].accept_textures, None);
         assert_eq!(saved.servers[1].accept_textures, Some(true));

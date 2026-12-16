@@ -5,6 +5,8 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::{self, SLOT_STRIDE};
@@ -12,8 +14,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, SlotCtx, centred_title_x, gesture_result,
     push_cursor_stack, push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 pub const SLOT_RESULT: u16 = 45;
 /// The 3x3 grid's slots, 0..9.
@@ -111,7 +111,7 @@ pub fn build_crafter(
             screen_w,
             screen_h,
             panel.scale,
-            crate::lang::translate("gui.togglable_slot").unwrap_or("Click to disable slot"),
+            eternal_text::lang::translate("gui.togglable_slot").unwrap_or("Click to disable slot"),
         );
     }
 

@@ -66,6 +66,9 @@ eternal-game = { path = "../eternal-game" }
 eternal-render = { path = "../eternal-render" }
 eternal-text = { path = "../eternal-text" }
 eternal-client-core = { path = "../eternal-client-core", default-features = false }
+eternal-net-client = { path = "../eternal-net-client" }
+eternal-input = { path = "../eternal-input" }
+eternal-client-services = { path = "../eternal-client-services" }
 # Per-thread-heap allocator: the chunk-mesh worker pool churns vertex/index Vecs
 # across threads, and the default system heap's global lock serializes that and
 # stalls the main thread. Mirrors vanilla (JVM TLABs + LWJGL's jemalloc).

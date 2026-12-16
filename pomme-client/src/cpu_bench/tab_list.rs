@@ -5,12 +5,11 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_client_core::ui::hud::{CollisionRule, NameTagVisibility, Scoreboard, TeamOptions};
+use eternal_game::player::tab_list::{PlayerInfoEntry, TabList};
+use eternal_text::text_span::TextSpan;
 use pomme_protocol::player_info::Actions;
 use uuid::Uuid;
-
-use crate::player::tab_list::{PlayerInfoEntry, TabList};
-use crate::ui::hud::{CollisionRule, NameTagVisibility, Scoreboard, TeamOptions};
-use crate::ui::text::TextSpan;
 
 fn fixture(players: usize) -> (TabList, Scoreboard) {
     let mut tab = TabList::new();
@@ -73,7 +72,7 @@ pub fn bench(c: &mut Criterion) {
             let mut elements = Vec::new();
             b.iter(|| {
                 elements.clear();
-                crate::ui::player_tab::build_player_tab_overlay(
+                eternal_client_core::ui::player_tab::build_player_tab_overlay(
                     &mut elements,
                     854.0,
                     black_box(&tab),

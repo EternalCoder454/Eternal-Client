@@ -8,10 +8,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+use eternal_rhi::PresentMode;
 use serde::{Deserialize, Serialize};
 
-use crate::renderer::pipelines::menu_overlay::MenuElement;
-use crate::renderer::rhi::PresentMode;
 use crate::ui::common::{self, TextWidthFn};
 use crate::ui::menu::MAX_FRAMERATE_UNLIMITED;
 
@@ -257,7 +257,7 @@ impl DebugEntries {
         };
         let written = serde_json::to_vec(&serialized)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| crate::util::write_atomic(&self.path, &bytes));
+            .and_then(|bytes| eternal_core::util::write_atomic(&self.path, &bytes));
         if let Err(e) = written {
             tracing::error!(
                 "Failed to save debug profile file {}: {e}",
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn setting_a_status_leaves_the_profile_and_saves() {
-        let dir = crate::test_util::test_temp_dir("debug_entries");
+        let dir = eternal_resources::test_util::test_temp_dir("debug_entries");
         std::fs::create_dir_all(&dir).unwrap();
         let mut list = DebugEntries::load(&dir);
         assert!(list.is_using_profile(DebugProfile::Default));
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_file_resets_to_the_default_profile() {
-        let dir = crate::test_util::test_temp_dir("debug_entries_bad");
+        let dir = eternal_resources::test_util::test_temp_dir("debug_entries_bad");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("debug-profile.json");
         std::fs::write(&path, "{").unwrap();

@@ -6,14 +6,14 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_terrain::distant::build::Factory;
+use eternal_terrain::distant::models::ModelFactory;
+use eternal_terrain::distant::section::{LEVELS, SectionKey};
+use eternal_terrain::distant::voxel::States;
+use eternal_terrain::distant::world::{World, ingest_order};
+use eternal_world::position::ChunkPos;
 
 use super::fixtures::{Assets, Scene, build_world, columns_within};
-use crate::position::ChunkPos;
-use crate::renderer::distant::build::Factory;
-use crate::renderer::distant::models::ModelFactory;
-use crate::renderer::distant::section::{LEVELS, SectionKey};
-use crate::renderer::distant::voxel::States;
-use crate::renderer::distant::world::{World, ingest_order};
 
 pub fn bench(c: &mut Criterion, assets: &Assets) {
     let colors = assets.mesh_dispatcher().distant_colors();

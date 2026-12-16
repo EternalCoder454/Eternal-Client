@@ -19,7 +19,7 @@ impl AppCore {
 
         // Block edits go on the priority lane so they apply instantly even
         // while chunks stream in, instead of starving behind the load backlog.
-        let mut priority_remesh: Vec<(crate::position::ChunkPos, i32)> = Vec::new();
+        let mut priority_remesh: Vec<(eternal_world::position::ChunkPos, i32)> = Vec::new();
         let mut disconnect_reason: Option<String> = None;
         self.drain_player_skin_results(renderer);
         if let Some(prompt) = game.pack_prompt.take_if(|prompt| prompt.answer.is_some()) {
@@ -55,11 +55,12 @@ impl AppCore {
         let holding_for_pack = self.server_pack_reload_pending();
         // Eternal: server separators queued by a join or a backend switch.
         game.chat.adopt_late_history();
-        for text in crate::net::server_separator::drain() {
-            game.chat.push_message(vec![crate::ui::text::TextSpan::new(
-                text,
-                [0.667, 0.667, 0.667, 1.0],
-            )]);
+        for text in eternal_net_client::net::server_separator::drain() {
+            game.chat
+                .push_message(vec![eternal_text::text_span::TextSpan::new(
+                    text,
+                    [0.667, 0.667, 0.667, 1.0],
+                )]);
         }
         // Vanilla `Connection.disconnect` stops handling at once.
         while disconnect_reason.is_none()
@@ -124,7 +125,7 @@ impl AppCore {
                     sea_level,
                 } => {
                     game.world_key
-                        .begin(crate::renderer::distant::world_key::WorldIdentity {
+                        .begin(eternal_terrain::distant::world_key::WorldIdentity {
                             seed,
                             dimension_type,
                             flat,
@@ -144,7 +145,7 @@ impl AppCore {
                     if game.world_key.note_chunk() {
                         game.set_distant_cache_key();
                     }
-                    crate::net::level_shape::column_taken();
+                    eternal_net_client::net::level_shape::column_taken();
                     game.load_chunk(pos, *chunk, &light);
                 }
                 NetworkEvent::LightUpdate { pos, light } => game.apply_light_update(pos, &light),
@@ -157,7 +158,7 @@ impl AppCore {
                 NetworkEvent::ChunkCacheCenter { x, z } => {
                     tracing::debug!("Chunk cache center: [{x}, {z}]");
                     game.chunk_store
-                        .set_center(crate::position::ChunkPos::new(x, z));
+                        .set_center(eternal_world::position::ChunkPos::new(x, z));
                 }
                 NetworkEvent::Ping { id } => AppCore::send_pong(connection, id),
                 NetworkEvent::PlayerPosition {
@@ -166,7 +167,7 @@ impl AppCore {
                     relative,
                 } => {
                     // Eternal: counted for the harness's position_corrections.
-                    crate::physics::corrections::note();
+                    eternal_game::physics::corrections::note();
                     if game.apply_player_position(connection, id, &change, &relative) {
                         // The camera is the eye, as `sync_camera_pos` keeps it
                         // every frame; the feet would seed it a block and a
@@ -237,7 +238,7 @@ impl AppCore {
                                 .entity_store
                                 .living
                                 .get(&vehicle)
-                                .filter(|v| crate::entity::is_boat(v.entity_type))
+                                .filter(|v| eternal_game::entity::is_boat(v.entity_type))
                             {
                                 let look = LookDirection::new(
                                     boat.body_y_rot_deg,
@@ -265,11 +266,11 @@ impl AppCore {
                                 );
                             }
                             let key = self.input.key_bindings.key_name(Action::Sneak);
-                            let hint = crate::lang::translate("mount.onboard")
+                            let hint = eternal_text::lang::translate("mount.onboard")
                                 .unwrap_or("Press %s to Dismount")
                                 .replace("%s", &key);
                             game.action_bar = Some((
-                                vec![crate::ui::text::TextSpan::new(hint, [1.0; 4])],
+                                vec![eternal_text::text_span::TextSpan::new(hint, [1.0; 4])],
                                 game.tick_count,
                             ));
                         }
@@ -381,7 +382,7 @@ impl AppCore {
                     if game.open_menu_id() == Some(container_id) {
                         let differs =
                             game.menu_slots() != items.as_slice() || game.cursor_item != carried;
-                        crate::player::click_sync::note_inbound(
+                        eternal_game::player::click_sync::note_inbound(
                             container_id,
                             "container_set_content",
                             differs,
@@ -408,7 +409,7 @@ impl AppCore {
                 NetworkEvent::CursorItem { item } => {
                     // Eternal: count the server answering a predicted click.
                     if let Some(menu) = game.open_menu_id() {
-                        crate::player::click_sync::note_inbound(
+                        eternal_game::player::click_sync::note_inbound(
                             menu,
                             "set_cursor_item",
                             game.cursor_item != item,
@@ -445,7 +446,7 @@ impl AppCore {
                     // Eternal: count the server answering a predicted click.
                     if game.open_menu_id() == Some(container_id) {
                         let differs = game.menu_slots().get(index as usize) != Some(&item);
-                        crate::player::click_sync::note_inbound(
+                        eternal_game::player::click_sync::note_inbound(
                             container_id,
                             "container_set_slot",
                             differs,
@@ -462,7 +463,7 @@ impl AppCore {
                 }
                 NetworkEvent::PlayerInventorySlot { index, item } => {
                     if let Some(slot) =
-                        crate::player::inventory::menu_slot_for_inventory_index(index)
+                        eternal_game::player::inventory::menu_slot_for_inventory_index(index)
                     {
                         game.drop_bundle_selection(0, Some(slot as u16));
                         game.player.inventory.set_slot(slot, item);
@@ -497,12 +498,12 @@ impl AppCore {
                     title,
                     title_spans,
                 } => {
-                    crate::ui::container::set_styled_title(&title, title_spans); // Eternal
+                    eternal_client_core::ui::container::set_styled_title(&title, title_spans); // Eternal
+                    use eternal_client_core::ui::furnace::FurnaceVariant;
                     use pomme_item::ItemStack;
                     use pomme_registry::builtin::MenuKind;
 
                     use crate::app::phases::in_game::ContainerScreen;
-                    use crate::ui::furnace::FurnaceVariant;
                     let screen = match menu_type {
                         MenuKind::Crafting => Some(ContainerScreen::CraftingTable),
                         MenuKind::Furnace => {
@@ -567,19 +568,20 @@ impl AppCore {
                             slots: vec![ItemStack::Empty; screen.click_kind().slot_count()],
                             data: [0; 10],
                             anvil: (screen == ContainerScreen::Anvil)
-                                .then(crate::ui::anvil::AnvilState::new),
+                                .then(eternal_client_core::ui::anvil::AnvilState::new),
                             enchant: (screen == ContainerScreen::Enchantment)
-                                .then(crate::ui::enchantment::EnchantState::new),
+                                .then(eternal_client_core::ui::enchantment::EnchantState::new),
                             smithing: (screen == ContainerScreen::Smithing)
-                                .then(crate::ui::smithing::SmithingState::default),
-                            stonecutter: (screen == ContainerScreen::Stonecutter)
-                                .then(crate::ui::stonecutter::StonecutterState::default),
+                                .then(eternal_client_core::ui::smithing::SmithingState::default),
+                            stonecutter: (screen == ContainerScreen::Stonecutter).then(
+                                eternal_client_core::ui::stonecutter::StonecutterState::default,
+                            ),
                             merchant: (screen == ContainerScreen::Merchant)
-                                .then(crate::ui::merchant::MerchantState::default),
+                                .then(eternal_game::trade::MerchantState::default),
                             loom: (screen == ContainerScreen::Loom)
-                                .then(crate::ui::workstation::LoomState::default),
+                                .then(eternal_client_core::ui::workstation::LoomState::default),
                             beacon: (screen == ContainerScreen::Beacon)
-                                .then(crate::ui::workstation::BeaconState::default),
+                                .then(eternal_client_core::ui::workstation::BeaconState::default),
                             mount_entity: -1,
                             state_id: 0,
                         });
@@ -620,7 +622,7 @@ impl AppCore {
                     };
                     let kind = entity.to_string();
                     let kind = kind.strip_prefix("minecraft:").unwrap_or(&kind);
-                    let title = crate::lang::translate(&format!("entity.minecraft.{kind}"))
+                    let title = eternal_text::lang::translate(&format!("entity.minecraft.{kind}"))
                         .unwrap_or(kind)
                         .to_string();
                     let screen = ContainerScreen::Mount {
@@ -700,9 +702,9 @@ impl AppCore {
                 // Eternal: `handleOpenBook`.
                 NetworkEvent::OpenBook { hand } => {
                     let hand = if hand == 0 {
-                        crate::player::interaction::InteractionHand::MainHand
+                        pomme_protocol::serverbound::InteractionHand::MainHand
                     } else {
-                        crate::player::interaction::InteractionHand::OffHand
+                        pomme_protocol::serverbound::InteractionHand::OffHand
                     };
                     game.open_held_book(hand, self.input.selected_slot());
                     self.apply_cursor_grab(window, Some(game));
@@ -719,8 +721,9 @@ impl AppCore {
                             .packet_tx
                             .send(pomme_protocol::serverbound::GamePacket::AcceptCodeOfConduct);
                     } else {
-                        game.code_of_conduct =
-                            Some(crate::ui::code_of_conduct::CodeOfConduct::new(text));
+                        game.code_of_conduct = Some(
+                            eternal_client_core::ui::code_of_conduct::CodeOfConduct::new(text),
+                        );
                     }
                 }
                 NetworkEvent::ContainerClosed => {
@@ -743,7 +746,7 @@ impl AppCore {
                     source,
                     tag,
                 } => {
-                    use crate::ui::text::format_component_spans_with_bindings;
+                    use eternal_text::text::format_component_spans_with_bindings;
 
                     // Eternal: mention highlight and ping (`ui::chat_mention`).
                     game.chat.set_mention_name(&self.user.username);
@@ -762,21 +765,29 @@ impl AppCore {
                     );
                     // Eternal: logged with its colours as `§` codes for the
                     // launcher.
-                    tracing::info!("Chat: {}", crate::ui::chat_log::legacy_text(&spans));
+                    tracing::info!(
+                        "Chat: {}",
+                        eternal_client_core::ui::chat_log::legacy_text(&spans)
+                    );
                     // Eternal: "Incompatible client! Please use 26.4" from a
                     // proxy rejoins as that version (`net::protocol_hint`).
                     if sender_uuid.is_none() {
-                        crate::net::protocol_hint::observe(&crate::ui::text::span_text(&spans));
-                        if let Some(notice) = crate::net::protocol_hint::rejoin_notice() {
-                            game.chat.push_message(vec![crate::ui::text::TextSpan::new(
-                                notice,
-                                [1.0, 1.0, 0.33, 1.0],
-                            )]);
+                        eternal_net_client::net::protocol_hint::observe(
+                            &eternal_text::text_span::span_text(&spans),
+                        );
+                        if let Some(notice) =
+                            eternal_net_client::net::protocol_hint::rejoin_notice()
+                        {
+                            game.chat
+                                .push_message(vec![eternal_text::text_span::TextSpan::new(
+                                    notice,
+                                    [1.0, 1.0, 0.33, 1.0],
+                                )]);
                         }
                     }
                     let plugin_hidden = !self.plugins.is_empty() && {
-                        let text = crate::ui::text::span_text(&spans);
-                        let mut env = crate::plugins::Env {
+                        let text = eternal_text::text_span::span_text(&spans);
+                        let mut env = eternal_client_core::plugins::Env {
                             player: Some(crate::app::plugin_hooks::player_info(game)),
                             ..Default::default()
                         };
@@ -789,9 +800,12 @@ impl AppCore {
                     // Eternal: a hidden player's chat is dropped
                     // (`ui::social`).
                     let plugin_hidden = plugin_hidden
-                        || crate::ui::social::hides_message(sender_uuid, self.user.uuid);
+                        || eternal_client_core::ui::social::hides_message(
+                            sender_uuid,
+                            self.user.uuid,
+                        );
                     if let (Some(sender_uuid), Some(body)) = (sender_uuid, signed_body) {
-                        let now_ms = crate::net::chat_security::now_ms();
+                        let now_ms = eternal_net_client::net::chat_security::now_ms();
                         let validation =
                             game.tab_list.players.get_mut(&sender_uuid).map(|player| {
                                 player.validate_chat_message(
@@ -847,7 +861,7 @@ impl AppCore {
                     // Eternal: a mention owes a quiet ping.
                     game.chat.mark_next_own(false);
                     if game.chat.take_mention_ping() {
-                        crate::ui::chat_mention::ping(&self.audio);
+                        eternal_client_core::ui::chat_mention::ping(&self.audio);
                     }
                 }
                 NetworkEvent::DeleteChatMessage { signature } => {
@@ -855,7 +869,7 @@ impl AppCore {
                     game.chat.delete_message(signature);
                 }
                 NetworkEvent::ActionBar { component } => {
-                    let spans = crate::ui::text::format_component_spans_with_bindings(
+                    let spans = eternal_text::text::format_component_spans_with_bindings(
                         &component,
                         [1.0; 4],
                         &self.input.key_bindings,
@@ -1036,7 +1050,7 @@ impl AppCore {
                     game.block_entity_anim.drop_chunk(chunk_pos.x, chunk_pos.z);
                     for (pos, kind, nbt) in entries {
                         if kind == pomme_registry::builtin::BlockEntityKind::Piston {
-                            let piston = crate::world::piston::MovingPiston::from_nbt(
+                            let piston = eternal_game::world::piston::MovingPiston::from_nbt(
                                 &nbt,
                                 game.block_registry.block_state_table(),
                             );
@@ -1044,7 +1058,7 @@ impl AppCore {
                         }
                         game.chunk_store.block_entities.insert(
                             pos,
-                            crate::world::block_entity::StoredBlockEntity::loaded(
+                            eternal_game::world::block_entity::StoredBlockEntity::loaded(
                                 kind,
                                 nbt,
                                 &game.registries,
@@ -1053,9 +1067,9 @@ impl AppCore {
                     }
                 }
                 NetworkEvent::BlockEntityUpdate { pos, kind, nbt } => {
-                    let chunk_pos = crate::position::ChunkPos::containing(pos);
+                    let chunk_pos = eternal_world::position::ChunkPos::containing(pos);
                     if game.chunk_store.get_chunk(&chunk_pos).is_some() {
-                        let entity = crate::world::block_entity::StoredBlockEntity::loaded(
+                        let entity = eternal_game::world::block_entity::StoredBlockEntity::loaded(
                             kind,
                             nbt,
                             &game.registries,
@@ -1072,12 +1086,12 @@ impl AppCore {
                     // Vanilla `Level.blockEvent` hands the event to the block
                     // the client has there.
                     let state = game.chunk_store.get_block_state(pos.x, pos.y, pos.z);
-                    if crate::world::piston::is_piston_base(
+                    if eternal_game::world::piston::is_piston_base(
                         game.block_registry.block_state_table(),
                         state,
                     ) {
                         let mut level = ClientPistonLevel::new(game, &mut priority_remesh);
-                        crate::world::piston::trigger_event(
+                        eternal_game::world::piston::trigger_event(
                             &mut level,
                             pos,
                             action_id,
@@ -1112,11 +1126,13 @@ impl AppCore {
                             game.sky_state.game_time as i64,
                         )
                         .or(entity.pot_wobble);
-                    } else if let Some(crate::world::block_entity_client::ClientState::Bell(bell)) =
-                        game.chunk_store
-                            .block_entities
-                            .client_state_mut(&pos)
-                            .map(|entity| &mut entity.client)
+                    } else if let Some(
+                        eternal_game::world::block_entity_client::ClientState::Bell(bell),
+                    ) = game
+                        .chunk_store
+                        .block_entities
+                        .client_state_mut(&pos)
+                        .map(|entity| &mut entity.client)
                     {
                         // Eternal: a rung bell shakes
                         // (`BellBlockEntity.triggerEvent`).
@@ -1242,7 +1258,7 @@ impl AppCore {
                     game.server_simulation_distance = distance;
                 }
                 NetworkEvent::BlockChangedAck { seq } => {
-                    let mut ack_dirty: Vec<crate::position::BlockPos> = Vec::new();
+                    let mut ack_dirty: Vec<eternal_world::position::BlockPos> = Vec::new();
                     let player_aabb = game.player.bounding_box();
                     let snap = game.interaction.acknowledge(
                         game.block_registry.block_state_table(),
@@ -1270,7 +1286,7 @@ impl AppCore {
                 NetworkEvent::WeatherUpdate(weather) => {
                     // Mirrors vanilla ClientPacketListener.handleGameEvent: the
                     // server drives the level, the client just applies it.
-                    use crate::net::Weather;
+                    use eternal_net_client::net::Weather;
                     match weather {
                         Weather::StartRaining => game.sky_state.rain_level = 0.0,
                         Weather::StopRaining => game.sky_state.rain_level = 1.0,
@@ -1322,10 +1338,10 @@ impl AppCore {
                     game.entity_positions.insert(id, position);
                     game.entity_kinds.insert(id, entity_type);
                     game.silent_entities.remove(&id);
-                    if crate::entity::is_living_mob(&entity_type) {
+                    if eternal_game::entity::is_living_mob(&entity_type) {
                         // A boat isn't living: it has no head yaw, only its
                         // own.
-                        let y_rot = if crate::entity::is_boat(entity_type) {
+                        let y_rot = if eternal_game::entity::is_boat(entity_type) {
                             y_rot_deg
                         } else {
                             head_y_rot_deg
@@ -1348,14 +1364,14 @@ impl AppCore {
                         // emerging.
                         if entity_type == pomme_registry::builtin::EntityKind::Warden && data == 1 {
                             game.entity_store
-                                .set_pose(id, crate::entity::warden::POSE_EMERGING);
+                                .set_pose(id, eternal_game::entity::warden::POSE_EMERGING);
                         }
                     }
                     if entity_type == pomme_registry::builtin::EntityKind::Item {
                         game.item_entity_store
                             .spawn_item(id, uuid, position, velocity);
                     }
-                    if crate::entity::non_living::is_non_living(entity_type) {
+                    if eternal_game::entity::non_living::is_non_living(entity_type) {
                         game.non_living_store.spawn(
                             id,
                             entity_type,
@@ -1518,9 +1534,9 @@ impl AppCore {
                     if event_type == 1009 {
                         let c = pos.center();
                         self.audio.play_world_sound(
-                            &crate::audio::SoundRef::event("block.fire.extinguish"),
-                            crate::audio::CATEGORY_BLOCKS,
-                            crate::entity::components::Position::new(c.x, c.y, c.z),
+                            &eternal_audio::SoundRef::event("block.fire.extinguish"),
+                            eternal_audio::CATEGORY_BLOCKS,
+                            eternal_core::components::Position::new(c.x, c.y, c.z),
                             0.5,
                             2.6 + (fastrand::f32() - fastrand::f32()) * 0.8,
                             fastrand::u64(..),
@@ -1604,7 +1620,7 @@ impl AppCore {
                 }
                 NetworkEvent::EntityData { id, index, value } => {
                     if index == 4
-                        && let crate::entity::MetaValue::Bool(silent) = &value
+                        && let eternal_game::entity::MetaValue::Bool(silent) = &value
                     {
                         if *silent {
                             game.silent_entities.insert(id);
@@ -1614,8 +1630,8 @@ impl AppCore {
                         }
                     }
                     if id == game.player.entity_id {
-                        use crate::entity::MetaValue::{Byte, Int};
-                        let player_index = crate::entity::normalize_player_index(
+                        use eternal_game::entity::MetaValue::{Byte, Int};
+                        let player_index = eternal_game::entity::normalize_player_index(
                             pomme_registry::builtin::EntityKind::Player,
                             index,
                         );
@@ -1714,8 +1730,8 @@ impl AppCore {
                 NetworkEvent::ArmadilloPeek { id } => {
                     if let Some(pos) = game.entity_store.armadillo_peek(id) {
                         self.audio.play_world_sound(
-                            &crate::audio::SoundRef::event("entity.armadillo.peek"),
-                            crate::audio::CATEGORY_NEUTRAL,
+                            &eternal_audio::SoundRef::event("entity.armadillo.peek"),
+                            eternal_audio::CATEGORY_NEUTRAL,
                             pos,
                             1.0,
                             1.0,
@@ -1735,8 +1751,8 @@ impl AppCore {
                     let game_time = game.sky_state.game_time as i64;
                     if let Some(pos) = game.entity_store.armor_stand_hit(id, game_time) {
                         self.audio.play_world_sound(
-                            &crate::audio::SoundRef::event("entity.armor_stand.hit"),
-                            crate::audio::CATEGORY_NEUTRAL,
+                            &eternal_audio::SoundRef::event("entity.armor_stand.hit"),
+                            eternal_audio::CATEGORY_NEUTRAL,
                             pos,
                             0.3,
                             1.0,
@@ -1870,8 +1886,8 @@ impl AppCore {
                         };
                         let pitch = (fastrand::f32() - fastrand::f32()) * spread + pitch;
                         self.audio.play_world_sound(
-                            &crate::audio::SoundRef::event(sound),
-                            crate::audio::CATEGORY_PLAYERS,
+                            &eternal_audio::SoundRef::event(sound),
+                            eternal_audio::CATEGORY_PLAYERS,
                             from,
                             volume,
                             pitch,
@@ -1977,12 +1993,13 @@ impl AppCore {
                     }
                     // Eternal: where it happened, in chat.
                     let at = *game.player.position;
-                    game.chat.push_message(crate::ui::chat_extras::death_line(
-                        at.x,
-                        at.y,
-                        at.z,
-                        &game.dimension,
-                    ));
+                    game.chat
+                        .push_message(eternal_client_core::ui::chat_extras::death_line(
+                            at.x,
+                            at.y,
+                            at.z,
+                            &game.dimension,
+                        ));
                     match death_route(game.show_death_screen) {
                         DeathRoute::ShowDeathScreen => {
                             self.open_death_screen(connection, window, game, Some(message));
@@ -2032,7 +2049,7 @@ impl AppCore {
                     self.audio.stop_all_sounds();
                     game.clear_entities();
                     game.action_bar = None;
-                    game.waypoints = crate::world::waypoints::WaypointMap::default();
+                    game.waypoints = eternal_game::world::waypoints::WaypointMap::default();
                     // `ServerReconfigScreen` replaces any dialog or pack
                     // prompt, whose packs go unanswered; the server links carry
                     // over.
@@ -2058,7 +2075,7 @@ impl AppCore {
                 NetworkEvent::Disconnected { reason } => {
                     tracing::warn!("Disconnected: {reason}");
                     // Eternal: a kick naming the version to use rejoins as it.
-                    crate::net::protocol_hint::observe(&reason);
+                    eternal_net_client::net::protocol_hint::observe(&reason);
                     disconnect_reason = Some(reason);
                     self.clear_server_ui(game, renderer);
                 }
@@ -2169,40 +2186,40 @@ impl AppCore {
         let t_rescan = std::time::Instant::now();
         game.apply_leaf_culling(self.menu.leaf_culling);
         // Eternal: More Culling toggles.
-        crate::renderer::cull_options::set(
+        eternal_render::renderer::cull_options::set(
             self.menu.beam_culling,
             self.menu.sign_text_culling,
             self.menu.frame_culling,
             self.menu.weather_culling,
         );
         // Eternal: Async Particles.
-        crate::particle::set_async(self.menu.async_particles);
+        eternal_game::particle::set_async(self.menu.async_particles);
         // Eternal: Connected Textures and Connected Glass remesh on change.
-        if crate::renderer::chunk::ctm::set_options(
+        if eternal_terrain::chunk::ctm::set_options(
             self.menu.connected_textures,
             self.menu.connected_glass,
-        ) | crate::renderer::chunk::ctm::set_emissive(self.menu.emissive_textures)
+        ) | eternal_terrain::chunk::ctm::set_emissive(self.menu.emissive_textures)
         {
             game.remesh_all_columns();
         }
         // Eternal: Better Grass remeshes on change.
-        if crate::renderer::chunk::better_grass::set_mode(self.menu.better_grass) {
+        if eternal_terrain::chunk::better_grass::set_mode(self.menu.better_grass) {
             game.remesh_all_columns();
         }
         // Eternal: Settings' entity models and textures.
-        crate::renderer::optifine_entity::set_enabled(
+        eternal_models::optifine_entity::set_enabled(
             self.menu.custom_entity_models,
             self.menu.random_entity_textures,
         );
         // Eternal: Settings' custom item textures.
-        crate::world::block::cit::set_enabled(self.menu.custom_item_textures);
+        eternal_bake::cit::set_enabled(self.menu.custom_item_textures);
         // Eternal: Video Settings' other mesh and view options.
         game.apply_mesh_options(
             self.menu.smooth_lighting,
             self.menu.fast_leaves,
             i32::from(self.menu.biome_blend),
         );
-        crate::renderer::view_options::set(
+        eternal_render::renderer::view_options::set(
             self.menu.entity_distance,
             i32::from(self.menu.weather_radius),
             i32::from(self.menu.cloud_range),

@@ -2,8 +2,9 @@
 //! Eternal: the enabled resource packs, saved in the options file by location
 //! id (`file/<name>`), so they stay enabled across restarts as in vanilla.
 
+use eternal_input::input::key_bindings::KeyBindings;
+
 use super::MainMenu;
-use crate::input::key_bindings::KeyBindings;
 
 impl MainMenu {
     /// The saved enabled packs, low to high.

@@ -366,7 +366,10 @@ impl MainMenu {
             y: pivot.1 - scale,
             pivot,
             rotation: SPLASH_ANGLE,
-            spans: vec![crate::ui::text::TextSpan::new(splash.clone(), SPLASH_COLOR)],
+            spans: vec![eternal_text::text_span::TextSpan::new(
+                splash.clone(),
+                SPLASH_COLOR,
+            )],
             scale,
             shadow: true,
         });

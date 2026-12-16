@@ -8,7 +8,7 @@ impl AppCore {
         &mut self,
         game: &mut GameState,
         renderer: &mut Renderer,
-        prepared: crate::renderer::PreparedResources,
+        prepared: eternal_render::renderer::PreparedResources,
     ) {
         // The shared atlas bakes UVs into chunk vertices, so a live pack swap
         // must retire chunk geometry before repacking the atlas. Recreate the
@@ -28,7 +28,7 @@ impl AppCore {
         let (grass, foliage, dry_foliage) = mesh_dispatcher.colormaps();
         game.mesh_dispatcher = mesh_dispatcher;
         game.sync_distant_colors();
-        game.particle_store = crate::particle::ParticleStore::new(
+        game.particle_store = eternal_game::particle::ParticleStore::new(
             renderer.uv_map().clone(),
             grass,
             foliage,
@@ -135,7 +135,7 @@ impl AppCore {
             if prompt.required {
                 // The connection closes before the requests could answer.
                 let key = "multiplayer.requiredTexturePrompt.disconnect";
-                return Some(crate::lang::translate(key).unwrap_or(key).to_owned());
+                return Some(eternal_text::lang::translate(key).unwrap_or(key).to_owned());
             }
             ServerPackStatus::Disabled
         };
@@ -157,9 +157,9 @@ impl AppCore {
     pub(super) fn answer_code_of_conduct(
         &mut self,
         connection: &ConnectionHandle,
-        prompt: crate::ui::code_of_conduct::CodeOfConduct,
+        prompt: eternal_client_core::ui::code_of_conduct::CodeOfConduct,
     ) -> Option<String> {
-        use crate::ui::code_of_conduct::{Answer, java_hash};
+        use eternal_client_core::ui::code_of_conduct::{Answer, java_hash};
         let answer = prompt.answer?;
         if let Some(server) = &mut self.joined_server {
             server.accepted_code_of_conduct = match answer {
@@ -177,7 +177,7 @@ impl AppCore {
             }
             Answer::Disconnect => {
                 let key = "multiplayer.disconnect.code_of_conduct";
-                Some(crate::lang::translate(key).unwrap_or(key).to_owned())
+                Some(eternal_text::lang::translate(key).unwrap_or(key).to_owned())
             }
         }
     }
@@ -211,7 +211,7 @@ impl AppCore {
             .join(id.to_string());
         let download_hash = hash.clone();
         // Eternal: vanilla's download headers.
-        let headers = crate::resources::packs::PackHeaders {
+        let headers = eternal_resources::packs::PackHeaders {
             username: self.user.username.clone(),
             uuid: self.user.uuid,
             version: pomme_protocol::version::LATEST.name.to_owned(),
@@ -235,7 +235,7 @@ impl AppCore {
     pub(super) fn remove_server_resource_packs<T>(
         &mut self,
         uuid: Option<uuid::Uuid>,
-        prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
+        prepare: impl FnOnce(&dyn eternal_resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<Option<T>> {
         self.cancel_server_pack_requests(uuid);
         let ids: Vec<_> = match uuid {
@@ -292,11 +292,11 @@ impl AppCore {
         uuid: uuid::Uuid,
         hash: &str,
         path: std::path::PathBuf,
-        prepare: impl FnOnce(&dyn crate::resources::ResourceManager) -> std::io::Result<T>,
+        prepare: impl FnOnce(&dyn eternal_resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         let location = PackLocationInfo {
             id: uuid.to_string(),
-            title: crate::chat_component::Component::text(hash),
+            title: pomme_text::Component::text(hash),
             known_pack_info: None,
         };
         // Vanilla `DownloadedPackSource.loadRequestedPacks`: a pack without
@@ -352,8 +352,8 @@ impl AppCore {
         Ok(prepared)
     }
 
-    pub(crate) fn font_sources(&self) -> crate::ui::font::FontSources<'_> {
-        crate::ui::font::FontSources {
+    pub(crate) fn font_sources(&self) -> eternal_text::font::FontSources<'_> {
+        eternal_text::font::FontSources {
             resources: &self.resources,
             options: self.menu.font_options(),
         }
@@ -379,7 +379,7 @@ impl AppCore {
     pub(super) fn reload_pack_assets(
         &mut self,
         renderer: &mut Renderer,
-        prepared: crate::renderer::PreparedResources,
+        prepared: eternal_render::renderer::PreparedResources,
     ) {
         renderer.reload_assets(self.font_sources(), prepared);
         // A pack swap changes what the sprites look like, so they reload.

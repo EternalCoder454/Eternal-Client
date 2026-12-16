@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use crate::renderer::pipelines::menu_overlay::{CameraTexture, MenuElement};
+use eternal_render::renderer::pipelines::menu_overlay::{CameraTexture, MenuElement};
 
 /// `Entity.getTicksRequiredToFreeze`.
 const TICKS_TO_FREEZE: i32 = 140;

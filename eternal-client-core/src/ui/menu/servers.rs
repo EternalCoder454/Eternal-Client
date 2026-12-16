@@ -243,7 +243,7 @@ impl MainMenu {
                     w: icon_size,
                     h: icon_size,
                     corner_radius: 0.0,
-                    color: crate::ui::text::argb32(ICON_HOVER_FILL),
+                    color: eternal_text::text::argb32(ICON_HOVER_FILL),
                 });
 
                 if on_icon {
@@ -860,7 +860,7 @@ impl MainMenu {
         let mut any_hovered = false;
 
         // Vanilla `ManageServerScreen.init`, in gui units from the top.
-        let tr = |key: &'static str| crate::lang::translate(key).unwrap_or(key);
+        let tr = |key: &'static str| eternal_text::lang::translate(key).unwrap_or(key);
         let cx = common::gui_half_width(screen_w, gs);
         let form_x = cx - form_w / 2.0;
         let quarter = common::gui_quarter_height(screen_h, gs);
@@ -1267,7 +1267,7 @@ impl MainMenu {
         let (text_pad, btn_pad) = (10.0 * gs, 2.0 * gs);
 
         let max_w = (common::gui_size(screen_w, gs) - 50.0) * gs;
-        let lines = crate::ui::text::wrap_plain(&reason, max_w, |ch| {
+        let lines = eternal_text::text::wrap_plain(&reason, max_w, |ch| {
             text_width_fn(ch.encode_utf8(&mut [0; 4]), fs)
         });
         let reason_h = lines.len() as f32 * line_h;

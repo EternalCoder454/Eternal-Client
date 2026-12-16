@@ -1,12 +1,12 @@
 //! The guardian's client tick from `Guardian.aiStep`: its tail and spikes,
 //! the beam's charge, and the flop it plays on land.
 
+use eternal_audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
+use eternal_world::block::direction::Direction;
+use eternal_world::position::BlockPos;
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_HOSTILE, SoundRef};
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
 
 /// Runs after the living entities tick.
 pub(super) fn tick(audio: &AudioEngine, game: &mut GameState) {

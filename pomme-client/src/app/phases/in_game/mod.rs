@@ -3,6 +3,61 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use eternal_audio::{CATEGORY_AMBIENT, CATEGORY_PLAYERS, SoundRef};
+use eternal_bake::item_model::{DisplayContext, ItemContext};
+use eternal_bake::model::CardinalLightType;
+use eternal_client_core::benchmark::{
+    BenchMode, Benchmark, BenchmarkResult, ChunkLoadBench, ChunkLoadResult, ChunkLoadStep,
+    UploadHandle, UploadStatus, upload_result,
+};
+use eternal_client_core::ui::chat::{ChatState, ChatUiAction};
+use eternal_client_core::ui::death::{self, DeathAction};
+use eternal_client_core::ui::debug_entries::{self, DebugColumns, DebugEntryInput};
+use eternal_client_core::ui::pause::{self, PauseAction, PauseScreen};
+use eternal_client_core::ui::{common, hud};
+use eternal_core::components::{LookDirection, Position};
+use eternal_core::entity_kinds::is_minecart;
+use eternal_game::entity::dimensions::EntityDimensions;
+use eternal_game::entity::light::entity_light;
+use eternal_game::entity::{
+    EntityStore, ItemEntityStore, LivingEntity, is_container_entity, is_living_mob, lerp_angle,
+    living_entity_dimensions,
+};
+use eternal_game::particle::ServerParticleKind;
+use eternal_game::player::interaction::{
+    HANDS, HitResult, InteractionHand, InteractionState, send_use_swing,
+};
+use eternal_game::player::inventory::held_stack;
+use eternal_game::player::menu_click::{BundleClick, ContainerKind};
+use eternal_game::player::tab_list::TabList;
+use eternal_game::player::{LocalPlayer, is_spectator};
+use eternal_game::world::block::block_registry::{BlockDefinitions, BlockRegistry};
+use eternal_game::world::block_entity_anim::BlockEntityAnimStore;
+use eternal_game::world::chunk::{ChunkStore, WorldLight};
+use eternal_game::world::tick_rate::TickRateManager;
+use eternal_models::entity_model::{lerp, triangle_wave};
+use eternal_net_client::net::connection::ConnectionHandle;
+use eternal_render::renderer::pipelines::entity_renderer::{
+    EntityRenderInfo, FallFlyingPose, MAX_OVERLAYS, NO_OVERLAY, PackShadow, WHITE_TINT,
+    armor_render_infos, dye_color_tint, jeb_sheep_tint, standing_eye_height, wool_color_tint,
+};
+use eternal_render::renderer::pipelines::entity_shadow::{ShadowCaster, ShadowScene};
+use eternal_render::renderer::pipelines::lightmap::LightmapInfo;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
+use eternal_render::renderer::pipelines::post_effect::PostEffect;
+use eternal_render::renderer::pipelines::shaderpack::PackWorld;
+use eternal_render::renderer::pipelines::sign_text::{SignFace, SignRenderInfo};
+use eternal_render::renderer::{Renderer, SkyState};
+use eternal_resources::managers::ResourceManager;
+use eternal_terrain::chunk::block_lighter::{self, LightLevels};
+use eternal_terrain::chunk::buffer::section_bit;
+use eternal_terrain::chunk::mesh_columns::MeshColumns;
+use eternal_terrain::chunk::mesh_source::MeshSource;
+use eternal_terrain::chunk::mesher::{BiomeClimate, ChunkMeshData, MeshDispatcher};
+use eternal_terrain::chunk::occlusion_graph::{self, section_mask};
+use eternal_terrain::distant::gpu::View as DistantView;
+use eternal_world::block::BedDirection;
+use eternal_world::position::{BlockPos, ChunkPos};
 use glam::{DVec3, FloatExt as _, Mat4, dvec3};
 use pomme_item::components::EquipmentSlot;
 use pomme_item::{ItemStack, ItemStackData};
@@ -15,61 +70,6 @@ use crate::app::input::{Action, InputKey, KeyBindings};
 use crate::app::level_load::LevelLoadTracker;
 use crate::app::phases::{Gfx, spawner};
 use crate::app::{TICK_RATE, input};
-use crate::audio::{CATEGORY_AMBIENT, CATEGORY_PLAYERS, SoundRef};
-use crate::benchmark::{
-    BenchMode, Benchmark, BenchmarkResult, ChunkLoadBench, ChunkLoadResult, ChunkLoadStep,
-    UploadHandle, UploadStatus, upload_result,
-};
-use crate::entity::components::{LookDirection, Position};
-use crate::entity::dimensions::EntityDimensions;
-use crate::entity::light::entity_light;
-use crate::entity::minecart::is_minecart;
-use crate::entity::{
-    EntityStore, ItemEntityStore, LivingEntity, is_container_entity, is_living_mob, lerp_angle,
-    living_entity_dimensions,
-};
-use crate::net::connection::ConnectionHandle;
-use crate::particle::ServerParticleKind;
-use crate::player::interaction::{
-    HANDS, HitResult, InteractionHand, InteractionState, send_use_swing,
-};
-use crate::player::inventory::held_stack;
-use crate::player::menu_click::{BundleClick, ContainerKind};
-use crate::player::tab_list::TabList;
-use crate::player::{LocalPlayer, is_spectator};
-use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::chunk::block_lighter::{self, LightLevels};
-use crate::renderer::chunk::buffer::section_bit;
-use crate::renderer::chunk::mesh_columns::MeshColumns;
-use crate::renderer::chunk::mesh_source::MeshSource;
-use crate::renderer::chunk::mesher::{BiomeClimate, ChunkMeshData, MeshDispatcher};
-use crate::renderer::chunk::occlusion_graph::{self, section_mask};
-use crate::renderer::distant::gpu::View as DistantView;
-use crate::renderer::entity_model::{lerp, triangle_wave};
-use crate::renderer::pipelines::entity_renderer::{
-    EntityRenderInfo, FallFlyingPose, MAX_OVERLAYS, NO_OVERLAY, PackShadow, WHITE_TINT,
-    armor_render_infos, dye_color_tint, jeb_sheep_tint, standing_eye_height, wool_color_tint,
-};
-use crate::renderer::pipelines::entity_shadow::{ShadowCaster, ShadowScene};
-use crate::renderer::pipelines::lightmap::LightmapInfo;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
-use crate::renderer::pipelines::post_effect::PostEffect;
-use crate::renderer::pipelines::shaderpack::PackWorld;
-use crate::renderer::pipelines::sign_text::{SignFace, SignRenderInfo};
-use crate::renderer::{Renderer, SkyState};
-use crate::resources::managers::ResourceManager;
-use crate::ui::chat::{ChatState, ChatUiAction};
-use crate::ui::death::{self, DeathAction};
-use crate::ui::debug_entries::{self, DebugColumns, DebugEntryInput};
-use crate::ui::pause::{self, PauseAction, PauseScreen};
-use crate::ui::{common, hud};
-use crate::world::block::BedDirection;
-use crate::world::block::block_registry::{BlockDefinitions, BlockRegistry};
-use crate::world::block::item_model::{DisplayContext, ItemContext};
-use crate::world::block::model::CardinalLightType;
-use crate::world::block_entity_anim::BlockEntityAnimStore;
-use crate::world::chunk::{ChunkStore, WorldLight};
-use crate::world::tick_rate::TickRateManager;
 
 mod state;
 #[allow(unused_imports)]
@@ -146,7 +146,7 @@ impl MeshGate {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ContainerScreen {
     CraftingTable,
-    Furnace(crate::ui::furnace::FurnaceVariant),
+    Furnace(eternal_client_core::ui::furnace::FurnaceVariant),
     Chest {
         rows: u8,
     },
@@ -216,20 +216,20 @@ pub struct OpenContainer {
     /// sentinels, so values are kept sign-extended.
     pub data: [i16; 10],
     /// The anvil rename field's state; Some only for the anvil screen.
-    pub anvil: Option<crate::ui::anvil::AnvilState>,
+    pub anvil: Option<eternal_client_core::ui::anvil::AnvilState>,
     /// The book animation's state; Some only for the enchantment screen.
-    pub enchant: Option<crate::ui::enchantment::EnchantState>,
+    pub enchant: Option<eternal_client_core::ui::enchantment::EnchantState>,
     /// The cycling slot icons; Some only for the smithing screen.
-    pub smithing: Option<crate::ui::smithing::SmithingState>,
+    pub smithing: Option<eternal_client_core::ui::smithing::SmithingState>,
     /// The scroll and the input's recipes; Some only for the stonecutter
     /// screen.
-    pub stonecutter: Option<crate::ui::stonecutter::StonecutterState>,
+    pub stonecutter: Option<eternal_client_core::ui::stonecutter::StonecutterState>,
     /// The trades, scroll and selection; Some only for the merchant screen.
-    pub merchant: Option<crate::ui::merchant::MerchantState>,
+    pub merchant: Option<eternal_game::trade::MerchantState>,
     /// Eternal: the pattern scroll; Some only for the loom screen.
-    pub loom: Option<crate::ui::workstation::LoomState>,
+    pub loom: Option<eternal_client_core::ui::workstation::LoomState>,
     /// Eternal: the picked effects; Some only for the beacon screen.
-    pub beacon: Option<crate::ui::workstation::BeaconState>,
+    pub beacon: Option<eternal_client_core::ui::workstation::BeaconState>,
     /// Eternal: the mount whose inventory this is, or -1.
     pub mount_entity: i32,
     /// This menu's latest server state id, echoed in container clicks.
@@ -246,10 +246,13 @@ impl OpenContainer {
 
     /// The click-prediction menu, with the crafter's disabled slots read from
     /// the menu data and the brewing stand's rules from `recipes`.
-    pub fn click_kind<'a>(&self, recipes: &'a crate::recipe::RecipeBookState) -> ContainerKind<'a> {
+    pub fn click_kind<'a>(
+        &self,
+        recipes: &'a eternal_game::recipe::RecipeBookState,
+    ) -> ContainerKind<'a> {
         match self.screen {
             ContainerScreen::Crafter => ContainerKind::Crafter {
-                disabled: crate::ui::crafter::disabled_slots(&self.data),
+                disabled: eternal_client_core::ui::crafter::disabled_slots(&self.data),
             },
             ContainerScreen::BrewingStand => ContainerKind::BrewingStand(Some(recipes)),
             ContainerScreen::Smithing => ContainerKind::Smithing(Some(recipes)),
@@ -264,7 +267,7 @@ pub struct GameState {
     /// The light thread (vanilla `LevelLightEngine`, run off the game
     /// thread); recreated with the chunk store on dimension changes, polled
     /// once per frame.
-    pub light_engine: crate::world::light::LightWorker,
+    pub light_engine: eternal_world::light::LightWorker,
     /// Set by [`Self::update_light`] when chunk-load light marked columns
     /// dirty; consumed by the visibility refresh as its new-loads signal.
     pub pending_load_rescan: bool,
@@ -279,11 +282,11 @@ pub struct GameState {
     /// Entity ids whose shared `DATA_SILENT` flag is currently true.
     pub silent_entities: HashSet<i32>,
     /// The local player's playing `ElytraOnPlayerSoundInstance`s.
-    pub elytra_winds: Vec<crate::audio::elytra_wind::ElytraWind>,
+    pub elytra_winds: Vec<eternal_audio::elytra_wind::ElytraWind>,
     /// Each minecart's rumble, by entity id.
-    pub minecart_sounds: HashMap<i32, crate::audio::minecart::MinecartSound>,
+    pub minecart_sounds: HashMap<i32, eternal_audio::minecart::MinecartSound>,
     /// The inside rumbles of the cart the local player rides.
-    pub riding_minecart_sounds: Vec<crate::audio::minecart::RidingMinecartSound>,
+    pub riding_minecart_sounds: Vec<eternal_audio::minecart::RidingMinecartSound>,
     pub position_set: bool,
     /// Vanilla `ClientPacketListener.levelLoadTracker`: present from login or
     /// respawn until the level is ready and `player_loaded` has been sent.
@@ -302,9 +305,9 @@ pub struct GameState {
     pub player_prev_walk_speed: f32,
     pub mesh_dispatcher: MeshDispatcher,
     /// Every chunk seen, kept to draw past the loaded ones.
-    pub(crate) distant: crate::renderer::distant::worker::DistantTerrain,
+    pub(crate) distant: eternal_terrain::distant::worker::DistantTerrain,
     /// Eternal: which world of the server `distant` keeps its terrain for.
-    pub(crate) world_key: crate::renderer::distant::world_key::WorldTracker,
+    pub(crate) world_key: eternal_terrain::distant::world_key::WorldTracker,
     /// Columns with blocks changed since `distant` took them, taken again
     /// on the way out.
     pub edited_columns: HashSet<ChunkPos>,
@@ -314,7 +317,7 @@ pub struct GameState {
     pub dead: bool,
     pub death_screen_open: bool,
     /// Vanilla `WinScreen`, open after leaving the End.
-    pub win_screen: Option<crate::ui::win_screen::WinScreen>,
+    pub win_screen: Option<eternal_client_core::ui::win_screen::WinScreen>,
     pub show_death_screen: bool,
     pub hardcore: bool,
     /// The login packet's `onlineMode`: the tab list shows player heads.
@@ -329,7 +332,7 @@ pub struct GameState {
     /// The creative screen opened and has yet to hear of the inventory:
     /// vanilla's `addSlotListener` in its `init`.
     creative_listener_added: bool,
-    pub creative_state: crate::ui::creative_inventory::CreativeState,
+    pub creative_state: eternal_client_core::ui::creative_inventory::CreativeState,
     /// The inventory menu's (container 0) latest server state id, echoed in
     /// container clicks; an open container keeps its own.
     pub inventory_state_id: u32,
@@ -341,7 +344,7 @@ pub struct GameState {
     /// detect the close transition and send a container-close packet.
     pub container_was_open: Option<i32>,
     /// Active survival click-drag (button + slots covered), if any.
-    pub inv_drag: Option<(crate::player::click::QuickCraftKind, Vec<u16>)>,
+    pub inv_drag: Option<(eternal_game::player::click::QuickCraftKind, Vec<u16>)>,
     /// Last survival left click (slot, time) for double-click detection.
     pub inv_last_click: Option<(u16, Instant)>,
     /// The container screen's hand cursor is up.
@@ -355,47 +358,47 @@ pub struct GameState {
     /// `BundleMouseActions`' `ScrollWheelHandler` accumulators (x, y).
     pub bundle_scroll: (f32, f32),
     /// Server registries, for hashing predicted container clicks.
-    pub registries: Arc<crate::net::registry_holder::RegistryHolder>,
+    pub registries: Arc<eternal_game::net::registry_holder::RegistryHolder>,
     /// Session metadata and state bindings to the app-owned block definitions.
     pub(crate) block_registry: BlockRegistry,
     /// Per-session recipe book, recipe container, ghost placement, and item
     /// tags.
-    pub recipe_book: crate::recipe::RecipeBookState,
+    pub recipe_book: eternal_game::recipe::RecipeBookState,
     /// The painting variants `#minecraft:placeable` lists, by registry id.
     pub placeable_paintings: Vec<i32>,
-    pub recipe_book_ui: crate::ui::recipe_book::RecipeBookUiState,
+    pub recipe_book_ui: eternal_client_core::ui::recipe_book::RecipeBookUiState,
     pub chat: ChatState,
-    pub server_dialog: Option<crate::ui::server_dialog::ServerDialogState>,
-    pub pack_prompt: Option<crate::ui::pack_prompt::PackPrompt>,
-    pub sign_editor: Option<crate::ui::sign_edit::SignEditState>,
+    pub server_dialog: Option<eternal_client_core::ui::server_dialog::ServerDialogState>,
+    pub pack_prompt: Option<eternal_client_core::ui::pack_prompt::PackPrompt>,
+    pub sign_editor: Option<eternal_client_core::ui::sign_edit::SignEditState>,
     /// Eternal: a book or lectern screen; see `phases::book`.
     pub book_screen: Option<crate::app::phases::book::BookScreen>,
     /// Eternal: the configuration phase's code of conduct prompt.
-    pub code_of_conduct: Option<crate::ui::code_of_conduct::CodeOfConduct>,
-    pub server_links: Vec<crate::ui::server_dialog::ServerLink>,
-    pub dialog_registry: Arc<crate::ui::server_dialog::DialogRegistry>,
+    pub code_of_conduct: Option<eternal_client_core::ui::code_of_conduct::CodeOfConduct>,
+    pub server_links: Vec<eternal_game::dialog::ServerLink>,
+    pub dialog_registry: Arc<eternal_game::dialog::DialogRegistry>,
     /// The connection is in the configuration phase (the join, or a
     /// reconfiguration), where dialogs can't run commands.
     pub configuring: bool,
     /// UI actions that request vanilla STOP_SLEEPING on the next update pass.
     pub stop_sleeping_requested: bool,
-    pub command_tree: Option<Arc<crate::net::commands::CommandTree>>,
+    pub command_tree: Option<Arc<eternal_net::commands::CommandTree>>,
     pub tab_list: TabList,
     pub server_enforces_secure_chat: bool,
     /// Locator bar waypoints tracked by the server.
-    pub waypoints: crate::world::waypoints::WaypointMap,
+    pub waypoints: eternal_game::world::waypoints::WaypointMap,
     /// Vanilla `Hud.toolHighlightTimer` / `lastToolHighlight` (see
     /// `tick_tool_highlight`).
     pub tool_highlight_timer: u32,
     pub last_tool_highlight: pomme_item::ItemStack,
-    pub action_bar: Option<(Vec<crate::ui::text::TextSpan>, u64)>,
-    pub title: crate::ui::title::TitleState,
-    pub scoreboard: crate::ui::hud::Scoreboard,
-    pub boss_bars: crate::ui::boss_bar::BossBarState,
-    pub toasts: crate::ui::toast::ToastState,
+    pub action_bar: Option<(Vec<eternal_text::text_span::TextSpan>, u64)>,
+    pub title: eternal_client_core::ui::title::TitleState,
+    pub scoreboard: eternal_game::scoreboard::Scoreboard,
+    pub boss_bars: eternal_client_core::ui::boss_bar::BossBarState,
+    pub toasts: eternal_client_core::ui::toast::ToastState,
     /// Eternal: the Advancements and Statistics screens' state.
-    pub progress: crate::ui::progress::ProgressState,
-    pub subtitles: crate::ui::subtitles::SubtitleOverlayState,
+    pub progress: eternal_client_core::ui::progress::ProgressState,
+    pub subtitles: eternal_client_core::ui::subtitles::SubtitleOverlayState,
     /// Client tick counter (vanilla `player.tickCount`).
     pub tick_count: u64,
     /// Vanilla `Hud.autosaveIndicatorValue` / `lastAutosaveIndicatorValue`;
@@ -420,10 +423,10 @@ pub struct GameState {
     /// Smoothed vignette darkness (vanilla `Hud.vignetteBrightness`).
     pub vignette_brightness: f32,
     pub interaction: InteractionState,
-    pub world_border: crate::world::border::WorldBorder,
+    pub world_border: eternal_game::world::border::WorldBorder,
     /// Eternal: filled maps' pictures.
-    pub maps: crate::world::map::MapStore,
-    pub sky_state: crate::renderer::SkyState,
+    pub maps: eternal_game::world::map::MapStore,
+    pub sky_state: eternal_render::renderer::SkyState,
     pub show_debug: bool,
     pub show_chunk_borders: bool,
     /// Eternal: F3+B entity hitboxes; like vanilla, not persisted.
@@ -460,13 +463,13 @@ pub struct GameState {
     pub default_clock: Option<String>,
     /// The level is superflat (`ClientLevelData.isFlat`).
     pub flat: bool,
-    pub clocks: crate::world::clock::ClientClocks,
+    pub clocks: eternal_game::world::clock::ClientClocks,
     /// The current dimension's environment attribute layers, and the
     /// attributes they resolve to each tick.
-    pub environment: crate::world::environment::Environment,
-    pub environment_probe: crate::world::environment::EnvironmentProbe,
+    pub environment: eternal_game::world::environment::Environment,
+    pub environment_probe: eternal_game::world::environment::EnvironmentProbe,
     /// The biomes around the camera, as of the latest tick.
-    pub biome_weights: crate::world::environment::BiomeWeights,
+    pub biome_weights: eternal_game::world::environment::BiomeWeights,
     /// Vanilla `LightmapRenderStateExtractor.blockLightFlicker`.
     pub block_light_flicker: f32,
     /// Set by the test harness's `deterministic` step.
@@ -475,14 +478,16 @@ pub struct GameState {
     /// as behind a slow connection.
     pub hold_packets: bool,
     /// Eternal: `bundle_delimiter` batching.
-    pub bundle: crate::net::bundle::BundleAssembler<crate::net::NetworkEvent>,
+    pub bundle:
+        eternal_net_client::net::bundle::BundleAssembler<eternal_net_client::net::NetworkEvent>,
     /// Eternal: what the once-skipped packets left; see `world::server_state`.
-    pub server: crate::world::server_state::ServerState,
+    pub server: eternal_game::world::server_state::ServerState,
     /// F3+F4 game-mode switcher overlay, while open.
-    pub game_mode_switcher: Option<crate::ui::game_mode_switcher::GameModeSwitcherState>,
+    pub game_mode_switcher:
+        Option<eternal_client_core::ui::game_mode_switcher::GameModeSwitcherState>,
     /// Spectator hotbar menu (vanilla `SpectatorGui`). Not a GUI screen: the
     /// cursor stays grabbed and mouse look stays live while it is open.
-    pub spectator: crate::ui::spectator_menu::SpectatorGuiState,
+    pub spectator: eternal_client_core::ui::spectator_menu::SpectatorGuiState,
     /// Last frame's switcher presence, to re-apply the cursor grab on change.
     switcher_was_open: bool,
     pub last_sent_input: PlayerInputState,
@@ -497,9 +502,9 @@ pub struct GameState {
     /// Debug Options, which replaces any screen it opens over.
     pub options_close_to_game: bool,
     pub last_render_distance: u32,
-    pub last_chat_visibility: crate::ui::chat::ChatVisibilitySetting,
+    pub last_chat_visibility: eternal_game::client_options::ChatVisibilitySetting,
     pub last_chat_colors: bool,
-    pub last_skin_options: crate::ui::menu::SkinOptions,
+    pub last_skin_options: eternal_game::client_options::SkinOptions,
     /// Whether this connection has sent `ClientInformation` in the game
     /// phase: vanilla's `remoteClientInformation`, null until it has.
     client_information_sent: bool,
@@ -510,12 +515,13 @@ pub struct GameState {
     pub server_simulation_distance: u32,
     pub tick_rate: TickRateManager,
     pub item_entity_store: ItemEntityStore,
-    pub non_living_store: crate::entity::non_living::NonLivingStore,
-    pub particle_store: crate::particle::ParticleStore,
-    pub level_runtime: crate::world::level::LevelRuntime,
+    pub non_living_store: eternal_game::entity::non_living::NonLivingStore,
+    pub particle_store: eternal_game::particle::ParticleStore,
+    pub level_runtime: eternal_game::world::level::LevelRuntime,
     pub block_entity_anim: BlockEntityAnimStore,
     /// Eternal: the block entities to draw, kept per column.
-    pub block_entity_renders: crate::world::block_entity_render::BlockEntityRenderCache,
+    pub block_entity_renders:
+        eternal_client_core::world::block_entity_render::BlockEntityRenderCache,
     pub benchmark: Option<Benchmark>,
     pub benchmark_result: Option<BenchmarkResult>,
     /// In-flight/finished upload of the FPS result, while its overlay is shown.
@@ -532,12 +538,12 @@ pub struct GameState {
     pub chunk_load_upload: Option<UploadHandle>,
     /// Last frame's `update_game` CPU phase timings, for the chunk-load
     /// benchmark's worst-frame breakdown.
-    pub last_update_phases: crate::benchmark::UpdatePhases,
+    pub last_update_phases: eternal_client_core::benchmark::UpdatePhases,
     /// Which loaded columns need (re)meshing.
     mesh_columns: MeshColumns,
     /// Eternal: the sections drawing translucent quads, resorted as the
     /// camera moves around them.
-    translucent_sorts: crate::renderer::chunk::translucent_sort::TranslucentSorts,
+    translucent_sorts: eternal_terrain::chunk::translucent_sort::TranslucentSorts,
     /// Meshes that didn't fit the frame's staging buffer, sent first next
     /// frame.
     pending_upload: Vec<ChunkMeshData>,
@@ -591,10 +597,10 @@ pub static MESH_REBUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 /// its light arrives with the chunk in vanilla and a moment after it here.
 fn neighbourhood_lit(
     chunk_store: &ChunkStore,
-    light_engine: &crate::world::light::LightWorker,
+    light_engine: &eternal_world::light::LightWorker,
     column: ChunkPos,
 ) -> bool {
-    crate::world::chunk::column_neighborhood(column)
+    eternal_world::chunk::column_neighborhood(column)
         .all(|p| chunk_store.get_chunk(&p).is_some() && light_engine.light_on_in_column((p.x, p.z)))
 }
 
@@ -702,8 +708,8 @@ mod debug_release_tests {
 /// `ItemPickupParticle.updatePosition`'s target on collector `id`: halfway
 /// up to its eyes. `None` when the client doesn't have it.
 pub(crate) fn pickup_target(
-    player: &crate::player::LocalPlayer,
-    entities: &crate::entity::EntityStore,
+    player: &eternal_game::player::LocalPlayer,
+    entities: &eternal_game::entity::EntityStore,
     id: i32,
 ) -> Option<Position> {
     let (feet, eye) = if id == player.entity_id {
@@ -731,12 +737,12 @@ fn vehicle_chain(vehicle_of: &HashMap<i32, i32>, mut id: i32) -> impl Iterator<I
 
 /// What a projectile can hit this tick (`canBeHitByProjectile`): every
 /// alive, pickable entity, with the vehicle it rides at the root.
-fn hit_targets(game: &GameState) -> Vec<crate::entity::non_living::HitTarget> {
-    use crate::entity::non_living::HitTarget;
+fn hit_targets(game: &GameState) -> Vec<eternal_game::entity::non_living::HitTarget> {
+    use eternal_game::entity::non_living::HitTarget;
     let vehicle_of = game.every_rider_vehicle();
     let root = |id: i32| root_vehicle(&vehicle_of, id);
     let mut targets = Vec::new();
-    if !crate::player::is_spectator(game.player.game_mode) && !game.dead {
+    if !eternal_game::player::is_spectator(game.player.game_mode) && !game.dead {
         targets.push(HitTarget {
             id: game.player.entity_id,
             position: *game.player.position,
@@ -747,12 +753,12 @@ fn hit_targets(game: &GameState) -> Vec<crate::entity::non_living::HitTarget> {
         });
     }
     for (&id, e) in &game.entity_store.living {
-        let boat = crate::entity::is_boat(e.entity_type);
+        let boat = eternal_game::entity::is_boat(e.entity_type);
         if (boat || e.health > 0.0) && e.is_pickable() && !game.tab_list.is_spectator(e) {
             targets.push(HitTarget {
                 id,
                 position: *e.position,
-                aabb: crate::entity::living_entity_aabb(e),
+                aabb: eternal_game::entity::living_entity_aabb(e),
                 root: root(id),
                 is_player: e.entity_type == EntityKind::Player,
                 // `VehicleEntity.hurtClient` and `RemotePlayer.hurtClient`.
@@ -791,9 +797,9 @@ fn hit_targets(game: &GameState) -> Vec<crate::entity::non_living::HitTarget> {
 /// The non-living entities' client tick, after the item entities'; the ids
 /// it discarded.
 fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
-    use crate::entity::non_living::OrbTarget;
+    use eternal_game::entity::non_living::OrbTarget;
     // `ExperienceOrb.followNearbyPlayer` skips spectators.
-    let local = (!crate::player::is_spectator(game.player.game_mode)).then(|| OrbTarget {
+    let local = (!eternal_game::player::is_spectator(game.player.game_mode)).then(|| OrbTarget {
         id: game.player.entity_id,
         position: *game.player.position,
         eye_height: f64::from(game.player.target_eye_height()),
@@ -817,11 +823,13 @@ fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
         )
         .collect();
     let player_id = game.player.entity_id;
-    let player = crate::entity::non_living::TridentOwner {
+    let player = eternal_game::entity::non_living::TridentOwner {
         eye: *game.player.eye_pos(),
         is_player: true,
         alive: !game.dead,
-        width: f64::from(crate::entity::dimensions::EntityDimensions::of(EntityKind::Player).width),
+        width: f64::from(
+            eternal_game::entity::dimensions::EntityDimensions::of(EntityKind::Player).width,
+        ),
     };
     let living = &game.entity_store.living;
     let owner_of = |id: i32| {
@@ -830,12 +838,12 @@ fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
         }
         living
             .get(&id)
-            .map(|e| crate::entity::non_living::TridentOwner {
+            .map(|e| eternal_game::entity::non_living::TridentOwner {
                 eye: *e.eye_position(1.0),
                 is_player: e.entity_type == EntityKind::Player,
                 alive: e.health > 0.0,
                 width: f64::from(
-                    crate::entity::dimensions::EntityDimensions::of(e.entity_type).width,
+                    eternal_game::entity::dimensions::EntityDimensions::of(e.entity_type).width,
                 ),
             })
     };
@@ -846,7 +854,7 @@ fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
     // Players' scoreboard names, for their teams.
     let player_name = |id: i32| {
         if id == player_id {
-            Some(crate::entity::glowing::scoreboard_name(
+            Some(eternal_game::entity::glowing::scoreboard_name(
                 &game.tab_list,
                 local_uuid,
                 Some(local_uuid),
@@ -862,7 +870,7 @@ fn tick_non_living(game: &mut GameState, local_uuid: uuid::Uuid) -> Vec<i32> {
             }
             _ => true,
         };
-    let world = crate::entity::non_living::TickWorld {
+    let world = eternal_game::entity::non_living::TickWorld {
         chunks: &game.chunk_store,
         block_state_table: game.block_registry.block_state_table(),
         tags: game.block_registry.tags(),

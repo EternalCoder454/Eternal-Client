@@ -244,7 +244,7 @@ toggle!(
     on_off,
     true,
     |m| {
-        crate::renderer::custom_anim::set_enabled(m.custom_animations);
+        eternal_terrain::custom_anim::set_enabled(m.custom_animations);
         // The textures go back to their first frame.
         m.reload_assets = true;
     }
@@ -827,7 +827,7 @@ mod tests {
 
     #[test]
     fn a_click_on_the_row_flips_its_field() {
-        let mut key_bindings = crate::input::KeyBindings::default();
+        let mut key_bindings = eternal_input::input::KeyBindings::default();
         let mut menu = super::super::super::test_menu("pomme-toggles-test", &mut key_bindings);
         for toggle in ALL {
             let before = (toggle.get)(&menu);

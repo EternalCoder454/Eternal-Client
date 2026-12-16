@@ -4,6 +4,8 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::{FONT_SIZE, WHITE, push_field_text};
@@ -11,8 +13,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, gesture_result, push_cursor_stack,
     push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use crate::ui::text_edit::{SystemClipboard, TextFieldState, TextInputEvent};
 
 /// Vanilla `AnvilScreen` name field length (UTF-16 units).

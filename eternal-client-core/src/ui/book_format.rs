@@ -4,8 +4,9 @@
 //! range's style, and writes them back with as few codes as it can. Codes
 //! are vanilla's: a colour resets the formats before it, `§r` resets all.
 
+use eternal_text::text::{TextSpan, legacy_rgb};
+
 use crate::ui::common;
-use crate::ui::text::{TextSpan, legacy_rgb};
 
 /// The section sign that starts a code (`ChatFormatting.PREFIX_CODE`).
 pub const SECTION: char = '\u{a7}';

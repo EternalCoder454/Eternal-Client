@@ -1,15 +1,15 @@
 //! The sniffer's client-side sounds and particles: `SnifferSoundInstance`
 //! (entity event 63) and the client half of `Sniffer.tick`.
 
+use eternal_audio::{AudioEngine, CATEGORY_NEUTRAL, SoundRef};
+use eternal_game::entity::SnifferState;
+use eternal_world::block::direction::Direction;
+use eternal_world::block::sound::block_sounds_for_id;
+use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_registry::builtin::EntityKind;
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_NEUTRAL, SoundRef};
-use crate::entity::SnifferState;
-use crate::position::BlockPos;
-use crate::world::block::model::Direction;
-use crate::world::block::sound::block_sounds_for_id;
 
 /// `ClientLevel.playLocalSound(Entity, ..)` with the sniffer's sound source.
 fn play_bound(

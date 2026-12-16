@@ -29,7 +29,7 @@ impl MainMenu {
             .parent()
             .map(|game_dir| {
                 eternal_server_plugin_api::manifest::discover(
-                    &crate::server_plugins::server_plugins_dir(game_dir),
+                    &eternal_client_services::server_plugins::server_plugins_dir(game_dir),
                 )
             })
             .unwrap_or_default()
@@ -108,7 +108,7 @@ impl MainMenu {
             ) && clicked
                 && let Some(dir) = self.saves_dir.parent()
             {
-                let folder = crate::server_plugins::server_plugins_dir(dir);
+                let folder = eternal_client_services::server_plugins::server_plugins_dir(dir);
                 let _ = std::fs::create_dir_all(&folder);
                 let _ = open::that_detached(folder);
             }

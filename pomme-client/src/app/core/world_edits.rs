@@ -25,9 +25,9 @@ pub(super) fn defer_packets(chunk_work: std::time::Duration, tick_accumulator: f
 /// was just predicted still gets its entry.
 pub(super) fn apply_server_block(
     game: &mut GameState,
-    audio: &crate::audio::AudioEngine,
-    priority_remesh: &mut Vec<(crate::position::ChunkPos, i32)>,
-    pos: crate::position::BlockPos,
+    audio: &eternal_audio::AudioEngine,
+    priority_remesh: &mut Vec<(eternal_world::position::ChunkPos, i32)>,
+    pos: eternal_world::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
     // Eternal: place sound for a placement the client couldn't predict.
@@ -49,8 +49,8 @@ pub(super) fn apply_server_block(
 /// prediction absorbs.
 pub(super) fn set_client_block(
     game: &mut GameState,
-    priority_remesh: &mut Vec<(crate::position::ChunkPos, i32)>,
-    pos: crate::position::BlockPos,
+    priority_remesh: &mut Vec<(eternal_world::position::ChunkPos, i32)>,
+    pos: eternal_world::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
     sync_block_entities(game, pos, state);
@@ -59,7 +59,7 @@ pub(super) fn set_client_block(
 
 pub(super) fn sync_block_entities(
     game: &mut GameState,
-    pos: crate::position::BlockPos,
+    pos: eternal_world::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
     let block_state_data = game.block_registry.block_state_data(state);
@@ -67,7 +67,7 @@ pub(super) fn sync_block_entities(
     if block_state_data.id() != "moving_piston" {
         game.block_entity_anim.pistons.remove(&pos);
     }
-    crate::world::block_entity::sync_block_entity(
+    eternal_game::world::block_entity::sync_block_entity(
         &mut game.chunk_store.block_entities,
         pos,
         block_state_data,
@@ -77,11 +77,11 @@ pub(super) fn sync_block_entities(
 /// The block + light write and the remesh cascade.
 pub(super) fn write_block(
     game: &mut GameState,
-    priority_remesh: &mut Vec<(crate::position::ChunkPos, i32)>,
-    pos: crate::position::BlockPos,
+    priority_remesh: &mut Vec<(eternal_world::position::ChunkPos, i32)>,
+    pos: eternal_world::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
-    crate::world::light::set_block_and_light(
+    eternal_world::light::set_block_and_light(
         &game.chunk_store,
         &mut game.light_engine,
         game.block_registry.block_state_table(),
@@ -91,7 +91,7 @@ pub(super) fn write_block(
         state,
     );
     game.edited_columns
-        .insert(crate::position::ChunkPos::containing(pos));
+        .insert(eternal_world::position::ChunkPos::containing(pos));
     dirty_sections_for_block(
         priority_remesh,
         pos.x,
@@ -106,14 +106,14 @@ pub(super) fn write_block(
 /// wait for the caller, which owns the audio and the particle registry.
 pub(super) struct ClientPistonLevel<'a> {
     pub(super) game: &'a mut GameState,
-    pub(super) remesh: &'a mut Vec<(crate::position::ChunkPos, i32)>,
-    pub(super) destroyed: Vec<(crate::position::BlockPos, pomme_block::BlockState)>,
+    pub(super) remesh: &'a mut Vec<(eternal_world::position::ChunkPos, i32)>,
+    pub(super) destroyed: Vec<(eternal_world::position::BlockPos, pomme_block::BlockState)>,
 }
 
 impl<'a> ClientPistonLevel<'a> {
     pub(super) fn new(
         game: &'a mut GameState,
-        remesh: &'a mut Vec<(crate::position::ChunkPos, i32)>,
+        remesh: &'a mut Vec<(eternal_world::position::ChunkPos, i32)>,
     ) -> Self {
         Self {
             game,
@@ -123,21 +123,25 @@ impl<'a> ClientPistonLevel<'a> {
     }
 }
 
-impl crate::world::piston::PistonLevel for ClientPistonLevel<'_> {
-    fn block_registry(&self) -> &crate::world::block::block_registry::BlockRegistry {
+impl eternal_game::world::piston::PistonLevel for ClientPistonLevel<'_> {
+    fn block_registry(&self) -> &eternal_game::world::block::block_registry::BlockRegistry {
         &self.game.block_registry
     }
 
-    fn block(&self, pos: crate::position::BlockPos) -> pomme_block::BlockState {
+    fn block(&self, pos: eternal_world::position::BlockPos) -> pomme_block::BlockState {
         self.game.chunk_store.get_block_state(pos.x, pos.y, pos.z)
     }
 
-    fn set_block(&mut self, pos: crate::position::BlockPos, state: pomme_block::BlockState) {
+    fn set_block(
+        &mut self,
+        pos: eternal_world::position::BlockPos,
+        state: pomme_block::BlockState,
+    ) {
         set_client_block(self.game, self.remesh, pos, state);
     }
 
-    fn is_loaded(&self, pos: crate::position::BlockPos) -> bool {
-        let chunk = crate::position::ChunkPos::containing(pos);
+    fn is_loaded(&self, pos: eternal_world::position::BlockPos) -> bool {
+        let chunk = eternal_world::position::ChunkPos::containing(pos);
         self.game.chunk_store.get_chunk(&chunk).is_some()
     }
 
@@ -149,11 +153,15 @@ impl crate::world::piston::PistonLevel for ClientPistonLevel<'_> {
         self.game.chunk_store.min_y() + self.game.chunk_store.height() as i32 - 1
     }
 
-    fn pistons(&mut self) -> &mut crate::world::piston::MovingPistons {
+    fn pistons(&mut self) -> &mut eternal_game::world::piston::MovingPistons {
         &mut self.game.block_entity_anim.pistons
     }
 
-    fn destroy_effect(&mut self, pos: crate::position::BlockPos, state: pomme_block::BlockState) {
+    fn destroy_effect(
+        &mut self,
+        pos: eternal_world::position::BlockPos,
+        state: pomme_block::BlockState,
+    ) {
         self.destroyed.push((pos, state));
     }
 }
@@ -164,14 +172,14 @@ pub(crate) fn tick_moving_pistons(game: &mut GameState) {
     let mut remesh = Vec::new();
     let mut level = ClientPistonLevel::new(game, &mut remesh);
     let tick = level.game.tick_count;
-    crate::world::piston::tick(&mut level, |level, pos, piston, new_progress| {
+    eternal_game::world::piston::tick(&mut level, |level, pos, piston, new_progress| {
         let game = &mut *level.game;
         // A passenger moves with its vehicle, which the server moves.
         if game.position_set && game.riding_vehicle_id.is_none() {
             // TODO: vanilla's client also moves other entities in the way;
             // the server's position updates do it here.
             let extra_boxes = game.collidable_player_boxes();
-            let world = crate::physics::collision::CollisionWorld::with_block_entities(
+            let world = eternal_game::physics::collision::CollisionWorld::with_block_entities(
                 &game.chunk_store,
                 game.block_registry.block_state_table(),
                 &game.block_entity_anim,
@@ -192,27 +200,30 @@ pub(crate) fn tick_moving_pistons(game: &mut GameState) {
 }
 
 /// Marks edited sections for remeshing as recompiles, ungated by visibility.
-pub(super) fn enqueue_edits(game: &mut GameState, sections: &[(crate::position::ChunkPos, i32)]) {
+pub(super) fn enqueue_edits(
+    game: &mut GameState,
+    sections: &[(eternal_world::position::ChunkPos, i32)],
+) {
     for &(col, si) in sections {
         game.enqueue_section_edit(col, si);
     }
 }
 
 /// The texture of what `e` holds in its main hand, for its eating crumbs.
-pub(super) fn mouth_item_texture(e: &crate::entity::LivingEntity) -> Option<String> {
+pub(super) fn mouth_item_texture(e: &eternal_game::entity::LivingEntity) -> Option<String> {
     let pomme_item::ItemStack::Present(held) =
         e.equipment(pomme_item::components::EquipmentSlot::Mainhand)?
     else {
         return None;
     };
-    Some(crate::particle::item_particle_texture(held.kind))
+    Some(eternal_game::particle::item_particle_texture(held.kind))
 }
 
 /// `ThrownEgg` and `Snowball`'s `handleEntityEvent(3)`: the item-break puff.
 /// An egg without an item draws none; a snowball without one draws
 /// `ITEM_SNOWBALL`.
 pub(super) fn thrown_item_break(game: &mut GameState, id: i32, camera_pos: glam::DVec3) {
-    use crate::particle::{EGG_BREAK_SPREAD, ItemBreak, item_particle_texture};
+    use eternal_game::particle::{EGG_BREAK_SPREAD, ItemBreak, item_particle_texture};
 
     let Some(e) = game.non_living_store.get(id) else {
         return;
@@ -258,10 +269,10 @@ pub(super) fn panda_eating_particles(game: &mut GameState, camera_pos: glam::DVe
 /// `EntityBoundSoundInstance.canPlaySound`); the playing instance's id.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn play_entity_sound(
-    audio: &mut crate::audio::AudioEngine,
+    audio: &mut eternal_audio::AudioEngine,
     game: &mut GameState,
     entity_id: i32,
-    sound: &crate::audio::SoundRef,
+    sound: &eternal_audio::SoundRef,
     category: u8,
     volume: f32,
     pitch: f32,
@@ -276,7 +287,7 @@ pub(crate) fn play_entity_sound(
     audio.play_entity_sound(
         sound,
         category,
-        crate::audio::EntitySoundTarget { id: entity_id, pos },
+        eternal_audio::EntitySoundTarget { id: entity_id, pos },
         volume,
         pitch,
         seed,
@@ -287,15 +298,15 @@ pub(crate) fn play_entity_sound(
 /// pistons' pushes alike, where it stands: vanilla `LocalPlayer.playSound`,
 /// which plays them locally while the server sends them only to other
 /// players.
-pub(crate) fn play_movement_sounds(audio: &crate::audio::AudioEngine, game: &mut GameState) {
+pub(crate) fn play_movement_sounds(audio: &eternal_audio::AudioEngine, game: &mut GameState) {
     let silent = game.silent_entities.contains(&game.player.entity_id);
     for queued in std::mem::take(&mut game.player.movement_sounds.pending) {
         if queued.unless_silent && silent {
             continue;
         }
         audio.play_world_sound(
-            &crate::audio::SoundRef::event(queued.event),
-            crate::audio::CATEGORY_PLAYERS,
+            &eternal_audio::SoundRef::event(queued.event),
+            eternal_audio::CATEGORY_PLAYERS,
             game.player.position,
             queued.volume,
             queued.pitch,
@@ -306,10 +317,10 @@ pub(crate) fn play_movement_sounds(audio: &crate::audio::AudioEngine, game: &mut
 
 /// Starts the wind of a glide that began since the last tick, then ticks
 /// every wind playing (`SoundEngine.tick`).
-pub(crate) fn tick_elytra_winds(audio: &crate::audio::AudioEngine, game: &mut GameState) {
+pub(crate) fn tick_elytra_winds(audio: &eternal_audio::AudioEngine, game: &mut GameState) {
     let player = &mut game.player;
     if std::mem::take(&mut player.start_elytra_wind)
-        && let Some(wind) = crate::audio::elytra_wind::ElytraWind::start(audio, player.position)
+        && let Some(wind) = eternal_audio::elytra_wind::ElytraWind::start(audio, player.position)
     {
         game.elytra_winds.push(wind);
     }
@@ -321,7 +332,7 @@ pub(crate) fn tick_elytra_winds(audio: &crate::audio::AudioEngine, game: &mut Ga
 /// Ticks every minecart's rumble and the inside ones of the cart the local
 /// player rides (`SoundEngine.tick`), stopping those whose cart is gone or
 /// silent (`canPlaySound`) or whose rider left.
-pub(crate) fn tick_minecart_sounds(audio: &crate::audio::AudioEngine, game: &mut GameState) {
+pub(crate) fn tick_minecart_sounds(audio: &eternal_audio::AudioEngine, game: &mut GameState) {
     // A cart off its rails is silent under `NewMinecartBehavior`.
     let speed_of = |id: i32| {
         let silent = game.silent_entities.contains(&id);
@@ -366,14 +377,14 @@ pub(super) const MOB_SPAWN_PARTICLE_PAIRS: usize = 20;
 /// Vanilla `LevelEventHandler` case 2001: a broken block's sound and
 /// particles.
 pub(super) fn block_break_effect(
-    audio: &crate::audio::AudioEngine,
+    audio: &eternal_audio::AudioEngine,
     game: &mut GameState,
-    pos: crate::position::BlockPos,
+    pos: eternal_world::position::BlockPos,
     state: pomme_block::BlockState,
 ) {
     let block_state_data = game.block_registry.block_state_data(state);
     if !block_state_data.is_air() {
-        crate::player::interaction::play_break_sound_for_id(
+        eternal_game::player::interaction::play_break_sound_for_id(
             audio,
             game.block_registry.block_state_table(),
             block_state_data.id(),
@@ -391,9 +402,9 @@ pub(super) fn block_break_effect(
 
 /// The local player's box as a push target, gated on `LivingEntity.isPushable`
 /// and `EntitySelector.NO_SPECTATORS`.
-pub(super) fn local_push_box(game: &GameState) -> Option<crate::physics::aabb::Aabb> {
+pub(super) fn local_push_box(game: &GameState) -> Option<eternal_game::physics::aabb::Aabb> {
     (game.player.health > 0.0
-        && !crate::player::is_spectator(game.player.game_mode)
+        && !eternal_game::player::is_spectator(game.player.game_mode)
         && !movement::on_climbable(
             &game.player,
             &game.chunk_store,

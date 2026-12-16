@@ -4,16 +4,16 @@
 
 use std::f32::consts::PI;
 
+use eternal_core::util::mth_sin;
+use eternal_game::world::block_entity::GatewayBeam;
+use eternal_render::renderer::pipelines::custom_geometry::{
+    CustomQuad, CustomRender, CustomTexture, CustomVertex,
+};
+use eternal_world::block::direction::Direction;
 use glam::{Vec3, vec3};
 use pomme_registry::builtin::BlockEntityKind;
 
 use super::beacon_beam::BeaconBeam;
-use crate::physics::movement::mth_sin;
-use crate::renderer::pipelines::custom_geometry::{
-    CustomQuad, CustomRender, CustomTexture, CustomVertex,
-};
-use crate::world::block::model::Direction;
-use crate::world::block_entity::GatewayBeam;
 
 /// `DyeColor.MAGENTA` and `PURPLE`'s `getTextureDiffuseColor`.
 const MAGENTA: [u8; 3] = [0xC7, 0x4E, 0xBD];

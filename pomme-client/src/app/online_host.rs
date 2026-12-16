@@ -3,14 +3,15 @@
 //! `IntegratedServer.publishServer` and `PresenceHandler`; the transport is in
 //! `pomme_singleplayer::lan`.
 
+use eternal_client_core::online::{self, Activity};
+use eternal_client_core::singleplayer::World;
+use eternal_text::text_span::TextSpan;
+
 use crate::app::core::AppCore;
 use crate::app::phases::in_game::GameState;
-use crate::online::{self, Activity};
-use crate::singleplayer::World;
-use crate::ui::text::TextSpan;
 
-const GREEN: [f32; 4] = crate::ui::common::rgb(0x55FF55);
-const RED: [f32; 4] = crate::ui::common::rgb(0xFF5555);
+const GREEN: [f32; 4] = eternal_text::text::rgb(0x55FF55);
+const RED: [f32; 4] = eternal_text::text::rgb(0xFF5555);
 
 /// Each frame in a world: applies a pending Open to LAN toggle and updates
 /// our presence.
@@ -59,7 +60,10 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
         game.options_from_game = true;
     }
     // Eternal: the Social Interactions key, the same way.
-    if crate::ui::social::take_open_request() && !game.options_from_game && !game.paused {
+    if eternal_client_core::ui::social::take_open_request()
+        && !game.options_from_game
+        && !game.paused
+    {
         game.paused = true;
         core.menu.open_social_in_game(&core.input.key_bindings);
         game.options_from_game = true;
@@ -75,12 +79,12 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
 /// code copies when clicked, and the line says where friends paste it.
 #[must_use]
 pub fn invite_spans(port: u16) -> Vec<TextSpan> {
-    use crate::chat_component::{ClickEvent, Component, HoverEvent, ResolvedStyle};
+    use eternal_input::chat_component::{ClickEvent, Component, HoverEvent, ResolvedStyle};
     let Some(ip) = online::local_ipv4() else {
         return vec![TextSpan::new(format!("Open on port {port}"), GREEN)];
     };
     let code = online::encode_invite(std::net::SocketAddrV4::new(ip, port));
-    let mut code_span = TextSpan::new(code.clone(), crate::ui::common::rgb(0xFFFF55));
+    let mut code_span = TextSpan::new(code.clone(), eternal_text::text::rgb(0xFFFF55));
     code_span.underline = true;
     code_span.component_style = Some(std::sync::Arc::new(ResolvedStyle {
         underlined: true,

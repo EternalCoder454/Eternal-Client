@@ -1,7 +1,8 @@
+use eternal_client_core::singleplayer::World;
+use eternal_client_core::ui::hud::saving_level_text;
+
 use crate::app::core::AppCore;
 use crate::app::phases::{Gfx, Panorama, draw_status};
-use crate::singleplayer::World;
-use crate::ui::hud::saving_level_text;
 
 /// Vanilla's `disconnect` holds this screen until the server reports itself
 /// shut down. Returns whether it has. A server that never does keeps the

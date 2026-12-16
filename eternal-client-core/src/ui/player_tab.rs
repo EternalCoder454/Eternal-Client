@@ -1,12 +1,12 @@
 //! Ported 1:1 from vanilla `PlayerTabOverlay.extractRenderState`
 //! (reference/26.1/decompiled/.../PlayerTabOverlay.java:103-204).
 
-use crate::player::tab_list::{TabList, TabListPlayer};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::ui::chat::wrap_spans;
+use eternal_game::player::tab_list::{TabList, TabListPlayer};
+use eternal_game::scoreboard::Scoreboard;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text::{TextSpan, font_spans, wrap_spans};
+
 use crate::ui::common::{FONT_SIZE, LINE_HEIGHT};
-use crate::ui::hud::Scoreboard;
-use crate::ui::text::{TextSpan, font_spans};
 
 const MAX_ROWS_PER_COL: usize = 20;
 const HEAD_COL_W: i32 = 9;
@@ -163,7 +163,7 @@ pub fn build_player_tab_overlay(
             });
         }
         let mut spans = display_names[i].clone();
-        if info.game_mode == crate::player::SPECTATOR {
+        if info.game_mode == eternal_game::player::SPECTATOR {
             // Vanilla `decorateName`: spectators are italicized, nothing else.
             for span in &mut spans {
                 span.italic = true;
@@ -231,10 +231,10 @@ mod tests {
         };
         let header = [TextSpan::new("\u{00a7}caaaa bbbb".to_owned(), [1.0; 4])];
         let lines = wrap_lines(&header, 30.0, &width);
-        let red = crate::ui::common::rgb(0xff5555);
+        let red = eternal_text::text::rgb(0xff5555);
         assert_eq!(lines.len(), 2);
         for (line, text) in lines.iter().zip(["aaaa", "bbbb"]) {
-            assert_eq!(crate::ui::text::span_text(line), text);
+            assert_eq!(eternal_text::text_span::span_text(line), text);
             assert!(line.iter().all(|span| span.color == red));
         }
     }

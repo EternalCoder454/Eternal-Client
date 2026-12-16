@@ -33,16 +33,16 @@ pub fn update_game(
     // Eternal: proximity voice chat (Simple Voice Chat servers, the integrated
     // server): plugin messages, the UDP session and the microphone.
     {
-        let keys = crate::voice::poll_keys(&core.input, game.input_live());
+        let keys = eternal_net_client::voice::poll_keys(&core.input, game.input_live());
         let settings_open = core.menu.voice_tab_open();
-        crate::voice::with(|voice| {
+        eternal_net_client::voice::with(|voice| {
             if keys.mute_pressed {
                 voice.toggle_mute();
             }
             if keys.deafen_pressed {
                 voice.toggle_deafen();
             }
-            voice.frame(&crate::voice::FrameCtx {
+            voice.frame(&eternal_net_client::voice::FrameCtx {
                 audio: &core.audio,
                 sender: &connection.packet_tx,
                 entities: &game.entity_store,
@@ -76,12 +76,13 @@ pub fn update_game(
             .contains(&winit::event::MouseButton::Middle)
         && core.zoom.middle_click()
     {
-        core.input.swallow_input(crate::app::input::InputKey::Mouse(
-            winit::event::MouseButton::Middle,
-        ));
+        core.input
+            .swallow_input(eternal_input::input::input_key::InputKey::Mouse(
+                winit::event::MouseButton::Middle,
+            ));
     }
     if !core.plugins.is_empty() {
-        let mut env = crate::plugins::Env {
+        let mut env = eternal_client_core::plugins::Env {
             player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: Some(&core.input),
@@ -153,7 +154,7 @@ pub fn update_game(
     game.chat.tick();
     // Eternal: a delayed mention's ping (`ui::chat_mention`).
     if game.chat.take_mention_ping() {
-        crate::ui::chat_mention::ping(&core.audio);
+        eternal_client_core::ui::chat_mention::ping(&core.audio);
     }
     for mark in game.chat.take_chat_marks() {
         connection.packet_tx.mark_chat(mark);
@@ -187,7 +188,7 @@ pub fn update_game(
         // its rider's yaw within reach of its own.
         if let Some(boat) = game
             .riding_vehicle()
-            .filter(|v| crate::entity::is_boat(v.entity_type))
+            .filter(|v| eternal_game::entity::is_boat(v.entity_type))
         {
             let look = gfx.renderer.camera_look_dir();
             let yaw = clamp_rider_yaw(look.y_rot_deg(), boat.body_y_rot_deg);
@@ -240,7 +241,7 @@ pub fn update_game(
     // Eternal Client plugins: FRAME, then the view they asked for (zoom).
     // Key binds read as up while a screen has the input.
     if !core.plugins.is_empty() {
-        let mut env = crate::plugins::Env {
+        let mut env = eternal_client_core::plugins::Env {
             player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: game.input_live().then_some(&core.input),
@@ -262,8 +263,10 @@ pub fn update_game(
         game.input_live().then_some(&core.input),
         partial_tick.clamp(0.0, 1.0),
     );
-    gfx.renderer
-        .set_plugin_view(crate::zoom::combine(core.plugins.view(), core.zoom.view()));
+    gfx.renderer.set_plugin_view(eternal_input::zoom::combine(
+        core.plugins.view(),
+        core.zoom.view(),
+    ));
 
     let enter = core.input.enter_pressed();
     let tab = core.input.tab_pressed();
@@ -304,7 +307,7 @@ pub fn update_game(
         let builtin = core.plugins.builtin_command(&msg, &core.data_dirs.game_dir);
         let cancelled = builtin.is_some()
             || !core.plugins.is_empty() && {
-                let mut env = crate::plugins::Env {
+                let mut env = eternal_client_core::plugins::Env {
                     player: Some(crate::app::plugin_hooks::player_info(game)),
                     screen: plugin_screen(core, gfx),
                     input: Some(&core.input),
@@ -315,7 +318,7 @@ pub fn update_game(
             };
         for line in builtin.into_iter().flatten() {
             game.chat
-                .push_message(vec![crate::ui::text::TextSpan::new(line, [1.0; 4])]);
+                .push_message(vec![eternal_text::text_span::TextSpan::new(line, [1.0; 4])]);
         }
         if !cancelled {
             core.send_chat_message(connection, msg);
@@ -348,7 +351,7 @@ pub fn update_game(
     core.input
         .set_screen_open(screen_open || core.input.text_capture);
     game.player.sprint_window = u32::from(core.menu.controls.sprint_window);
-    core.input.spectator = crate::player::is_spectator(game.player.game_mode);
+    core.input.spectator = eternal_game::player::is_spectator(game.player.game_mode);
     let faces_shown = (core.input.spectator && game.spectator.is_menu_active())
         || (game.online_mode && core.input.performing_action(input::Action::ViewPlayerList))
         // Eternal: the Social Interactions screen's rows have faces too.
@@ -459,8 +462,8 @@ pub fn update_game(
             gs,
             screen_w: sw,
             screen_h: sh,
-            font_size: crate::ui::common::FONT_SIZE,
-            line_height: crate::ui::common::LINE_HEIGHT as f32,
+            font_size: eternal_text::text::FONT_SIZE,
+            line_height: eternal_client_core::ui::common::LINE_HEIGHT as f32,
             text_width: &|t, s| r.menu_text_width(t, s),
         });
     }
@@ -479,7 +482,7 @@ pub fn update_game(
         .iter()
         .chain([inventory.offhand(), &game.cursor_item])
         .filter_map(pomme_item::ItemStack::as_present)
-        .filter_map(crate::ui::common::HeadProfile::of_stack)
+        .filter_map(eternal_game::player::head_profile::HeadProfile::of_stack)
     {
         core.request_head(profile);
     }
@@ -502,7 +505,7 @@ pub fn update_game(
         .filter(|_| worn_due)
         .filter_map(|entity| entity.equipment(EquipmentSlot::Head))
         .filter_map(pomme_item::ItemStack::as_present)
-        .filter_map(crate::ui::common::HeadProfile::of_stack)
+        .filter_map(eternal_game::player::head_profile::HeadProfile::of_stack)
     {
         core.request_head(profile);
     }
@@ -515,7 +518,8 @@ pub fn update_game(
             .block_entities
             .near(*game.player.position, 64.0)
         {
-            if let crate::world::block_entity_client::ClientState::Skull(skull) = &entity.client
+            if let eternal_game::world::block_entity_client::ClientState::Skull(skull) =
+                &entity.client
                 && let Some(profile) = &skull.profile
             {
                 core.request_head(profile.clone());
@@ -540,7 +544,9 @@ pub fn update_game(
                 present_mode: gfx.renderer.present_mode(),
                 // Eternal: asked of the window system twice a second, not
                 // every frame.
-                refresh_rate_hz: crate::ui::eternal_debug::refresh_rate_hz(&gfx.window),
+                refresh_rate_hz: eternal_client_core::ui::eternal_debug::refresh_rate_hz(
+                    &gfx.window,
+                ),
                 lows: gfx.fps_counter.lows(),
             },
         )
@@ -554,7 +560,7 @@ pub fn update_game(
     // while sleeping.
     if !benchmark_running
         && gfx.renderer.is_first_person()
-        && !crate::player::is_spectator(game.player.game_mode)
+        && !eternal_game::player::is_spectator(game.player.game_mode)
         && !game.player.is_sleeping()
         && game.player.eyes_in_water
     {
@@ -588,11 +594,11 @@ pub fn update_game(
         core.zoom.hud(&mut elements, sw, sh);
     }
     if !core.plugins.is_empty() && !benchmark_running && !game.hide_gui {
-        let mut env = crate::plugins::Env {
+        let mut env = eternal_client_core::plugins::Env {
             player: Some(crate::app::plugin_hooks::player_info(game)),
             screen: plugin_screen(core, gfx),
             input: Some(&core.input),
-            draw: Some(crate::plugins::Draw {
+            draw: Some(eternal_client_core::plugins::Draw {
                 elements: &mut elements,
                 gs: plugin_screen(core, gfx).gui_scale,
                 text_width: &|t, s| gfx.renderer.menu_text_width(t, s),
@@ -641,7 +647,7 @@ pub fn update_game(
         && !game.full_screen_open()
     {
         let r = &gfx.renderer;
-        crate::ui::player_tab::build_player_tab_overlay(
+        eternal_client_core::ui::player_tab::build_player_tab_overlay(
             &mut elements,
             sw,
             &game.tab_list,
@@ -683,7 +689,7 @@ pub fn update_game(
 
     eternal_gui::mark(&elements, "screen.game_mode_switcher");
     if let Some(switcher) = &mut game.game_mode_switcher {
-        crate::ui::game_mode_switcher::build_game_mode_switcher(
+        eternal_client_core::ui::game_mode_switcher::build_game_mode_switcher(
             &mut elements,
             switcher,
             sw,
@@ -976,7 +982,7 @@ pub fn update_game(
     // Eternal: the voice chat icon and the speaking marks over heads.
     if !benchmark_running && !game.hide_gui && game.input_live() {
         let store = &game.entity_store;
-        crate::voice::build_hud(
+        eternal_net_client::voice::build_hud(
             &mut elements,
             sw,
             sh,
@@ -1018,14 +1024,19 @@ pub fn update_game(
         if game.show_debug {
             let overlay = eternal_debug_overlay(core, game, gfx);
             eternal_gui::mark(&elements, "debug.eternal");
-            crate::ui::eternal_debug::push(&mut elements, &overlay, sw, sh, gs, &|t, s| {
-                gfx.renderer.menu_text_width(t, s)
-            });
+            eternal_client_core::ui::eternal_debug::push(
+                &mut elements,
+                &overlay,
+                sw,
+                sh,
+                gs,
+                &|t, s| gfx.renderer.menu_text_width(t, s),
+            );
         }
     }
     eternal_gui::mark(&elements, "subtitles");
     elements.append(&mut subtitles);
-    crate::ui::common::resolve_item_cooldowns(
+    eternal_client_core::ui::common::resolve_item_cooldowns(
         &mut elements,
         &game.interaction.item_cooldowns,
         partial_tick,
@@ -1034,14 +1045,15 @@ pub fn update_game(
     if screen_pointer != game.screen_pointer {
         game.screen_pointer = screen_pointer;
         gfx.window
-            .set_cursor(crate::ui::common::cursor_icon(screen_pointer));
+            .set_cursor(eternal_client_core::ui::common::cursor_icon(screen_pointer));
     }
 
     if game.chat.is_open() && !dialog_open && core.input.cursor_moved_this_frame() {
         let link = game
             .chat
             .hovering_clickable(core.input.cursor_pos(), core.input.shift_held());
-        gfx.window.set_cursor(crate::ui::common::cursor_icon(link));
+        gfx.window
+            .set_cursor(eternal_client_core::ui::common::cursor_icon(link));
     }
 
     // Chat consumes keys, not clicks; nothing else clears them while only chat
@@ -1053,7 +1065,7 @@ pub fn update_game(
     let swing_progress = HANDS.map(|hand| game.interaction.swing_progress(hand, partial_tick));
     let use_anim = HANDS.map(|hand| game.interaction.use_animation(hand, partial_tick));
     // Eternal: the compass item model's view of the spawn and the player.
-    crate::world::server_state::set_compass_view(
+    eternal_world::compass::set_compass_view(
         game.server.spawn_in(&game.dimension),
         *game.player.position,
         game.player.look_dir.y_rot_deg(),
@@ -1076,9 +1088,9 @@ pub fn update_game(
     if let Some(rules) = &etf_rules {
         crate::app::entity_texture::choose(game, rules);
     }
-    use crate::entity::glowing::{appears_glowing, outline_color, scoreboard_name};
-    use crate::renderer::pipelines::entity_renderer::Visibility;
-    let spectating = crate::player::is_spectator(game.player.game_mode);
+    use eternal_game::entity::glowing::{appears_glowing, outline_color, scoreboard_name};
+    use eternal_render::renderer::pipelines::entity_renderer::Visibility;
+    let spectating = eternal_game::player::is_spectator(game.player.game_mode);
     let spectator_outlines = spectating && core.input.performing_action(Action::SpectatorOutlines);
     let viewer = scoreboard_name(&game.tab_list, core.user.uuid, Some(core.user.uuid));
     // Both take the entity's scoreboard name lazily: it's only needed when the
@@ -1117,11 +1129,12 @@ pub fn update_game(
     // Eternal: Dynamic Lights light the first-person hand (and the local
     // player's model), a block short of the eye.
     let player_light = {
-        let mode =
-            crate::renderer::dynamic_lights::DynamicLightMode::from_index(core.menu.dynamic_lights);
+        let mode = eternal_render::renderer::dynamic_lights::DynamicLightMode::from_index(
+            core.menu.dynamic_lights,
+        );
         let own =
             crate::app::phases::dynamic_lights::local_level(game, mode, core.input.selected_slot());
-        player_light.max(crate::renderer::chunk::block_lighter::LightLevels::new(
+        player_light.max(eternal_terrain::chunk::block_lighter::LightLevels::new(
             0,
             own.saturating_sub(1),
         ))
@@ -1181,7 +1194,7 @@ pub fn update_game(
                         game.recipe_book.item_tags(),
                     );
                     let is_sleeping = e.sleeping_pos.is_some();
-                    let (radius, strength) = crate::entity::shadow::of_living(e);
+                    let (radius, strength) = eternal_game::entity::shadow::of_living(e);
 
                     let name = || e.scoreboard_name(&game.tab_list);
                     let head_y_rot_deg =
@@ -1206,7 +1219,7 @@ pub fn update_game(
                             visibility(e.is_invisible, &name)
                         },
                         etf_choices: etf_rules.as_ref().and(e.etf.choices.clone()),
-                        cem_live: crate::renderer::optifine_entity::anim::CemLive {
+                        cem_live: eternal_models::optifine_entity::anim::CemLive {
                             health: e.health,
                             max_health: e.max_health,
                             hurt_time: e.hurt_time,
@@ -1214,7 +1227,7 @@ pub fn update_game(
                             // Eternal: Fresh Animations' player reads these.
                             player: (e.entity_type == EntityKind::Player).then(|| {
                                 let moving = e.walk_speed(partial_tick) > 0.02;
-                                crate::renderer::optifine_entity::anim::PlayerLive {
+                                eternal_models::optifine_entity::anim::PlayerLive {
                                     age: e.age_in_ticks as f32 + partial_tick,
                                     sprinting: e.is_sprinting,
                                     in_water: e.is_in_water,
@@ -1261,7 +1274,7 @@ pub fn update_game(
                             e.entity_type,
                             e.on_fire_flag(),
                         ) && !game.tab_list.is_spectator(e))
-                        .then(|| crate::entity::living_entity_dimensions(e)),
+                        .then(|| eternal_game::entity::living_entity_dimensions(e)),
                         elytra_rot: e.elytra.rot(partial_tick),
                         fall_flying: e.is_fall_flying.then(|| {
                             // `LivingEntity.getViewYRot` looks along the head.
@@ -1277,7 +1290,7 @@ pub fn update_game(
                         walk_anim_speed: e.walk_speed(partial_tick),
                         // Eternal: a mannequin draws as a player, with its
                         // profile's skin (`entity::mannequin`).
-                        entity_kind: crate::entity::mannequin::render_kind(e.entity_type),
+                        entity_kind: eternal_game::entity::mannequin::render_kind(e.entity_type),
                         player_uuid: e.player_uuid.or_else(|| {
                             e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())
                         }),
@@ -1434,7 +1447,7 @@ pub fn update_game(
         );
 
         let (radius, strength) =
-            crate::entity::shadow::of_player(&game.player.attributes, game.player.invisible);
+            eternal_game::entity::shadow::of_player(&game.player.attributes, game.player.invisible);
         entity_renders.push(EntityRenderInfo {
             position: interp_pos,
             skin_parts: game.player.skin_parts,
@@ -1446,7 +1459,7 @@ pub fn update_game(
             body_y_rot_deg: interp_body_y_rot_deg,
             is_sleeping: game.player.is_sleeping(),
             sleeping_direction,
-            sleeping_eye_height: crate::player::STANDING_EYE_HEIGHT,
+            sleeping_eye_height: eternal_game::player::STANDING_EYE_HEIGHT,
             is_passenger: game.riding_vehicle_id.is_some(),
             is_crouching: game.player.crouching && (!game.dead || game.player.death_time > 0),
             elytra_rot: game.player.elytra.rot(partial_tick),
@@ -1517,13 +1530,16 @@ pub fn update_game(
             .then(|| {
                 let bounds = game.player.bounding_box();
                 let size = bounds.max - bounds.min;
-                crate::entity::dimensions::EntityDimensions::scalable(size.x as f32, size.y as f32)
+                eternal_game::entity::dimensions::EntityDimensions::scalable(
+                    size.x as f32,
+                    size.y as f32,
+                )
             }),
             armor: armor_render_infos(game.player.inventory.armor_slots()),
             has_red_overlay: has_red_overlay(game.player.hurt_time, game.player.death_time),
             death_time: render_death_time(game.player.death_time, partial_tick),
             // Eternal: what Fresh Animations' player reads of the local one.
-            cem_live: crate::renderer::optifine_entity::anim::CemLive {
+            cem_live: eternal_models::optifine_entity::anim::CemLive {
                 health: game.player.health,
                 max_health: game.player.max_health,
                 hurt_time: game.player.hurt_time,
@@ -1546,11 +1562,11 @@ pub fn update_game(
     let min_y = game.chunk_store.min_y();
     // `ClientLevelData.getHorizonHeight`.
     let horizon = if game.flat { f64::from(min_y) } else { 63.0 };
-    let sky = crate::renderer::SkyState {
+    let sky = eternal_render::renderer::SkyState {
         partial_tick: clock_partial_tick,
         attributes: game.environment_probe.at(clock_partial_tick),
         skybox: game.environment.skybox,
-        void_darkness: crate::renderer::fog::void_darkness(
+        void_darkness: eternal_render::renderer::fog::void_darkness(
             gfx.renderer.camera_render_position().y,
             min_y,
             game.flat,
@@ -1579,7 +1595,7 @@ pub fn update_game(
     {
         let mut lines = Vec::new();
         if game.show_hitboxes {
-            crate::entity::hitbox_debug::collect(
+            eternal_game::entity::hitbox_debug::collect(
                 &game.entity_store,
                 &game.non_living_store,
                 gfx.renderer.camera_render_position(),
@@ -1743,7 +1759,8 @@ pub fn update_game(
             }
             info.occluded = gfx.renderer.entity_occluded(info, min_section_y)
                 || info.cull_id.is_some_and(|id| {
-                    let (lo, hi) = crate::renderer::pipelines::entity_renderer::culling_box(info);
+                    let (lo, hi) =
+                        eternal_render::renderer::pipelines::entity_renderer::culling_box(info);
                     game.entity_culler
                         .hidden(id, lo, hi, eye, &mut budget, &world)
                 });
@@ -1755,8 +1772,9 @@ pub fn update_game(
     gfx.renderer.set_text_displays(non_living.text_displays);
     // Eternal: Dynamic Lights.
     {
-        let mode =
-            crate::renderer::dynamic_lights::DynamicLightMode::from_index(core.menu.dynamic_lights);
+        let mode = eternal_render::renderer::dynamic_lights::DynamicLightMode::from_index(
+            core.menu.dynamic_lights,
+        );
         crate::app::phases::dynamic_lights::update(
             &mut gfx.renderer,
             game,
@@ -1780,7 +1798,7 @@ pub fn update_game(
                 entity_light(
                     &world_light,
                     kind,
-                    crate::entity::components::Position::new(at.x, at.y, at.z),
+                    eternal_core::components::Position::new(at.x, at.y, at.z),
                     false,
                     0,
                 )
@@ -1878,7 +1896,7 @@ pub fn update_game(
         game.block_entity_renders.clear();
     } else {
         game.block_entity_renders.update(
-            &crate::world::block_entity_render::FrameInput {
+            &eternal_client_core::world::block_entity_render::FrameInput {
                 chunks: &game.chunk_store,
                 blocks: &game.block_registry,
                 registries: &game.registries,
@@ -1916,7 +1934,7 @@ pub fn update_game(
                 game.block_registry.block_state_data(state)
             };
             let block = state_at(*pos);
-            if !crate::world::block_entity::is_block_entity_block(block.id()) {
+            if !eternal_world::block::entity_kinds::is_block_entity_block(block.id()) {
                 continue;
             }
             let origin = (pos.corner() - anchor).as_vec3();
@@ -1931,7 +1949,7 @@ pub fn update_game(
                     // Eternal: More Culling's beam segments outside the view
                     // or behind terrain.
                     &|from, to| {
-                        !crate::renderer::cull_options::beam()
+                        !eternal_render::renderer::cull_options::beam()
                             || crate::app::phases::more_culling::beam_segment_visible(
                                 &gfx.renderer,
                                 pos,
@@ -1949,7 +1967,7 @@ pub fn update_game(
                 |direction| {
                     let [dx, dy, dz] = direction.offset();
                     let neighbour = state_at(BlockPos::new(pos.x + dx, pos.y + dy, pos.z + dz));
-                    crate::renderer::chunk::mesher::should_render_face(block, neighbour, direction)
+                    eternal_terrain::chunk::mesher::should_render_face(block, neighbour, direction)
                 },
             );
         }
@@ -1970,7 +1988,7 @@ pub fn update_game(
             // Eternal: More Culling's weather columns behind terrain.
             &|lo, hi| {
                 game.chunk_occlusion_enabled
-                    && crate::renderer::cull_options::weather()
+                    && eternal_render::renderer::cull_options::weather()
                     && gfx.renderer.box_occluded(
                         lo - glam::DVec3::ONE,
                         hi + glam::DVec3::ONE,
@@ -1988,13 +2006,13 @@ pub fn update_game(
     let particle_quads = if no_ambience {
         Vec::new()
     } else {
-        crate::particle_probe::time(crate::particle_probe::Phase::Extract, || {
+        eternal_render::particle_probe::time(eternal_render::particle_probe::Phase::Extract, || {
             // Eternal: out-of-view particles build no quad.
             let anchor = gfx.renderer.camera_anchor();
             // Widened a little: view bobbing and hurt tilt turn the picture
             // after the frustum is cut.
             let planes = gfx.renderer.frustum_planes_dilated(0.12);
-            let cull = crate::particle::ViewCull {
+            let cull = eternal_game::particle::ViewCull {
                 planes: &planes,
                 eye: (gfx.renderer.camera_render_position() - anchor).as_vec3(),
             };
@@ -2003,7 +2021,7 @@ pub fn update_game(
         })
     };
 
-    crate::particle_probe::frame(particle_quads.len());
+    eternal_render::particle_probe::frame(particle_quads.len());
     let effective_rd = if game.server_render_distance > 0 {
         core.menu.render_distance.min(game.server_render_distance)
     } else {
@@ -2019,7 +2037,7 @@ pub fn update_game(
         Vec::new()
     } else {
         let target = match game.interaction.target {
-            Some(crate::player::interaction::HitResult::Entity(e)) => Some(e.entity_id),
+            Some(eternal_game::player::interaction::HitResult::Entity(e)) => Some(e.entity_id),
             _ => None,
         };
         let camera = gfx.renderer.camera_render_position();
@@ -2094,9 +2112,9 @@ pub fn update_game(
                 entity.dark_ticks,
             );
             // Eternal: a mannequin's description under its name.
-            let below = crate::entity::mannequin::below_name(entity, dist_sq);
+            let below = eternal_game::entity::mannequin::below_name(entity, dist_sq);
             let lift = if below.is_some() {
-                crate::entity::mannequin::DESCRIPTION_LIFT
+                eternal_game::entity::mannequin::DESCRIPTION_LIFT
             } else {
                 0.0
             };
@@ -2105,12 +2123,14 @@ pub fn update_game(
                 .into_iter()
                 .chain([(*position + glam::DVec3::Y * lift, spans)])
             {
-                list.push(crate::renderer::pipelines::nameplate::NameplateRenderInfo {
-                    position,
-                    spans,
-                    discrete: entity.is_crouching,
-                    light,
-                });
+                list.push(
+                    eternal_render::renderer::pipelines::nameplate::NameplateRenderInfo {
+                        position,
+                        spans,
+                        discrete: entity.is_crouching,
+                        light,
+                    },
+                );
             }
         }
         list
@@ -2194,7 +2214,7 @@ pub fn update_game(
             .is_some_and(|states| Arc::ptr_eq(&states.source, &ids) && states.up_shade == up_shade);
         if !current {
             // TODO: rebuild after a datapack reload replaces the block tags.
-            let states = Arc::new(crate::shaderpack::block_ids::PackBlockIds::new(
+            let states = Arc::new(eternal_render::shaderpack::block_ids::PackBlockIds::new(
                 ids,
                 game.block_registry.block_state_table(),
                 game.block_registry.tags(),
@@ -2212,8 +2232,8 @@ pub fn update_game(
                 gs,
                 screen_w: sw,
                 screen_h: sh,
-                font_size: crate::ui::common::FONT_SIZE,
-                line_height: crate::ui::common::LINE_HEIGHT as f32,
+                font_size: eternal_text::text::FONT_SIZE,
+                line_height: eternal_client_core::ui::common::LINE_HEIGHT as f32,
                 text_width: &|t, s| r.menu_text_width(t, s),
             },
         );
@@ -2246,7 +2266,7 @@ pub fn update_game(
         &moving_block_renders,
         &entity_renders,
         &item_renders,
-        crate::renderer::BlockEntityList {
+        eternal_render::renderer::BlockEntityList {
             items: game.block_entity_renders.renders(),
             camera_len: game.block_entity_renders.camera_len(),
         },
@@ -2256,7 +2276,7 @@ pub fn update_game(
         &weather_columns,
         &game.world_border.render_state(sky_partial_tick(core)),
         if no_ambience {
-            crate::renderer::CloudMode::Off
+            eternal_render::renderer::CloudMode::Off
         } else {
             core.menu.cloud_mode
         },
@@ -2268,7 +2288,7 @@ pub fn update_game(
         entity_preview.or_else(|| {
             let (portrait, scale, id) = mount_portrait?;
             let mount = game.entity_store.living.get(&id)?;
-            crate::ui::mount::portrait_preview(
+            eternal_client_core::ui::mount::portrait_preview(
                 &entity_renders,
                 mount.entity_type,
                 *mount.position,
@@ -2307,7 +2327,11 @@ pub fn update_game(
     }
     game.container_was_open = open_menu;
     if let Some((_, slot, _)) = stop_hovering {
-        send_bundle_selection(&connection.packet_tx, slot, crate::ui::bundle::NO_SELECTION);
+        send_bundle_selection(
+            &connection.packet_tx,
+            slot,
+            eternal_game::player::bundle::NO_SELECTION,
+        );
     }
 
     match death_action {
@@ -2363,7 +2387,7 @@ pub fn update_game(
             game.options_from_game = true;
             core.apply_cursor_grab(&gfx.window, Some(game));
         }
-        PauseAction::ToggleLan => crate::online::request_lan_toggle(),
+        PauseAction::ToggleLan => eternal_client_core::online::request_lan_toggle(),
         PauseAction::Back => {
             game.pause_screen = match game.pause_screen {
                 PauseScreen::ChunkLoader => PauseScreen::Benchmark,

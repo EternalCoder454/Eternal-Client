@@ -162,7 +162,7 @@ fn face_element([x, y, w, h]: [f32; 4], tint: [f32; 4], face: Option<&str>) -> M
             y,
             w,
             h,
-            sprite: SpriteId::DefaultHead(crate::player::default_skin::STEVE as u8),
+            sprite: SpriteId::DefaultHead(eternal_game::player::default_skin::STEVE as u8),
             tint,
         },
     }
@@ -384,7 +384,7 @@ pub fn push_draw_cmds(
                 style,
                 color,
             } => {
-                let mut span = crate::ui::text::TextSpan::new(ch.to_string(), *color);
+                let mut span = eternal_text::text_span::TextSpan::new(ch.to_string(), *color);
                 span.bold = style.bold;
                 span.italic = style.italic;
                 if style.shadow && !style.bold && !style.italic {

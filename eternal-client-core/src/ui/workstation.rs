@@ -8,6 +8,14 @@
 
 use std::time::Instant;
 
+use eternal_core::mob_effect::MOB_EFFECTS;
+use eternal_game::player::inventory::item_resource_name;
+use eternal_game::player::menu_click::ContainerKind;
+pub use eternal_game::player::menu_rules::BANNER_PATTERN_ASSETS;
+// Eternal: in `eternal_game::player::menu_rules` (2026-12-15 crate split).
+use eternal_game::player::menu_rules::is_banner_pattern;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
+use eternal_text::text_span::TextSpan;
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_registry::builtin::{DataComponentKind, ItemKind};
 
@@ -16,14 +24,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, gesture_result, panel_at,
     push_cursor_stack, push_panel, push_transparent_background,
 };
-use crate::mob_effect::MOB_EFFECTS;
-use crate::player::inventory::item_resource_name;
-use crate::player::menu_click::ContainerKind;
-pub use crate::player::menu_rules::BANNER_PATTERN_ASSETS;
-// Eternal: in `crate::player::menu_rules` (2026-12-15 crate split).
-use crate::player::menu_rules::is_banner_pattern;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
-use crate::ui::text::TextSpan;
 
 /// `tags/banner_pattern/no_item_required`, in the tag's order, which is the
 /// loom's.
@@ -66,7 +66,7 @@ const NO_ITEM_REQUIRED: [&str; 32] = [
 fn banner_color(kind: ItemKind) -> u8 {
     let name = item_resource_name(kind);
     let color = name.trim_end_matches("_banner");
-    crate::world::block_entity::DYE_COLOR_NAMES
+    eternal_world::block::entity_kinds::DYE_COLOR_NAMES
         .iter()
         .position(|&n| n == color)
         .unwrap_or(0) as u8
@@ -130,7 +130,7 @@ fn read_string(bytes: &mut &[u8]) -> Option<String> {
 /// ([`BANNER_PATTERN_ASSETS`] index) and the dye ordinal of each.
 pub fn banner_layers(
     stack: &ItemStackData,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
 ) -> Vec<(usize, u8)> {
     let Some(bytes) = stack.component_patch.get(DataComponentKind::BannerPatterns) else {
         return Vec::new();
@@ -374,13 +374,13 @@ pub fn build_loom(
     data: &mut [i16],
     title: &str,
     state: &mut LoomState,
-    registries: &crate::net::registry_holder::RegistryHolder,
+    registries: &eternal_game::net::registry_holder::RegistryHolder,
     cursor_item: &ItemStack,
     drag: &mut Option<DragState>,
     last_click: &mut Option<(u16, Instant)>,
     gs: f32,
 ) -> LoomFrame {
-    use crate::renderer::pipelines::entity_renderer::dye_color_tint;
+    use eternal_render::renderer::pipelines::entity_renderer::dye_color_tint;
 
     let panel = push_panel(
         elements,
@@ -544,9 +544,9 @@ pub fn build_loom(
         let name = BANNER_PATTERN_ASSETS[pattern];
         let key = format!(
             "block.minecraft.banner.{name}.{}",
-            crate::world::block_entity::DYE_COLOR_NAMES[usize::from(dye_color)]
+            eternal_world::block::entity_kinds::DYE_COLOR_NAMES[usize::from(dye_color)]
         );
-        let text = crate::lang::translate(&key).unwrap_or(name);
+        let text = eternal_text::lang::translate(&key).unwrap_or(name);
         push_tooltip_lines(elements, cursor, screen_w, screen_h, gs, plain_lines(text));
     }
 
@@ -613,7 +613,7 @@ pub struct BeaconFrame {
 
 fn effect_name(effect: u8) -> String {
     let name = MOB_EFFECTS[usize::from(effect)].name;
-    crate::lang::translate(&format!("effect.minecraft.{name}"))
+    eternal_text::lang::translate(&format!("effect.minecraft.{name}"))
         .unwrap_or(name)
         .to_string()
 }
@@ -662,7 +662,7 @@ pub fn build_beacon(
         ),
     ] {
         let _ = label;
-        let text = crate::lang::translate(key).unwrap_or(fallback);
+        let text = eternal_text::lang::translate(key).unwrap_or(fallback);
         let [px, py, _, _] = panel.rect([x, 10.0, 0.0, 0.0]);
         elements.push(MenuElement::Text {
             x: px,
@@ -787,7 +787,7 @@ pub fn build_beacon(
         panel.image(elements, icon, rect[0] + 2.0, rect[1] + 2.0, 18.0, 18.0);
         if hovering {
             tooltip = Some(
-                crate::lang::translate(label.0)
+                eternal_text::lang::translate(label.0)
                     .unwrap_or(label.1)
                     .to_string(),
             );

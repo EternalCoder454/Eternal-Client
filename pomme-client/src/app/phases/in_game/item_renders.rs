@@ -26,9 +26,9 @@ pub(super) fn build_weather_columns(
     cam: glam::DVec3,
     rain: f32,
     hidden: &dyn Fn(glam::DVec3, glam::DVec3) -> bool,
-) -> Vec<crate::renderer::WeatherColumn> {
-    use crate::renderer::WeatherColumn;
-    use crate::renderer::pipelines::weather::{Precip, WEATHER_RADIUS, precipitation_for};
+) -> Vec<eternal_render::renderer::WeatherColumn> {
+    use eternal_render::renderer::WeatherColumn;
+    use eternal_render::renderer::pipelines::weather::{Precip, WEATHER_RADIUS, precipitation_for};
 
     if rain <= 0.0 {
         return Vec::new();
@@ -41,7 +41,7 @@ pub(super) fn build_weather_columns(
 
     let mut columns = Vec::new();
     // Eternal: Video Settings' Weather Radius, at most the buffers' size.
-    let radius = crate::renderer::view_options::weather_radius().min(WEATHER_RADIUS);
+    let radius = eternal_render::renderer::view_options::weather_radius().min(WEATHER_RADIUS);
     for dz in -radius..=radius {
         for dx in -radius..=radius {
             let wx = cam_x + dx;
@@ -187,7 +187,7 @@ thread_local! {
 
 /// Runs `f` on the cache for `assets`, emptied first if they were replaced.
 pub(super) fn with_item_model_cache<T>(
-    assets: &crate::world::block::render_assets::BlockRenderAssets,
+    assets: &eternal_bake::render_assets::BlockRenderAssets,
     f: impl FnOnce(&mut ItemModelCache) -> T,
 ) -> T {
     let address = std::ptr::from_ref(assets) as usize;
@@ -204,7 +204,7 @@ pub(super) fn with_item_model_cache<T>(
 
 /// `item_name` as a shared string, made once per model.
 pub(super) fn interned_item_name(
-    assets: &crate::world::block::render_assets::BlockRenderAssets,
+    assets: &eternal_bake::render_assets::BlockRenderAssets,
     item_name: &str,
 ) -> std::sync::Arc<str> {
     with_item_model_cache(assets, |cache| {
@@ -248,7 +248,7 @@ pub(super) fn item_geometry_uncached(
         .map(|mesh| mesh.is_block_model)
         .unwrap_or_else(|| renderer.render_assets().get_item_model(item_name).is_some());
     let fallback_transform = if is_block_model {
-        crate::world::block::model::default_block_ground_transform()
+        eternal_bake::model::default_block_ground_transform()
     } else {
         glam::Mat4::from_scale(glam::Vec3::splat(0.5))
     };
@@ -278,8 +278,8 @@ pub(super) fn item_geometry_uncached(
 /// the bounds after that transform, matching `ItemStackRenderState`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_item_copies(
-    infos: &mut Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo>,
-    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    infos: &mut Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo>,
+    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
     item_name: &str,
     item_id: u32,
     damage: i32,
@@ -331,8 +331,8 @@ pub(super) struct ClusterItem<'a> {
 /// `base`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_item_cluster(
-    infos: &mut Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo>,
-    render_assets: &crate::world::block::render_assets::BlockRenderAssets,
+    infos: &mut Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo>,
+    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
     item: ClusterItem,
     base: glam::Mat4,
     ground_transform: glam::Mat4,
@@ -340,8 +340,8 @@ pub(super) fn emit_item_cluster(
     light: LightLevels,
     outline_color: Option<u32>,
 ) {
-    use crate::renderer::pipelines::item_entity::ItemRenderInfo;
-    use crate::util::JavaRandom;
+    use eternal_core::util::JavaRandom;
+    use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
 
     let copies = stack_render_count(item.count);
     // Dropped item entities are not LivingEntity owners in vanilla, so a
@@ -354,7 +354,7 @@ pub(super) fn emit_item_cluster(
     // Eternal: a foil stack's copies glint.
     let glint = item
         .stack
-        .is_some_and(crate::renderer::pipelines::item_glint::has_foil);
+        .is_some_and(eternal_render::renderer::pipelines::item_glint::has_foil);
     let mut push = |copy_offset: glam::Mat4| {
         infos.push(ItemRenderInfo {
             item_name: name.clone(),
@@ -398,8 +398,8 @@ pub(super) fn moving_block_renders(
     game: &GameState,
     camera_pos: glam::DVec3,
     partial_tick: f32,
-) -> Vec<crate::renderer::chunk::moving_blocks::MovingBlockRender> {
-    use crate::world::piston;
+) -> Vec<eternal_terrain::chunk::moving_blocks::MovingBlockRender> {
+    use eternal_game::world::piston;
     /// Vanilla `PistonHeadRenderer.getViewDistance`.
     const VIEW_DISTANCE: f64 = 68.0;
     let blocks = game.block_registry.block_state_table();
@@ -415,7 +415,7 @@ pub(super) fn moving_block_renders(
         let cell = piston::relative(*pos, moving.movement_direction().opposite(), 1);
         let cell = [cell.x, cell.y, cell.z];
         let mut mesh = |state, cell, base| {
-            renders.push(crate::renderer::chunk::moving_blocks::MovingBlockRender {
+            renders.push(eternal_terrain::chunk::moving_blocks::MovingBlockRender {
                 origin,
                 mesh: game.mesh_dispatcher.mesh_moving_block(
                     &game.chunk_store,
@@ -456,11 +456,11 @@ pub(super) fn moving_block_renders(
 /// first-person player is only in the list for shader pack shadows.
 pub(super) fn shadow_casters(
     entities: &[EntityRenderInfo],
-    items: &crate::entity::ItemEntityStore,
+    items: &eternal_game::entity::ItemEntityStore,
     camera_pos: glam::DVec3,
     partial_tick: f32,
 ) -> Vec<ShadowCaster> {
-    let (item_radius, item_strength) = crate::entity::shadow::ITEM;
+    let (item_radius, item_strength) = eternal_game::entity::shadow::ITEM;
     let entities = entities
         .iter()
         .filter(|e| e.pack_shadow != PackShadow::FirstPersonPlayer)
@@ -486,7 +486,7 @@ pub(super) fn vault_item_render_infos(
     eye: glam::DVec3,
     anchor: glam::DVec3,
     partial_tick: f32,
-) -> Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo> {
+) -> Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo> {
     use pomme_registry::Registry;
     /// `BlockEntityRenderer.getViewDistance`.
     const VIEW_DISTANCE: f64 = 64.0;
@@ -501,7 +501,7 @@ pub(super) fn vault_item_render_infos(
         if game.block_registry.block_state_data(state).id() != "vault" {
             continue;
         }
-        let name = crate::player::inventory::item_resource_name(stack.kind);
+        let name = eternal_game::player::inventory::item_resource_name(stack.kind);
         let Some(model) = dropped_item_model(renderer, &name, Some(stack)) else {
             continue;
         };
@@ -547,17 +547,18 @@ pub(super) fn dropped_item_model(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_item_render_infos(
-    entity_store: &crate::entity::ItemEntityStore,
+    entity_store: &eternal_game::entity::ItemEntityStore,
     world_light: &WorldLight,
     renderer: &mut Renderer,
     camera_pos: glam::DVec3,
     anchor: glam::DVec3,
     partial_tick: f32,
-    outline: impl Fn(&crate::entity::ItemEntity) -> Option<u32>,
-) -> Vec<crate::renderer::pipelines::item_entity::ItemRenderInfo> {
+    outline: impl Fn(&eternal_game::entity::ItemEntity) -> Option<u32>,
+) -> Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo> {
     // TODO: an item's fire flag, and its fire immunity.
     let light = |pos: Position| {
-        let eye_height = crate::entity::dimensions::EntityDimensions::eye_height(EntityKind::Item);
+        let eye_height =
+            eternal_game::entity::dimensions::EntityDimensions::eye_height(EntityKind::Item);
         let eye = pos + glam::dvec3(0.0, f64::from(eye_height), 0.0);
         entity_light(world_light, EntityKind::Item, eye, false, 0)
     };

@@ -1,10 +1,11 @@
+use eternal_client_core::singleplayer::{self, World};
+use eternal_client_core::ui::menu::{Disconnection, MenuAction};
+use eternal_net_client::net::connection::{ConnectArgs, Transport};
+
 use crate::app::QuickPlay;
 use crate::app::core::AppCore;
 use crate::app::pack_options::{apply_resource_pack_options, sync_resource_packs};
 use crate::app::phases::{Gfx, Panorama};
-use crate::net::connection::{ConnectArgs, Transport};
-use crate::singleplayer::{self, World};
-use crate::ui::menu::{Disconnection, MenuAction};
 
 pub enum MenuUpdateResult {
     None,
@@ -28,14 +29,14 @@ pub fn open_world(core: &mut AppCore, folder: &str, quick_play: bool) -> MenuUpd
             world_name = summary.name.clone();
             // Eternal: a world on a downloaded server starts it in its own
             // process and joins it once it listens.
-            if crate::local_server::is_local_server(&dir) {
-                let (world, ready) = crate::local_server::LocalWorld::open(
+            if eternal_client_core::local_server::is_local_server(&dir) {
+                let (world, ready) = eternal_client_core::local_server::LocalWorld::open(
                     &summary,
                     &dir,
-                    crate::local_server::cache(&core.data_dirs.game_dir),
+                    eternal_client_core::local_server::cache(&core.data_dirs.game_dir),
                     core.view_distance(),
                     core.simulation_distance(),
-                    crate::local_server::LocalPlayer {
+                    eternal_client_core::local_server::LocalPlayer {
                         name: core.user.username.clone(),
                         uuid: core.user.uuid,
                         signed_in: core.user.access_token.is_some(),
@@ -161,7 +162,9 @@ pub fn update_menu(
 
     if core.input.cursor_moved_this_frame() {
         gfx.window
-            .set_cursor(crate::ui::common::cursor_icon(result.cursor_pointer));
+            .set_cursor(eternal_client_core::ui::common::cursor_icon(
+                result.cursor_pointer,
+            ));
     }
 
     if let Some(images) = core.menu.menu_atlas_images() {
@@ -186,8 +189,8 @@ pub fn update_menu(
             gs,
             screen_w: r.screen_width() as f32,
             screen_h: r.screen_height() as f32,
-            font_size: crate::ui::common::FONT_SIZE,
-            line_height: crate::ui::common::LINE_HEIGHT as f32,
+            font_size: eternal_text::text::FONT_SIZE,
+            line_height: eternal_client_core::ui::common::LINE_HEIGHT as f32,
             text_width: &|t, s| r.menu_text_width(t, s),
         };
         eternal_gui::frame::begin(&metrics);
@@ -259,10 +262,12 @@ pub fn update_menu(
                 core.menu.forget_account(&core.user.uuid);
             }
             core.user = match &account {
-                Some(account) => crate::user::UserData::from_account(account),
-                None => {
-                    crate::user::UserData::from_args(Some(core.user.username.clone()), None, None)
-                }
+                Some(account) => eternal_game::user::UserData::from_account(account),
+                None => eternal_game::user::UserData::from_args(
+                    Some(core.user.username.clone()),
+                    None,
+                    None,
+                ),
             };
             core.menu.set_account(
                 core.user.username.clone(),

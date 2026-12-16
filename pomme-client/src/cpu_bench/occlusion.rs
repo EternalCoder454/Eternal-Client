@@ -4,13 +4,13 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
-
-use super::fixtures::{Assets, EYE, Scene, build_world, columns_within};
-use crate::position::ChunkPos;
-use crate::renderer::chunk::occlusion_graph::{
+use eternal_game::world::chunk::{OVERWORLD_HEIGHT, OVERWORLD_MIN_Y};
+use eternal_terrain::chunk::occlusion_graph::{
     SectionVis, VisibilitySet, compute_visibility, compute_visible_mask,
 };
-use crate::world::chunk::{OVERWORLD_HEIGHT, OVERWORLD_MIN_Y};
+use eternal_world::position::ChunkPos;
+
+use super::fixtures::{Assets, EYE, Scene, build_world, columns_within};
 
 fn cell(x: usize, y: usize, z: usize) -> usize {
     (y * 16 + z) * 16 + x

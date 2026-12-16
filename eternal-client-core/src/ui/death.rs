@@ -1,5 +1,6 @@
+use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+
 use super::common;
-use crate::renderer::pipelines::menu_overlay::MenuElement;
 
 const BTN_W: f32 = 200.0;
 pub const BUTTON_DELAY_TICKS: u32 = 20;
@@ -21,8 +22,8 @@ fn push_gradient(elements: &mut Vec<MenuElement>, screen_w: f32, screen_h: f32) 
         elements,
         screen_w,
         screen_h,
-        crate::ui::text::argb32(0x6050_0000),
-        crate::ui::text::argb32(0xA080_3030),
+        eternal_text::text::argb32(0x6050_0000),
+        eternal_text::text::argb32(0xA080_3030),
     );
 }
 

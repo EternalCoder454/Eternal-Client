@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::modrinth::api::{
+use eternal_modrinth::api::{
     Category, Hit, Installed, Kind, PAGE_SIZE, Project, SearchQuery, SearchResponse, Sort, Version,
 };
-use crate::modrinth::install::Progress;
-use crate::modrinth::markdown::{Block, Line};
-use crate::modrinth::{DEFAULT_GAME_VERSION, client, hashes, install, markdown};
+use eternal_modrinth::install::Progress;
+use eternal_modrinth::markdown::{Block, Line};
+use eternal_modrinth::{DEFAULT_GAME_VERSION, client, hashes, install, markdown};
+
 use crate::ui::menu::bg_load::BgLoad;
 
 type Net<T> = BgLoad<client::Result<T>>;
@@ -714,9 +715,10 @@ fn check_installed(kind: Kind, dir: &Path) -> client::Result<InstalledScan> {
 
 #[cfg(test)]
 mod tests {
+    use eternal_modrinth::client::{BASE_LOCK, set_api_base};
+    use eternal_modrinth::fixture::Fixture;
+
     use super::*;
-    use crate::modrinth::client::{BASE_LOCK, set_api_base};
-    use crate::modrinth::fixture::Fixture;
 
     fn pump_until(ui: &mut ModrinthUi, dir: &Path, mut done: impl FnMut(&mut ModrinthUi) -> bool) {
         for _ in 0..1500 {
@@ -799,7 +801,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("old-pastel.zip"),
-            crate::modrinth::fixture::zip_bytes("fixpastel", "1.0"),
+            eternal_modrinth::fixture::zip_bytes("fixpastel", "1.0"),
         )
         .unwrap();
 

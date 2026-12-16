@@ -7,13 +7,13 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use eternal_render::renderer::dynamic_lights::{DynamicLightMode, Source};
 use glam::DVec3;
 use pomme_item::ItemStackData;
 use pomme_item::components::EquipmentSlot;
 use pomme_registry::builtin::{EntityKind, ItemKind};
 
 use super::in_game::GameState;
-use crate::renderer::dynamic_lights::{DynamicLightMode, Source};
 
 /// How often Fast mode refreshes other sources.
 const FAST_INTERVAL: Duration = Duration::from_millis(500);
@@ -42,7 +42,7 @@ pub fn item_light_level(game: &GameState, kind: ItemKind) -> u8 {
     }
     let level = {
         {
-            let name = crate::player::inventory::item_resource_name(kind);
+            let name = eternal_game::player::inventory::item_resource_name(kind);
             match name.as_str() {
                 "lava_bucket" => 15,
                 "blaze_rod" => 10,
@@ -103,7 +103,7 @@ pub fn local_level(game: &GameState, mode: DynamicLightMode, selected_slot: u8) 
 /// Gathers this frame's sources and hands them to the renderer, reusing one
 /// buffer. `local_uuid` is the local player, lit from its own inventory.
 pub fn update(
-    renderer: &mut crate::renderer::Renderer,
+    renderer: &mut eternal_render::renderer::Renderer,
     game: &GameState,
     mode: DynamicLightMode,
     entities: bool,
@@ -197,7 +197,7 @@ fn gather_entities(
             continue;
         }
         let mut level = natural_level(kind);
-        if crate::entity::light::is_on_fire(kind, entity.is_on_fire) {
+        if eternal_game::entity::light::is_on_fire(kind, entity.is_on_fire) {
             level = level.max(FIRE_LEVEL);
         }
         if entity.is_glowing {
@@ -228,7 +228,7 @@ fn gather_entities(
     }
     for (_, entity) in game.non_living_store.entities() {
         let mut level = natural_level(entity.kind);
-        if crate::entity::shared_flags_on_fire(entity.shared_flags) {
+        if eternal_game::entity::shared_flags_on_fire(entity.shared_flags) {
             level = level.max(FIRE_LEVEL);
         }
         match entity.kind {

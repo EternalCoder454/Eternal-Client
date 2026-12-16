@@ -6,6 +6,8 @@
 
 use std::time::Instant;
 
+use eternal_game::player::menu_click::ContainerKind;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::SLOT_STRIDE;
@@ -13,8 +15,6 @@ use super::container::{
     ContainerInput, ContainerResult, DragState, Panel, SlotCtx, centred_title_x, gesture_result,
     push_backdrop, push_clipped_sprite, push_cursor_stack, push_panel,
 };
-use crate::player::menu_click::ContainerKind;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 
 /// The generic_54 texture's top (rows) piece is 176x125; the player-inventory
 /// piece below it is 176x96 and completes any row count's background.

@@ -4,11 +4,11 @@
 use std::hint::black_box;
 
 use criterion::Criterion;
+use eternal_world::block::BlockStateTable;
+use eternal_world::light::bench;
+use eternal_world::position::ChunkPos;
 
 use super::fixtures::{Assets, Scene, build_world, build_world_within};
-use crate::position::ChunkPos;
-use crate::world::block::BlockStateTable;
-use crate::world::light::bench;
 
 /// Columns per side of the burst's square.
 const BURST_RADIUS: i32 = 3;
@@ -59,11 +59,11 @@ pub fn bench_flat(c: &mut Criterion, assets: &Assets) {
     let mut group = c.benchmark_group("mesh_flat");
     group.sample_size(30);
     let (_, fast_leaves, blend) = (
-        crate::renderer::chunk::mesh_options::smooth_lighting(),
-        crate::renderer::chunk::mesh_options::fast_leaves(),
-        crate::renderer::chunk::mesh_options::biome_blend(),
+        eternal_terrain::chunk::mesh_options::smooth_lighting(),
+        eternal_terrain::chunk::mesh_options::fast_leaves(),
+        eternal_terrain::chunk::mesh_options::biome_blend(),
     );
-    crate::renderer::chunk::mesh_options::set(false, fast_leaves, blend);
+    eternal_terrain::chunk::mesh_options::set(false, fast_leaves, blend);
     for scene in Scene::ALL {
         let store = build_world(scene, assets.block_state_table);
         let sections = 0..store.section_count();
@@ -78,7 +78,7 @@ pub fn bench_flat(c: &mut Criterion, assets: &Assets) {
             })
         });
     }
-    crate::renderer::chunk::mesh_options::set(true, fast_leaves, blend);
+    eternal_terrain::chunk::mesh_options::set(true, fast_leaves, blend);
     group.finish();
 }
 

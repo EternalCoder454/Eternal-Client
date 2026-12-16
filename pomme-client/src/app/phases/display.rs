@@ -1,21 +1,21 @@
 //! Vanilla `DisplayRenderer`: a display entity turned by its billboard and
 //! transformation, then its block, item or text.
 
+use eternal_core::components::Position;
+use eternal_game::entity::display::{
+    Billboard, DisplayRender, DisplayState, FLAG_SEE_THROUGH, FLAG_SHADOW,
+    FLAG_USE_DEFAULT_BACKGROUND,
+};
+use eternal_game::entity::non_living::NonLivingEntity;
+use eternal_render::renderer::Renderer;
+use eternal_render::renderer::pipelines::entity_renderer::NO_OVERLAY;
+use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
+use eternal_render::renderer::pipelines::text_display::TextDisplayRenderInfo;
+use eternal_terrain::chunk::block_lighter::LightLevels;
 use glam::{DVec3, Mat4};
 use pomme_registry::builtin::EntityKind;
 
 use super::non_living::{Frame, NonLivingRenders};
-use crate::entity::components::Position;
-use crate::entity::display::{
-    Billboard, DisplayRender, DisplayState, FLAG_SEE_THROUGH, FLAG_SHADOW,
-    FLAG_USE_DEFAULT_BACKGROUND,
-};
-use crate::entity::non_living::NonLivingEntity;
-use crate::renderer::Renderer;
-use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
-use crate::renderer::pipelines::item_entity::ItemRenderInfo;
-use crate::renderer::pipelines::text_display::TextDisplayRenderInfo;
 
 /// `submitInner`'s default text background: `getBackgroundOpacity(0.25f)`
 /// with the chat-only text background option on, as it is by default.
@@ -80,7 +80,7 @@ pub(super) fn push(
             };
             let Some((item_name, tints, transform)) = renderer.item_context_draw(
                 stack,
-                crate::world::block::item_model::DisplayContext::from_id(display.item_context),
+                eternal_bake::item_model::DisplayContext::from_id(display.item_context),
             ) else {
                 return;
             };
@@ -91,7 +91,7 @@ pub(super) fn push(
                 model_matrix: pose * Mat4::from_rotation_y(std::f32::consts::PI) * transform,
                 light,
                 overlay: NO_OVERLAY,
-                glint: crate::renderer::pipelines::item_glint::has_foil(stack),
+                glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
             });
         }
         EntityKind::TextDisplay => out.text_displays.push(TextDisplayRenderInfo {

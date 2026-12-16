@@ -3,11 +3,11 @@
 //! `servers.json` entry remembers the Java `String.hashCode` of an
 //! acknowledged text, as vanilla's `ServerData.acceptedCodeOfConduct` does.
 
-use crate::chat_component::Component;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::ui::chat::wrap_spans;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text::{TextSpan, format_component_spans, wrap_spans};
+use pomme_text::Component;
+
 use crate::ui::common::{self, LINE_HEIGHT};
-use crate::ui::text::{TextSpan, format_component_spans};
 
 /// `WarningScreen.MESSAGE_PADDING`: the screen's width and height the
 /// message gives up.
@@ -96,7 +96,7 @@ impl CodeOfConduct {
         // The vertical layout: title, the padded message, the checkbox and
         // the buttons, with 8 between, centred on the screen.
         let message_height = rows as i32 * LINE_HEIGHT;
-        let check_label = crate::lang::translate("multiplayer.codeOfConduct.check")
+        let check_label = eternal_text::lang::translate("multiplayer.codeOfConduct.check")
             .unwrap_or("Do not notify again for this Code of Conduct");
         let check_spans = vec![TextSpan::new(check_label.to_owned(), common::WHITE)];
         let check_width = CHECKBOX_SIZE + 4 + text_width(&check_spans);
@@ -180,7 +180,7 @@ impl CodeOfConduct {
                 20.0 * gs,
                 gs,
                 fs,
-                crate::lang::translate(key).unwrap_or(fallback),
+                eternal_text::lang::translate(key).unwrap_or(fallback),
                 true,
             );
             if clicked && hovered && self.answer.is_none() {

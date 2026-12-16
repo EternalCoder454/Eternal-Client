@@ -107,14 +107,14 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
             Ok(Value::Null)
         }
         Command::BreakProgress(p) => {
-            let pos = crate::position::BlockPos::new(p.at[0], p.at[1], p.at[2]);
+            let pos = eternal_world::position::BlockPos::new(p.at[0], p.at[1], p.at[2]);
             let tick = game.tick_count;
             game.server.block_destruction(p.breaker, pos, p.stage, tick);
             Ok(Value::Null)
         }
         Command::Leash { mob, holder } => {
             game.server.apply(
-                &crate::net::misc_wire::ServerEvent::EntityLink {
+                &eternal_game::net::server_event::ServerEvent::EntityLink {
                     source: *mob,
                     dest: *holder,
                 },
@@ -145,7 +145,7 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         Command::LookAt { at } => {
             let eye = game.player.eye_pos();
             let (y_rot, x_rot) = protocol::look_angles(eye.into(), glam::DVec3::from_array(*at));
-            let look = crate::entity::components::LookDirection::new(y_rot, x_rot);
+            let look = eternal_core::components::LookDirection::new(y_rot, x_rot);
             game.player.look_dir = look;
             gfx.renderer.reset_camera(eye, look);
             Ok(Value::Null)
@@ -191,7 +191,7 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             if core
                 .input
                 .key_bindings
-                .matches_key(crate::app::input::action::Action::Screenshot, code)
+                .matches_key(eternal_input::input::action::Action::Screenshot, code)
                 && let Some(gfx) = phase.gfx_mut()
             {
                 gfx.renderer.request_screenshot();
@@ -394,37 +394,37 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
         core.menu.gui_scale_setting = scale;
     }
     if let Some(px) = options.hotbar_height {
-        core.menu.hotbar_height = px.min(crate::ui::raised::MAX);
+        core.menu.hotbar_height = px.min(eternal_client_core::ui::raised::MAX);
     }
     if let Some(levels) = options.mipmap_levels {
         core.menu.set_mipmap_levels_now(levels);
     }
     if let Some(samples) = options.anisotropy {
         core.menu.anisotropy = samples.max(1);
-        crate::renderer::chunk::atlas::set_anisotropy(u32::from(core.menu.anisotropy));
+        eternal_terrain::chunk::atlas::set_anisotropy(u32::from(core.menu.anisotropy));
     }
     // Eternal: the Modrinth browser's API, a local fixture in tests.
     if let Some(api) = &options.modrinth_api {
-        crate::modrinth::fixture::set_api_for_harness(api);
+        eternal_modrinth::fixture::set_api_for_harness(api);
         if api == "fixture" {
-            crate::modrinth::fixture::remove_stale_packs(&core.menu.packs_dir);
-            crate::modrinth::fixture::remove_stale_packs(&core.menu.shader_packs_dir);
+            eternal_modrinth::fixture::remove_stale_packs(&core.menu.packs_dir);
+            eternal_modrinth::fixture::remove_stale_packs(&core.menu.shader_packs_dir);
         }
     }
     // Eternal: voice chat's fake microphone.
     if let Some(what) = &options.voice {
-        crate::voice::with(|v| v.apply_harness_option(what))?;
+        eternal_net_client::voice::with(|v| v.apply_harness_option(what))?;
     }
     // Eternal: the Friends screen's made-up lists.
     if let Some(kind) = &options.fake_friends {
         core.menu.set_fake_friends(kind)?;
     }
     if let Some(count) = options.fake_social_players {
-        crate::ui::social::set_fake_players(count);
+        eternal_client_core::ui::social::set_fake_players(count);
     }
     if let Some(status) = options.particles {
         core.menu.particles = status.min(2);
-        crate::particle::set_status(core.menu.particles);
+        eternal_game::particle::set_status(core.menu.particles);
     }
     if let Some(on) = options.entity_culling {
         core.menu.entity_culling = on;
@@ -455,15 +455,15 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     }
     if let Some(on) = options.leaf_culling {
         core.menu.leaf_culling = if on {
-            crate::renderer::chunk::leaf_culling::LeafCulling::Depth
+            eternal_terrain::chunk::leaf_culling::LeafCulling::Depth
         } else {
-            crate::renderer::chunk::leaf_culling::LeafCulling::Off
+            eternal_terrain::chunk::leaf_culling::LeafCulling::Off
         };
     }
     if let Some(mode) = options
         .leaf_mode
         .as_deref()
-        .and_then(crate::renderer::chunk::leaf_culling::LeafCulling::from_name)
+        .and_then(eternal_terrain::chunk::leaf_culling::LeafCulling::from_name)
     {
         core.menu.leaf_culling = mode;
     }
@@ -487,7 +487,7 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     }
     // Eternal: not a menu option; for timing runs.
     if let Some(on) = options.block_entity_batching {
-        crate::renderer::pipelines::block_entity::set_batching(on);
+        eternal_render::renderer::pipelines::block_entity::set_batching(on);
     }
     if let Some(on) = options.low_health_warning {
         core.menu.low_health_warning = on;
@@ -497,15 +497,15 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
     }
     if let Some(on) = options.vsync {
         core.menu.vsync = if on {
-            crate::renderer::vsync_mode::VsyncMode::On
+            eternal_rhi::vsync_mode::VsyncMode::On
         } else {
-            crate::renderer::vsync_mode::VsyncMode::Off
+            eternal_rhi::vsync_mode::VsyncMode::Off
         };
     }
     if let Some(mode) = options
         .vsync_mode
         .as_deref()
-        .and_then(crate::renderer::vsync_mode::VsyncMode::from_name)
+        .and_then(eternal_rhi::vsync_mode::VsyncMode::from_name)
     {
         core.menu.vsync = mode;
     }
@@ -516,7 +516,8 @@ fn set_options(core: &mut AppCore, options: &protocol::OptionSet) -> Result<Valu
         core.menu.upscale_sharpening = on;
     }
     if let Some(fps) = options.max_framerate {
-        core.menu.max_framerate = fps.clamp(10, crate::ui::menu::MAX_FRAMERATE_UNLIMITED);
+        core.menu.max_framerate =
+            fps.clamp(10, eternal_client_core::ui::menu::MAX_FRAMERATE_UNLIMITED);
     }
     // Eternal: FOV.
     if let Some(fov) = options.fov {
@@ -533,7 +534,7 @@ fn hover(
     game: &crate::app::phases::in_game::GameState,
     target: &protocol::Hover,
 ) -> Result<Value, String> {
-    use crate::ui::creative_inventory::{CreativeTab, HoverTarget, slot_center};
+    use eternal_client_core::ui::creative_inventory::{CreativeTab, HoverTarget, slot_center};
 
     if !game.creative_inventory_open {
         return Err("hover needs the creative inventory open".into());

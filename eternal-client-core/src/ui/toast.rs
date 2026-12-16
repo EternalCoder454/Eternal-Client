@@ -9,11 +9,11 @@ use std::time::Instant;
 pub use eternal_game::advancement::{
     AdvancementData, AdvancementDisplay, AdvancementFrame, AdvancementsUpdate, RecipeToastEntry,
 };
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
+use eternal_text::text::wrap_spans;
+use eternal_text::text_span::TextSpan;
 
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::ui::chat::wrap_spans;
 use crate::ui::common::{FONT_SIZE, LINE_HEIGHT, rgb};
-use crate::ui::text::TextSpan;
 
 const TOAST_WIDTH: i32 = 160; // Toast.DEFAULT_WIDTH
 const SLOT_HEIGHT: i32 = 32; // Toast.SLOT_HEIGHT
@@ -467,7 +467,7 @@ fn find_free_slots_index(occupied: &[bool; SLOT_COUNT], required: usize) -> Opti
 }
 
 fn translate(key: &'static str) -> &'static str {
-    crate::lang::translate(key).unwrap_or(key)
+    eternal_text::lang::translate(key).unwrap_or(key)
 }
 
 fn with_alpha(spans: &[TextSpan], alpha: f32) -> Vec<TextSpan> {

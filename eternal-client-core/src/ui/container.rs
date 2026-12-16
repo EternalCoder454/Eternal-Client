@@ -4,19 +4,19 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use eternal_bake::item_model::ItemHolder;
+use eternal_game::player::click::{
+    ClickOperation, CloneClick, PickupAllClick, PickupClick, QuickCraftClick, QuickCraftKind,
+    QuickCraftStatus, QuickMoveClick, SwapClick, ThrowClick,
+};
+use eternal_game::player::menu_click::{self, ContainerKind};
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
 use pomme_item::ItemStack;
 
 use super::common::{
     FONT_SIZE, SLOT_LABEL_COLOR, SLOT_SIZE, SLOT_STRIDE, WHITE, gui_centered, hit_test,
     push_gradient_overlay, push_item_icon,
 };
-use crate::player::click::{
-    ClickOperation, CloneClick, PickupAllClick, PickupClick, QuickCraftClick, QuickCraftKind,
-    QuickCraftStatus, QuickMoveClick, SwapClick, ThrowClick,
-};
-use crate::player::menu_click::{self, ContainerKind};
-use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::world::block::item_model::ItemHolder;
 
 const DOUBLE_CLICK_MS: u128 = 250;
 
@@ -101,7 +101,7 @@ impl Panel {
 
     /// The same at a screen's own `inventoryLabelX`.
     pub fn inventory_label_at(&self, elements: &mut Vec<MenuElement>, x: f32, y: f32) {
-        let title = crate::lang::translate("container.inventory").unwrap_or("Inventory");
+        let title = eternal_text::lang::translate("container.inventory").unwrap_or("Inventory");
         self.label(elements, x, y, title);
     }
 
@@ -181,8 +181,8 @@ pub fn push_transparent_background(elements: &mut Vec<MenuElement>, screen_w: f3
         elements,
         screen_w,
         screen_h,
-        crate::ui::text::argb32(0xC010_1010),
-        crate::ui::text::argb32(0xD010_1010),
+        eternal_text::text::argb32(0xC010_1010),
+        eternal_text::text::argb32(0xD010_1010),
     );
 }
 
@@ -1098,7 +1098,7 @@ mod tests {
 thread_local! {
     /// Eternal: the open screen's title, plain and styled, when its styling
     /// matters (see [`set_styled_title`]).
-    static STYLED_TITLE: std::cell::RefCell<Option<(String, Vec<crate::ui::text::TextSpan>)>> =
+    static STYLED_TITLE: std::cell::RefCell<Option<(String, Vec<eternal_text::text_span::TextSpan>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1106,7 +1106,7 @@ thread_local! {
 /// from the plain grey label: a font of its own (servers draw whole menu
 /// backgrounds with a pack font's glyphs in the title), a colour, or an
 /// inline object. Vanilla draws the title component as sent.
-pub fn set_styled_title(plain: &str, spans: Vec<crate::ui::text::TextSpan>) {
+pub fn set_styled_title(plain: &str, spans: Vec<eternal_text::text_span::TextSpan>) {
     let styled = spans.iter().any(|span| {
         span.font.is_some()
             || span.inline_object.is_some()
@@ -1124,7 +1124,7 @@ pub fn set_styled_title(plain: &str, spans: Vec<crate::ui::text::TextSpan>) {
 
 /// Eternal: the styled runs for a label reading `plain`, when it is the open
 /// screen's styled title.
-fn styled_title(plain: &str) -> Option<Vec<crate::ui::text::TextSpan>> {
+fn styled_title(plain: &str) -> Option<Vec<eternal_text::text_span::TextSpan>> {
     STYLED_TITLE.with(|title| {
         title
             .borrow()

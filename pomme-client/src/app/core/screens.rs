@@ -143,8 +143,11 @@ impl AppCore {
         let options = &self.menu.discord;
         if self.presence.is_none() && options.enabled && !self.presence_tried {
             self.presence_tried = true;
-            self.presence =
-                DiscordPresence::start(crate::update::version(), &self.version, options.clone());
+            self.presence = DiscordPresence::start(
+                eternal_client_services::update::version(),
+                &self.version,
+                options.clone(),
+            );
         }
         if let Some(p) = &self.presence {
             p.set_options(options);
@@ -172,7 +175,7 @@ impl AppCore {
         // Leaving the world still retires it if resource preparation failed.
         gfx.renderer.clear_chunk_meshes();
         gfx.renderer.reset_distant();
-        self.discord_state = crate::discord::PresenceState::InMenu;
+        self.discord_state = eternal_client_services::discord::PresenceState::InMenu;
         self.apply_cursor_grab(&gfx.window, None);
         self.menu.splash = None;
         self.menu.pick_splash();
@@ -233,7 +236,7 @@ impl AppCore {
         game.options_close_to_game = false;
         game.close_creative_inventory();
         game.chat
-            .close(crate::ui::chat::ChatExitReason::Interrupted);
+            .close(eternal_client_core::ui::chat::ChatExitReason::Interrupted);
         game.game_mode_switcher = None;
         game.server_dialog = None;
     }
@@ -277,7 +280,7 @@ impl AppCore {
     ) {
         self.open_full_screen(connection, window, game);
         game.respawn_sent = false;
-        game.win_screen = Some(crate::ui::win_screen::WinScreen::new(
+        game.win_screen = Some(eternal_client_core::ui::win_screen::WinScreen::new(
             &self.resources,
             &self.user.username,
         ));

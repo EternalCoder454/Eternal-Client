@@ -215,7 +215,8 @@ pub fn input_for_screen(source: &InputState, game: &GameState) -> Option<InputSt
         screen: Screen::of(game),
         text_focus: source.text_capture || game.wants_text_input() || game.chat.is_open(),
         binding_capture: source.binding_capture_active(),
-        on_hypixel: !game.singleplayer && is_hypixel(&crate::net::connection::last_server()),
+        on_hypixel: !game.singleplayer
+            && is_hypixel(&eternal_net_client::net::connection::last_server()),
     };
     let frozen = game.chunk_load_bench.is_some();
     (!frozen && allows_movement(&source.controls, situation)).then(|| movement_input(source))
@@ -245,7 +246,7 @@ mod tests {
             Screen::Container(ContainerScreen::Anvil),
             Screen::Container(ContainerScreen::Merchant),
             Screen::Container(ContainerScreen::Furnace(
-                crate::ui::furnace::FurnaceVariant::Furnace,
+                eternal_client_core::ui::furnace::FurnaceVariant::Furnace,
             )),
         ] {
             assert!(allows_movement(&options, in_screen(screen)));

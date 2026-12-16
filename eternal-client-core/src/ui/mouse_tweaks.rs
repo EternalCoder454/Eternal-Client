@@ -22,12 +22,12 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
+use eternal_game::player::click::{ClickOperation, PickupClick, QuickCraftKind, ThrowClick};
+use eternal_game::player::menu_click::{self, ContainerKind};
 use pomme_item::ItemStack;
 
 use super::container::ContainerInput;
 use super::item_extras::{max_stack, same_item, slot_locked};
-use crate::player::click::{ClickOperation, PickupClick, QuickCraftKind, ThrowClick};
-use crate::player::menu_click::{self, ContainerKind};
 
 /// Which way the wheel moves items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -497,10 +497,10 @@ fn pull_one(
 
 #[cfg(test)]
 mod tests {
+    use eternal_game::player::menu_click::BundleClick;
     use pomme_registry::builtin::ItemKind;
 
     use super::*;
-    use crate::player::menu_click::BundleClick;
 
     const CK: ContainerKind = ContainerKind::Chest { rows: 1 };
 

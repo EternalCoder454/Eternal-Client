@@ -264,7 +264,7 @@ impl ChatState {
             return Some(deletable_after);
         }
         let mut marker = TextSpan::new(
-            crate::lang::translate("chat.deleted_marker")
+            eternal_text::lang::translate("chat.deleted_marker")
                 .unwrap_or("<message deleted>")
                 .to_owned(),
             common::rgb(0xaaaaaa),

@@ -2,10 +2,11 @@
 //! from `ui/menu/options.rs` and the Modrinth browser, 2026-12-15 crate
 //! split: these need the app core, which the UI crate can't see).
 
+use eternal_client_core::ui::menu::options::{available_resource_packs, selected_resource_packs};
+use eternal_render::renderer::Renderer;
+
 use crate::app::core::AppCore;
 use crate::app::phases::in_game::GameState;
-use crate::renderer::Renderer;
-use crate::ui::menu::options::{available_resource_packs, selected_resource_packs};
 
 pub fn sync_resource_packs(core: &mut AppCore) {
     let revision = core.resource_completion_revision();
@@ -42,7 +43,9 @@ pub fn apply_resource_pack_options(
     // The screen shows the current list until the scan lands.
     if std::mem::take(&mut core.menu.rescan_packs) {
         let scan = core.folder_scan_params();
-        core.menu.pack_scan = Some(crate::ui::menu::bg_load::BgLoad::spawn(move || scan.run()));
+        core.menu.pack_scan = Some(eternal_client_core::ui::menu::bg_load::BgLoad::spawn(
+            move || scan.run(),
+        ));
     }
     if let Some(scanned) = core.menu.pack_scan.as_ref().and_then(|load| load.poll()) {
         core.menu.pack_scan = None;

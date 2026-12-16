@@ -6,13 +6,12 @@ use super::*;
 /// Vanilla `PiglinRenderer.extractRenderState` with `Piglin.getArmPose` and
 /// `PiglinBrute.getArmPose`; a zombified piglin keeps the `DEFAULT` pose.
 pub(super) fn piglin_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
-    item_tags: &crate::recipe::ItemTags,
-) -> crate::renderer::entity_model::PiglinAnims {
+    item_tags: &eternal_game::recipe::ItemTags,
+) -> eternal_models::entity_model::PiglinAnims {
+    use eternal_models::entity_model::PiglinArmPose;
     use pomme_registry::builtin::{DataComponentKind, ItemKind};
-
-    use crate::renderer::entity_model::PiglinArmPose;
     let held = |slot| e.equipment(slot).and_then(|stack| stack.as_present());
     let (main, off) = (held(EquipmentSlot::Mainhand), held(EquipmentSlot::Offhand));
     // `AbstractPiglin.isHoldingMeleeWeapon`.
@@ -45,12 +44,11 @@ pub(super) fn piglin_anims(
 // TODO: a casting spellcaster's `ENTITY_EFFECT` hand particles
 // (`SpellcasterIllager.tick`; no entity effect particle yet).
 pub(super) fn illager_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
-) -> crate::renderer::entity_model::IllagerAnims {
+) -> eternal_models::entity_model::IllagerAnims {
+    use eternal_models::entity_model::IllagerArmPose as Pose;
     use pomme_registry::builtin::ItemKind;
-
-    use crate::renderer::entity_model::IllagerArmPose as Pose;
     // `SpellcasterIllager.isCastingSpell`.
     let casting = e.spell_id > 0;
     let arm_pose = match e.entity_type {
@@ -70,10 +68,10 @@ pub(super) fn illager_anims(
 /// Vanilla `WardenRenderer.extractRenderState`, and its emissive layers'
 /// alphas as the overlay tints; a layer at most `1.0E-5` is skipped, and all
 /// of them while it's invisible.
-pub(super) fn warden_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn warden_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let w = &e.warden;
     let clock = |start: Option<u32>| start.map(|start| anim_clock_secs(e, start, alpha));
-    let warden = crate::renderer::entity_model::WardenAnims {
+    let warden = eternal_models::entity_model::WardenAnims {
         tendril: w.tendril_animation(alpha),
         heart: w.heart_animation(alpha),
         roar: clock(w.roar_start()),
@@ -84,7 +82,7 @@ pub(super) fn warden_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Enti
         sonic_boom: clock(w.sonic_boom_start()),
     };
     let alphas =
-        crate::renderer::entity_model::warden_layer_alphas(e.age_in_ticks as f32 + alpha, &warden);
+        eternal_models::entity_model::warden_layer_alphas(e.age_in_ticks as f32 + alpha, &warden);
     let mut overlay_tints = [None; MAX_OVERLAYS];
     for (tint, layer_alpha) in overlay_tints.iter_mut().zip(alphas) {
         *tint = (!e.is_invisible && layer_alpha > 1.0e-5).then_some([1.0, 1.0, 1.0, layer_alpha]);
@@ -99,13 +97,13 @@ pub(super) fn warden_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Enti
 /// Vanilla `GuardianRenderer.extractRenderState`: what its eye watches (its
 /// attack target, else the camera entity) and the beam to its target.
 pub(super) fn guardian_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     partial: f32,
     game: &GameState,
     camera_eye: Option<glam::DVec3>,
-) -> crate::renderer::entity_model::GuardianAnims {
-    use crate::renderer::entity_model::{GuardianAnims, GuardianBeam};
-    if !crate::entity::is_guardian(e.entity_type) {
+) -> eternal_models::entity_model::GuardianAnims {
+    use eternal_models::entity_model::{GuardianAnims, GuardianBeam};
+    if !eternal_game::entity::is_guardian(e.entity_type) {
         return GuardianAnims::default();
     }
     // The attack target's middle and eye, as `GuardianRenderer.getPosition`
@@ -127,7 +125,7 @@ pub(super) fn guardian_anims(
                 let pos = target
                     .prev_position
                     .lerp(target.position, f64::from(partial));
-                let height = crate::entity::living_entity_dimensions(target).height;
+                let height = eternal_game::entity::living_entity_dimensions(target).height;
                 Some((
                     *pos + glam::DVec3::Y * f64::from(height) * 0.5,
                     *target.eye_position(partial),
@@ -157,11 +155,11 @@ pub(super) fn guardian_anims(
 /// `ArmedEntityRenderState`'s main arm and use clock, with the renderer's
 /// `arm_pose`.
 pub(super) fn armed_anims<P>(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
     arm_pose: P,
-) -> crate::renderer::entity_model::ArmedAnims<P> {
-    crate::renderer::entity_model::ArmedAnims {
+) -> eternal_models::entity_model::ArmedAnims<P> {
+    eternal_models::entity_model::ArmedAnims {
         arm_pose,
         left_handed: e.left_handed,
         ticks_using_item: e.use_item_ticks.map_or(0.0, |ticks| ticks as f32 + alpha),
@@ -172,8 +170,8 @@ pub(super) fn armed_anims<P>(
 /// `SimpleEquipmentLayer` (any equippable body item with an asset) and
 /// `RopesLayer.submit` (a leash holder in a harness).
 pub(super) fn happy_ghast_extras(
-    e: &crate::entity::LivingEntity,
-    item_tags: &crate::recipe::ItemTags,
+    e: &eternal_game::entity::LivingEntity,
+    item_tags: &eternal_game::recipe::ItemTags,
 ) -> EntityExtras {
     let body = e.equipment(EquipmentSlot::Body);
     let ropes = e.is_leash_holder
@@ -182,8 +180,8 @@ pub(super) fn happy_ghast_extras(
             .is_some_and(|d| item_tags.is_tagged("harnesses", d.kind));
     EntityExtras {
         happy_ghast_harness: body
-            .and_then(crate::renderer::pipelines::entity_renderer::equipment_render_info),
-        happy_ghast: crate::renderer::entity_model::HappyGhastAnims {
+            .and_then(eternal_game::entity::render_data::equipment_render_info),
+        happy_ghast: eternal_models::entity_model::HappyGhastAnims {
             has_body_item: body.is_some(),
             is_ridden: e.is_vehicle,
         },
@@ -195,8 +193,11 @@ pub(super) fn happy_ghast_extras(
 /// Vanilla `EnderDragonRenderer.extractRenderState` and `submit`'s pose:
 /// turned by the yaw 7 ticks back and pitched by the climb, then pushed a
 /// block forward.
-pub(super) fn ender_dragon_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
-    use crate::renderer::entity_model::{DRAGON_HISTORY, EnderDragonAnims};
+pub(super) fn ender_dragon_extras(
+    e: &eternal_game::entity::LivingEntity,
+    alpha: f32,
+) -> EntityExtras {
+    use eternal_models::entity_model::{DRAGON_HISTORY, EnderDragonAnims};
     let d = &e.ender_dragon;
     let partial = if e.health <= 0.0 { 0.0 } else { alpha };
     let history = std::array::from_fn::<_, DRAGON_HISTORY, _>(|delay| {
@@ -226,8 +227,8 @@ pub(super) fn ender_dragon_extras(e: &crate::entity::LivingEntity, alpha: f32) -
 /// Vanilla `LlamaRenderer.extractRenderState` and `LlamaDecorLayer.submit`:
 /// babies show neither a chest nor a carpet, and a body item with an
 /// equipment asset replaces the trader decor.
-pub(super) fn llama_extras(e: &crate::entity::LivingEntity) -> EntityExtras {
-    use crate::renderer::pipelines::entity_renderer::{
+pub(super) fn llama_extras(e: &eternal_game::entity::LivingEntity) -> EntityExtras {
+    use eternal_render::renderer::pipelines::entity_renderer::{
         ArmorRenderInfo, LlamaDecor, equipment_render_info,
     };
     let has_chest = !e.is_baby && e.has_chest;
@@ -260,9 +261,9 @@ pub(super) fn llama_extras(e: &crate::entity::LivingEntity) -> EntityExtras {
 /// Vanilla `FoxRenderer.extractRenderState` and `setupRotations` (the
 /// pounce / faceplant pitch). `variant_index = variant * 2 + sleeping`.
 // TODO: `FoxHeldItemLayer` (the item in the fox's mouth).
-pub(super) fn fox_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn fox_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let f = &e.fox;
-    let fox = crate::renderer::entity_model::FoxAnims {
+    let fox = eternal_models::entity_model::FoxAnims {
         head_roll_angle: e.interested_angle(alpha) * 0.11 * std::f32::consts::PI,
         crouch_amount: lerp(alpha, f.crouch_amount_o, f.crouch_amount),
         is_crouching: f.is_crouching(),
@@ -271,7 +272,7 @@ pub(super) fn fox_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityE
         is_faceplanted: f.is_faceplanted(),
         is_pouncing: f.is_pouncing(),
         leg_motion_pos: if f.is_faceplanted() {
-            crate::renderer::entity_model::advance_fox_leg_motion_pos(e.is_baby)
+            eternal_models::entity_model::advance_fox_leg_motion_pos(e.is_baby)
         } else {
             0.0
         },
@@ -289,9 +290,9 @@ pub(super) fn fox_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityE
 /// Vanilla `PandaRenderer.extractRenderState` and `setupRotations`;
 /// `variant_index` is the shown gene.
 // TODO: `PandaHoldsItemLayer` (the held bamboo/cake while sitting).
-pub(super) fn panda_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn panda_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let p = &e.panda;
-    let panda = crate::renderer::entity_model::PandaAnims {
+    let panda = eternal_models::entity_model::PandaAnims {
         is_unhappy: e.unhappy_counter > 0,
         is_sneezing: p.is_sneezing(),
         sneeze_time: p.sneeze_counter,
@@ -313,7 +314,7 @@ pub(super) fn panda_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Entit
     let x_rot = e.view_look(alpha).x_rot_deg();
     EntityExtras {
         variant_index: p.variant(),
-        body_transform: crate::renderer::entity_model::panda_body_transform(
+        body_transform: eternal_models::entity_model::panda_body_transform(
             &panda,
             e.is_baby,
             x_rot,
@@ -327,7 +328,7 @@ pub(super) fn panda_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Entit
 /// Vanilla `BeeRenderer.extractRenderState` and `getTextureLocation`
 /// (variants: plain, nectar, angry, angry with nectar).
 pub(super) fn bee_extras(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
     game_time: i64,
 ) -> EntityExtras {
@@ -336,7 +337,7 @@ pub(super) fn bee_extras(
     let has_nectar = e.bee.has_nectar();
     EntityExtras {
         variant_index: u32::from(is_angry) * 2 + u32::from(has_nectar),
-        bee: crate::renderer::entity_model::BeeAnims {
+        bee: eternal_models::entity_model::BeeAnims {
             roll_amount: lerp(alpha, e.bee.prev_roll_amount, e.bee.roll_amount),
             has_stinger: !e.bee.has_stung(),
             is_on_ground: e.on_ground && e.velocity.length_squared() < 1.0e-7,
@@ -347,8 +348,8 @@ pub(super) fn bee_extras(
 }
 
 /// Vanilla `ParrotRenderer.extractRenderState` (`ParrotModel.getPose`).
-pub(super) fn parrot_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
-    use crate::renderer::entity_model::ParrotPose;
+pub(super) fn parrot_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
+    use eternal_models::entity_model::ParrotPose;
     let flap = lerp(alpha, e.prev_flap, e.flap);
     let flap_speed = lerp(alpha, e.prev_flap_speed, e.flap_speed);
     let pose = if e.party_parrot {
@@ -362,7 +363,7 @@ pub(super) fn parrot_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Enti
     };
     EntityExtras {
         variant_index: e.variant,
-        parrot: crate::renderer::entity_model::ParrotAnims {
+        parrot: eternal_models::entity_model::ParrotAnims {
             flap_angle: (flap.sin() + 1.0) * flap_speed,
             pose,
         },
@@ -372,12 +373,12 @@ pub(super) fn parrot_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Enti
 
 /// Vanilla `AxolotlRenderer.extractRenderState`.
 pub(super) fn axolotl_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
-) -> crate::renderer::entity_model::AxolotlAnims {
-    use crate::entity::BabyAxolotlAnim as A;
+) -> eternal_models::entity_model::AxolotlAnims {
+    use eternal_game::entity::BabyAxolotlAnim as A;
     let sim = &e.axolotl;
-    let mut anims = crate::renderer::entity_model::AxolotlAnims {
+    let mut anims = eternal_models::entity_model::AxolotlAnims {
         playing_dead_factor: sim.playing_dead_animator.factor(alpha),
         in_water_factor: sim.in_water_animator.factor(alpha),
         on_ground_factor: sim.on_ground_animator.factor(alpha),
@@ -402,16 +403,16 @@ pub(super) fn axolotl_anims(
 
 /// Vanilla `ArmadilloRenderer.extractRenderState`.
 pub(super) fn armadillo_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
-) -> crate::renderer::entity_model::ArmadilloAnims {
+) -> eternal_models::entity_model::ArmadilloAnims {
     let a = &e.armadillo;
     // `AnimationState.getTimeInMillis`, whose start may sit before tick 0
     // after a `fastForward`.
     let clock = |start: Option<i64>| {
         start.map(|s| ((e.age_in_ticks as f32 + alpha - s as f32) * 50.0) as i64 as f32 / 1000.0)
     };
-    crate::renderer::entity_model::ArmadilloAnims {
+    eternal_models::entity_model::ArmadilloAnims {
         hiding_in_shell: a.hiding_in_shell(),
         roll_out: clock(a.roll_out_start),
         roll_up: clock(a.roll_up_start),
@@ -421,12 +422,12 @@ pub(super) fn armadillo_anims(
 
 /// Vanilla `SnifferRenderer.extractRenderState`.
 pub(super) fn sniffer_anims(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
-) -> crate::renderer::entity_model::SnifferAnims {
-    use crate::entity::SnifferState as S;
+) -> eternal_models::entity_model::SnifferAnims {
+    use eternal_game::entity::SnifferState as S;
     let clock = e.sniffer_anim_start.map(|s| anim_clock_secs(e, s, alpha));
-    let mut anims = crate::renderer::entity_model::SnifferAnims {
+    let mut anims = eternal_models::entity_model::SnifferAnims {
         searching: e.sniffer_state == S::Searching,
         ..Default::default()
     };
@@ -443,12 +444,19 @@ pub(super) fn sniffer_anims(
 
 /// Seconds on a vanilla `AnimationState` clock started at tick `start`
 /// (clocks start one tick ahead of the current age, so clamp at 0).
-pub(super) fn anim_clock_secs(e: &crate::entity::LivingEntity, start: u32, alpha: f32) -> f32 {
+pub(super) fn anim_clock_secs(
+    e: &eternal_game::entity::LivingEntity,
+    start: u32,
+    alpha: f32,
+) -> f32 {
     (e.age_in_ticks as f32 - start as f32 + alpha).max(0.0) * 0.05
 }
 
 /// Copper golem: weathering picks the body and eyes textures.
-pub(super) fn copper_golem_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn copper_golem_extras(
+    e: &eternal_game::entity::LivingEntity,
+    alpha: f32,
+) -> EntityExtras {
     let g = &e.copper_golem;
     let clock = |start| Some(anim_clock_secs(e, start, alpha));
     let interaction = |state| match g.interaction {
@@ -460,7 +468,7 @@ pub(super) fn copper_golem_extras(e: &crate::entity::LivingEntity, alpha: f32) -
         variant_index: g.weather,
         overlay_tints,
         overlay_variants,
-        copper_golem: crate::renderer::entity_model::CopperGolemAnims {
+        copper_golem: eternal_models::entity_model::CopperGolemAnims {
             holding_item: [EquipmentSlot::Mainhand, EquipmentSlot::Offhand]
                 .into_iter()
                 .any(|slot| e.equipment(slot).is_some()),
@@ -478,8 +486,8 @@ pub(super) fn copper_golem_extras(e: &crate::entity::LivingEntity, alpha: f32) -
 /// enderman's carried block, a mooshroom's mushroom
 /// (`MushroomCow.Variant.getBlockState`), a snow golem's carved pumpkin.
 pub(super) fn layer_block(
-    e: &crate::entity::LivingEntity,
-    table: crate::world::block::BlockStateTable,
+    e: &eternal_game::entity::LivingEntity,
+    table: eternal_world::block::BlockStateTable,
 ) -> Option<pomme_block::BlockState> {
     match e.entity_type {
         EntityKind::Enderman => e.carried_block.and_then(|id| table.try_state(id)),
@@ -501,9 +509,9 @@ pub(super) fn layer_block(
 /// Vanilla `CreeperRenderer.scale` and `getWhiteOverlayProgress`: a lit
 /// creeper wobbles as it swells and flashes white, and a charged one wears
 /// its aura (slot 0).
-pub(super) fn creeper_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn creeper_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let swelling = e.creeper.swelling(alpha);
-    let wobble = 1.0 + crate::physics::movement::mth_sin(swelling * 100.0) * swelling * 0.01;
+    let wobble = 1.0 + eternal_core::util::mth_sin(swelling * 100.0) * swelling * 0.01;
     let g = swelling.clamp(0.0, 1.0);
     let g = g * g * g * g;
     let width = (1.0 + g * 0.4) * wobble;
@@ -525,7 +533,10 @@ pub(super) fn creeper_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Ent
 /// Vanilla `SulfurCubeRenderer.scale`: a carried block stops the squish and
 /// hides the inner cube, and a lit fuse swells it like primed TNT. A skull in
 /// the body or head slot only hides the inner cube.
-pub(super) fn sulfur_cube_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn sulfur_cube_extras(
+    e: &eternal_game::entity::LivingEntity,
+    alpha: f32,
+) -> EntityExtras {
     let body = e.equipment(EquipmentSlot::Body);
     // TODO: a non-block body item resolves to air in vanilla, which still
     // squishes and draws the inner cube.
@@ -562,7 +573,7 @@ pub(super) fn sulfur_cube_extras(e: &crate::entity::LivingEntity, alpha: f32) ->
 /// that tucks the inner body under the shell surface; vanilla's +0.001 is in
 /// flipped space = down), then `applySizeAndSquish`.
 pub(super) fn cube_body_transform(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
     squishes: bool,
 ) -> glam::Mat4 {
@@ -572,13 +583,13 @@ pub(super) fn cube_body_transform(
 }
 
 /// Vanilla `SlimeRenderState.squish`: `lerp(partialTick, oSquish, squish)`.
-pub(super) fn cube_squish(e: &crate::entity::LivingEntity, alpha: f32) -> f32 {
+pub(super) fn cube_squish(e: &eternal_game::entity::LivingEntity, alpha: f32) -> f32 {
     e.prev_squish + (e.squish - e.prev_squish) * alpha
 }
 
 /// Vanilla `AbstractCubeMobRenderer.applySizeAndSquish`.
 pub(super) fn cube_size_and_squish(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
     squishes: bool,
 ) -> glam::Mat4 {
@@ -591,7 +602,7 @@ pub(super) fn cube_size_and_squish(
 
 /// Iron golem: `IronGolemRenderer.setupRotations` body sway, the punch /
 /// flower countdowns, and the `IronGolemCrackinessLayer` health overlay.
-pub(super) fn golem_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn golem_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     // `Crackiness.GOLEM` thresholds over max health 100 (attributes aren't
     // parsed; vanilla never modifies the golem's).
     let crack_level = match e.health / 100.0 {
@@ -621,7 +632,7 @@ pub(super) fn golem_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Entit
 
 /// Squid tentacle stroke + the `SquidRenderer.setupRotations` body pitch and
 /// axial spin; glow squid adds the post-hurt dimming.
-pub(super) fn squid_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn squid_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let x_rot = e.prev_x_body_rot + (e.x_body_rot - e.prev_x_body_rot) * alpha;
     // z_body_rot grows without bound; wrap only here, after the lerp.
     let z_rot = (e.prev_z_body_rot + (e.z_body_rot - e.prev_z_body_rot) * alpha).rem_euclid(360.0);
@@ -642,7 +653,7 @@ pub(super) fn squid_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Entit
 /// The four fish renderers' `setupRotations`: body wobble about Y, the
 /// on-land 90 degree flop roll, and the pufferfish bob; plus per-kind variant
 /// and tint selection.
-pub(super) fn fish_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn fish_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     use std::f32::consts::FRAC_PI_2;
     let age = e.age_in_ticks as f32 + alpha;
     if e.entity_type == EntityKind::Pufferfish {
@@ -693,7 +704,7 @@ pub(super) fn fish_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Entity
     extras
 }
 
-pub(super) fn equine_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn equine_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     EntityExtras {
         eat_anim: e.prev_eat_anim + (e.eat_anim - e.prev_eat_anim) * alpha,
         stand_anim: e.prev_stand_anim + (e.stand_anim - e.prev_stand_anim) * alpha,
@@ -706,7 +717,7 @@ pub(super) fn equine_extras(e: &crate::entity::LivingEntity, alpha: f32) -> Enti
 /// Wolf texture state (`variant_index = variant * 3 + state`, tame > angry >
 /// wild priority), collar tint, tail angle, and the beg/shake/wet values.
 pub(super) fn wolf_extras(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
     game_time: i64,
 ) -> EntityExtras {
@@ -749,7 +760,7 @@ pub(super) fn wolf_extras(
 /// Cat collar, pose springs, and the lie-down whole-body roll (vanilla
 /// `CatRenderer.setupRotations`).
 // TODO: the extra 0.15 offset while lying on a sleeping player.
-pub(super) fn cat_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityExtras {
+pub(super) fn cat_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     let mut overlay_tints = [None; MAX_OVERLAYS];
     if e.is_tame {
         overlay_tints[0] = Some(dye_color_tint(e.collar_color));
@@ -774,7 +785,7 @@ pub(super) fn cat_extras(e: &crate::entity::LivingEntity, alpha: f32) -> EntityE
 
 pub(super) fn sheep_extras(
     entity_id: i32,
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     alpha: f32,
 ) -> EntityExtras {
     let is_jeb = e.custom_name.as_deref() == Some("jeb_");
@@ -844,10 +855,10 @@ pub(super) const VILLAGER_PROFESSION_HAT: [u8; 15] = [
 /// `VillagerProfessionLayer.submit`, shared by villager and zombie villager
 /// (which differ only in their type-hat `.mcmeta` tables).
 pub(super) fn villager_like_extras(
-    e: &crate::entity::LivingEntity,
+    e: &eternal_game::entity::LivingEntity,
     type_hat_table: &[u8; 7],
 ) -> EntityExtras {
-    use crate::entity::villager::VillagerProfession;
+    use eternal_game::entity::villager::VillagerProfession;
 
     let kind = e.villager_kind as usize;
     let profession = e.villager_profession as usize;

@@ -2,11 +2,11 @@
 //! hit's sparks (`ClientPacketListener.handleAnimate`), a mob's death poof
 //! (event 60) and a firework's burst (event 17).
 
+use eternal_audio::{AudioEngine, CATEGORY_AMBIENT, SoundRef};
+use eternal_game::particle::CombatParticle;
 use glam::{DVec3, dvec3};
 
 use crate::app::phases::in_game::GameState;
-use crate::audio::{AudioEngine, CATEGORY_AMBIENT, SoundRef};
-use crate::particle::CombatParticle;
 
 /// An entity's feet, width and height, local player included.
 fn entity_box(game: &GameState, id: i32) -> Option<(DVec3, f64, f64)> {
@@ -14,7 +14,7 @@ fn entity_box(game: &GameState, id: i32) -> Option<(DVec3, f64, f64)> {
         return Some((game.player.position.into(), 0.6, game.player.height()));
     }
     let e = game.entity_store.living.get(&id)?;
-    let dims = crate::entity::living_entity_dimensions(e);
+    let dims = eternal_game::entity::living_entity_dimensions(e);
     Some((
         e.position.into(),
         f64::from(dims.width),
@@ -149,7 +149,7 @@ pub fn firework_burst(game: &mut GameState, audio: &AudioEngine, id: i32, camera
                         f64::from(i) + jitter(),
                         f64::from(k) + jitter(),
                     );
-                    let len = d.length() / power + crate::particle::next_gaussian() * 0.05;
+                    let len = d.length() / power + eternal_game::particle::next_gaussian() * 0.05;
                     if len.abs() > 1e-6 {
                         spark(d / len);
                     }

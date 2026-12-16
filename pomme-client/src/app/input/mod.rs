@@ -110,7 +110,7 @@ pub struct InputState {
     /// Ordered key/char events for focused text fields, mirroring vanilla's
     /// `keyPressed` + `charTyped` callback pair. Drained once per frame by
     /// whichever screen owns the focused field.
-    text_events: Vec<crate::ui::text_edit::TextInputEvent>,
+    text_events: Vec<eternal_client_core::ui::text_edit::TextInputEvent>,
     binding_capture: bool,
     binding_presses: Vec<InputKey>,
     // Keep captured keys/buttons suppressed until release, even if capture
@@ -342,7 +342,7 @@ impl InputState {
                         // `WinScreen.onClose`: respawns.
                         win.close();
                     } else if !game.dead && !game.full_screen_open() && !game.options_from_game {
-                        use crate::ui::pause::PauseScreen;
+                        use eternal_client_core::ui::pause::PauseScreen;
                         if game.inventory_open || game.open_container.is_some() {
                             if !game
                                 .recipe_book_ui
@@ -407,14 +407,14 @@ impl InputState {
                 // menu's button.
                 if self.action_just_pressed(Action::Friends) {
                     if !game.full_screen_open() && !game.chat.is_open() {
-                        crate::online::request_friends();
+                        eternal_client_core::online::request_friends();
                     }
                     self.recent_actions.remove(&Action::Friends);
                 }
                 // Eternal: the Social Interactions key (P).
                 if self.action_just_pressed(Action::SocialInteractions) {
                     if game.input_live() {
-                        crate::ui::social::request_open();
+                        eternal_client_core::ui::social::request_open();
                     }
                     self.recent_actions.remove(&Action::SocialInteractions);
                 }
@@ -432,7 +432,7 @@ impl InputState {
                         && !game.chat.is_open()
                     {
                         game.chat.open(
-                            crate::ui::chat::ChatMethod::Message,
+                            eternal_client_core::ui::chat::ChatMethod::Message,
                             game.command_tree.as_deref(),
                         );
                         // The frame flag is written at end of update; set it
@@ -451,7 +451,7 @@ impl InputState {
                         && !game.chat.is_open()
                     {
                         game.chat.open(
-                            crate::ui::chat::ChatMethod::Command,
+                            eternal_client_core::ui::chat::ChatMethod::Command,
                             game.command_tree.as_deref(),
                         );
                         self.text_capture = true;
@@ -1161,7 +1161,7 @@ impl InputState {
         // callback for Ctrl (Cmd) chords.
         if let Some(code) = code {
             self.text_events
-                .push(crate::ui::text_edit::TextInputEvent::Key {
+                .push(eternal_client_core::ui::text_edit::TextInputEvent::Key {
                     code,
                     mods: self.key_mods(),
                 });
@@ -1174,7 +1174,7 @@ impl InputState {
             for ch in text.chars() {
                 if !ch.is_control() {
                     self.text_events
-                        .push(crate::ui::text_edit::TextInputEvent::Char(ch));
+                        .push(eternal_client_core::ui::text_edit::TextInputEvent::Char(ch));
                 }
             }
         }
@@ -1198,13 +1198,13 @@ impl InputState {
         }
     }
 
-    pub fn drain_text_events(&mut self) -> Vec<crate::ui::text_edit::TextInputEvent> {
+    pub fn drain_text_events(&mut self) -> Vec<eternal_client_core::ui::text_edit::TextInputEvent> {
         std::mem::take(&mut self.text_events)
     }
 
-    pub fn key_mods(&self) -> crate::ui::text_edit::KeyMods {
+    pub fn key_mods(&self) -> eternal_client_core::ui::text_edit::KeyMods {
         let state = self.modifiers.state();
-        crate::ui::text_edit::KeyMods {
+        eternal_client_core::ui::text_edit::KeyMods {
             shift: self.shift_held(),
             ctrl: self.ctrl_held(),
             alt: state.alt_key(),
@@ -1225,7 +1225,7 @@ impl InputState {
 
     pub fn on_menu_scroll_xy(&mut self, x: f32, y: f32) {
         // Eternal: a tooltip bigger than the screen takes the wheel to scroll.
-        let (x, y) = crate::ui::tooltip_scroll::take_wheel(x, y, self.shift_held());
+        let (x, y) = eternal_render::renderer::tooltip_scroll::take_wheel(x, y, self.shift_held());
         self.menu_scroll_x += x;
         self.menu_scroll += y;
     }
@@ -1732,7 +1732,7 @@ mod binding_lookup_tests {
 
     #[test]
     fn configured_enter_close_precedes_menu_activation() {
-        use crate::ui::menu::MenuInput;
+        use eternal_client_core::ui::menu::MenuInput;
 
         for code in [KeyCode::Enter, KeyCode::NumpadEnter] {
             for bound in [false, true] {

@@ -2,11 +2,12 @@
 //! slot at the crosshair (`ui::book_tooltip`), and the lectern book the
 //! client learns from the lectern's screen.
 
+use eternal_client_core::ui::{book_tooltip, common};
+use eternal_game::player::interaction::HitResult;
+use eternal_game::world::block_entity_client::ClientState;
+use eternal_render::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
+
 use super::in_game::GameState;
-use crate::player::interaction::HitResult;
-use crate::renderer::pipelines::menu_overlay::{MenuElement, TooltipLine};
-use crate::ui::{book_tooltip, common};
-use crate::world::block_entity_client::ClientState;
 
 impl GameState {
     /// The lectern menu's book (`LecternScreen.bookChanged`), kept on the
