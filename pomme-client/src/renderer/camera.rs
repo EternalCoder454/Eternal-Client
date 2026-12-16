@@ -24,8 +24,8 @@ const DISTANT_NEAR: f32 = 16.0;
 pub(crate) const MIN_FAR: f32 = 1000.0;
 /// Controller look speed in degrees per second, scaled by frame delta.
 const CONTROLLER_SENSITIVITY: f32 = 150.0;
-/// Vanilla `Attributes.CAMERA_DISTANCE`'s default.
-pub const THIRD_PERSON_DISTANCE: f32 = 4.0;
+// Eternal: in `crate::player` (2026-12-15 crate split).
+pub use crate::player::THIRD_PERSON_DISTANCE;
 
 fn death_duration(death_time: f32) -> f32 {
     death_time.clamp(0.0, 20.0)

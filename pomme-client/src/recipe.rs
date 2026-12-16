@@ -60,7 +60,7 @@ pub enum TrimPatternHolder {
     Reference(u32),
     Direct {
         asset_id: String,
-        description: Box<crate::chat_component::Component>,
+        description: Box<pomme_text::Component>,
         decal: bool,
     },
 }
@@ -341,6 +341,37 @@ impl RecipeBookState {
     pub fn mark_seen(&mut self, id: RecipeDisplayId) {
         self.highlight.remove(&id);
     }
+}
+
+pub fn ingredient_items<'a>(
+    ingredient: &'a Ingredient,
+    tags: &'a ItemTags,
+) -> Box<dyn Iterator<Item = u32> + 'a> {
+    match ingredient {
+        Ingredient::Items(items) => Box::new(items.iter().copied()),
+        Ingredient::Tag(tag) => Box::new(
+            tags.get(tag)
+                .into_iter()
+                .flat_map(|items| items.iter().copied()),
+        ),
+    }
+}
+
+/// `StonecutterRecipe` entries whose ingredient takes `input`, in the order
+/// the server lists them.
+pub fn stonecutter_recipes_for<'a>(
+    book: &'a RecipeBookState,
+    input: &'a pomme_item::ItemStackData,
+) -> impl Iterator<Item = &'a StonecutterRecipe> + 'a {
+    book.data.stonecutter_recipes.iter().filter(move |recipe| {
+        ingredient_items(&recipe.input, book.item_tags()).any(|id| id == input.kind as u32)
+    })
+}
+
+/// `SelectableRecipe.SingleInputSet.acceptsInput`: some stonecutter recipe
+/// takes `input`.
+pub fn stonecutter_accepts(book: &RecipeBookState, input: &pomme_item::ItemStackData) -> bool {
+    stonecutter_recipes_for(book, input).next().is_some()
 }
 
 #[cfg(test)]

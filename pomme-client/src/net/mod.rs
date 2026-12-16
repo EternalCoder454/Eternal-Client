@@ -8,8 +8,10 @@ pub(crate) mod bundle;
 pub(crate) mod capture;
 pub(crate) mod chat;
 pub(crate) mod chat_security;
+pub(crate) mod chat_verify;
 pub mod chunk_batch;
 pub(crate) mod chunk_wire;
+pub(crate) mod server_event;
 pub use eternal_net::commands; // Eternal: own crate (2026-12-15)
 mod commands_wire;
 mod config_wire;
@@ -784,7 +786,7 @@ pub enum NetworkEvent {
     /// Eternal: `Mannequin.DATA_PROFILE`; `None` for one unreadable.
     MannequinProfile {
         id: i32,
-        profile: Option<crate::ui::common::HeadProfile>,
+        profile: Option<crate::player::head_profile::HeadProfile>,
     },
     /// Eternal: `Mannequin.DATA_DESCRIPTION`; `None` when hidden.
     MannequinDescription {

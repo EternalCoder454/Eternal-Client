@@ -175,7 +175,7 @@ fn skin_url_from_texture_property(value: &str) -> Result<(String, bool), String>
 /// host of exactly `textures.minecraft.net`.
 fn is_allowed_texture_url(url: &str) -> bool {
     const HOST: &str = "textures.minecraft.net";
-    if crate::chat_component::parse_untrusted_url(url.to_owned()).is_err() {
+    if pomme_text::parse_untrusted_url(url.to_owned()).is_err() {
         return false;
     }
     let Some((scheme, rest)) = url.split_once("://") else {

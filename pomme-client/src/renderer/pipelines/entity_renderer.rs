@@ -1,14 +1,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use pomme_item::ItemStack;
-use pomme_item::components::{DyedColor, EquipmentSlot, Equippable};
+use pomme_item::components::Equippable;
 use pomme_registry::builtin::{EntityKind, ItemKind};
 use serde::Deserialize;
 
 use crate::entity::components::Position;
-use crate::entity::dimensions;
 use crate::entity::minecart::MINECART_KINDS;
+// Eternal: in `crate::entity::render_data` (2026-12-15 crate split).
+pub use crate::entity::render_data::{
+    ARMOR_SLOTS, ArmorRenderInfo, CAT_VARIANT_ORDER, armor_render_info, armor_render_infos,
+    entity_bounds, equipment_render_info, standing_eye_height,
+};
+pub use crate::entity::variants::{CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER};
 use crate::player::default_skin;
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::chunk::block_lighter::{LightLevels, UNLIT_LANE};
@@ -62,39 +66,6 @@ struct EntityInstance {
     uv_params: [f32; 4],
 }
 
-#[derive(Clone, Debug)]
-pub struct ArmorRenderInfo {
-    pub asset_id: Arc<str>,
-    pub dyed_color: Option<u32>,
-}
-
-pub fn armor_render_info(item: Option<&ItemStack>, slot: EquipmentSlot) -> Option<ArmorRenderInfo> {
-    let item = item?;
-    if item.component::<Equippable>()?.slot != slot {
-        return None;
-    }
-    equipment_render_info(item)
-}
-
-/// The stack's equipment asset and dye, whatever its `Equippable` slot
-/// (vanilla `LlamaDecorLayer` checks only `assetId().isPresent()`).
-pub fn equipment_render_info(item: &ItemStack) -> Option<ArmorRenderInfo> {
-    let equippable = item.component::<Equippable>()?;
-    let asset_id = equippable.asset_id.as_ref()?.to_string().into();
-    // Eternal: a custom item texture rule's armor or elytra asset.
-    let asset_id = item
-        .as_present()
-        .and_then(crate::world::block::cit::armor_asset_for)
-        .map_or(asset_id, Into::into);
-    let dyed_color = item
-        .component::<DyedColor>()
-        .map(|color| color.rgb as u32 & 0x00ff_ffff);
-    Some(ArmorRenderInfo {
-        asset_id,
-        dyed_color,
-    })
-}
-
 /// Vanilla `LlamaDecorLayer`: an equipment asset's `llama_body` layers on
 /// the decor model, whose chests show with the base model's.
 #[derive(Clone, Debug)]
@@ -125,21 +96,10 @@ fn wears_wings(kind: EntityKind) -> bool {
     )
 }
 
-/// Armor slots in `EntityRenderInfo::armor` order.
-pub const ARMOR_SLOTS: [EquipmentSlot; 4] = [
-    EquipmentSlot::Head,
-    EquipmentSlot::Chest,
-    EquipmentSlot::Legs,
-    EquipmentSlot::Feet,
-];
 const CHEST_SLOT: usize = 1;
 const LEGS_SLOT: usize = 2;
 /// Vanilla `HumanoidArmorLayer.submit` order: chest, legs, feet, head.
 pub(crate) const ARMOR_SUBMIT_ORDER: [usize; 4] = [CHEST_SLOT, LEGS_SLOT, 3, 0];
-
-pub fn armor_render_infos(items: &[ItemStack]) -> [Option<ArmorRenderInfo>; 4] {
-    std::array::from_fn(|i| armor_render_info(items.get(i), ARMOR_SLOTS[i]))
-}
 
 /// A glider's render state: `AvatarRenderState`'s flight data and
 /// `HumanoidRenderState.speedValue`.
@@ -742,30 +702,6 @@ impl MobEntry {
 }
 
 pub const WHITE_TINT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-
-/// Each mob's flattened variant pool by registry path; the net handler
-/// resolves synced registry entries by name against these same slices (so
-/// their order is pomme's, not the protocol id's), and the renderer
-/// constructor asserts the pools line up.
-pub const CHICKEN_VARIANT_ORDER: &[&str] = &["temperate", "warm", "cold"];
-pub const COW_VARIANT_ORDER: &[&str] = &["temperate", "cold", "warm"];
-/// Wolf pool interleaves 3 state textures (wild/tame/angry) per variant.
-pub const WOLF_VARIANT_ORDER: &[&str] = &[
-    "pale", "spotted", "snowy", "black", "ashen", "rusty", "woods", "chestnut", "striped",
-];
-pub const CAT_VARIANT_ORDER: &[&str] = &[
-    "all_black",
-    "black",
-    "british_shorthair",
-    "calico",
-    "jellie",
-    "persian",
-    "ragdoll",
-    "red",
-    "siamese",
-    "tabby",
-    "white",
-];
 
 /// Pool length the `*_VARIANT_ORDER` slice implies for mobs whose variant
 /// index comes from a synced registry.
@@ -5095,67 +5031,6 @@ pub(crate) fn white_overlay(progress: f32) -> [f32; 4] {
 const ANIM_MARGIN: f32 = 0.5;
 /// Vanilla `AvatarRenderer.scale`: players render at 15/16 model scale.
 const PLAYER_MODEL_SCALE: f32 = 0.9375;
-
-/// Standing eye height, which positions a sleeper on its bed and a
-/// spectator's camera on the entity it spectates.
-pub(crate) fn standing_eye_height(kind: EntityKind, is_baby: bool) -> f32 {
-    match kind {
-        _ if is_baby => dimensions::EntityDimensions::baby_eye_height(kind),
-        _ => dimensions::EntityDimensions::eye_height(kind),
-    }
-}
-
-/// Vanilla (width, height) hitbox per supported mob, scaled for babies; used to
-/// build the cull bounding sphere.
-pub(crate) fn entity_bounds(kind: EntityKind, is_baby: bool) -> (f32, f32) {
-    let (w, h) = match kind {
-        EntityKind::Pig => (0.9, 0.9),
-        EntityKind::Cow => (0.9, 1.4),
-        EntityKind::Chicken => (0.4, 0.7),
-        EntityKind::Sheep => (0.9, 1.3),
-        EntityKind::Zombie
-        | EntityKind::Husk
-        | EntityKind::Drowned
-        | EntityKind::ZombieVillager
-        | EntityKind::Villager
-        | EntityKind::Witch => (0.6, 1.95),
-        EntityKind::Skeleton | EntityKind::Stray | EntityKind::Bogged => (0.6, 1.99),
-        EntityKind::WitherSkeleton => (0.7, 2.4),
-        EntityKind::Creeper => (0.6, 1.7),
-        EntityKind::Spider => (1.4, 0.9),
-        EntityKind::Silverfish => (0.4, 0.3),
-        EntityKind::Enderman => (0.6, 2.9),
-        EntityKind::Slime => (0.52, 0.52),
-        EntityKind::Wolf => (0.6, 0.85),
-        EntityKind::Cat | EntityKind::Ocelot => (0.6, 0.7),
-        EntityKind::Rabbit => (0.49, 0.6),
-        EntityKind::Horse
-        | EntityKind::Mule
-        | EntityKind::SkeletonHorse
-        | EntityKind::ZombieHorse => (1.3964844, 1.6),
-        EntityKind::Donkey => (1.3964844, 1.5),
-        EntityKind::Squid | EntityKind::GlowSquid => (0.8, 0.8),
-        EntityKind::Bat => (0.5, 0.9),
-        EntityKind::Sniffer => (1.9, 1.75),
-        EntityKind::Cod => (0.5, 0.3),
-        // Salmon/pufferfish scale with their variant; use the largest.
-        EntityKind::Salmon => (1.05, 0.6),
-        EntityKind::TropicalFish => (0.5, 0.4),
-        EntityKind::Pufferfish => (0.7, 0.7),
-        EntityKind::IronGolem => (1.4, 2.7),
-        EntityKind::Player => (0.6, 1.8),
-        _ => {
-            let d = dimensions::EntityDimensions::of(kind);
-            (d.width, d.height)
-        }
-    };
-    if is_baby {
-        let baby = dimensions::EntityDimensions::scalable(w, h).baby(kind);
-        (baby.width, baby.height)
-    } else {
-        (w, h)
-    }
-}
 
 /// Bounding-sphere frustum + distance cull. The frustum planes operate on
 /// camera-relative coords (like chunk cull), so the entity position is

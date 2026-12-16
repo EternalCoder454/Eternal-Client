@@ -19,7 +19,9 @@ use super::menu::helpers::{focus_cursor, step_ring};
 use crate::player::inventory::item_resource_name;
 use crate::player::menu_click::ContainerKind;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-use crate::trade::{self, Offer};
+// Eternal: the trade state is in `crate::trade` (2026-12-15 crate split).
+pub use crate::trade::MerchantState;
+use crate::trade::Offer;
 
 /// `MerchantScreen`'s `imageWidth` and `imageHeight`.
 const PANEL: (f32, f32) = (276.0, 166.0);
@@ -49,160 +51,14 @@ const INVENTORY_LABEL_X: f32 = 107.0;
 /// `VillagerData.NEXT_LEVEL_XP_THRESHOLDS`.
 const NEXT_LEVEL_XP: [i32; 5] = [0, 10, 70, 150, 250];
 
-/// What the screen keeps between frames: the menu's trader state and the
-/// screen's own scroll and selection.
-#[derive(Default)]
-pub struct MerchantState {
-    /// `MerchantMenu.getOffers`.
-    pub offers: Vec<Offer>,
-    /// `MerchantMenu.merchantLevel`.
-    level: i32,
-    /// `ClientSideMerchant.getVillagerXp`.
-    xp: i32,
-    show_progress: bool,
-    can_restock: bool,
-    /// `MerchantScreen.shopItem`.
-    shop_item: i32,
-    /// `MerchantScreen.scrollOff`.
-    scroll_off: i32,
-    /// `MerchantScreen.isDragging`.
-    dragging: bool,
-    /// `MerchantContainer.selectionHint`: the picked offer's index in the
-    /// server's list.
-    selection_hint: i32,
-    /// `MerchantContainer.activeOffer`.
-    active_offer: Option<ActiveOffer>,
-    /// `MerchantContainer.futureXp`.
-    future_xp: i32,
-    /// The trade button last clicked: a widget keeps the focus, and with it
-    /// its hover look, until another one is clicked.
-    focused_button: Option<usize>,
+/// `MerchantScreen.canScroll`.
+fn can_scroll(offers: usize) -> bool {
+    offers > BUTTONS
 }
 
-/// `MerchantContainer.activeOffer`: an offer of the list, or one a newer
-/// list replaced, which the container keeps until it next looks for one.
-enum ActiveOffer {
-    Listed(usize),
-    Detached(Offer),
-}
-
-impl MerchantState {
-    /// `ClientPacketListener.handleMerchantOffers`.
-    pub fn set_offers(
-        &mut self,
-        offers: Vec<Offer>,
-        level: i32,
-        xp: i32,
-        show_progress: bool,
-        can_restock: bool,
-    ) {
-        if let Some(ActiveOffer::Listed(index)) = self.active_offer {
-            self.active_offer = Some(ActiveOffer::Detached(self.offers[index].clone()));
-        }
-        self.offers = offers;
-        self.level = level;
-        self.xp = xp;
-        self.show_progress = show_progress;
-        self.can_restock = can_restock;
-    }
-
-    /// `MerchantContainer.updateSellItem`, run as a payment slot is set: the
-    /// result is the selected offer's, or the first the payments satisfy.
-    pub fn update_sell_item(&mut self, slots: &mut [ItemStack]) {
-        let (a, b) = if slots[0].is_empty() {
-            (slots[1].clone(), ItemStack::Empty)
-        } else {
-            (slots[0].clone(), slots[1].clone())
-        };
-        self.active_offer = None;
-        if a.is_empty() {
-            slots[2] = ItemStack::Empty;
-            self.future_xp = 0;
-            return;
-        }
-        if self.offers.is_empty() {
-            return;
-        }
-        let hint = self.selection_hint;
-        let mut offer = trade::recipe_for(&self.offers, &a, &b, hint);
-        if offer.is_none_or(|offer| self.offers[offer].is_out_of_stock()) {
-            // An out-of-stock offer stays active when the swap finds none.
-            self.active_offer = offer.map(ActiveOffer::Listed);
-            offer = trade::recipe_for(&self.offers, &b, &a, hint);
-        }
-        match offer {
-            Some(index) if !self.offers[index].is_out_of_stock() => {
-                self.active_offer = Some(ActiveOffer::Listed(index));
-                slots[2] = self.offers[index].result.clone();
-                self.future_xp = self.offers[index].xp;
-            }
-            _ => {
-                slots[2] = ItemStack::Empty;
-                self.future_xp = 0;
-            }
-        }
-    }
-
-    /// `MerchantResultSlot.mayPickup`: the active offer is paid for, in
-    /// either order.
-    pub fn may_pickup(&self, slots: &[ItemStack]) -> bool {
-        self.active().is_some_and(|offer| {
-            offer.satisfied_by(&slots[0], &slots[1]) || offer.satisfied_by(&slots[1], &slots[0])
-        })
-    }
-
-    fn active(&self) -> Option<&Offer> {
-        match self.active_offer.as_ref()? {
-            ActiveOffer::Listed(index) => self.offers.get(*index),
-            ActiveOffer::Detached(offer) => Some(offer),
-        }
-    }
-
-    fn active_mut(&mut self) -> Option<&mut Offer> {
-        match self.active_offer.as_mut()? {
-            ActiveOffer::Listed(index) => self.offers.get_mut(*index),
-            ActiveOffer::Detached(offer) => Some(offer),
-        }
-    }
-
-    /// `MerchantResultSlot.onTake`: the active offer takes its payments and
-    /// counts a use (`ClientSideMerchant.notifyTrade`), and the trader gains
-    /// its xp.
-    pub fn on_take(&mut self, slots: &mut [ItemStack]) {
-        let Some(offer) = self.active_mut() else {
-            return;
-        };
-        let xp = offer.xp;
-        let (mut a, mut b) = (slots[0].clone(), slots[1].clone());
-        if offer.take(&mut a, &mut b) || offer.take(&mut b, &mut a) {
-            offer.uses += 1;
-            slots[0] = a;
-            slots[1] = b;
-            self.update_sell_item(slots);
-        }
-        self.xp += xp;
-    }
-
-    /// `MerchantScreen.postButtonClick`'s local half: the hint, then the
-    /// payments for the trade moved in from the inventory. The caller sends
-    /// the packet.
-    pub fn select_trade(&mut self, menu: &mut Vec<ItemStack>, index: i32) {
-        self.shop_item = index;
-        self.selection_hint = self.offers[index as usize].index;
-        self.update_sell_item(menu);
-        crate::player::menu_click::merchant_try_move_items(menu, &self.offers, index);
-        self.update_sell_item(menu);
-    }
-
-    /// `MerchantScreen.canScroll`.
-    fn can_scroll(offers: usize) -> bool {
-        offers > BUTTONS
-    }
-
-    /// The scroll's last step: `size - 7`.
-    fn scroll_steps(&self) -> i32 {
-        self.offers.len() as i32 - BUTTONS as i32
-    }
+/// The scroll's last step: `size - 7`.
+fn scroll_steps(state: &MerchantState) -> i32 {
+    state.offers.len() as i32 - BUTTONS as i32
 }
 
 /// `VillagerData.getMinXpPerLevel`.
@@ -321,9 +177,9 @@ pub fn build_merchant(
     }
 
     // `mouseScrolled`, `mouseDragged`, `mouseClicked` and `mouseReleased`.
-    let can_scroll = MerchantState::can_scroll(size);
+    let can_scroll = can_scroll(size);
     if can_scroll {
-        let steps = state.scroll_steps();
+        let steps = scroll_steps(state);
         if scroll != 0.0 {
             state.scroll_off =
                 ((state.scroll_off as f64 - f64::from(scroll)) as i32).clamp(0, steps);
@@ -512,7 +368,7 @@ fn draw_offers(
     mouse: (f32, f32),
 ) -> bool {
     let pointer = scroller(elements, panel, state, mouse);
-    let first = if MerchantState::can_scroll(state.offers.len()) {
+    let first = if can_scroll(state.offers.len()) {
         state.scroll_off as usize
     } else {
         0
@@ -839,8 +695,8 @@ mod tests {
 
     #[test]
     fn only_more_than_seven_offers_scroll() {
-        assert!(!MerchantState::can_scroll(7));
-        assert!(MerchantState::can_scroll(8));
+        assert!(!can_scroll(7));
+        assert!(can_scroll(8));
     }
 
     /// A click on the result as `MerchantResultSlot` takes it: the changed

@@ -8,17 +8,16 @@ use std::sync::Arc;
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
 
+use self::MAX_PARTICLE_QUADS as MAX_PARTICLES;
 use crate::physics::block_shape::{self, CollisionContext, LocalBox};
 use crate::physics::collision::resolve_collision;
 use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::ParticleQuad;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
 use crate::renderer::chunk::block_lighter::{self, LightLevels};
 use crate::renderer::chunk::mesher::{
     BiomeClimate, Colormap, blend_color, dry_foliage_color, foliage_color, grass_color,
     tint_sample_y,
 };
-use crate::renderer::pipelines::particle::MAX_PARTICLE_QUADS as MAX_PARTICLES;
 use crate::world::block::BlockStateTable;
 use crate::world::block::render_assets::{BlockRenderView, Tint};
 use crate::world::chunk::{ChunkStore, WorldLight};
@@ -34,6 +33,30 @@ mod combat;
 pub use asynch::{enabled as async_enabled, set_enabled as set_async};
 pub use combat::CombatParticle;
 pub use water::water_entry_particles;
+
+/// Vanilla `ParticleGroup.MAX_PARTICLES`: the particle store's hard cap,
+/// and thus the per-frame vertex buffer size.
+pub const MAX_PARTICLE_QUADS: usize = 16384;
+
+/// One camera-facing particle billboard, extracted per frame from the
+/// particle store.
+pub struct ParticleQuad {
+    /// Partial-tick-lerped world-space position (quad center).
+    pub pos: [f32; 3],
+    /// Vanilla `quadSize`; the quad spans twice this.
+    pub size: f32,
+    pub u0: f32,
+    pub u1: f32,
+    pub v0: f32,
+    pub v1: f32,
+    /// Packed RGBA8, the particle's own colour.
+    pub color: u32,
+    /// The light lane (`LightLevels::lane`).
+    pub light: f32,
+    /// Vanilla `SingleQuadParticle.Layer`: false = opaque/cutout terrain
+    /// layer, true = alpha-blended translucent layer.
+    pub translucent: bool,
+}
 
 /// Vanilla `ParticleGroup.RESERVOIR_START` — above this, new particles are
 /// probabilistically dropped.

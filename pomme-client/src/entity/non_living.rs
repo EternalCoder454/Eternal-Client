@@ -1086,7 +1086,7 @@ impl NonLivingStore {
     }
 
     /// `TextDisplay.DATA_TEXT_ID`, styled.
-    pub fn set_display_text(&mut self, id: i32, text: Vec<crate::ui::text::TextSpan>) {
+    pub fn set_display_text(&mut self, id: i32, text: Vec<crate::text_span::TextSpan>) {
         if let Some(e) = self.entities.get_mut(&id)
             && e.kind == EntityKind::TextDisplay
             && let Some(display) = &mut e.display

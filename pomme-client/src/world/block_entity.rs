@@ -4,9 +4,9 @@ use glam::{Mat4, Vec3};
 use pomme_item::{ItemStack, ItemStackData};
 use pomme_registry::Identifier;
 use pomme_registry::builtin::{BlockEntityKind, ItemKind};
+use pomme_text::{Component, list_elements};
 use simdnbt::owned::{NbtCompound, NbtTag};
 
-use crate::chat_component::{Component, list_elements};
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::physics::movement::mth_sin;
@@ -864,7 +864,6 @@ mod tests {
     use simdnbt::owned::{NbtList, NbtTag};
 
     use super::*;
-    use crate::chat_component::ComponentText;
 
     /// A gateway's data sets its age; new data keeps the cooldown its block
     /// event started, which ticks down as the age ticks up.
@@ -938,8 +937,14 @@ mod tests {
         );
         let texts = SignTexts::from_nbt(&nbt);
         let front = &texts.front;
-        assert_eq!(front.messages[0].plain_text(), "Hello");
-        assert_eq!(front.messages[1].plain_text(), "Gold");
+        assert_eq!(
+            crate::world::block::cit::plain_text(&front.messages[0]),
+            "Hello"
+        );
+        assert_eq!(
+            crate::world::block::cit::plain_text(&front.messages[1]),
+            "Gold"
+        );
         assert_eq!(front.text_color(), 0xFF0000);
         assert!(front.has_glowing_text);
         assert_eq!(front.ink_color(), 0xFF0000);
@@ -949,7 +954,7 @@ mod tests {
                 .back
                 .messages
                 .iter()
-                .all(|m| m.plain_text().is_empty())
+                .all(|m| crate::world::block::cit::plain_text(&m).is_empty())
         );
         assert!(texts.back.is_black());
     }
@@ -963,8 +968,8 @@ mod tests {
         let unknown_dye = face(vec![string("a"); 4], vec![("color", string("teal"))]);
         nbt.insert("back_text", NbtTag::Compound(unknown_dye));
         let texts = SignTexts::from_nbt(&nbt);
-        assert!(texts.front.messages[0].plain_text().is_empty());
-        assert!(texts.back.messages[0].plain_text().is_empty());
+        assert!(crate::world::block::cit::plain_text(&texts.front.messages[0]).is_empty());
+        assert!(crate::world::block::cit::plain_text(&texts.back.messages[0]).is_empty());
     }
 
     #[test]

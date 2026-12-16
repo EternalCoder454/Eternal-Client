@@ -44,6 +44,8 @@ mod particle_probe;
 mod physics;
 mod player;
 mod plugins;
+mod scoreboard; // Eternal
+mod text_span; // Eternal
 use eternal_world::position; // Eternal: in eternal-world (2026-12-15)
 mod recipe;
 mod renderer;

@@ -20,6 +20,7 @@ pub mod action;
 pub mod controls;
 pub mod input_key;
 // Eternal: InvMove, walking with an inventory open.
+mod game_controls; // Eternal
 pub mod inv_move;
 pub mod key_bindings;
 mod metadata;
@@ -31,14 +32,8 @@ pub use input_key::InputKey;
 pub use key_bindings::KeyBindings;
 pub use metadata::{ActionId, BindingMetadata, DisplayText, NOT_BOUND, StringId};
 
-/// Left-stick deflection past which a direction counts as a digital press.
-pub const STICK_MOVEMENT_THRESHOLD: f32 = 0.25;
-
-/// Convert gilrs left-stick axes into vanilla movement axes: X is `xxa`
-/// (positive left, negative right) and Y is `zza` (positive forward).
-pub(crate) fn gamepad_movement_axes(analog: glam::Vec2) -> glam::Vec2 {
-    glam::vec2(-analog.x, analog.y)
-}
+// Eternal: these two are in physics::controls (2026-12-15 crate split).
+pub use crate::physics::controls::{STICK_MOVEMENT_THRESHOLD, gamepad_movement_axes};
 
 /// Value in milliseconds for how long the controller should rumble to be only
 /// an "instant".

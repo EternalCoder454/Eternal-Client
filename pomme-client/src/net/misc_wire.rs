@@ -9,72 +9,11 @@ use pomme_protocol::codec::{DecodeResult, Reader};
 
 use super::NetworkEvent;
 use super::handler::send_ordered;
-use crate::chat_component::ComponentText;
+// Eternal: the events are in `server_event` (2026-12-15 crate split).
+pub use super::server_event::{CompletionAction, LookTarget, RespawnData, ServerEvent};
 use crate::position::BlockPos;
 
 const MAX_STRING: usize = 32767;
-
-/// Where `player_look_at` aims.
-#[derive(Clone, Debug, PartialEq)]
-pub enum LookTarget {
-    Position([f64; 3]),
-    /// An entity, at its feet or eyes (`toAnchor`), with the packet's
-    /// position as the fallback if the entity is unknown.
-    Entity {
-        id: i32,
-        eyes: bool,
-        fallback: [f64; 3],
-    },
-}
-
-/// `ClientboundCustomChatCompletionsPacket.Action`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CompletionAction {
-    Add,
-    Remove,
-    Set,
-}
-
-/// `LevelData.RespawnData`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RespawnData {
-    pub dimension: String,
-    pub pos: BlockPos,
-    pub yaw: f32,
-    pub pitch: f32,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ServerEvent {
-    BlockDestruction {
-        breaker: i32,
-        pos: BlockPos,
-        progress: i8,
-    },
-    EntityLink {
-        source: i32,
-        dest: i32,
-    },
-    LookAt {
-        from_eyes: bool,
-        target: LookTarget,
-    },
-    DefaultSpawn(RespawnData),
-    Difficulty {
-        difficulty: u8,
-        locked: bool,
-    },
-    GameRules(Vec<(String, String)>),
-    ServerData {
-        motd: String,
-        icon: Option<Vec<u8>>,
-    },
-    SelectAdvancementsTab(String),
-    CustomCompletions {
-        action: CompletionAction,
-        entries: Vec<String>,
-    },
-}
 
 /// Decodes one of these packets; `None` for any other packet.
 pub(super) fn handle_raw_misc_packet(
@@ -142,7 +81,7 @@ pub(crate) fn read_server_event(name: &str, r: &mut Reader) -> Option<DecodeResu
         })(),
         "server_data" => (|| {
             let motd = match super::chat::read_component(r.nbt()?, &mut 0) {
-                Ok(c) => c.plain_text(),
+                Ok(c) => crate::world::block::cit::plain_text(&c),
                 Err(_) => String::new(),
             };
             let icon = r.optional(|r| Ok(r.byte_array(usize::MAX)?.to_vec()))?;

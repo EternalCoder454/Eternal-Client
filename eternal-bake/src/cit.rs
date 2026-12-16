@@ -206,11 +206,16 @@ impl pomme_text::Resolver for Untranslated {
 }
 
 fn plain(text: &pomme_item::components::Text) -> Option<String> {
-    let component = text.component()?;
-    Some(match PLAIN_TEXT.get() {
-        Some(plain_text) => plain_text(&component),
+    Some(plain_text(&text.component()?))
+}
+
+/// A component's text in the client's language once it set the hook
+/// ([`set_plain_text`]); translation keys and key binds as they are before.
+pub fn plain_text(component: &pomme_text::Component) -> String {
+    match PLAIN_TEXT.get() {
+        Some(plain_text) => plain_text(component),
         None => component.plain_text_with(&Untranslated),
-    })
+    }
 }
 
 fn tag_strings(tag: &NbtTag, out: &mut Vec<String>) {

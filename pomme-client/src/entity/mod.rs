@@ -1,5 +1,8 @@
 pub mod boat;
 pub mod body_rotation;
+pub mod render_data; // Eternal
+pub mod variants; // Eternal
+pub mod view_distance; // Eternal
 pub use eternal_core::components; // Eternal: its own crate (2026-12-15)
 pub mod creaking;
 pub mod dimensions;
@@ -38,17 +41,15 @@ use simdnbt::owned::NbtCompound;
 
 use crate::attribute::AttributeMap;
 use crate::entity::components::{LookDirection, Position};
+use crate::entity::render_data::{ARMOR_SLOTS, ArmorRenderInfo, armor_render_info};
+use crate::entity::variants::named_variant_index;
 use crate::entity::villager::{VillagerKind, VillagerProfession};
-use crate::net::handler::named_variant_index;
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::physics::aabb::Aabb;
 use crate::physics::block_shape::CollisionContext;
 use crate::physics::collision::resolve_collision;
 use crate::position::{BlockPos, ChunkPos};
-use crate::renderer::pipelines::entity_renderer::{
-    ARMOR_SLOTS, ArmorRenderInfo, armor_render_info,
-};
 use crate::world::block::{BlockStateTable, FluidKind};
 use crate::world::chunk::ChunkStore;
 
@@ -1066,7 +1067,7 @@ pub struct LivingEntity {
     pub death_time: u32,
     pub age_in_ticks: u32,
     pub custom_name: Option<String>,
-    pub custom_name_spans: Option<Vec<crate::ui::text::TextSpan>>,
+    pub custom_name_spans: Option<Vec<crate::text_span::TextSpan>>,
     pub custom_name_visible: bool,
     /// Mob is targeting/attacking (metadata mob-flags bit 0x04). Raises
     /// zombie/skeleton arms.
@@ -1491,7 +1492,7 @@ impl LivingEntity {
             // reads it before the metadata arrives.
             health: default_health,
             max_health: default_health,
-            camera_distance: crate::renderer::camera::THIRD_PERSON_DISTANCE,
+            camera_distance: crate::player::THIRD_PERSON_DISTANCE,
             attributes: AttributeMap::default(),
             interested_angle: 0.0,
             prev_interested_angle: 0.0,
@@ -1785,15 +1786,9 @@ impl LivingEntity {
             // `ArmorStand.MARKER_DIMENSIONS`.
             0.0
         } else if let Some(size) = self.size_scale() {
-            crate::renderer::pipelines::entity_renderer::standing_eye_height(
-                self.entity_type,
-                false,
-            ) * size
+            crate::entity::render_data::standing_eye_height(self.entity_type, false) * size
         } else {
-            crate::renderer::pipelines::entity_renderer::standing_eye_height(
-                self.entity_type,
-                self.is_baby,
-            )
+            crate::entity::render_data::standing_eye_height(self.entity_type, self.is_baby)
         };
         self.prev_position.lerp(self.position, f64::from(partial))
             + DVec3::new(0.0, f64::from(eye * self.stand_height_scale()), 0.0)
@@ -1821,9 +1816,7 @@ impl LivingEntity {
     // TODO: poses Pomme doesn't track for other entities (swimming, gliding,
     // a goat's long jump), which change the dimensions too.
     pub fn name_tag_height(&self) -> f32 {
-        let bounds = |baby| {
-            crate::renderer::pipelines::entity_renderer::entity_bounds(self.entity_type, baby).1
-        };
+        let bounds = |baby| crate::entity::render_data::entity_bounds(self.entity_type, baby).1;
         let is_player = self.entity_type == EntityKind::Player;
         // `LivingEntity.SLEEPING_DIMENSIONS` and a player's `Pose.DYING`, fixed
         // sizes the scale leaves alone.
@@ -3088,7 +3081,7 @@ impl EntityStore {
         &mut self,
         id: i32,
         name: Option<String>,
-        spans: Option<Vec<crate::ui::text::TextSpan>>,
+        spans: Option<Vec<crate::text_span::TextSpan>>,
     ) {
         if let Some(entity) = self.living.get_mut(&id) {
             entity.custom_name = name;
@@ -4017,7 +4010,7 @@ mod tests {
 
     #[test]
     fn unsynced_cats_are_black() {
-        let order = crate::renderer::pipelines::entity_renderer::CAT_VARIANT_ORDER;
+        let order = crate::entity::render_data::CAT_VARIANT_ORDER;
         assert_eq!(order[CAT_DEFAULT_VARIANT as usize], "black");
         let mut store = EntityStore::new();
         spawn(&mut store, 1, EntityKind::Cat, Position::default());

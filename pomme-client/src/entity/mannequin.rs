@@ -10,8 +10,8 @@
 
 use pomme_registry::builtin::EntityKind;
 
-use crate::ui::common::HeadProfile;
-use crate::ui::text::TextSpan;
+use crate::player::head_profile::HeadProfile;
+use crate::text_span::TextSpan;
 
 /// `Mannequin.DATA_PROFILE`'s index.
 pub const PROFILE_INDEX: u8 = 17;

@@ -16,8 +16,8 @@ use simdnbt::owned::NbtCompound;
 use crate::net::item_codec::SessionNames;
 use crate::net::registry_holder::RegistryHolder;
 use crate::physics::movement::mth_sin;
+use crate::player::head_profile::HeadProfile;
 use crate::position::BlockPos;
-use crate::ui::common::HeadProfile;
 use crate::world::block::block_registry::BlockRegistry;
 use crate::world::chunk::ChunkStore;
 

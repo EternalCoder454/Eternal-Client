@@ -1,18 +1,29 @@
+pub mod bundle; // Eternal
 pub mod click;
 // Eternal: server answers to predicted clicks.
 pub mod click_sync;
 pub mod default_skin;
 pub mod entity_interact;
 // Eternal: first-person hand heights (placement dip, item swap).
+pub mod hand_anim; // Eternal
 pub mod hand_height;
+pub mod head_profile; // Eternal
 pub mod interaction;
 pub mod inventory;
 pub mod item_cooldowns;
 pub mod menu_click;
+pub mod menu_rules; // Eternal
 // Eternal: place sounds for placements the client can't predict.
 pub mod place_watch;
 pub mod skin;
 pub mod tab_list;
+
+/// Vanilla `Attributes.CAMERA_DISTANCE`'s default (Eternal: from the
+/// camera, 2026-12-15 crate split).
+pub const THIRD_PERSON_DISTANCE: f32 = 4.0;
+
+/// Vanilla's double-tap sprint window, in ticks: Controls' default.
+pub const DEFAULT_SPRINT_WINDOW: u32 = 7;
 
 use glam::{dvec2, dvec3};
 use inventory::Inventory;
@@ -484,7 +495,7 @@ impl LocalPlayer {
             death_time: 0,
             absorption: 0.0,
             max_health: 20.0,
-            camera_distance: crate::renderer::camera::THIRD_PERSON_DISTANCE,
+            camera_distance: THIRD_PERSON_DISTANCE,
             attributes: AttributeMap::player(),
             hurt_time: 0,
             hurt_dir: 0.0,
@@ -506,7 +517,7 @@ impl LocalPlayer {
             auto_jump_enabled: true,
             auto_jump_time: 0,
             auto_jumping: false,
-            sprint_window: u32::from(crate::app::input::ControlOptions::default().sprint_window),
+            sprint_window: DEFAULT_SPRINT_WINDOW,
             jump_riding_ticks: 0,
             jump_riding_scale: 0.0,
             abilities_dirty: false,

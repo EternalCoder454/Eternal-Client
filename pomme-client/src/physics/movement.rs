@@ -10,8 +10,8 @@ use super::block_shape::CollisionContext;
 use super::collision::{
     CollisionWorld, find_supporting_block, no_collision, resolve_collision, state_boxes,
 };
+use super::controls::{Control, HeldControls, PlayerControls, STICK_MOVEMENT_THRESHOLD};
 use super::movement_sound;
-use crate::app::input::{self, InputState};
 use crate::attribute::AttributeKind;
 use crate::entity::components::Velocity;
 use crate::mob_effect::JUMP_BOOST;
@@ -71,7 +71,7 @@ pub struct Vehicle {
 
 pub fn tick(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     use_speed_multiplier: f32,
@@ -90,7 +90,7 @@ pub fn tick(
     if player.auto_jumping {
         player.auto_jump_time -= 1;
     }
-    let raw_jump_held = input.performing_action(input::Action::Jump) || player.auto_jumping;
+    let raw_jump_held = input.performing_action(Control::Jump) || player.auto_jumping;
     movement_sound::advance_tick(&mut player.movement_sounds);
 
     // `Player.tick` snapshots `wasUnderwater` before `Entity.baseTick`
@@ -156,16 +156,14 @@ pub fn tick(
     player.was_fall_flying = player.fall_flying;
 
     // `LocalPlayer.aiStep`'s `goDownInWater`, before the living jump.
-    if player.in_water
-        && input.performing_action(input::Action::Sneak)
-        && player.is_affected_by_fluids()
+    if player.in_water && input.performing_action(Control::Sneak) && player.is_affected_by_fluids()
     {
         player.velocity.y -= f64::from(LIQUID_JUMP_ACCELERATION);
     }
 
     if player.flying {
         let mut input_ya = 0.0f32;
-        if input.performing_action(input::Action::Sneak) {
+        if input.performing_action(Control::Sneak) {
             input_ya -= 1.0;
         }
         if raw_jump_held {
@@ -227,23 +225,18 @@ pub fn tick(
         sin_y_rot,
         cos_y_rot,
     );
-    step_on_block(
-        player,
-        world,
-        tags,
-        input.performing_action(input::Action::Sneak),
-    );
+    step_on_block(player, world, tags, input.performing_action(Control::Sneak));
 
     stop_flying_on_ground(player);
     // `LivingEntity.tick`'s `applyEffectsFromBlocks`, after `aiStep`.
-    apply_inside_block_effects(player, world, input.performing_action(input::Action::Sneak));
+    apply_inside_block_effects(player, world, input.performing_action(Control::Sneak));
 
     // `Player.updatePlayerPose` runs after movement, so the new pose applies
     // from next tick.
     update_player_pose(player, input, world, is_passenger);
 
     player.was_forward_pressed = forward_pressed;
-    player.was_shift_pressed = input.performing_action(input::Action::Sneak);
+    player.was_shift_pressed = input.performing_action(Control::Sneak);
     player.was_jump_pressed = raw_jump_held;
     // `LivingEntity.tick`, after `aiStep`.
     player.fall_fly_ticks =
@@ -291,7 +284,7 @@ fn apply_living_immobility(
 #[allow(clippy::too_many_arguments)]
 fn travel(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -368,7 +361,7 @@ fn try_to_start_fall_flying(player: &mut LocalPlayer, is_passenger: bool, select
 #[allow(clippy::too_many_arguments)]
 fn travel_fall_flying(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -476,7 +469,7 @@ pub fn tick_dead(
     // Local players enter death through SetHealth; entity event 3 intentionally
     // skips LivingEntity.die for players, so the current ordinary player pose
     // remains authoritative until Player.updatePlayerPose runs at tick end.
-    let neutral = InputState::released();
+    let neutral = HeldControls::default();
     let vehicle = is_passenger.then_some(Vehicle { jumpable: false });
     update_sprint_state(player, &neutral, false, false, vehicle);
     player.update_water_state(world.chunks, world.block_state_table, tags, is_passenger);
@@ -670,7 +663,7 @@ pub(crate) fn on_climbable(
 #[allow(clippy::too_many_arguments)]
 fn tick_land(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -700,12 +693,7 @@ fn tick_land(
     let accel = friction_influenced_speed(movement_speed(player), player, block_friction);
     move_relative(player, forward, strafe, accel, sin_y_rot, cos_y_rot);
 
-    handle_on_climbable(
-        player,
-        world,
-        tags,
-        input.performing_action(input::Action::Sneak),
-    );
+    handle_on_climbable(player, world, tags, input.performing_action(Control::Sneak));
 
     apply_collision(
         player,
@@ -720,7 +708,7 @@ fn tick_land(
     );
 
     // Powder snow climbs too, for a player it holds up.
-    if (player.horizontal_collision || input.performing_action(input::Action::Jump))
+    if (player.horizontal_collision || input.performing_action(Control::Jump))
         && (on_climbable(player, world.chunks, world.block_state_table, tags)
             || (player.was_in_powder_snow && player.inventory.wears_leather_boots()))
     {
@@ -779,7 +767,7 @@ fn water_falling_adjusted_y(
 #[allow(clippy::too_many_arguments)]
 fn tick_water(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -801,7 +789,7 @@ fn tick_water(
             ))
             .fluid();
         if target_vy <= 0.0
-            || input.performing_action(input::Action::Jump)
+            || input.performing_action(Control::Jump)
             || surface_fluid.kind != FluidKind::Empty
         {
             let boost = if target_vy < -0.2 { 0.085 } else { 0.06 };
@@ -884,16 +872,16 @@ fn fluid_jump_threshold(player: &LocalPlayer) -> f64 {
 /// a ledge at the surface hops onto it.
 fn jump_out_of_fluid(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     old_y: f64,
 ) {
-    let jumping = input.performing_action(input::Action::Jump) || player.auto_jumping;
+    let jumping = input.performing_action(Control::Jump) || player.auto_jumping;
     if !(jumping || player.swimming) || !player.horizontal_collision {
         return;
     }
     let y_offset = player.velocity.y + f64::from(FLUID_STEP_PROBE) - player.position.y + old_y;
-    let ctx = collision_context(player, input.performing_action(input::Action::Sneak));
+    let ctx = collision_context(player, input.performing_action(Control::Sneak));
     let probe = player
         .bounding_box()
         .offset(dvec3(player.velocity.x, y_offset, player.velocity.z));
@@ -906,7 +894,7 @@ fn jump_out_of_fluid(
 #[allow(clippy::too_many_arguments)]
 fn tick_lava(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -997,7 +985,7 @@ fn contains_any_liquid(world: CollisionWorld<'_>, aabb: &Aabb) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn apply_collision(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
@@ -1016,7 +1004,7 @@ fn apply_collision(
         return;
     }
     let aabb = player.bounding_box();
-    let shift_down = input.performing_action(input::Action::Sneak);
+    let shift_down = input.performing_action(Control::Sneak);
     let ctx = collision_context(player, shift_down);
     // `Entity.move`: what the last tick's cobweb or powder snow stuck the
     // player in scales this move once, and stops it.
@@ -1217,14 +1205,14 @@ fn swept_overlap(from: DVec3, to: DVec3, low: DVec3, high: DVec3, shape: &Aabb) 
 /// starts a jump for the next tick. `(xa, za)` is the move just made.
 fn update_auto_jump(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     tags: &BlockTags,
     is_passenger: bool,
     (xa, za): (f32, f32),
     (sin_y_rot, cos_y_rot): (f32, f32),
 ) {
-    let shift_down = input.performing_action(input::Action::Sneak);
+    let shift_down = input.performing_action(Control::Sneak);
     let (move_x, move_y) = move_vector(input);
     // `canAutoJump`.
     if !player.auto_jump_enabled
@@ -1496,7 +1484,7 @@ pub(crate) fn restitute_after_collisions(
 
 fn update_sprint_state(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     forward_pressed: bool,
     slow_due_to_using_item: bool,
     vehicle: Option<Vehicle>,
@@ -1506,11 +1494,11 @@ fn update_sprint_state(
     if player.sprint_toggle_timer > 0 {
         player.sprint_toggle_timer -= 1;
     }
-    let current_shift = input.performing_action(input::Action::Sneak);
-    let current_backward = input.action_held(input::Action::Backward)
+    let current_shift = input.performing_action(Control::Sneak);
+    let current_backward = input.action_held(Control::Backward)
         || input
             .analog_movement_axes()
-            .map(|vec| vec.y < -input::STICK_MOVEMENT_THRESHOLD)
+            .map(|vec| vec.y < -STICK_MOVEMENT_THRESHOLD)
             .unwrap_or(false);
     if player.was_shift_pressed || slow_due_to_using_item && vehicle.is_none() || current_backward {
         player.sprint_toggle_timer = 0;
@@ -1541,7 +1529,7 @@ fn update_sprint_state(
                 player.sprint_toggle_timer = player.sprint_window;
             }
         }
-        if input.performing_action(input::Action::Sprint) {
+        if input.performing_action(Control::Sprint) {
             player.set_sprinting(true);
         }
     }
@@ -1591,11 +1579,11 @@ fn update_movement_crouching_state(
 // Sleeping isn't simulated.
 fn update_player_pose(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     world: CollisionWorld<'_>,
     is_passenger: bool,
 ) {
-    let descending = input.performing_action(input::Action::Sneak);
+    let descending = input.performing_action(Control::Sneak);
     if !can_fit_with_height(world, player, crate::player::SWIMMING_HEIGHT, descending) {
         return;
     }
@@ -2038,22 +2026,22 @@ fn is_moving_slowly(player: &LocalPlayer) -> bool {
 
 /// `ClientInput.moveVector` as `(left, forward)`. Pomme's analog stick is
 /// already clamped to unit length; keys normalize like `KeyboardInput.tick`.
-fn move_vector(input: &InputState) -> (f32, f32) {
+fn move_vector(input: &dyn PlayerControls) -> (f32, f32) {
     if let Some(analog) = input.analog_movement_axes() {
         (analog.x, analog.y)
     } else {
         let mut forward = 0.0_f32;
         let mut strafe = 0.0_f32;
-        if input.action_held(input::Action::Forward) {
+        if input.action_held(Control::Forward) {
             forward += 1.0;
         }
-        if input.action_held(input::Action::Backward) {
+        if input.action_held(Control::Backward) {
             forward -= 1.0;
         }
-        if input.action_held(input::Action::StrafeLeft) {
+        if input.action_held(Control::StrafeLeft) {
             strafe += 1.0;
         }
-        if input.action_held(input::Action::StrafeRight) {
+        if input.action_held(Control::StrafeRight) {
             strafe -= 1.0;
         }
         normalize_vec2(strafe, forward)
@@ -2061,13 +2049,13 @@ fn move_vector(input: &InputState) -> (f32, f32) {
 }
 
 /// `ClientInput.hasForwardImpulse`.
-fn has_forward_impulse(input: &InputState) -> bool {
+fn has_forward_impulse(input: &dyn PlayerControls) -> bool {
     move_vector(input).1 > 1.0e-5
 }
 
 /// `strafe` follows vanilla xxa: positive is left.
 fn movement_input(
-    input: &InputState,
+    input: &dyn PlayerControls,
     sneaking_speed: Option<f32>,
     use_speed_multiplier: f32,
 ) -> (f32, f32) {
@@ -2401,9 +2389,9 @@ fn fix_entity_within_piston_base(
 
 #[cfg(test)]
 mod tests {
-    use winit::keyboard::KeyCode;
 
     use super::*;
+    use crate::physics::controls::gamepad_movement_axes;
 
     /// The player's defaults for the attributes the physics reads.
     const GRAVITY: f64 = 0.08;
@@ -2693,7 +2681,7 @@ mod tests {
         player.position = dvec3(8.6, 64.5, 8.5).into();
         player.velocity = Velocity::new(0.5, -0.7, -0.5);
         player.fall_distance = 12.0;
-        let neutral = InputState::released();
+        let neutral = HeldControls::default();
 
         tick_land(
             &mut player,
@@ -2727,7 +2715,7 @@ mod tests {
         let mut player = LocalPlayer::new();
         player.position = dvec3(8.6, 64.0, 8.5).into();
         player.velocity = Velocity::new(0.5, 0.0, 0.0);
-        let neutral = InputState::released();
+        let neutral = HeldControls::default();
 
         tick_water(
             &mut player,
@@ -2825,11 +2813,11 @@ mod tests {
         let mut plain = LocalPlayer::new();
         plain.position = shifted.position;
 
-        let mut shift_input = InputState::released();
-        shift_input.set_key_pressed_for_test(KeyCode::KeyW, true);
-        shift_input.set_key_pressed_for_test(KeyCode::ShiftLeft, true);
-        let mut plain_input = InputState::released();
-        plain_input.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut shift_input = HeldControls::default();
+        shift_input.press(Control::Forward);
+        shift_input.press(Control::Sneak);
+        let mut plain_input = HeldControls::default();
+        plain_input.press(Control::Forward);
 
         tick(
             &mut shifted,
@@ -2939,8 +2927,8 @@ mod tests {
         // One block of headroom: swimming fits, crouching doesn't.
         let stone = BlockStateTable::native().find_state("stone", &[]);
         chunks.set_block_state(8, 65, 8, stone, BlockStateTable::native());
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::ShiftLeft, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Sneak);
         update_player_pose(
             &mut player,
             &input,
@@ -3009,9 +2997,9 @@ mod tests {
         player.eyes_in_water = true;
         player.food = 20;
 
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
-        input.set_key_pressed_for_test(KeyCode::ShiftLeft, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
+        input.press(Control::Sneak);
         let anim = BlockEntityAnimStore::default();
 
         tick(
@@ -3080,8 +3068,8 @@ mod tests {
             "Pose.SWIMMING outside water is vanilla isVisuallyCrawling()"
         );
 
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
         let slowed = is_moving_slowly(&player).then(|| sneaking_speed(&player));
         let (slowed_forward, _) = movement_input(&input, slowed, 1.0);
         let (full_forward, _) = movement_input(&input, None, 1.0);
@@ -3128,7 +3116,7 @@ mod tests {
         dry_player.velocity = Velocity::new(0.08, 0.0, 0.0);
         dry_player.on_ground = true;
 
-        let neutral = InputState::released();
+        let neutral = HeldControls::default();
         tick_land(
             &mut wet_player,
             &neutral,
@@ -3222,7 +3210,7 @@ mod tests {
         player.horizontal_collision = true;
         player.minor_horizontal_collision = false;
 
-        let released = InputState::released();
+        let released = HeldControls::default();
         player.on_ground = true;
         update_sprint_state(&mut player, &released, false, false, None);
         assert!(
@@ -3237,8 +3225,8 @@ mod tests {
             "airborne swim sprint stops when forward input is lost"
         );
 
-        let mut descending = InputState::released();
-        descending.set_key_pressed_for_test(KeyCode::ShiftLeft, true);
+        let mut descending = HeldControls::default();
+        descending.press(Control::Sneak);
         player.set_sprinting(true);
         update_sprint_state(&mut player, &descending, false, false, None);
         assert!(
@@ -3254,8 +3242,8 @@ mod tests {
         player.sprint_toggle_timer = 4;
         player.was_shift_pressed = true;
 
-        let mut forward = InputState::released();
-        forward.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut forward = HeldControls::default();
+        forward.press(Control::Forward);
         update_sprint_state(&mut player, &forward, true, false, None);
         assert_eq!(
             player.sprint_toggle_timer, player.sprint_window,
@@ -3266,16 +3254,16 @@ mod tests {
         player.sprint_toggle_timer = 4;
         player.was_shift_pressed = false;
         player.was_forward_pressed = true;
-        let mut backward = InputState::released();
-        backward.set_key_pressed_for_test(KeyCode::KeyS, true);
+        let mut backward = HeldControls::default();
+        backward.press(Control::Backward);
         update_sprint_state(&mut player, &backward, false, false, None);
         assert_eq!(player.sprint_toggle_timer, 0);
     }
 
     #[test]
     fn the_double_tap_arms_for_the_sprint_window_and_never_at_zero() {
-        let mut forward = InputState::released();
-        forward.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut forward = HeldControls::default();
+        forward.press(Control::Forward);
         for (window, sprints) in [(3, true), (0, false)] {
             let mut player = LocalPlayer::new();
             player.food = 20;
@@ -3292,7 +3280,7 @@ mod tests {
 
     /// A stone floor at y 63 around a player standing on it at (8.5, 8.5),
     /// facing and walking south, with auto-jump on.
-    fn auto_jump_scene() -> (ChunkStore, LocalPlayer, InputState) {
+    fn auto_jump_scene() -> (ChunkStore, LocalPlayer, HeldControls) {
         let chunks = ChunkStore::with_origin_chunk();
         for x in 5..=11 {
             for z in 5..=13 {
@@ -3302,8 +3290,8 @@ mod tests {
         let mut player = LocalPlayer::new();
         player.position = dvec3(8.5, 64.0, 8.5).into();
         player.on_ground = true;
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
         (chunks, player, input)
     }
 
@@ -3322,7 +3310,11 @@ mod tests {
     }
 
     /// Whether a step south of 0.1 starts an auto-jump.
-    fn starts_auto_jump(chunks: &ChunkStore, player: &mut LocalPlayer, input: &InputState) -> bool {
+    fn starts_auto_jump(
+        chunks: &ChunkStore,
+        player: &mut LocalPlayer,
+        input: &dyn PlayerControls,
+    ) -> bool {
         let (sin, cos) = vanilla_yaw_sin_cos(player.look_dir.y_rot_deg());
         update_auto_jump(
             player,
@@ -3361,11 +3353,11 @@ mod tests {
         assert!(!starts_auto_jump(&chunks, &mut airborne, &input));
 
         let mut sneaking = input;
-        sneaking.set_key_pressed_for_test(KeyCode::ShiftLeft, true);
+        sneaking.press(Control::Sneak);
         let mut player = player;
         assert!(!starts_auto_jump(&chunks, &mut player, &sneaking));
 
-        let still = InputState::released();
+        let still = HeldControls::default();
         assert!(!starts_auto_jump(&chunks, &mut player, &still));
     }
 
@@ -3404,7 +3396,7 @@ mod tests {
         player.auto_jump_time = 1;
         tick(
             &mut player,
-            &InputState::released(),
+            &HeldControls::default(),
             test_world(&chunks, &anim),
             &BlockTags::default(),
             1.0,
@@ -3420,9 +3412,9 @@ mod tests {
 
     #[test]
     fn item_slowdown_blocks_start_but_does_not_cancel_existing_sprint() {
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
-        input.set_key_pressed_for_test(KeyCode::ControlLeft, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
+        input.press(Control::Sprint);
 
         let mut player = LocalPlayer::new();
         player.food = 20;
@@ -3440,9 +3432,9 @@ mod tests {
 
     #[test]
     fn shallow_water_stops_existing_run_sprint_even_while_sprint_key_is_held() {
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
-        input.set_key_pressed_for_test(KeyCode::ControlLeft, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
+        input.press(Control::Sprint);
 
         let mut player = LocalPlayer::new();
         player.set_sprinting(true);
@@ -3461,7 +3453,7 @@ mod tests {
 
     #[test]
     fn previous_hard_wall_collision_stops_run_sprint_but_minor_collision_does_not() {
-        let input = InputState::released();
+        let input = HeldControls::default();
         let mut player = LocalPlayer::new();
         player.set_sprinting(true);
         player.was_forward_pressed = true;
@@ -3485,19 +3477,19 @@ mod tests {
 
     #[test]
     fn gamepad_horizontal_axis_matches_vanilla_strafe_sign() {
-        let analog = input::gamepad_movement_axes(glam::vec2(-1.0, 0.0));
+        let analog = gamepad_movement_axes(glam::vec2(-1.0, 0.0));
         assert_eq!(analog, glam::vec2(1.0, 0.0));
         let (sin, cos) = vanilla_yaw_sin_cos(0.0);
         let (dx, dz) = movement_delta(analog.y, analog.x, 1.0, sin, cos);
         assert_eq!((dx, dz), (1.0, 0.0));
 
-        let analog = input::gamepad_movement_axes(glam::vec2(1.0, 0.0));
+        let analog = gamepad_movement_axes(glam::vec2(1.0, 0.0));
         assert_eq!(analog, glam::vec2(-1.0, 0.0));
         let (dx, dz) = movement_delta(analog.y, analog.x, 1.0, sin, cos);
         assert_eq!((dx, dz), (-1.0, 0.0));
 
         assert_eq!(
-            input::gamepad_movement_axes(glam::vec2(-0.6, 0.8)),
+            gamepad_movement_axes(glam::vec2(-0.6, 0.8)),
             glam::vec2(0.6, 0.8)
         );
     }
@@ -3549,7 +3541,7 @@ mod tests {
         let chunks = ChunkStore::new(2);
         tick(
             &mut player,
-            &InputState::released(),
+            &HeldControls::default(),
             test_world(&chunks, &BlockEntityAnimStore::default()),
             &BlockTags::default(),
             1.0,
@@ -3630,39 +3622,11 @@ mod tests {
 
     #[test]
     fn forward_and_backward_cancel_the_forward_impulse() {
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Forward);
         assert!(has_forward_impulse(&input));
-        input.set_key_pressed_for_test(KeyCode::KeyS, true);
+        input.press(Control::Backward);
         assert!(!has_forward_impulse(&input));
-    }
-
-    #[test]
-    fn rebound_movement_replaces_defaults_and_cancels_forward_impulse() {
-        let mut input = InputState::released();
-        input.key_bindings.set(
-            input::Action::Forward,
-            vec![input::InputKey::Keyboard(KeyCode::KeyI)],
-        );
-        input.key_bindings.set(
-            input::Action::Backward,
-            vec![input::InputKey::Keyboard(KeyCode::KeyK)],
-        );
-        input.set_key_pressed_for_test(KeyCode::KeyW, true);
-        assert_eq!(movement_input(&input, None, 1.0), (0.0, 0.0));
-
-        input.set_key_pressed_for_test(KeyCode::KeyI, true);
-        assert_eq!(movement_input(&input, None, 1.0), (INPUT_DAMPING, 0.0));
-        assert!(has_forward_impulse(&input));
-        input.set_key_pressed_for_test(KeyCode::KeyK, true);
-        assert_eq!(movement_input(&input, None, 1.0), (0.0, 0.0));
-        assert!(!has_forward_impulse(&input));
-
-        let mut player = LocalPlayer::new();
-        player.sprint_toggle_timer = 4;
-        player.was_forward_pressed = true;
-        update_sprint_state(&mut player, &input, false, false, None);
-        assert_eq!(player.sprint_toggle_timer, 0);
     }
 
     #[test]
@@ -3680,8 +3644,8 @@ mod tests {
         player.on_ground = true;
         player.may_fly = true;
         player.jump_trigger_time = 5;
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::Space, true);
+        let mut input = HeldControls::default();
+        input.press(Control::Jump);
 
         tick(
             &mut player,
@@ -3717,7 +3681,7 @@ mod tests {
 
         tick(
             &mut player,
-            &InputState::released(),
+            &HeldControls::default(),
             test_world(&chunks, &BlockEntityAnimStore::default()),
             &BlockTags::default(),
             1.0,
@@ -3910,8 +3874,10 @@ mod tests {
     }
 
     fn tick_in(player: &mut LocalPlayer, chunks: &ChunkStore, tags: &BlockTags, jump: bool) {
-        let mut input = InputState::released();
-        input.set_key_pressed_for_test(KeyCode::Space, jump);
+        let mut input = HeldControls::default();
+        if jump {
+            input.press(Control::Jump);
+        }
         tick(
             player,
             &input,

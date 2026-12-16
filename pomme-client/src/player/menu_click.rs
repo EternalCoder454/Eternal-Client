@@ -41,8 +41,8 @@ const MERCHANT_RESULT_SLOT: usize = 2;
 const BREWING_POTION_INPUTS: &str = "minecraft:brewing_potion_inputs";
 const BREWING_FUEL: &str = "minecraft:brewing_fuel";
 
-const BREWING_INGREDIENT_SLOT: usize = crate::ui::brewing_stand::SLOT_INGREDIENT as usize;
-const BREWING_FUEL_SLOT: usize = crate::ui::brewing_stand::SLOT_FUEL as usize;
+const BREWING_INGREDIENT_SLOT: usize = crate::player::menu_rules::SLOT_INGREDIENT as usize;
+const BREWING_FUEL_SLOT: usize = crate::player::menu_rules::SLOT_FUEL as usize;
 
 /// 26.2's reagents: every ingredient `PotionBrewing.addVanillaMixes` adds,
 /// which the client builds itself (`PotionBrewing.bootstrap`).
@@ -384,16 +384,16 @@ impl ContainerKind<'_> {
             (Self::Stonecutter(_), STONECUTTER_RESULT_SLOT) => false,
             (Self::Merchant, MERCHANT_RESULT_SLOT) => false,
             (Self::Grindstone | Self::CartographyTable, 2) | (Self::Loom, 3) => false,
-            (Self::Beacon, 0) => crate::ui::workstation::is_beacon_payment(item.kind),
-            (Self::Grindstone, 0 | 1) => crate::ui::workstation::grindstone_accepts(item),
+            (Self::Beacon, 0) => crate::player::menu_rules::is_beacon_payment(item.kind),
+            (Self::Grindstone, 0 | 1) => crate::player::menu_rules::grindstone_accepts(item),
             (Self::CartographyTable, 0) => item.kind == ItemKind::FilledMap,
             (Self::CartographyTable, 1) => matches!(
                 item.kind,
                 ItemKind::Paper | ItemKind::Map | ItemKind::GlassPane
             ),
-            (Self::Loom, 0) => crate::ui::workstation::is_banner(item.kind),
+            (Self::Loom, 0) => crate::player::menu_rules::is_banner(item.kind),
             (Self::Loom, 1) => item.component::<pomme_item::components::Dye>().is_some(),
-            (Self::Loom, 2) => crate::ui::workstation::is_banner_pattern(item.kind),
+            (Self::Loom, 2) => crate::player::menu_rules::is_banner_pattern(item.kind),
             (Self::Mount { entity, .. }, 0 | 1) => {
                 item.component::<Equippable>().is_some_and(|equippable| {
                     equippable.slot
@@ -430,7 +430,7 @@ pub struct BundleClick {
     /// The hovered bundle's slot and selected entry; cleared when the click
     /// resets it (`removeOne`, `toggleSelectedItem(-1)`).
     pub selection: Option<(u16, i32)>,
-    pub sound: Option<crate::ui::bundle::Sound>,
+    pub sound: Option<crate::player::bundle::Sound>,
 }
 
 /// Whether vanilla `doClick` drops an item for `op` (`player.drop`): a click
@@ -784,8 +784,8 @@ fn pickup_click(
 fn bundle_contents(stack: &ItemStack) -> Option<BundleContents> {
     stack
         .as_present()
-        .filter(|d| crate::ui::bundle::is_bundle(d))
-        .and_then(crate::ui::bundle::contents)
+        .filter(|d| crate::player::bundle::is_bundle(d))
+        .and_then(crate::player::bundle::contents)
 }
 
 /// Vanilla `BundleItem.overrideStackedOnOther`: the carried bundle clicked on
@@ -798,7 +798,7 @@ fn stacked_on_other(
     primary: bool,
     bundle: &mut BundleClick,
 ) -> bool {
-    use crate::ui::bundle::{NO_SELECTION, Sound, remove_one, try_insert};
+    use crate::player::bundle::{NO_SELECTION, Sound, remove_one, try_insert};
     let Some(mut contents) = bundle_contents(carried) else {
         return false;
     };
@@ -822,7 +822,7 @@ fn stacked_on_other(
     } else {
         return false;
     }
-    crate::ui::bundle::set_contents(carried, contents);
+    crate::player::bundle::set_contents(carried, contents);
     true
 }
 
@@ -836,7 +836,7 @@ fn other_stacked_on_me(
     primary: bool,
     bundle: &mut BundleClick,
 ) -> bool {
-    use crate::ui::bundle::{NO_SELECTION, Sound, remove_one, try_insert};
+    use crate::player::bundle::{NO_SELECTION, Sound, remove_one, try_insert};
     let Some(mut contents) = bundle_contents(slot) else {
         return false;
     };
@@ -866,7 +866,7 @@ fn other_stacked_on_me(
         bundle.selection = None;
     }
     if handled {
-        crate::ui::bundle::set_contents(slot, contents);
+        crate::player::bundle::set_contents(slot, contents);
     }
     handled
 }
@@ -878,7 +878,7 @@ fn try_transfer(
     contents: &mut BundleContents,
     slot: &mut ItemStack,
 ) -> i32 {
-    use crate::ui::bundle::{item_weight, max_amount_to_add, try_insert, weight};
+    use crate::player::bundle::{item_weight, max_amount_to_add, try_insert, weight};
     let Some(other) = slot.as_present() else {
         return 0;
     };
@@ -1149,7 +1149,7 @@ fn stonecutter_quick_move(
     let accepted = recipes.zip(menu.get(s)).is_some_and(|(recipes, stack)| {
         stack
             .as_present()
-            .is_some_and(|item| crate::ui::recipe_book::stonecutter_accepts(recipes, item))
+            .is_some_and(|item| crate::recipe::stonecutter_accepts(recipes, item))
     });
     if accepted {
         move_item_stack_to(kind, menu, s, 0..1, false);
@@ -1168,7 +1168,7 @@ fn stonecutter_quick_move(
 // as changing nothing; vanilla still takes a bundle result with an empty
 // cursor.
 pub fn merchant_result_click(
-    trade: &mut crate::ui::merchant::MerchantState,
+    trade: &mut crate::trade::MerchantState,
     slots: &[ItemStack],
     cursor: &mut ItemStack,
     op: &ClickOperation,
@@ -1180,12 +1180,12 @@ pub fn merchant_result_click(
     }
     let mut menu = kind.build_menu(slots);
     // The result slot's `setChanged` re-fills it, then `onTake`.
-    let on_take = |trade: &mut crate::ui::merchant::MerchantState, menu: &mut Menu| {
+    let on_take = |trade: &mut crate::trade::MerchantState, menu: &mut Menu| {
         trade.update_sell_item(menu);
         trade.on_take(menu);
     };
     // `Slot.tryRemove`: the whole result.
-    let take = |trade: &mut crate::ui::merchant::MerchantState, menu: &mut Menu| {
+    let take = |trade: &mut crate::trade::MerchantState, menu: &mut Menu| {
         let stack = take_slot(menu, s);
         on_take(trade, menu);
         stack
@@ -1476,7 +1476,7 @@ fn with_count(mut data: ItemStackData, count: i32) -> ItemStack {
 #[cfg(test)]
 mod bundle_tests {
     use super::*;
-    use crate::ui::bundle::Sound;
+    use crate::player::bundle::Sound;
 
     fn bundle(items: Vec<ItemStack>) -> ItemStack {
         ItemStack::new(ItemKind::Bundle, 1).with(&BundleContents { items })

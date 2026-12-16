@@ -13,7 +13,6 @@ use pomme_protocol::wire;
 use pomme_registry::HolderSet;
 use pomme_registry::builtin::{DataComponentKind, EntityKind, ItemKind};
 
-use crate::app::input::{self, InputState};
 use crate::attribute::{AttributeKind, AttributeMap};
 use crate::audio::{AudioEngine, CATEGORY_BLOCKS, CATEGORY_PLAYERS, SoundRef};
 use crate::entity::components::{LookDirection, Position};
@@ -23,12 +22,13 @@ use crate::net::sender::PacketSender;
 use crate::particle::ParticleStore;
 use crate::physics::aabb::{self, Aabb, Axis, Face};
 use crate::physics::block_shape::{self, LocalBox};
+use crate::physics::controls::{Control, PlayerControls};
 use crate::player::entity_interact::{self, Clicker, Taken, Target};
+use crate::player::hand_anim::{EatAnim, HandRenderSelection, UseAnim};
 use crate::player::inventory::item_resource_name;
 use crate::player::item_cooldowns::ItemCooldowns;
 use crate::position::BlockPos;
 use crate::recipe::ItemTags;
-use crate::renderer::pipelines::held_item::{EatAnim, HandRenderSelection, UseAnim};
 use crate::tool::{LegacyMiningEnchantments, stack_tool, sword_instantly_mines_legacy};
 use crate::world::block::block_registry::BlockRegistry;
 use crate::world::block::model::Direction;
@@ -613,7 +613,7 @@ impl InteractionState {
     pub fn tick_actions(
         &mut self,
         block_registry: &BlockRegistry,
-        input: &InputState,
+        input: &dyn PlayerControls,
         clicks: Clicks,
         chunks: &ChunkStore,
         sender: &PacketSender,
@@ -664,13 +664,13 @@ impl InteractionState {
                     hands,
                     food,
                     creative,
-                    input.performing_action(input::Action::Sneak),
+                    input.performing_action(Control::Sneak),
                     entity_use,
                     effects,
                     dirty_chunks,
                 );
                 if success {
-                    let _ = input.weak_rumble_for_instant();
+                    input.weak_rumble_for_instant();
                 }
             };
         // Vanilla `handleKeybinds`: while an item is in use, letting go of
@@ -678,7 +678,7 @@ impl InteractionState {
         // the server's own timer) and the queued clicks are dropped.
         let mut instant_attack = false;
         if self.using_item.is_some() {
-            if !input.performing_action(input::Action::Use) {
+            if !input.performing_action(Control::Use) {
                 self.release_using_item(sender);
             }
         } else {
@@ -709,15 +709,13 @@ impl InteractionState {
             }
         }
         // Holding use repeats it every `rightClickDelay`.
-        if input.performing_action(input::Action::Use)
-            && self.use_delay == 0
-            && self.using_item.is_none()
+        if input.performing_action(Control::Use) && self.use_delay == 0 && self.using_item.is_none()
         {
             use_item(self, effects, &mut dirty_chunks);
         }
 
         // Vanilla `continueAttack(!instantAttack && keyAttack.isDown())`.
-        let attack_down = !instant_attack && input.performing_action(input::Action::Destroy);
+        let attack_down = !instant_attack && input.performing_action(Control::Destroy);
         if !attack_down {
             self.miss_time = 0;
         }
@@ -745,7 +743,7 @@ impl InteractionState {
         }
 
         if self.is_destroying {
-            let _ = input.strong_rumble_for_tick();
+            input.strong_rumble_for_tick();
         }
 
         dirty_chunks
@@ -841,7 +839,7 @@ impl InteractionState {
         chunks: &ChunkStore,
         sender: &PacketSender,
         audio: &AudioEngine,
-        input: &InputState,
+        input: &dyn PlayerControls,
         player_pos: DVec3,
         on_ground: bool,
         creative: bool,
@@ -872,7 +870,7 @@ impl InteractionState {
             Some(HitResult::Entity(hit)) => {
                 self.attack(sender, hit.entity_id, creative);
                 self.swing(sender);
-                let _ = input.weak_rumble_for_instant();
+                input.weak_rumble_for_instant();
                 return false;
             }
             Some(HitResult::Block(hit)) if !is_air(hit.block_pos) => hit,
@@ -1524,8 +1522,8 @@ impl InteractionState {
 
         // `BundleItem`: a 200-tick use. Its BUNDLE animation is the plain
         // swing pose, which `None` already draws.
-        if crate::ui::bundle::is_bundle(stack) {
-            if let Some(contents) = crate::ui::bundle::contents(stack) {
+        if crate::player::bundle::is_bundle(stack) {
+            if let Some(contents) = crate::player::bundle::contents(stack) {
                 self.using_item = Some(ActiveUse {
                     bundle: Some(contents.items.len()),
                     ..ActiveUse::new(hand, stack, ItemUseAnimation::None, 200)
@@ -1679,7 +1677,7 @@ impl InteractionState {
             || active.remaining < active.duration - 10 && active.remaining % 2 == 0;
         if active.bundle.is_some() && drop_tick {
             let held = held_stack
-                .and_then(crate::ui::bundle::contents)
+                .and_then(crate::player::bundle::contents)
                 .map_or(0, |c| c.items.len());
             let dropped = self
                 .using_item
@@ -1692,7 +1690,7 @@ impl InteractionState {
                     dropped
                 });
             if dropped {
-                crate::ui::bundle::Sound::RemoveOne.play(audio, player_pos.into());
+                crate::player::bundle::Sound::RemoveOne.play(audio, player_pos.into());
                 self.swing(sender);
             }
         }

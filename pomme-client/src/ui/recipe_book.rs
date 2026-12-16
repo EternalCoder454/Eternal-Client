@@ -22,6 +22,8 @@ use crate::recipe::{
     Ingredient, ItemTags, RecipeBookEntry, RecipeBookState, RecipeBookType, RecipeDisplay,
     RecipeDisplayId, SlotDisplay, TrimPatternHolder,
 };
+// Eternal: in `crate::recipe` (2026-12-15 crate split).
+use crate::recipe::{ingredient_items, stonecutter_recipes_for};
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use crate::world::block::item_model::ItemHolder;
 
@@ -1409,20 +1411,6 @@ fn is_usable_for_crafting(data: &ItemStackData) -> bool {
     !damaged && !enchanted && !named
 }
 
-fn ingredient_items<'a>(
-    ingredient: &'a Ingredient,
-    tags: &'a ItemTags,
-) -> Box<dyn Iterator<Item = u32> + 'a> {
-    match ingredient {
-        Ingredient::Items(items) => Box::new(items.iter().copied()),
-        Ingredient::Tag(tag) => Box::new(
-            tags.get(tag)
-                .into_iter()
-                .flat_map(|items| items.iter().copied()),
-        ),
-    }
-}
-
 // TODO: `Trim` holds an inline material and pattern itself; this goes once
 // the tooltip stops reading the stack through the fork, which can't.
 #[derive(Clone, Debug, PartialEq)]
@@ -1615,17 +1603,6 @@ impl VanillaDemoRandom {
 /// potion per level, so hostile data would otherwise exhaust memory.
 const MAX_RESOLVED_STACKS: usize = 4096;
 
-/// `StonecutterRecipe` entries whose ingredient takes `input`, in the order
-/// the server lists them.
-fn stonecutter_recipes_for<'a>(
-    book: &'a RecipeBookState,
-    input: &'a ItemStackData,
-) -> impl Iterator<Item = &'a crate::recipe::StonecutterRecipe> + 'a {
-    book.data.stonecutter_recipes.iter().filter(move |recipe| {
-        ingredient_items(&recipe.input, book.item_tags()).any(|id| id == input.kind as u32)
-    })
-}
-
 /// `SelectableRecipe.SingleInputSet.selectByInput`: what each stonecutter
 /// recipe taking `input` shows as its option, in the order the server lists
 /// them, which its recipe indexes count from.
@@ -1640,12 +1617,6 @@ pub fn stonecutter_options(book: &RecipeBookState, input: &ItemStackData) -> Vec
                 })
         })
         .collect()
-}
-
-/// `SelectableRecipe.SingleInputSet.acceptsInput`: some stonecutter recipe
-/// takes `input`.
-pub fn stonecutter_accepts(book: &RecipeBookState, input: &ItemStackData) -> bool {
-    stonecutter_recipes_for(book, input).next().is_some()
 }
 
 fn slot_stacks(slot: &SlotDisplay, book: &RecipeBookState) -> Vec<ResolvedSlotStack> {

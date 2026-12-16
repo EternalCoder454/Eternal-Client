@@ -74,7 +74,7 @@ impl Default for ControlOptions {
             toggle_attack: false,
             toggle_use: false,
             auto_jump: false,
-            sprint_window: 7,
+            sprint_window: crate::player::DEFAULT_SPRINT_WINDOW as u8,
             operator_items_tab: false,
             always_sprint: false,
             sort_delay_ms: SORT_DELAY_DEFAULT,

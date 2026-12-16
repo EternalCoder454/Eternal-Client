@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use pomme_protocol::player_info::Actions;
 use uuid::Uuid;
 
-use crate::net::chat_security::{SignedChatBody, ValidatedChatSession, verify_player_message};
-use crate::ui::hud::Scoreboard;
-use crate::ui::text::TextSpan;
+use crate::net::chat_verify::{SignedChatBody, ValidatedChatSession, verify_player_message};
+use crate::scoreboard::Scoreboard;
+use crate::text_span::TextSpan;
 
 #[derive(Clone, Debug)]
 pub struct PlayerInfoEntry {

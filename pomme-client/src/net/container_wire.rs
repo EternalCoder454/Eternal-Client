@@ -164,3 +164,70 @@ fn item(id: u32) -> Option<u32> {
         native_id(ClientRegistry::Item, id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use pomme_protocol::item::ItemCodec;
+    use pomme_protocol::wire::write_varint;
+    use pomme_protocol::{ClientRegistry, Direction, PacketTable, Phase};
+    use pomme_registry::builtin::ItemKind;
+
+    use super::*;
+
+    fn var(buf: &mut Vec<u8>, v: u32) {
+        write_varint(buf, v);
+    }
+
+    /// A vanilla optional stack of one `item` with one component.
+    fn stack_with(item: ItemKind, name: &str, value: &[u8]) -> Vec<u8> {
+        let component = ItemCodec::native()
+            .registries()
+            .id_of(ClientRegistry::DataComponentType, name)
+            .unwrap();
+        let mut buf = Vec::new();
+        var(&mut buf, 1);
+        var(&mut buf, item.to_u32());
+        var(&mut buf, 1);
+        var(&mut buf, 0);
+        var(&mut buf, component);
+        buf.extend(value);
+        buf
+    }
+
+    /// One bread x2 as a vanilla `ItemStackTemplate`; bread is item 1067.
+    const BREAD_TEMPLATE: [u8; 5] = [0xAB, 0x08, 0x02, 0x00, 0x00];
+
+    #[test]
+    fn container_set_content_decodes() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut payload = Vec::new();
+        var(&mut payload, 1); // container id
+        var(&mut payload, 9); // state id
+        var(&mut payload, 2);
+        payload.push(0); // empty slot
+        let mut value = vec![1];
+        value.extend(BREAD_TEMPLATE);
+        payload.extend(stack_with(ItemKind::Bundle, "bundle_contents", &value));
+        payload.push(0); // empty carried item
+        let id = PacketTable::native()
+            .id(Phase::Game, Direction::Clientbound, "container_set_content")
+            .unwrap();
+        let handle = |payload: &[u8]| handle_raw_container_packet(id, payload, &tx).unwrap();
+        handle(&payload).unwrap();
+        let crate::net::NetworkEvent::ContainerContent {
+            container_id,
+            items,
+            carried,
+            state_id,
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("wrong event");
+        };
+        assert_eq!((container_id, state_id), (1, 9));
+        assert!(items[0].is_empty() && carried.is_empty());
+        assert_eq!(items[1].kind(), ItemKind::Bundle);
+
+        payload.push(0xEE);
+        assert!(handle(&payload).is_err());
+    }
+}

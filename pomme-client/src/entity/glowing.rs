@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 use crate::player::tab_list::TabList;
-use crate::ui::hud::Scoreboard;
+use crate::scoreboard::Scoreboard;
 
 /// Vanilla `Minecraft.shouldEntityAppearGlowing`: the server's glowing flag,
 /// or a player while a spectating local player holds `key.spectatorOutlines`.

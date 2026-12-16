@@ -2,35 +2,14 @@ use std::ops::Range;
 
 use glam::Vec3;
 
+// Eternal: in `crate::particle` (2026-12-15 crate split).
+pub use crate::particle::{MAX_PARTICLE_QUADS, ParticleQuad};
 use crate::renderer::camera::{Camera, CameraUniform};
 use crate::renderer::chunk::atlas::TextureAtlas;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
 
-/// Vanilla `ParticleGroup.MAX_PARTICLES`: the particle store's hard cap,
-/// and thus the per-frame vertex buffer size.
-pub const MAX_PARTICLE_QUADS: usize = 16384;
 const MAX_VERTS: usize = MAX_PARTICLE_QUADS * 6;
-
-/// One camera-facing particle billboard, extracted per frame from the
-/// particle store.
-pub struct ParticleQuad {
-    /// Partial-tick-lerped world-space position (quad center).
-    pub pos: [f32; 3],
-    /// Vanilla `quadSize`; the quad spans twice this.
-    pub size: f32,
-    pub u0: f32,
-    pub u1: f32,
-    pub v0: f32,
-    pub v1: f32,
-    /// Packed RGBA8, the particle's own colour.
-    pub color: u32,
-    /// The light lane (`LightLevels::lane`).
-    pub light: f32,
-    /// Vanilla `SingleQuadParticle.Layer`: false = opaque/cutout terrain
-    /// layer, true = alpha-blended translucent layer.
-    pub translucent: bool,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]

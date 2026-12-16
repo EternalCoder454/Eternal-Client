@@ -8,7 +8,7 @@ use glam::{Mat4, Quat, Vec3};
 use pomme_registry::builtin::EntityKind;
 
 use super::MetaValue;
-use crate::ui::text::TextSpan;
+use crate::text_span::TextSpan;
 
 /// `Display.TextDisplay.FLAG_*`.
 pub const FLAG_SHADOW: u8 = 1;
@@ -420,7 +420,7 @@ impl DisplayState {
     /// `shouldRenderAtSqrDistance` at the default entity distance scale.
     pub fn in_view_range(&self, distance_sqr: f64) -> bool {
         // Eternal: at Video Settings' Entity Distance.
-        let scale = f64::from(crate::renderer::view_options::entity_distance());
+        let scale = f64::from(crate::entity::view_distance::entity_distance());
         distance_sqr < (f64::from(self.view_range) * 64.0 * scale).powi(2)
     }
 }

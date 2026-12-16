@@ -1,5 +1,7 @@
 use glam::{Mat3, Mat4, Vec3};
 
+// Eternal: in `crate::player::hand_anim` (2026-12-15 crate split).
+pub use crate::player::hand_anim::{EatAnim, HandRenderSelection, UseAnim};
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::chunk::atlas::TextureAtlas;
 use crate::renderer::chunk::block_lighter::LightLevels;
@@ -47,53 +49,6 @@ pub struct PreviewHand<'a> {
     pub right_arm: bool,
     /// The hand's transform, up to the item's display transform.
     pub hand: Mat4,
-}
-
-/// A hand's first-person use animation (vanilla
-/// `FirstPersonHandsAndItemsRenderer`'s use-animation switch).
-#[derive(Clone, Copy)]
-pub enum UseAnim {
-    /// Eating or drinking.
-    Eat(EatAnim),
-    /// A shield held up: its blocking display, without the swing.
-    Block,
-    /// A bow drawn for `time_held` ticks, partial ones included.
-    Bow { time_held: f32 },
-}
-
-/// The inputs to vanilla `applyEatTransform`.
-#[derive(Clone, Copy)]
-pub struct EatAnim {
-    /// Vanilla `useItemRemaining - partialTick + 1`.
-    pub curr_usage_time: f32,
-    pub duration: f32,
-}
-
-/// Vanilla `ItemInHandRenderer.HandRenderSelection`: which hands first
-/// person draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HandRenderSelection {
-    pub main: bool,
-    pub off: bool,
-}
-
-impl HandRenderSelection {
-    pub const BOTH: Self = Self {
-        main: true,
-        off: true,
-    };
-    pub const MAIN_ONLY: Self = Self {
-        main: true,
-        off: false,
-    };
-    pub const OFF_ONLY: Self = Self {
-        main: false,
-        off: true,
-    };
-    pub const NONE: Self = Self {
-        main: false,
-        off: false,
-    };
 }
 
 /// One display context's keys for the right then the left hand: the left

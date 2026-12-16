@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::net::misc_wire::{CompletionAction, RespawnData, ServerEvent};
+use crate::net::server_event::{CompletionAction, RespawnData, ServerEvent};
 use crate::position::BlockPos;
 
 /// Vanilla `LevelRenderer.tick` drops a block's progress that long

@@ -15,12 +15,16 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+#[cfg(test)]
+use super::chat_verify::verify_player_message;
+use super::chat_verify::{SignedBody, signed_payload};
+// Eternal: the checking half is in chat_verify (2026-12-15 crate split).
+pub use super::chat_verify::{SignedChatBody, ValidatedChatSession};
 use crate::net::commands::CommandTree;
 use crate::net::sender::ChatMark;
 
 const SERVICES_PUBLIC_KEYS_URL: &str = "https://api.minecraftservices.com/publickeys";
 const PLAYER_CERTIFICATES_URL: &str = "https://api.minecraftservices.com/player/certificates";
-const PROFILE_KEY_EXPIRY_GRACE_MS: u64 = 8 * 60 * 60 * 1000;
 /// Vanilla `AccountProfileKeyPairManager.MINIMUM_PROFILE_KEY_REFRESH_INTERVAL`.
 const MINIMUM_KEY_REFRESH_INTERVAL_MS: u64 = 60 * 60 * 1000;
 const LAST_SEEN_CAPACITY: usize = 20;
@@ -338,39 +342,6 @@ impl LocalChatSession {
     }
 }
 
-/// Vanilla `SignedMessageBody`'s signed fields.
-struct SignedBody<'a> {
-    content: &'a str,
-    timestamp_ms: i64,
-    salt: i64,
-    last_seen: &'a [[u8; 256]],
-}
-
-/// The bytes vanilla `SignedMessageLink.updateSignature` and
-/// `SignedMessageBody.updateSignature` feed the signature.
-fn signed_payload(
-    sender: Uuid,
-    session_id: Uuid,
-    index: i32,
-    body: &SignedBody<'_>,
-) -> Option<Vec<u8>> {
-    let content = body.content.as_bytes();
-    let mut payload = Vec::with_capacity(64 + content.len() + body.last_seen.len() * 256);
-    payload.extend_from_slice(&1_i32.to_be_bytes());
-    payload.extend_from_slice(sender.as_bytes());
-    payload.extend_from_slice(session_id.as_bytes());
-    payload.extend_from_slice(&index.to_be_bytes());
-    payload.extend_from_slice(&body.salt.to_be_bytes());
-    payload.extend_from_slice(&body.timestamp_ms.div_euclid(1000).to_be_bytes());
-    payload.extend_from_slice(&i32::try_from(content.len()).ok()?.to_be_bytes());
-    payload.extend_from_slice(content);
-    payload.extend_from_slice(&i32::try_from(body.last_seen.len()).ok()?.to_be_bytes());
-    for signature in body.last_seen {
-        payload.extend_from_slice(signature);
-    }
-    Some(payload)
-}
-
 /// The outbound half of vanilla's secure chat, owned by the network loop so
 /// chat input, processed and deleted marks apply in game-thread order like
 /// `ClientPacketListener`'s single thread.
@@ -535,36 +506,6 @@ impl ChatSender {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ValidatedChatSession {
-    pub session_id: Uuid,
-    pub expires_at_ms: u64,
-    pub public_key: PublicKey,
-}
-
-impl ValidatedChatSession {
-    pub fn expired_with_grace(&self, now_ms: u64) -> bool {
-        now_ms
-            > self
-                .expires_at_ms
-                .saturating_add(PROFILE_KEY_EXPIRY_GRACE_MS)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct SignedChatBody {
-    pub content: String,
-    pub timestamp_ms: i64,
-    pub salt: i64,
-    pub last_seen: Vec<[u8; 256]>,
-    pub message_index: i32,
-    /// Unfiltered trust inputs, resolved with the receipt-time input bindings.
-    pub decorated_content: Box<crate::chat_component::Component>,
-    pub decorated_signed_content: Box<crate::chat_component::Component>,
-    pub modified_style: bool,
-    pub fully_filtered: bool,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct ProfileKeyServices {
     keys: Vec<PublicKey>,
@@ -668,32 +609,6 @@ impl ProfileKeyServices {
             public_key: key,
         })
     }
-}
-
-pub fn verify_player_message(
-    session: &ValidatedChatSession,
-    sender: Uuid,
-    body: &SignedChatBody,
-    signature: &[u8; 256],
-) -> bool {
-    let Some(payload) = signed_payload(
-        sender,
-        session.session_id,
-        body.message_index,
-        &SignedBody {
-            content: &body.content,
-            timestamp_ms: body.timestamp_ms,
-            salt: body.salt,
-            last_seen: &body.last_seen,
-        },
-    ) else {
-        return false;
-    };
-    let digest = Sha256::digest(&payload);
-    session
-        .public_key
-        .verify(Pkcs1v15Sign::new::<Sha256>(), digest.as_ref(), signature)
-        .is_ok()
 }
 
 fn last_seen_checksum(last_seen: &[[u8; 256]]) -> u8 {

@@ -227,3 +227,149 @@ mod tests {
         assert_eq!(recipe_for(&offers, &emerald, &none, -1), Some(0));
     }
 }
+
+/// What the screen keeps between frames: the menu's trader state and the
+/// screen's own scroll and selection.
+#[derive(Default)]
+pub struct MerchantState {
+    /// `MerchantMenu.getOffers`.
+    pub offers: Vec<Offer>,
+    /// `MerchantMenu.merchantLevel`.
+    pub level: i32,
+    /// `ClientSideMerchant.getVillagerXp`.
+    pub xp: i32,
+    pub show_progress: bool,
+    pub can_restock: bool,
+    /// `MerchantScreen.shopItem`.
+    pub shop_item: i32,
+    /// `MerchantScreen.scrollOff`.
+    pub scroll_off: i32,
+    /// `MerchantScreen.isDragging`.
+    pub dragging: bool,
+    /// `MerchantContainer.selectionHint`: the picked offer's index in the
+    /// server's list.
+    pub selection_hint: i32,
+    /// `MerchantContainer.activeOffer`.
+    pub active_offer: Option<ActiveOffer>,
+    /// `MerchantContainer.futureXp`.
+    pub future_xp: i32,
+    /// The trade button last clicked: a widget keeps the focus, and with it
+    /// its hover look, until another one is clicked.
+    pub focused_button: Option<usize>,
+}
+
+/// `MerchantContainer.activeOffer`: an offer of the list, or one a newer
+/// list replaced, which the container keeps until it next looks for one.
+pub enum ActiveOffer {
+    Listed(usize),
+    Detached(Offer),
+}
+
+impl MerchantState {
+    /// `ClientPacketListener.handleMerchantOffers`.
+    pub fn set_offers(
+        &mut self,
+        offers: Vec<Offer>,
+        level: i32,
+        xp: i32,
+        show_progress: bool,
+        can_restock: bool,
+    ) {
+        if let Some(ActiveOffer::Listed(index)) = self.active_offer {
+            self.active_offer = Some(ActiveOffer::Detached(self.offers[index].clone()));
+        }
+        self.offers = offers;
+        self.level = level;
+        self.xp = xp;
+        self.show_progress = show_progress;
+        self.can_restock = can_restock;
+    }
+
+    /// `MerchantContainer.updateSellItem`, run as a payment slot is set: the
+    /// result is the selected offer's, or the first the payments satisfy.
+    pub fn update_sell_item(&mut self, slots: &mut [ItemStack]) {
+        let (a, b) = if slots[0].is_empty() {
+            (slots[1].clone(), ItemStack::Empty)
+        } else {
+            (slots[0].clone(), slots[1].clone())
+        };
+        self.active_offer = None;
+        if a.is_empty() {
+            slots[2] = ItemStack::Empty;
+            self.future_xp = 0;
+            return;
+        }
+        if self.offers.is_empty() {
+            return;
+        }
+        let hint = self.selection_hint;
+        let mut offer = recipe_for(&self.offers, &a, &b, hint);
+        if offer.is_none_or(|offer| self.offers[offer].is_out_of_stock()) {
+            // An out-of-stock offer stays active when the swap finds none.
+            self.active_offer = offer.map(ActiveOffer::Listed);
+            offer = recipe_for(&self.offers, &b, &a, hint);
+        }
+        match offer {
+            Some(index) if !self.offers[index].is_out_of_stock() => {
+                self.active_offer = Some(ActiveOffer::Listed(index));
+                slots[2] = self.offers[index].result.clone();
+                self.future_xp = self.offers[index].xp;
+            }
+            _ => {
+                slots[2] = ItemStack::Empty;
+                self.future_xp = 0;
+            }
+        }
+    }
+
+    /// `MerchantResultSlot.mayPickup`: the active offer is paid for, in
+    /// either order.
+    pub fn may_pickup(&self, slots: &[ItemStack]) -> bool {
+        self.active().is_some_and(|offer| {
+            offer.satisfied_by(&slots[0], &slots[1]) || offer.satisfied_by(&slots[1], &slots[0])
+        })
+    }
+
+    pub fn active(&self) -> Option<&Offer> {
+        match self.active_offer.as_ref()? {
+            ActiveOffer::Listed(index) => self.offers.get(*index),
+            ActiveOffer::Detached(offer) => Some(offer),
+        }
+    }
+
+    pub fn active_mut(&mut self) -> Option<&mut Offer> {
+        match self.active_offer.as_mut()? {
+            ActiveOffer::Listed(index) => self.offers.get_mut(*index),
+            ActiveOffer::Detached(offer) => Some(offer),
+        }
+    }
+
+    /// `MerchantResultSlot.onTake`: the active offer takes its payments and
+    /// counts a use (`ClientSideMerchant.notifyTrade`), and the trader gains
+    /// its xp.
+    pub fn on_take(&mut self, slots: &mut [ItemStack]) {
+        let Some(offer) = self.active_mut() else {
+            return;
+        };
+        let xp = offer.xp;
+        let (mut a, mut b) = (slots[0].clone(), slots[1].clone());
+        if offer.take(&mut a, &mut b) || offer.take(&mut b, &mut a) {
+            offer.uses += 1;
+            slots[0] = a;
+            slots[1] = b;
+            self.update_sell_item(slots);
+        }
+        self.xp += xp;
+    }
+
+    /// `MerchantScreen.postButtonClick`'s local half: the hint, then the
+    /// payments for the trade moved in from the inventory. The caller sends
+    /// the packet.
+    pub fn select_trade(&mut self, menu: &mut Vec<ItemStack>, index: i32) {
+        self.shop_item = index;
+        self.selection_hint = self.offers[index as usize].index;
+        self.update_sell_item(menu);
+        crate::player::menu_click::merchant_try_move_items(menu, &self.offers, index);
+        self.update_sell_item(menu);
+    }
+}

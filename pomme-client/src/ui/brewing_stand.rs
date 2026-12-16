@@ -11,10 +11,9 @@ use super::container::{
     push_clipped_sprite, push_cursor_stack, push_panel,
 };
 use crate::player::menu_click::ContainerKind;
+// Eternal: in `crate::player::menu_rules` (2026-12-15 crate split).
+pub use crate::player::menu_rules::{SLOT_FUEL, SLOT_INGREDIENT};
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId};
-
-pub const SLOT_INGREDIENT: u16 = 3;
-pub const SLOT_FUEL: u16 = 4;
 const SLOT_MAIN_BASE: u16 = 5;
 const SLOT_HOTBAR_BASE: u16 = 32;
 

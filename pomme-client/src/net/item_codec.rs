@@ -240,40 +240,4 @@ mod tests {
             Some(&[0][..])
         );
     }
-
-    #[test]
-    fn container_set_content_decodes() {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let mut payload = Vec::new();
-        var(&mut payload, 1); // container id
-        var(&mut payload, 9); // state id
-        var(&mut payload, 2);
-        payload.push(0); // empty slot
-        let mut value = vec![1];
-        value.extend(BREAD_TEMPLATE);
-        payload.extend(stack_with(ItemKind::Bundle, "bundle_contents", &value));
-        payload.push(0); // empty carried item
-        let id = PacketTable::native()
-            .id(Phase::Game, Direction::Clientbound, "container_set_content")
-            .unwrap();
-        let handle = |payload: &[u8]| {
-            crate::net::container_wire::handle_raw_container_packet(id, payload, &tx).unwrap()
-        };
-        handle(&payload).unwrap();
-        let crate::net::NetworkEvent::ContainerContent {
-            container_id,
-            items,
-            carried,
-            state_id,
-        } = rx.try_recv().unwrap()
-        else {
-            panic!("wrong event");
-        };
-        assert_eq!((container_id, state_id), (1, 9));
-        assert!(items[0].is_empty() && carried.is_empty());
-        assert_eq!(items[1].kind(), ItemKind::Bundle);
-
-        payload.push(0xEE);
-        assert!(handle(&payload).is_err());
-    }
 }

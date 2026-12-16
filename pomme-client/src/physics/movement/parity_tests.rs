@@ -3,7 +3,6 @@
 //! and `Entity.move` (26.4), in the same float and double operations.
 
 use glam::dvec3;
-use winit::keyboard::KeyCode;
 
 use super::*;
 use crate::mob_effect::{MOB_EFFECTS, MobEffectInstance};
@@ -12,7 +11,7 @@ use crate::world::border::{WorldBorder, WorldBorderInit};
 
 fn run(
     player: &mut LocalPlayer,
-    input: &InputState,
+    input: &dyn PlayerControls,
     chunks: &ChunkStore,
     extra: &[Aabb],
     ticks: usize,
@@ -77,7 +76,7 @@ fn deep_lava_sinks_like_travel_in_lava() {
         (65.877_500_000_000_01, -0.038_750_000_000_000_01),
     ];
     for (y, vy) in expected {
-        run(&mut player, &InputState::released(), &chunks, &[], 1);
+        run(&mut player, &HeldControls::default(), &chunks, &[], 1);
         assert_eq!(player.position.y, y);
         assert_eq!(player.velocity.y, vy);
         assert!(player.lava_height > FLUID_JUMP_THRESHOLD);
@@ -91,8 +90,8 @@ fn jumping_in_lava_rises_by_the_liquid_jump() {
     let chunks = lava_pool();
     let mut player = LocalPlayer::new();
     player.position = dvec3(8.5, 66.0, 8.5).into();
-    let mut input = InputState::released();
-    input.set_key_pressed_for_test(KeyCode::Space, true);
+    let mut input = HeldControls::default();
+    input.press(Control::Jump);
     let expected = [
         66.039_999_999_105_93,
         66.079_999_998_211_86,
@@ -118,7 +117,7 @@ fn shallow_lava_on_the_floor_settles_at_minus_0_025() {
     player.position = dvec3(8.5, 64.0, 8.5).into();
     player.on_ground = true;
     for tick in 0..4 {
-        run(&mut player, &InputState::released(), &chunks, &[], 1);
+        run(&mut player, &HeldControls::default(), &chunks, &[], 1);
         assert!(player.lava_height > 0.0 && player.lava_height < FLUID_JUMP_THRESHOLD);
         assert_eq!(player.position.y, 64.0);
         // The first tick starts at rest, so nothing presses on the floor yet.
@@ -144,7 +143,7 @@ fn dolphins_grace_sets_the_water_drag_to_0_96() {
         (8.695_999_997_854_232, 0.092_159_995_880_127_01),
         (8.788_159_993_734_359, 0.088_473_594_067_382_95),
     ] {
-        run(&mut player, &InputState::released(), &chunks, &[], 1);
+        run(&mut player, &HeldControls::default(), &chunks, &[], 1);
         assert_eq!(player.position.x, x);
         assert_eq!(player.velocity.x, vx);
     }
@@ -152,7 +151,7 @@ fn dolphins_grace_sets_the_water_drag_to_0_96() {
     let mut plain = LocalPlayer::new();
     plain.position = dvec3(8.5, 65.0, 8.5).into();
     plain.velocity = Velocity::new(0.1, 0.0, 0.0);
-    run(&mut plain, &InputState::released(), &chunks, &[], 1);
+    run(&mut plain, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(plain.velocity.x, 0.1 * f64::from(0.8_f32));
 }
 
@@ -174,7 +173,7 @@ fn leather_boots_walk_on_powder_snow() {
         crate::player::inventory::ARMOR_END - 1,
         pomme_item::ItemStack::new(ItemKind::LeatherBoots, 1),
     );
-    run(&mut boots, &InputState::released(), &chunks, &[], 10);
+    run(&mut boots, &HeldControls::default(), &chunks, &[], 10);
     assert_eq!(boots.position.y, 64.0);
     assert!(boots.on_ground);
     assert_eq!(boots.stuck_speed, DVec3::ZERO);
@@ -182,7 +181,7 @@ fn leather_boots_walk_on_powder_snow() {
     let mut barefoot = LocalPlayer::new();
     barefoot.position = dvec3(8.5, 64.0, 8.5).into();
     barefoot.on_ground = true;
-    run(&mut barefoot, &InputState::released(), &chunks, &[], 3);
+    run(&mut barefoot, &HeldControls::default(), &chunks, &[], 3);
     assert!(barefoot.position.y < 64.0);
     assert!(barefoot.in_powder_snow);
     assert_eq!(
@@ -199,11 +198,11 @@ fn a_cobweb_scales_the_next_move() {
     chunks.set_block_state(8, 64, 8, table.find_state("cobweb", &[]), table);
     let mut player = LocalPlayer::new();
     player.position = dvec3(8.5, 64.0, 8.5).into();
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.position.y, 64.0);
     assert_eq!(player.velocity.y, -0.078_400_001_525_878_9);
     assert_eq!(player.stuck_speed, dvec3(0.25, f64::from(0.05_f32), 0.25));
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.position.y, 63.996_079_999_865_294);
     assert_eq!(player.velocity.y, -0.078_400_001_525_878_9);
 }
@@ -226,7 +225,7 @@ fn a_spectator_moves_through_stone() {
     player.may_fly = true;
     player.position = dvec3(8.5, 64.0, 8.5).into();
     player.velocity = Velocity::new(0.5, 0.0, 0.0);
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.position.x, 9.0);
     assert!(!player.horizontal_collision);
     assert!(!player.on_ground);
@@ -239,12 +238,12 @@ fn an_unloaded_chunk_holds_the_fall_at_minus_0_1() {
     let chunks = ChunkStore::new(2);
     let mut player = LocalPlayer::new();
     player.position = dvec3(8.5, 64.0, 8.5).into();
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.velocity.y, -0.098_000_001_907_348_64);
 
     let mut deep = LocalPlayer::new();
     deep.position = dvec3(8.5, f64::from(chunks.min_y()) - 5.0, 8.5).into();
-    run(&mut deep, &InputState::released(), &chunks, &[], 1);
+    run(&mut deep, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(deep.velocity.y, 0.0);
 }
 
@@ -271,7 +270,7 @@ fn the_world_border_stops_the_player() {
     let boxes = border
         .collision_boxes(*player.position, &player.bounding_box())
         .unwrap();
-    run(&mut player, &InputState::released(), &chunks, &boxes, 1);
+    run(&mut player, &HeldControls::default(), &chunks, &boxes, 1);
     assert_eq!(player.position.x, 12.699_999_988_079_071);
     assert!(player.horizontal_collision);
 }
@@ -290,7 +289,7 @@ fn levitation_replaces_gravity() {
         (70.009_800_000_190_74, 0.017_483_200_489_807_137),
         (70.027_283_200_680_54, 0.023_506_829_641_516_13),
     ] {
-        run(&mut player, &InputState::released(), &chunks, &[], 1);
+        run(&mut player, &HeldControls::default(), &chunks, &[], 1);
         assert_eq!(player.position.y, y);
         assert_eq!(player.velocity.y, vy);
         assert_eq!(player.fall_distance, 0.0);
@@ -306,7 +305,7 @@ fn slow_falling_caps_gravity_while_falling() {
     slow.velocity = Velocity::new(0.0, -0.1, 0.0);
     slow.fall_distance = 9.0;
     effect(&mut slow, "slow_falling");
-    run(&mut slow, &InputState::released(), &chunks, &[], 1);
+    run(&mut slow, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(slow.position.y, 99.9);
     assert_eq!(slow.velocity.y, -0.107_800_002_098_083_49);
     // Reset before the move, which then adds its own 0.1 (as a float).
@@ -316,7 +315,7 @@ fn slow_falling_caps_gravity_while_falling() {
     rising.position = dvec3(8.5, 100.0, 8.5).into();
     rising.velocity = Velocity::new(0.0, 0.1, 0.0);
     effect(&mut rising, "slow_falling");
-    run(&mut rising, &InputState::released(), &chunks, &[], 1);
+    run(&mut rising, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(rising.velocity.y, (0.1 - 0.08) * f64::from(0.98_f32));
 }
 
@@ -327,7 +326,7 @@ fn lava_halves_the_fall_distance() {
     let mut player = LocalPlayer::new();
     player.position = dvec3(8.5, 66.0, 8.5).into();
     player.fall_distance = 10.0;
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.fall_distance, 5.0);
 }
 
@@ -340,7 +339,7 @@ fn inside_block_effects_follow_the_path_of_the_move() {
     let mut player = LocalPlayer::new();
     player.position = dvec3(7.5, 64.0, 8.5).into();
     player.velocity = Velocity::new(2.0, 0.0, 0.0);
-    run(&mut player, &InputState::released(), &chunks, &[], 1);
+    run(&mut player, &HeldControls::default(), &chunks, &[], 1);
     assert_eq!(player.position.x, 9.5);
     assert_eq!(player.stuck_speed, dvec3(0.25, f64::from(0.05_f32), 0.25));
 }
@@ -356,13 +355,13 @@ fn a_falling_player_is_inside_powder_snow_only_below_its_0_9_shape() {
     falling.position = dvec3(8.5, 63.95, 8.5).into();
     falling.fall_distance = 3.0;
     falling.stuck_speed = DVec3::ZERO;
-    run(&mut falling, &InputState::released(), &chunks, &[], 1);
+    run(&mut falling, &HeldControls::default(), &chunks, &[], 1);
     // `makeStuckInBlock` also resets the fall, so a fall left means no hit.
     assert!(!falling.in_powder_snow);
     assert_eq!(falling.stuck_speed, DVec3::ZERO);
 
     let mut slow = LocalPlayer::new();
     slow.position = dvec3(8.5, 63.95, 8.5).into();
-    run(&mut slow, &InputState::released(), &chunks, &[], 1);
+    run(&mut slow, &HeldControls::default(), &chunks, &[], 1);
     assert!(slow.in_powder_snow);
 }

@@ -19,6 +19,8 @@ use super::container::{
 use crate::mob_effect::MOB_EFFECTS;
 use crate::player::inventory::item_resource_name;
 use crate::player::menu_click::ContainerKind;
+// Eternal: in `crate::player::menu_rules` (2026-12-15 crate split).
+use crate::player::menu_rules::is_banner_pattern;
 use crate::renderer::pipelines::menu_overlay::{MenuElement, SpriteId, TooltipLine};
 use crate::ui::text::TextSpan;
 
@@ -106,35 +108,6 @@ const NO_ITEM_REQUIRED: [&str; 32] = [
     "gradient",
     "gradient_up",
 ];
-
-/// `ItemTags.BEACON_PAYMENT_ITEMS`.
-pub fn is_beacon_payment(kind: ItemKind) -> bool {
-    matches!(
-        kind,
-        ItemKind::NetheriteIngot
-            | ItemKind::Emerald
-            | ItemKind::Diamond
-            | ItemKind::GoldIngot
-            | ItemKind::IronIngot
-    )
-}
-
-/// `GrindstoneMenu`'s input slots take damageable or enchanted items;
-/// durability and enchantments aren't checked here, so the server settles
-/// the rest.
-pub fn grindstone_accepts(_item: &ItemStackData) -> bool {
-    true
-}
-
-/// A `*_banner` item (`BannerItem`).
-pub fn is_banner(kind: ItemKind) -> bool {
-    item_resource_name(kind).ends_with("_banner")
-}
-
-/// A `*_banner_pattern` item (`ItemTags.LOOM_PATTERNS`).
-pub fn is_banner_pattern(kind: ItemKind) -> bool {
-    item_resource_name(kind).ends_with("_banner_pattern")
-}
 
 /// The dye colour a banner item is, as a `DyeColor` ordinal.
 fn banner_color(kind: ItemKind) -> u8 {
