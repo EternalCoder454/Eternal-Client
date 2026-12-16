@@ -264,6 +264,10 @@ hold_packets = true                           # incoming packets wait unhandled
                                               # until hold_packets = false, as
                                               # behind a slow connection
 [[step]]
+golem_flower = true                           # every iron golem offers its
+                                              # poppy (entity event 11; false
+                                              # is 34)
+[[step]]
 chunk_arenas = { vertices = 65536, max = 1 }  # chunk arenas this small, this
                                               # many at most, so a small render
                                               # distance fills them; a new size,

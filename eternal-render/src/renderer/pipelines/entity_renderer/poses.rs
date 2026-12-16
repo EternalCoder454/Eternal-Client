@@ -495,6 +495,18 @@ impl EntityRenderer {
                 .flatten()
                 .collect()
             }
+            // `IronGolemFlowerLayer`: half size, turned to lie along the
+            // flower-holding (right) arm.
+            EntityKind::IronGolem if shown => self
+                .part_frames(info, anchor, ["right_arm"])
+                .map(|[arm]| {
+                    arm * Mat4::from_translation(Vec3::new(-1.1875, 1.0625, -0.9375))
+                        * Mat4::from_translation(Vec3::splat(0.5))
+                        * Mat4::from_rotation_x((-90.0f32).to_radians())
+                        * to_corner(Vec3::splat(0.5))
+                })
+                .into_iter()
+                .collect(),
             EntityKind::SnowGolem if shown => self
                 .part_frames(info, anchor, ["head"])
                 .map(|[head]| {

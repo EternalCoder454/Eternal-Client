@@ -484,7 +484,9 @@ pub(super) fn copper_golem_extras(
 
 /// The block a mob's block layer draws (`extractRenderState`): an
 /// enderman's carried block, a mooshroom's mushroom
-/// (`MushroomCow.Variant.getBlockState`), a snow golem's carved pumpkin.
+/// (`MushroomCow.Variant.getBlockState`), a snow golem's carved pumpkin, an
+/// iron golem's offered poppy (`IronGolemFlowerLayer`, while
+/// `offerFlowerTick` runs).
 pub(super) fn layer_block(
     e: &eternal_game::entity::LivingEntity,
     table: eternal_world::block::BlockStateTable,
@@ -502,6 +504,7 @@ pub(super) fn layer_block(
         EntityKind::SnowGolem if e.has_pumpkin => {
             table.state_with("carved_pumpkin", &[("facing", "north")])
         }
+        EntityKind::IronGolem if e.golem_offer_flower_ticks > 0 => table.state_with("poppy", &[]),
         _ => None,
     }
 }

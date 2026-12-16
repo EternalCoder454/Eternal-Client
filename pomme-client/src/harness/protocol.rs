@@ -104,6 +104,11 @@ pub enum Command {
     HoldPackets {
         hold: bool,
     },
+    /// Every iron golem starts or stops offering its poppy, as entity events
+    /// 11 and 34 would; a server sends them only now and then near villagers.
+    GolemFlower {
+        offering: bool,
+    },
     /// Shrinks or caps the chunk arenas, so a small render distance fills
     /// them.
     ChunkArenas(ChunkArenas),

@@ -79,6 +79,14 @@ language resource packs use for OptiFine CEM / Fresh Animations
 
 - **CEM part files keep their order** (`renderer/optifine_entity/cem.rs`): a `.jpm` part file's animations were re-read through `serde_json::Value`, which sorts keys, so their steps ran alphabetically. Fresh Animations' villager (`villager.jem` → `root` → `villager_animations.jpm`) sets `body.ty = head.ty + …` after writing `head.ty`; sorted, the body read head's rest value and sat 24 px off. The torso vanished, the crossed arms sat back, and the clothing layers, drawn on the same posed mesh, went with it. Part files now keep file order. Test: `part_file_animations_keep_file_order`; `entities/cem_model`, `entities/etf_emissive`, `blocks/eternal_custom_anim`.
 
+- **Blocks on mobs** (`entity_renderer/poses.rs` `block_layer_poses`, the
+  client's `mob_anims.rs` `layer_block`): an enderman's carried block, a
+  mooshroom's three mushrooms (`MushroomCowMushroomLayer`), a snow golem's
+  carved pumpkin (`SnowGolemHeadLayer`) and an iron golem's offered poppy
+  along its right arm while `offerFlowerTick` runs (`IronGolemFlowerLayer`)
+  draw as block models in the mob's pose. Tests: `entities/iron_golem_poppy`
+  (with the harness's `golem_flower` step).
+
 ## Fresh Animations: villager outfits, hats, witch hat, golem legs
 
 - Layers vanilla draws on the body's own mesh (villager biome outfit,

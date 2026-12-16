@@ -593,9 +593,8 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
         llama(EntityKind::Llama),
         llama(EntityKind::TraderLlama),
         // Vanilla `MushroomCowRenderer`: the cow meshes.
-        // TODO: `MushroomCowMushroomLayer` (three mushroom block models on
-        // the back and head) needs block models drawn through the entity
-        // pass.
+        // `MushroomCowMushroomLayer`'s mushrooms are a block layer
+        // (`EntityRenderer::block_layer_poses`).
         MobDef {
             kind: EntityKind::Mooshroom,
             anim: AnimationType::Quadruped,
@@ -1436,9 +1435,8 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
             adult_overlays: vec![],
             baby_overlays: vec![],
         },
-        // TODO: `SnowGolemHeadLayer` (the carved pumpkin) needs block models
-        // rendered inside an entity pose, and the pumpkin flag (bit 0x10 of
-        // `DATA_PUMPKIN_ID`) tracked.
+        // `SnowGolemHeadLayer`'s pumpkin is a block layer
+        // (`EntityRenderer::block_layer_poses`).
         MobDef {
             kind: EntityKind::SnowGolem,
             anim: AnimationType::SnowGolem,
@@ -1579,8 +1577,8 @@ pub(super) fn mob_definitions() -> Vec<MobDef> {
             adult_overlays: vec![],
             baby_overlays: vec![],
         },
-        // TODO: `IronGolemFlowerLayer` (the offered poppy) needs block models
-        // rendered inside an entity pose.
+        // `IronGolemFlowerLayer`'s poppy is a block layer
+        // (`EntityRenderer::block_layer_poses`).
         MobDef {
             kind: EntityKind::IronGolem,
             anim: AnimationType::Golem,

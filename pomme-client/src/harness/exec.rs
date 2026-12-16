@@ -101,6 +101,19 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
             game.hold_packets = *hold;
             Ok(Value::Null)
         }
+        Command::GolemFlower { offering } => {
+            let golems: Vec<i32> = game
+                .entity_store
+                .living
+                .iter()
+                .filter(|(_, e)| e.entity_type == pomme_registry::builtin::EntityKind::IronGolem)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in golems {
+                game.entity_store.set_golem_offering_flower(id, *offering);
+            }
+            Ok(Value::Null)
+        }
         Command::Deterministic => {
             game.deterministic = true;
             game.block_light_flicker = 0.0;

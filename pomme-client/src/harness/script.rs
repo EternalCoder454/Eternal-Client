@@ -99,6 +99,7 @@ struct StepFile {
     option: Option<protocol::OptionSet>,
     deterministic: Option<bool>,
     hold_packets: Option<bool>,
+    golem_flower: Option<bool>,
     chunk_arenas: Option<protocol::ChunkArenas>,
     break_progress: Option<protocol::BreakProgress>,
     leash: Option<[i32; 2]>,
@@ -668,6 +669,9 @@ impl StepFile {
         }
         if let Some(hold) = self.hold_packets {
             steps.push(Step::Run(Command::HoldPackets { hold }));
+        }
+        if let Some(offering) = self.golem_flower {
+            steps.push(Step::Run(Command::GolemFlower { offering }));
         }
         if let Some(progress) = self.break_progress {
             steps.push(Step::Run(Command::BreakProgress(progress)));
