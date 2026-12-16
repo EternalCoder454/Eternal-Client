@@ -62,15 +62,24 @@ pub fn load_resource_image(
     resources: &dyn crate::ResourceManager,
     id: &crate::ResourceId,
 ) -> Result<image::DynamicImage, image::ImageError> {
+    let bytes = resource_bytes(resources, id).map_err(image::ImageError::IoError)?;
+    load_image_bytes(&bytes)
+}
+
+/// Eternal: a resource's bytes, read now; decoding them can then move off
+/// the thread the resource manager lives on.
+pub fn resource_bytes(
+    resources: &dyn crate::ResourceManager,
+    id: &crate::ResourceId,
+) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
-    let content = resource_content(resources, id).map_err(image::ImageError::IoError)?;
+    let content = resource_content(resources, id)?;
     let mut bytes = Vec::new();
     content
         .open()
-        .map_err(|error| image::ImageError::IoError(std::io::Error::other(error)))?
-        .read_to_end(&mut bytes)
-        .map_err(image::ImageError::IoError)?;
-    load_image_bytes(&bytes)
+        .map_err(std::io::Error::other)?
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

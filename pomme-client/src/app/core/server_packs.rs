@@ -14,8 +14,10 @@ impl AppCore {
         // must retire chunk geometry before repacking the atlas. Recreate the
         // CPU mesher and particle atlas state from the same freshly-reloaded
         // registry/UV map, then let the normal rescan rebuild loaded columns.
+        let started = std::time::Instant::now();
         renderer.clear_chunk_meshes();
         self.reload_pack_assets(renderer, prepared);
+        let assets_ms = started.elapsed().as_secs_f32() * 1000.0;
         game.block_registry
             .replace_render_assets(renderer.shared_render_assets());
 
@@ -36,6 +38,11 @@ impl AppCore {
         );
 
         game.rebuild_meshes();
+        // Eternal: what the swap held the frame up for.
+        tracing::info!(
+            "Resource swap: {:.0} ms on the main thread ({assets_ms:.0} ms assets)",
+            started.elapsed().as_secs_f32() * 1000.0
+        );
     }
 
     pub(super) fn clear_server_ui(&mut self, game: &mut GameState, renderer: &mut Renderer) {

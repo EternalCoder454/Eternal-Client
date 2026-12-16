@@ -144,6 +144,21 @@ impl PanoramaPipeline {
         self.parked = false;
     }
 
+    /// Eternal: a pack's new faces. While [`Self::park`]ed, as in a world,
+    /// they wait for [`Self::unpark`] instead of being decoded now (about
+    /// 80 ms of a resource swap).
+    pub fn replace_faces(
+        &mut self,
+        device: &rhi::backend::Device,
+        faces: Option<[ResourceContent; 6]>,
+    ) {
+        if self.parked {
+            self.faces = faces;
+        } else {
+            self.reload_cubemap(device, faces);
+        }
+    }
+
     fn destroy_cube(&mut self, device: &rhi::backend::Device) {
         self.cube_sampler.destroy(device);
         std::mem::take(&mut self.cube).destroy(device);

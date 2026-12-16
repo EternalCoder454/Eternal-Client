@@ -490,7 +490,8 @@ struct TtfFont {
 enum ProviderBacking {
     None,
     Bitmap(BitmapSheet),
-    Unihex(Vec<UnihexGlyph>),
+    /// Eternal: shared with [`unihex_cache`], so a reload reuses it.
+    Unihex(std::sync::Arc<[UnihexGlyph]>),
     Ttf(TtfFont),
 }
 
@@ -1634,11 +1635,47 @@ fn json_codepoint(value: &serde_json::Value) -> Option<u32> {
     chars.next().is_none().then_some(codepoint)
 }
 
+/// Eternal: the Unihex archives last parsed (vanilla has three), by a hash
+/// of their bytes and overrides: unifont takes 34 ms to parse, on every
+/// resource reload, though packs almost never change it.
+type UnihexCache = Vec<(u64, std::sync::Arc<[UnihexGlyph]>)>;
+const UNIHEX_CACHED: usize = 4;
+
+fn unihex_cache() -> std::sync::MutexGuard<'static, UnihexCache> {
+    static CACHE: std::sync::Mutex<UnihexCache> = std::sync::Mutex::new(Vec::new());
+    CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn load_unihex_zip(
     content: &ResourceContent,
     overrides: &[UnihexOverride],
-) -> Result<Vec<UnihexGlyph>, String> {
+) -> Result<std::sync::Arc<[UnihexGlyph]>, String> {
+    use std::hash::{Hash, Hasher};
     let bytes = read_file_bounded(content, MAX_UNIHEX_ZIP_BYTES as usize, "Unihex archive")?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    for o in overrides {
+        (o.from, o.to, o.left, o.right).hash(&mut hasher);
+    }
+    let key = hasher.finish();
+    if let Some((_, glyphs)) = unihex_cache().iter().find(|(cached, _)| *cached == key) {
+        return Ok(glyphs.clone());
+    }
+    let glyphs: std::sync::Arc<[UnihexGlyph]> = parse_unihex_zip(bytes, overrides)?.into();
+    let mut cache = unihex_cache();
+    if cache.len() == UNIHEX_CACHED {
+        cache.remove(0);
+    }
+    cache.push((key, glyphs.clone()));
+    Ok(glyphs)
+}
+
+fn parse_unihex_zip(
+    bytes: Vec<u8>,
+    overrides: &[UnihexOverride],
+) -> Result<Vec<UnihexGlyph>, String> {
     let zip_bytes = bytes.len() as u64;
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| error.to_string())?;

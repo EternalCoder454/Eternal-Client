@@ -176,7 +176,11 @@ impl Renderer {
             model_inputs,
             atlas,
         } = prepared;
+        // Eternal: each step's time, logged once, to see what holds the
+        // frame up.
+        let mut lap = Lap::new();
         self.ctx.device.wait_idle();
+        lap.mark("idle");
 
         self.render_assets = Arc::new(render_assets);
 
@@ -190,6 +194,7 @@ impl Renderer {
         // `Minecraft.clearResourcePacksOnError` does, instead of panicking.
         self.atlas =
             TextureAtlas::upload(&self.ctx.device, atlas).expect("failed to rebuild atlas");
+        lap.mark("atlas");
 
         self.chunk_pipeline
             .rebind_atlas(&self.ctx.device, &self.atlas);
@@ -210,13 +215,17 @@ impl Renderer {
         {
             pack.destroy(&self.ctx.device);
         }
+        lap.mark("rebind");
         self.entity_renderer
             .reload_armor_assets(&self.ctx.device, resources);
+        lap.mark("armor");
 
-        self.reload_fixed_assets(resources, menu_fonts);
+        self.reload_fixed_assets(resources, menu_fonts, &mut lap);
         self.reload_glint(resources);
+        lap.mark("glint");
 
         self.reload_fonts(font_sources);
+        lap.mark("fonts");
 
         warm_item_meshes(
             &self.ctx.device,
@@ -228,8 +237,9 @@ impl Renderer {
         // GUI item slots cache fully rendered pixels. Releasing their keys is
         // enough: reused slots are marked stale and cleared before rebaking.
         self.gui_item_atlas.invalidate_all();
+        lap.mark("items");
 
-        tracing::info!("Assets reloaded");
+        tracing::info!("Assets reloaded: {lap}");
     }
 
     /// The caller has made the device idle and retired atlas-dependent draws.
@@ -237,6 +247,7 @@ impl Renderer {
         &mut self,
         resources: &dyn ResourceManager,
         menu_fonts: PreparedFontAtlas,
+        lap: &mut Lap,
     ) {
         let device = &self.ctx.device;
         let targets = self.swapchain.targets();
@@ -250,6 +261,7 @@ impl Renderer {
         self.custom_geometry_pipeline
             .reload_textures(device, resources);
         self.map_pipeline.reload_textures(device, resources);
+        lap.mark("sky/weather/border/geometry/maps");
         self.cloud_pipeline.destroy(device);
         self.cloud_pipeline = CloudPipeline::new(device, targets, resources);
         self.block_overlay_pipeline.destroy(device);
@@ -260,17 +272,22 @@ impl Renderer {
         self.block_entity_pipeline =
             BlockEntityPipeline::new(device, targets, resources, &self.lightmap);
         self.block_entity_pipeline.restore_head_skins(head_skins);
+        lap.mark("clouds/overlay/block entities");
         self.entity_shadow_pipeline.destroy(device);
         self.entity_shadow_pipeline = EntityShadowPipeline::new(device, targets, resources);
         self.book_preview.destroy(device);
         self.book_preview = BookPreviewPipeline::new(device, targets, resources);
+        lap.mark("shadow/book");
         self.entity_renderer.reload_textures(device, resources);
-        self.panorama_pipeline.reload_cubemap(
+        lap.mark("entity textures");
+        self.panorama_pipeline.replace_faces(
             device,
             pipelines::panorama::resolve_panorama_faces(resources),
         );
+        lap.mark("panorama");
         self.menu_pipeline
             .reload_resource_images(resources, device, menu_fonts);
+        lap.mark("menu images");
         self.item_entity_pipeline
             .reload_core_shaders(device, resources);
         self.held_item_pipeline
@@ -282,6 +299,7 @@ impl Renderer {
         if !self.hand_pipeline.has_profile_skin() {
             self.show_default_skin(resources);
         }
+        lap.mark("core shaders/skin");
     }
 
     /// A theme switch: theme packs only alias the panorama faces, and the
@@ -314,5 +332,38 @@ impl Renderer {
             self.menu_pipeline.mc_font_sampler(),
             &mut self.retired,
         );
+    }
+}
+
+/// Eternal: the time each step of a reload took, for one log line.
+pub(super) struct Lap {
+    last: std::time::Instant,
+    steps: Vec<(&'static str, f32)>,
+}
+
+impl Lap {
+    fn new() -> Self {
+        Self {
+            last: std::time::Instant::now(),
+            steps: Vec::new(),
+        }
+    }
+
+    fn mark(&mut self, step: &'static str) {
+        let now = std::time::Instant::now();
+        self.steps
+            .push((step, (now - self.last).as_secs_f32() * 1000.0));
+        self.last = now;
+    }
+}
+
+impl std::fmt::Display for Lap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let total: f32 = self.steps.iter().map(|(_, ms)| ms).sum();
+        write!(f, "{total:.0} ms")?;
+        for (step, ms) in &self.steps {
+            write!(f, ", {step} {ms:.0}")?;
+        }
+        Ok(())
     }
 }

@@ -1434,7 +1434,9 @@ pub(super) fn build_sprite_atlas(
                 ),
             ]
         });
-    for (id, asset_key, border) in sprites
+    // Eternal: the bytes read in order, then decoded in parallel (about 50
+    // ms of a resource swap on one thread).
+    let read: Vec<_> = sprites
         .into_iter()
         .chain(effect_icons)
         .chain(banner_patterns)
@@ -1442,20 +1444,33 @@ pub(super) fn build_sprite_atlas(
         .chain(advancement_sprites())
         .chain(statistics_sprites())
         .chain(sign_sprites)
-    {
-        match load_resource_image(resources, &asset_key) {
-            Ok(img) => {
-                let rgba = img.to_rgba8();
-                let w = rgba.width();
-                let h = rgba.height();
-                images.push((id, rgba.into_raw(), w, h, border));
-            }
-            Err(e) => {
-                tracing::warn!("Failed to load sprite {asset_key}: {e}");
-                images.push((id, vec![255, 0, 255, 255], 1, 1, 0.0));
-            }
-        }
-    }
+        .map(|(id, asset_key, border)| {
+            let bytes = eternal_resources::assets::resource_bytes(resources, &asset_key);
+            (id, asset_key, border, bytes)
+        })
+        .collect();
+    let decoded: Vec<_> = {
+        use rayon::prelude::*;
+        read.into_par_iter()
+            .map(|(id, asset_key, border, bytes)| {
+                let image = bytes
+                    .map_err(image::ImageError::IoError)
+                    .and_then(|bytes| eternal_resources::assets::load_image_bytes(&bytes));
+                match image {
+                    Ok(img) => {
+                        let rgba = img.to_rgba8();
+                        let (w, h) = (rgba.width(), rgba.height());
+                        (id, rgba.into_raw(), w, h, border)
+                    }
+                    Err(e) => {
+                        tracing::warn!("Failed to load sprite {asset_key}: {e}");
+                        (id, vec![255, 0, 255, 255], 1, 1, 0.0)
+                    }
+                }
+            })
+            .collect()
+    };
+    images.extend(decoded);
 
     // `DefaultPlayerSkin`'s faces: each 8x8 face composited with its hat.
     for (index, texture) in default_skin::TEXTURES.iter().enumerate() {
@@ -1903,12 +1918,20 @@ pub(super) fn build_sprite_atlas(
     // 1024 keeps the NEAREST sampler close to 1:1 there.
     const BEDROCK_TITLE_W: u32 = 1024;
     {
-        match load_resource_image(resources, &resource_id!("bedrock:title.png")) {
+        let title = eternal_resources::assets::resource_bytes(
+            resources,
+            &resource_id!("bedrock:title.png"),
+        )
+        .map_err(image::ImageError::IoError)
+        .and_then(|bytes| {
+            super::sprites::downscaled_cached("bedrock_title", &bytes, BEDROCK_TITLE_W, None)
+        });
+        match title {
             Ok(img) => {
-                let h = (img.height() * BEDROCK_TITLE_W).div_ceil(img.width());
+                let h = img.height();
                 images.push((
                     SpriteId::BedrockTitle,
-                    downscale_straight_alpha(&img.to_rgba8(), BEDROCK_TITLE_W, h).into_raw(),
+                    img.into_raw(),
                     BEDROCK_TITLE_W,
                     h,
                     0.0,

@@ -573,28 +573,57 @@ pub(super) fn load_pomme_logo(
     };
     let content = resource.content();
     let bytes = content.read_all()?;
-    let image = image::load_from_memory(&bytes).map_err(|source| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            ResourceError::Io {
-                operation: "decode Pomme logo",
-                id: Some(content.id().clone()),
-                origin: content.origin().clone(),
-                source: io::Error::new(io::ErrorKind::InvalidData, source),
-            },
-        )
-    })?;
-
     // The credits roll draws the mark at 44 GUI units, so 44 * gui_scale px:
     // 176 at 1080p, 264 at 1440p, 396 at 4K on the default auto scale. The
     // atlas sampler is NEAREST, so 256 is the size that straddles that range
     // with the least resampling either way.
     const POMME_LOGO_SIZE: u32 = 256;
-    Ok(Some(downscale_straight_alpha(
-        &image.to_rgba8(),
-        POMME_LOGO_SIZE,
-        POMME_LOGO_SIZE,
-    )))
+    let image = downscaled_cached("pomme_logo", &bytes, POMME_LOGO_SIZE, Some(POMME_LOGO_SIZE))
+        .map_err(|source| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                ResourceError::Io {
+                    operation: "decode Pomme logo",
+                    id: Some(content.id().clone()),
+                    origin: content.origin().clone(),
+                    source: io::Error::new(io::ErrorKind::InvalidData, source),
+                },
+            )
+        })?;
+    Ok(Some(image))
+}
+
+/// Eternal: `bytes` decoded and downscaled to `width` by `height` (else in
+/// proportion), remembered under `key` by a hash of the bytes: a reload
+/// whose packs leave the image alone skips the work (31 ms of a resource
+/// swap for the Bedrock title, 14 for the logo).
+pub(super) fn downscaled_cached(
+    key: &'static str,
+    bytes: &[u8],
+    width: u32,
+    height: Option<u32>,
+) -> Result<image::RgbaImage, image::ImageError> {
+    use std::hash::{Hash, Hasher};
+    type Cached = (&'static str, u64, image::RgbaImage);
+    static CACHE: std::sync::Mutex<Vec<Cached>> = std::sync::Mutex::new(Vec::new());
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (bytes, width, height).hash(&mut hasher);
+    let hash = hasher.finish();
+    let cache = || {
+        CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some((.., image)) = cache().iter().find(|(k, h, _)| *k == key && *h == hash) {
+        return Ok(image.clone());
+    }
+    let image = eternal_resources::assets::load_image_bytes(bytes)?.to_rgba8();
+    let height = height.unwrap_or_else(|| (image.height() * width).div_ceil(image.width()));
+    let image = downscale_straight_alpha(&image, width, height);
+    let mut cache = cache();
+    cache.retain(|(k, ..)| *k != key);
+    cache.push((key, hash, image.clone()));
+    Ok(image)
 }
 
 /// Eternal: the Advancements screen's sprites.
