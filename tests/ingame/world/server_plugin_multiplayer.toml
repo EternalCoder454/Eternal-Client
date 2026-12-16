@@ -44,7 +44,9 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
+# The local server saves and stops its JVM first.
 expect = { screen = "title" }
+timeout_ms = 30000
 
 [[step]]
 cursor_to_button = "Singleplayer"
@@ -81,6 +83,46 @@ mouse_down = "left"
 
 [[step]]
 mouse_up = "left"
+
+# Server plugins run in SteelMC only.
+[[step]]
+cursor_to_button = "Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Server: Fabric"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Server: Paper"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Server: Pumpkin"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Server: SteelMC (built in)" }
 
 [[step]]
 cursor = [320, 13]
@@ -242,7 +284,9 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
+# The local server saves and stops its JVM first.
 expect = { screen = "title" }
+timeout_ms = 30000
 
 [[step]]
 cursor_to_button = "Singleplayer"
@@ -305,7 +349,9 @@ expect = { screen = "world_list" }
 press = { key = "key.keyboard.escape" }
 
 [[step]]
+# The local server saves and stops its JVM first.
 expect = { screen = "title" }
+timeout_ms = 30000
 
 [[step]]
 cursor_to_button = "Multiplayer"

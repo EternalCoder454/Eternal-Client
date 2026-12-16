@@ -221,14 +221,9 @@ mouse_down = "left"
 [[step]]
 mouse_up = "left"
 
+# Done goes back to Settings, where Resource Packs opened from.
 [[step]]
-cursor_to_button = "Settings..."
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
+expect = { button = "Shaders" }
 
 [[step]]
 cursor_to_button = "Shaders"

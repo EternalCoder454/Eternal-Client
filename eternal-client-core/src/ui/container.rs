@@ -213,13 +213,21 @@ pub fn panel_at(
     let scale = panel_scale(screen_w, screen_h, gs, panel_w, panel_h);
     let w = panel_w * scale;
     let h = panel_h * scale;
-    Panel {
+    let panel = Panel {
         scale,
         ox: gui_centered(screen_w, panel_w, scale) + x_offset * scale,
         oy: gui_centered(screen_h, panel_h, scale),
         w,
         h,
-    }
+    };
+    // Eternal: for the harness's `cursor_in_panel`; the last panel placed
+    // is the container's (a crafting grid's panel comes after none).
+    #[cfg(feature = "test-harness")]
+    super::harness_buttons::note(
+        &format!("panel@{scale}"),
+        [panel.ox, panel.oy, panel.w, panel.h],
+    );
+    panel
 }
 
 /// A centred title's x on the 176-wide panel: vanilla

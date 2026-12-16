@@ -773,6 +773,9 @@ impl MainMenu {
                 || (tab == CreateTab::More && self.create.tab == CreateTab::Plugins);
             let hovered = common::hit_test(cursor, [x, 0.0, tab_w, tab_h]);
             any_hovered |= hovered;
+            // Eternal: for the harness's `cursor_to_button`.
+            #[cfg(feature = "test-harness")]
+            crate::ui::harness_buttons::note(label, [x, 0.0, tab_w, tab_h]);
             let sprite = match (active, hovered) {
                 (true, true) => SpriteId::TabSelectedHighlighted,
                 (true, false) => SpriteId::TabSelected,
@@ -1027,11 +1030,26 @@ impl MainMenu {
                     inert(&mut elements, &mut any_hovered, opt_x, y, opt_w, label);
                     y += btn_h + row_gap;
                 }
-                // Eternal: server plugins, under vanilla's three.
-                let label = match self.create.plugins.len() {
-                    0 => "Plugins".to_owned(),
-                    n => format!("Plugins ({n})"),
+                // Eternal: server plugins, under vanilla's three. Eternal's
+                // own run inside SteelMC only; Fabric mods and Paper plugins
+                // come from Modrinth on the Server tab, so for those this
+                // leads there.
+                let kind = self.world_server.server.kind;
+                let steel = kind == eternal_localserver::ServerKind::Steel;
+                let label = match (kind, self.create.plugins.len()) {
+                    (eternal_localserver::ServerKind::Paper, _) => {
+                        "Paper Plugins: Server tab".to_owned()
+                    }
+                    (eternal_localserver::ServerKind::Fabric, _) => {
+                        "Fabric Mods: Server tab".to_owned()
+                    }
+                    (eternal_localserver::ServerKind::Pumpkin, _) => {
+                        "Plugins (not on Pumpkin)".to_owned()
+                    }
+                    (_, 0) => "Plugins".to_owned(),
+                    (_, n) => format!("Plugins ({n})"),
                 };
+                let enabled = kind != eternal_localserver::ServerKind::Pumpkin;
                 if push_button(
                     &mut elements,
                     &mut any_hovered,
@@ -1042,10 +1060,15 @@ impl MainMenu {
                     btn_h,
                     gs,
                     &label,
-                    true,
+                    enabled,
                 ) && clicked
+                    && enabled
                 {
-                    self.create.tab = CreateTab::Plugins;
+                    self.create.tab = if steel {
+                        CreateTab::Plugins
+                    } else {
+                        CreateTab::Server
+                    };
                 }
             }
             CreateTab::Server => {

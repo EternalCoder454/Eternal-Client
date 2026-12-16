@@ -39,7 +39,7 @@ expect = { recipes = { highlighted = 1 } }
 
 # The recipe book button, beside the crafting grid.
 [[step]]
-cursor = [239.0, 107.0]
+cursor_in_panel = [114, 70]
 
 [[step]]
 mouse_down = "left"
@@ -56,9 +56,9 @@ wait_ms = 1000
 [[step]]
 screenshot = "book_open"
 
-# The button moved right with the inventory; close the book again.
+# The button moved right with the inventory panel; close the book again.
 [[step]]
-cursor = [316.0, 107.0]
+cursor_in_panel = [114, 70]
 
 [[step]]
 mouse_down = "left"

@@ -108,6 +108,9 @@ struct StepFile {
     hover: Option<protocol::Hover>,
     cursor: Option<[f32; 2]>,
     cursor_to_button: Option<String>,
+    /// Eternal: the cursor this many GUI units from the open container
+    /// panel's top-left corner, wherever the screen's size puts it.
+    cursor_in_panel: Option<[f32; 2]>,
     /// Eternal: the cursor to a container slot's centre, by its menu index,
     /// wherever the screen's size puts it.
     cursor_to_slot: Option<u16>,
@@ -698,6 +701,9 @@ impl StepFile {
         }
         if let Some(label) = self.cursor_to_button {
             steps.push(Step::Run(Command::CursorToButton { label }));
+        }
+        if let Some(at) = self.cursor_in_panel {
+            steps.push(Step::Run(Command::CursorInPanel { at }));
         }
         if let Some(slot) = self.cursor_to_slot {
             steps.push(Step::Run(Command::CursorToButton {

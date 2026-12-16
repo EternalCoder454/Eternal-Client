@@ -70,6 +70,11 @@ pub enum Command {
     Cursor {
         at: [f32; 2],
     },
+    /// Eternal: the cursor `at` GUI units from the open container panel's
+    /// top-left corner, wherever the window's size puts the panel.
+    CursorInPanel {
+        at: [f32; 2],
+    },
     /// Moves the cursor to the middle of the button labelled `label`.
     CursorToButton {
         label: String,

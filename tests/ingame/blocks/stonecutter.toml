@@ -118,22 +118,23 @@ click = { slot = 29, op = "quick_move" }
 [[step]]
 expect = { slot = 0, item = "cobbled_deepslate" }
 
-# The scroller, at x 250, dragged to the bottom and let go: the cursor
-# moving back up after leaves the list where it is.
+# The scroller (vanilla `StonecutterScreen`: x 119, y 15, 54 tall)
+# dragged to the bottom and let go: the cursor moving back up after leaves
+# the list where it is.
 [[step]]
-cursor = [250, 60]
+cursor_in_panel = [125, 22]
 
 [[step]]
 mouse_down = "left"
 
 [[step]]
-cursor = [250, 100]
+cursor_in_panel = [125, 62]
 
 [[step]]
 mouse_up = "left"
 
 [[step]]
-cursor = [250, 50]
+cursor_in_panel = [125, 12]
 
 [[step]]
 wait_ms = 300
@@ -143,7 +144,7 @@ screenshot = "dragged"
 
 # The wheel up to the top, then down again.
 [[step]]
-cursor = [185, 61]
+cursor_in_panel = [60, 24]
 
 [[step]]
 scroll = 5

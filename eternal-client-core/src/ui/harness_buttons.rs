@@ -37,3 +37,17 @@ pub fn find(label: &str) -> Option<[f32; 4]> {
             .map(|(_, rect)| *rect)
     })
 }
+
+/// Eternal: the last frame's last button whose label starts with `prefix`,
+/// with its label.
+pub fn find_prefix(prefix: &str) -> Option<(String, [f32; 4])> {
+    DRAWN.with(|drawn| {
+        drawn
+            .borrow()
+            .last_frame
+            .iter()
+            .rev()
+            .find(|(label, _)| label.starts_with(prefix))
+            .cloned()
+    })
+}

@@ -205,6 +205,7 @@ pub fn runs_anywhere(command: &Command) -> bool {
             | Command::Modifiers(_)
             | Command::Cursor { .. }
             | Command::CursorToButton { .. }
+            | Command::CursorInPanel { .. }
             | Command::Text { .. }
             | Command::MouseDown { .. }
             | Command::MouseUp { .. }
@@ -256,6 +257,14 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             .map(|gfx| {
                 let gs = gui_scale(core, gfx);
                 core.input.on_cursor_moved(at[0] * gs, at[1] * gs);
+                Value::Null
+            }),
+        Command::CursorInPanel { at } => super::buttons::find_prefix("panel@")
+            .ok_or_else(|| "no container panel on screen".to_owned())
+            .map(|(label, [x, y, _, _])| {
+                let scale: f32 = label["panel@".len()..].parse().unwrap_or(1.0);
+                core.input
+                    .on_cursor_moved(x + at[0] * scale, y + at[1] * scale);
                 Value::Null
             }),
         Command::CursorToButton { label } => super::buttons::find(label)
