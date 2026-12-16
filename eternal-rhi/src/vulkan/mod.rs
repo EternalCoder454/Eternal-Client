@@ -316,16 +316,31 @@ impl Device {
     /// resource pack's core text shader samples one font page. The caller
     /// destroys it with [`Self::destroy_layer_view`] once the GPU is done
     /// with it.
+    ///
+    /// Eternal: `intensity` reads a one-channel page as white with that
+    /// channel for alpha, as vanilla's RGBA glyph images are.
     pub fn create_layer_view(
         &self,
         texture: TextureHandle,
         format: TextureFormat,
         layer: u32,
+        intensity: bool,
     ) -> Result<TextureHandle, String> {
+        let components = if intensity {
+            vk::ComponentMapping {
+                r: vk::ComponentSwizzle::One,
+                g: vk::ComponentSwizzle::One,
+                b: vk::ComponentSwizzle::One,
+                a: vk::ComponentSwizzle::R,
+            }
+        } else {
+            vk::ComponentMapping::default()
+        };
         let info = vk::ImageViewCreateInfo {
             image: texture.image,
             view_type: vk::ImageViewType::Type2D,
             format: texture_format(format),
+            components,
             subresource_range: vk::ImageSubresourceRange {
                 base_mip_level: 0,
                 level_count: 1,

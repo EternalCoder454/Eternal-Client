@@ -74,6 +74,11 @@ pub enum PackGeometry {
     /// Eternal: vanilla's clouds (`gbuffers_clouds`, else
     /// `gbuffers_textured`), after translucents, when the pack keeps them.
     Clouds,
+    /// Eternal: name tags' see-through layer and the world text tested
+    /// against depth, through `gbuffers_entities_translucent` (else
+    /// `gbuffers_entities`) after translucents, as Iris draws text.
+    TextSeeThrough,
+    Text,
     /// Eternal: distant terrain's opaque sections (`dh_terrain`), after
     /// opaque terrain, into the pack's own distant depth (`dhDepthTex`).
     Distant,
@@ -159,6 +164,8 @@ impl PackGeometry {
             Self::DamagedBlock => "pack geo damaged block",
             Self::Lines => "pack geo lines",
             Self::Clouds => "pack geo clouds",
+            Self::TextSeeThrough => "pack geo text see-through",
+            Self::Text => "pack geo text",
             Self::Distant => "pack geo distant",
             Self::DistantWater => "pack geo distant water",
         }
@@ -217,6 +224,7 @@ impl PackGeometry {
             Self::DamagedBlock => Gbuffers::DamagedBlock,
             Self::Lines => Gbuffers::Line,
             Self::Clouds => Gbuffers::Clouds,
+            Self::TextSeeThrough | Self::Text => Gbuffers::EntitiesTrans,
             Self::Distant => Gbuffers::DhTerrain,
             Self::DistantWater => Gbuffers::DhWater,
         })
@@ -263,6 +271,9 @@ impl PackGeometry {
         // Eternal: items read `gbuffers_entities` with their own vertices.
         if self == Self::Items {
             return Geometry::Item;
+        }
+        if matches!(self, Self::Text | Self::TextSeeThrough) {
+            return Geometry::Text;
         }
         let program = self.drawn().gbuffers();
         shaderpack::gbuffers_geometry(program.expect("drawn geometry has a gbuffers program"))
@@ -786,6 +797,8 @@ impl PackPrograms {
             PackGeometry::DamagedBlock,
             PackGeometry::Lines,
             PackGeometry::Clouds,
+            PackGeometry::TextSeeThrough,
+            PackGeometry::Text,
             PackGeometry::Distant,
             PackGeometry::DistantWater,
         ]
@@ -1534,6 +1547,7 @@ impl PackRenderer {
         let particle_buffers = [ParticleVertex::BUFFER];
         let line_buffers = [super::block_outline::LINE_VERTEX_BUFFER];
         let cloud_buffers = [super::clouds::CLOUD_FACE_BUFFER];
+        let text_buffers = [super::world_text::WorldTextVertex::BUFFER];
         let vertex_buffers: &[rhi::VertexBufferLayout] = match geometry.map(PackGeometry::drawn) {
             Some(PackGeometry::SkyBasic | PackGeometry::SkyTextured) => &sky_buffers,
             Some(PackGeometry::Terrain | PackGeometry::Water) => &CHUNK_VERTEX_BUFFERS,
@@ -1551,6 +1565,7 @@ impl PackRenderer {
             ) => &particle_buffers,
             Some(PackGeometry::Lines) => &line_buffers,
             Some(PackGeometry::Clouds) => &cloud_buffers,
+            Some(PackGeometry::Text | PackGeometry::TextSeeThrough) => &text_buffers,
             // Eternal: distant quads are read from storage by vertex index.
             Some(PackGeometry::Distant | PackGeometry::DistantWater) => &[],
             Some(_) => unreachable!("drawn geometries aren't shadow ones"),
@@ -1577,10 +1592,21 @@ impl PackRenderer {
                         }),
                         ..rhi::DepthState::READ_ONLY
                     }
+                } else if g == PackGeometry::TextSeeThrough {
+                    // Vanilla `TEXT_SEE_THROUGH`: drawn over everything,
+                    // writing no depth.
+                    rhi::DepthState {
+                        write: false,
+                        compare: rhi::CompareFunction::Always,
+                        bias: None,
+                    }
                 } else if sky
                     || matches!(
                         g,
-                        PackGeometry::EntityEyes | PackGeometry::Weather | PackGeometry::Lines
+                        PackGeometry::EntityEyes
+                            | PackGeometry::Weather
+                            | PackGeometry::Lines
+                            | PackGeometry::Text
                     )
                 {
                     rhi::DepthState::READ_ONLY
@@ -1608,6 +1634,8 @@ impl PackRenderer {
                                 | PackGeometry::Weather
                                 | PackGeometry::Lines
                                 | PackGeometry::Clouds
+                                | PackGeometry::Text
+                                | PackGeometry::TextSeeThrough
                                 | PackGeometry::DistantWater
                         ) =>
                 {

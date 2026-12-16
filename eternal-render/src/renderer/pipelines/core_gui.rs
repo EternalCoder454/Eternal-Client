@@ -540,14 +540,15 @@ impl CoreGui {
             return Some(bound.group);
         }
         let (view, handle) = match texture.layer {
-            Some((layer, format)) => match device.create_layer_view(texture.texture, format, layer)
-            {
-                Ok(view) => (Some(view), view),
-                Err(error) => {
-                    tracing::warn!("{error}");
-                    return None;
+            Some((layer, format)) => {
+                match device.create_layer_view(texture.texture, format, layer, false) {
+                    Ok(view) => (Some(view), view),
+                    Err(error) => {
+                        tracing::warn!("{error}");
+                        return None;
+                    }
                 }
-            },
+            }
             None => (None, texture.texture),
         };
         let bindings: Vec<_> = (0..self.samplers)

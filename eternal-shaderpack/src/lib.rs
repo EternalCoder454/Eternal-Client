@@ -59,6 +59,9 @@ pub struct ShaderPack {
     pub custom_uniforms: CustomUniforms,
     /// `block.properties`, for terrain's `mc_Entity`.
     pub block_ids: Arc<block_ids::BlockIds>,
+    /// Eternal: `entity.properties`' id for `name_tag`, which text reads as
+    /// `entityId` as Iris sets it.
+    name_tag_id: Option<i32>,
     /// Eternal: the `image.*` declarations, the storage images a program
     /// binds at their index (`glsl::translate::IMAGE_SET`).
     pub images: Vec<images::ImageDecl>,
@@ -99,6 +102,8 @@ pub struct ProgramText {
     /// Eternal: the pack's `image.*` declarations, which its image
     /// uniforms bind by.
     pub images: Vec<images::ImageDecl>,
+    /// Eternal: the pack's `name_tag` entity id, `entityId` for text.
+    pub name_tag_id: Option<i32>,
 }
 
 /// A compiled program: SPIR-V and the interface the renderer binds.
@@ -144,6 +149,7 @@ impl ShaderPack {
             .map_or_else(block_ids::BlockIds::legacy, |text| {
                 block_ids::BlockIds::parse(&properties::preprocess(&text, &macros))
             });
+        let name_tag_id = name_tag_id(&read_properties("entity.properties"));
         let images = images::parse(&ordered);
         if !images.is_empty() {
             tracing::info!("Shader pack {name}: {} custom images", images.len());
@@ -158,6 +164,7 @@ impl ShaderPack {
             macros,
             custom_uniforms,
             block_ids: Arc::new(block_ids),
+            name_tag_id,
         })
     }
 
@@ -196,6 +203,7 @@ impl ShaderPack {
                 .get(&format!("alphaTest.{name}"))
                 .and_then(|v| AlphaTest::parse(v)),
             images: self.images.clone(),
+            name_tag_id: self.name_tag_id,
         }))
     }
 
@@ -309,6 +317,11 @@ fn translate(
     alpha_test: AlphaTest,
 ) -> Result<Translated, PackError> {
     let mut preludes = Preludes::new(geometry, program.lighting);
+    if geometry == Geometry::Text
+        && let Some(id) = program.name_tag_id
+    {
+        preludes = preludes.with_entity_id(id);
+    }
     // Eternal: a line program on Iris's core-profile names widens its lines
     // itself, by vertex parity.
     let core_line = geometry == Geometry::Line
@@ -402,6 +415,7 @@ void main() {
         lighting: TerrainLighting::default(),
         alpha_test: None,
         images: Vec::new(),
+        name_tag_id: None,
     }
 }
 
@@ -419,6 +433,49 @@ pub fn gbuffers_geometry(program: Gbuffers) -> Geometry {
         Gbuffers::Clouds => Geometry::Clouds,
         Gbuffers::DhTerrain | Gbuffers::DhWater => Geometry::Distant,
         _ => Geometry::Terrain,
+    }
+}
+
+#[cfg(test)]
+mod entity_ids {
+    use super::*;
+
+    #[test]
+    fn text_reads_the_name_tag_id_as_entity_id() {
+        let entries = [
+            ("entity.50004".to_owned(), "lightning_bolt".to_owned()),
+            ("entity.50112".to_owned(), "minecraft:name_tag".to_owned()),
+        ];
+        assert_eq!(name_tag_id(&entries), Some(50112));
+        let program = ProgramText {
+            path: "gbuffers_entities_translucent".into(),
+            vertex: "#version 120\nvoid main() { gl_Position = ftransform(); }\n".into(),
+            fragment: "#version 120
+uniform int entityId;
+void main() { gl_FragData[0] = vec4(entityId == 50112 ? 1.0 : 0.0); }
+"
+            .into(),
+            lighting: TerrainLighting::default(),
+            alpha_test: None,
+            images: Vec::new(),
+            name_tag_id: Some(50112),
+        };
+        let compiled = compile(&program, Geometry::Text, AlphaTest::OFF).unwrap();
+        assert!(
+            compiled
+                .interface
+                .fragment
+                .contains("pomme_entity_id = 50112;")
+        );
+        assert!(
+            compiled
+                .interface
+                .uniforms
+                .iter()
+                .all(|u| u.name != "entityId")
+        );
+        let entity = compile(&program, Geometry::Entity, AlphaTest::OFF).unwrap();
+        assert!(entity.interface.fragment.contains("pomme_entity_id = 0;"));
     }
 }
 
@@ -558,8 +615,21 @@ impl ShaderPack {
             macros: BTreeMap::new(),
             custom_uniforms: CustomUniforms::default(),
             block_ids: Arc::default(),
+            name_tag_id: None,
         }
     }
+}
+
+/// Eternal: the `entity.<id>` whose entries name `name_tag`, Iris's id for
+/// text.
+fn name_tag_id(entries: &[(String, String)]) -> Option<i32> {
+    entries.iter().find_map(|(key, value)| {
+        let id = key.strip_prefix("entity.")?.parse().ok()?;
+        value
+            .split_whitespace()
+            .any(|name| name == "name_tag" || name == "minecraft:name_tag")
+            .then_some(id)
+    })
 }
 
 #[cfg(test)]
@@ -582,6 +652,7 @@ void main() { gl_FragData[0] = vec4(renderStage == 4 ? 1.0 : 0.0); }
             lighting: TerrainLighting::default(),
             alpha_test: None,
             images: Vec::new(),
+            name_tag_id: None,
         };
         let compiled = compile(&program, Geometry::Sky, AlphaTest::OFF).unwrap();
         assert!(
@@ -615,6 +686,7 @@ void main() { gl_FragData[0] = renderStage == 19 ? color : vec4(0.0); }
             lighting: TerrainLighting::default(),
             alpha_test: None,
             images: Vec::new(),
+            name_tag_id: None,
         };
         compile(
             &program,

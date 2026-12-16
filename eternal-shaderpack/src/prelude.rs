@@ -58,6 +58,9 @@ pub enum Geometry {
     /// Eternal: vanilla's cloud faces, one instance each, expanded to quads
     /// eye-relative, at Iris's `CLOUDS` stage.
     Clouds,
+    /// Eternal: name tags and other world text (`WorldTextVertex`): quads
+    /// anchor-relative, sampling one font page.
+    Text,
     /// Eternal: distant terrain's 8-byte quads (`distant.vert`), for a
     /// pack's `dh_terrain` and `dh_water`: each face in its average colour,
     /// as Distant Horizons gives it, and nothing where the chunks drew.
@@ -82,9 +85,10 @@ layout(std140, set = 0, binding = 1) uniform PommeFrame {
 };
 ";
 
-/// The built-in matrices and `renderStage`, both stages.
+/// The built-in matrices, `renderStage` and `entityId`, both stages.
 const MATRICES: &str = "
 int pomme_render_stage;
+int pomme_entity_id;
 mat4 pomme_ModelViewMatrix;
 mat4 pomme_ModelViewMatrixInverse;
 mat4 pomme_ProjectionMatrix;
@@ -202,6 +206,15 @@ void pomme_core_line_names() {
 impl Preludes {
     /// Eternal: for a line program that widens its lines itself from Iris's
     /// core-profile names: those names, and no widening of ours on top.
+    /// Eternal: `entityId` reads `id` in this program, as Iris sets it for
+    /// what it draws (the pack's `name_tag` id for text).
+    pub fn with_entity_id(mut self, id: i32) -> Self {
+        let set = format!("    pomme_entity_id = {id};\n");
+        self.vertex_main = self.vertex_main.replace(ENTITY_ID_UNSET, &set);
+        self.fragment_main = self.fragment_main.replace(ENTITY_ID_UNSET, &set);
+        self
+    }
+
     pub fn with_core_line_names(mut self) -> Self {
         self.vertex_decls.push_str(CORE_LINE_NAMES);
         self.vertex_main = self.vertex_main.replace(LINE_WIDEN, "").replacen(
@@ -261,6 +274,11 @@ impl Preludes {
                 CLOUD_SETUP.to_owned(),
                 "pomme_view",
             ),
+            Geometry::Text => (
+                TEXT_INPUTS.to_owned(),
+                TEXT_SETUP.to_owned(),
+                "pomme_view * pomme_eye_offset()",
+            ),
             Geometry::Distant => (
                 DISTANT_INPUTS.replace("DISTANT_PUSH_BLOCK", DISTANT_PUSH),
                 DISTANT_SETUP.to_owned(),
@@ -276,7 +294,7 @@ impl Preludes {
                 // TODO: cutout terrain reads TERRAIN_CUTOUT.
                 Geometry::Terrain => "TERRAIN_SOLID",
                 Geometry::Water => "TERRAIN_TRANSLUCENT",
-                Geometry::Entity | Geometry::Item => "ENTITIES",
+                Geometry::Entity | Geometry::Item | Geometry::Text => "ENTITIES",
                 Geometry::DamagedBlock => "DESTROY",
                 Geometry::BlockEntity => "BLOCK_ENTITIES",
                 Geometry::Particle => "PARTICLES",
@@ -287,7 +305,7 @@ impl Preludes {
             })
             .to_string(),
         };
-        let stage = format!("    pomme_render_stage = {stage};\n");
+        let stage = format!("    pomme_render_stage = {stage};\n{ENTITY_ID_UNSET}");
         let distant_fragment = DISTANT_FRAGMENT_INPUTS.replace("DISTANT_PUSH_BLOCK", DISTANT_PUSH);
         let fragment_inputs = match geometry {
             Geometry::Sky => SKY_DRAW,
@@ -372,6 +390,10 @@ impl Preludes {
         }
     }
 }
+
+/// Eternal: `entityId` until [`Preludes::with_entity_id`] gives a draw its
+/// own: 0, as Iris reads for none.
+const ENTITY_ID_UNSET: &str = "    pomme_entity_id = 0;\n";
 
 /// The translation from the render anchor to the eye: Pomme's positions are
 /// anchor-relative, the pack's model-view matrix eye-relative.
@@ -655,6 +677,26 @@ layout(location = 3) in float pomme_in_light;
 ";
 
 // Vanilla's particle format carries no normal.
+/// Eternal: world text's vertices: colour in 16-bit channels, and `flags`
+/// holding the light as `sky << 4 | block` in bits 18..26, bit 26 unlit.
+const TEXT_INPUTS: &str = "
+layout(location = 0) in vec3 pomme_in_position;
+layout(location = 1) in vec2 pomme_in_tex_coords;
+layout(location = 2) in vec2 pomme_in_color_rg;
+layout(location = 3) in vec2 pomme_in_color_ba;
+layout(location = 4) in uint pomme_in_flags;
+";
+const TEXT_SETUP: &str = "
+    pomme_Vertex = vec4(pomme_in_position, 1.0);
+    // Eternal: text faces whoever reads it, so its normal points at the eye.
+    pomme_Normal = normalize(pomme_eye.xyz - pomme_in_position);
+    pomme_Color = vec4(pomme_in_color_rg, pomme_in_color_ba);
+    pomme_MultiTexCoord0 = vec4(pomme_in_tex_coords, 0.0, 1.0);
+    uint pomme_light_bits = (pomme_in_flags >> 18) & 0xFFu;
+    pomme_MultiTexCoord1 = (pomme_in_flags & (1u << 26)) != 0u
+        ? vec4(240.0, 240.0, 0.0, 1.0)
+        : vec4(float(pomme_light_bits & 15u) * 16.0, float(pomme_light_bits >> 4) * 16.0, 0.0, 1.0);
+";
 const PARTICLE_SETUP: &str = "
     pomme_Vertex = vec4(pomme_in_position, 1.0);
     pomme_Normal = vec3(0.0, 0.0, 1.0);

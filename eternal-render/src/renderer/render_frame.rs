@@ -1355,8 +1355,8 @@ impl super::Renderer {
             || *show_chunk_borders
             || self.hitbox_pipeline.has_lines()
             || (!destroy_info.is_empty() && !self.pack_drew_cracks)
-            || !item_entities.is_empty()
-            || self.world_text_pipeline.has_draws(frame)
+            || self.item_entity_pipeline.late_draws(item_entities)
+            || self.world_text_pipeline.late_depth_draws(frame)
             || pipelines::world_border::WorldBorderPipeline::visible(
                 &self.camera,
                 world_border,

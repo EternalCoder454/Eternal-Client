@@ -429,6 +429,8 @@ fn builtin(name: &str) -> Option<&'static str> {
         "gl_Fog" => "pomme_Fog",
         "gl_FragColor" => "pomme_FragData0",
         "renderStage" => "pomme_render_stage",
+        // Eternal: set per geometry, as `renderStage` is.
+        "entityId" => "pomme_entity_id",
         "ftransform" => "pomme_ftransform",
         // naga's GLSL frontend lacks `modf`; the preludes polyfill it.
         "modf" => "pomme_modf",
@@ -1031,8 +1033,11 @@ fn lift_list(
                     globals.samplers.push((n, kind));
                 }
             } else if UniformType::of(&ty.ty.content).is_some() {
-                // The prelude sets `renderStage` per draw.
-                for (n, a) in names.into_iter().filter(|(n, _)| n != "renderStage") {
+                // The prelude sets `renderStage` and `entityId` per draw.
+                for (n, a) in names
+                    .into_iter()
+                    .filter(|(n, _)| n != "renderStage" && n != "entityId")
+                {
                     globals.uniforms.push(decl(n, a));
                 }
             } else {

@@ -109,6 +109,51 @@ pub struct WorldTextPipeline {
     index_buffer: Option<rhi::backend::Buffer>,
     see_through_counts: Vec<u32>,
     depth_tested_counts: Vec<u32>,
+    /// Eternal: each frame's runs of quads sharing a font page, see-through
+    /// then depth-tested, for a shader pack's draw.
+    runs: Vec<[Vec<TextRun>; 2]>,
+    /// Eternal: which of the frame's see-through and depth-tested text a
+    /// shader pack drew, which the late [`Self::draw`] leaves out.
+    pack_drew: Vec<[bool; 2]>,
+    /// Eternal: the font pages, for a pack's one-texture binding.
+    font_textures: [rhi::backend::TextureHandle; 2],
+    font_sampler: rhi::backend::Sampler,
+    page_layout: rhi::backend::BindGroupLayout,
+    /// Eternal: each font page's own view and group, `(layer, colour)`.
+    pages: Vec<(
+        (u32, bool),
+        rhi::backend::TextureHandle,
+        rhi::backend::BindGroup,
+    )>,
+}
+
+/// Eternal: quads in a row on one font page, by vertex.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TextRun {
+    first: u32,
+    count: u32,
+    /// The texture select: 0 grey, 1 colour, 2 none.
+    tex: u32,
+    layer: u32,
+}
+
+/// Eternal: `vertices`' runs of quads on one font page, from `offset`.
+fn text_runs(vertices: &[WorldTextVertex], offset: u32, runs: &mut Vec<TextRun>) {
+    runs.clear();
+    for (quad, vertex) in vertices.iter().step_by(QUAD_VERTS).enumerate() {
+        let tex = (vertex.flags >> TEX_SHIFT) & 3;
+        let layer = if tex == 2 { 0 } else { vertex.flags & 0xFFFF };
+        let first = offset + (quad * QUAD_VERTS) as u32;
+        match runs.last_mut() {
+            Some(run) if run.tex == tex && run.layer == layer => run.count += QUAD_VERTS as u32,
+            _ => runs.push(TextRun {
+                first,
+                count: QUAD_VERTS as u32,
+                tex,
+                layer,
+            }),
+        }
+    }
 }
 
 impl WorldTextPipeline {
@@ -188,6 +233,14 @@ impl WorldTextPipeline {
             index_buffer: Some(index_buffer),
             see_through_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
             depth_tested_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
+            runs: (0..MAX_FRAMES_IN_FLIGHT)
+                .map(|_| Default::default())
+                .collect(),
+            pack_drew: vec![[false; 2]; MAX_FRAMES_IN_FLIGHT],
+            font_textures: [font_texture, font_color_texture],
+            font_sampler,
+            page_layout: rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE),
+            pages: Vec::new(),
         }
     }
 
@@ -236,6 +289,15 @@ impl WorldTextPipeline {
         );
         let old = std::mem::replace(&mut self.font_set, group);
         retired.defer(move |device| old.destroy(device));
+        self.font_textures = [font_texture, font_color_texture];
+        self.font_sampler = font_sampler;
+        let pages = std::mem::take(&mut self.pages);
+        retired.defer(move |device| {
+            for (_, view, group) in pages {
+                group.destroy(device);
+                device.destroy_layer_view(view);
+            }
+        });
     }
 
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
@@ -262,6 +324,10 @@ impl WorldTextPipeline {
         let depth_tested = &verts.depth_tested[..verts.depth_tested.len().min(room)];
         self.see_through_counts[frame] = see_through as u32;
         self.depth_tested_counts[frame] = depth_tested.len() as u32;
+        self.pack_drew[frame] = [false; 2];
+        let [see_runs, depth_runs] = &mut self.runs[frame];
+        text_runs(&verts.see_through, 0, see_runs);
+        text_runs(depth_tested, see_through as u32, depth_runs);
         // Eternal: both straight into the mapped buffer, one after the
         // other, where they were first copied into one list.
         let buffer = &mut self.vertex_buffers[frame];
@@ -282,9 +348,95 @@ impl WorldTextPipeline {
             && (self.see_through_counts[frame] > 0 || self.depth_tested_counts[frame] > 0)
     }
 
+    /// Eternal: whether [`Self::draw`] has depth-tested text left after a
+    /// shader pack's draw, so the pack's depth must be copied for it.
+    pub fn late_depth_draws(&self, frame: usize) -> bool {
+        self.index_buffer.is_some()
+            && self.depth_tested_counts[frame] > 0
+            && !self.pack_drew[frame][1]
+    }
+
+    /// Eternal: this frame's see-through (`see_through`) or depth-tested text
+    /// through a shader pack's text geometry, whose pass `pass` is, its sets
+    /// 0 to 2 bound: each run of quads with its font page as the pack's one
+    /// texture (`white` for the untextured backgrounds). The late
+    /// [`Self::draw`] then leaves it out.
+    pub fn draw_pack(
+        &mut self,
+        device: &rhi::backend::Device,
+        pass: &mut rhi::backend::RenderPassEncoder,
+        frame: usize,
+        see_through: bool,
+        pipeline: &rhi::backend::RenderPipeline,
+        white: rhi::backend::BindGroup,
+    ) {
+        let Some(index_buffer) = &self.index_buffer else {
+            return;
+        };
+        let runs = std::mem::take(&mut self.runs[frame][usize::from(!see_through)]);
+        if runs.is_empty() {
+            self.runs[frame][usize::from(!see_through)] = runs;
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
+        pass.set_index_buffer(index_buffer.handle());
+        let indices = |verts: u32| verts / QUAD_VERTS as u32 * QUAD_INDICES.len() as u32;
+        for run in &runs {
+            let group = if run.tex == 2 {
+                Some(white)
+            } else {
+                self.page_group(device, run.layer, run.tex == 1)
+            };
+            let Some(group) = group else {
+                continue;
+            };
+            pass.set_bind_group(3, group);
+            pass.draw_indexed(indices(run.count), 1, indices(run.first), 0, 0);
+        }
+        self.runs[frame][usize::from(!see_through)] = runs;
+        self.pack_drew[frame][usize::from(!see_through)] = true;
+    }
+
+    /// Eternal: font page `layer`'s group, its grey page read as white
+    /// with alpha, made on first use.
+    fn page_group(
+        &mut self,
+        device: &rhi::backend::Device,
+        layer: u32,
+        colored: bool,
+    ) -> Option<rhi::backend::BindGroup> {
+        if let Some((_, _, group)) = self.pages.iter().find(|(key, ..)| *key == (layer, colored)) {
+            return Some(*group);
+        }
+        let format = if colored {
+            rhi::TextureFormat::Rgba8Unorm
+        } else {
+            rhi::TextureFormat::R8Unorm
+        };
+        let texture = self.font_textures[usize::from(colored)];
+        let view = device
+            .create_layer_view(texture, format, layer, !colored)
+            .inspect_err(|e| tracing::warn!("{e}"))
+            .ok()?;
+        let group = util::create_texture_group(device, self.page_layout, view, self.font_sampler);
+        self.pages.push(((layer, colored), view, group));
+        Some(group)
+    }
+
     pub fn draw(&self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
-        let see_count = self.see_through_counts[frame];
-        let depth_count = self.depth_tested_counts[frame];
+        // Eternal: less what a shader pack drew.
+        let [pack_see, pack_depth] = self.pack_drew[frame];
+        let see_count = if pack_see {
+            0
+        } else {
+            self.see_through_counts[frame]
+        };
+        let depth_count = if pack_depth {
+            0
+        } else {
+            self.depth_tested_counts[frame]
+        };
 
         let Some(index_buffer) = &self.index_buffer else {
             return;
@@ -328,6 +480,11 @@ impl WorldTextPipeline {
         self.pipeline_layout.destroy(device);
         util::destroy_bind_groups(device, self.camera_sets.drain(..));
         self.font_set.destroy(device);
+        for (_, view, group) in self.pages.drain(..) {
+            group.destroy(device);
+            device.destroy_layer_view(view);
+        }
+        self.page_layout.destroy(device);
         self.camera_layout.destroy(device);
         self.font_layout.destroy(device);
     }

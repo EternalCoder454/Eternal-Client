@@ -986,6 +986,22 @@ impl ItemEntityPipeline {
     /// instanced call; nothing is reordered.
     // TODO: vanilla also outlines glowing item entities (`submitItem` into the
     // outline target); the colour can ride in `ItemInstance`.
+    /// Eternal: whether [`Self::draw`] has anything left to draw after this
+    /// frame's pack draw: a glint, or a copy the pack leaves out. Then the
+    /// pack's depth must be copied for it to test against.
+    pub fn late_draws(&self, items: &[ItemRenderInfo]) -> bool {
+        if !self.pack_drew || self.core.is_some() {
+            return !items.is_empty();
+        }
+        items.iter().any(|item| {
+            (item.glint && self.glint.ready())
+                || self
+                    .meshes
+                    .get(&*item.item_name)
+                    .is_none_or(|mesh| !pack_draws(item, mesh))
+        })
+    }
+
     pub fn draw(
         &mut self,
         device: &rhi::backend::Device,

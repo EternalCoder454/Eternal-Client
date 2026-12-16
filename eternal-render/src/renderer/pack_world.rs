@@ -546,13 +546,34 @@ impl Renderer {
             self.pack_drew_outline = true;
             pack.end_geometry(encoder, pass, PackGeometry::Lines, frame);
         }
+        // Eternal: name tags and sign text through
+        // `gbuffers_entities_translucent`, as Iris draws vanilla's `TEXT`
+        // types, the see-through layer first as vanilla does; whatever a
+        // pack can't draw is left to the late pass.
+        for (geometry, see_through) in [
+            (PackGeometry::TextSeeThrough, true),
+            (PackGeometry::Text, false),
+        ] {
+            if self.world_text_pipeline.has_draws(frame)
+                && let Some((mut pass, binding)) =
+                    pack.begin_geometry(device, encoder, frame, geometry)
+            {
+                self.world_text_pipeline.draw_pack(
+                    device,
+                    &mut pass,
+                    frame,
+                    see_through,
+                    &binding.pipeline,
+                    pack.white_group,
+                );
+                pack.end_geometry(encoder, pass, geometry, frame);
+            }
+        }
         pack.run_full_screen(device, encoder, frame, Stage::Composite);
         // TODO: weather, clouds, dropped items, thrown items, item frames,
-        // paintings, XP orbs, a burning entity's flames, the block-break
-        // overlay and entity shadows through their `gbuffers_*` programs; the
-        // block outline and chunk borders over the pack's depth; name tags
-        // and sign text through `gbuffers_entities_translucent` (Iris's `TEXT`
-        // and `TEXT_BG`), which needs the glyph atlas as an RGBA 2D texture.
+        // paintings, XP orbs, a burning entity's flames and entity shadows
+        // through their `gbuffers_*` programs; chunk borders over the pack's
+        // depth.
         self.gpu_timer = pack.gpu_timer.take(); // Eternal
         if let Some((_, slot)) = &mut self.shader_pack {
             *slot = Some(pack);

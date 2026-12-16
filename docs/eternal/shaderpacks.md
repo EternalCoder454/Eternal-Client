@@ -291,3 +291,5 @@ blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
   - Test: `world/shaderpack_distant`: a tower past render distance 2 must
     show with distant terrain on (`differ_screenshots` on the `on` and
     `off` shots).
+
+- **Name tags and world text through the pack** (`world_text.rs` `draw_pack`, `PackGeometry::{TextSeeThrough, Text}`, `Geometry::Text` in `eternal-shaderpack`): name tags, sign text and text displays draw through `gbuffers_entities_translucent` (else `gbuffers_entities`) after translucents, as Iris draws vanilla's `TEXT` types, so they take the pack's fog and lighting. Each run of quads on one font page binds that page as the pack's one texture: a 2D view of one array layer, the grey pages read as white with their coverage for alpha (`create_layer_view`'s `intensity`). `entityId` is the pack's `name_tag` id from `entity.properties` on text and 0 elsewhere, as Iris sets it; Complementary brightens text and fades its background by that id. The normal points at the eye. The full-screen depth copy now runs only for text, items or lines the pack didn't draw.
