@@ -209,6 +209,30 @@ language resource packs use for OptiFine CEM / Fresh Animations
 - **Not done:** GPU skinning. Entities are already instanced per model;
   part matrices are still built on the CPU.
 
+### Discord Rich Presence (2026-12-16)
+
+`eternal-client-core/src/discord.rs`. A worker thread connects to Discord
+and sends updates, so a slow Discord never stalls the game; with Discord
+closed it retries every 20 s. Discord shows the application's name and
+logo as the title, then "Playing Minecraft <version>" and "In the menus" /
+"Singleplayer: <world>" / "Multiplayer: <server>" (a bare IP never shows),
+with the time in it. Settings > Discord turns it off or hides each piece,
+at once (`DiscordOptions`, saved as `discord` in options.json).
+`AppCore::tick_discord` syncs options and state each frame and starts the
+worker the first time it's enabled. It needs the "Eternal Client" Discord
+application's id in `APP_ID` (or `ETERNAL_DISCORD_APP_ID`) and an art
+asset named `logo` (`tools/windows/eternal-icon.png`); until then it stays
+off and Discord's own game detection shows the process name.
+
+### Windows installer (2026-12-16)
+
+`tools/windows/build-launcher.sh <version>` builds `EternalClient-Setup.msi`:
+the launcher cross-built for Windows, installed to Program Files with Start
+Menu and Desktop shortcuts. The launcher, when nothing is staged locally,
+installs and updates the game from the newest release on the server
+(`eternal-launcher/src/game.rs`). `tools/eternal-release.sh` publishes the
+MSI with each release. Untested on real Windows so far.
+
 ### Zoom
 
 Zoom is part of the game, after the Ok Zoomer mod's options, with the Zume
