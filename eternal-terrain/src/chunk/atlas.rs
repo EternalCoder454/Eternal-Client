@@ -449,19 +449,53 @@ impl AnimatedSprite {
         let next = &self.animation.pixels[frames[(self.frame + 1) % frames.len()].0][level];
         // Vanilla packs the progress into the vertex index as an int of
         // thousandths.
-        let progress = ((self.sub_frame as f32 / time as f32) * 1000.0) as i32 as f32 / 1000.0;
-        mix_rgba8(current, next, progress, scratch);
+        let thousandths = ((self.sub_frame as f32 / time as f32) * 1000.0) as i32;
+        mix_rgba8(current, next, thousandths.clamp(0, 1000) as u32, scratch);
         scratch
     }
 }
 
-/// `animate_sprite_interpolate.fsh`: `mix` on the atlas's RGBA8 values.
-fn mix_rgba8(current: &[u8], next: &[u8], progress: f32, out: &mut Vec<u8>) {
+/// `animate_sprite_interpolate.fsh`: `mix` on the atlas's RGBA8 values, by
+/// `thousandths` of the way to `next`.
+///
+/// Eternal: in integers, which the compiler vectorises; the float form with
+/// `round` per byte was 2% of a busy hub's frame, as interpolated sprites
+/// are written every frame. Equal to it but for exact halves, which round
+/// up here.
+fn mix_rgba8(current: &[u8], next: &[u8], thousandths: u32, out: &mut Vec<u8>) {
+    let keep = 1000 - thousandths;
     out.clear();
-    out.extend(current.iter().zip(next).map(|(&a, &b)| {
-        let mixed = f32::from(a) / 255.0 * (1.0 - progress) + f32::from(b) / 255.0 * progress;
-        (mixed * 255.0).round() as u8
-    }));
+    out.extend(
+        current.iter().zip(next).map(|(&a, &b)| {
+            ((u32::from(a) * keep + u32::from(b) * thousandths + 500) / 1000) as u8
+        }),
+    );
+}
+
+#[cfg(test)]
+mod mix_tests {
+    use super::mix_rgba8;
+
+    #[test]
+    fn integer_mix_matches_the_float_mix() {
+        let mut out = Vec::new();
+        for k in (0..=1000).step_by(7) {
+            let progress = k as f32 / 1000.0;
+            for a in (0..=255u8).step_by(3) {
+                for b in (0..=255u8).step_by(5) {
+                    mix_rgba8(&[a], &[b], k, &mut out);
+                    let float = (f32::from(a) / 255.0 * (1.0 - progress)
+                        + f32::from(b) / 255.0 * progress)
+                        * 255.0;
+                    assert!(
+                        (f32::from(out[0]) - float).abs() <= 0.5 + 1e-3,
+                        "{a} {b} {k}: {} vs {float}",
+                        out[0]
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Eternal: the name suffix of a leaves sprite's opaque copy.
