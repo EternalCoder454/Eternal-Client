@@ -197,7 +197,9 @@ pub struct DisplayState {
     pub height: f32,
     glow_color: i32,
     /// `TextDisplay.DATA_TEXT_ID`, styled.
-    pub text: Vec<TextSpan>,
+    /// Shared, so a frame hands the renderer the same copy until it
+    /// changes (and its wrapped lines stay cached).
+    pub text: std::sync::Arc<[TextSpan]>,
     pub line_width: i32,
     background: i32,
     text_opacity: u8,
@@ -235,7 +237,7 @@ impl DisplayState {
             width: 0.0,
             height: 0.0,
             glow_color: -1,
-            text: Vec::new(),
+            text: std::sync::Arc::from([]),
             line_width: 200,
             background: 0x40000000,
             text_opacity: 0xFF,
@@ -296,7 +298,7 @@ impl DisplayState {
 
     /// `TextDisplay.DATA_TEXT_ID`.
     pub fn set_text(&mut self, text: Vec<TextSpan>) {
-        self.text = text;
+        self.text = text.into();
         self.update_render_state = true;
     }
 
