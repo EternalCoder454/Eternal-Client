@@ -42,6 +42,9 @@ pub(super) struct VisEntity<'a> {
     pub(super) entity_mat: glam::Mat4,
     pub(super) anim: entity_model::PartAnim,
     pub(super) part_transforms: Vec<glam::Mat4>,
+    /// Eternal: drawn with a resource pack's model, which its armour and
+    /// other worn pieces follow part by part ([`WornPoses::pose`]).
+    pub(super) follows_pack: bool,
 }
 
 /// One instanced (variant, part) draw: a run of `instance_count` instances from

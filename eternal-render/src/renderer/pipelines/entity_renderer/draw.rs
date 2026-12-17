@@ -74,6 +74,7 @@ impl EntityRenderer {
                     entity_mat,
                     anim,
                     part_transforms,
+                    follows_pack: variant.cem.is_some() && self.features.cem_shown,
                 });
             }
             if vis.is_empty() {

@@ -1,0 +1,67 @@
+# Armour on Fresh Animations mobs: vanilla first, then with the pack, whose
+# animated head, arms and legs the armour should follow
+# (`HumanoidModel.copyPropertiesTo`, as EMF shows it). Seen from the side,
+# where a helmet left at vanilla's pose sits off a turned or bobbing head.
+# Helmets keep the undead from burning. Needs the git-ignored
+# `FreshAnimations_test` fixture.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/tp @s 3000.5 -58.5 0.5 -90 15"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+chat = '/summon minecraft:zombie 3005 -60 -3 {NoAI:1b,Silent:1b,Rotation:[0f,0f],equipment:{head:{id:"minecraft:iron_helmet"},chest:{id:"minecraft:iron_chestplate"},legs:{id:"minecraft:iron_leggings"},feet:{id:"minecraft:iron_boots"}}}'
+
+[[step]]
+chat = '/summon minecraft:husk 3005 -60 -1 {NoAI:1b,Silent:1b,Rotation:[0f,0f],equipment:{head:{id:"minecraft:golden_helmet"},chest:{id:"minecraft:golden_chestplate"},legs:{id:"minecraft:golden_leggings"},feet:{id:"minecraft:golden_boots"}}}'
+
+[[step]]
+chat = '/summon minecraft:skeleton 3005 -60 1 {NoAI:1b,Silent:1b,Rotation:[0f,0f],equipment:{head:{id:"minecraft:diamond_helmet"},chest:{id:"minecraft:diamond_chestplate"},legs:{id:"minecraft:diamond_leggings"},feet:{id:"minecraft:diamond_boots"}}}'
+
+[[step]]
+chat = '/summon minecraft:piglin 3005 -60 3 {NoAI:1b,Silent:1b,IsImmuneToZombification:1b,Rotation:[0f,0f],equipment:{head:{id:"minecraft:netherite_helmet"},chest:{id:"minecraft:chainmail_chestplate"},legs:{id:"minecraft:chainmail_leggings"},feet:{id:"minecraft:chainmail_boots"}}}'
+
+[[step]]
+expect = { entity = "piglin" }
+
+# The idle animations run in game time.
+[[step]]
+wait_ticks = 20
+
+[[step]]
+screenshot = "vanilla"
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+expect = { resources = "ready" }
+timeout_ms = 60000
+
+[[step]]
+expect = { synced = true }
+
+# The pack's idle animations run in game time.
+[[step]]
+wait_ticks = 30
+
+[[step]]
+screenshot = "fa"
+
+[[step]]
+wait_ticks = 13
+
+[[step]]
+screenshot = "fa_later"
+
+[[step]]
+chat = "/kill @e[type=!player]"

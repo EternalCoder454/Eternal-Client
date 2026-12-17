@@ -623,3 +623,86 @@ pub(super) fn bake_root_scaled(
     model.part_scales[0] = factor;
     model
 }
+
+#[cfg(test)]
+mod follow_tests {
+    use glam::Vec3;
+
+    use super::*;
+
+    /// A pack's head: its pivot moved and turned, with a bone of its own.
+    fn pack_model() -> BakedEntityModel {
+        let part = |name: &str, offset: Vec3, parent| EntityPart {
+            name: name.into(),
+            offset,
+            default_rotation: Vec3::ZERO,
+            cubes: Vec::new(),
+            parent,
+        };
+        bake_model(
+            vec![
+                part("body", Vec3::new(0.0, 2.0, 0.0), None),
+                part("head", Vec3::new(0.0, -3.0, 1.0), Some(0)),
+                part("jaw", Vec3::new(0.0, 1.0, -2.0), Some(1)),
+            ],
+            64,
+            64,
+        )
+    }
+
+    #[test]
+    fn armour_follows_a_pack_models_animated_parts() {
+        let wearer = pack_model();
+        let anim = PartAnim {
+            rotation: vec![(1, Vec3::new(0.4, -0.3, 0.1))],
+            translation: vec![(1, Vec3::new(0.5, 0.0, 0.0))],
+            scale: Vec::new(),
+        };
+        let wearer_transforms = wearer.compute_part_transforms(&anim);
+        let helmet = bake_humanoid_armor_model(HumanoidArmorSlot::Head);
+        let rest = PartAnim::default();
+        let mut out = Vec::new();
+        assert!(helmet.follow_transforms_into(&wearer, &wearer_transforms, &rest, &mut out));
+        assert_eq!(out.len(), helmet.parts.len());
+        let own = helmet.compute_part_transforms(&rest);
+        for (j, part) in helmet.parts.iter().enumerate() {
+            match part.name.as_str() {
+                // Where the pack's animated head is, nested under its body.
+                "head" => assert!(out[j].abs_diff_eq(wearer_transforms[1], 1e-6)),
+                "body" => assert!(out[j].abs_diff_eq(wearer_transforms[0], 1e-6)),
+                // Parts the pack lacks hang from their parent as they would.
+                _ => match part.parent {
+                    Some(p) => {
+                        assert!(out[j].abs_diff_eq(out[p] * own[p].inverse() * own[j], 1e-4))
+                    }
+                    None => assert!(out[j].abs_diff_eq(own[j], 1e-6)),
+                },
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_to_follow_without_shared_names() {
+        let wearer = bake_model(
+            vec![EntityPart {
+                name: "shell".into(),
+                offset: Vec3::ZERO,
+                default_rotation: Vec3::ZERO,
+                cubes: Vec::new(),
+                parent: None,
+            }],
+            64,
+            64,
+        );
+        let transforms = wearer.compute_part_transforms(&PartAnim::default());
+        let helmet = bake_humanoid_armor_model(HumanoidArmorSlot::Head);
+        let mut out = vec![glam::Mat4::IDENTITY];
+        assert!(!helmet.follow_transforms_into(
+            &wearer,
+            &transforms,
+            &PartAnim::default(),
+            &mut out
+        ));
+        assert_eq!(out, [glam::Mat4::IDENTITY]);
+    }
+}

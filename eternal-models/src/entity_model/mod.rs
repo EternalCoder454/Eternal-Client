@@ -403,6 +403,44 @@ impl BakedEntityModel {
         }
     }
 
+    /// Eternal: worn on `wearer`: each part named like one of `wearer`'s
+    /// takes that part's transform from `wearer_transforms`, and the rest
+    /// are posed by `rest` under their parent. Vanilla's
+    /// `HumanoidModel.copyPropertiesTo` copies the head's, body's, arms' and
+    /// legs' poses onto armour; with a resource pack's model these are the
+    /// pack's animated parts, wherever its pivots put them (as EMF and
+    /// OptiFine show armour), which `part_map_onto` can't match. False, and
+    /// `out` untouched, when no part is named like one of `wearer`'s.
+    pub fn follow_transforms_into(
+        &self,
+        wearer: &Self,
+        wearer_transforms: &[Mat4],
+        rest: &PartAnim,
+        out: &mut Vec<Mat4>,
+    ) -> bool {
+        let matched = |part: &EntityPart| {
+            wearer
+                .parts
+                .iter()
+                .position(|w| w.name == part.name)
+                .filter(|&i| i < wearer_transforms.len())
+        };
+        if !self.parts.iter().any(|part| matched(part).is_some()) {
+            return false;
+        }
+        out.clear();
+        out.reserve(self.parts.len());
+        for (j, part) in self.parts.iter().enumerate() {
+            let transform = match (matched(part), part.parent) {
+                (Some(i), _) => wearer_transforms[i],
+                (None, Some(p)) if p < j => out[p] * self.local_transform(rest, j),
+                (None, _) => self.compute_part_transform(rest, j),
+            };
+            out.push(transform);
+        }
+        true
+    }
+
     /// Eternal: [`Self::compute_part_transforms`]' transform of part `i`
     /// alone, through its parents: the same steps in the same order, so the
     /// same matrix, without posing the rest of the model.

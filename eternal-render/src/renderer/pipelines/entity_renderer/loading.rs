@@ -473,6 +473,23 @@ impl<'m> WornPoses<'m> {
         if Self::same(&mut self.same, model, v.model) {
             return &v.part_transforms;
         }
+        // Eternal: on a resource pack's model, the piece takes its animated
+        // parts' transforms; `anim` poses only the parts the pack's model
+        // doesn't have (a helmet's hat layer).
+        if v.follows_pack {
+            let rest = anim(model);
+            if self.used == self.sets.len() {
+                self.sets.push((None, Vec::new()));
+            }
+            let i = self.used;
+            self.used += 1;
+            let (posed, transforms) = &mut self.sets[i];
+            *posed = None;
+            if !model.follow_transforms_into(v.model, &v.part_transforms, &rest, transforms) {
+                model.compute_part_transforms_into(&rest, transforms);
+            }
+            return &self.sets[i].1;
+        }
         // Eternal: a piece whose parts are a same-posed subset of the
         // wearer's (armour on a player, whose skeleton adds the outer
         // layer) takes those parts' transforms instead of posing again.
