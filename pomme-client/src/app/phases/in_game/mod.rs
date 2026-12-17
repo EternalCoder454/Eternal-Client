@@ -406,6 +406,16 @@ pub struct GameState {
     /// Eternal: each nearby column's sign positions, with the block
     /// entity stamp they were listed at.
     pub sign_columns: foldhash::HashMap<eternal_world::position::ChunkPos, (u64, Vec<BlockPos>)>,
+    /// Eternal: each sign's styled faces, with the column stamp and outline
+    /// visibility they were styled at.
+    pub sign_faces: foldhash::HashMap<
+        BlockPos,
+        (
+            u64,
+            bool,
+            std::sync::Arc<[eternal_render::renderer::pipelines::sign_text::SignFace; 2]>,
+        ),
+    >,
     /// Vanilla `Hud.autosaveIndicatorValue` / `lastAutosaveIndicatorValue`;
     /// driven by in-flight screenshot writes (pomme saves no worlds).
     pub saving_indicator_value: f32,

@@ -17,8 +17,9 @@ pub struct SignRenderInfo {
     pub pos: BlockPos,
     pub block: SignBlock,
     pub light: LightLevels,
-    /// Front, then back.
-    pub faces: [SignFace; 2],
+    /// Front, then back; shared, so a frame hands over the copy the last
+    /// one did until the sign changes.
+    pub faces: std::sync::Arc<[SignFace; 2]>,
 }
 
 /// One face's text, styled over its ink colour.
@@ -64,8 +65,10 @@ pub struct SignLayouts {
 }
 
 struct FaceLayout {
-    /// What these were laid out from.
+    /// What these were laid out from: when it's the same shared copy, the
+    /// lines needn't be compared.
     block: SignBlock,
+    source: std::sync::Arc<[SignFace; 2]>,
     lines: [Vec<TextSpan>; 4],
     /// Each line as drawn: cut to the sign's width, and its start x.
     shown: [(Vec<TextSpan>, f32); 4],
@@ -73,7 +76,12 @@ struct FaceLayout {
 }
 
 impl FaceLayout {
-    fn new(block: SignBlock, lines: &[Vec<TextSpan>; 4], glyph_map: &GlyphMap) -> Self {
+    fn new(
+        block: SignBlock,
+        source: &std::sync::Arc<[SignFace; 2]>,
+        lines: &[Vec<TextSpan>; 4],
+        glyph_map: &GlyphMap,
+    ) -> Self {
         let shown = std::array::from_fn(|i| {
             let line = font_spans(&lines[i]);
             let width = |spans: &[TextSpan]| spans_advance(spans, glyph_map);
@@ -84,6 +92,7 @@ impl FaceLayout {
         });
         Self {
             block,
+            source: source.clone(),
             lines: lines.clone(),
             shown,
             seen: true,
@@ -141,12 +150,18 @@ fn push_sign_faces(
                 .faces
                 .entry((sign.pos, front))
                 .and_modify(|layout| {
-                    if layout.block != block || layout.lines != face.lines {
-                        *layout = FaceLayout::new(block, &face.lines, glyph_map);
+                    if layout.block != block {
+                        *layout = FaceLayout::new(block, &sign.faces, &face.lines, glyph_map);
+                    } else if !std::sync::Arc::ptr_eq(&layout.source, &sign.faces) {
+                        if layout.lines == face.lines {
+                            layout.source = sign.faces.clone();
+                        } else {
+                            *layout = FaceLayout::new(block, &sign.faces, &face.lines, glyph_map);
+                        }
                     }
                     layout.seen = true;
                 })
-                .or_insert_with(|| FaceLayout::new(block, &face.lines, glyph_map));
+                .or_insert_with(|| FaceLayout::new(block, &sign.faces, &face.lines, glyph_map));
             for (i, (shown, x1)) in layout.shown.iter().enumerate() {
                 if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
                     return;

@@ -1894,7 +1894,14 @@ pub fn update_game(
         }
         let near = |at: f64| ((at - 64.0).floor() as i32 >> 4)..=((at + 64.0).floor() as i32 >> 4);
         let sign_columns = &game.sign_columns;
-        near(camera.x)
+        if game.sign_faces.len() > 4096 {
+            game.sign_faces.retain(|pos, (stamp, _, _)| {
+                block_entities.stamp(ChunkPos::containing(*pos)) == *stamp
+            });
+        }
+        let mut faces_kept = std::mem::take(&mut game.sign_faces);
+        let sign_faces = std::cell::RefCell::new(&mut faces_kept);
+        let signs = near(camera.x)
             .flat_map(|x| near(camera.z).map(move |z| ChunkPos::new(x, z)))
             .filter_map(|column| sign_columns.get(&column))
             .flat_map(|(_, signs)| signs.iter())
@@ -1909,15 +1916,37 @@ pub fn update_game(
                 // `AbstractSignRenderer.isOutlineVisible`.
                 // TODO: also while scoping through a spyglass in first person.
                 let outline_visible = center.distance_squared(viewer) < 16.0 * 16.0;
+                // Eternal: a sign's styled faces are kept until its column
+                // changes or its outline shows or hides; styling every
+                // sign's lines each frame was 2% of a Minehut lobby frame.
+                let stamp = block_entities.stamp(ChunkPos::containing(pos));
+                let faces = match sign_faces.borrow().get(&pos) {
+                    Some((at, outline, faces)) if *at == stamp && *outline == outline_visible => {
+                        Some(faces.clone())
+                    }
+                    _ => None,
+                };
+                let faces = faces.unwrap_or_else(|| {
+                    let faces = std::sync::Arc::new(
+                        [&texts.front, &texts.back]
+                            .map(|text| SignFace::new(text, outline_visible)),
+                    );
+                    sign_faces
+                        .borrow_mut()
+                        .insert(pos, (stamp, outline_visible, faces.clone()));
+                    faces
+                });
                 Some(SignRenderInfo {
                     pos,
                     block,
                     light: block_lighter::light_coords(&world_light, [pos.x, pos.y, pos.z]),
-                    faces: [&texts.front, &texts.back]
-                        .map(|text| SignFace::new(text, outline_visible)),
+                    faces,
                 })
             })
-            .collect()
+            .collect();
+        drop(sign_faces);
+        game.sign_faces = faces_kept;
+        signs
     };
 
     // Vanilla `BlockEntityRenderer.shouldRender` keeps those within their
