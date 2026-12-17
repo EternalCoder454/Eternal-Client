@@ -61,7 +61,13 @@ impl EntityRenderer {
                 }
                 let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
                 let entity_mat = Self::entity_matrix(info, anchor);
-                let anim = self.memo_variant_anim(entry.anim, variant, info, false);
+                // A pack's shadow pass draws before the camera's, the last
+                // user.
+                let anim = if target == DrawTarget::Camera {
+                    self.take_memo_anim(entry.anim, variant, info)
+                } else {
+                    self.with_memo_anim(entry.anim, variant, info, Clone::clone)
+                };
                 // Shared with every overlay that isn't `own_pivots`.
                 let mut part_transforms = pool.pop().unwrap_or_default();
                 variant

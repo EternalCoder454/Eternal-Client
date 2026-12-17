@@ -587,7 +587,7 @@ pub struct EntityRenderer {
     /// for the mobs whose held or worn items were posed first
     /// (`part_frames`), so the body's draw doesn't evaluate the rig again.
     /// Cleared by [`Self::begin_frame`].
-    anim_memo: std::sync::Mutex<Vec<(usize, entity_model::PartAnim)>>,
+    anim_memo: std::sync::Mutex<Vec<(usize, Option<entity_model::PartAnim>)>>,
     pipeline: rhi::backend::RenderPipeline,
     /// Opaque with backface culling — bat wings.
     culled_pipeline: rhi::backend::RenderPipeline,

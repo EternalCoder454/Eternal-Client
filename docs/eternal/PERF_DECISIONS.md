@@ -766,6 +766,10 @@ Then posing and uploads, against the build above (three runs each):
   memory (`HostStream`), like name tag text: they're rewritten whole each
   frame, and the copy into video memory was the largest memcpy. +4% in the
   mixed scene, GPU +0.01 ms. `ETERNAL_PERF_OFF=stream` puts them back.
+- The anim memo (held items and worn heads pose a mob before its body
+  draws) copied a whole `PartAnim`, three lists, on every lookup. Lookups
+  now borrow it, and the camera pass, its last user, takes it; a pack's
+  shadow pass, drawn first, still copies. Mixed mobs +1-3%, hub level.
 
 ## Where to look next
 

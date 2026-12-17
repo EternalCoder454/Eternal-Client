@@ -413,27 +413,48 @@ impl EntityRenderer {
     }
 
     /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
-    /// between [`Self::part_frames`] and the body's draw.
-    pub(super) fn memo_variant_anim(
+    /// between [`Self::part_frames`] and the body's draw, and lent to `f`.
+    pub(super) fn with_memo_anim<R>(
         &self,
         anim_type: AnimationType,
         variant: &MobVariant,
         info: &EntityRenderInfo,
-        store: bool,
-    ) -> entity_model::PartAnim {
+        f: impl FnOnce(&entity_model::PartAnim) -> R,
+    ) -> R {
         let key = std::ptr::from_ref(info) as usize;
         // Eternal: kept sorted by key, searched in halves: a scan from the
         // front made a frame's lookups quadratic in its mobs.
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
-        let at = match memo.binary_search_by_key(&key, |(k, _)| *k) {
-            Ok(at) => return memo[at].1.clone(),
-            Err(at) => at,
-        };
-        let anim = self.compute_variant_anim(anim_type, variant, info);
-        if store {
-            memo.insert(at, (key, anim.clone()));
+        match memo.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(at) => match &memo[at].1 {
+                Some(anim) => f(anim),
+                None => f(&self.compute_variant_anim(anim_type, variant, info)),
+            },
+            Err(at) => {
+                let anim = self.compute_variant_anim(anim_type, variant, info);
+                let out = f(&anim);
+                memo.insert(at, (key, Some(anim)));
+                out
+            }
         }
-        anim
+    }
+
+    /// The body's draw, the anim's last user in a frame: takes it from the
+    /// memo (Eternal: lookups copied it, three lists a mob a frame).
+    pub(super) fn take_memo_anim(
+        &self,
+        anim_type: AnimationType,
+        variant: &MobVariant,
+        info: &EntityRenderInfo,
+    ) -> entity_model::PartAnim {
+        let key = std::ptr::from_ref(info) as usize;
+        let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+        let taken = match memo.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(at) => memo[at].1.take(),
+            Err(_) => None,
+        };
+        drop(memo);
+        taken.unwrap_or_else(|| self.compute_variant_anim(anim_type, variant, info))
     }
 
     pub(super) fn part_frames<const N: usize>(
@@ -444,35 +465,46 @@ impl EntityRenderer {
     ) -> Option<[glam::Mat4; N]> {
         let entry = self.mobs.get(&info.entity_kind)?;
         let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
-        let mut anim = self.memo_variant_anim(entry.anim, variant, info, true);
-        // `ArmorStandModel.translateToHand` shows a hidden arm for the item.
-        if info.entity_kind == EntityKind::ArmorStand {
-            anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
-        }
-        // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
-        if matches!(entry.anim, AnimationType::Skeleton) {
-            for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
-                let Some(part) = variant.model.parts.iter().position(|p| p.name == name) else {
-                    continue;
-                };
-                let shift = glam::Vec3::new(x, 0.0, 0.0);
-                match anim.translation.iter_mut().find(|(i, _)| *i == part) {
-                    Some((_, moved)) => *moved += shift,
-                    None => anim.translation.push((part, shift)),
-                }
-            }
-        }
         let entity = Self::entity_matrix(info, anchor);
         // Part frames are vanilla's with Y negated (the bake negates it), so
         // the layer's steps go through the mirror back to vanilla's frame.
         let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
-        let mut frames = [glam::Mat4::IDENTITY; N];
-        for (frame, name) in frames.iter_mut().zip(names) {
-            let part = variant.model.parts.iter().position(|p| p.name == name)?;
-            // Eternal: only the parts asked for, not the whole model.
-            *frame = entity * variant.model.compute_part_transform(&anim, part) * y_mirror;
-        }
-        Some(frames)
+        let frames = |anim: &entity_model::PartAnim| {
+            let mut frames = [glam::Mat4::IDENTITY; N];
+            for (frame, name) in frames.iter_mut().zip(names) {
+                let part = variant.model.parts.iter().position(|p| p.name == name)?;
+                // Eternal: only the parts asked for, not the whole model.
+                *frame = entity * variant.model.compute_part_transform(anim, part) * y_mirror;
+            }
+            Some(frames)
+        };
+        let armor_stand = info.entity_kind == EntityKind::ArmorStand;
+        let skeleton = matches!(entry.anim, AnimationType::Skeleton);
+        self.with_memo_anim(entry.anim, variant, info, |memo| {
+            if !armor_stand && !skeleton {
+                return frames(memo);
+            }
+            let mut anim = memo.clone();
+            // `ArmorStandModel.translateToHand` shows a hidden arm for the
+            // item.
+            if armor_stand {
+                anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
+            }
+            // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
+            if skeleton {
+                for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
+                    let Some(part) = variant.model.parts.iter().position(|p| p.name == name) else {
+                        continue;
+                    };
+                    let shift = glam::Vec3::new(x, 0.0, 0.0);
+                    match anim.translation.iter_mut().find(|(i, _)| *i == part) {
+                        Some((_, moved)) => *moved += shift,
+                        None => anim.translation.push((part, shift)),
+                    }
+                }
+            }
+            frames(&anim)
+        })
     }
 
     /// Vanilla's block layers (`CarriedBlockLayer`, `MushroomCowMushroomLayer`,
