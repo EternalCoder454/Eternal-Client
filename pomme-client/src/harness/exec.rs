@@ -15,8 +15,9 @@ const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub enum Outcome {
     Done(Result<Value, String>),
-    /// Answered once the screenshot at this path is written.
-    Screenshot(PathBuf),
+    /// Answered once the screenshot at this path is written, then scaled to
+    /// at most the width given.
+    Screenshot(PathBuf, Option<u32>),
 }
 
 pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outcome {
@@ -188,6 +189,8 @@ pub fn run(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> Outco
         }
         Command::Advancements => Ok(json!(game.toasts.advancement_ids().collect::<Vec<_>>())),
         Command::ChatLog => Ok(json!(game.chat.message_texts().collect::<Vec<_>>())),
+        Command::Target => Ok(super::agent::target(game)),
+        Command::Subscribe { .. } => Err("subscribe works only on the socket".into()),
         _ => unreachable!("runs_anywhere lists the commands run_anywhere runs"),
     })
 }
@@ -205,6 +208,9 @@ pub fn runs_anywhere(command: &Command) -> bool {
             | Command::Modifiers(_)
             | Command::Cursor { .. }
             | Command::CursorToButton { .. }
+            | Command::Buttons
+            | Command::ClickButton { .. }
+            | Command::WindowState
             | Command::CursorInPanel { .. }
             | Command::Text { .. }
             | Command::MouseDown { .. }
@@ -273,6 +279,21 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
                 core.input.on_cursor_moved(x + w / 2.0, y + h / 2.0);
                 Value::Null
             }),
+        Command::Buttons => Ok(super::agent::buttons()),
+        Command::ClickButton { label } => super::buttons::find(label)
+            .ok_or_else(|| format!("no button {label:?} on screen"))
+            .map(|[x, y, w, h]| {
+                core.input.on_cursor_moved(x + w / 2.0, y + h / 2.0);
+                for state in [
+                    winit::event::ElementState::Pressed,
+                    winit::event::ElementState::Released,
+                ] {
+                    core.input
+                        .harness_mouse_button(winit::event::MouseButton::Left, state);
+                }
+                Value::Null
+            }),
+        Command::WindowState => Ok(super::agent::window_state(core, phase)),
         Command::Text { text } => {
             // Eternal: the test server's address, remembered across a
             // singleplayer world, for the Direct Connection field.
@@ -288,7 +309,11 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             core.input.harness_mouse_button((*button).into(), state);
             Ok(Value::Null)
         }
-        Command::Screenshot { path, keep_chat } => {
+        Command::Screenshot {
+            path,
+            keep_chat,
+            max_width,
+        } => {
             if !keep_chat && let AppPhase::InGame { game, .. } = phase {
                 game.chat.clear_messages();
             }
@@ -301,7 +326,7 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             // A shot from an earlier run would read as this one written.
             let _ = std::fs::remove_file(path);
             gfx.renderer.request_screenshot_to(path.clone());
-            return Outcome::Screenshot(path.clone());
+            return Outcome::Screenshot(path.clone(), *max_width);
         }
         // Eternal: options the menu holds alone, such as the GUI scale.
         Command::Option(options) => set_options(core, options),

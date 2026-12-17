@@ -105,6 +105,7 @@ fn toggle_lock(state: &mut State, col: u8) {
     state.locked = Some(mask);
     let cols: Vec<u8> = (0..9).filter(|c| mask & (1 << c) != 0).collect();
     if let Some(path) = locks_path()
+        && !eternal_client_services::disk_writer::read_only()
         && let Ok(json) = serde_json::to_string(&cols)
     {
         let _ = std::fs::write(path, json);

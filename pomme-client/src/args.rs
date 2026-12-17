@@ -57,6 +57,39 @@ pub struct LaunchArgs {
     #[arg(long, conflicts_with = "quick_access_singleplayer")]
     pub quick_access_multiplayer: Option<String>,
 
+    /// Eternal: joins this server at launch, as `--quick-access-multiplayer`.
+    #[arg(long, value_name = "ADDRESS", conflicts_with_all = ["quick_access_singleplayer", "quick_access_multiplayer"])]
+    pub server: Option<String>,
+
+    /// Eternal: plays from `profiles/<NAME>` in the data folder instead of
+    /// `profiles/default`, with its own settings, worlds and packs; the
+    /// game's assets and caches stay shared. Ignored with `--game-dir`.
+    #[arg(long, value_name = "NAME")]
+    pub profile: Option<String>,
+
+    /// Eternal: a second game window for testing or tiling: logs to
+    /// `logs/latest-<NAME>.log`, never writes the settings files, keeps out
+    /// of Discord and shows NAME in the window title.
+    #[arg(long, value_name = "NAME")]
+    pub instance: Option<String>,
+
+    /// Eternal: starts with every sound at zero, without changing the
+    /// saved volumes.
+    #[arg(long)]
+    pub mute: bool,
+
+    /// Eternal: no Discord Rich Presence this run.
+    #[arg(long)]
+    pub no_discord: bool,
+
+    /// Eternal: the window's title.
+    #[arg(long, value_name = "TITLE")]
+    pub window_title: Option<String>,
+
+    /// Eternal: where the window opens, `X,Y` in screen pixels.
+    #[arg(long, value_name = "X,Y", value_parser = parse_window_pos)]
+    pub window_pos: Option<(i32, i32)>,
+
     /// Opens the singleplayer world in this save folder (vanilla
     /// `--quickPlaySingleplayer`).
     #[arg(long)]
@@ -137,6 +170,7 @@ impl LaunchArgs {
     pub fn quick_play(&self) -> Option<crate::app::QuickPlay> {
         self.quick_access_multiplayer
             .clone()
+            .or_else(|| self.server.clone())
             .map(crate::app::QuickPlay::Multiplayer)
             .or(self
                 .quick_access_singleplayer
@@ -145,12 +179,38 @@ impl LaunchArgs {
     }
 
     pub fn data_dirs(&self, version: &str) -> DataDirs {
+        let profile = self
+            .profile
+            .as_deref()
+            .filter(|_| self.game_dir.is_none())
+            .map(|name| {
+                pomme_dirs::layout()
+                    .profiles()
+                    .join(name)
+                    .to_string_lossy()
+                    .into_owned()
+            });
         DataDirs::resolve(
             version,
             self.assets_dir.as_deref(),
             self.versions_dir.as_deref(),
-            self.game_dir.as_deref(),
+            self.game_dir.as_deref().or(profile.as_deref()),
         )
+    }
+
+    /// Eternal: the flags the app reads once running ([`LaunchExtras`]).
+    pub fn extras(&self) -> LaunchExtras {
+        LaunchExtras {
+            instance: self.instance.clone(),
+            mute: self.mute,
+            no_discord: self.no_discord || self.instance.is_some(),
+            window_title: self.window_title.clone().or_else(|| {
+                self.instance
+                    .as_ref()
+                    .map(|name| format!("{} ({name})", eternal_client_core::APP_NAME))
+            }),
+            window_pos: self.window_pos,
+        }
     }
 
     /// No asset or version folder was passed. A launcher that passes them owns
@@ -158,6 +218,43 @@ impl LaunchArgs {
     pub fn owns_data_folder(&self) -> bool {
         self.assets_dir.is_none() && self.versions_dir.is_none()
     }
+}
+
+/// Eternal: launch flags read while the game runs, set once at startup.
+#[derive(Clone, Debug, Default)]
+pub struct LaunchExtras {
+    pub instance: Option<String>,
+    pub mute: bool,
+    pub no_discord: bool,
+    pub window_title: Option<String>,
+    pub window_pos: Option<(i32, i32)>,
+}
+
+static EXTRAS: std::sync::OnceLock<LaunchExtras> = std::sync::OnceLock::new();
+
+impl LaunchExtras {
+    pub fn set(self) {
+        let _ = EXTRAS.set(self);
+    }
+
+    pub fn get() -> &'static LaunchExtras {
+        static NONE: LaunchExtras = LaunchExtras {
+            instance: None,
+            mute: false,
+            no_discord: false,
+            window_title: None,
+            window_pos: None,
+        };
+        EXTRAS.get().unwrap_or(&NONE)
+    }
+}
+
+fn parse_window_pos(text: &str) -> Result<(i32, i32), String> {
+    let (x, y) = text
+        .split_once(',')
+        .ok_or_else(|| "expected X,Y".to_owned())?;
+    let parse = |v: &str| v.trim().parse::<i32>().map_err(|e| e.to_string());
+    Ok((parse(x)?, parse(y)?))
 }
 
 #[cfg(test)]
@@ -179,6 +276,45 @@ mod tests {
         );
         assert!(LaunchArgs::from_words("").unwrap().username.is_none());
         assert!(LaunchArgs::from_words("--no-such-flag").is_err());
+    }
+
+    #[test]
+    fn instance_flags_parse() {
+        let args = LaunchArgs::try_parse_from([
+            "pomme",
+            "--instance",
+            "bot-1",
+            "--server",
+            "localhost:25565",
+            "--window-pos",
+            "100, -20",
+            "--mute",
+        ])
+        .unwrap();
+        assert!(matches!(
+            args.quick_play(),
+            Some(crate::app::QuickPlay::Multiplayer(address)) if address == "localhost:25565"
+        ));
+        let extras = args.extras();
+        assert_eq!(extras.window_pos, Some((100, -20)));
+        assert!(extras.mute);
+        // An instance stays out of Discord and names itself in the title.
+        assert!(extras.no_discord);
+        assert_eq!(
+            extras.window_title.as_deref(),
+            Some("Eternal Client (bot-1)")
+        );
+        assert!(LaunchArgs::try_parse_from(["pomme", "--window-pos", "100"]).is_err());
+        assert!(
+            LaunchArgs::try_parse_from([
+                "pomme",
+                "--server",
+                "a",
+                "--quick-access-multiplayer",
+                "b"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

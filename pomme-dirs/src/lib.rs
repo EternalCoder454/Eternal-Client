@@ -35,6 +35,11 @@ impl Layout {
         Self { root }
     }
 
+    /// The data folder everything else is under.
+    pub fn root(&self) -> &std::path::Path {
+        &self.root
+    }
+
     pub fn minecraft_assets(&self) -> PathBuf {
         self.root.join("minecraft").join("assets")
     }

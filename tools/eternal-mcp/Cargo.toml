@@ -1,0 +1,14 @@
+[package]
+name = "eternal-mcp"
+description = "An MCP server that lets AI agents find, start and drive Eternal Client test builds through their harness socket."
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+base64 = { workspace = true }
+pomme-dirs = { path = "../../pomme-dirs" }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

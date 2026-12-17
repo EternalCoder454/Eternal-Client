@@ -8,15 +8,25 @@ use tracing_subscriber::{EnvFilter, fmt};
 /// Starts logging once per process, which Android can run `android_main` in
 /// twice. The guard flushes the log file when dropped; Android keeps it for
 /// the process instead, so a later run still writes to that file.
-pub fn init(log_dir: &Path) -> Option<WorkerGuard> {
+pub fn init(log_dir: &Path, instance: Option<&str>) -> Option<WorkerGuard> {
     if tracing::dispatcher::has_been_set() {
         return None;
     }
-    if let Err(e) = rotate(log_dir) {
-        eprintln!("Failed to rotate logs: {e}. latest.log will probably be overwritten.");
-    }
-    let _ = LOG_FILE.set(log_dir.join(LATEST_LOG));
-    let file_appender = tracing_appender::rolling::never(log_dir, LATEST_LOG);
+    // Eternal: the first game in a folder owns `latest.log` and rotates it;
+    // a second one (or a named `--instance`) logs to a file of its own
+    // instead of rotating away a log still being written.
+    let file = match instance {
+        Some(name) => format!("latest-{name}.log"),
+        None if claim_primary(log_dir) => {
+            if let Err(e) = rotate(log_dir) {
+                eprintln!("Failed to rotate logs: {e}. latest.log will probably be overwritten.");
+            }
+            LATEST_LOG.to_owned()
+        }
+        None => format!("latest-{}.log", std::process::id()),
+    };
+    let _ = LOG_FILE.set(log_dir.join(&file));
+    let file_appender = tracing_appender::rolling::never(log_dir, &file);
     // The default queues 128k lines up front (~4 MB); a file write keeps up
     // with far fewer, and a full queue drops lines rather than blocking.
     let (non_blocking, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
@@ -49,6 +59,48 @@ pub fn init(log_dir: &Path) -> Option<WorkerGuard> {
 }
 
 const LATEST_LOG: &str = "latest.log";
+
+/// Eternal: the lock on `latest.log.lock`, held for the process's life.
+static PRIMARY: OnceLock<std::fs::File> = OnceLock::new();
+/// Eternal: set once this game is known to be the folder's first.
+static IS_PRIMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: whether this is the only game running from this folder, taking
+/// a lock file's exclusive lock to find out. The lock goes with the process,
+/// so a crashed game never leaves it stuck.
+fn claim_primary(log_dir: &Path) -> bool {
+    let primary = try_claim_primary(log_dir);
+    IS_PRIMARY.store(primary, std::sync::atomic::Ordering::Relaxed);
+    primary
+}
+
+fn try_claim_primary(log_dir: &Path) -> bool {
+    if PRIMARY.get().is_some() {
+        return true;
+    }
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(log_dir.join("latest.log.lock"))
+    else {
+        // No lock to be had: behave as one game always did.
+        return true;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = PRIMARY.set(file);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Eternal: whether this game is the first one running from its folder (it
+/// holds `latest.log`); Discord and the like stay with that one.
+pub fn is_primary_instance() -> bool {
+    IS_PRIMARY.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// The log file's filter when `RUST_LOG` is unset.
 const DEFAULT_FILE_FILTER: &str = "info,pomme_client=debug";
 /// The log file, for the panic hook.

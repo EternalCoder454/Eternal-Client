@@ -633,6 +633,15 @@ fn load_settings(game_dir: &Path) -> Settings {
 
 /// Eternal: written by [`disk_writer`], so a click saving its option
 /// doesn't wait on the disk.
+/// Eternal: `--mute`: every sound silent this run, the saved volumes kept.
+static MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: silences this run ([`MUTED`]); call before the sound engine
+/// starts.
+pub fn mute_this_run() {
+    MUTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn save_settings(game_dir: &Path, settings: &Settings) -> std::io::Result<()> {
     let path = game_dir.join("options.json");
     let json = serde_json::to_string_pretty(settings).map_err(std::io::Error::other);
@@ -1728,6 +1737,17 @@ impl MainMenu {
         self.action_binding = None;
     }
 
+    /// Eternal: the open screen's name (`Main`, `Multiplayer`, `Options`...)
+    /// for a test harness or agent.
+    pub fn screen_name(&self) -> String {
+        let debug = format!("{:?}", self.screen);
+        debug
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     fn set_screen(&mut self, screen: Screen, key_bindings: &KeyBindings) {
         // Eternal: Controls, Mouse Settings, Chat Settings, Accessibility
         // Settings and Plugins are tabs of Settings now; whatever opens one
@@ -1876,7 +1896,9 @@ impl MainMenu {
     /// the exhaustive match keeps a new category from compiling without a
     /// slider.
     pub fn category_volumes(&self) -> [f32; SoundCategory::COUNT] {
+        let muted = MUTED.load(std::sync::atomic::Ordering::Relaxed);
         std::array::from_fn(|index| match SoundCategory::from_index(index as u8) {
+            SoundCategory::Master if muted => 0.0,
             SoundCategory::Master => self.master_volume,
             SoundCategory::Music => self.music_volume,
             SoundCategory::Records => self.jukebox_volume,

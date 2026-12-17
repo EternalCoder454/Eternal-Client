@@ -782,8 +782,14 @@ fn create_window(
     // A phone's window is the whole screen, shown from the start: iOS would
     // otherwise make it the desktop size, and it never reports visibility, so
     // the first frame couldn't show a hidden one.
+    let extras = crate::args::LaunchExtras::get();
     let mut window_attrs = Window::default_attributes()
-        .with_title(eternal_client_core::APP_NAME)
+        .with_title(
+            extras
+                .window_title
+                .as_deref()
+                .unwrap_or(eternal_client_core::APP_NAME),
+        )
         .with_fullscreen(core.display_mode.fullscreen_for(monitor))
         .with_visible(cfg!(mobile))
         .with_active(!core.test_window)
@@ -807,6 +813,11 @@ fn create_window(
             window_attrs.with_inner_size(winit::dpi::PhysicalSize::new(size.width, size.height));
     } else if cfg!(not(mobile)) {
         window_attrs = window_attrs.with_inner_size(core.window_size);
+    }
+    // Eternal: `--window-pos`, for tiling several windows. Wayland lets
+    // only the compositor place windows, so there it does nothing.
+    if let Some((x, y)) = extras.window_pos {
+        window_attrs = window_attrs.with_position(winit::dpi::PhysicalPosition::new(x, y));
     }
     event_loop.create_window(window_attrs).map(Arc::new)
 }

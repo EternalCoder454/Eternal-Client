@@ -123,7 +123,10 @@ by default and never in release builds. It adds two launch flags:
 
 - `--harness-script <file>` runs a script, then exits 0 on pass and 1 on fail.
 - `--harness-port <port>` serves the same commands on `127.0.0.1` only, for
-  driving a client by hand.
+  driving a client by hand. Port `0` takes a free port and writes
+  `<data folder>/instances/<pid>.json` naming it, so several clients run
+  side by side (see `docs/eternal/development.md`, "Several clients and AI
+  agents").
 
 Commands go through the same paths as the UI. Chat goes through the chat
 sender, and clicks go through the inventory's click prediction and packets, so

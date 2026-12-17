@@ -79,6 +79,27 @@ pub enum Command {
     CursorToButton {
         label: String,
     },
+    /// Eternal: every button the last frame drew, `{label, rect}` with the
+    /// rect in window pixels: the screen as an agent reads it.
+    Buttons,
+    /// Eternal: moves to the button labelled `label` and clicks it.
+    ClickButton {
+        label: String,
+    },
+    /// Eternal: the window and session: phase, focus, size, GUI scale, the
+    /// open screen and the server.
+    WindowState,
+    /// Eternal: what the crosshair points at: a block (position, face, id,
+    /// state) or an entity (id, kind, position, distance), else null.
+    Target,
+    /// Eternal: turns this connection into a stream of events, one JSON
+    /// object per line: `phase`, `chat`, `health`, `death`, `screen`.
+    /// `events` picks some (all when empty); send commands on another
+    /// connection.
+    Subscribe {
+        #[serde(default)]
+        events: Vec<String>,
+    },
     /// Turns the mouse wheel `y` lines (positive scrolls up) over the open
     /// screen, or in the world (plugins, then the hotbar).
     Scroll {
@@ -98,6 +119,10 @@ pub enum Command {
         path: PathBuf,
         #[serde(default)]
         keep_chat: bool,
+        /// Eternal: scaled down to at most this width once written, for a
+        /// vision model.
+        #[serde(default)]
+        max_width: Option<u32>,
     },
     /// Holds what varies frame to frame still for the rest of the session:
     /// block light flicker, particles, animated textures, clouds, view

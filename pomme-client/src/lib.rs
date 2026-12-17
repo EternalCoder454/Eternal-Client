@@ -177,9 +177,18 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     // Eternal: where a crash writes its report.
     crash_report::set_dir(data_dirs.game_dir.clone());
 
+    // Eternal: `--instance`, `--mute`, `--window-title` and the like.
+    let extras = args.extras();
     let log_dir = data_dirs.game_dir.join("logs");
     std::fs::create_dir_all(&log_dir).unwrap();
-    let _guard = logging::init(&log_dir);
+    let _guard = logging::init(&log_dir, extras.instance.as_deref());
+    if extras.instance.is_some() {
+        eternal_client_services::disk_writer::set_read_only();
+    }
+    if extras.mute {
+        ui::menu::mute_this_run();
+    }
+    extras.set();
     #[cfg(target_os = "ios")]
     for dir in [
         &data_dirs.assets_dir,

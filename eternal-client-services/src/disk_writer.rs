@@ -36,8 +36,27 @@ fn writer() -> &'static Sender<Job> {
     })
 }
 
+/// Eternal: set for a game started with `--instance`, which shares another
+/// game's folder: its settings changes last only as long as it runs, so the
+/// main game's files are never overwritten.
+static READ_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: from now on, settings writes are dropped ([`READ_ONLY`]).
+pub fn set_read_only() {
+    READ_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+    tracing::info!("Settings are read-only for this instance");
+}
+
+/// Eternal: whether settings files are left alone this run.
+pub fn read_only() -> bool {
+    READ_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Writes `bytes` to `path` on the writer thread, replacing it whole.
 pub fn write(path: PathBuf, bytes: Vec<u8>, what: &'static str) {
+    if read_only() {
+        return;
+    }
     // Unit tests read the file straight back.
     if cfg!(any(test, feature = "test-util")) {
         write_now(&path, &bytes, what);

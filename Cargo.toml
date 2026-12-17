@@ -47,6 +47,7 @@ members = [
     "plugins/example-terrain",
     "plugins/example-wasm-ui",
     "tools/blockgen",
+    "tools/eternal-mcp",
     "tools/ingame-test",
     "tools/protogen",
     "tools/typegen"

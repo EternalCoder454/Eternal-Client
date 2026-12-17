@@ -154,6 +154,7 @@ fn history_path() -> Option<PathBuf> {
 #[cfg_attr(test, allow(dead_code))]
 pub fn keep(lines: Vec<KeptLine>, sent: VecDeque<String>) {
     if let Some(path) = history_path()
+        && !eternal_client_services::disk_writer::read_only()
         && let Ok(json) = serde_json::to_string(&sent)
     {
         let _ = std::fs::write(path, json);

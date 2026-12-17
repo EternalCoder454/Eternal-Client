@@ -26,6 +26,12 @@ pub fn end_frame() {
     });
 }
 
+/// Eternal: every button the last frame drew, label and rect, for an agent
+/// to read the screen by.
+pub fn all() -> Vec<(String, [f32; 4])> {
+    DRAWN.with(|drawn| drawn.borrow().last_frame.clone())
+}
+
 /// The last frame's button labelled `label`.
 pub fn find(label: &str) -> Option<[f32; 4]> {
     DRAWN.with(|drawn| {

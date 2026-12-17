@@ -14,20 +14,30 @@ pub type Reply = Sender<Result<Value, String>>;
 /// A command from the socket and where its reply goes.
 pub type Request = (Command, Reply);
 
-pub fn serve(port: u16) -> std::io::Result<Receiver<Request>> {
+/// The requests, and the port bound (`port` itself, or the free one taken
+/// for 0).
+pub fn serve(port: u16) -> std::io::Result<(Receiver<Request>, u16)> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+    let port = listener.local_addr()?.port();
     tracing::info!("Test harness listening on 127.0.0.1:{port}");
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("test-harness".into())
         .spawn(move || {
+            // Eternal: a thread per connection, so an agent's event stream
+            // (`subscribe`) never blocks its commands on a second one.
             for stream in listener.incoming().flatten() {
-                if let Err(e) = handle(stream, &tx) {
-                    tracing::warn!("Test harness connection ended: {e}");
-                }
+                let tx = tx.clone();
+                let _ = std::thread::Builder::new()
+                    .name("test-harness-conn".into())
+                    .spawn(move || {
+                        if let Err(e) = handle(stream, &tx) {
+                            tracing::warn!("Test harness connection ended: {e}");
+                        }
+                    });
             }
         })?;
-    Ok(rx)
+    Ok((rx, port))
 }
 
 fn handle(stream: TcpStream, requests: &Sender<Request>) -> std::io::Result<()> {
@@ -38,6 +48,15 @@ fn handle(stream: TcpStream, requests: &Sender<Request>) -> std::io::Result<()> 
             continue;
         }
         let reply = match serde_json::from_str::<Command>(&line) {
+            // Eternal: from here on this connection only streams events.
+            Ok(Command::Subscribe { events }) => {
+                let events = super::agent::subscribe(events);
+                writeln!(out, "{}", json!({ "ok": true, "data": null }))?;
+                for event in events {
+                    writeln!(out, "{event}")?;
+                }
+                return Ok(());
+            }
             Ok(command) => {
                 let (reply_tx, reply_rx) = bounded(1);
                 if requests.send((command, reply_tx)).is_err() {

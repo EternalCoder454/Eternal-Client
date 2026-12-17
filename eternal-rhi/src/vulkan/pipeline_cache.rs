@@ -81,7 +81,9 @@ pub(super) fn save(raw: &vk::Device, cache: vk::PipelineCache) {
     if data.len() <= HEADER_LEN {
         return;
     }
-    let temp = path.with_extension("tmp");
+    // Eternal: a temporary file per process, so two games closing together
+    // can't interleave one file; the last rename wins with a whole cache.
+    let temp = path.with_extension(format!("tmp{}", std::process::id()));
     let written = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)

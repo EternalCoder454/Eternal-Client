@@ -54,6 +54,9 @@ impl ServerPresets {
         let Some(path) = &self.path else {
             return;
         };
+        if eternal_client_services::disk_writer::read_only() {
+            return;
+        }
         match serde_json::to_vec_pretty(self) {
             Ok(bytes) => {
                 if let Err(error) = std::fs::write(path, bytes) {

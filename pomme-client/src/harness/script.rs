@@ -995,7 +995,7 @@ impl Script {
         let result = match step {
             Step::Run(command) => match exec::run(command, core, phase) {
                 Outcome::Done(result) => Some(result.map(drop)),
-                Outcome::Screenshot(_) => unreachable!("screenshots are their own step"),
+                Outcome::Screenshot(..) => unreachable!("screenshots are their own step"),
             },
             Step::Wait(duration) => (started.elapsed() >= *duration).then_some(Ok(())),
             Step::WaitTicks(ticks) => match &*phase {
@@ -1029,6 +1029,7 @@ impl Script {
                         let shot = Command::Screenshot {
                             path: path.clone(),
                             keep_chat: *keep_chat,
+                            max_width: None,
                         };
                         exec::run(&shot, core, phase);
                         self.pending_shot = Some(path.clone());

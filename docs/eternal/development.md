@@ -22,6 +22,55 @@ fallback, and performance work should help both.
 
 - **ingame-test: clean saves per script** (`tools/ingame-test/src/main.rs` `run_script`): the worker's `saves` folder is emptied before every script, so a world left by an earlier script (cheats off, a newer `last_played`) can't sort ahead of the `fresh` fixture and turn its commands into "Unknown command". Particle scripts must also set `deterministic = false`: the default hold clears and skips particles.
 
+## Several clients and AI agents (2026-12-16)
+
+Launch flags (`pomme-client/src/args.rs`), in every build:
+
+- `--instance <name>`: a second window on the same folder. It logs to
+  `logs/latest-<name>.log`, never writes settings files (options, server
+  list, profiles, per-server settings, chat history, locked slots:
+  `disk_writer::set_read_only`), stays out of Discord, and shows the name in
+  the window title.
+- Without `--instance`, the first game in a folder holds
+  `logs/latest.log.lock` and owns `latest.log`; another one started there
+  logs to `latest-<pid>.log` instead of rotating away a log still being
+  written, and leaves Discord to the first.
+- `--profile <name>`: plays from `profiles/<name>` (its own settings,
+  worlds and packs; assets and caches stay shared).
+- `--server <address>`: joins at launch (`--quick-access-multiplayer`).
+- `--mute`: every sound silent this run; saved volumes untouched.
+- `--no-discord`, `--window-title <title>`, `--window-pos X,Y` (Wayland
+  ignores positions: only the compositor places windows there).
+- The pipeline cache now writes through a temporary file per process, so
+  two games closing together can't mix one file.
+
+Test-harness builds (`--features test-harness`) are what agents drive:
+
+- `--harness-port 0` and the discovery file (above). Each connection gets
+  its own thread.
+- Commands for agents (`harness/agent.rs`): `buttons` (every button on
+  screen, label and rect: the screen as a list instead of pixels),
+  `click_button {label}`, `window_state` (phase, screen name, focus, size,
+  GUI scale, server, instance), `target` (the crosshair's block with its
+  state, or entity with distance), `screenshot` with `max_width`, and
+  `subscribe {events}`, which turns a connection into a stream of `phase`,
+  `screen`, `chat`, `health` and `death` events (compared once a frame,
+  free until someone subscribes).
+- `tools/eternal-mcp`: an MCP server (stdio) for Claude, Gemini or local
+  models. Tools: `list_instances`, `spawn_client`, `stop_client`, `state`,
+  `ui`, `click`, `type_text`, `chat`, `screenshot` (an image), `events`
+  (what happened within a wait) and `command` (any harness command). It
+  starts `ETERNAL_CLIENT_BIN`, else the `pomme-client` beside it, with
+  `--harness-port 0 --instance <name> --mute`. Build both with
+  `cargo build -p pomme-client --features test-harness -p eternal-mcp` and
+  register `target/debug/eternal-mcp` as a stdio MCP server.
+
+Checked live (headless, 2026-12-16): spawn, state, buttons, clicking
+Settings (the stream reported the new screen), a 400 px screenshot, an
+unknown button's error, stop and the discovery file's cleanup; an
+`--instance` wrote no settings file. Not checked live: `target` and the
+chat, health and death events in a world.
+
 ## Open work
 
 - **FPS has been getting worse** (user report, 2026-12-14). Measure before

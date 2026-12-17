@@ -551,6 +551,24 @@ Another research list, each claim checked against the code first.
   and every sound decodes on the sound engine's own thread, never the
   render thread.
 
+## Several windows and AI agents: a list, checked (2026-12-16)
+
+Built: see `development.md`, "Several clients and AI agents". Not built:
+
+- Background throttling: already there. A minimized or hidden window
+  draws 10 fps (vanilla), and Settings > Unfocused FPS caps a window
+  without focus at 15, 30 or 60.
+- `--no-pipeline-cache-write`: not needed once each process writes its own
+  temporary file and renames it whole.
+- `--low-vram` and `--render-distance`: `--profile` gives a window its own
+  settings instead.
+- The control socket in release builds: it stays in test-harness builds.
+  A port that can type chat and click for the player shouldn't ship to
+  every player, and agents already have the harness build.
+- A tick-only bot mode with no GPU, and an offscreen mode rendering only
+  for screenshots: the game loop runs from the window and renderer, so
+  either is a large restructuring of the app, not a flag.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

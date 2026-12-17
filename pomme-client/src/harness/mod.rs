@@ -3,6 +3,7 @@
 //! paths as its UI, for in-game integration tests.
 
 pub(crate) use crate::ui::harness_buttons as buttons; // Eternal: in the UI (2026-12-15 crate split)
+mod agent;
 pub(crate) mod exec;
 mod protocol;
 mod script;
@@ -24,8 +25,11 @@ pub struct Harness {
     socket: Option<Receiver<Request>>,
     script: Option<Script>,
     /// Socket screenshots waiting to be written, and when each was asked for.
-    pending_shots: Vec<(PathBuf, Instant, Reply)>,
+    pending_shots: Vec<(PathBuf, Option<u32>, Instant, Reply)>,
     exit_code: Option<i32>,
+    /// Eternal: what agents' event streams compare frames by.
+    watch: agent::Watch,
+    _discovery: Option<agent::Discovery>,
 }
 
 impl Harness {
@@ -42,6 +46,13 @@ impl Harness {
             .map(socket::serve)
             .transpose()
             .map_err(|e| format!("test harness socket: {e}"))?;
+        // Eternal: a port of 0 takes any free one and names it in a
+        // discovery file, so several clients run side by side.
+        let discovery = socket
+            .as_ref()
+            .and_then(|(_, bound)| (port == Some(0)).then(|| agent::Discovery::write(*bound)))
+            .flatten();
+        let socket = socket.map(|(requests, _)| requests);
         let script = script
             .map(|path| Script::load(&path, out_dir))
             .transpose()?;
@@ -50,6 +61,8 @@ impl Harness {
             script,
             pending_shots: Vec::new(),
             exit_code: None,
+            watch: agent::Watch::default(),
+            _discovery: discovery,
         }))
     }
 
@@ -62,19 +75,26 @@ impl Harness {
                     Outcome::Done(result) => {
                         let _ = reply.send(result);
                     }
-                    Outcome::Screenshot(path) => {
-                        self.pending_shots.push((path, Instant::now(), reply));
+                    Outcome::Screenshot(path, max_width) => {
+                        self.pending_shots
+                            .push((path, max_width, Instant::now(), reply));
                     }
                 }
             }
         }
-        self.pending_shots.retain(|(path, asked, reply)| {
-            let Some(result) = exec::screenshot_progress(phase, path, *asked) else {
-                return true;
-            };
-            let _ = reply.send(result.map(|()| json!(path)));
-            false
-        });
+        self.pending_shots
+            .retain(|(path, max_width, asked, reply)| {
+                let Some(result) = exec::screenshot_progress(phase, path, *asked) else {
+                    return true;
+                };
+                let result = result.and_then(|()| match max_width {
+                    Some(width) => shrink_screenshot(path, *width),
+                    None => Ok(()),
+                });
+                let _ = reply.send(result.map(|()| json!(path)));
+                false
+            });
+        self.watch.observe(core, phase);
         if self.exit_code.is_none()
             && let Some(script) = &mut self.script
         {
@@ -86,4 +106,18 @@ impl Harness {
     pub fn exit_code(&self) -> Option<i32> {
         self.exit_code
     }
+}
+
+/// Eternal: a written screenshot scaled down to at most `width` pixels wide,
+/// in place.
+fn shrink_screenshot(path: &std::path::Path, width: u32) -> Result<(), String> {
+    let image = image::open(path).map_err(|e| e.to_string())?;
+    if image.width() <= width {
+        return Ok(());
+    }
+    let height = (image.height() as u64 * width as u64 / image.width() as u64).max(1) as u32;
+    image
+        .resize(width, height, image::imageops::FilterType::Triangle)
+        .save(path)
+        .map_err(|e| e.to_string())
 }

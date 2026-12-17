@@ -2009,6 +2009,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eternal-mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "pomme-dirs",
+ "serde_json",
+]
+
+[[package]]
 name = "eternal-models"
 version = "0.1.0"
 dependencies = [

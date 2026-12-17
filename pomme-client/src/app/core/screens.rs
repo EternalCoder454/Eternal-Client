@@ -137,7 +137,12 @@ impl AppCore {
     /// the player is; it starts the first time it is enabled. Called every
     /// frame; nothing is sent unless something changed.
     pub fn tick_discord(&mut self) {
-        if cfg!(feature = "test-harness") {
+        // Eternal: one game a computer talks to Discord: not a second window
+        // on the same folder, an `--instance` or a `--no-discord` run.
+        if cfg!(feature = "test-harness")
+            || crate::args::LaunchExtras::get().no_discord
+            || !eternal_client_services::logging::is_primary_instance()
+        {
             return;
         }
         let options = &self.menu.discord;
