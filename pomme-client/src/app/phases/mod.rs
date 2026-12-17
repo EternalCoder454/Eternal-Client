@@ -47,7 +47,10 @@ pub struct Gfx {
     // Renderer must be dropped before window, as it holds Vulkan resources that
     // require the window surface to still be alive during cleanup. We do that
     // manually in the `Drop` impl of this struct.
-    pub renderer: ManuallyDrop<Renderer>,
+    // Eternal: boxed, as `GameState` is in [`AppPhase`]: the main loop moves
+    // the phase out and back every frame, and with both inline that move
+    // copied them whole (6% of a busy hub's frame).
+    pub renderer: ManuallyDrop<Box<Renderer>>,
     // Window does not require `ManuallyDrop` because it is dropped normally
     // after the renderer by the compiler.
     pub window: Arc<Window>,
@@ -215,14 +218,14 @@ pub enum AppPhase {
         panorama: Panorama,
         connect_phase: ConnectionPhase,
         connection: ConnectionHandle,
-        game: GameState,
+        game: Box<GameState>,
         /// The integrated server, when this is a singleplayer session.
         world: Option<World>,
     },
     InGame {
         gfx: Gfx,
         connection: ConnectionHandle,
-        game: GameState,
+        game: Box<GameState>,
         world: Option<World>,
     },
     /// Waiting on the integrated server to finish saving. Singleplayer only.

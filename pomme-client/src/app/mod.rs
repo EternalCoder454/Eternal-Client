@@ -324,7 +324,7 @@ fn start_connecting(
     // server: the configuration phase sends the options as they stand.
     core.menu.take_options_saved();
     let game = GameState::new(
-        &*gfx.renderer,
+        &**gfx.renderer,
         core.resources(),
         core.menu.render_distance,
         world.is_some(),
@@ -340,7 +340,7 @@ fn start_connecting(
         panorama,
         connect_phase,
         connection,
-        game,
+        game: Box::new(game),
         world,
     }
 }
@@ -542,7 +542,7 @@ impl App {
                 self.core.apply_cursor_grab(&window, None);
 
                 let gfx = Gfx {
-                    renderer: ManuallyDrop::new(renderer),
+                    renderer: ManuallyDrop::new(Box::new(renderer)),
                     window,
                     last_frame: Instant::now(),
                     fps_counter: FpsCounter::new(),
@@ -760,7 +760,7 @@ pub(crate) fn focus_changed(core: &mut AppCore, phase: &mut AppPhase, focused: b
             for code in released {
                 game.on_key_released(code, &core.input, connection);
             }
-            (&gfx.window, Some(game))
+            (&gfx.window, Some(&mut **game))
         }
     };
     if focused {
