@@ -135,6 +135,25 @@ pub fn update_menu(
 ) -> MenuUpdateResult {
     panorama.update(dt);
 
+    // Eternal: a friend's shared world is ready to join: its relay bridge
+    // listens on a loopback port (`friends::sharing`).
+    if let Some(port) = eternal_client_core::friends::sharing::take_join_port() {
+        core.audio.stop_menu_music();
+        core.begin_server_packs(None);
+        let username = core.user.username.clone();
+        return MenuUpdateResult::Connect {
+            connect_args: Box::new(connect_args(
+                core,
+                Transport::Remote {
+                    server: format!("127.0.0.1:{port}"),
+                    protocol: None,
+                },
+                username,
+            )),
+            world: None,
+        };
+    }
+
     core.audio.start_menu_music();
     core.update_menu_music(dt);
 

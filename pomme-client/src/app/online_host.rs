@@ -3,6 +3,7 @@
 //! `IntegratedServer.publishServer` and `PresenceHandler`; the transport is in
 //! `pomme_singleplayer::lan`.
 
+use eternal_client_core::friends::sharing;
 use eternal_client_core::online::{self, Activity};
 use eternal_client_core::singleplayer::World;
 use eternal_text::text_span::TextSpan;
@@ -11,6 +12,7 @@ use crate::app::core::AppCore;
 use crate::app::phases::in_game::GameState;
 
 const GREEN: [f32; 4] = eternal_text::text::rgb(0x55FF55);
+const LIGHT_PURPLE: [f32; 4] = eternal_text::text::rgb(0xFF55FF);
 const RED: [f32; 4] = eternal_text::text::rgb(0xFF5555);
 
 /// Each frame in a world: applies a pending Open to LAN toggle and updates
@@ -52,6 +54,41 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
         if online::lan_port() != 0 {
             game.chat.push_message(invite_spans(online::lan_port()));
         }
+    }
+    // Eternal: Share to Friends, for a world on its own server
+    // (`friends::sharing`).
+    online::set_in_world(true);
+    let local_port = world.and_then(World::local_port).unwrap_or(0);
+    online::set_local_world_port(local_port);
+    if online::take_share_toggle() && local_port != 0 {
+        if sharing::is_sharing() {
+            sharing::stop_sharing();
+            game.chat.push_message(vec![TextSpan::new(
+                "Your world is no longer shared".to_owned(),
+                RED,
+            )]);
+        } else {
+            let name = if core.presence_world.is_empty() {
+                "World".to_owned()
+            } else {
+                core.presence_world.clone()
+            };
+            match sharing::share(name, local_port) {
+                Ok(()) => game.chat.push_message(vec![TextSpan::new(
+                    "Sharing your world with your friends...".to_owned(),
+                    GREEN,
+                )]),
+                Err(e) => game.chat.push_message(vec![TextSpan::new(e, RED)]),
+            }
+        }
+    }
+    // Eternal Friends chat: new direct and group messages (`friends::chat`).
+    for line in eternal_client_core::friends::chat::take_notices() {
+        game.chat
+            .push_message(vec![TextSpan::new(line, LIGHT_PURPLE)]);
+    }
+    for line in sharing::take_notices() {
+        game.chat.push_message(vec![TextSpan::new(line, GREEN)]);
     }
     // The Friends key: pause, then the screen over it.
     if online::take_friends_request() && !game.options_from_game && !game.paused {
@@ -104,7 +141,14 @@ pub fn invite_spans(port: u16) -> Vec<TextSpan> {
     ]
 }
 
-/// Closing the world ends the LAN state.
+/// Closing the world ends the LAN state, sharing, and a friend's world's
+/// relay bridge.
 pub fn reset() {
     online::set_lan_port(0);
+    online::set_local_world_port(0);
+    online::set_in_world(false);
+    sharing::stop_sharing();
+    sharing::leave_finished_join();
+    // In menus the Chats tab's counts say what came; no chat lines pile up.
+    drop(eternal_client_core::friends::chat::take_notices());
 }

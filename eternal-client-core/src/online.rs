@@ -149,6 +149,42 @@ pub fn set_lan_port(port: u16) {
     LAN_PORT.store(port, Ordering::Relaxed);
 }
 
+/// Eternal: the pause menu's Share to Friends button (`friends::sharing`).
+static SHARE_REQUEST: AtomicBool = AtomicBool::new(false);
+/// The loopback port of the world's own server (Fabric, Paper, Pumpkin), or
+/// 0 when the world isn't on one.
+static LOCAL_WORLD_PORT: AtomicU16 = AtomicU16::new(0);
+
+pub fn request_share_toggle() {
+    SHARE_REQUEST.store(true, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn take_share_toggle() -> bool {
+    SHARE_REQUEST.swap(false, Ordering::Relaxed)
+}
+
+/// Eternal: in a world, so the Friends screen's Join waits for leaving it.
+static IN_WORLD: AtomicBool = AtomicBool::new(false);
+
+pub fn set_in_world(in_world: bool) {
+    IN_WORLD.store(in_world, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn in_world() -> bool {
+    IN_WORLD.load(Ordering::Relaxed)
+}
+
+#[must_use]
+pub fn local_world_port() -> u16 {
+    LOCAL_WORLD_PORT.load(Ordering::Relaxed)
+}
+
+pub fn set_local_world_port(port: u16) {
+    LOCAL_WORLD_PORT.store(port, Ordering::Relaxed);
+}
+
 /// The Friends key was pressed in game.
 pub fn request_friends() {
     FRIENDS_REQUEST.store(true, Ordering::Relaxed);

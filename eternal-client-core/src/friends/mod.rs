@@ -7,8 +7,11 @@
 //! `mojang` is chosen. Eternal Friends (`docs/eternal/FRIENDS_PLAN.md`) is
 //! the default since its server came up (2026-12-16).
 
+pub mod chat;
 pub mod eternal;
 pub mod mojang;
+pub mod relay_bridge;
+pub mod sharing;
 
 // Eternal: made-up friends for the in-game tests, which play signed out.
 #[cfg(feature = "test-harness")]

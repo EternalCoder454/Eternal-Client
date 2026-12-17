@@ -48,6 +48,17 @@ pub struct FriendView {
     pub name: String,
     pub uuid: String,
     pub status: FriendStatus,
+    /// Eternal: the world they share with friends (Eternal Friends only).
+    pub hosting: Option<HostedRoom>,
+}
+
+/// Eternal: a friend's shared singleplayer world (`friends::sharing`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostedRoom {
+    pub room_id: String,
+    pub world_name: String,
+    pub players: u8,
+    pub max_players: u8,
 }
 
 /// The three friends lists, ready to render.
@@ -156,6 +167,7 @@ mod tests {
             name: name.into(),
             uuid: String::new(),
             status,
+            hosting: None,
         };
         let mut friends = vec![
             view("zed", FriendStatus::Offline),

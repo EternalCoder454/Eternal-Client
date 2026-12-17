@@ -30,6 +30,8 @@ struct Shared {
     closed: bool,
     /// Left before the start finished: the worker stops what it started.
     closing: bool,
+    /// Eternal: where the server listens, for sharing it with friends.
+    port: Option<u16>,
 }
 
 pub struct LocalWorld {
@@ -94,6 +96,7 @@ impl LocalWorld {
                     }
                     Ok((process, port)) => {
                         s.process = Some(process);
+                        s.port = Some(port);
                         s.status = "Joining...".into();
                         let _ = tx.send(Ok(port));
                     }
@@ -171,6 +174,12 @@ impl LocalWorld {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The loopback port the server listens on, once it does.
+    pub fn port(&self) -> Option<u16> {
+        let s = self.shared.lock().unwrap();
+        s.process.as_ref().and(s.port)
     }
 }
 

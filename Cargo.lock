@@ -1769,6 +1769,7 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "discord-rich-presence",
+ "ed25519-dalek",
  "eternal-audio",
  "eternal-bake",
  "eternal-client-services",

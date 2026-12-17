@@ -203,6 +203,7 @@ mod tests {
             name: name.into(),
             uuid: String::new(),
             status: FriendStatus::Offline,
+            hosting: None,
         };
         let friends = [view("Alex"), view("alexandra"), view("Steve")];
         let names = |q| -> Vec<String> {

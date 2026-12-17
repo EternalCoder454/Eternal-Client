@@ -51,6 +51,34 @@ pub enum PauseAction {
     // Eternal: the Friends screen, and Open to LAN (see `online`).
     OpenFriends,
     ToggleLan,
+    /// Eternal: Share to Friends (`friends::sharing`).
+    ToggleShare,
+}
+
+/// Eternal: the singleplayer button beside Friends: Open to LAN for a world
+/// in this process, Share to Friends for one on its own server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostButton {
+    Lan { open: bool },
+    Share { on: bool },
+}
+
+impl HostButton {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Lan { open: false } => "Open to LAN",
+            Self::Lan { open: true } => "Close to LAN",
+            Self::Share { on: false } => "Share to Friends",
+            Self::Share { on: true } => "Stop Sharing",
+        }
+    }
+
+    fn action(self) -> PauseAction {
+        match self {
+            Self::Lan { .. } => PauseAction::ToggleLan,
+            Self::Share { .. } => PauseAction::ToggleShare,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -65,7 +93,7 @@ pub fn build_pause_menu(
     server_rd: u32,
     singleplayer: bool,
     dev_tools: bool,
-    lan_open: bool,
+    host: HostButton,
 ) -> PauseAction {
     match screen {
         // The F3+Esc pause renders nothing; update_game skips building it.
@@ -81,7 +109,7 @@ pub fn build_pause_menu(
             gs,
             singleplayer,
             dev_tools,
-            lan_open,
+            host,
         ),
         PauseScreen::Benchmark => build_submenu(
             elements,
@@ -135,7 +163,7 @@ fn build_main(
     gs: f32,
     singleplayer: bool,
     dev_tools: bool,
-    lan_open: bool,
+    host: HostButton,
 ) -> PauseAction {
     let mut action = PauseAction::None;
     let fs = common::FONT_SIZE * gs;
@@ -268,16 +296,12 @@ fn build_main(
             btn_h,
             gs,
             fs,
-            if lan_open {
-                "Close to LAN"
-            } else {
-                "Open to LAN"
-            },
+            host.label(),
             true,
         )
         && clicked
     {
-        action = PauseAction::ToggleLan;
+        action = host.action();
     }
     if common::push_button(
         elements,

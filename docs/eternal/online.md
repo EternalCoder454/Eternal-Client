@@ -23,6 +23,43 @@ compatible with Simple Voice Chat (`pomme-voice`), and Discord Rich Presence.
 
 - **Friends and Open to LAN** (`ui/menu/friends_screen.rs`, `ui/menu/presence.rs`, `online.rs`, `app/online_host.rs`, `pomme-singleplayer/src/lan.rs`; hooks in `ui/pause.rs`, `app/mod.rs`, `app/phases/in_game.rs`, `app/input/mod.rs`, `ui/menu/servers.rs`): the pause menu has Friends and Open to LAN / Close to LAN. Opening serves the SteelMC world over TCP (up to 8 players) and announces it with vanilla's LAN beacon (UDP multicast 224.0.2.60:4445, `[MOTD]…[/MOTD][AD]port[/AD]`). The Friends key (`key.friends`) is unbound by default because O is the shader pack selection key. Online Options > Visibility (Hidden, Limited, Full; default Full) replaces the two old switches and decides what our presence post says (Online, Online (World), Online (Server), Online (LAN), Online (Realm)), as vanilla 26.4 does. Opening to LAN prints an invite code `EC-XXXX-XXXX-XXXX` (the host's LAN IPv4 and port plus a check byte) that Direct Connection accepts in place of an address. What 26.4 actually has: presence is only a status word POSTed to `/presence`, and the only push channel (authlib's signalling WebSocket) delivers presence and friend-list updates; `MultiplayerScope` is OFF or LAN, and the online hosting, Invite and Ask to join strings in the lang file are used by no code. So friend invites, Ask to join, an Online scope, UPnP and listing LAN worlds in Multiplayer are not built. **Guest login:** the server config stays offline (the host's own connection is the in-process pipe), but each TCP guest carries a per-connection `GuestLogin` (SteelMC patch `steel-login/src/eternal_guest.rs`, hooks marked `// Eternal:` in `handlers/login.rs`). With a signed-in host, guests get the encrypted handshake and the session server's `hasJoined` (kicked with vanilla's "unverified username" message if it refuses); with an offline host they are admitted unverified, and the opening chat line says guests are not verified. In both modes a guest whose name (case-insensitive) or UUID matches a connected player, the host included, is kicked ("name taken"); the host's UUID is the offline UUID of its name, so the same account on another PC is refused by name. `ETERNAL_SESSION_SERVER` points `hasJoined` at a mock (default Mojang's). Not done: compression for guests (SteelMC pre-encodes broadcast and chunk packets with the server's single threshold, so guests stay uncompressed). Tests: `online/open_to_lan`, `online/visibility_option`, `ui/eternal_friends`, unit tests for presence, invite codes and the beacon.
 
+## Sharing a world with friends (2026-12-16)
+
+Eternal Friends' world sharing through `eternal-relay` (the owner's
+`FRIENDS_PLAN.md` phase 4), for worlds on their own server (Fabric, Paper,
+Pumpkin); a SteelMC world keeps Open to LAN.
+
+- **Host:** the pause menu's Share to Friends (in Open to LAN's place,
+  `ui/pause.rs` `HostButton`) asks the friends server for a room
+  (`CreateRelayRoom`, friends only, 7 guests). Its answer names a relay and
+  a host ticket; `friends/relay_bridge.rs` `host` keeps one connection to
+  the relay and opens a loopback connection to the world's server
+  (`LocalWorld::port`) for each guest stream (`OPEN` / `DATA` / `CLOSE`
+  frames, a `PING` every 15 s). Our presence becomes `HostedWorld` with
+  the guest count (`eternal::push_presence`). Stop Sharing, leaving the
+  world or the relay dropping ends it, with a chat line.
+- **Guest:** a friend sharing a world shows `Sharing "World" (n/8)` on the
+  Friends screen and a Join button (play icon); we share, online friends get
+  Invite (envelope). Join asks for a guest ticket (`RequestRelayJoin`),
+  binds a loopback port and the menu connects to it like any server. The
+  relay takes each ticket once, so every connection the game makes there
+  (the version probe, the login) asks for a fresh one
+  (`relay_bridge::TicketSource`). Joining from inside a world says to
+  leave it first.
+- **Security:** a signed-in host's server runs in online mode, so guests
+  sign in with Mojang and the stream is encrypted end to end; the relay
+  sees only ciphertext, and neither side sees the other's address.
+- **Invites** (`InviteReceived`) become a chat line in a world or the
+  Friends screen's message line, and are kept until they expire
+  (`sharing::invites`).
+- **Code:** `eternal-client-core/src/friends/{sharing,relay_bridge}.rs`,
+  `app/online_host.rs`, `app/phases/in_menu.rs` (the join's connection).
+- **Tests:** unit tests run two guests through a stand-in relay to a server
+  and back, a refused hello, row actions, invites.
+  `eternal-client-core/examples/relay_e2e.rs` plays the friends server's
+  part against a real `eternal-relay` (see its header); with it a headless
+  game joined a Fabric server through the relay.
+
 ## Per-server settings (2026-12-16)
 
 `ui/server_presets.rs`, Settings > General > Per-Server Settings (on by

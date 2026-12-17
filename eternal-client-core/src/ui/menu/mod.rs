@@ -51,9 +51,9 @@ pub use eternal_game::client_options::SkinOptions;
 use eternal_input::input::{Action, ControlOptions, KeyBindings};
 use eternal_render::renderer::CloudMode;
 use eternal_render::renderer::pipelines::menu_overlay::{
-    ICON_CHECK, ICON_CODE, ICON_COMMENT, ICON_DOWNLOAD, ICON_GEAR, ICON_GLOBE, ICON_LINK,
-    ICON_PAINTBRUSH, ICON_RETRY, ICON_UNIVERSAL_ACCESS, ICON_USER, ICON_USERS, MenuElement,
-    SpriteId, TooltipLine,
+    ICON_CHECK, ICON_CODE, ICON_COMMENT, ICON_DOWNLOAD, ICON_ENVELOPE, ICON_GEAR, ICON_GLOBE,
+    ICON_LINK, ICON_PAINTBRUSH, ICON_PLAY, ICON_RETRY, ICON_UNIVERSAL_ACCESS, ICON_USER,
+    ICON_USERS, MenuElement, SpriteId, TooltipLine,
 };
 use eternal_resources::ResourceManager;
 use eternal_resources::packs::{PackCompat, PackId};
@@ -714,6 +714,8 @@ pub enum FriendTab {
     Requests,
     // Eternal: adding a friend by name has a tab of its own.
     Add,
+    /// Eternal: direct and group chats (`friends::chat`).
+    Chats,
 }
 
 struct ThemeTransition {
@@ -2986,7 +2988,10 @@ mod tests {
             settings
         };
         let moved = old("mojang");
-        assert_eq!(moved.friends_backend, crate::friends::FriendsBackend::Eternal);
+        assert_eq!(
+            moved.friends_backend,
+            crate::friends::FriendsBackend::Eternal
+        );
         assert!(moved.friends_eternal_default);
         assert_eq!(
             old("disabled").friends_backend,
@@ -2996,7 +3001,10 @@ mod tests {
         let mut chosen = moved;
         chosen.friends_backend = crate::friends::FriendsBackend::Mojang;
         move_to_eternal_friends(&mut chosen);
-        assert_eq!(chosen.friends_backend, crate::friends::FriendsBackend::Mojang);
+        assert_eq!(
+            chosen.friends_backend,
+            crate::friends::FriendsBackend::Mojang
+        );
     }
 
     #[test]

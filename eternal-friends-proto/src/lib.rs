@@ -33,11 +33,26 @@ pub const CHALLENGE_TTL_SECS: u64 = 60;
 pub const SESSION_TTL_SECS: u64 = 14 * 24 * 60 * 60;
 /// How long an invite stays valid.
 pub const INVITE_TTL_SECS: u64 = 5 * 60;
+/// The longest direct or group chat message, in characters (vanilla chat's
+/// limit).
+pub const MAX_DM_CHARS: usize = 256;
+/// The most messages one [`ServerMessage::DirectHistory`] page carries.
+pub const DM_HISTORY_PAGE: usize = 50;
+/// Maximum members in one group chat (including the creator).
+pub const MAX_GROUP_MEMBERS: usize = 10;
+/// Maximum characters in a group chat's name.
+pub const MAX_GROUP_NAME_CHARS: usize = 32;
+/// Maximum group chats one player may belong to at once.
+pub const MAX_GROUPS_PER_PLAYER: usize = 20;
+/// The most messages one [`ServerMessage::GroupHistory`] page carries.
+pub const GROUP_HISTORY_PAGE: usize = 50;
 
 /// A Minecraft profile id, hyphenated lowercase (`xxxxxxxx-xxxx-...`).
 pub type PlayerId = String;
 /// A shared world's id: 32 lowercase hex digits.
 pub type RoomId = String;
+/// A group chat's id: 32 lowercase hex digits.
+pub type GroupId = String;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ChallengeRequest {
@@ -148,6 +163,60 @@ pub enum InviteTarget {
     RelayRoom { room_id: RoomId, world_name: String },
 }
 
+/// One direct message between two friends.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DirectMessage {
+    /// The server's id: increasing per conversation, so history pages and
+    /// read marks can name a point in it.
+    pub id: u64,
+    pub from_uuid: PlayerId,
+    pub to_uuid: PlayerId,
+    /// At most [`MAX_DM_CHARS`] characters, no control characters or `§`.
+    pub text: String,
+    /// Unix milliseconds, as the server received it.
+    pub sent_at: u64,
+}
+
+/// Unread messages from one friend, as a snapshot of where they stand.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct UnreadCount {
+    pub from_uuid: PlayerId,
+    pub count: u32,
+}
+
+/// Metadata and member roster for a group chat (at most [`MAX_GROUP_MEMBERS`]
+/// players).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupInfo {
+    pub id: GroupId,
+    pub name: String,
+    pub owner_uuid: PlayerId,
+    pub members: Vec<Player>,
+    /// Unix milliseconds when the group was created.
+    pub created_at: u64,
+}
+
+/// One message in a group chat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupMessage {
+    /// Server-assigned strictly increasing message id.
+    pub id: u64,
+    pub group_id: GroupId,
+    pub from_uuid: PlayerId,
+    pub from_name: String,
+    /// At most [`MAX_DM_CHARS`] characters, no control characters or `§`.
+    pub text: String,
+    /// Unix milliseconds, as the server received it.
+    pub sent_at: u64,
+}
+
+/// Unread messages in one group chat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupUnreadCount {
+    pub group_id: GroupId,
+    pub count: u32,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RoomAccess {
@@ -198,6 +267,80 @@ pub enum ClientMessage {
     RequestRelayJoin {
         room_id: RoomId,
     },
+    /// A direct message to a friend. The server answers the sender with
+    /// [`ServerMessage::DirectMessageSent`] (or
+    /// [`ServerMessage::DirectMessageRejected`]) carrying `nonce`, and the
+    /// friend's sessions with [`ServerMessage::DirectMessageReceived`].
+    SendDirectMessage {
+        to_uuid: PlayerId,
+        text: String,
+        /// The sender's own number for this message, echoed back.
+        nonce: u32,
+    },
+    /// The page of history with a friend before message id `before` (the
+    /// newest page when None).
+    RequestDirectHistory {
+        with_uuid: PlayerId,
+        before: Option<u64>,
+    },
+    /// Everything from `with_uuid` up to message `up_to` was read, so the
+    /// player's other sessions and the next snapshot stop counting it.
+    MarkDirectRead {
+        with_uuid: PlayerId,
+        up_to: u64,
+    },
+    /// Asks for [`ServerMessage::UnreadCounts`] (on connect, say).
+    RequestUnreadCounts,
+    /// Creates a group chat with `member_uuids` (creator + friends, max
+    /// [`MAX_GROUP_MEMBERS`]).
+    CreateGroup {
+        name: String,
+        member_uuids: Vec<PlayerId>,
+    },
+    /// Adds a friend to an existing group chat (fails with
+    /// [`ErrorCode::GroupFull`] at 10 members).
+    AddGroupMember {
+        group_id: GroupId,
+        uuid: PlayerId,
+    },
+    /// Leaves a group chat; ownership transfers if the owner leaves, or
+    /// dissolves if empty.
+    LeaveGroup {
+        group_id: GroupId,
+    },
+    /// Owner removes a member from a group chat.
+    KickGroupMember {
+        group_id: GroupId,
+        uuid: PlayerId,
+    },
+    /// Owner renames a group chat.
+    RenameGroup {
+        group_id: GroupId,
+        name: String,
+    },
+    /// Asks for [`ServerMessage::GroupList`].
+    RequestGroups,
+    /// Sends a message to a group chat; echoed with `nonce` via
+    /// [`ServerMessage::GroupMessageSent`]
+    /// or [`ServerMessage::GroupMessageRejected`].
+    SendGroupMessage {
+        group_id: GroupId,
+        text: String,
+        nonce: u32,
+    },
+    /// Fetches a page of group chat history before message `before` (newest
+    /// page when None).
+    RequestGroupHistory {
+        group_id: GroupId,
+        before: Option<u64>,
+    },
+    /// Marks group messages up to `up_to` as read.
+    MarkGroupRead {
+        group_id: GroupId,
+        up_to: u64,
+    },
+    /// Asks for [`ServerMessage::GroupUnreadCounts`].
+    RequestGroupUnreadCounts,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +356,9 @@ pub enum ErrorCode {
     PrivateAddress,
     Unavailable,
     RoomFull,
+    GroupFull,
+    NotInGroup,
+    TooManyGroups,
     Internal,
 }
 
@@ -258,6 +404,74 @@ pub enum ServerMessage {
     Error {
         code: ErrorCode,
         message: String,
+    },
+    /// A friend's direct message to us.
+    DirectMessageReceived {
+        message: DirectMessage,
+        from_name: String,
+    },
+    /// Our direct message was stored and sent; also sent to our other
+    /// sessions (with the nonce of the one that sent it).
+    DirectMessageSent {
+        message: DirectMessage,
+        nonce: u32,
+    },
+    DirectMessageRejected {
+        nonce: u32,
+        code: ErrorCode,
+        message: String,
+    },
+    /// A page of history with `with_uuid`, oldest first; `more` when older
+    /// messages remain.
+    DirectHistory {
+        with_uuid: PlayerId,
+        messages: Vec<DirectMessage>,
+        more: bool,
+    },
+    /// Unread messages per friend: sent after the [`Snapshot`] on connect
+    /// (only friends with unread messages), so the client never has to ask.
+    ///
+    /// [`Snapshot`]: ServerMessage::Snapshot
+    UnreadCounts {
+        unread: Vec<UnreadCount>,
+    },
+    /// All group chats the player currently belongs to.
+    GroupList {
+        groups: Vec<GroupInfo>,
+    },
+    /// Sent to every online member when a group is created, renamed, or its
+    /// roster changes.
+    GroupUpdated {
+        group: GroupInfo,
+    },
+    /// Sent to a member who left, was kicked, or when a group dissolves.
+    GroupRemoved {
+        group_id: GroupId,
+    },
+    /// Another member's message in a group chat.
+    GroupMessageReceived {
+        message: GroupMessage,
+    },
+    /// Our group chat message was persisted and fanned out.
+    GroupMessageSent {
+        message: GroupMessage,
+        nonce: u32,
+    },
+    GroupMessageRejected {
+        group_id: GroupId,
+        nonce: u32,
+        code: ErrorCode,
+        message: String,
+    },
+    /// A page of group chat history, oldest first; `more` when older messages
+    /// remain.
+    GroupHistory {
+        group_id: GroupId,
+        messages: Vec<GroupMessage>,
+        more: bool,
+    },
+    GroupUnreadCounts {
+        unread: Vec<GroupUnreadCount>,
     },
 }
 
@@ -600,6 +814,136 @@ mod tests {
                 },
                 signature: "00".into(),
             },
+        });
+        let dm = DirectMessage {
+            id: 7,
+            from_uuid: "a".into(),
+            to_uuid: "b".into(),
+            text: "hi".into(),
+            sent_at: 1,
+        };
+        round_trip(ClientMessage::SendDirectMessage {
+            to_uuid: "b".into(),
+            text: "hi".into(),
+            nonce: 3,
+        });
+        round_trip(ClientMessage::RequestDirectHistory {
+            with_uuid: "b".into(),
+            before: Some(7),
+        });
+        round_trip(ClientMessage::MarkDirectRead {
+            with_uuid: "b".into(),
+            up_to: 7,
+        });
+        round_trip(ClientMessage::RequestUnreadCounts);
+        round_trip(ServerMessage::DirectMessageReceived {
+            message: dm.clone(),
+            from_name: "Alex".into(),
+        });
+        round_trip(ServerMessage::DirectMessageSent {
+            message: dm.clone(),
+            nonce: 3,
+        });
+        round_trip(ServerMessage::DirectMessageRejected {
+            nonce: 3,
+            code: ErrorCode::NotFriends,
+            message: "x".into(),
+        });
+        round_trip(ServerMessage::DirectHistory {
+            with_uuid: "b".into(),
+            messages: vec![dm],
+            more: false,
+        });
+        round_trip(ServerMessage::UnreadCounts {
+            unread: vec![UnreadCount {
+                from_uuid: "a".into(),
+                count: 2,
+            }],
+        });
+        let group = GroupInfo {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            name: "Squad".into(),
+            owner_uuid: "a".into(),
+            members: vec![Player {
+                uuid: "a".into(),
+                username: "Alex".into(),
+            }],
+            created_at: 10,
+        };
+        let gm = GroupMessage {
+            id: 42,
+            group_id: group.id.clone(),
+            from_uuid: "a".into(),
+            from_name: "Alex".into(),
+            text: "gg".into(),
+            sent_at: 20,
+        };
+        round_trip(ClientMessage::CreateGroup {
+            name: "Squad".into(),
+            member_uuids: vec!["b".into()],
+        });
+        round_trip(ClientMessage::AddGroupMember {
+            group_id: group.id.clone(),
+            uuid: "c".into(),
+        });
+        round_trip(ClientMessage::LeaveGroup {
+            group_id: group.id.clone(),
+        });
+        round_trip(ClientMessage::KickGroupMember {
+            group_id: group.id.clone(),
+            uuid: "b".into(),
+        });
+        round_trip(ClientMessage::RenameGroup {
+            group_id: group.id.clone(),
+            name: "New Squad".into(),
+        });
+        round_trip(ClientMessage::RequestGroups);
+        round_trip(ClientMessage::SendGroupMessage {
+            group_id: group.id.clone(),
+            text: "gg".into(),
+            nonce: 5,
+        });
+        round_trip(ClientMessage::RequestGroupHistory {
+            group_id: group.id.clone(),
+            before: Some(42),
+        });
+        round_trip(ClientMessage::MarkGroupRead {
+            group_id: group.id.clone(),
+            up_to: 42,
+        });
+        round_trip(ClientMessage::RequestGroupUnreadCounts);
+        round_trip(ServerMessage::GroupList {
+            groups: vec![group.clone()],
+        });
+        round_trip(ServerMessage::GroupUpdated {
+            group: group.clone(),
+        });
+        round_trip(ServerMessage::GroupRemoved {
+            group_id: group.id.clone(),
+        });
+        round_trip(ServerMessage::GroupMessageReceived {
+            message: gm.clone(),
+        });
+        round_trip(ServerMessage::GroupMessageSent {
+            message: gm.clone(),
+            nonce: 5,
+        });
+        round_trip(ServerMessage::GroupMessageRejected {
+            group_id: group.id.clone(),
+            nonce: 5,
+            code: ErrorCode::GroupFull,
+            message: "full".into(),
+        });
+        round_trip(ServerMessage::GroupHistory {
+            group_id: group.id.clone(),
+            messages: vec![gm],
+            more: true,
+        });
+        round_trip(ServerMessage::GroupUnreadCounts {
+            unread: vec![GroupUnreadCount {
+                group_id: group.id,
+                count: 3,
+            }],
         });
         round_trip(ServerMessage::Error {
             code: ErrorCode::RateLimited,

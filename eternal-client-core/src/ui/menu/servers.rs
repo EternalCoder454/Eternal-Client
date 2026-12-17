@@ -1024,6 +1024,8 @@ impl MainMenu {
             TextTarget::DebugSearch => &mut self.debug_search,
             TextTarget::AddFriend => &mut self.add_friend_name,
             TextTarget::FriendSearch => &mut self.friends_ui.search, // Eternal
+            TextTarget::ChatMessage => &mut self.friends_ui.chats.message, // Eternal
+            TextTarget::GroupName => &mut self.friends_ui.chats.group_name, // Eternal
             TextTarget::SocialSearch => &mut self.social_ui.search,  // Eternal
             TextTarget::WorldSearch => &mut self.world_search,
             TextTarget::ServerSearch => &mut self.server_search, // Eternal
@@ -1046,6 +1048,8 @@ impl MainMenu {
             TextTarget::DebugSearch => &self.debug_search,
             TextTarget::AddFriend => &self.add_friend_name,
             TextTarget::FriendSearch => &self.friends_ui.search, // Eternal
+            TextTarget::ChatMessage => &self.friends_ui.chats.message, // Eternal
+            TextTarget::GroupName => &self.friends_ui.chats.group_name, // Eternal
             TextTarget::SocialSearch => &self.social_ui.search,  // Eternal
             TextTarget::WorldSearch => &self.world_search,
             TextTarget::ServerSearch => &self.server_search, // Eternal
@@ -1070,6 +1074,8 @@ impl MainMenu {
             (Screen::DebugOptions, 0) => Some(TextTarget::DebugSearch),
             (Screen::Friends, 0) => Some(TextTarget::AddFriend),
             (Screen::Friends, 1) => Some(TextTarget::FriendSearch), // Eternal
+            (Screen::Friends, 2) => Some(TextTarget::ChatMessage),  // Eternal
+            (Screen::Friends, 3) => Some(TextTarget::GroupName),    // Eternal
             (Screen::Social, 0) => Some(TextTarget::SocialSearch),  // Eternal
             (Screen::WorldList, 0) => Some(TextTarget::WorldSearch),
             (Screen::ServerList, 0) => Some(TextTarget::ServerSearch), // Eternal
@@ -1415,6 +1421,9 @@ pub enum TextTarget {
     AddFriend,
     /// Eternal: the Friends tab's search.
     FriendSearch,
+    /// Eternal: the Chats tab's message and new group name.
+    ChatMessage,
+    GroupName,
     /// Eternal: the Social Interactions screen's search.
     SocialSearch,
     WorldSearch,

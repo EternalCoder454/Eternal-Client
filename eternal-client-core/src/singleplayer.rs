@@ -451,6 +451,14 @@ impl World {
         }
     }
 
+    /// Eternal: the own server's loopback port, for sharing with friends.
+    pub fn local_port(&self) -> Option<u16> {
+        match self {
+            Self::Steel(_) => None,
+            Self::Local(w) => w.port(),
+        }
+    }
+
     pub fn terrain_source(
         &self,
     ) -> Option<std::sync::Arc<dyn eternal_terrain::distant::pregen::TerrainSource>> {

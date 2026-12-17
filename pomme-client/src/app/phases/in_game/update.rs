@@ -2455,6 +2455,7 @@ pub fn update_game(
             core.apply_cursor_grab(&gfx.window, Some(game));
         }
         PauseAction::ToggleLan => eternal_client_core::online::request_lan_toggle(),
+        PauseAction::ToggleShare => eternal_client_core::online::request_share_toggle(),
         PauseAction::Back => {
             game.pause_screen = match game.pause_screen {
                 PauseScreen::ChunkLoader => PauseScreen::Benchmark,

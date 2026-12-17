@@ -110,6 +110,7 @@ fn view(name: &str, status: FriendStatus) -> FriendView {
         name: name.into(),
         uuid: uuid_for(name),
         status,
+        hosting: None,
     }
 }
 

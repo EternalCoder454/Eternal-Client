@@ -33,9 +33,13 @@ const MESSAGE_BTN_W: f32 = 120.0;
 const MANAGE_ACCOUNT: &str = "Manage your account at minecraft.net";
 
 /// Eternal: the Friends screen's own state, beside the menu's.
+mod chats;
+
 pub struct FriendsUi {
     /// The Friends tab's search field.
     pub search: TextFieldState,
+    /// Eternal: the Chats tab.
+    pub chats: chats::ChatsUi,
     /// Who the Add Friend tab last sent a request to, to say how it went.
     sent_to: Option<String>,
 }
@@ -44,6 +48,7 @@ impl FriendsUi {
     pub fn new(max_search: usize) -> Self {
         Self {
             search: TextFieldState::new(max_search),
+            chats: chats::ChatsUi::new(),
             sent_to: None,
         }
     }
@@ -52,6 +57,7 @@ impl FriendsUi {
     pub fn reset(&mut self) {
         self.search.clear();
         self.sent_to = None;
+        self.chats.reset();
     }
 }
 
@@ -107,6 +113,12 @@ impl Item<'_> {
 /// A row's small widget buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RowAction {
+    /// Eternal: open a chat with them (`friends::chat`).
+    Message,
+    /// Eternal: join the world they share (`friends::sharing`).
+    Join,
+    /// Eternal: invite them to the world we share.
+    Invite,
     Remove,
     Accept,
     Decline,
@@ -122,6 +134,22 @@ impl RowAction {
         }
     }
 
+    /// Eternal: a friend's row also offers Join when they share a world,
+    /// and Invite when we share one and they're online.
+    fn for_row(kind: RowKind, person: &FriendView, sharing: bool) -> Vec<RowAction> {
+        let mut actions = Vec::new();
+        if kind == RowKind::Friend {
+            actions.push(RowAction::Message);
+            if person.hosting.is_some() {
+                actions.push(RowAction::Join);
+            } else if sharing && person.status != FriendStatus::Offline {
+                actions.push(RowAction::Invite);
+            }
+        }
+        actions.extend_from_slice(Self::of(kind));
+        actions
+    }
+
     /// The sprite at its size in GUI px. 26.4 has no `friends/remove`, so
     /// Remove shares Decline's cross.
     fn icon(self) -> IconFace {
@@ -129,6 +157,9 @@ impl RowAction {
             Self::Accept => (SpriteId::FriendsAccept, 18.0),
             Self::Remove | Self::Decline => (SpriteId::FriendsReject, 18.0),
             Self::Cancel => (SpriteId::FriendsCancel, 16.0),
+            Self::Message => return IconFace::Glyph(ICON_COMMENT),
+            Self::Join => return IconFace::Glyph(ICON_PLAY),
+            Self::Invite => return IconFace::Glyph(ICON_ENVELOPE),
         };
         IconFace::Sprite {
             id,
@@ -139,6 +170,9 @@ impl RowAction {
 
     fn tooltip(self) -> &'static str {
         match self {
+            Self::Message => "Message",
+            Self::Join => "Join Their World",
+            Self::Invite => "Invite to Your World",
             Self::Remove => "Remove Friend",
             Self::Accept => "Accept Request",
             Self::Decline => "Decline Request",
@@ -176,6 +210,12 @@ impl MainMenu {
                 }
             }
             return result;
+        }
+
+        // Eternal: how sharing and joining went, and invites
+        // (`friends::sharing`), on the screen's message line.
+        if let Some(line) = crate::friends::sharing::take_notices().pop() {
+            *self.action_error.write() = Some(line);
         }
 
         let gs = self.gui_scale(screen_w, screen_h);
@@ -283,6 +323,17 @@ impl MainMenu {
             }
             (true, FriendsState::Loaded(lists), FriendTab::Friends) => {
                 self.friends_tab(
+                    &mut elements,
+                    &mut any_hovered,
+                    &mut ctx,
+                    input,
+                    &f,
+                    lists,
+                    text_width_fn,
+                );
+            }
+            (true, FriendsState::Loaded(lists), FriendTab::Chats) => {
+                self.chats_tab(
                     &mut elements,
                     &mut any_hovered,
                     &mut ctx,
@@ -407,6 +458,10 @@ impl MainMenu {
                 FriendTab::Requests,
                 count("Requests", lists.map_or(0, |l| l.incoming.len())),
             ),
+            (
+                FriendTab::Chats,
+                count("Chats", crate::friends::chat::unread_total() as usize),
+            ),
             (FriendTab::Add, "Add Friend".to_owned()),
         ];
         let (bar_x, tab_w) = layout::tab_bar(f.gui_w, tabs.len());
@@ -477,6 +532,9 @@ impl MainMenu {
     }
 
     fn select_friend_tab(&mut self, tab: FriendTab) {
+        if self.friend_tab == FriendTab::Chats && tab != FriendTab::Chats {
+            self.friends_ui.chats.reset();
+        }
         self.friend_tab = tab;
         self.scroll_offset = 0.0;
         self.glide.clear();
@@ -672,6 +730,7 @@ impl MainMenu {
             (total - h).max(0.0),
         );
         let clicked = input.clicked && in_list;
+        let sharing = crate::friends::sharing::hosted().is_some();
 
         elements.push(MenuElement::ScissorPush {
             x: 0.0,
@@ -706,7 +765,7 @@ impl MainMenu {
                     }
                     #[cfg(feature = "test-harness")]
                     crate::ui::harness_buttons::note(&person.name, rect);
-                    let actions = RowAction::of(*kind);
+                    let actions = RowAction::for_row(*kind, person, sharing);
                     push_person(elements, f, rect, person, *kind, actions.len(), &wf);
                     if !hovered {
                         y += item_h;
@@ -768,6 +827,30 @@ impl MainMenu {
             let uuid = person.uuid.clone();
             match action {
                 RowAction::Remove => self.pending_remove = Some((uuid, person.name.clone())),
+                RowAction::Message => {
+                    let name = person.name.clone();
+                    self.open_chat(crate::friends::chat::ChatKey::Direct(uuid), name);
+                }
+                RowAction::Join => {
+                    let result = match &person.hosting {
+                        _ if crate::online::in_world() => {
+                            Err("Leave your world first, then join theirs".to_owned())
+                        }
+                        Some(room) => crate::friends::sharing::join(room.room_id.clone()),
+                        None => Err("They stopped sharing their world".to_owned()),
+                    };
+                    *self.action_error.write() = Some(match result {
+                        Ok(()) => format!("Joining {}'s world...", person.name),
+                        Err(e) => e,
+                    });
+                }
+                RowAction::Invite => {
+                    *self.action_error.write() =
+                        Some(match crate::friends::sharing::invite(&uuid) {
+                            Ok(()) => format!("Invited {}", person.name),
+                            Err(e) => e,
+                        });
+                }
                 RowAction::Accept => self.friend_mutate(FriendOp::Accept(uuid)),
                 RowAction::Decline => self.friend_mutate(FriendOp::Decline(uuid)),
                 RowAction::Cancel => self.friend_mutate(FriendOp::Cancel(uuid)),
@@ -1130,7 +1213,17 @@ fn push_person(
     let second_y = name_y + f.px(11.0);
     match kind {
         RowKind::Friend => {
-            let (label, color) = status_label(&person.status);
+            let hosting;
+            let (label, color) = match &person.hosting {
+                Some(room) => {
+                    hosting = format!(
+                        "Sharing \"{}\" ({}/{})",
+                        room.world_name, room.players, room.max_players
+                    );
+                    (hosting.as_str(), COL_ONLINE)
+                }
+                None => status_label(&person.status),
+            };
             elements.push(MenuElement::Rect {
                 x: text_x,
                 y: second_y + f.px(2.0),
@@ -1249,6 +1342,7 @@ mod tests {
             name: name.into(),
             uuid: String::new(),
             status: FriendStatus::Offline,
+            hosting: None,
         }
     }
 
@@ -1281,6 +1375,40 @@ mod tests {
             assert_eq!(status_label(&status).1, COL_ONLINE);
         }
         assert_eq!(status_label(&FriendStatus::Offline).1, COL_OFFLINE);
+    }
+
+    #[test]
+    fn friends_sharing_a_world_offer_join_and_others_invite_while_we_share() {
+        let mut alex = view("Alex");
+        alex.status = FriendStatus::Online;
+        assert_eq!(
+            RowAction::for_row(RowKind::Friend, &alex, false),
+            [RowAction::Message, RowAction::Remove]
+        );
+        assert_eq!(
+            RowAction::for_row(RowKind::Friend, &alex, true),
+            [RowAction::Message, RowAction::Invite, RowAction::Remove]
+        );
+        alex.hosting = Some(crate::ui::friends::HostedRoom {
+            room_id: "r".into(),
+            world_name: "Survival".into(),
+            players: 2,
+            max_players: 8,
+        });
+        assert_eq!(
+            RowAction::for_row(RowKind::Friend, &alex, true),
+            [RowAction::Message, RowAction::Join, RowAction::Remove]
+        );
+        // Offline friends can't take an invite.
+        let offline = view("Sam");
+        assert_eq!(
+            RowAction::for_row(RowKind::Friend, &offline, true),
+            [RowAction::Message, RowAction::Remove]
+        );
+        assert_eq!(
+            RowAction::for_row(RowKind::Incoming, &alex, true),
+            [RowAction::Accept, RowAction::Decline]
+        );
     }
 
     #[test]

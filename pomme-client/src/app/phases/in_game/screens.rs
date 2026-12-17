@@ -1156,7 +1156,15 @@ pub(super) fn game_menus(
                 game.singleplayer,
                 // Eternal: Benchmark only with developer tools on.
                 core.menu.dev_tools,
-                eternal_client_core::online::lan_port() != 0,
+                if eternal_client_core::online::local_world_port() != 0 {
+                    pause::HostButton::Share {
+                        on: eternal_client_core::friends::sharing::is_sharing(),
+                    }
+                } else {
+                    pause::HostButton::Lan {
+                        open: eternal_client_core::online::lan_port() != 0,
+                    }
+                },
             );
         }
         core.input.clear_just_pressed_actions();

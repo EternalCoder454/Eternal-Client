@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use super::{FriendsProvider, FriendsShared};
-use crate::ui::friends::{FriendLists, FriendStatus, FriendView, FriendsState};
+use crate::ui::friends::{FriendLists, FriendStatus, FriendView, FriendsState, HostedRoom};
 
 /// Eternal: on since `friends.eterneon.net` came up (2026-12-16).
 pub const LIVE: bool = true;
@@ -61,6 +61,9 @@ struct Connection {
     task: tokio::task::JoinHandle<()>,
     /// The last presence sent, so only changes go out.
     last_presence: Option<(Privacy, Option<Activity>)>,
+    /// The last presence word the game posted, so a shared world's changes
+    /// can be sent between its posts.
+    last_status: &'static str,
 }
 
 static CONNECTION: OnceLock<Mutex<Option<Connection>>> = OnceLock::new();
@@ -122,6 +125,7 @@ impl EternalProvider {
             commands: tx,
             task,
             last_presence: None,
+            last_status: "ONLINE",
         });
     }
 
@@ -131,6 +135,44 @@ impl EternalProvider {
             let _ = c.commands.send(msg);
         }
     }
+}
+
+/// Sends `msg` on the running connection; false when there is none.
+pub(crate) fn send_command(msg: ClientMessage) -> bool {
+    connection()
+        .lock()
+        .as_ref()
+        .is_some_and(|c| !c.task.is_finished() && c.commands.send(msg).is_ok())
+}
+
+/// The presence for the game's word, or the world we share.
+fn presence_for(status: &'static str) -> (Privacy, Option<Activity>) {
+    let activity = match super::sharing::hosted() {
+        Some(h) => Some(Activity::HostedWorld {
+            room_id: h.room_id,
+            world_name: h.world_name,
+            players: h.guests.saturating_add(1),
+            max_players: h.max_guests.saturating_add(1),
+        }),
+        None => activity_for(status),
+    };
+    (Privacy::All, activity)
+}
+
+/// Sends the presence again if sharing changed it (started, stopped, a
+/// guest came or went).
+pub(crate) fn push_presence() {
+    let mut slot = connection().lock();
+    let Some(c) = slot.as_mut() else { return };
+    let presence = presence_for(c.last_status);
+    if c.last_presence.as_ref() == Some(&presence) {
+        return;
+    }
+    let _ = c.commands.send(ClientMessage::SetPresence {
+        privacy: presence.0,
+        activity: presence.1.clone(),
+    });
+    c.last_presence = Some(presence);
 }
 
 /// Stops the connection (signing out, or another backend chosen).
@@ -152,9 +194,10 @@ impl FriendsProvider for EternalProvider {
 
     fn post_status(&self, status: &'static str) {
         self.ensure_running();
-        let presence = (Privacy::All, activity_for(status));
+        let presence = presence_for(status);
         let mut slot = connection().lock();
         let Some(c) = slot.as_mut() else { return };
+        c.last_status = status;
         if c.last_presence.as_ref() == Some(&presence) {
             return;
         }
@@ -227,12 +270,35 @@ fn view(p: Player) -> FriendView {
         name: p.username,
         uuid: undashed(&p.uuid),
         status: FriendStatus::Offline,
+        hosting: None,
+    }
+}
+
+/// The world a friend shares, from their presence.
+fn hosting_of(status: Status, activity: &Option<Activity>) -> Option<HostedRoom> {
+    match (status, activity) {
+        (
+            Status::Online,
+            Some(Activity::HostedWorld {
+                room_id,
+                world_name,
+                players,
+                max_players,
+            }),
+        ) => Some(HostedRoom {
+            room_id: room_id.clone(),
+            world_name: world_name.clone(),
+            players: *players,
+            max_players: *max_players,
+        }),
+        _ => None,
     }
 }
 
 fn friend_view(f: Friend) -> FriendView {
     FriendView {
         status: status_of(f.status, &f.activity),
+        hosting: hosting_of(f.status, &f.activity),
         name: f.username,
         uuid: undashed(&f.uuid),
     }
@@ -260,7 +326,11 @@ fn apply(shared: &FriendsShared, rt: &tokio::runtime::Runtime, msg: ServerMessag
             {
                 crate::ui::friends::fetch_face(rt, v.uuid.clone(), &shared.faces);
             }
+            for f in &lists.friends {
+                super::chat::name_friend(&f.uuid, &f.name);
+            }
             *shared.data.write() = FriendsState::Loaded(lists);
+            super::chat::after_snapshot();
         }
         ServerMessage::PresenceUpdate {
             uuid,
@@ -272,18 +342,33 @@ fn apply(shared: &FriendsShared, rt: &tokio::runtime::Runtime, msg: ServerMessag
                 && let Some(f) = lists.friends.iter_mut().find(|f| f.uuid == uuid)
             {
                 f.status = status_of(status, &activity);
+                f.hosting = hosting_of(status, &activity);
             }
         }
-        ServerMessage::Error { message, .. } => {
-            *shared.error.write() = Some(message);
+        ServerMessage::Error { ref message, .. } => {
+            super::sharing::on_message(&msg);
+            *shared.error.write() = Some(message.clone());
         }
-        // Lists change by snapshot; invites and shared worlds come with the
-        // world sharing work (phase 4).
-        ServerMessage::RequestReceived { .. }
-        | ServerMessage::FriendRemoved { .. }
-        | ServerMessage::InviteReceived { .. }
+        // Shared worlds and invites (`super::sharing`).
+        ServerMessage::InviteReceived { .. }
         | ServerMessage::RelayRoomReady { .. }
-        | ServerMessage::RelayJoinReady { .. } => {}
+        | ServerMessage::RelayJoinReady { .. } => super::sharing::on_message(&msg),
+        // Lists change by snapshot.
+        ServerMessage::RequestReceived { .. } | ServerMessage::FriendRemoved { .. } => {}
+        // Direct and group chat (`super::chat`).
+        ServerMessage::DirectMessageReceived { .. }
+        | ServerMessage::DirectMessageSent { .. }
+        | ServerMessage::DirectMessageRejected { .. }
+        | ServerMessage::DirectHistory { .. }
+        | ServerMessage::UnreadCounts { .. }
+        | ServerMessage::GroupList { .. }
+        | ServerMessage::GroupUpdated { .. }
+        | ServerMessage::GroupRemoved { .. }
+        | ServerMessage::GroupMessageReceived { .. }
+        | ServerMessage::GroupMessageSent { .. }
+        | ServerMessage::GroupMessageRejected { .. }
+        | ServerMessage::GroupHistory { .. }
+        | ServerMessage::GroupUnreadCounts { .. } => super::chat::on_message(msg),
     }
 }
 
@@ -328,6 +413,16 @@ fn tls() -> Option<tokio_tungstenite::Connector> {
         .map(|c| tokio_tungstenite::Connector::Rustls(Arc::new(c)))
 }
 
+/// Our own profile id, undashed, while signed in (chat tells our lines from
+/// others' by it).
+static ME: parking_lot::Mutex<String> = parking_lot::Mutex::new(String::new());
+
+/// Whether `uuid` (dashed or not) is the signed-in player.
+pub(crate) fn is_me(uuid: &str) -> bool {
+    let me = ME.lock();
+    !me.is_empty() && undashed(uuid).eq_ignore_ascii_case(&me)
+}
+
 /// The connection's life: sign in, connect, pass messages both ways, and on
 /// a drop wait (1 s doubling to a minute, with jitter) and go again.
 async fn run(
@@ -343,6 +438,7 @@ async fn run(
         .unwrap_or_default();
     let mut token: Option<String> = None;
     let mut backoff = Duration::from_secs(1);
+    *ME.lock() = undashed(&account.uuid).to_ascii_lowercase();
     loop {
         if token.is_none() {
             match sign_in(&http, &url, &account).await {
@@ -365,6 +461,7 @@ async fn run(
                     {
                         Ok((ws, _)) => {
                             backoff = Duration::from_secs(1);
+                            super::chat::connection_started();
                             let (mut sink, mut stream) = ws.split();
                             loop {
                                 tokio::select! {

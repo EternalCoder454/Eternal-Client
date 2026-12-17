@@ -91,6 +91,8 @@ pub(super) fn build_font_atlas(
         ICON_UNIVERSAL_ACCESS,
         ICON_DOWNLOAD,
         ICON_RETRY,
+        ICON_PLAY,
+        ICON_ENVELOPE,
     ]
     .iter()
     .map(|&ch| (ch, &icon_font))

@@ -103,6 +103,9 @@ pub const ICON_LANGUAGE: char = '\u{f1ab}';
 pub const ICON_UNIVERSAL_ACCESS: char = '\u{f29a}';
 pub const ICON_DOWNLOAD: char = '\u{f019}';
 pub const ICON_RETRY: char = '\u{f2f9}';
+/// Eternal: the Friends screen's Join and Invite (`friends::sharing`).
+pub const ICON_PLAY: char = '\u{f04b}';
+pub const ICON_ENVELOPE: char = '\u{f0e0}';
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

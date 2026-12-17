@@ -1328,11 +1328,15 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
         }
         Expect::Target(TargetExpect { target }) => {
             let seen = super::agent::target(game);
-            let name = seen["block"].as_str().or(seen["entity"].as_str()).unwrap_or("none");
+            let name = seen["block"]
+                .as_str()
+                .or(seen["entity"].as_str())
+                .unwrap_or("none");
             let bare = name.strip_prefix("minecraft:").unwrap_or(name);
-            ensure(bare == target.strip_prefix("minecraft:").unwrap_or(target), || {
-                format!("target: {seen}")
-            })
+            ensure(
+                bare == target.strip_prefix("minecraft:").unwrap_or(target),
+                || format!("target: {seen}"),
+            )
         }
         Expect::Riding(RidingExpect { riding }) => {
             ensure(game.riding_vehicle_id.is_some() == *riding, || {

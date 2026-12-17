@@ -151,6 +151,9 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 paranoid-android = "0.2"
 
 [dev-dependencies]
+# Eternal: signing relay tickets in `examples/relay_e2e.rs`.
+eternal-friends-proto = { path = "../eternal-friends-proto", features = ["sign"] }
+ed25519-dalek = "2"
 eternal-client-services = { path = "../eternal-client-services", features = ["test-util"] }
 eternal-game = { path = "../eternal-game", features = ["test-util"] }
 eternal-render = { path = "../eternal-render", features = ["test-util"] }

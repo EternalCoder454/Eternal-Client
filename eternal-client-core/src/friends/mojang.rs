@@ -129,6 +129,7 @@ async fn fetch(access_token: &str) -> Result<FriendLists, String> {
                 name: f.name,
                 uuid: f.profile_id,
                 status,
+                hosting: None,
             }
         })
         .collect();
@@ -155,6 +156,7 @@ fn request_view(f: Friend) -> FriendView {
         name: f.name,
         uuid: f.profile_id,
         status: FriendStatus::Offline,
+        hosting: None,
     }
 }
 
