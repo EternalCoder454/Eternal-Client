@@ -164,7 +164,9 @@ impl Device {
         let mut heaps: Vec<usize> = match location {
             MemoryLocation::Device => vec![first(Flags::DeviceLocal)],
             MemoryLocation::Host => vec![first(host | Flags::DeviceLocal), first(host)],
-            MemoryLocation::Readback => vec![first(host | Flags::HostCached), first(host)],
+            MemoryLocation::Readback | MemoryLocation::HostStream => {
+                vec![first(host | Flags::HostCached), first(host)]
+            }
         }
         .into_iter()
         .flatten()
@@ -472,7 +474,9 @@ impl Buffer {
             match location {
                 MemoryLocation::Host => pomme_gpu_allocator::MemoryLocation::CpuToGpu,
                 MemoryLocation::Device => pomme_gpu_allocator::MemoryLocation::GpuOnly,
-                MemoryLocation::Readback => pomme_gpu_allocator::MemoryLocation::GpuToCpu,
+                MemoryLocation::Readback | MemoryLocation::HostStream => {
+                    pomme_gpu_allocator::MemoryLocation::GpuToCpu
+                }
             },
             true,
             if dedicated {

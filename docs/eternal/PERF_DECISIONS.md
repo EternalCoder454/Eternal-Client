@@ -655,6 +655,36 @@ timings (no samply: `perf_event_paranoid` is 2 after the reboot):
   with the fence wait:** the fence wait is 0.00 ms in every CPU-bound scene
   above, so there is nothing to overlap; the rest wait for a profile too.
 
+## Busy hub, profiled with samply (2026-12-17)
+
+After Anti-Lag, `perf/eternal_lobby_heavy` (256 name tags, 128 armoured
+NPCs, 64 minion stands) ran ~857 fps. samply on the main thread (needs
+`perf_event_paranoid` at -1: at 1 the 516 KB lock limit stops it; the
+kernel can also lower `perf_event_max_sample_rate`, so `samply-client.sh`
+samples at 1 kHz) showed 18.6% in `memcpy` and 4.7% in `memcmp`.
+
+| Change | Busy hub | Kept |
+|---|---|---|
+| Text vertices in cached system memory (`MemoryLocation::HostStream`) instead of VRAM written across PCIe, plus mob sizes and eye heights by id instead of a binary search of names | 857 -> 980 fps (two runs each) | yes |
+| Entity instances in cached system memory too | 981 -> 984 fps, within noise | no |
+
+- The text copy was ~1.4 MB a frame (each tag's glyphs twice, for the
+  see-through and normal passes) into write-combined VRAM: 9% of the
+  frame, now about 5%. The GPU reads the text from system memory: its
+  entity pass (text included) went 0.18 -> 0.23 ms, while the CPU
+  saves about 0.15 ms a frame.
+- `EntityDimensions::of` / `eye_height` were called several times per
+  entity per frame (bounds, eye position, render info); a table by
+  `EntityKind` id, built once, replaces the name search.
+- What's left on top: entity posing (`compute_anim`, ~10%: rig programs
+  and pack animations that change every frame, so nothing to cache),
+  name tags (~19% with building, copying and uploading), held-item arm
+  frames (reusing the pose memo already). The real fix for name tags is
+  placing them on the GPU: upload each tag's glyphs once while its text is
+  unchanged and only its position per frame (a few KB instead of 1.4 MB).
+  It touches the shader pack text path (`gbuffers_entities_translucent`),
+  so it's its own piece of work.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

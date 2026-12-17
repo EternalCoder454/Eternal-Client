@@ -202,12 +202,18 @@ impl WorldTextPipeline {
             ],
         );
 
-        let vertex_buffers = util::create_per_frame_host_buffers(
-            device,
-            (MAX_WORLD_TEXT_VERTS * std::mem::size_of::<WorldTextVertex>()) as u64,
-            rhi::BufferUsages::VERTEX,
-            "world_text_vertices",
-        );
+        // Eternal: a busy hub's name tags rewrite about 1 MB here a frame.
+        let vertex_buffers = (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+            .map(|_| {
+                rhi::backend::Buffer::new(
+                    device,
+                    "world_text_vertices",
+                    (MAX_WORLD_TEXT_VERTS * std::mem::size_of::<WorldTextVertex>()) as u64,
+                    rhi::BufferUsages::VERTEX,
+                    rhi::MemoryLocation::HostStream,
+                )
+            })
+            .collect();
 
         let indices: Vec<u32> = (0..(MAX_WORLD_TEXT_VERTS / QUAD_VERTS) as u32)
             .flat_map(|quad| QUAD_INDICES.map(|corner| quad * QUAD_VERTS as u32 + corner))

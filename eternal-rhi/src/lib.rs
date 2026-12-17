@@ -301,6 +301,10 @@ pub enum MemoryLocation {
     Device,
     /// A copy destination the CPU reads back, starting zeroed.
     Readback,
+    /// Eternal: rewritten by the CPU every frame in bulk (text vertices):
+    /// cached system memory, so filling it is a RAM copy rather than writes
+    /// across PCIe into VRAM, and the GPU reads it once.
+    HostStream,
 }
 
 flags! {

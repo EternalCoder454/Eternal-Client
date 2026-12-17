@@ -241,9 +241,11 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
    Anti-Lag's per-frame wait, on since a Mesa update started offering it;
    it is opt-in now (busy hub 663 -> 870 fps, singleplayer 1,318 ->
    2,180). `frame_times` reports the CPU split (`cpu: update ..,
-   outside ..`) to catch this kind of thing. The busy hub's frame is now
-   1.1 ms of entity and text work: profile it with samply next (needs
-   `perf_event_paranoid` at 1, which takes sudo).
+   outside ..`) to catch this kind of thing. Profiled with samply
+   (`perf_event_paranoid` -1, which takes sudo and resets on reboot):
+   text vertices in cached system memory and mob sizes by id took the busy
+   hub 857 -> 980 fps. Next there: name tags placed on the GPU (upload
+   glyphs once, positions per frame); see `PERF_DECISIONS.md`.
 5. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
    with private bytes first); per-world plugins in Create World: covered
    by Create World's Server tab (Fabric, the default, with server-side
