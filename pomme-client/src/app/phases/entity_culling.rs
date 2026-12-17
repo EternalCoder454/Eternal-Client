@@ -17,8 +17,10 @@ use glam::DVec3;
 /// Entities this close always draw: a trace past the near plane could
 /// clip the camera's own block.
 const ALWAYS_VISIBLE_DIST: f64 = 4.0;
-/// Frames a cached answer stands before it is traced again.
-const RECHECK_FRAMES: u32 = 8;
+/// Milliseconds a cached answer stands before it is traced again: one game
+/// tick. Eternal: it was 8 frames, which at a lobby's 5,000 fps retraced
+/// every entity every 1.6 ms, 15% of the frame on Hypixel.
+const RECHECK_MS: u32 = 50;
 /// Traces per frame past which stale answers wait another frame.
 const TRACE_BUDGET: usize = 96;
 /// Voxels one ray may walk before it gives up and calls the entity visible.
@@ -27,7 +29,8 @@ const MAX_STEPS: u32 = 256;
 #[derive(Clone, Copy)]
 struct Cached {
     hidden: bool,
-    frame: u32,
+    /// When it was traced, in [`EntityCuller::now_ms`]'s clock.
+    at_ms: u32,
     cell: [i32; 3],
 }
 
@@ -37,12 +40,17 @@ pub struct EntityCuller {
     cache: HashMap<i32, Cached>,
     frame: u32,
     eye_cell: [i32; 3],
+    /// When the culler first ran, and milliseconds since then this frame.
+    epoch: Option<std::time::Instant>,
+    now_ms: u32,
 }
 
 impl EntityCuller {
     /// Starts a frame: forgets everything when the eye changes block.
     pub fn begin_frame(&mut self, eye: DVec3) {
         self.frame = self.frame.wrapping_add(1);
+        let epoch = *self.epoch.get_or_insert_with(std::time::Instant::now);
+        self.now_ms = epoch.elapsed().as_millis() as u32;
         let cell = cell_of(eye);
         if cell != self.eye_cell {
             self.eye_cell = cell;
@@ -50,8 +58,8 @@ impl EntityCuller {
         }
         // Drop entries for entities gone a while.
         if self.frame % 256 == 0 {
-            let frame = self.frame;
-            self.cache.retain(|_, c| frame.wrapping_sub(c.frame) < 256);
+            let now = self.now_ms;
+            self.cache.retain(|_, c| now.wrapping_sub(c.at_ms) < 2000);
         }
     }
 
@@ -77,7 +85,7 @@ impl EntityCuller {
         let cell = cell_of(centre);
         if let Some(c) = self.cache.get(&id)
             && c.cell == cell
-            && (self.frame.wrapping_sub(c.frame) < RECHECK_FRAMES || *budget == 0)
+            && (self.now_ms.wrapping_sub(c.at_ms) < RECHECK_MS || *budget == 0)
         {
             return c.hidden;
         }
@@ -91,7 +99,7 @@ impl EntityCuller {
             id,
             Cached {
                 hidden,
-                frame: self.frame,
+                at_ms: self.now_ms,
                 cell,
             },
         );
