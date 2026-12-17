@@ -24,6 +24,11 @@
 
     <Icon Id="EternalIcon.ico" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="EternalIcon.ico" />
+    <!-- No System Restore point (1), file costing only (2), fewer progress
+         messages (4). A per-machine install otherwise waits for Windows to
+         make a restore point first, which can take minutes, for a one-file
+         install that needs seconds. -->
+    <Property Id="MSIFASTINSTALL" Value="7" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
