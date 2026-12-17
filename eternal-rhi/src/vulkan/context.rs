@@ -109,6 +109,13 @@ impl Context {
         let mut last = error;
         for driver in fallback_drivers() {
             tracing::warn!("{last}; trying the bundled {}", driver.display());
+            // A driver can crash the process rather than fail (Dozen does
+            // in Windows Sandbox), and a crash can't be caught: the game
+            // first runs itself with only this driver to see it survive.
+            if let Err(why) = probe_in_child(&driver) {
+                tracing::warn!("The bundled {} failed its check: {why}", driver.display());
+                continue;
+            }
             // SAFETY: the renderer starts before any other thread reads the
             // environment. The loader reads this at instance creation and
             // lists only this driver.
@@ -516,6 +523,124 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
         .map(|name| folder.join(name))
         .filter(|path| path.is_file())
         .collect()
+}
+
+/// Eternal: the argument the game runs itself with to check one driver
+/// ([`probe_driver`]); `main` looks for it before anything else.
+pub const PROBE_ARG: &str = "--probe-vulkan-driver";
+
+/// Eternal: runs this executable with [`PROBE_ARG`] and only `driver`, and
+/// waits up to 30 seconds for it to exit cleanly.
+fn probe_in_child(driver: &std::path::Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = std::process::Command::new(exe)
+        .arg(PROBE_ARG)
+        .env("VK_DRIVER_FILES", driver)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("couldn't start the check: {e}"))?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(format!("it exited with {status}")),
+            Ok(None) if start.elapsed() > std::time::Duration::from_secs(30) => {
+                let _ = child.kill();
+                return Err("it hung".into());
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// Eternal: the check [`probe_in_child`] runs: what the renderer does up to
+/// its device, without a window (the instance with the surface extensions,
+/// a GPU with Vulkan 1.2 and a graphics queue, a device with a swapchain).
+/// Returns the process's exit code: 0 when the driver gets that far.
+pub fn probe_driver() -> i32 {
+    // No crash dialog in the child: its parent reads the exit code.
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(
+            windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS
+                | windows_sys::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX,
+        );
+    }
+    match probe() {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("{why}");
+            1
+        }
+    }
+}
+
+fn probe() -> Result<(), String> {
+    #[cfg(vulkan_loaded)]
+    pyronyx::load().map_err(|e| e.to_string())?;
+    #[allow(unused_mut)]
+    let mut extensions = vec![khr::surface::NAME.as_ptr()];
+    #[cfg(windows)]
+    extensions.push(khr::win32_surface::NAME.as_ptr());
+    let app_info = vk::ApplicationInfo {
+        application_name: VK_APP_NAME.as_ptr(),
+        application_version: VK_APP_VERSION,
+        engine_name: VK_ENGINE_NAME.as_ptr(),
+        engine_version: VK_ENGINE_VERSION,
+        api_version: VK_API_VERSION,
+        ..Default::default()
+    };
+    let instance_info = vk::InstanceCreateInfo {
+        application_info: &app_info,
+        enabled_extension_count: extensions.len() as u32,
+        enabled_extension_names: extensions.as_ptr(),
+        ..Default::default()
+    };
+    let instance = unsafe { vk::Instance::create(&instance_info, None) }
+        .map_err(|e| format!("instance: {e}"))?;
+    let result = (|| {
+        let devices = unsafe { instance.enumerate_physical_devices() }
+            .map_err(|e| format!("devices: {e}"))?;
+        let (device, family) = devices
+            .into_iter()
+            .find_map(|pd| {
+                if pd.get_properties().api_version < VK_API_VERSION
+                    || !supports_extensions(&pd, DEVICE_EXTENSIONS)
+                {
+                    return None;
+                }
+                let family = pd
+                    .get_queue_family_properties()
+                    .iter()
+                    .position(|f| f.queue_flags.contains(vk::QueueFlags::Graphics))?;
+                Some((pd, family as u32))
+            })
+            .ok_or("no GPU with Vulkan 1.2 and a swapchain")?;
+        let priority = 1.0f32;
+        let queue = vk::DeviceQueueCreateInfo {
+            queue_family_index: family,
+            queue_priorities: &priority,
+            queue_count: 1,
+            ..Default::default()
+        };
+        let names: Vec<*const c_char> = DEVICE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
+        let info = vk::DeviceCreateInfo {
+            queue_create_info_count: 1,
+            queue_create_infos: &queue,
+            enabled_extension_count: names.len() as u32,
+            enabled_extension_names: names.as_ptr(),
+            ..Default::default()
+        };
+        let device = unsafe { device.create_device(&info, None, &instance) }
+            .map_err(|e| format!("device: {e}"))?;
+        device.destroy(None);
+        Ok(())
+    })();
+    instance.destroy(None);
+    result
 }
 
 fn pick_physical_device(

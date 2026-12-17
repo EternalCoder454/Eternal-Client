@@ -5,6 +5,11 @@
 use clap::Parser;
 
 fn main() {
+    // Eternal: the renderer's check of one bundled Vulkan driver, run as a
+    // child so a driver that crashes takes only the check down.
+    if std::env::args().nth(1).as_deref() == Some(eternal_rhi::vulkan::PROBE_ARG) {
+        std::process::exit(eternal_rhi::vulkan::probe_driver());
+    }
     // Eternal: the published version, read here so a release recompiles
     // only this file (`eternal_client_services::update::set_release`).
     eternal_client_services::update::set_release(option_env!("POMME_RELEASE"));

@@ -54,7 +54,7 @@ pub mod gpu_profile;
 pub mod pipeline_cache;
 mod swapchain;
 
-pub use context::{Context, ContextError};
+pub use context::{Context, ContextError, PROBE_ARG, probe_driver};
 pub use swapchain::Swapchain;
 
 pub type Error = vk::Error;
