@@ -77,7 +77,7 @@ export CFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
 export CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
 # Under a memory cap: running out kills the build, not the desktop. As the
 # game's release build: what's free less 2 GB, 8 to 10 GB, a job a GB.
-gb=${BUILD_MEM_MAX%G}
+gb=${BUILD_MEM_MAX:-}; gb=${gb%G}
 if [ -z "$gb" ]; then
     gb=$(( $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) - 2 ))
     [ "$gb" -gt 10 ] && gb=10

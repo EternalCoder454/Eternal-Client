@@ -64,7 +64,7 @@ heavy() {
         echo "== Waiting for 10 GB of free memory"
         sleep 30
     done
-    gb=${BUILD_MEM_MAX%G}
+    gb=${BUILD_MEM_MAX:-}; gb=${gb%G}
     if [ -z "$gb" ]; then
         gb=$(( $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) - 2 ))
         [ "$gb" -gt 10 ] && gb=10
