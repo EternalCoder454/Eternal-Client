@@ -9,9 +9,20 @@ use std::time::Duration;
 use pomme_install::client::Channel;
 use pomme_install::{Progress, client};
 
-/// The build this binary was published as (`release-client.yml` sets it);
-/// dev and local builds have none and never update.
-const RELEASE: Option<&str> = option_env!("POMME_RELEASE");
+/// The build this binary was published as, which the game's `main` hands
+/// over from `POMME_RELEASE` ([`set_release`]); dev and local builds have
+/// none and never update. Eternal: read in the binary, not here, so a new
+/// version recompiles only `main.rs` rather than every crate above this one.
+static RELEASE: OnceLock<Option<&'static str>> = OnceLock::new();
+
+/// Called once at startup, before anything asks for the version.
+pub fn set_release(release: Option<&'static str>) {
+    let _ = RELEASE.set(release);
+}
+
+fn release() -> Option<&'static str> {
+    RELEASE.get().copied().flatten()
+}
 /// Where a new release unpacks before its files move into place.
 const STAGING: &str = ".pomme-update";
 /// Added to a replaced file's name; it's removed on a later start, since a
@@ -24,7 +35,7 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 pub fn version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
-        RELEASE
+        release()
             .and_then(client::Build::parse)
             .map_or_else(|| "dev".to_owned(), |build| build.to_string())
     })
@@ -32,7 +43,7 @@ pub fn version() -> &'static str {
 
 /// Whether this launch checks for a newer build: only a published one's.
 pub fn enabled(wanted: bool) -> bool {
-    RELEASE.is_some() && cfg!(not(mobile)) && wanted
+    release().is_some() && cfg!(not(mobile)) && wanted
 }
 
 /// Installs `channel`'s newest build over this one if it is newer, returning
@@ -41,7 +52,7 @@ pub async fn run(
     channel: Channel,
     on_progress: &(dyn Fn(Progress) + Send + Sync),
 ) -> Result<Option<PathBuf>, String> {
-    let Some(ours) = RELEASE else {
+    let Some(ours) = release() else {
         return Ok(None);
     };
     let http = eternal_http::client();
@@ -93,7 +104,7 @@ pub fn relaunch(exe: &Path) -> std::io::Result<()> {
 
 /// Removes what the last update left behind.
 pub fn clean_up() {
-    if RELEASE.is_none() || cfg!(mobile) || appimage().is_some() {
+    if release().is_none() || cfg!(mobile) || appimage().is_some() {
         return;
     }
     if let Ok(exe) = std::env::current_exe()

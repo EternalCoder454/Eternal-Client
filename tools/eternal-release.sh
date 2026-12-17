@@ -58,51 +58,97 @@ linux_target=x86_64-unknown-linux-gnu.2.31
 # kills the build rather than freezing the desktop.
 heavy() {
     if command -v systemd-run >/dev/null; then
-        systemd-run --user --scope -q -p MemoryMax="${BUILD_MEM_MAX:-12G}" -p MemorySwapMax=0 "$@"
+        systemd-run --user --scope -q -p MemoryMax="${BUILD_MEM_MAX:-10G}" -p MemorySwapMax=0 "$@"
     else
         "$@"
     fi
 }
 
-echo "== Linux build of $tag"
-mkdir -p "$target/linux/openal"
-rm -f "$target/linux/openal/"*
-python3 "$repo/tools/fetch_openal.py" "$target/linux/openal" --classifier natives-linux --require
-(cd "$repo" && POMME_EMBED_OPENAL="$target/linux/openal" \
-    heavy cargo zigbuild -p pomme-client --release --target "$linux_target")
-cp "$target/x86_64-unknown-linux-gnu/release/pomme-client" "$out/linux/eternal-client"
+# OpenAL for a platform into `dir`, replaced only when it changed: a new
+# file would recompile eternal-audio and everything above it.
+stage_openal() {
+    local classifier=$1 dir=$2 fresh
+    fresh=$(mktemp -d)
+    python3 "$repo/tools/fetch_openal.py" "$fresh" --classifier "$classifier" --require >/dev/null
+    mkdir -p "$dir"
+    if ! diff -rq "$fresh" "$dir" >/dev/null 2>&1; then
+        rm -f "$dir"/*
+        cp "$fresh"/* "$dir"/
+    fi
+    rm -rf "$fresh"
+}
 
-echo "== The launcher for Linux"
 # This machine's own libraries (libxkbcommon) may want a newer glibc than
 # the target; only the player's copies load at run time, so lld may let
-# their undefined symbols through.
-# The launcher is a workspace of its own and always builds in its own
-# target folder, whatever CARGO_TARGET_DIR says for the game.
-(cd "$repo/eternal-launcher" && CARGO_TARGET_DIR="$repo/eternal-launcher/target" \
-    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Z threads=8 -C link-arg=-Wl,--allow-shlib-undefined" \
-    heavy cargo zigbuild --release --target "$linux_target")
-"$repo/tools/linux/package.sh" "$version" \
-    "$repo/eternal-launcher/target/x86_64-unknown-linux-gnu/release/eternal-launcher" "$out"
+# their undefined symbols through. The launcher is a workspace of its own
+# and always builds in its own target folder.
+build_linux() {
+    echo "== Linux build of $tag"
+    stage_openal natives-linux "$target/linux/openal"
+    (cd "$repo" && POMME_EMBED_OPENAL="$target/linux/openal" \
+        heavy cargo zigbuild -p pomme-client --release --target "$linux_target")
+    cp "$target/x86_64-unknown-linux-gnu/release/pomme-client" "$out/linux/eternal-client"
+    echo "== The launcher for Linux"
+    (cd "$repo/eternal-launcher" && CARGO_TARGET_DIR="$repo/eternal-launcher/target" \
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Z threads=8 -C link-arg=-Wl,--allow-shlib-undefined" \
+        heavy cargo zigbuild --release --target "$linux_target")
+    "$repo/tools/linux/package.sh" "$version" \
+        "$repo/eternal-launcher/target/x86_64-unknown-linux-gnu/release/eternal-launcher" "$out"
+}
 
-echo "== Windows build of $tag"
-mkdir -p "$target/windows/openal"
-python3 "$repo/tools/fetch_openal.py" "$target/windows/openal" --classifier natives-windows --require
-export CFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
-export CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
-export POMME_EMBED_OPENAL="$target/windows/openal"
-(cd "$repo" && heavy cargo zigbuild -p pomme-client --release --target x86_64-pc-windows-gnu)
-cp "$target/x86_64-pc-windows-gnu/release/pomme-client.exe" "$out/windows/Eternal Client.exe"
-cat >"$out/windows/README.txt" <<EOF
-Eternal Client $version (Minecraft $minecraft)
+# Its own target folder, so it can build beside the Linux one: cargo locks a
+# target folder's host build scripts.
+build_windows() {
+    echo "== Windows build of $tag"
+    stage_openal natives-windows "$target/windows/openal"
+    (cd "$repo" && CARGO_TARGET_DIR="$target/windows-release" \
+        POMME_EMBED_OPENAL="$target/windows/openal" \
+        CFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time" \
+        CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time" \
+        heavy cargo zigbuild -p pomme-client --release --target x86_64-pc-windows-gnu)
+    cp "$target/windows-release/x86_64-pc-windows-gnu/release/pomme-client.exe" \
+        "$out/windows/Eternal Client.exe"
+    printf '%s\n' "Eternal Client $version (Minecraft $minecraft)" "" \
+        'Run "Eternal Client.exe". It signs in with your Microsoft account and' \
+        "downloads the game's assets on first start. Keep this folder where it is:" \
+        'on start, the client checks for a newer release, updates these files and' \
+        'restarts itself.' >"$out/windows/README.txt"
+    echo "== Windows launcher installer"
+    "$repo/tools/windows/build-launcher.sh" "$version" "$out"
+}
 
-Run "Eternal Client.exe". It signs in with your Microsoft account and
-downloads the game's assets on first start. Keep this folder where it is:
-on start, the client checks for a newer release, updates these files and
-restarts itself.
-EOF
-
-echo "== Windows launcher installer"
-"$repo/tools/windows/build-launcher.sh" "$version" "$out"
+# Linux and Windows build side by side when there's room for both: each
+# peaked near 6 GB, so each gets an 8 GB cap and together they stay under
+# what's free. A platform that fails there (out of its cap, most likely)
+# builds again alone with the usual cap.
+started=$(date +%s)
+available=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
+if [ "${ETERNAL_RELEASE_SERIAL:-}" = 1 ] || [ "$available" -lt 20 ]; then
+    echo "== Building one platform at a time (${available} GB free)"
+    build_linux
+    build_windows
+else
+    echo "== Building Linux and Windows side by side (${available} GB free)"
+    BUILD_MEM_MAX=8G build_linux >"$out/linux.log" 2>&1 &
+    linux_pid=$!
+    BUILD_MEM_MAX=8G build_windows >"$out/windows.log" 2>&1 &
+    windows_pid=$!
+    linux_ok=1 windows_ok=1
+    wait "$linux_pid" || linux_ok=0
+    wait "$windows_pid" || windows_ok=0
+    grep -h '^==' "$out/linux.log" "$out/windows.log" || true
+    if [ "$linux_ok" = 0 ]; then
+        echo "== Linux failed side by side; building it alone (end of its log:)"
+        tail -15 "$out/linux.log"
+        build_linux
+    fi
+    if [ "$windows_ok" = 0 ]; then
+        echo "== Windows failed side by side; building it alone (end of its log:)"
+        tail -15 "$out/windows.log"
+        build_windows
+    fi
+fi
+echo "== Built in $(( $(date +%s) - started )) s"
 
 echo "== Packing"
 (cd "$out/linux" && zip -q -9 ../eternal-client-linux-x64.zip ./*)
@@ -113,6 +159,11 @@ files=(EternalClient-Setup.msi "$deb" "$rpm" eternal-client-linux-x64.tar.gz
     eternal-client-linux-x64.zip eternal-client-windows-x64.zip)
 (cd "$out" && sha256sum "${files[@]}" >sha256sums.txt)
 cat "$out/sha256sums.txt"
+
+if [ "${ETERNAL_RELEASE_DRY_RUN:-}" = 1 ]; then
+    echo "DRY RUN: built $tag in $out; nothing tagged or published"
+    exit 0
+fi
 
 echo "== Publishing $tag"
 header=$(mktemp); trap 'rm -f "$header"' EXIT
