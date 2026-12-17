@@ -75,12 +75,22 @@ export GPUI_SHADERS_DIR="$work/shaders"
 export RC_x86_64_pc_windows_gnu="$work/windres"
 export CFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
 export CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
-# Under a memory cap: running out kills the build, not the desktop.
+# Under a memory cap: running out kills the build, not the desktop. As the
+# game's release build: what's free less 2 GB, 8 to 10 GB, a job a GB.
+gb=${BUILD_MEM_MAX%G}
+if [ -z "$gb" ]; then
+    gb=$(( $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) - 2 ))
+    [ "$gb" -gt 10 ] && gb=10
+    [ "$gb" -lt 8 ] && gb=8
+fi
+jobs=${CARGO_BUILD_JOBS:-$(( gb - 2 ))}
+[ "$jobs" -gt 8 ] && jobs=8
+[ "$jobs" -lt 2 ] && jobs=2
 cap=()
 command -v systemd-run >/dev/null && cap=(systemd-run --user --scope -q \
-    -p MemoryMax="${BUILD_MEM_MAX:-12G}" -p MemorySwapMax=0)
+    -p MemoryMax="${gb}G" -p MemorySwapMax=0)
 (cd "$repo/eternal-launcher" && CARGO_TARGET_DIR="$repo/eternal-launcher/target" \
-    "${cap[@]}" cargo zigbuild --release --target x86_64-pc-windows-gnu)
+    CARGO_BUILD_JOBS=$jobs "${cap[@]}" cargo zigbuild --release --target x86_64-pc-windows-gnu)
 exe="$repo/eternal-launcher/target/x86_64-pc-windows-gnu/release/eternal-launcher.exe"
 
 echo "== The installer"

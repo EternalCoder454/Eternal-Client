@@ -50,17 +50,34 @@ fi
 commit=$(git -C "$repo" rev-parse HEAD)
 rm -rf "$out"; mkdir -p "$out/linux" "$out/windows"
 export POMME_RELEASE="$tag" CARGO_TARGET_DIR="$target"
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}
 export PATH="${ZIG_DIR:-$HOME/.cache/eternal-dev/zig-x86_64-linux-0.17.1}:$PATH"
 linux_target=x86_64-unknown-linux-gnu.2.31
 
 # A release build's final link needs several GB; under a cap, running out
-# kills the build rather than freezing the desktop.
+# kills the build rather than freezing the desktop. The cap is what's free
+# less 2 GB for the desktop and whatever else is open (a game, a VM), 8 to
+# 10 GB: the final whole-program optimisation needs 6 to 8 GB however few
+# jobs run. The compile jobs fit the cap, about a GB each, 2 to 8.
 heavy() {
+    local gb jobs
+    until [ "$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)" -ge 10 ]; do
+        echo "== Waiting for 10 GB of free memory"
+        sleep 30
+    done
+    gb=${BUILD_MEM_MAX%G}
+    if [ -z "$gb" ]; then
+        gb=$(( $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) - 2 ))
+        [ "$gb" -gt 10 ] && gb=10
+        [ "$gb" -lt 8 ] && gb=8
+    fi
+    jobs=${CARGO_BUILD_JOBS:-$(( gb - 2 ))}
+    [ "$jobs" -gt 8 ] && jobs=8
+    [ "$jobs" -lt 2 ] && jobs=2
+    echo "== Building with $jobs jobs in ${gb} GB"
     if command -v systemd-run >/dev/null; then
-        systemd-run --user --scope -q -p MemoryMax="${BUILD_MEM_MAX:-10G}" -p MemorySwapMax=0 "$@"
+        CARGO_BUILD_JOBS=$jobs systemd-run --user --scope -q -p MemoryMax="${gb}G" -p MemorySwapMax=0 "$@"
     else
-        "$@"
+        CARGO_BUILD_JOBS=$jobs "$@"
     fi
 }
 
