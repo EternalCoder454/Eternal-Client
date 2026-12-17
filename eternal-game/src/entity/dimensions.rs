@@ -14,6 +14,19 @@ pub struct EntityDimensions {
     pub height: f32,
 }
 
+/// Eternal: every type's size and eye height, indexed by its id. The tables
+/// are keyed by name, and a binary search of string compares was 4.7% of a
+/// busy hub's frame (sizes and eye heights are read per entity per frame).
+fn by_kind() -> &'static [(EntityDimensions, f32)] {
+    static TABLE: std::sync::OnceLock<Vec<(EntityDimensions, f32)>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        EntityKind::ALL
+            .iter()
+            .map(|&kind| EntityDimensions::lookup(kind))
+            .collect()
+    })
+}
+
 impl EntityDimensions {
     /// `EntityDimensions.scalable`.
     pub const fn scalable(width: f32, height: f32) -> Self {
@@ -23,21 +36,24 @@ impl EntityDimensions {
     /// The type's standing size; types not in the table take
     /// `EntityType.Builder`'s default.
     pub fn of(kind: EntityKind) -> Self {
-        let (width, height) = SIZES
-            .binary_search_by(|(id, ..)| id.cmp(&kind.to_str()))
-            .map_or((0.6, 1.8), |i| (SIZES[i].1, SIZES[i].2));
-        Self { width, height }
+        let (dims, _) = by_kind()[kind as usize];
+        dims
     }
 
     /// The type's standing eye height: its builder's `eyeHeight`, else
     /// `EntityType.Builder`'s default of 0.85 of its height.
     pub fn eye_height(kind: EntityKind) -> f32 {
-        EYE_HEIGHTS
+        by_kind()[kind as usize].1
+    }
+
+    fn lookup(kind: EntityKind) -> (Self, f32) {
+        let (width, height) = SIZES
+            .binary_search_by(|(id, ..)| id.cmp(&kind.to_str()))
+            .map_or((0.6, 1.8), |i| (SIZES[i].1, SIZES[i].2));
+        let eye = EYE_HEIGHTS
             .binary_search_by(|(id, _)| id.cmp(&kind.to_str()))
-            .map_or_else(
-                |_| Self::of(kind).height * DEFAULT_EYE_HEIGHT_RATIO,
-                |i| EYE_HEIGHTS[i].1,
-            )
+            .map_or(height * DEFAULT_EYE_HEIGHT_RATIO, |i| EYE_HEIGHTS[i].1);
+        (Self { width, height }, eye)
     }
 
     /// Vanilla `EntityAttachments.getClamped(PASSENGER, seat, yRot)`: where
