@@ -760,6 +760,18 @@ fn cpu_name() -> Option<String> {
     Some(with_threads(std::env::consts::ARCH.to_owned()))
 }
 
+/// Eternal: the machine as telemetry reports it
+/// (`eternal_client_services::telemetry`): the CPU, total memory and the
+/// game's own, both in MiB.
+pub fn telemetry_system() -> (String, u64, u64) {
+    const MIB: u64 = 1024 * 1024;
+    (
+        cpu_name().unwrap_or_default(),
+        system_memory().map_or(0, |(_, total)| total / MIB),
+        game_memory().map_or(0, |bytes| bytes / MIB),
+    )
+}
+
 fn with_threads(name: String) -> String {
     match std::thread::available_parallelism() {
         Ok(threads) => format!("{name} ({threads} threads)"),

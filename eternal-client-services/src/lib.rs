@@ -15,4 +15,5 @@ pub mod display_mode;
 pub mod lang_names;
 pub mod logging;
 pub mod server_plugins;
+pub mod telemetry;
 pub mod update;

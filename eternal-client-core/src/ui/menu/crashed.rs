@@ -5,15 +5,17 @@ use std::path::PathBuf;
 
 use super::*;
 
-/// The screen to open on: the crash screen when a crash wasn't seen yet.
-/// Test-harness builds skip it, so one script's crash can't hold up the
-/// next script's title screen.
-pub fn startup_screen(game_dir: &Path) -> Screen {
-    if cfg!(feature = "test-harness") {
+/// The screen to open on: the crash screen when a crash wasn't seen yet,
+/// else the telemetry question while it was never answered. Test-harness
+/// builds skip both, so one script's crash can't hold up the next script's
+/// title screen.
+pub fn startup_screen(game_dir: &Path, telemetry_asked: bool) -> Screen {
+    if cfg!(any(test, feature = "test-harness")) {
         return Screen::Main;
     }
     match eternal_client_services::crash_report::take_unseen(game_dir) {
         Some((path, summary)) => Screen::Crashed(path, summary),
+        None if !telemetry_asked => Screen::TelemetryConsent,
         None => Screen::Main,
     }
 }
@@ -113,6 +115,10 @@ impl MainMenu {
                 if let Some(dir) = path.parent() {
                     let _ = open::that_detached(dir);
                 }
+            }
+            // Eternal: the telemetry question still waits its turn.
+            Some("Continue") if !self.telemetry.asked => {
+                self.set_screen(Screen::TelemetryConsent, key_bindings)
             }
             Some("Continue") => self.set_screen(Screen::Main, key_bindings),
             _ => {}

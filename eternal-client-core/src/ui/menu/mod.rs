@@ -32,6 +32,7 @@ mod crashed;
 mod import_vanilla;
 mod servers;
 mod splash;
+mod telemetry_consent; // Eternal: the first start's telemetry question
 pub use splash::java_lines;
 mod title_screen;
 pub mod unfocused_fps; // Eternal
@@ -126,6 +127,10 @@ struct Settings {
     /// Eternal: what Discord's presence shows.
     #[serde(default)]
     discord: eternal_client_services::discord::DiscordOptions,
+    /// Eternal: what telemetry may send; all off until the player says
+    /// (`eternal_client_services::telemetry`).
+    #[serde(default)]
+    telemetry: eternal_client_services::telemetry::TelemetryOptions,
     // Eternal: a pulsing red screen edge below 20% health.
     #[serde(default)]
     low_health_warning: bool,
@@ -539,6 +544,7 @@ impl Default for Settings {
             per_server_settings: true,
             vignette: true,
             discord: Default::default(),
+            telemetry: Default::default(),
             low_health_warning: false,
             entity_shadows: true,
             entity_culling: true,
@@ -1011,6 +1017,8 @@ pub enum Screen {
     OptionsLanguage,
     // Eternal: after a crash, its report and panic line.
     Crashed(PathBuf, String),
+    /// Eternal: the first start's telemetry question.
+    TelemetryConsent,
     OptionsChatSettings,
     OptionsResourcePacks,
     /// Eternal: the Modrinth browser and one of its projects.
@@ -1051,6 +1059,7 @@ impl Screen {
             Self::OptionsFontSettings => Self::OptionsFontSettings,
             Self::OptionsLanguage => Self::OptionsLanguage,
             Self::Crashed(path, summary) => Self::Crashed(path.clone(), summary.clone()),
+            Self::TelemetryConsent => Self::TelemetryConsent,
             Self::OptionsChatSettings => Self::OptionsChatSettings,
             Self::OptionsResourcePacks => Self::OptionsResourcePacks,
             Self::ModrinthBrowse => Self::ModrinthBrowse,
@@ -1294,6 +1303,8 @@ pub struct MainMenu {
     /// Eternal: what Discord's presence shows
     /// (`eternal_client_services::discord`).
     pub discord: eternal_client_services::discord::DiscordOptions,
+    /// Eternal: what telemetry may send (`eternal_client_services::telemetry`).
+    pub telemetry: eternal_client_services::telemetry::TelemetryOptions,
     /// Eternal: the low-health screen edge warning.
     pub low_health_warning: bool,
     pub entity_shadows: bool,
@@ -1487,13 +1498,15 @@ impl MainMenu {
         // boot.
         let ping_results: PingResults = Default::default();
         let settings = load_settings(game_dir);
+        // Eternal: telemetry sends only what the saved answer allows.
+        eternal_client_services::telemetry::set_options(&settings.telemetry);
         *key_bindings = settings.key_bindings;
         let mut menu = Self {
             action_binding: None,
             username,
             version,
             // Eternal: the crash screen first, after a crash.
-            screen: crashed::startup_screen(game_dir),
+            screen: crashed::startup_screen(game_dir, settings.telemetry.asked),
             server_list,
             selected_server: None,
             plugins_dir: crate::plugins::plugins_dir(game_dir),
@@ -1606,6 +1619,7 @@ impl MainMenu {
             active_preset: None,
             vignette: settings.vignette,
             discord: settings.discord.clone(),
+            telemetry: settings.telemetry.clone(),
             low_health_warning: settings.low_health_warning,
             entity_shadows: settings.entity_shadows,
             entity_culling: settings.entity_culling,
@@ -2019,6 +2033,7 @@ impl MainMenu {
                 per_server_settings: self.per_server_settings,
                 vignette: self.vignette,
                 discord: self.discord.clone(),
+                telemetry: self.telemetry.clone(),
                 low_health_warning: self.low_health_warning,
                 entity_shadows: self.entity_shadows,
                 entity_culling: self.entity_culling,
@@ -2674,6 +2689,13 @@ impl MainMenu {
             Screen::Crashed(..) => {
                 self.build_crashed(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
+            Screen::TelemetryConsent => self.build_telemetry_consent(
+                screen_w,
+                screen_h,
+                input,
+                &text_width_fn,
+                key_bindings,
+            ),
             Screen::OptionsChatSettings => {
                 self.build_options_chat(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }

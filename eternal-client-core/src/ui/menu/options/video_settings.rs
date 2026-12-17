@@ -40,6 +40,8 @@ pub enum VideoTab {
     Voice,
     /// Eternal: Discord's rich presence (`eternal_client_services::discord`).
     Discord,
+    /// Eternal: opt-in telemetry (`eternal_client_services::telemetry`).
+    Telemetry,
     /// Eternal: options still being tried out, in red.
     Experimental,
 }
@@ -60,6 +62,7 @@ impl VideoTab {
             Self::Plugins,
             Self::Voice,
             Self::Discord,
+            Self::Telemetry,
             Self::Profiles,
             Self::Experimental,
         ]
@@ -91,6 +94,7 @@ impl VideoTab {
             Self::Zoom => "Zoom",
             Self::Voice => "Voice Chat",
             Self::Discord => "Discord",
+            Self::Telemetry => "Telemetry",
             Self::Experimental => "Experimental",
         }
     }
@@ -237,6 +241,10 @@ fn tab_description(tab: VideoTab) -> &'static str {
         VideoTab::Discord => {
             "What Discord shows your friends while you play: Eternal Client, \"Playing \
              Minecraft\", and where you are. Turn any piece off, or hide it all."
+        }
+        VideoTab::Telemetry => {
+            "Anonymous reports that help find crashes and make the client faster. All off \
+             unless you turn them on; never your account, servers, worlds or chat."
         }
         VideoTab::Experimental => EXPERIMENTAL_WARNING,
     }
@@ -786,6 +794,7 @@ impl MainMenu {
             VideoTab::Zoom => self.zoom_groups(),
             VideoTab::Voice => self.voice_groups(),
             VideoTab::Discord => self.discord_groups(),
+            VideoTab::Telemetry => self.telemetry_groups(),
             // Eternal: options still being tried out.
             VideoTab::Experimental => {
                 vec![vec![self.toggle_row(&toggles::GENERATE_DISTANT_TERRAIN)]]
@@ -1316,7 +1325,9 @@ impl MainMenu {
                 self.apply_plugin_click(&label, key_bindings);
             } else if voice {
                 self.apply_voice_click(&label);
-            } else if self.apply_discord_click(&label, key_bindings) {
+            } else if self.apply_discord_click(&label, key_bindings)
+                || self.apply_telemetry_click(&label, key_bindings)
+            {
             } else if label == settings_tabs::KEY_BINDS {
                 self.set_screen(Screen::OptionsKeybinds, key_bindings);
             } else if !self.open_settings_page(&label, key_bindings) {

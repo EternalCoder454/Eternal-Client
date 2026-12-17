@@ -110,6 +110,8 @@ pub const DISCORD_SERVER: &str = "Show Server Name:";
 pub const DISCORD_WORLD: &str = "Show World Name:";
 pub const DISCORD_TIME: &str = "Show Play Time:";
 pub const DISCORD_VERSION: &str = "Show Minecraft Version:";
+/// Eternal: Settings > Telemetry's id row.
+pub const TELEMETRY_NEW_ID: &str = "New Anonymous ID";
 
 fn header(text: impl Into<String>) -> Opt {
     Opt {
@@ -713,6 +715,48 @@ impl MainMenu {
                 ),
             ],
         ]
+    }
+
+    /// Eternal: Settings > Telemetry: the three parts the first start
+    /// asked about, and a fresh anonymous id.
+    pub(super) fn telemetry_groups(&self) -> Vec<Vec<Opt>> {
+        use crate::ui::menu::telemetry_consent::{NEVER_SENT, PARTS, is_on};
+        let mut parts = vec![header("Send")];
+        for (label, what) in PARTS {
+            let mut opt = button(
+                format!("{label} {}", on_off(is_on(&self.telemetry, label))),
+                what,
+                "Low",
+            );
+            opt.impact = None;
+            parts.push(opt);
+        }
+        let mut reset = button(
+            TELEMETRY_NEW_ID,
+            &format!(
+                "Reports carry a random id, not your account. A new one starts afresh. \
+                 {NEVER_SENT}"
+            ),
+            "Low",
+        );
+        reset.impact = None;
+        vec![parts, vec![header("Anonymous ID"), reset]]
+    }
+
+    /// Eternal: a click on one of Settings > Telemetry's rows. True when it
+    /// was one.
+    pub fn apply_telemetry_click(&mut self, label: &str, key_bindings: &KeyBindings) -> bool {
+        if label == TELEMETRY_NEW_ID {
+            eternal_client_services::telemetry::reset_install_id();
+            return true;
+        }
+        if !crate::ui::menu::telemetry_consent::flip(&mut self.telemetry, label) {
+            return false;
+        }
+        self.telemetry.asked = true;
+        eternal_client_services::telemetry::set_options(&self.telemetry);
+        self.save_settings(key_bindings);
+        true
     }
 
     /// Eternal: a click on one of Settings > Discord's rows. True when it

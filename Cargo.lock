@@ -1881,6 +1881,7 @@ dependencies = [
  "pomme-dirs",
  "pomme-install",
  "serde",
+ "serde_json",
  "time",
  "tokio",
  "tracing",

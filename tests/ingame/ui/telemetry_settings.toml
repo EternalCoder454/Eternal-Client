@@ -1,0 +1,56 @@
+# Settings > Telemetry (Eternal): every part starts OFF, a click turns one
+# on, and the category shows what's never sent. The test harness never
+# sends anything (no ETERNAL_TELEMETRY_URL).
+
+pomme_only = true
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Telemetry"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Crash Reports: OFF" }
+
+[[step]]
+expect = { button = "Performance Stats: OFF" }
+
+[[step]]
+expect = { button = "Hardware Info: OFF" }
+
+[[step]]
+cursor_to_button = "Crash Reports: OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Crash Reports: ON" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+screenshot = "telemetry"

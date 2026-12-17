@@ -25,6 +25,7 @@ pub(crate) mod phantom;
 pub mod phases;
 mod sniffer;
 pub mod state_slot;
+mod telemetry_hooks; // Eternal: opt-in telemetry's feeds
 mod warden;
 
 use std::mem::ManuallyDrop;
@@ -243,6 +244,12 @@ fn leave_world(
     then: AfterSaving,
 ) -> AppPhase {
     drop(connection);
+    // Eternal: the session's numbers, when performance stats are on.
+    telemetry_hooks::session_ended(
+        core,
+        [gfx.renderer.screen_width(), gfx.renderer.screen_height()],
+        world.is_some(),
+    );
     core.audio.stop_all_sounds();
     core.return_to_menu(&mut gfx);
     core.carried_ticks = 0;
@@ -513,6 +520,15 @@ impl App {
                 };
 
                 self.core.discord_state = eternal_client_services::discord::PresenceState::InMenu;
+                // Eternal: opt-in telemetry: pending crash reports, the
+                // machine.
+                telemetry_hooks::start(&self.core);
+                let size = window.inner_size();
+                let refresh = window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz())
+                    .map_or(0, |mhz| mhz / 1000);
+                telemetry_hooks::hardware(&renderer, [size.width, size.height], refresh);
 
                 renderer.load_player_skin(
                     &self.core.user,
@@ -865,6 +881,11 @@ fn show_error_dialog(_text: &str) {}
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // Eternal: closing the game in a world ends its session too.
+        if let AppPhase::InGame { gfx, .. } = self.phase.get() {
+            let size = [gfx.renderer.screen_width(), gfx.renderer.screen_height()];
+            telemetry_hooks::session_ended(&self.core, size, false);
+        }
         self.core.menu.restore_bench_render_distance();
         // Minecraft.exitWorldAndClose runs screen().removed() before close().
         self.core.menu.flush_settings(&self.core.input.key_bindings);
@@ -1476,6 +1497,11 @@ impl ApplicationHandler for App {
                 } else {
                     (0.0, 0.0)
                 };
+                // Eternal: frame times in a world, for opt-in performance
+                // stats (a relaxed load when they're off).
+                if matches!(self.phase.get(), AppPhase::InGame { .. }) {
+                    eternal_client_services::telemetry::record_frame(raw_dt);
+                }
 
                 let core = &mut self.core;
                 sync_plugins(core);

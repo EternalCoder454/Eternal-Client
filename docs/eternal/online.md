@@ -95,3 +95,41 @@ worker the first time it's enabled. It needs the "Eternal Client" Discord
 application's id in `APP_ID` (or `ETERNAL_DISCORD_APP_ID`) and an art
 asset named `logo` (`tools/windows/eternal-icon.png`); until then it stays
 off and Discord's own game detection shows the process name.
+
+## Telemetry (2026-12-16)
+
+Opt-in reports to the developers (`eternal-client-services/src/telemetry.rs`),
+**off by default**. The first start asks once (`ui/menu/telemetry_consent.rs`,
+after the crash screen if there is one): three parts, each OFF until the
+player turns it on, then Done. Settings > Telemetry (under Client) changes
+them later and can make a new anonymous id. Players who had the client
+before see the question once too.
+
+- **Crash Reports:** the reports `crash_report` writes, sent at the next
+  start (last 14 days, each once; `crash-reports/.telemetry-sent`), at most
+  256 KiB, with the home folder replaced by `~` and the profile and OS user
+  names by `<player>` (`telemetry::scrub`).
+- **Performance Stats:** per world session (`app/telemetry_hooks.rs`, on
+  leaving a world or closing in one): minutes, frames, average fps, 1% low
+  fps (a lock-free 4-fps histogram fed each in-world frame), the game's
+  memory, resolution, render distance, shader pack on/off, distant terrain
+  on/off, singleplayer or multiplayer.
+- **Hardware Info:** once per start: OS release, CPU and threads, RAM, GPU,
+  vendor, Vulkan version, VRAM, display size and refresh rate.
+- **Never sent:** the account, its UUID or name, server addresses or names,
+  world names, chat, IPs. Reports carry a random install id
+  (`telemetry-id` in the game directory).
+
+**Wire:** `POST https://telemetry.eterneon.net/v1/events`, JSON
+`Envelope { schema: 1, install_id, client_version, build ("release" |
+"debug"), os, arch, kind ("crash" | "performance" | "hardware"), sent_at
+(Unix s), data }`. `data` for `crash` is `{ file, summary, report }`; for
+the others the `Performance` / `Hardware` structs. Any 2xx counts as
+received (a crash report is marked sent only then). Sending runs on its own
+thread with a 15 s timeout and never blocks the game.
+`ETERNAL_TELEMETRY_URL` overrides the URL; unit tests and test-harness
+builds send nothing without it, and skip the first-start question.
+
+Tests: `telemetry` unit tests (options default off, scrubbing, the
+histogram's average and 1% low, a real POST of an envelope to a local
+listener), the consent screen's row flips.

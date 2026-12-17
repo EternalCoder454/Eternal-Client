@@ -175,8 +175,18 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   `/v1/auth/challenge` and the `/v1/ws` upgrade pass the proxy (422 and
   401 without credentials). A real sign-in needs a Microsoft account join,
   so the owner's first launch is the end-to-end check.
-- **Next:** pin the services' proto dependency to a git revision; phase 4: the host and guest bridges to `eternal-relay` for sharing a
-  singleplayer world, and invites on the Friends screen.
+- **Phase 4 done (79011c8e):** Share to Friends / Join / Invite through
+  `eternal-relay` (online.md, "Sharing a world with friends"); checked live
+  against a real relay and Fabric server with `examples/relay_e2e.rs`. The
+  production relay must be running and listed in the friends server's
+  `--relay` config for players to use it.
+- **Chat (79011c8e):** Friends > Chats: direct messages and group chats of
+  up to 10 (`friends/chat.rs`). The server side is the owner's (their other
+  tool builds it in `eternal-services`); the client is untested against it
+  until that's deployed.
+- **Telemetry:** opt-in hooks done (online.md, "Telemetry"); the receiver is
+  the owner's to deploy from `docs/eternal/TELEMETRY_SERVER_PROMPT.md`.
+- **Next:** pin the services' proto dependency to a git revision.
 
 ## What to do next, in order
 

@@ -27,7 +27,7 @@ client works now; history and removed systems are in the changelog.
 | [resources.md](docs/eternal/resources.md) | Resource pack folders, remembered and async-reloaded packs, server pack downloads and repaired zips, the Modrinth browser, connected textures, Better Grass, custom animations, TTF fonts, resource packs' core shaders. |
 | [protocol.md](docs/eternal/protocol.md) | The native 26.4 protocol and the `v777.rs` lift from older versions, faster joins, transfers and cookies, per-server versions, the net thread, packet limits, packets the client now handles. |
 | [singleplayer.md](docs/eternal/singleplayer.md) | Local servers per world (Fabric, Paper, Pumpkin, SteelMC; `eternal-localserver`), Modrinth add-ons, Java downloads, and the in-process SteelMC path with its patches. |
-| [online.md](docs/eternal/online.md) | The Friends screen, Open to LAN and guest login, Simple Voice Chat compatible voice, Discord Rich Presence. |
+| [online.md](docs/eternal/online.md) | The Friends screen, Open to LAN and guest login, Simple Voice Chat compatible voice, Discord Rich Presence, Eternal Friends world sharing and chat, opt-in telemetry. |
 | [plugins.md](docs/eternal/plugins.md) | Native client plugins (C ABI), writing one, WebAssembly plugins and their UI edits, per-world server plugins. |
 | [performance.md](docs/eternal/performance.md) | CPU and memory work across the client, audits, and the benchmark scenes that measure it. |
 | [crates.md](docs/eternal/crates.md) | The path layout table and the 2026-12-15 crate split, crate by crate. |
