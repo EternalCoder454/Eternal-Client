@@ -1766,31 +1766,38 @@ impl Animations {
     /// [`PartAnim::translation`]), `sx sy sz` and `visible` its scale.
     /// Reading a part gives its rest, or what an earlier step wrote.
     pub fn apply_local(&self, model: &BakedEntityModel, anim: &mut PartAnim, inputs: &Inputs) {
-        let mut state: Vec<PartState> = self
-            .touched
-            .iter()
-            .map(|&i| {
-                let rot = anim
-                    .rotation
-                    .iter()
-                    .find(|r| r.0 == i)
-                    .map_or(model.parts[i].default_rotation, |r| r.1);
-                let pos = anim
-                    .translation
-                    .iter()
-                    .find(|t| t.0 == i)
-                    .map_or(Vec3::ZERO, |t| t.1);
-                let scale = anim.scale.iter().find(|x| x.0 == i).map(|x| x.1);
-                PartState {
-                    rot,
-                    pos,
-                    scale: scale.filter(|s| *s != Vec3::ZERO).unwrap_or(Vec3::ONE),
-                    visible: scale != Some(Vec3::ZERO),
-                    dirty: 0,
-                }
-            })
-            .collect();
-        let mut vars = vec![0.0; self.vars];
+        // Eternal: this thread's scratch from the last call, as every mob
+        // runs this each frame: two new lists apiece were 2% of a busy hub's
+        // frame. Taken, not borrowed, so a nested call only allocates.
+        let (mut state, mut vars) = SCRATCH.with(|scratch| scratch.take());
+        state.clear();
+        state.extend(self.touched.iter().map(|&i| {
+            let rot = anim
+                .rotation
+                .iter()
+                .find(|r| r.0 == i)
+                .map_or(model.parts[i].default_rotation, |r| r.1);
+            let pos = anim
+                .translation
+                .iter()
+                .find(|t| t.0 == i)
+                .map_or(Vec3::ZERO, |t| t.1);
+            let scale = anim.scale.iter().find(|x| x.0 == i).map(|x| x.1);
+            PartState {
+                rot,
+                pos,
+                scale: scale.filter(|s| *s != Vec3::ZERO).unwrap_or(Vec3::ONE),
+                visible: scale != Some(Vec3::ZERO),
+                dirty: 0,
+            }
+        }));
+        vars.clear();
+        vars.resize(self.vars, 0.0);
+        // At most one entry a touched part, written below.
+        let room = self.touched.len();
+        anim.rotation.reserve(room);
+        anim.translation.reserve(room);
+        anim.scale.reserve(room);
         let mut rng = (inputs.0[Param::Id as usize] as i32 as u32).wrapping_mul(0x9E37_79B9);
         for step in &self.steps {
             let v = run(&step.code, inputs, &vars, &state, &mut rng);
@@ -1822,7 +1829,15 @@ impl Animations {
                 }
             }
         }
+        SCRATCH.with(|scratch| scratch.set((state, vars)));
     }
+}
+
+thread_local! {
+    /// Eternal: [`Animations::apply_local`]'s part states and variables,
+    /// kept between calls.
+    static SCRATCH: std::cell::Cell<(Vec<PartState>, Vec<f32>)> =
+        const { std::cell::Cell::new((Vec::new(), Vec::new())) };
 }
 
 /// Eternal: where a top-level part's `tx ty tz` are measured from: the
