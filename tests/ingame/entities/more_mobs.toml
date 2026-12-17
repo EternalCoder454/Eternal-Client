@@ -92,10 +92,11 @@ screenshot = "undead"
 [[step]]
 chat = "/kill @e[type=!player]"
 
-# Past the death animation.
+# Past the death animation: vanilla removes a dead mob after 20 ticks of
+# game time (`LivingEntity.tickDeath`), which a server round trip doesn't
+# wait for.
 [[step]]
-expect = { synced = true }
-timeout_ms = 30000
+wait_ticks = 25
 
 [[step]]
 chat = "/summon minecraft:horse 996.5 -60 8.5 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
@@ -157,10 +158,11 @@ screenshot = "land"
 [[step]]
 chat = "/kill @e[type=!player]"
 
-# Past the death animation.
+# Past the death animation: vanilla removes a dead mob after 20 ticks of
+# game time (`LivingEntity.tickDeath`), which a server round trip doesn't
+# wait for.
 [[step]]
-expect = { synced = true }
-timeout_ms = 30000
+wait_ticks = 25
 
 [[step]]
 chat = "/fill 995 -62 4 1006 -61 9 minecraft:water"
