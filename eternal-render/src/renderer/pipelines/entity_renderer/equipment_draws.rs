@@ -53,6 +53,10 @@ impl EntityRenderer {
         // Eternal: equipment posed once per wearer and skeleton, where it was
         // posed per piece (helmet, chestplate, ...) with fresh allocations.
         let mut poses = WornPoses::default();
+        // Eternal: each equipment layer drawn once per part for every wearer,
+        // where it was one draw per part per wearer (a crowd in armour was
+        // thousands of one-instance draws).
+        let mut batch = EquipmentBatch::default();
         for (vi, v) in vis.iter().enumerate() {
             poses.next_wearer();
             // Equipment moves with the wearer's own animation.
@@ -66,30 +70,12 @@ impl EntityRenderer {
                     &self.armor_meshes.llama_decor[decor.has_chest as usize]
                 };
                 let layers = self.equipment_layers(&decor.equipment, |asset| &asset.llama_body);
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    worn,
-                    &mut poses,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             if let Some(harness) = &v.info.happy_ghast_harness {
                 let mesh = &self.armor_meshes.happy_ghast_harness[v.info.is_baby as usize];
                 let layers = self.equipment_layers(harness, |asset| &asset.happy_ghast_body);
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    worn,
-                    &mut poses,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             if let Some(saddle) = v.info.saddle.as_ref().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) = self
@@ -103,16 +89,7 @@ impl EntityRenderer {
                         asset.extra_layers(layer_type)
                     }
                 });
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    worn,
-                    &mut poses,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             if let Some(body) = v.info.body_armor.as_ref().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) =
@@ -120,16 +97,7 @@ impl EntityRenderer {
             {
                 let layers =
                     self.equipment_layers(body, move |asset| asset.extra_layers(layer_type));
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    worn,
-                    &mut poses,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             for slot in ARMOR_SUBMIT_ORDER {
                 let Some(armor) = &v.info.armor[slot] else {
@@ -142,16 +110,7 @@ impl EntityRenderer {
                     continue;
                 };
                 let layers = self.armor_layers(armor, slot);
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    worn,
-                    &mut poses,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             // Vanilla `WingsLayer`: the chest item's `wings` layers.
             if wears_wings(v.info.entity_kind)
@@ -196,20 +155,12 @@ impl EntityRenderer {
                 };
                 // Its own anim, not the wearer's: posed alone.
                 let mut own = WornPoses::default();
-                self.push_equipment_draws(
-                    vi,
-                    v,
-                    mesh,
-                    layers,
-                    anim,
-                    &mut own,
-                    instances,
-                    &mut records,
-                );
+                self.push_equipment_draws(vi, v, mesh, layers, anim, &mut own, &mut batch);
             }
             self.push_cape_draw(vi, v, instances, &mut records);
             self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
         }
+        batch.emit(instances, &mut records);
         records
     }
 
@@ -350,7 +301,7 @@ impl EntityRenderer {
         }
     }
 
-    /// One draw per part per equipment layer, posed by `anim`.
+    /// Each equipment layer's parts, posed by `anim`, added to `batch`.
     // TODO: armor trims and foil (`EquipmentLayerRenderer`) need a trim atlas
     // and an entity glint pass.
     #[allow(clippy::too_many_arguments)]
@@ -362,39 +313,93 @@ impl EntityRenderer {
         layers: impl Iterator<Item = (rhi::backend::BindGroup, [f32; 4])>,
         anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
         poses: &mut WornPoses<'m>,
-        instances: &mut Instances,
-        records: &mut Vec<DrawRecord>,
+        batch: &mut EquipmentBatch<'m>,
     ) {
         let mut layers = layers.peekable();
         if layers.peek().is_none() {
             return;
         }
         let part_transforms = poses.pose(v, &mesh.model, anim);
-        for (texture_set, tint) in layers {
+        let mats = batch.mats.len() as u32;
+        batch
+            .mats
+            .extend(part_transforms.iter().map(|part| v.entity_mat * *part));
+        let light = v.info.light.lane();
+        for (rank, (texture_set, tint)) in layers.enumerate() {
+            batch.add(mesh, texture_set, rank as u32, (vi, tint, light, mats));
+        }
+    }
+}
+
+/// (visible-entity index, tint, light lane, index of its first part
+/// matrix in [`EquipmentBatch::mats`]).
+type EquipmentMember = (usize, [f32; 4], f32, u32);
+
+/// Eternal: equipment layers grouped by mesh and texture across wearers,
+/// so each part is one instanced draw however many wear it.
+#[derive(Default)]
+pub(super) struct EquipmentBatch<'m> {
+    /// (mesh, texture, layer rank, wearers).
+    groups: Vec<(
+        &'m ArmorMesh,
+        rhi::backend::BindGroup,
+        u32,
+        Vec<EquipmentMember>,
+    )>,
+    /// Every wearer's posed part matrices, entity transform applied.
+    mats: Vec<glam::Mat4>,
+}
+
+impl<'m> EquipmentBatch<'m> {
+    fn add(
+        &mut self,
+        mesh: &'m ArmorMesh,
+        texture_set: rhi::backend::BindGroup,
+        rank: u32,
+        member: EquipmentMember,
+    ) {
+        let found = self
+            .groups
+            .iter()
+            .position(|(m, set, r, _)| std::ptr::eq(*m, mesh) && *set == texture_set && *r == rank);
+        match found {
+            Some(gi) => self.groups[gi].3.push(member),
+            None => self.groups.push((mesh, texture_set, rank, vec![member])),
+        }
+    }
+
+    /// The groups' draws, a piece's base layer before those over it (vanilla
+    /// submits a wearer's layers in order and they share depth).
+    fn emit(mut self, instances: &mut Instances, records: &mut Vec<DrawRecord>) {
+        self.groups.sort_by_key(|g| g.2);
+        for (mesh, texture_set, _, members) in &self.groups {
             for (part, (start, part_count)) in mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
                     continue;
                 }
                 let first_instance = instances.len() as u32;
-                let model = v.entity_mat * part_transforms[part];
-                instances.push(
-                    vi,
-                    EntityInstance {
-                        model: model.to_cols_array_2d(),
-                        tint,
-                        // Vanilla equipment is `NO_OVERLAY`: no hurt/death red.
-                        overlay_color: NO_OVERLAY,
-                        uv_params: [0.0, 0.0, ARMOR_ALPHA_CUTOFF, v.info.light.lane()],
-                    },
-                );
+                for &(vi, tint, light, mats) in members {
+                    let model = self.mats[mats as usize + part];
+                    instances.push(
+                        vi,
+                        EntityInstance {
+                            model: model.to_cols_array_2d(),
+                            tint,
+                            // Vanilla equipment is `NO_OVERLAY`: no hurt/death
+                            // red.
+                            overlay_color: NO_OVERLAY,
+                            uv_params: [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],
+                        },
+                    );
+                }
                 records.push(DrawRecord {
-                    texture_set,
+                    texture_set: *texture_set,
                     pbr: None,
                     vertex_buffer: mesh.vertex_buffer.handle(),
                     part_start: *start,
                     part_count: *part_count,
                     first_instance,
-                    instance_count: 1,
+                    instance_count: members.len() as u32,
                 });
             }
         }

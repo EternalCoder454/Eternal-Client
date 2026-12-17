@@ -79,6 +79,19 @@ fn death_fall_degrees(death_time: f32, kind: EntityKind) -> f32 {
 /// Per-frame instance buffer capacity, in (entity, part) draws. Far above any
 /// realistic on-screen entity count; excess is dropped with a warning.
 const MAX_INSTANCES: usize = 16384;
+/// Eternal: indirect draw commands per target and frame in flight; past it,
+/// a frame's remaining parts are drawn one by one.
+const MAX_INDIRECT: usize = 16384;
+
+/// Eternal: one target's indirect draw commands for one frame in flight,
+/// filled as its passes are recorded.
+pub(super) struct IndirectCommands {
+    pub(super) buffer: rhi::backend::Buffer,
+    pub(super) used: usize,
+    /// The frame (in flight, and [`EntityRenderer::begin_frame`]'s count)
+    /// `used` counts for.
+    pub(super) stamp: (usize, u64),
+}
 const MAX_PLAYER_SKINS: usize = 128;
 
 /// Per-instance data for one (entity, part) draw, fed as instance-rate vertex
@@ -621,6 +634,15 @@ pub struct EntityRenderer {
     gui_camera_sets: Vec<rhi::backend::BindGroup>,
     gui_camera_buffers: Vec<rhi::backend::Buffer>,
     gui_instance_buffers: Vec<rhi::backend::Buffer>,
+    /// Eternal: per target (camera, shadow, GUI) and frame in flight, the
+    /// commands [`Self::record_pass`] draws a group's parts with: one
+    /// indirect draw for a run sharing a mesh and texture, where it was a
+    /// draw per part (a busy hub's frame spent 6% in the driver's draws).
+    indirect: Vec<std::cell::RefCell<IndirectCommands>>,
+    /// The device draws several commands per indirect call.
+    multi_draw: bool,
+    /// Counts [`Self::begin_frame`]s, telling frames apart for `indirect`.
+    frame_serial: std::cell::Cell<u64>,
     texture_sampler: rhi::backend::Sampler,
     /// REPEAT-wrap sampler for the scrolling swirl overlay.
     texture_sampler_repeat: rhi::backend::Sampler,

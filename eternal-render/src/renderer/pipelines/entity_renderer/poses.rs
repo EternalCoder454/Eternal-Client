@@ -404,6 +404,8 @@ impl EntityRenderer {
     /// `anchor`, in vanilla's frame.
     /// Eternal: forgets the last frame's [`Self::anim_memo`].
     pub fn begin_frame(&self) {
+        self.frame_serial
+            .set(self.frame_serial.get().wrapping_add(1));
         self.anim_memo
             .lock()
             .unwrap_or_else(|e| e.into_inner())

@@ -237,6 +237,11 @@ impl EntityRenderer {
             self.camera_sets[frame]
         };
 
+        let indirect_target = match target {
+            DrawTarget::Camera => 0,
+            DrawTarget::Shadow(_) => 1,
+            DrawTarget::Gui => 2,
+        };
         let pack_pipeline = self.pack_binding.map(|pack| pack.pipeline);
         for (layer, pipeline, records) in [
             (None, self.pipeline, opaque),
@@ -261,7 +266,15 @@ impl EntityRenderer {
                 }
                 _ => {
                     let pipeline = pack_pipeline.unwrap_or(pipeline);
-                    self.record_pass(pass, camera, buffer, pipeline, &records, count);
+                    self.record_pass(
+                        pass,
+                        camera,
+                        buffer,
+                        pipeline,
+                        &records,
+                        count,
+                        (indirect_target, frame),
+                    );
                 }
             }
         }
@@ -279,6 +292,7 @@ impl EntityRenderer {
             self.water_mask_pipeline,
             &self.water_mask_records,
             self.instance_count,
+            (0, frame),
         );
     }
 
@@ -313,6 +327,7 @@ impl EntityRenderer {
             pipeline,
             &records,
             self.instance_count,
+            (0, frame),
         );
     }
 
@@ -334,6 +349,7 @@ impl EntityRenderer {
                 *pipeline,
                 records,
                 self.instance_count,
+                (0, frame),
             );
         }
     }
@@ -346,20 +362,43 @@ impl EntityRenderer {
         pipeline: rhi::backend::RenderPipeline,
         records: &[DrawRecord],
         count: usize,
+        (indirect_target, frame): (usize, usize),
     ) {
         if records.is_empty() {
             return;
         }
+        let mut commands = self.indirect
+            [indirect_target * crate::renderer::MAX_FRAMES_IN_FLIGHT + frame]
+            .borrow_mut();
+        let stamp = (frame, self.frame_serial.get());
+        if commands.stamp != stamp {
+            commands.stamp = stamp;
+            commands.used = 0;
+        }
+        let kept = |r: &DrawRecord| r.first_instance as usize + r.instance_count as usize <= count;
         pass.set_pipeline(&pipeline);
         // Per-instance data (binding 1) is the same buffer for the whole pass;
         // gl_InstanceIndex (incl. firstInstance) indexes into it.
         pass.set_vertex_buffer(1, instances);
         let mut last_vb = rhi::backend::BufferHandle::default();
         let mut last_texture_set = rhi::backend::BindGroup::default();
-        for r in records {
-            if r.first_instance as usize + r.instance_count as usize > count {
+        let mut rest = records;
+        while let Some((r, after)) = rest.split_first() {
+            if !kept(r) {
+                rest = after;
                 continue; // dropped by the capacity clamp above
             }
+            // Eternal: the run of parts sharing this mesh and texture.
+            let run_len = 1 + after
+                .iter()
+                .take_while(|next| {
+                    next.vertex_buffer == r.vertex_buffer
+                        && next.texture_set == r.texture_set
+                        && kept(next)
+                })
+                .count();
+            let (run, after) = rest.split_at(run_len);
+            rest = after;
             if r.vertex_buffer != last_vb || r.texture_set != last_texture_set {
                 match &self.pack_binding {
                     Some(pack) => {
@@ -381,12 +420,42 @@ impl EntityRenderer {
                 last_vb = r.vertex_buffer;
                 last_texture_set = r.texture_set;
             }
-            pass.draw(
-                r.part_count,
-                r.instance_count,
-                r.part_start,
-                r.first_instance,
-            );
+            let used = commands.used;
+            if self.multi_draw
+                && run.len() > 1
+                && used + run.len() <= MAX_INDIRECT
+                && !rhi::perf_off("indirect")
+            {
+                // `VkDrawIndirectCommand`: vertex count, instance count,
+                // first vertex, first instance.
+                for (i, r) in run.iter().enumerate() {
+                    let command = [
+                        r.part_count,
+                        r.instance_count,
+                        r.part_start,
+                        r.first_instance,
+                    ];
+                    commands
+                        .buffer
+                        .write_at((used + i) * 16, bytemuck::cast_slice(&command));
+                }
+                pass.draw_indirect(
+                    commands.buffer.handle(),
+                    (used * 16) as u64,
+                    run.len() as u32,
+                    16,
+                );
+                commands.used += run.len();
+            } else {
+                for r in run {
+                    pass.draw(
+                        r.part_count,
+                        r.instance_count,
+                        r.part_start,
+                        r.first_instance,
+                    );
+                }
+            }
         }
     }
 
@@ -446,6 +515,9 @@ impl EntityRenderer {
         util::destroy_buffers(device, &mut self.shadow_instance_buffers);
         util::destroy_buffers(device, &mut self.gui_camera_buffers);
         util::destroy_buffers(device, &mut self.gui_instance_buffers);
+        for commands in self.indirect.drain(..) {
+            commands.into_inner().buffer.destroy(device);
+        }
         util::destroy_bind_groups(device, self.gui_camera_sets.drain(..));
 
         for mesh in self

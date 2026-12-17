@@ -715,6 +715,35 @@ Each change against the one before, two runs each:
   more; the next step down is the GPU-placed name tags above, or skinning
   in the vertex shader (one draw per mob group, not per part).
 
+### Round 3: fewer entity draws (2026-12-17)
+
+Busy hub (`perf/eternal_lobby_heavy`), two runs each:
+
+| Change | fps | GPU | entity pass |
+|---|---|---|---|
+| Before | 1,124 | 0.28 ms | 0.21 ms |
+| Multi-draw indirect alone | 1,151 | 0.38 ms | 0.32 ms |
+| Equipment batched across wearers, plus indirect | 1,176 | 0.13 ms | 0.07 ms |
+
+- Indirect draws alone (each run of parts sharing a mesh and texture as
+  one `vkCmdDrawIndirect`) saved CPU but cost the GPU 0.1 ms: the command
+  processor fetches each command's arguments, and the hub had about a
+  thousand one-instance armour draws (one per part per wearer per layer).
+- The real cause was those draws: armour was the only equipment not
+  grouped the way mob bodies are. `EquipmentBatch` collects each layer by
+  (mesh, texture, layer rank) across wearers and emits one instanced draw
+  per part, base layers before the layers over them. The entity pass fell
+  from 0.21 to 0.07 ms.
+- With the draws batched, indirect is no longer a GPU cost and stays a
+  small CPU gain: busy hub 1,167 vs 1,163 fps, the mixed-mob scene
+  (`perf/entity_features_mobs`) 2,659 vs 2,615 fps on vanilla packs.
+  `ETERNAL_PERF_OFF=indirect` turns it off for measuring.
+- Full vertex skinning (part index in the vertex, part matrices in a
+  storage buffer, one draw per mob group) would cut the remaining draws
+  further, but the entity pass is now 0.07 ms and the per-part draws left
+  are a few dozen; not worth a second vertex path through every shader
+  pack's entity programs.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

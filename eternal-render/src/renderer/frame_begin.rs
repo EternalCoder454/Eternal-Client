@@ -183,8 +183,13 @@ impl Renderer {
             post_effects.blurred_sampler(),
         );
 
-        let entity_renderer =
-            EntityRenderer::new(&ctx.device, swapchain_state.targets(), resources, &lightmap);
+        let entity_renderer = EntityRenderer::new(
+            &ctx.device,
+            swapchain_state.targets(),
+            resources,
+            &lightmap,
+            ctx.indirect_draw.multi_draw,
+        );
 
         let moving_block_buffers = MovingBlockBuffers::new(&ctx.device);
 

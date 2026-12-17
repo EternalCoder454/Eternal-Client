@@ -9,6 +9,7 @@ impl EntityRenderer {
         targets: rhi::backend::PipelineTargets,
         resources: &dyn ResourceManager,
         lightmap: &Lightmap,
+        multi_draw: bool,
     ) -> Self {
         let camera_layout = rhi::backend::create_bind_group_layout(device, util::VERTEX_UNIFORM);
         let texture_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
@@ -56,6 +57,21 @@ impl EntityRenderer {
         let instance_buffers = instances("entity_instances");
         let shadow_instance_buffers = instances("entity_shadow_instances");
         let gui_instance_buffers = instances("entity_gui_instances");
+        let indirect = (0..3 * crate::renderer::MAX_FRAMES_IN_FLIGHT)
+            .map(|_| {
+                std::cell::RefCell::new(IndirectCommands {
+                    buffer: rhi::backend::Buffer::new(
+                        device,
+                        "entity_indirect",
+                        (MAX_INDIRECT * 16) as u64,
+                        rhi::BufferUsages::INDIRECT,
+                        rhi::MemoryLocation::Host,
+                    ),
+                    used: 0,
+                    stamp: (usize::MAX, 0),
+                })
+            })
+            .collect();
 
         let texture_sampler = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
         let texture_sampler_repeat =
@@ -147,6 +163,9 @@ impl EntityRenderer {
             gui_camera_sets,
             gui_camera_buffers,
             gui_instance_buffers,
+            indirect,
+            multi_draw,
+            frame_serial: std::cell::Cell::new(0),
             texture_sampler,
             texture_sampler_repeat,
             mobs,

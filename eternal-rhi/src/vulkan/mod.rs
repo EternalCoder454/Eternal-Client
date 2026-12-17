@@ -2107,6 +2107,12 @@ impl RenderPassEncoder {
         );
     }
 
+    /// Eternal: `draw_count` non-indexed draws read from `buffer` at
+    /// `offset`, `stride` bytes apart (`VkDrawIndirectCommand`).
+    pub fn draw_indirect(&self, buffer: BufferHandle, offset: u64, draw_count: u32, stride: u32) {
+        self.cmd.draw_indirect(buffer.0, offset, draw_count, stride);
+    }
+
     /// `draw_count` indexed draws read from `buffer`, `stride` bytes apart.
     pub fn draw_indexed_indirect(
         &self,
