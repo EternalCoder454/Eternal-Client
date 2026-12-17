@@ -82,6 +82,7 @@ pub fn download_server_pack(
         download
             .persist(&path)
             .map_err(|error| PackDownloadError::Write(error.error))?;
+        remember_verified(&path, &actual);
     }
     Ok(path)
 }
@@ -123,13 +124,21 @@ fn copy_hashed(
     out: &mut impl Write,
     max_bytes: u64,
 ) -> Result<String, PackDownloadError> {
-    let mut hasher = sha1_smol::Sha1::new();
-    let mut buffer = [0; 16 * 1024];
+    use sha1::Digest;
+    // Eternal: `sha1` uses the CPU's SHA instructions (66 ms for 200 MB
+    // here, against 160 ms for `sha1_smol`).
+    let mut hasher = sha1::Sha1::new();
+    let mut buffer = vec![0; 64 * 1024];
     let mut read_so_far = 0u64;
     loop {
         let count = input.read(&mut buffer).map_err(PackDownloadError::Read)?;
         if count == 0 {
-            return Ok(hasher.digest().to_string());
+            use std::fmt::Write as _;
+            let mut hex = String::with_capacity(40);
+            for byte in hasher.finalize() {
+                let _ = write!(hex, "{byte:02x}");
+            }
+            return Ok(hex);
         }
         read_so_far += count as u64;
         if read_so_far > max_bytes {
@@ -143,12 +152,18 @@ fn copy_hashed(
 
 /// Vanilla `HttpUtil.checkExistingFile`.
 fn file_has_hash(path: &Path, hash: &str) -> bool {
+    if verified_unchanged(path, hash) {
+        return true;
+    }
     let Ok(mut file) = File::open(path) else {
         return false;
     };
     let actual = copy_hashed(&mut file, &mut io::sink(), u64::MAX);
     match actual {
-        Ok(actual) if actual == hash => true,
+        Ok(actual) if actual == hash => {
+            remember_verified(path, hash);
+            true
+        }
         Ok(actual) => {
             tracing::warn!(
                 "Mismatched hash of file {}, expected {hash} but found {actual}",
@@ -160,6 +175,41 @@ fn file_has_hash(path: &Path, hash: &str) -> bool {
             tracing::warn!("Failed to check cached file {}: {error}", path.display());
             false
         }
+    }
+}
+
+/// Eternal: a pack's size and modification time when its hash last checked
+/// out, beside it as `<hash>.verified`. A rejoin then trusts an unchanged
+/// file instead of reading and hashing all of it again (up to 250 MB;
+/// vanilla `checkExistingFile` hashes every time).
+fn verified_stamp(path: &Path, hash: &str) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some(format!("{} {modified} {hash}", meta.len()))
+}
+
+fn verified_path(path: &Path) -> PathBuf {
+    path.with_extension("verified")
+}
+
+fn verified_unchanged(path: &Path, hash: &str) -> bool {
+    match (
+        verified_stamp(path, hash),
+        std::fs::read_to_string(verified_path(path)),
+    ) {
+        (Some(now), Ok(then)) => now == then,
+        _ => false,
+    }
+}
+
+fn remember_verified(path: &Path, hash: &str) {
+    if let Some(stamp) = verified_stamp(path, hash) {
+        let _ = std::fs::write(verified_path(path), stamp);
     }
 }
 
@@ -254,6 +304,24 @@ mod tests {
         std::fs::write(&path, b"pack").unwrap();
         assert!(file_has_hash(&path, &hash));
         std::fs::write(&path, b"tampered").unwrap();
+        assert!(!file_has_hash(&path, &hash));
+    }
+
+    /// Eternal: a checked file is trusted while its size and time stay;
+    /// any change to either hashes it again.
+    #[test]
+    fn a_verified_file_is_not_hashed_again_until_it_changes() {
+        let cache = tempfile::tempdir().unwrap();
+        let hash = sha1_smol::Sha1::from(b"pack").digest().to_string();
+        let path = cache.path().join(&hash);
+        std::fs::write(&path, b"pack").unwrap();
+        assert!(!verified_unchanged(&path, &hash));
+        assert!(file_has_hash(&path, &hash));
+        assert!(verified_unchanged(&path, &hash));
+        // Same size, new contents and time: checked again, and refused.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, b"kcap").unwrap();
+        assert!(!verified_unchanged(&path, &hash));
         assert!(!file_has_hash(&path, &hash));
     }
 }

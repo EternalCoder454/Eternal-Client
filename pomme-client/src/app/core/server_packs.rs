@@ -120,11 +120,38 @@ impl AppCore {
             self.report_pack_status(connection, request.id, ResourcePackAction::Declined);
             return;
         }
+        // Eternal: the very pack already loaded under this id (a proxy
+        // re-sending its stack on a lobby switch) answers at once, with no
+        // download, reload or hitch. Vanilla replaces and reloads it.
+        if self.same_server_pack_loaded(&request) {
+            tracing::info!("Resource pack {} already loaded, not reloading", request.id);
+            self.cancel_server_pack_requests(Some(request.id));
+            for action in [
+                ResourcePackAction::Accepted,
+                ResourcePackAction::Downloaded,
+                ResourcePackAction::SuccessfullyLoaded,
+            ] {
+                self.report_pack_status(connection, request.id, action);
+            }
+            return;
+        }
         // `markExistingPacksAsRemoved`: a pending pack with this id is
         // replaced and never reports.
         self.cancel_server_pack_requests(Some(request.id));
         self.report_pack_status(connection, request.id, ResourcePackAction::Accepted);
         self.server_pack_queue.push_back(request);
+    }
+
+    /// Eternal: whether `request` is the pack already active under its id:
+    /// same valid SHA-1, and its reload finished.
+    fn same_server_pack_loaded(&self, request: &ServerPackRequest) -> bool {
+        let hash = request.hash.to_ascii_lowercase();
+        hash.len() == 40
+            && self.server_pack_hashes.get(&request.id) == Some(&hash)
+            && self
+                .server_resource_ids
+                .get(&request.id)
+                .is_some_and(|id| self.completed_server_resource_ids.contains(id))
     }
 
     /// Vanilla `PackConfirmScreen`'s callback: the reason to disconnect when a
@@ -245,6 +272,12 @@ impl AppCore {
         prepare: impl FnOnce(&dyn eternal_resources::ResourceManager) -> std::io::Result<T>,
     ) -> std::io::Result<Option<T>> {
         self.cancel_server_pack_requests(uuid);
+        match uuid {
+            Some(uuid) => {
+                self.server_pack_hashes.remove(&uuid);
+            }
+            None => self.server_pack_hashes.clear(),
+        }
         let ids: Vec<_> = match uuid {
             Some(uuid) => self
                 .server_resource_ids
@@ -336,10 +369,21 @@ impl AppCore {
             },
         );
         let previous_id = self.server_resource_ids.insert(uuid, id.clone());
+        let previous_hash = self
+            .server_pack_hashes
+            .insert(uuid, hash.to_ascii_lowercase());
         let prepared = match self.activate_resource_selection(Some((id.clone(), true)), prepare) {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.registered_resources.unregister(&id);
+                match previous_hash {
+                    Some(previous_hash) => {
+                        self.server_pack_hashes.insert(uuid, previous_hash);
+                    }
+                    None => {
+                        self.server_pack_hashes.remove(&uuid);
+                    }
+                }
                 if let Some(previous) = previous {
                     self.registered_resources.restore_registration(previous);
                 }

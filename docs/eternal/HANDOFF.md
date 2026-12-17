@@ -176,9 +176,13 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
 ## What to do next, in order
 
 1. **Pack speed, toward Iris's ~4.2 ms.**
-   - Remove `copy_depth_flipped` (a full 4K depth copy): items and cracks
-     now draw through the pack (2026-12-16); name tags
-     (`gbuffers_entities_translucent`) are what still need it.
+   - `copy_depth_flipped` (a full 4K depth copy) now runs only on frames
+     something drawn over the pack's final image needs its depth
+     (`late_pack_draws_need_depth`): name tags, chunk borders, hitboxes,
+     the world border nearby, and what the pack doesn't draw itself. Name
+     tags through `gbuffers_entities_translucent` would remove the common
+     case; the font is a greyscale array texture, so it needs a 2D RGBA view
+     the pack can sample.
    - Composite #1 (0.61 ms) and deferred: profile with RGP/RADV to see
      whether it's ALU or bandwidth.
    - Compare terrain draw counts with Sodium's in the same view; two-phase
@@ -191,8 +195,8 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
    Before changing the translator, run the corpus test (`just
    shaderpack-corpus <dir>`: 258 of 258 programs compile for Complementary,
    Solas and Ethereal).
-   Open: a thin band of sky colour where the chunks end and distant terrain
-   starts under Complementary.
+   The band of sky where the chunks end under Complementary is fixed
+   (d8b3cf43, `world/shaderpack_distant_seam`).
 3. **Architecture items left:** Vulkan 1.3 dynamic rendering / bindless.
    Measured and not built: lazy model baking (40 ms and 10 MB at most, see
    `PERF_DECISIONS.md`); one depth buffer shared by distant terrain and
@@ -201,17 +205,28 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
    bound pass was cut 0.25 -> 0.09 ms instead). Done: 56-byte terrain quad records,
    light engine lookups, crate split (90%), protocol engine (26.4 native),
    retained UI engine (`eternal-gui`; F3, HUD, chat, menus and Settings are
-   named groups plugins edit; left: text shaping/i18n), WASM plugins, entity
-   rigs as data (ender dragon and elytra still Rust).
+   named groups plugins edit; text shaping and translations done), WASM plugins, entity
+   rigs as data (all of them; the ender dragon and elytra since 5ee1b495).
 4. **CPU (2026-12-16):** vanilla terrain at render distance 16 runs about
    7,000 fps, CPU barely visible. The busy-hub scene
    (`perf/eternal_lobby_heavy`) went 723 -> 860 fps by posing each mob once
    (armour and held items reuse it) and sizing the render list. What's left
    there is spread out: GPU uploads (`write_at`, ~7%), name tags (~8%),
    building each entity's render info (~7%), arm frames for held items.
+   Joining (2026-12-16): cached server packs are trusted by size and time
+   instead of re-hashed; a re-sent pack already loaded (a proxy's lobby
+   switch) answers without reloading. Checked and not worth building: a
+   bigger opening chunk budget, caching known-pack NBT (2 ms), moving
+   language/sounds off the main thread, tick shedding. See
+   `PERF_DECISIONS.md`. RAM: font sheets decode on demand (-96 MiB with
+   MineTanki); distant terrain keeps 16x16 sprite copies.
 5. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
-   with private bytes first); per-world plugins in Create World (the
-   owner's "Tectonic" worldgen).
+   with private bytes first); per-world plugins in Create World: covered
+   by Create World's Server tab (Fabric, the default, with server-side
+   Modrinth mods per world). Tectonic qualifies (server required, client
+   optional) and has Fabric builds up to 26.3, so a 26.3 world takes it.
+   Eternal's own per-world server plugins run only in SteelMC, out of
+   scope (2026-12-16).
 6. **Waiting on the owner:** a MineTanki F3 screenshot (the map didn't load
    on the server; not reproduced locally, see
    `tests/ingame/world/minetanki_map_pieces.toml`), the Discord

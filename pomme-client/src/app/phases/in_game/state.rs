@@ -1450,6 +1450,12 @@ impl GameState {
 
     /// [`MeshColumns::first_unmeshed`] over the loaded columns.
     #[cfg(feature = "test-harness")]
+    /// Eternal: how many columns are loaded, for the harness.
+    #[cfg(feature = "test-harness")]
+    pub fn loaded_column_count(&self) -> usize {
+        self.chunk_store.loaded_positions().count()
+    }
+
     pub fn first_unmeshed_column(&self) -> Option<ChunkPos> {
         self.mesh_columns
             .first_unmeshed(self.chunk_store.loaded_positions(), |pos| {

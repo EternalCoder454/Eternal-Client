@@ -1473,7 +1473,21 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                     ));
                 }
             }
-            let (compacted, evicted) = match terrain.as_str() {
+            // Eternal: at least N columns loaded, then settled as below;
+            // for timing how fast the world fills in.
+            if let Some(n) = terrain.strip_prefix("columns:") {
+                let want: usize = n.parse().map_err(|_| format!("bad column count {n}"))?;
+                let have = game.loaded_column_count();
+                if have < want {
+                    return Err(format!("{have} of {want} columns loaded"));
+                }
+            }
+            let terrain = if terrain.starts_with("columns:") {
+                "settled"
+            } else {
+                terrain.as_str()
+            };
+            let (compacted, evicted) = match terrain {
                 "settled" | "kept" => (false, false),
                 "compacted" => (true, false),
                 "evicted" => (false, true),

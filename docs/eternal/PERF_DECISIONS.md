@@ -490,6 +490,40 @@ MineTanki's server pack loads, then is removed), the `perf` build:
   are cleared when leaving a server.
 - Server packs held in RAM: not so (zips stream from disk).
 
+## Joining and switching servers: a second list, checked (2026-12-16)
+
+Another research list, each claim checked against the code first.
+
+- Cached server packs hashed on every join: so (vanilla does it too). A
+  pack's size and modification time are now stored beside it once its
+  hash checks out (`<sha1>.verified`); an unchanged file is trusted
+  without reading it. The hash itself moved from `sha1_smol` to `sha1`,
+  which uses the CPU's SHA instructions: 160 -> 66 ms for 200 MB.
+- The same pack reloaded on a proxy's lobby switch: so. A push whose id
+  and SHA-1 match the pack already loaded now answers Accepted, Downloaded
+  and SuccessfullyLoaded at once, with no download or reload.
+- Language files and the sound index on the main thread during a swap:
+  not so. The swap's time is GPU uploads (the atlas, entity textures, menu
+  images); language and sounds take about 2 ms of a 218 ms swap.
+- Skipping block re-baking when a pack only changes fonts, GUI or items:
+  not built. The bake already runs on a worker; the main-thread cost is
+  the uploads, which a GUI-only pack still needs.
+- A bigger chunk budget right after joining (25 ms a tick for the first
+  49 batches, against vanilla's 7): dropped. Time until 780 columns were
+  loaded and meshed at view distance 16, three joins each: 5.97 s
+  without, 5.92 s with (noise); the server's generation sets the pace.
+  Mesh uploads were already capped per frame by the staging buffer.
+  Diff: `reverted/join-chunk-budget.diff`. The harness check used,
+  `terrain = "columns:N"`, stays.
+- Known-pack registry NBT converted on every join: so, but it costs about
+  2 ms per join (every registry, release build), not 150-400 ms. Not
+  cached.
+- Mojang session TLS warm-up: already done. `session::warm` opens the
+  connection when a join starts and the join reuses it from the pool.
+- Shedding decorative ticks under load: not built. Particles already tick
+  on worker threads, and in the 128-NPC hub sample ticking was about 1%
+  of the main thread (3 of 245 samples).
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

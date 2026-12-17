@@ -251,6 +251,9 @@ pub struct AppCore {
     resource_completion_revision: u64,
     asset_reload_revision: u64,
     server_resource_ids: HashMap<uuid::Uuid, PackId>,
+    /// Eternal: each loaded server pack's SHA-1, so a push of the same pack
+    /// again (a proxy's lobby switch) skips the download and reload.
+    server_pack_hashes: HashMap<uuid::Uuid, String>,
     pub(crate) block_definitions: Rc<BlockDefinitions>,
     pending_pack_download: Option<PendingPackDownload>,
     // Eternal: see `PendingReload`.
@@ -451,6 +454,7 @@ impl AppCore {
             resource_completion_revision: 0,
             asset_reload_revision: 0,
             server_resource_ids: HashMap::new(),
+            server_pack_hashes: HashMap::new(),
             resource_repository,
             resources,
             block_definitions: Rc::new(BlockDefinitions::new()),

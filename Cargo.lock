@@ -2168,6 +2168,7 @@ dependencies = [
  "self_cell",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha1_smol",
  "tempfile",
  "thiserror 2.0.21",

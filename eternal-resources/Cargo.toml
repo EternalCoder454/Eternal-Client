@@ -19,6 +19,8 @@ self_cell = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha1_smol = { workspace = true }
+# Eternal: the cached pack check, SHA-NI where the CPU has it.
+sha1 = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

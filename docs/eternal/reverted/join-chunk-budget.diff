@@ -1,0 +1,32 @@
+diff --git a/eternal-net-client/src/net/chunk_batch.rs b/eternal-net-client/src/net/chunk_batch.rs
+index 032ec647..3cf55133 100644
+--- a/eternal-net-client/src/net/chunk_batch.rs
++++ b/eternal-net-client/src/net/chunk_batch.rs
+@@ -15,6 +15,10 @@ const CLAMP_COEFFICIENT: f64 = 3.0;
+ const INITIAL_NANOS_PER_CHUNK: f64 = 2_000_000.0;
+ /// Vanilla's per-tick chunk budget: 7ms of the 50ms tick.
+ const NANOS_PER_TICK_BUDGET: f64 = 7_000_000.0;
++/// Eternal: the budget while the average is still young (the first
++/// [`MAX_OLD_SAMPLES_WEIGHT`] batches, about 2.5 s from a join or a
++/// teleport's fresh calculator), so the world around spawn arrives sooner.
++const JOIN_NANOS_PER_TICK_BUDGET: f64 = 25_000_000.0;
+ 
+ pub struct ChunkBatchSizeCalculator {
+     aggregated_nanos_per_chunk: f64,
+@@ -53,7 +57,15 @@ impl ChunkBatchSizeCalculator {
+     }
+ 
+     pub fn desired_chunks_per_tick(&self) -> f32 {
+-        (NANOS_PER_TICK_BUDGET / self.aggregated_nanos_per_chunk) as f32
++        // TEMP measurement switch: ETERNAL_VANILLA_CHUNK_BUDGET=1.
++        static VANILLA: std::sync::LazyLock<bool> =
++            std::sync::LazyLock::new(|| std::env::var_os("ETERNAL_VANILLA_CHUNK_BUDGET").is_some());
++        let budget = if self.old_samples_weight < MAX_OLD_SAMPLES_WEIGHT && !*VANILLA {
++            JOIN_NANOS_PER_TICK_BUDGET
++        } else {
++            NANOS_PER_TICK_BUDGET
++        };
++        (budget / self.aggregated_nanos_per_chunk) as f32
+     }
+ }
+ 
