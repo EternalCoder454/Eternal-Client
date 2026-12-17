@@ -3,7 +3,9 @@ use eternal_text::font::{GlyphInfo, GlyphMap};
 use eternal_text::text::{TextSpan, font_spans};
 use glam::DVec3;
 
-use crate::renderer::pipelines::world_text::{MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_quad};
+use crate::renderer::pipelines::world_text::{
+    MAX_WORLD_TEXT_VERTS, SHARED_TAG_BIT, WorldTextVertices, push_quad,
+};
 
 pub const NAME_TAG_SCALE: f32 = 0.025;
 
@@ -28,6 +30,7 @@ pub fn push_nameplates(
     anchor: DVec3,
     glyph_map: &GlyphMap,
     nameplates: &[NameplateRenderInfo],
+    share_text: bool,
 ) {
     let (right, up) = camera.billboard_axes();
     let forward = camera.forward();
@@ -149,6 +152,16 @@ pub fn push_nameplates(
         if plate.discrete {
             push_bg(&mut verts.depth_tested, 0.25);
             push_text(&mut verts.depth_tested, 0.5, light);
+        } else if share_text {
+            // Eternal: the text once, as the depth-tested pass draws it; the
+            // see-through pass halves its alpha and has no light to differ.
+            // Half the vertices a tag wrote, every frame.
+            push_bg(&mut verts.see_through, 0.25);
+            let start = verts.shared.len();
+            push_text(&mut verts.shared, 1.0, emissive);
+            for vertex in &mut verts.shared[start..] {
+                vertex.flags |= SHARED_TAG_BIT;
+            }
         } else {
             push_bg(&mut verts.see_through, 0.25);
             push_text(&mut verts.see_through, 0.5, light);

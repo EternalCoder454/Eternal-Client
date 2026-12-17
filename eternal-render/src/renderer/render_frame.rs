@@ -515,6 +515,10 @@ impl Renderer {
                     anchor,
                     glyph_map,
                     nameplates,
+                    // A shader pack reads the vertex colours as they are.
+                    self.shader_pack
+                        .as_ref()
+                        .is_none_or(|(_, pack)| pack.is_none()),
                 );
                 let camera_position = self.camera_render_position();
                 pipelines::sign_text::push_signs(

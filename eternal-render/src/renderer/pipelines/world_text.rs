@@ -45,6 +45,9 @@ impl WorldTextVertex {
 const TEX_SHIFT: u32 = 16;
 const LIGHT_SHIFT: u32 = 18;
 const UNLIT_BIT: u32 = 1 << 26;
+/// Eternal: a name tag's text written once for both passes: the see-through
+/// pass draws it at half alpha, the depth-tested pass as written.
+pub const SHARED_TAG_BIT: u32 = 1 << 27;
 
 /// The vertex's `flags` for an atlas `layer`, a `tex` select (-1.0 none,
 /// 0.0 the grey atlas, 1.0 the colour one) and a light `lane`
@@ -77,6 +80,10 @@ fn pack_color(color: [f32; 4]) -> [u16; 4] {
 #[derive(Default)]
 pub struct WorldTextVertices {
     pub see_through: Vec<WorldTextVertex>,
+    /// Eternal: name tag text both passes draw ([`SHARED_TAG_BIT`]), laid
+    /// out between the two lists so each pass is one run of the buffer.
+    /// Empty under a shader pack, which reads vertex colours as they are.
+    pub shared: Vec<WorldTextVertex>,
     pub depth_tested: Vec<WorldTextVertex>,
 }
 
@@ -84,11 +91,12 @@ impl WorldTextVertices {
     /// Eternal: empties both lists, keeping their room for the next frame.
     pub fn clear(&mut self) {
         self.see_through.clear();
+        self.shared.clear();
         self.depth_tested.clear();
     }
 
     pub fn len(&self) -> usize {
-        self.see_through.len() + self.depth_tested.len()
+        self.see_through.len() + self.shared.len() + self.depth_tested.len()
     }
 }
 
@@ -109,6 +117,9 @@ pub struct WorldTextPipeline {
     index_buffer: Option<rhi::backend::Buffer>,
     see_through_counts: Vec<u32>,
     depth_tested_counts: Vec<u32>,
+    /// Eternal: where each frame's depth-tested run starts (the shared tag
+    /// text, which the see-through run also covers).
+    depth_tested_first: Vec<u32>,
     /// Eternal: each frame's runs of quads sharing a font page, see-through
     /// then depth-tested, for a shader pack's draw.
     runs: Vec<[Vec<TextRun>; 2]>,
@@ -239,6 +250,7 @@ impl WorldTextPipeline {
             index_buffer: Some(index_buffer),
             see_through_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
             depth_tested_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
+            depth_tested_first: vec![0; MAX_FRAMES_IN_FLIGHT],
             runs: (0..MAX_FRAMES_IN_FLIGHT)
                 .map(|_| Default::default())
                 .collect(),
@@ -326,25 +338,30 @@ impl WorldTextPipeline {
     /// room the last-pushed depth-tested quads are left out.
     pub fn prepare(&mut self, frame: usize, verts: &WorldTextVertices) {
         let see_through = verts.see_through.len();
-        let room = (MAX_WORLD_TEXT_VERTS - see_through) / QUAD_VERTS * QUAD_VERTS;
-        let depth_tested = &verts.depth_tested[..verts.depth_tested.len().min(room)];
-        self.see_through_counts[frame] = see_through as u32;
-        self.depth_tested_counts[frame] = depth_tested.len() as u32;
+        let room = |used: usize| (MAX_WORLD_TEXT_VERTS - used) / QUAD_VERTS * QUAD_VERTS;
+        let shared = &verts.shared[..verts.shared.len().min(room(see_through))];
+        let before_depth = see_through + shared.len();
+        let depth_tested = &verts.depth_tested[..verts.depth_tested.len().min(room(before_depth))];
+        self.see_through_counts[frame] = before_depth as u32;
+        self.depth_tested_first[frame] = see_through as u32;
+        self.depth_tested_counts[frame] = (shared.len() + depth_tested.len()) as u32;
         self.pack_drew[frame] = [false; 2];
         let [see_runs, depth_runs] = &mut self.runs[frame];
         text_runs(&verts.see_through, 0, see_runs);
-        text_runs(depth_tested, see_through as u32, depth_runs);
+        // A shader pack's lists: `shared` is empty under one.
+        text_runs(depth_tested, before_depth as u32, depth_runs);
         // Eternal: both straight into the mapped buffer, one after the
         // other, where they were first copied into one list.
         let buffer = &mut self.vertex_buffers[frame];
         if see_through > 0 {
             buffer.write(bytemuck::cast_slice(&verts.see_through));
         }
+        let size = std::mem::size_of::<WorldTextVertex>();
+        if !shared.is_empty() {
+            buffer.write_at(see_through * size, bytemuck::cast_slice(shared));
+        }
         if !depth_tested.is_empty() {
-            buffer.write_at(
-                see_through * std::mem::size_of::<WorldTextVertex>(),
-                bytemuck::cast_slice(depth_tested),
-            );
+            buffer.write_at(before_depth * size, bytemuck::cast_slice(depth_tested));
         }
     }
 
@@ -471,7 +488,8 @@ impl WorldTextPipeline {
                 0,
                 &[self.camera_sets[frame], self.font_set, self.lightmap_set],
             );
-            pass.draw_indexed(indices(depth_count), 1, indices(see_count), 0, 0);
+            let first = self.depth_tested_first[frame];
+            pass.draw_indexed(indices(depth_count), 1, indices(first), 0, 0);
         }
     }
 

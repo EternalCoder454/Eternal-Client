@@ -36,6 +36,11 @@ void main() {
     v_tex = tex_select;
     v_fog_color = fog_color.rgb;
 #ifdef IS_SEE_THROUGH
+    // Eternal: a name tag's text shared with the depth-tested pass, which
+    // draws it at full alpha (`SHARED_TAG_BIT`).
+    if ((flags & (1u << 27)) != 0u) {
+        color.a *= 0.5;
+    }
     v_color = color;
     v_fog = 0.0;
 #else
