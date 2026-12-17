@@ -36,6 +36,14 @@ pub enum ContextError {
         error: vk::Error,
     },
 
+    /// Eternal: a named step after the instance failed, so a tester's log
+    /// says where (a bare `ErrorOutOfHostMemory` says nothing).
+    #[error("{step} failed: {error}")]
+    Step {
+        step: &'static str,
+        error: vk::Error,
+    },
+
     #[error("allocator error: {0}")]
     Allocator(#[from] pomme_gpu_allocator::AllocationError),
 
@@ -99,9 +107,13 @@ impl Context {
     pub fn new(window: &Window) -> Result<Self, ContextError> {
         #[cfg(vulkan_loaded)]
         pyronyx::load()?;
+        // Eternal: any failure of the system's driver falls back, not only
+        // a missing one: in Windows Sandbox with a virtual GPU, NVIDIA's
+        // driver makes an instance and then fails at the device.
         let error = match Self::create(window) {
-            Err(error @ (ContextError::NoDriver { .. } | ContextError::NoSuitableGpu)) => error,
-            other => return other,
+            Err(error @ ContextError::HandleError(_)) => return Err(error),
+            Err(error) => error,
+            ok => return ok,
         };
         // Each bundled driver alone, Dozen first: one that can't run the
         // renderer here (Dozen reports Vulkan 1.1 on some adapters) gives
@@ -119,7 +131,10 @@ impl Context {
             // SAFETY: the renderer starts before any other thread reads the
             // environment. The loader reads this at instance creation and
             // lists only this driver.
-            unsafe { std::env::set_var("VK_DRIVER_FILES", &driver) };
+            unsafe {
+                std::env::set_var("VK_DRIVER_FILES", &driver);
+                std::env::set_var("VK_LOADER_LAYERS_DISABLE", NO_IMPLICIT_LAYERS);
+            }
             match Self::create(window) {
                 Ok(context) => return Ok(context),
                 Err(error) => last = error,
@@ -216,7 +231,13 @@ impl Context {
             vk::DebugUtilsMessengerEXT::null()
         };
 
-        let surface = window_surface(&instance, window)?;
+        let surface = window_surface(&instance, window).map_err(|error| match error {
+            ContextError::Vulkan(error) => ContextError::Step {
+                step: "Creating the window's Vulkan surface",
+                error,
+            },
+            other => other,
+        })?;
 
         let (physical_device, graphics_family, present_family) =
             pick_physical_device(&instance, surface)?;
@@ -403,7 +424,11 @@ impl Context {
                 .next(&mut present_wait_features);
         }
 
-        let device = unsafe { physical_device.create_device(&device_info, None, &instance)? };
+        let device = unsafe { physical_device.create_device(&device_info, None, &instance) }
+            .map_err(|error| ContextError::Step {
+                step: "Creating the Vulkan device",
+                error,
+            })?;
 
         let graphics_queue = unsafe { device.get_device_queue(graphics_family, 0) };
         let present_queue = unsafe { device.get_device_queue(present_family, 0) };
@@ -436,7 +461,12 @@ impl Context {
             queue_family_index: graphics_family,
             ..Default::default()
         };
-        let command_pool = device.create_command_pool(&pool_info, None)?;
+        let command_pool = device
+            .create_command_pool(&pool_info, None)
+            .map_err(|error| ContextError::Step {
+                step: "Creating the command pool",
+                error,
+            })?;
 
         Ok(Self {
             instance,
@@ -525,6 +555,11 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// Eternal: the loader's setting that skips the layers it would otherwise
+/// load into every Vulkan program (overlays, the system GPU vendor's own
+/// layers), which can fail where that vendor's driver does.
+const NO_IMPLICIT_LAYERS: &str = "~implicit~";
+
 /// Eternal: the argument the game runs itself with to check one driver
 /// ([`probe_driver`]); `main` looks for it before anything else.
 pub const PROBE_ARG: &str = "--probe-vulkan-driver";
@@ -536,6 +571,7 @@ fn probe_in_child(driver: &std::path::Path) -> Result<(), String> {
     let mut child = std::process::Command::new(exe)
         .arg(PROBE_ARG)
         .env("VK_DRIVER_FILES", driver)
+        .env("VK_LOADER_LAYERS_DISABLE", NO_IMPLICIT_LAYERS)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
