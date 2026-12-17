@@ -280,7 +280,8 @@ blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
     everywhere. Solid terrain gets the same depth pre-pass (2026-12-16,
     `pack_world.rs`, `solid_prepass`), so its early-depth shading runs once
     per visible pixel: Complementary at 4K, terrain 0.03-0.06 ms less in
-    four of four runs. Skipped for a pack fading chunks out. The cutout pair
+    four of four runs. A pack fading chunks out gets it for the near band
+    only. The cutout pair
     needs no split: its depth pre-pass runs the
     program's own discards. At 4K with Complementary (`perf/
     user_settings_pack`), terrain went from 1.70/1.74 ms with the late test

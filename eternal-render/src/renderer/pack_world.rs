@@ -224,15 +224,15 @@ impl Renderer {
                     // pre-pass pipeline (alpha reference 0 here), so the
                     // early-depth shading below runs once per visible pixel:
                     // Complementary at 4K, terrain 0.03-0.06 ms less in every
-                    // run. Not for a pack fading chunks out, whose far band
-                    // discards pixels this depth would already hide behind.
+                    // run. A pack fading chunks out gets it for the near band
+                    // only, the sections its fade never discards in.
                     if layer == Layer::Solid
                         && solid_prepass
-                        && !binding.fades
                         && let Some((pre, _)) = binding.cutout
                     {
                         pass.set_pipeline(&pre);
-                        chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
+                        let near = if binding.fades { Band::Near } else { Band::All };
+                        chunks.draw_band_with(&pass, frame, layer, view, near, &mut |id, v| {
                             pack.bind_arena(device, &pass, id, v)
                         });
                         moving_blocks.draw(&pass, frame, layer, &mut |id, v| {
