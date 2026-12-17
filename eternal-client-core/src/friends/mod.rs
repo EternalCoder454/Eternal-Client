@@ -10,6 +10,7 @@
 pub mod chat;
 pub mod eternal;
 pub mod mojang;
+pub mod p2p;
 pub mod relay_bridge;
 pub mod sharing;
 

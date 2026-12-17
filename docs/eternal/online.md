@@ -133,3 +133,27 @@ builds send nothing without it, and skip the first-start question.
 Tests: `telemetry` unit tests (options default off, scrubbing, the
 histogram's average and 1% low, a real POST of an envelope to a local
 listener), the consent screen's row flips.
+
+## Networking speed-ups (2026-12-16)
+
+- **Outbound packets** (`eternal-net-client/src/net/frame.rs`): framed
+  straight into the writer's buffer (`pack_into`), compressed by one reused
+  zlib state per thread at level 4 (about twice as fast as 6, near the same
+  size). The compressor resumes mid-input when its first buffer is too
+  small (test: a 1 MiB random packet).
+- **Connecting** (`resolve.rs`): IPv4 and IPv6 candidates interleaved
+  (RFC 8305), attempts staggered 150 ms, sockets with `TCP_NODELAY`,
+  keepalive and 256 KiB buffers.
+- **Relay bridge** (`friends/relay_bridge.rs`): frames sliced from one read
+  buffer without copies, up to 32 frames / 128 KiB per write, 64 KiB copy
+  buffers for guests, tuned sockets. Checked live with
+  `examples/relay_e2e.rs`.
+- **Open to LAN / shared worlds** (`pomme-singleplayer/src/lan.rs`, SteelMC
+  `steel-login`, `steel-protocol`): a dual-stack listener (IPv6 and IPv4),
+  and TCP guests negotiate vanilla compression (threshold 256) while the
+  host's in-process pipe stays uncompressed; broadcast packets are
+  re-framed per guest.
+- **Direct connections** (`friends/p2p.rs`): groundwork, not wired:
+  finding this host's global IPv6 and LAN address, STUN, NAT mapping and
+  UDP hole punching, plus `relay_bridge::connect_direct_or_relay`. Using it
+  needs the friends server to pass these addresses between friends.

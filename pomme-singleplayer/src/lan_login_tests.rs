@@ -87,6 +87,7 @@ struct Wire {
     stream: TcpStream,
     enc: Option<Enc>,
     dec: Option<Dec>,
+    compressed: bool,
 }
 
 impl Wire {
@@ -98,6 +99,7 @@ impl Wire {
             stream,
             enc: None,
             dec: None,
+            compressed: false,
         }
     }
 
@@ -142,7 +144,21 @@ impl Wire {
         let frame = tokio::time::timeout(Duration::from_secs(20), self.frame())
             .await
             .expect("the server answers");
-        login::read_frame(&frame).expect("a login packet")
+        let payload = if self.compressed {
+            // Skip the uncompressed-length varint (0 for short login packets).
+            let mut pos = 0usize;
+            while pos < frame.len() {
+                let b = frame[pos];
+                pos += 1;
+                if b & 0x80 == 0 {
+                    break;
+                }
+            }
+            &frame[pos..]
+        } else {
+            &frame[..]
+        };
+        login::read_frame(payload).expect("a login packet")
     }
 }
 
@@ -210,7 +226,11 @@ async fn log_in(port: u16, name: &str) -> (Outcome, bool) {
             LoginPacket::Disconnect(reason) => {
                 return (Outcome::Kicked(reason.to_string()), encrypted);
             }
-            LoginPacket::Compression(_) => {}
+            LoginPacket::Compression(threshold) => {
+                if threshold >= 0 {
+                    wire.compressed = true;
+                }
+            }
             other => panic!("unexpected login packet {other:?}"),
         }
     }
@@ -266,6 +286,7 @@ fn lan_login_guests_follow_the_hosts_account() {
             GuestLogin {
                 online: true,
                 auth_server: Some(mock),
+                compression: Some(steel_core::config::CompressionInfo::default()),
             },
         )
         .expect("opens to LAN");

@@ -111,9 +111,9 @@ impl RawWriter {
     /// unsent bytes without touching the socket. Whoever queues must
     /// [`flush`](Self::flush) before waiting on anything.
     pub fn queue(&mut self, packet: &[u8]) -> io::Result<()> {
-        let wire = frame::pack(packet, self.compression_threshold).map_err(io::Error::other)?;
         let start = self.pending.len();
-        self.pending.extend_from_slice(&wire);
+        frame::pack_into(packet, self.compression_threshold, &mut self.pending)
+            .map_err(io::Error::other)?;
         if let Some(cipher) = &mut self.enc_cipher {
             crypt::encrypt(cipher, &mut self.pending[start..]);
         }

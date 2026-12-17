@@ -184,12 +184,39 @@ async fn resolve_uncached(server: &ServerAddr) -> Result<Vec<SocketAddr>, Resolv
     }
     candidates.extend(extra);
 
-    // IPv4 before IPv6 (stable, so the SRV-correct entries stay ahead),
-    // deduped.
-    candidates.sort_by_key(SocketAddr::is_ipv6);
+    // Dedup while preserving SRV priority, then interleave IPv4 and IPv6
+    // (IPv4 first for NAT64 safety, then alternating families per RFC 8305 so a
+    // dead IPv4 pool doesn't delay trying reachable IPv6).
     let mut seen = HashSet::new();
     candidates.retain(|a| seen.insert(*a));
-    Ok(candidates)
+    Ok(interleave_families(candidates))
+}
+
+fn interleave_families(candidates: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let (v4, v6): (Vec<_>, Vec<_>) = candidates.into_iter().partition(SocketAddr::is_ipv4);
+    let mut out = Vec::with_capacity(v4.len() + v6.len());
+    let mut i4 = v4.into_iter();
+    let mut i6 = v6.into_iter();
+    loop {
+        match (i4.next(), i6.next()) {
+            (Some(a), Some(b)) => {
+                out.push(a);
+                out.push(b);
+            }
+            (Some(a), None) => {
+                out.push(a);
+                out.extend(i4);
+                break;
+            }
+            (None, Some(b)) => {
+                out.push(b);
+                out.extend(i6);
+                break;
+            }
+            (None, None) => break,
+        }
+    }
+    out
 }
 
 /// Push `addr`, preceded by its embedded IPv4 if it's a NAT64-mapped IPv6
@@ -302,7 +329,10 @@ pub async fn handshake(
 /// Eternal: how long a connect attempt runs alone before the next candidate
 /// starts alongside it (RFC 8305 "Happy Eyeballs"), rather than waiting out
 /// a dead address's full timeout first.
-const ATTEMPT_STAGGER: Duration = Duration::from_millis(250);
+const ATTEMPT_STAGGER: Duration = Duration::from_millis(150);
+/// Target OS TCP socket buffer size (256 KiB) so high-latency connections ramp
+/// chunk downloads immediately without stalling on small default windows.
+const SOCKET_BUF_BYTES: u32 = 256 * 1024;
 
 /// A TCP connection to the first of `server`'s candidates that answers,
 /// attempts staggered by [`ATTEMPT_STAGGER`] and each bounded by 5s.
@@ -320,24 +350,32 @@ pub async fn open_stream(server: &ServerAddr) -> Result<TcpStream, ConnectError>
     Ok(stream)
 }
 
+async fn connect_tuned(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    let socket = match addr {
+        SocketAddr::V4(_) => tokio::net::TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => tokio::net::TcpSocket::new_v6()?,
+    };
+    let _ = socket.set_nodelay(true);
+    let _ = socket.set_keepalive(true);
+    let _ = socket.set_recv_buffer_size(SOCKET_BUF_BYTES);
+    let _ = socket.set_send_buffer_size(SOCKET_BUF_BYTES);
+    socket.connect(addr).await
+}
+
 async fn race_connect(candidates: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAddr)> {
     // Dropped on return, which aborts the attempts still running.
     let mut attempts = tokio::task::JoinSet::new();
     for (i, &addr) in candidates.iter().enumerate() {
         attempts.spawn(async move {
             tokio::time::sleep(ATTEMPT_STAGGER * i as u32).await;
-            let result = match tokio::time::timeout(
-                Duration::from_secs(5),
-                TcpStream::connect(addr),
-            )
-            .await
-            {
-                Ok(result) => result,
-                Err(_) => Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "connect timed out",
-                )),
-            };
+            let result =
+                match tokio::time::timeout(Duration::from_secs(5), connect_tuned(addr)).await {
+                    Ok(result) => result,
+                    Err(_) => Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "connect timed out",
+                    )),
+                };
             (addr, result)
         });
     }

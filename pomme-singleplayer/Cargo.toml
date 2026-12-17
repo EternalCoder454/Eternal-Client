@@ -17,6 +17,7 @@ steel-utils = { path = "../third_party/SteelMC/steel-utils" }
 steel-worldgen = { path = "../third_party/SteelMC/steel-worldgen" }
 eternal-server-plugin-api = { path = "../eternal-server-plugin-api" }
 libloading = "0.9"
+socket2 = "0.6"
 tokio = { workspace = true }
 tokio-util = { version = "0.7", features = ["rt"] }
 toml = "1.2"

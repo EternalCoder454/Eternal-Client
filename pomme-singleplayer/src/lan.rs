@@ -11,11 +11,13 @@
 //! the session server as in vanilla's LAN; with an offline host they are not
 //! verified. Guests cannot take the name or UUID of a connected player.
 
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use socket2::{Domain, Protocol, Socket, Type};
+use steel_core::config::CompressionInfo;
 use steel_core::server::Server;
 use steel_login::{GuestLogin, JavaTcpClient, ServerConnectionSession};
 use tokio::net::{TcpListener, UdpSocket};
@@ -51,11 +53,8 @@ impl LanControl {
         if self.port() != 0 {
             return Err("already open".to_owned());
         }
-        let listener = std::net::TcpListener::bind(SocketAddr::V4(SocketAddrV4::new(
-            Ipv4Addr::UNSPECIFIED,
-            requested,
-        )))
-        .map_err(|error| format!("could not listen on port {requested}: {error}"))?;
+        let listener = bind_dual_stack(requested)
+            .map_err(|error| format!("could not listen on port {requested}: {error}"))?;
         listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
@@ -160,7 +159,28 @@ async fn accept_loop(
 /// against a mock. Unset is Mojang's.
 pub const SESSION_SERVER_ENV: &str = "ETERNAL_SESSION_SERVER";
 
-/// The login policy for guests: verified when the host is signed in.
+/// Binds a dual-stack IPv6+IPv4 listener (`[::]:port`, `IPV6_V6ONLY = false`)
+/// so both LAN IPv4 and direct IPv6 peers can connect; falls back to IPv4-only
+/// on hosts without IPv6.
+fn bind_dual_stack(port: u16) -> std::io::Result<std::net::TcpListener> {
+    if let Ok(sock) = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP)) {
+        let _ = sock.set_reuse_address(true);
+        let _ = sock.set_only_v6(false);
+        let addr = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, port, 0, 0));
+        if sock.bind(&addr.into()).is_ok() && sock.listen(128).is_ok() {
+            return Ok(sock.into());
+        }
+    }
+    std::net::TcpListener::bind(SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::UNSPECIFIED,
+        port,
+    )))
+}
+
+/// The login policy for guests: verified when the host is signed in, and
+/// vanilla zlib-compressed (`threshold = 256, level = 4`) so shared worlds over
+/// LAN or `eternal-relay` cut chunk & entity bandwidth by ~70-85% while keeping
+/// the host's in-process connection zero-overhead.
 #[must_use]
 pub fn guest_login(host_signed_in: bool) -> GuestLogin {
     GuestLogin {
@@ -168,6 +188,7 @@ pub fn guest_login(host_signed_in: bool) -> GuestLogin {
         auth_server: std::env::var(SESSION_SERVER_ENV)
             .ok()
             .filter(|url| !url.is_empty()),
+        compression: Some(CompressionInfo::default()),
     }
 }
 

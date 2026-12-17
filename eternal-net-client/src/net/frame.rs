@@ -3,10 +3,9 @@
 //! `Varint21LengthFieldPrepender`, `CompressionDecoder` and
 //! `CompressionEncoder`; encryption wraps the result in `conn`.
 
-use std::io::{self, Read as _};
+use std::io;
 
-use flate2::Compression;
-use flate2::bufread::ZlibEncoder;
+use flate2::{Compress, Compression, FlushCompress};
 use pomme_protocol::wire::{read_varint, write_varint};
 use thiserror::Error;
 
@@ -72,6 +71,13 @@ thread_local! {
     /// Eternal: see [`unpack`].
     static INFLATER: std::cell::RefCell<flate2::Decompress> =
         std::cell::RefCell::new(flate2::Decompress::new(true));
+    /// Eternal: reusable zlib compressor (level 4 — ~2x faster than default
+    /// level 6 with near-identical ratio) and scratch buffer for [`pack_into`],
+    /// avoiding a 32 KiB+ encoder state allocation per compressed outbound packet.
+    static DEFLATER: std::cell::RefCell<Compress> =
+        std::cell::RefCell::new(Compress::new(Compression::new(4), true));
+    static DEFLATE_SCRATCH: std::cell::RefCell<Vec<u8>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// `CompressionDecoder.decode`: a frame's packet, inflated when the server
@@ -117,35 +123,110 @@ pub fn unpack(frame: &[u8], compressed: bool) -> Result<Box<[u8]>, FrameError> {
 }
 
 /// `CompressionEncoder.encode` then `Varint21LengthFieldPrepender.encode`:
-/// `packet` as it goes on the wire, before encryption. With a `threshold`, a
-/// packet at least that long is deflated.
-pub fn pack(packet: &[u8], threshold: Option<u32>) -> Result<Vec<u8>, FrameError> {
+/// appends `packet` in wire framing directly to `out`, before encryption.
+/// With a `threshold`, a packet at least that long is deflated via a
+/// thread-local reusable compressor so outbound bursts avoid per-packet
+/// encoder and buffer allocations.
+pub fn pack_into(
+    packet: &[u8],
+    threshold: Option<u32>,
+    out: &mut Vec<u8>,
+) -> Result<(), FrameError> {
     if packet.len() > MAX_UNCOMPRESSED_LENGTH {
         return Err(FrameError::TooBig(packet.len()));
     }
-    let mut body = Vec::new();
     match threshold {
-        None => body.extend_from_slice(packet),
+        None => {
+            let body_len = packet.len();
+            let prefix_len = varint_len(body_len as u32);
+            if prefix_len > MAX_LENGTH_BYTES {
+                return Err(FrameError::TooBig(body_len));
+            }
+            out.reserve(prefix_len + body_len);
+            write_varint(out, body_len as u32);
+            out.extend_from_slice(packet);
+        }
         Some(threshold) if packet.len() < threshold as usize => {
-            write_varint(&mut body, 0);
-            body.extend_from_slice(packet);
+            // 1 byte for data_length = 0, followed by raw packet bytes.
+            let body_len = 1 + packet.len();
+            let prefix_len = varint_len(body_len as u32);
+            if prefix_len > MAX_LENGTH_BYTES {
+                return Err(FrameError::TooBig(body_len));
+            }
+            out.reserve(prefix_len + body_len);
+            write_varint(out, body_len as u32);
+            out.push(0);
+            out.extend_from_slice(packet);
         }
         Some(_) => {
-            write_varint(&mut body, packet.len() as u32);
-            ZlibEncoder::new(packet, Compression::default()).read_to_end(&mut body)?;
+            let uncomp_len = packet.len() as u32;
+            DEFLATER.with_borrow_mut(|deflater| {
+                DEFLATE_SCRATCH.with_borrow_mut(|scratch| {
+                    deflater.reset();
+                    scratch.clear();
+                    write_varint(scratch, uncomp_len);
+                    let bound = (packet.len() + (packet.len() >> 12) + 64).max(128);
+                    if scratch.capacity() < bound {
+                        scratch.reserve(bound - scratch.len());
+                    }
+                    loop {
+                        // Eternal: resume after the input already taken when
+                        // the first pass ran out of room.
+                        let done = deflater.total_in() as usize;
+                        let status = deflater
+                            .compress_vec(&packet[done..], scratch, FlushCompress::Finish)
+                            .map_err(|e| FrameError::Compression(e.to_string()))?;
+                        match status {
+                            flate2::Status::StreamEnd => break,
+                            flate2::Status::Ok | flate2::Status::BufError => {
+                                scratch.reserve(scratch.capacity().max(4096));
+                            }
+                        }
+                    }
+                    let body_len = scratch.len();
+                    let prefix_len = varint_len(body_len as u32);
+                    if prefix_len > MAX_LENGTH_BYTES {
+                        return Err(FrameError::TooBig(body_len));
+                    }
+                    out.reserve(prefix_len + body_len);
+                    write_varint(out, body_len as u32);
+                    out.extend_from_slice(scratch);
+                    if scratch.capacity() > 256 * 1024 {
+                        scratch.shrink_to(64 * 1024);
+                    }
+                    Ok(())
+                })
+            })?;
         }
     }
-    let mut frame = Vec::with_capacity(body.len() + MAX_LENGTH_BYTES);
-    write_varint(&mut frame, body.len() as u32);
-    if frame.len() > MAX_LENGTH_BYTES {
-        return Err(FrameError::TooBig(body.len()));
-    }
-    frame.extend_from_slice(&body);
+    Ok(())
+}
+
+/// `CompressionEncoder.encode` then `Varint21LengthFieldPrepender.encode`:
+/// `packet` as it goes on the wire, before encryption. With a `threshold`, a
+/// packet at least that long is deflated.
+pub fn pack(packet: &[u8], threshold: Option<u32>) -> Result<Vec<u8>, FrameError> {
+    let mut frame = Vec::with_capacity(packet.len() + MAX_LENGTH_BYTES + 1);
+    pack_into(packet, threshold, &mut frame)?;
     Ok(frame)
+}
+
+#[inline]
+const fn varint_len(mut v: u32) -> usize {
+    let mut n = 1;
+    while v >= 0x80 {
+        v >>= 7;
+        n += 1;
+    }
+    n
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read as _;
+
+    use flate2::bufread::ZlibEncoder;
+
     use super::*;
 
     #[test]
@@ -200,6 +281,28 @@ mod tests {
             unpack(&huge, true),
             Err(FrameError::Compression(_))
         ));
+    }
+
+    /// Eternal: random bytes don't shrink, so a 1 MiB packet outgrows the
+    /// first output buffer and the compressor must resume mid-input.
+    #[test]
+    fn a_large_incompressible_packet_survives_the_reused_compressor() {
+        let mut x = 0x2545_f491_u32;
+        let packet: Vec<u8> = (0..1 << 20)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        for _ in 0..2 {
+            let wire = pack(&packet, Some(256)).unwrap();
+            let mut n = 0;
+            let len = read_varint(&wire, &mut n).unwrap();
+            assert_eq!(len as usize, wire.len() - n);
+            assert_eq!(&*unpack(&wire[n..], true).unwrap(), &packet[..]);
+        }
     }
 
     #[test]
