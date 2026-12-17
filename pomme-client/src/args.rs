@@ -30,6 +30,11 @@ pub struct LaunchArgs {
     #[arg(long)]
     pub account: Option<String>,
 
+    /// Eternal: plays as the stored Microsoft account in a dev or harness
+    /// build too, which otherwise plays offline (for timing on real servers).
+    #[arg(long)]
+    pub signed_in: bool,
+
     /// Passed by the old launcher, which keeps its own copies of the client
     /// up to date; it turns off the client's own update.
     #[arg(long)]

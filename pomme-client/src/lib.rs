@@ -246,7 +246,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         args.access_token,
         // Eternal: a harness build plays as its script's offline player
         // even when optimized, so timing runs can use a release build.
-        cfg!(not(debug_assertions)) && !cfg!(feature = "test-harness"),
+        (cfg!(not(debug_assertions)) && !cfg!(feature = "test-harness")) || args.signed_in,
         cfg!(mobile),
     );
 
