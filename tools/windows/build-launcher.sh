@@ -75,7 +75,11 @@ export GPUI_SHADERS_DIR="$work/shaders"
 export RC_x86_64_pc_windows_gnu="$work/windres"
 export CFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
 export CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
-(cd "$repo/eternal-launcher" && cargo zigbuild --release --target x86_64-pc-windows-gnu)
+# Under a memory cap: running out kills the build, not the desktop.
+cap=()
+command -v systemd-run >/dev/null && cap=(systemd-run --user --scope -q \
+    -p MemoryMax="${BUILD_MEM_MAX:-12G}" -p MemorySwapMax=0)
+(cd "$repo/eternal-launcher" && "${cap[@]}" cargo zigbuild --release --target x86_64-pc-windows-gnu)
 exe="$repo/eternal-launcher/target/x86_64-pc-windows-gnu/release/eternal-launcher.exe"
 
 echo "== The installer"

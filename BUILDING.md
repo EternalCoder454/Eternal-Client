@@ -160,10 +160,28 @@ To publish one from a clean checkout of the commit:
 tools/eternal-release.sh 0.2.0 26.4
 ```
 
-It builds Linux and Windows (zig and `cargo-zigbuild` for the latter),
-packs `eternal-client-linux-x64.zip`, `eternal-client-windows-x64.zip`,
-the Windows installer `EternalClient-Setup.msi` and `sha256sums.txt`, tags
-and pushes `eternal-v0.2.0+26.4`, and creates the release with them.
+It builds Linux and Windows with zig and `cargo-zigbuild`, tags and pushes
+`eternal-v0.2.0+26.4`, and creates the release on the repository's Releases
+page with:
+
+| File | For |
+|---|---|
+| `EternalClient-Setup.msi` | Windows players: the launcher's installer |
+| `eternal-client_<version>_amd64.deb` | Debian, Ubuntu, Mint, Pop!_OS |
+| `eternal-client-<version>-1.x86_64.rpm` | Fedora, openSUSE, RHEL-likes |
+| `eternal-client-linux-x64.tar.gz` | any other distro: unpack, `./install.sh` (per user, no root) |
+| `eternal-client-{linux,windows}-x64.zip` | the game itself, which launchers and older builds update from |
+| `sha256sums.txt` | checksums the updater checks against |
+
+Linux builds link against glibc 2.31 (`x86_64-unknown-linux-gnu.2.31`), so
+they need only glibc 2.30: Ubuntu 20.04, Debian 11, RHEL 9 and anything
+newer. Beyond glibc they need libudev and libdbus (the game) and libxcb and
+libxkbcommon (the launcher), which every desktop distro has, systemd or
+not, plus a Vulkan driver. OpenAL is embedded, so the game is one file.
+`tools/linux/package.sh <version> <launcher>` makes the three Linux
+packages alone (needs `ar` and `rpmbuild`). Each build runs under a
+12 GB memory cap (`systemd-run`, `BUILD_MEM_MAX`): an LTO link that runs out
+is killed instead of freezing the desktop.
 
 Windows players install with `EternalClient-Setup.msi`: it puts the
 launcher in Program Files with Start Menu and Desktop shortcuts, and the
