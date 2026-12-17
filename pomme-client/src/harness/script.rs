@@ -823,6 +823,12 @@ struct FrameSample {
     interval_ms: f32,
     frame_ms: f32,
     fence_ms: f32,
+    /// Eternal: the CPU split, for frames the GPU doesn't limit: the whole
+    /// `update_game` (render included), and the render's acquire and present.
+    update_ms: f32,
+    acquire_ms: f32,
+    present_ms: f32,
+    net_ms: f32,
     gpu: Vec<(&'static str, f32)>,
     sections: u32,
     triangles: u32,
@@ -875,7 +881,7 @@ fn summarize(samples: &[FrameSample]) -> String {
         / samples.len() as f32)
         .sqrt();
     format!(
-        "{} frames: {:.1} fps, 1% low {:.1} fps, max {:.1} ms, sd {interval_sd:.2} ms; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles",
+        "{} frames: {:.1} fps, 1% low {:.1} fps, max {:.1} ms, sd {interval_sd:.2} ms; encode {:.2} ms, gpu wait {:.2} ms{gpu}; {:.0} sections, {:.0}k triangles; cpu: update {:.2} ms (acquire {:.2}, present {:.2}, net {:.2}), outside {:.2} ms",
         samples.len(),
         1000.0 / mean(|s| s.interval_ms),
         1000.0 / low,
@@ -884,6 +890,13 @@ fn summarize(samples: &[FrameSample]) -> String {
         mean(|s| s.fence_ms),
         mean(|s| s.sections as f32),
         mean(|s| s.triangles as f32) / 1000.0,
+        mean(|s| s.update_ms),
+        mean(|s| s.acquire_ms),
+        mean(|s| s.present_ms),
+        mean(|s| s.net_ms),
+        // `update_ms` is the previous frame's, but over a run the means line
+        // up.
+        (mean_interval - mean(|s| s.update_ms)).max(0.0),
     )
 }
 
@@ -1017,12 +1030,18 @@ impl Script {
             },
             Step::FrameTimes(duration) => {
                 let now = Instant::now();
-                if let (Some(last), AppPhase::InGame { gfx, .. }) = (self.last_frame, &*phase) {
+                if let (Some(last), AppPhase::InGame { gfx, game, .. }) = (self.last_frame, &*phase)
+                {
                     let timings = gfx.renderer.last_timings();
+                    let phases = game.last_update_phases;
                     self.samples.push(FrameSample {
                         interval_ms: (now - last).as_secs_f32() * 1000.0,
                         frame_ms: timings.frame_ms,
                         fence_ms: timings.fence_ms,
+                        update_ms: phases.update_ms,
+                        acquire_ms: timings.acquire_ms,
+                        present_ms: timings.present_ms,
+                        net_ms: phases.net_decode_ms,
                         gpu: timings.gpu.clone(),
                         sections: timings.sections,
                         triangles: timings.triangles,
@@ -1921,6 +1940,10 @@ wait_ms = 1"
                 interval_ms: if i < 2 { 50.0 } else { 10.0 },
                 frame_ms: 1.0,
                 fence_ms: 0.5,
+                update_ms: 4.0,
+                acquire_ms: 0.25,
+                present_ms: 0.5,
+                net_ms: 0.125,
                 gpu: if i % 2 == 0 {
                     vec![("chunks", 0.25), ("distant", 0.5)]
                 } else {
@@ -1932,7 +1955,7 @@ wait_ms = 1"
             .collect();
         assert_eq!(
             summarize(&samples),
-            "200 frames: 96.2 fps, 1% low 20.0 fps, max 50.0 ms, sd 3.98 ms; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles"
+            "200 frames: 96.2 fps, 1% low 20.0 fps, max 50.0 ms, sd 3.98 ms; encode 1.00 ms, gpu wait 0.50 ms; gpu 1.00 ms: chunks 0.50, distant 0.50; 10 sections, 2k triangles; cpu: update 4.00 ms (acquire 0.25, present 0.50, net 0.12), outside 6.40 ms"
         );
     }
 }
