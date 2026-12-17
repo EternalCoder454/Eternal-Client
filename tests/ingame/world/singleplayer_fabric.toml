@@ -89,6 +89,30 @@ chat = "/spark"
 expect = { chat = "spark v" }
 timeout_ms = 10000
 
+# Eternal: the default mods are in, and /mods lists them (Paper's
+# /plugins for Fabric).
+[[step]]
+chat = "/mods"
+
+[[step]]
+expect = { chat = "Server Mods (" }
+timeout_ms = 10000
+
+[[step]]
+expect = { chat = "Lithium" }
+timeout_ms = 10000
+
+[[step]]
+expect = { chat = "ModernFix" }
+timeout_ms = 10000
+
+[[step]]
+chat = "/mods lithium"
+
+[[step]]
+expect = { chat = "Authors: JellySquid" }
+timeout_ms = 10000
+
 [[step]]
 screenshot = "after_chat"
 keep_chat = true

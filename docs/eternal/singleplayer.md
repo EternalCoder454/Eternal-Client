@@ -27,12 +27,40 @@ bundled: the server and the Java it needs are downloaded on first use into
   and Modrinth add-ons (`addons.rs`: server-side mods for Fabric,
   `server_side` required/optional and `client_side` optional/unsupported;
   plugins for Paper).
-- **spark preinstalled** (2026-12-16): a Fabric world's first start puts in
-  spark (the profiler, `/spark`) and the Fabric API it needs from Modrinth
-  (`addons::install_defaults`). It's recorded in `eternal-server.json`
-  (`defaults_installed`) once both went in, so one the player removes later
-  stays removed; a failed one (offline) is tried again at the next start.
+- **Default Fabric mods** (2026-12-16): a bare, fast server. A Fabric
+  world's server gets, from Modrinth (`addons::DEFAULTS`,
+  `install_defaults`): Fabric API, spark (`/spark`), Lithium, FerriteCore,
+  C2ME and ModernFix-mVUS (ModernFix's 26.x build). Checked together on a
+  Fabric 26.4 server (starts in about 6 s). Moonrise is left out (unstable,
+  conflicts with Lithium and C2ME), and so is anything that changes how the
+  game plays (ServerCore, Alternate Current), though the add-on browser has
+  them. Each default is recorded once in `eternal-server.json`
+  (`defaults_given`), so one the player removes stays removed, a default
+  added later reaches existing worlds, and one with no build for the
+  world's version is skipped; a failed download (offline) is retried next
+  start. Worlds from before keep `defaults_installed` for the first two.
   Paper bundles its own spark, and Pumpkin and SteelMC run no Java mods.
+- **`/mods`** (Fabric): Paper's `/plugins` for Fabric. Lists the server's
+  mods (top level only; not the game, Java or the loader); hover a name for
+  its version, authors and description, click it for `/mods <id>`: ID,
+  authors, description, license, bundled libraries, and clickable website,
+  source and issue links. Source in `server-mods/eternal-mods-command/`
+  (Java, compiled straight against the unobfuscated 26.x server jar by its
+  `build.sh`); the 6 KB jar is embedded in the client
+  (`eternal-localserver/assets/`, `tuning.rs`) and written into `mods/` at
+  each start. 26.x checks command arguments and suggestions, so it uses the
+  game's `StringArgument` and `ServerOnlyCustomSuggestion`.
+- **Server tuning** (`tuning.rs`, `world.rs`, `process.rs`): new worlds'
+  Java arguments are G1 tuned for a game server (Paper's recommended
+  "Aikar's flags", checked on Java 25); worlds still on the old default
+  move to them, edited ones are kept. `sync-chunk-writes=false` (chunks
+  saved in the background, as vanilla singleplayer does) unless the server
+  already chose. Paper, once its config exists: `optimize-explosions`,
+  hopper `disable-move-event` and `prevent-moving-into-unloaded-chunks` on,
+  applied once (`.server/.eternal-tuned`) so a setting the player changes
+  back stays theirs.
+- **Create World plays the world** (vanilla `CreateWorldScreen.onCreate`):
+  creating goes straight in; the world list stays behind it.
   Until this date no server mod or plugin installed at all: the Modrinth
   downloader (`eternal_modrinth::install`) took only `.zip` names, written
   for resource packs; add-ons now download with `download_with(.., ".jar")`,

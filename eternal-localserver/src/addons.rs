@@ -97,34 +97,69 @@ pub fn install(
     Ok(())
 }
 
-/// Eternal: what a new Fabric world's server comes with, as Modrinth
-/// project id and title: spark (the profiler, `/spark`) and the Fabric API
-/// it needs.
-pub const DEFAULTS: [(&str, &str); 2] = [("P7dR8mSH", "Fabric API"), ("l6YH9Als", "spark")];
+/// Eternal: what a Fabric world's server comes with, as Modrinth project
+/// id and title: a bare server that runs fast. spark (the profiler,
+/// `/spark`) and the Fabric API it needs; Lithium (game logic, same
+/// results as vanilla), FerriteCore (memory), C2ME (chunk loading and
+/// generation on all cores) and ModernFix-mVUS (startup and memory, the
+/// ModernFix build for 26.x). Picked to work together; Moonrise and
+/// ScalableLux are left out (Moonrise conflicts with Lithium and C2ME).
+pub const DEFAULTS: [(&str, &str); 6] = [
+    ("P7dR8mSH", "Fabric API"),
+    ("l6YH9Als", "spark"),
+    ("gvQqBUqZ", "Lithium"),
+    ("uXXizFIs", "FerriteCore"),
+    ("VSNURh3q", "C2ME"),
+    ("TjSm1wrD", "ModernFix-mVUS"),
+];
 
-/// Eternal: installs [`DEFAULTS`] the first time a Fabric world's server
-/// starts, recording that in `world` (saved by the caller) once all went
-/// in. One that failed (offline, or no build for this version) is tried
-/// again at the next start; the rest stay.
+/// The first two defaults, given to worlds made before
+/// [`WorldServer::defaults_given`] existed.
+const FIRST_DEFAULTS: [&str; 2] = ["P7dR8mSH", "l6YH9Als"];
+
+/// The defaults `world` hasn't been given yet (none for other servers).
+pub fn pending_defaults(world: &WorldServer) -> Vec<(&'static str, &'static str)> {
+    if world.kind != ServerKind::Fabric {
+        return Vec::new();
+    }
+    DEFAULTS
+        .into_iter()
+        .filter(|(id, _)| {
+            !world.defaults_given.iter().any(|g| g == id)
+                && !(world.defaults_installed && FIRST_DEFAULTS.contains(id))
+        })
+        .collect()
+}
+
+/// Eternal: installs the [`pending_defaults`] of a Fabric world's server
+/// when it starts, recording each in `world` (saved by the caller). One
+/// with no build for this game version is recorded as given and skipped;
+/// one that failed to download (offline) is tried again next start.
+/// Returns what didn't go in, in words.
 pub fn install_defaults(
     world: &mut WorldServer,
     world_dir: &Path,
     progress: &Arc<Progress>,
 ) -> Vec<String> {
-    if world.defaults_installed || world.kind != ServerKind::Fabric {
-        return Vec::new();
-    }
-    let mut failed = Vec::new();
-    for (project_id, title) in DEFAULTS {
+    let mut notes = Vec::new();
+    for (project_id, title) in pending_defaults(world) {
         if world.addons.iter().any(|a| a.project_id == project_id) {
+            world.defaults_given.push(project_id.to_owned());
             continue;
         }
-        if let Err(e) = install(world, world_dir, project_id, title, progress) {
-            failed.push(format!("{title}: {e}"));
+        match eternal_modrinth::client::versions_for(project_id, &world.version, "fabric") {
+            Ok(versions) if versions.is_empty() => {
+                notes.push(format!("{title}: no build for {} yet", world.version));
+                world.defaults_given.push(project_id.to_owned());
+            }
+            Ok(_) => match install(world, world_dir, project_id, title, progress) {
+                Ok(()) => world.defaults_given.push(project_id.to_owned()),
+                Err(e) => notes.push(format!("{title}: {e}")),
+            },
+            Err(e) => notes.push(format!("{title}: {e}")),
         }
     }
-    world.defaults_installed = failed.is_empty();
-    failed
+    notes
 }
 
 /// Removes an add-on's file and its record.
@@ -145,24 +180,59 @@ mod tests {
 
     #[test]
     fn only_fabric_worlds_get_the_defaults() {
-        let dir = std::env::temp_dir().join("eternal-defaults-test");
-        let progress = Arc::new(Progress::default());
         for kind in [ServerKind::Paper, ServerKind::Steel] {
-            let mut world = WorldServer {
+            let world = WorldServer {
                 kind,
                 ..WorldServer::default()
             };
-            assert!(install_defaults(&mut world, &dir, &progress).is_empty());
-            assert!(world.addons.is_empty() && !world.defaults_installed);
+            assert!(pending_defaults(&world).is_empty());
         }
-        // Once in, never again, even with one removed since.
+        let world = WorldServer::default();
+        assert_eq!(pending_defaults(&world).len(), DEFAULTS.len());
+    }
+
+    /// Downloads the defaults from Modrinth into a temporary 26.4 world:
+    /// `cargo test -p eternal-localserver -- --ignored installs_the_defaults`.
+    #[test]
+    #[ignore = "downloads from Modrinth"]
+    fn installs_the_defaults_from_modrinth() {
+        let dir = std::env::temp_dir().join(format!("eternal-defaults-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let mut world = WorldServer {
-            kind: ServerKind::Fabric,
+            version: "26.4".into(),
             defaults_installed: true,
             ..WorldServer::default()
         };
-        assert!(install_defaults(&mut world, &dir, &progress).is_empty());
-        assert!(world.addons.is_empty());
+        let notes = install_defaults(&mut world, &dir, &Arc::new(Progress::default()));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(pending_defaults(&world).is_empty());
+        let mods = server_dir(&dir).join("mods");
+        for a in &world.addons {
+            assert!(mods.join(&a.file_name).is_file(), "{}", a.file_name);
+        }
+        assert_eq!(world.addons.len(), 4, "{:?}", world.addons);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_default_is_given_once_and_new_ones_reach_old_worlds() {
+        // A world from before the list grew: Fabric API and spark went in,
+        // the newer defaults are still to come.
+        let old = WorldServer {
+            defaults_installed: true,
+            ..WorldServer::default()
+        };
+        let pending: Vec<_> = pending_defaults(&old)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(pending, ["gvQqBUqZ", "uXXizFIs", "VSNURh3q", "TjSm1wrD"]);
+        // Given (even if removed since): never again.
+        let given = WorldServer {
+            defaults_given: DEFAULTS.iter().map(|(id, _)| id.to_string()).collect(),
+            ..WorldServer::default()
+        };
+        assert!(pending_defaults(&given).is_empty());
     }
 
     #[test]

@@ -260,9 +260,10 @@ fn start(
     } else {
         None
     };
-    // Eternal: a Fabric world's first start puts in spark and Fabric API.
-    if kind == ServerKind::Fabric && !spec.server.defaults_installed {
-        set_status(shared, "Installing spark and Fabric API...".into());
+    // Eternal: a Fabric world gets its default mods (and a later default
+    // when the list grows).
+    if !eternal_localserver::addons::pending_defaults(&spec.server).is_empty() {
+        set_status(shared, "Installing server mods...".into());
         let mut server = WorldServer::load(&spec.dir);
         let progress = Arc::new(eternal_modrinth::install::Progress::default());
         for failure in

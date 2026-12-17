@@ -12,8 +12,20 @@ use crate::ServerKind;
 /// The game version SteelMC speaks.
 pub const STEEL_VERSION: &str = "26.4";
 
-/// Java arguments a new world starts with.
-pub const DEFAULT_JAVA_ARGS: &str = "-Xms1G -Xmx4G -XX:+UseG1GC";
+/// Java arguments a new world starts with: G1 tuned for a game server's
+/// many short-lived objects (shorter, steadier pauses); the widely used
+/// set from Paper's docs ("Aikar's flags"), checked on Java 25.
+pub const DEFAULT_JAVA_ARGS: &str = "-Xms1G -Xmx4G -XX:+UseG1GC -XX:+ParallelRefProcEnabled \
+-XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC \
+-XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M \
+-XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 \
+-XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 \
+-XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem \
+-XX:MaxTenuringThreshold=1";
+
+/// The Java arguments worlds were made with before; a world still on them
+/// moves to [`DEFAULT_JAVA_ARGS`], one the player edited keeps theirs.
+const OLD_DEFAULT_JAVA_ARGS: &str = "-Xms1G -Xmx4G -XX:+UseG1GC";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,10 +37,16 @@ pub struct WorldServer {
     pub java_args: String,
     /// Server-side add-ons installed from Modrinth.
     pub addons: Vec<Addon>,
-    /// Eternal: the default add-ons ([`crate::addons::DEFAULTS`]) were put
-    /// in once; one removed later stays removed.
+    /// Eternal: the first two default add-ons (Fabric API and spark) were
+    /// put in, from before [`Self::defaults_given`] (older files).
     #[serde(default)]
     pub defaults_installed: bool,
+    /// Eternal: the default add-ons ([`crate::addons::DEFAULTS`]) this world
+    /// was given once, by project id: put in, or skipped for having no build
+    /// for its version. One removed later stays removed, and a default added
+    /// to the list later reaches existing worlds.
+    #[serde(default)]
+    pub defaults_given: Vec<String>,
 }
 
 impl Default for WorldServer {
@@ -39,6 +57,7 @@ impl Default for WorldServer {
             java_args: DEFAULT_JAVA_ARGS.to_owned(),
             addons: Vec::new(),
             defaults_installed: false,
+            defaults_given: Vec::new(),
         }
     }
 }
@@ -58,7 +77,13 @@ impl WorldServer {
     /// The world's settings; a world made before this existed ran SteelMC.
     pub fn load(world_dir: &Path) -> Self {
         match std::fs::read(world_dir.join(FILE)) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            Ok(bytes) => {
+                let mut world: Self = serde_json::from_slice(&bytes).unwrap_or_default();
+                if world.java_args.trim() == OLD_DEFAULT_JAVA_ARGS {
+                    world.java_args = DEFAULT_JAVA_ARGS.to_owned();
+                }
+                world
+            }
             Err(_) => Self {
                 kind: ServerKind::Steel,
                 ..Self::default()

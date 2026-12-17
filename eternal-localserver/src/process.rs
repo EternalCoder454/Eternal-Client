@@ -325,6 +325,11 @@ fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
             if let Some((name, uuid)) = spec.player.as_ref().filter(|_| spec.allow_commands) {
                 write("ops.json", &ops_json(name, uuid))?;
             }
+            // Eternal: `/mods` on Fabric, vanilla-safe settings on Paper.
+            match spec.kind {
+                ServerKind::Fabric => crate::tuning::write_mods_command(dir)?,
+                _ => crate::tuning::tune_paper(dir),
+            }
             Ok(())
         }
         ServerKind::Pumpkin => {
@@ -369,6 +374,12 @@ fn apply_properties(p: &mut Properties, spec: &LaunchSpec, port: u16) {
     // servers make one, empty, on first start).
     p.set("white-list", "false");
     p.set("enforce-whitelist", "false");
+    // Eternal: chunks saved in the background, as vanilla's own
+    // singleplayer does (a dedicated server waits on each write). Only for
+    // a server that hasn't chosen yet.
+    if p.get("sync-chunk-writes").is_none() {
+        p.set("sync-chunk-writes", "false");
+    }
     // The seed only matters before the world exists; later it reads its own.
     if p.get("level-seed").is_none_or(str::is_empty)
         && let Some(seed) = spec.seed

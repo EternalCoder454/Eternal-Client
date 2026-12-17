@@ -16,6 +16,7 @@ pub mod catalog;
 pub mod java;
 pub mod process;
 pub mod properties;
+pub mod tuning;
 pub mod world;
 
 use std::fmt;
