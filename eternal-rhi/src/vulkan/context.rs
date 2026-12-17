@@ -23,6 +23,19 @@ pub enum ContextError {
     #[error("no suitable GPU found")]
     NoSuitableGpu,
 
+    /// Eternal: a step before any GPU was chosen failed, the usual sign of
+    /// no working Vulkan driver (Windows Sandbox, Remote Desktop, most
+    /// virtual machines), where the bare code reads like a memory problem.
+    #[error(
+        "{step} failed ({error}): no working Vulkan driver was found. \
+         Windows Sandbox, Remote Desktop sessions and most virtual machines \
+         don't provide one"
+    )]
+    NoDriver {
+        step: &'static str,
+        error: vk::Error,
+    },
+
     #[error("allocator error: {0}")]
     Allocator(#[from] pomme_gpu_allocator::AllocationError),
 
@@ -160,7 +173,12 @@ impl Context {
         #[cfg(debug_assertions)]
         let instance_info = instance_info.next(&mut debug_create_info);
 
-        let instance = unsafe { vk::Instance::create(&instance_info, None)? };
+        let instance = unsafe { vk::Instance::create(&instance_info, None) }.map_err(|error| {
+            ContextError::NoDriver {
+                step: "Creating the Vulkan instance",
+                error,
+            }
+        })?;
 
         #[cfg(debug_assertions)]
         let debug_messenger = if validation_available {
@@ -462,7 +480,12 @@ fn pick_physical_device(
     instance: &vk::Instance,
     surface: vk::SurfaceKHR,
 ) -> Result<(vk::PhysicalDevice, u32, u32), ContextError> {
-    let devices = unsafe { instance.enumerate_physical_devices()? };
+    let devices = unsafe { instance.enumerate_physical_devices() }.map_err(|error| {
+        ContextError::NoDriver {
+            step: "Listing the graphics cards",
+            error,
+        }
+    })?;
 
     let mut candidates: Vec<_> = devices
         .into_iter()

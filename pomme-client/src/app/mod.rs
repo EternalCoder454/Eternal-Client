@@ -846,7 +846,9 @@ pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
         "Eternal Client couldn't start its renderer:\n{error}\n\n\
          It needs a graphics card and driver with Vulkan 1.2 support. On \
          Intel integrated graphics that means 6th generation (Skylake) or \
-         newer. Updating the graphics driver may help."
+         newer. Updating the graphics driver may help. It can't run inside \
+         Windows Sandbox or most virtual machines, which have no Vulkan \
+         driver."
     ));
 }
 
