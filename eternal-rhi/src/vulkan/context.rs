@@ -115,9 +115,8 @@ impl Context {
             Err(error) => error,
             ok => return ok,
         };
-        // Each bundled driver alone, Dozen first: one that can't run the
-        // renderer here (Dozen reports Vulkan 1.1 on some adapters) gives
-        // way to the next.
+        // Each bundled driver alone, in [`fallback_drivers`]' order: one
+        // that can't run the renderer here gives way to the next.
         let mut last = error;
         for driver in fallback_drivers() {
             tracing::warn!("{last}; trying the bundled {}", driver.display());
@@ -128,12 +127,15 @@ impl Context {
                 tracing::warn!("The bundled {} failed its check: {why}", driver.display());
                 continue;
             }
-            // SAFETY: the renderer starts before any other thread reads the
-            // environment. The loader reads this at instance creation and
-            // lists only this driver.
-            unsafe {
-                std::env::set_var("VK_DRIVER_FILES", &driver);
-                std::env::set_var("VK_LOADER_LAYERS_DISABLE", NO_IMPLICIT_LAYERS);
+            // The driver itself, with no loader: the Windows loader ignores
+            // `VK_DRIVER_FILES` in elevated processes, and Windows Sandbox
+            // runs every process elevated.
+            // SAFETY: a bundled Mesa driver, and nothing made through the
+            // system's loader is used again.
+            #[cfg(vulkan_loaded)]
+            if let Err(error) = unsafe { pyronyx::load_icd(&driver) } {
+                tracing::warn!("Loading the bundled {} failed: {error}", driver.display());
+                continue;
             }
             match Self::create(window) {
                 Ok(context) => return Ok(context),
@@ -535,11 +537,12 @@ impl Drop for Context {
     }
 }
 
-/// Eternal: Mesa's Dozen (Vulkan over Direct3D 12) and lavapipe (Vulkan on
-/// the CPU) shipped beside the game's binary (release zips unpack flat), in
+/// Eternal: Mesa's lavapipe (Vulkan on the CPU) and Dozen (Vulkan over
+/// Direct3D 12) shipped beside the game's binary (release zips unpack flat), in
 /// the order to try, for where the system has no working Vulkan driver:
 /// Windows Sandbox, Remote Desktop, virtual machines with only a Direct3D
-/// adapter. `ETERNAL_VULKAN_FALLBACK` names another folder.
+/// adapter. The driver libraries themselves, loaded with no Vulkan loader
+/// ([`pyronyx::load_icd`]). `ETERNAL_VULKAN_FALLBACK` names another folder.
 fn fallback_drivers() -> Vec<std::path::PathBuf> {
     let folder = match std::env::var_os("ETERNAL_VULKAN_FALLBACK") {
         Some(folder) => std::path::PathBuf::from(folder),
@@ -548,17 +551,19 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
             Err(_) => return Vec::new(),
         },
     };
-    ["dzn_icd.x86_64.json", "lvp_icd.x86_64.json"]
+    // Lavapipe first: in a Windows VM with no GPU driver, Dozen got as far
+    // as the device on the software Direct3D 12 adapter, then couldn't build
+    // the chunk culling shader; lavapipe ran the game.
+    #[cfg(windows)]
+    let names = ["vulkan_lvp.dll", "vulkan_dzn.dll"];
+    #[cfg(not(windows))]
+    let names = ["libvulkan_lvp.so", "libvulkan_dzn.so"];
+    names
         .iter()
         .map(|name| folder.join(name))
         .filter(|path| path.is_file())
         .collect()
 }
-
-/// Eternal: the loader's setting that skips the layers it would otherwise
-/// load into every Vulkan program (overlays, the system GPU vendor's own
-/// layers), which can fail where that vendor's driver does.
-const NO_IMPLICIT_LAYERS: &str = "~implicit~";
 
 /// Eternal: the argument the game runs itself with to check one driver
 /// ([`probe_driver`]); `main` looks for it before anything else.
@@ -570,8 +575,7 @@ fn probe_in_child(driver: &std::path::Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut child = std::process::Command::new(exe)
         .arg(PROBE_ARG)
-        .env("VK_DRIVER_FILES", driver)
-        .env("VK_LOADER_LAYERS_DISABLE", NO_IMPLICIT_LAYERS)
+        .arg(driver)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -605,7 +609,8 @@ pub fn probe_driver() -> i32 {
                 | windows_sys::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX,
         );
     }
-    match probe() {
+    let driver = std::env::args_os().nth(2).map(std::path::PathBuf::from);
+    match probe(driver.as_deref()) {
         Ok(()) => 0,
         Err(why) => {
             eprintln!("{why}");
@@ -614,9 +619,16 @@ pub fn probe_driver() -> i32 {
     }
 }
 
-fn probe() -> Result<(), String> {
+fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
     #[cfg(vulkan_loaded)]
-    pyronyx::load().map_err(|e| e.to_string())?;
+    match driver {
+        // SAFETY: one of the game's bundled drivers.
+        Some(driver) => unsafe { pyronyx::load_icd(driver) },
+        None => pyronyx::load(),
+    }
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(vulkan_loaded))]
+    let _ = driver;
     #[allow(unused_mut)]
     let mut extensions = vec![khr::surface::NAME.as_ptr()];
     #[cfg(windows)]

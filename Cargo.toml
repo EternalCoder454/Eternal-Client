@@ -55,7 +55,7 @@ members = [
 # Steel is its own workspace; pomme-singleplayer reaches into it by path.
 # The launcher pulls in GPUI, whose native freetype clashes with the
 # client's, so it is a workspace of its own.
-exclude = ["third_party/SteelMC", "eternal-launcher"]
+exclude = ["third_party/SteelMC", "third_party/pyronyx", "eternal-launcher"]
 
 [workspace.lints.clippy]
 # Eternal: one place for the lint rules every crate shares (`[lints]
@@ -146,3 +146,8 @@ overflow-checks = false
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
+
+# Eternal: a driver loaded directly when the system's fails
+# (third_party/pyronyx/ETERNAL-PATCH.md).
+[patch.crates-io]
+pyronyx = { path = "third_party/pyronyx" }

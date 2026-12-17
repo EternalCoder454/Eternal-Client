@@ -5303,8 +5303,6 @@ checksum = "e0c5ccf5294c6ccd63a74f1565028353830a9c2f5eb0c682c355c471726a6e3f"
 [[package]]
 name = "pyronyx"
 version = "0.5.1+1.4.363"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "989a05a332095d6a9ec3d64e429a9ceaf2337812c6216dbd5128e8441d1fdf37"
 dependencies = [
  "libloading 0.9.1",
  "raw-window-handle",
