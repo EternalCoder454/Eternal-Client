@@ -846,11 +846,15 @@ step measured against the one before, two runs each:
 | Constants folded when compiling (`torad(20)`, `pi / 5`, `-1`), never across where a branch lands; unseeded `random()` stays a call | 160 → 172 | 143 → 157 |
 | Ops 8 bytes instead of 16; a constant right side folded into its operation (`x * 2` is one op); one stack reused for a mob's expressions | 173 → 193 | 155 → 172 |
 | The four arithmetic operations with a constant, variable or input right side as one op each; `sin`, `cos`, `torad` and constant-bound `clamp` as their own ops; stack checks dropped (the compiler proves the depth) | 192 → 241 | 171 → 207 |
+| A frame's pack-animated mobs posed across 2 to 8 threads of their own, once there are 16 or more; a mob's variables are taken out of the shared store for its evaluation rather than evaluated under its lock | 242 → 809 | 204 → 316 |
 
 Pack poses are unchanged: the four Fresh Animations scripts pass and the
-unit tests check folding against branches. Next, if it's still the top
-cost: animating distant mobs less often, as EMF can. That changes what
-the player sees, so it would be a setting.
+unit tests check folding against branches. The busy hub has no pack
+animations and is level (1,334 vs 1,321 fps). Posing vanilla mobs on
+threads was measured and dropped earlier (rayon's workers spin, and a
+1,000 fps frame's posing is too small to split); pack animations are
+around 30 times the work per mob, and the threads are their own pool, so
+a frame never waits behind chunk meshing.
 
 ## Where to look next
 

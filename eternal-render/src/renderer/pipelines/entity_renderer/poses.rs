@@ -405,11 +405,62 @@ impl EntityRenderer {
     /// Eternal: forgets the last frame's [`Self::anim_memo`].
     pub fn begin_frame(&self) {
         self.frame_serial
-            .set(self.frame_serial.get().wrapping_add(1));
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.anim_memo
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
+    }
+
+    /// Eternal: works out, across [`pose_pool`]'s threads, the poses of
+    /// this frame's drawn mobs with pack animations not yet in the memo,
+    /// once there are enough to pay for the threads: a Fresh Animations
+    /// crowd spent half its frame evaluating them one by one.
+    pub(super) fn pose_crowd(
+        &self,
+        entities: &[EntityRenderInfo],
+        frustum: &[[f32; 4]; 6],
+        eye: glam::DVec3,
+        cull_dist: f32,
+        target: DrawTarget,
+    ) {
+        use rayon::prelude::*;
+        let mut todo: Vec<(usize, AnimationType, &MobVariant, &EntityRenderInfo)> = Vec::new();
+        {
+            let memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+            for info in entities {
+                let Some(entry) = self.mobs.get(&info.entity_kind) else {
+                    continue;
+                };
+                let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
+                if variant.cem_anim.is_none()
+                    || !draw::drawn_in(info, entry, target, frustum, eye, cull_dist)
+                {
+                    continue;
+                }
+                let key = std::ptr::from_ref(info) as usize;
+                if memo.binary_search_by_key(&key, |(k, _)| *k).is_err() {
+                    todo.push((key, entry.anim, variant, info));
+                }
+            }
+        }
+        if todo.len() < PARALLEL_POSES {
+            return;
+        }
+        let posed: Vec<(usize, Option<entity_model::PartAnim>)> = pose_pool().install(|| {
+            todo.par_iter()
+                .map(|&(key, anim_type, variant, info)| {
+                    (
+                        key,
+                        Some(self.compute_variant_anim(anim_type, variant, info)),
+                    )
+                })
+                .collect()
+        });
+        let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+        memo.extend(posed);
+        memo.sort_unstable_by_key(|(k, _)| *k);
+        memo.dedup_by_key(|(k, _)| *k);
     }
 
     /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
@@ -593,4 +644,24 @@ impl EntityRenderer {
         };
         (poses, overlay)
     }
+}
+
+/// Eternal: the fewest pack-animated mobs in a frame worth handing to
+/// [`pose_pool`]; below it the threads' start costs more than they save.
+const PARALLEL_POSES: usize = 16;
+
+/// Eternal: posing's own threads, kept apart from the pool that meshes
+/// chunks so a frame never waits behind a chunk: half the cores, 2 to 8.
+fn pose_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |n| n.get() / 2)
+            .clamp(2, 8);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .thread_name(|i| format!("eternal-pose-{i}"))
+            .build()
+            .expect("posing threads")
+    })
 }

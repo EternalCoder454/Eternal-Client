@@ -66,7 +66,7 @@ impl EntityRenderer {
         let gui_instance_buffers = instances("entity_gui_instances");
         let indirect = (0..3 * crate::renderer::MAX_FRAMES_IN_FLIGHT)
             .map(|_| {
-                std::cell::RefCell::new(IndirectCommands {
+                std::sync::Mutex::new(IndirectCommands {
                     buffer: rhi::backend::Buffer::new(
                         device,
                         "entity_indirect",
@@ -172,7 +172,7 @@ impl EntityRenderer {
             gui_instance_buffers,
             indirect,
             multi_draw,
-            frame_serial: std::cell::Cell::new(0),
+            frame_serial: std::sync::atomic::AtomicU64::new(0),
             texture_sampler,
             texture_sampler_repeat,
             mobs,

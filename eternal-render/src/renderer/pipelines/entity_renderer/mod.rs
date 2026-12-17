@@ -638,11 +638,13 @@ pub struct EntityRenderer {
     /// commands [`Self::record_pass`] draws a group's parts with: one
     /// indirect draw for a run sharing a mesh and texture, where it was a
     /// draw per part (a busy hub's frame spent 6% in the driver's draws).
-    indirect: Vec<std::cell::RefCell<IndirectCommands>>,
+    /// Eternal: a lock, not a `RefCell`, so poses can be worked out on
+    /// several threads with the renderer shared ([`Self::pose_crowd`]).
+    indirect: Vec<std::sync::Mutex<IndirectCommands>>,
     /// The device draws several commands per indirect call.
     multi_draw: bool,
     /// Counts [`Self::begin_frame`]s, telling frames apart for `indirect`.
-    frame_serial: std::cell::Cell<u64>,
+    frame_serial: std::sync::atomic::AtomicU64,
     texture_sampler: rhi::backend::Sampler,
     /// REPEAT-wrap sampler for the scrolling swirl overlay.
     texture_sampler_repeat: rhi::backend::Sampler,
@@ -657,3 +659,9 @@ pub struct EntityRenderer {
 
 #[cfg(test)]
 mod tests;
+/// Eternal: [`EntityRenderer::pose_crowd`] shares the renderer across its
+/// threads; this fails to compile if a field stops it being shared.
+const _: () = {
+    const fn shared<T: Sync>() {}
+    shared::<EntityRenderer>();
+};

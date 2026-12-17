@@ -1836,19 +1836,28 @@ impl Animations {
         }
 
         let id = inputs.0[Param::Id as usize] as i32;
-        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
-        if store.map.len() > 256 {
-            store
-                .map
-                .retain(|_, (_, used)| used.elapsed() < Duration::from_secs(20));
-        }
-        // Eternal: how long its variables have sat unused, for `settle`.
-        let idle = store.map.get(&id).map(|(_, used)| used.elapsed());
-        let vars = store
-            .map
-            .entry(id)
-            .or_insert_with(|| (vec![0.0; self.vars], Instant::now()));
-        vars.1 = Instant::now();
+        // Eternal: the mob's variables are taken out of the store and put
+        // back after, so mobs can be animated on several threads at once
+        // without waiting on each other.
+        let (mut vars, idle) = {
+            let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+            if store.map.len() > 256 {
+                store
+                    .map
+                    .retain(|_, (_, used)| used.elapsed() < Duration::from_secs(20));
+            }
+            let now = Instant::now();
+            let entry = store.map.entry(id).or_insert_with(|| (Vec::new(), now));
+            // How long its variables have sat unused, for `settle`; none yet
+            // for a mob first seen.
+            let idle = (!entry.0.is_empty()).then(|| entry.1.elapsed());
+            entry.1 = now;
+            let mut vars = std::mem::take(&mut entry.0);
+            if vars.len() != self.vars {
+                vars = vec![0.0; self.vars];
+            }
+            (vars, idle)
+        };
         let mut rng =
             (id as u32).wrapping_mul(0x9E37_79B9) ^ inputs.0[Param::Age as usize].to_bits();
         // Eternal: catch the smoothed variables up before the first frame.
@@ -1865,9 +1874,9 @@ impl Animations {
                 );
                 scratch.copy_from_slice(&rest);
                 for step in &self.steps {
-                    let v = run(&step.code, &quiet, &vars.0, &scratch, &mut rng, &mut stack);
+                    let v = run(&step.code, &quiet, &vars, &scratch, &mut rng, &mut stack);
                     match step.target {
-                        Target::Var(slot) => vars.0[slot] = v,
+                        Target::Var(slot) => vars[slot] = v,
                         Target::Ignore => {}
                         Target::Part(slot, p) => write(&mut scratch[slot], p, v),
                     }
@@ -1876,12 +1885,21 @@ impl Animations {
         }
 
         for step in &self.steps {
-            let v = run(&step.code, inputs, &vars.0, state, &mut rng, &mut stack);
+            let v = run(&step.code, inputs, &vars, state, &mut rng, &mut stack);
             match step.target {
-                Target::Var(slot) => vars.0[slot] = v,
+                Target::Var(slot) => vars[slot] = v,
                 Target::Ignore => {}
                 Target::Part(slot, p) => write(&mut state[slot], p, v),
             }
+        }
+        if let Some(entry) = self
+            .store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map
+            .get_mut(&id)
+        {
+            entry.0 = vars;
         }
 
         for (slot, &i) in self.touched.iter().enumerate() {

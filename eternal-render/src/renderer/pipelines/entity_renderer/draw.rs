@@ -40,6 +40,11 @@ impl EntityRenderer {
         let mut instances = std::mem::take(&mut self.scratch_instances);
         instances.data.clear();
         instances.owners.clear();
+        // Eternal: a crowd of pack-animated mobs is posed on several
+        // threads first; the loop below finds each pose in the memo.
+        if target != DrawTarget::Gui {
+            self.pose_crowd(entities, frustum, eye, cull_dist, target);
+        }
         let mut pool = std::mem::take(&mut self.transform_pool);
         let (opaque, armor, culled, translucent, body, eyes, swirl, water_mask, outline) = {
             let mut vis: Vec<VisEntity> = Vec::with_capacity(pool.len());
@@ -47,16 +52,7 @@ impl EntityRenderer {
                 let Some(entry) = self.mobs.get(&info.entity_kind) else {
                     continue;
                 };
-                let drawn = match target {
-                    DrawTarget::Shadow(casters) => casters.casts(info.pack_shadow),
-                    DrawTarget::Camera => info.pack_shadow != PackShadow::FirstPersonPlayer,
-                    DrawTarget::Gui => true,
-                };
-                if !drawn
-                    || target == DrawTarget::Camera && info.occluded
-                    || !info.skip_cull && !entity_visible(info, frustum, eye, cull_dist)
-                    || draws_nothing(info, entry)
-                {
+                if !drawn_in(info, entry, target, frustum, eye, cull_dist) {
                     continue;
                 }
                 let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
@@ -375,8 +371,12 @@ impl EntityRenderer {
         }
         let mut commands = self.indirect
             [indirect_target * crate::renderer::MAX_FRAMES_IN_FLIGHT + frame]
-            .borrow_mut();
-        let stamp = (frame, self.frame_serial.get());
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let stamp = (
+            frame,
+            self.frame_serial.load(std::sync::atomic::Ordering::Relaxed),
+        );
         if commands.stamp != stamp {
             commands.stamp = stamp;
             commands.used = 0;
@@ -522,7 +522,11 @@ impl EntityRenderer {
         util::destroy_buffers(device, &mut self.gui_camera_buffers);
         util::destroy_buffers(device, &mut self.gui_instance_buffers);
         for commands in self.indirect.drain(..) {
-            commands.into_inner().buffer.destroy(device);
+            commands
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner())
+                .buffer
+                .destroy(device);
         }
         util::destroy_bind_groups(device, self.gui_camera_sets.drain(..));
 
@@ -584,4 +588,25 @@ impl EntityRenderer {
         self.camera_layout.destroy(device);
         self.texture_layout.destroy(device);
     }
+}
+
+/// Whether `info` is drawn into `target` this frame: by the target, the
+/// occlusion and frustum tests, and whether it has anything to draw.
+pub(super) fn drawn_in(
+    info: &EntityRenderInfo,
+    entry: &MobEntry,
+    target: DrawTarget,
+    frustum: &[[f32; 4]; 6],
+    eye: glam::DVec3,
+    cull_dist: f32,
+) -> bool {
+    let drawn = match target {
+        DrawTarget::Shadow(casters) => casters.casts(info.pack_shadow),
+        DrawTarget::Camera => info.pack_shadow != PackShadow::FirstPersonPlayer,
+        DrawTarget::Gui => true,
+    };
+    drawn
+        && !(target == DrawTarget::Camera && info.occluded)
+        && (info.skip_cull || entity_visible(info, frustum, eye, cull_dist))
+        && !draws_nothing(info, entry)
 }
