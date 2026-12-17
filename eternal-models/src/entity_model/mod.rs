@@ -258,6 +258,25 @@ pub struct BakedEntityModel {
     pub part_scales: Vec<f32>,
 }
 
+/// Eternal: `Rz(z) * Ry(y) * Rx(x)` from the three angles' sines and
+/// cosines, where three rotation matrices were multiplied (glam's
+/// `Mat3::from_euler` isn't inlined, and cost more than the products).
+#[inline]
+fn zyx_rotation(z: f32, y: f32, x: f32) -> glam::Mat3 {
+    let (sz, cz) = z.sin_cos();
+    let (sy, cy) = y.sin_cos();
+    let (sx, cx) = x.sin_cos();
+    glam::Mat3::from_cols(
+        Vec3::new(cz * cy, sz * cy, -sy),
+        Vec3::new(cz * sx * sy - sz * cx, sz * sx * sy + cz * cx, sx * cy),
+        Vec3::new(cz * cx * sy + sz * sx, sz * cx * sy - cz * sx, cx * cy),
+    )
+}
+
+/// Eternal: below this many (anim entry, part) pairs, scanning each part's
+/// entries beats building a lookup table.
+const SCAN_LIMIT: usize = 256;
+
 #[derive(Default, Clone)] // Eternal: Clone
 pub struct PartAnim {
     pub rotation: Vec<(usize, Vec3)>,
@@ -385,22 +404,48 @@ impl BakedEntityModel {
     pub fn compute_part_transforms_into(&self, anim: &PartAnim, transforms: &mut Vec<Mat4>) {
         transforms.clear();
         transforms.reserve(self.parts.len());
-
-        for (i, part) in self.parts.iter().enumerate() {
-            let local = self.local_transform(anim, i);
-            let transform = if let Some(parent_idx) = part.parent {
-                // Eternal: a CEM `root` sits after the parts it parents.
-                if parent_idx >= i {
-                    self.compute_part_transform(anim, parent_idx) * local
-                } else {
-                    transforms[parent_idx] * local
+        let entries = anim.rotation.len() + anim.translation.len() + anim.scale.len();
+        if entries * self.parts.len() <= SCAN_LIMIT {
+            for i in 0..self.parts.len() {
+                let local = self.local_transform(anim, i);
+                let transform = self.under_parent(anim, i, local, transforms);
+                transforms.push(transform);
+            }
+            return;
+        }
+        // Eternal: each part's anim entries found once, where every part
+        // scanned all of them (quadratic on a pack model's hundred parts).
+        thread_local! {
+            static SLOTS: std::cell::Cell<Vec<[u32; 3]>> = const { std::cell::Cell::new(Vec::new()) };
+        }
+        let mut slots = SLOTS.take();
+        slots.clear();
+        slots.resize(self.parts.len(), [u32::MAX; 3]);
+        for (kind, entries) in [&anim.rotation, &anim.translation, &anim.scale]
+            .into_iter()
+            .enumerate()
+        {
+            for (k, &(idx, _)) in entries.iter().enumerate() {
+                // The first entry for a part wins, as the scans did.
+                if let Some(slot) = slots.get_mut(idx)
+                    && slot[kind] == u32::MAX
+                {
+                    slot[kind] = k as u32;
                 }
-            } else {
-                self.root_transform(local)
-            };
+            }
+        }
 
+        for (i, &[r, t, sc]) in slots.iter().enumerate() {
+            let local = self.local_from(
+                i,
+                anim.rotation.get(r as usize).map(|e| e.1),
+                anim.translation.get(t as usize).map(|e| e.1),
+                anim.scale.get(sc as usize).map(|e| e.1),
+            );
+            let transform = self.under_parent(anim, i, local, transforms);
             transforms.push(transform);
         }
+        SLOTS.set(slots);
     }
 
     /// Eternal: worn on `wearer`: each part named like one of `wearer`'s
@@ -444,6 +489,19 @@ impl BakedEntityModel {
     /// Eternal: [`Self::compute_part_transforms`]' transform of part `i`
     /// alone, through its parents: the same steps in the same order, so the
     /// same matrix, without posing the rest of the model.
+    /// Part `i`'s transform from its local one: under its parent, already
+    /// in `done` unless a CEM `root` sits after the parts it parents.
+    #[inline]
+    fn under_parent(&self, anim: &PartAnim, i: usize, local: Mat4, done: &[Mat4]) -> Mat4 {
+        match self.parts[i].parent {
+            Some(parent_idx) if parent_idx >= i => {
+                self.compute_part_transform(anim, parent_idx) * local
+            }
+            Some(parent_idx) => done[parent_idx] * local,
+            None => self.root_transform(local),
+        }
+    }
+
     pub fn compute_part_transform(&self, anim: &PartAnim, i: usize) -> Mat4 {
         let local = self.local_transform(anim, i);
         match self.parts[i].parent {
@@ -454,21 +512,28 @@ impl BakedEntityModel {
 
     /// Part `i`'s own pivot, rotation and scale.
     fn local_transform(&self, anim: &PartAnim, i: usize) -> Mat4 {
+        let find =
+            |entries: &[(usize, Vec3)]| entries.iter().find(|&&(idx, _)| idx == i).map(|e| e.1);
+        self.local_from(
+            i,
+            find(&anim.rotation),
+            find(&anim.translation),
+            find(&anim.scale),
+        )
+    }
+
+    /// Part `i`'s local transform from its anim entries, if any.
+    #[inline]
+    fn local_from(
+        &self,
+        i: usize,
+        rotation: Option<Vec3>,
+        translation: Option<Vec3>,
+        anim_scale: Option<Vec3>,
+    ) -> Mat4 {
         let part = &self.parts[i];
-        let mut rot = part.default_rotation;
-        for &(idx, r) in &anim.rotation {
-            if idx == i {
-                rot = r;
-                break;
-            }
-        }
-        let mut extra_translation = Vec3::ZERO;
-        for &(idx, t) in &anim.translation {
-            if idx == i {
-                extra_translation = t;
-                break;
-            }
-        }
+        let rot = rotation.unwrap_or(part.default_rotation);
+        let mut extra_translation = translation.unwrap_or(Vec3::ZERO);
         // Scaled roots (`bake_scaled`) pre-bake `offset * factor`, so an
         // anim translation must scale too; children inherit the scale
         // through the parent matrix instead. No-op at the default 1.0.
@@ -497,23 +562,22 @@ impl BakedEntityModel {
         // by diag(1,-1,1): x and z angles negate, y keeps its sign,
         // order stays ZYX — matching the pivot's y-only mirror above.
         let rot_mat = match self.convention {
-            ModelConvention::EntityYDown => {
-                Mat4::from_rotation_z(-rot.z)
-                    * Mat4::from_rotation_y(rot.y)
-                    * Mat4::from_rotation_x(-rot.x)
-            }
-            ModelConvention::BlockYUp => {
-                Mat4::from_rotation_z(rot.z)
-                    * Mat4::from_rotation_y(rot.y)
-                    * Mat4::from_rotation_x(rot.x)
-            }
+            ModelConvention::EntityYDown => zyx_rotation(-rot.z, rot.y, -rot.x),
+            ModelConvention::BlockYUp => zyx_rotation(rot.z, rot.y, rot.x),
         };
         let mut scale = Vec3::splat(self.part_scales.get(i).copied().unwrap_or(1.0));
-        if let Some(&(_, s)) = anim.scale.iter().find(|&&(idx, _)| idx == i) {
+        if let Some(s) = anim_scale {
             scale *= s;
         }
 
-        Mat4::from_translation(offset) * rot_mat * Mat4::from_scale(scale)
+        // translate * rotate * scale, built directly: the rotation's columns
+        // scaled, the pivot as the last column.
+        Mat4::from_cols(
+            (rot_mat.x_axis * scale.x).extend(0.0),
+            (rot_mat.y_axis * scale.y).extend(0.0),
+            (rot_mat.z_axis * scale.z).extend(0.0),
+            offset.extend(1.0),
+        )
     }
 
     /// A root part's transform from its local one.
@@ -607,5 +671,127 @@ impl PlayerModelPart {
     /// Whether the mask `parts` shows this part.
     pub fn shown_in(self, parts: u8) -> bool {
         parts & self.mask() != 0
+    }
+}
+
+#[cfg(test)]
+mod transform_tests {
+    use super::*;
+
+    fn part(offset: Vec3, rot: Vec3, parent: Option<usize>) -> EntityPart {
+        EntityPart {
+            name: String::new(),
+            offset,
+            default_rotation: rot,
+            cubes: Vec::new(),
+            parent,
+        }
+    }
+
+    /// The `translateAndRotate` product the direct build replaced.
+    fn old_local(rot: Vec3, offset: Vec3, scale: Vec3, y_down: bool) -> Mat4 {
+        let rot_mat = if y_down {
+            Mat4::from_rotation_z(-rot.z)
+                * Mat4::from_rotation_y(rot.y)
+                * Mat4::from_rotation_x(-rot.x)
+        } else {
+            Mat4::from_rotation_z(rot.z)
+                * Mat4::from_rotation_y(rot.y)
+                * Mat4::from_rotation_x(rot.x)
+        };
+        Mat4::from_translation(offset) * rot_mat * Mat4::from_scale(scale)
+    }
+
+    #[test]
+    fn direct_local_matches_the_euler_product() {
+        for (k, convention) in [ModelConvention::EntityYDown, ModelConvention::BlockYUp]
+            .into_iter()
+            .enumerate()
+        {
+            for n in 0..50 {
+                let f = n as f32;
+                let rot = Vec3::new(
+                    (f * 0.37).sin() * 3.0,
+                    (f * 0.71).cos() * 3.0,
+                    f * 0.13 - 2.0,
+                );
+                let offset = Vec3::new(f - 7.0, 3.0 - f * 0.5, f * 0.25);
+                let scale = Vec3::new(1.0 + f * 0.01, 0.5, 2.0);
+                let model = BakedEntityModel::new(
+                    vec![part(offset, Vec3::ZERO, Some(0))],
+                    Vec::new(),
+                    vec![(0, 0)],
+                )
+                .with_convention(convention);
+                let got = model.local_from(0, Some(rot), None, Some(scale));
+                let pivot = if k == 0 {
+                    Vec3::new(offset.x, -offset.y, offset.z)
+                } else {
+                    offset
+                } / 16.0;
+                let want = old_local(rot, pivot, scale, k == 0);
+                assert!(got.abs_diff_eq(want, 1e-5), "{k} {rot}: {got} vs {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn all_parts_at_once_match_one_by_one() {
+        let parts = vec![
+            part(Vec3::new(0.0, 24.0, 0.0), Vec3::ZERO, None),
+            part(Vec3::new(1.0, -2.0, 0.5), Vec3::new(0.1, 0.0, 0.0), Some(0)),
+            part(Vec3::new(-3.0, 4.0, 1.0), Vec3::new(0.0, 0.4, 0.2), Some(1)),
+            part(Vec3::new(2.0, 1.0, -1.0), Vec3::ZERO, Some(0)),
+        ];
+        let model = BakedEntityModel::new(parts, Vec::new(), vec![(0, 0); 4]);
+        let anim = PartAnim {
+            rotation: vec![(2, Vec3::new(0.3, -0.2, 0.9)), (1, Vec3::X), (2, Vec3::Y)],
+            translation: vec![(0, Vec3::new(0.0, 1.0, 0.0)), (3, Vec3::Z)],
+            scale: vec![(1, Vec3::splat(1.5)), (1, Vec3::splat(9.0))],
+        };
+        let mut all = Vec::new();
+        model.compute_part_transforms_into(&anim, &mut all);
+        for (i, got) in all.iter().enumerate() {
+            let want = model.compute_part_transform(&anim, i);
+            assert!(got.abs_diff_eq(want, 1e-5), "part {i}: {got} vs {want}");
+        }
+    }
+
+    /// A pack-sized model, past `SCAN_LIMIT`: its lookup table.
+    #[test]
+    fn a_big_model_matches_one_by_one() {
+        let parts = (0..60)
+            .map(|i| {
+                let f = i as f32;
+                let parent = (i > 0).then(|| (i - 1) / 2);
+                part(
+                    Vec3::new(f * 0.3, 2.0 - f * 0.1, f * 0.05),
+                    Vec3::new(0.0, f * 0.02, 0.0),
+                    parent,
+                )
+            })
+            .collect();
+        let model = BakedEntityModel::new(parts, Vec::new(), vec![(0, 0); 60]);
+        let anim = PartAnim {
+            rotation: (0..60)
+                .step_by(3)
+                .map(|i| (i, Vec3::new(i as f32 * 0.1, 0.2, -0.3)))
+                .chain([(3, Vec3::ONE)])
+                .collect(),
+            translation: (0..60)
+                .step_by(7)
+                .map(|i| (i, Vec3::Y * i as f32))
+                .collect(),
+            scale: vec![(5, Vec3::splat(2.0)), (5, Vec3::splat(3.0))],
+        };
+        assert!(
+            (anim.rotation.len() + anim.translation.len() + anim.scale.len()) * 60 > SCAN_LIMIT
+        );
+        let mut all = Vec::new();
+        model.compute_part_transforms_into(&anim, &mut all);
+        for (i, got) in all.iter().enumerate() {
+            let want = model.compute_part_transform(&anim, i);
+            assert!(got.abs_diff_eq(want, 1e-4), "part {i}: {got} vs {want}");
+        }
     }
 }

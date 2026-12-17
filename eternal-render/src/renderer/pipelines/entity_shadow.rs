@@ -94,12 +94,17 @@ impl EntityShadowPipeline {
         let texture_set =
             util::create_texture_group(device, texture_layout, texture.handle(), texture_sampler);
 
-        let vertex_buffers = util::create_per_frame_host_buffers(
-            device,
-            (MAX_SHADOW_VERTS * size_of::<ShadowVertex>()) as u64,
-            rhi::BufferUsages::VERTEX,
-            "entity_shadow_vertices",
-        );
+        let vertex_buffers = (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+            .map(|_| {
+                rhi::backend::Buffer::new(
+                    device,
+                    "entity_shadow_vertices",
+                    (MAX_SHADOW_VERTS * size_of::<ShadowVertex>()) as u64,
+                    rhi::BufferUsages::VERTEX,
+                    super::entity_renderer::stream_location(),
+                )
+            })
+            .collect();
 
         Self {
             pipeline,

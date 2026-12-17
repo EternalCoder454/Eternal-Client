@@ -46,13 +46,20 @@ impl EntityRenderer {
         // Per-instance data is a vertex buffer (bound at binding 1), not an
         // SSBO: MoltenVK can't translate a storage-buffer read in a vertex
         // shader.
+        // Eternal: written whole every frame, so cached system memory: the
+        // copy into video memory was the frame's largest memcpy.
         let instances = |label| {
-            util::create_per_frame_host_buffers(
-                device,
-                (MAX_INSTANCES * size_of::<EntityInstance>()) as u64,
-                rhi::BufferUsages::VERTEX,
-                label,
-            )
+            (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+                .map(|_| {
+                    rhi::backend::Buffer::new(
+                        device,
+                        label,
+                        (MAX_INSTANCES * size_of::<EntityInstance>()) as u64,
+                        rhi::BufferUsages::VERTEX,
+                        stream_location(),
+                    )
+                })
+                .collect::<Vec<_>>()
         };
         let instance_buffers = instances("entity_instances");
         let shadow_instance_buffers = instances("entity_shadow_instances");
@@ -365,5 +372,15 @@ fn retire_skin(skin: PlayerSkinTexture, retired: &mut util::Retired) {
     retired.retire(skin.texture, skin.set);
     for (texture, set) in skin.cape.into_iter().chain(skin.elytra) {
         retired.retire(texture, set);
+    }
+}
+
+/// Eternal: where per-frame vertex data the CPU rewrites whole each frame
+/// lives. `ETERNAL_PERF_OFF=stream` puts it back in video memory.
+pub(crate) fn stream_location() -> rhi::MemoryLocation {
+    if rhi::perf_off("stream") {
+        rhi::MemoryLocation::Host
+    } else {
+        rhi::MemoryLocation::HostStream
     }
 }

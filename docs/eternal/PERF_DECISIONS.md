@@ -744,6 +744,29 @@ Busy hub (`perf/eternal_lobby_heavy`), two runs each:
   are a few dozen; not worth a second vertex path through every shader
   pack's entity programs.
 
+Then posing and uploads, against the build above (three runs each):
+
+| Scene | Before | After |
+|---|---|---|
+| Busy hub | 1,168 fps | 1,227 fps |
+| Mixed mobs, vanilla | 2,640 | 2,801 |
+| Mixed mobs, entity-features pack | 1,556 | 1,732 |
+| Mixed mobs, pack features off | 2,070 | 2,318 |
+
+- Part transforms: each part scanned every anim entry for its own
+  (`local_transform` was 15.8% of the mixed scene). Past 256 (entry, part)
+  pairs the entries go into a per-part table first; below that the scan
+  is cheaper and stays.
+- The first try built the rotation with glam's `Mat3::from_euler`, which
+  isn't inlined: 2.1% of the hub and a 1.7% loss there. The ZYX product
+  is now written out from the three sines and cosines, and the matrix
+  built directly (rotation columns scaled, pivot last) instead of four
+  `Mat4` products.
+- Entity instances and ground-shadow vertices live in cached system
+  memory (`HostStream`), like name tag text: they're rewritten whole each
+  frame, and the copy into video memory was the largest memcpy. +4% in the
+  mixed scene, GPU +0.01 ms. `ETERNAL_PERF_OFF=stream` puts them back.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:
