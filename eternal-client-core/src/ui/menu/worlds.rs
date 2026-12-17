@@ -1097,6 +1097,7 @@ impl MainMenu {
         }
 
         let footer_y = screen_h - footer_h + (footer_h - btn_h) / 2.0;
+        let mut action = MenuAction::None;
         if push_button(
             &mut elements,
             &mut any_hovered,
@@ -1109,8 +1110,11 @@ impl MainMenu {
             "Create New World",
             true,
         ) && clicked
+            && let Some(folder) = self.create_world(key_bindings)
         {
-            self.create_world(key_bindings);
+            // Vanilla `CreateWorldScreen.onCreate`: straight into the new
+            // world, not back to the list.
+            action = MenuAction::PlayWorld { folder };
         }
         if push_button(
             &mut elements,
@@ -1130,7 +1134,7 @@ impl MainMenu {
 
         MainMenuResult {
             elements,
-            action: MenuAction::None,
+            action,
             cursor_pointer: any_hovered,
             clicked_button: clicked && any_hovered,
         }
@@ -1193,7 +1197,8 @@ impl MainMenu {
         self.set_screen(back, key_bindings);
     }
 
-    pub fn create_world(&mut self, key_bindings: &KeyBindings) {
+    /// Makes the world; its folder when it was made, to play it now.
+    pub fn create_world(&mut self, key_bindings: &KeyBindings) -> Option<String> {
         let name = self.world_name.value().trim();
         let (game_mode, hardcore) = self.create.mode.stored();
         let folder = self.world_list.available_folder_name(name);
@@ -1212,12 +1217,19 @@ impl MainMenu {
             incompatible: false,
             extra: Default::default(),
         };
+        // The list stays behind the world, for leaving it.
+        self.set_screen(Screen::WorldList, key_bindings);
         match self.world_list.create(summary) {
             // Eternal: the world's server and the add-ons picked for it.
-            Ok(_) => self.finish_new_world_server(&folder),
-            Err(e) => tracing::error!("Failed to create world: {e}"),
+            Ok(_) => {
+                self.finish_new_world_server(&folder);
+                Some(folder)
+            }
+            Err(e) => {
+                tracing::error!("Failed to create world: {e}");
+                None
+            }
         }
-        self.set_screen(Screen::WorldList, key_bindings);
     }
 
     /// Vanilla recomputes this per keystroke; per frame would stat the disk for
