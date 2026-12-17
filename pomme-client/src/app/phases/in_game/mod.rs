@@ -401,6 +401,8 @@ pub struct GameState {
     pub subtitles: eternal_client_core::ui::subtitles::SubtitleOverlayState,
     /// Client tick counter (vanilla `player.tickCount`).
     pub tick_count: u64,
+    /// Eternal: each entity's name tag text, worked out once a tick.
+    pub name_tag_memo: foldhash::HashMap<i32, NameTagMemo>,
     /// Vanilla `Hud.autosaveIndicatorValue` / `lastAutosaveIndicatorValue`;
     /// driven by in-flight screenshot writes (pomme saves no worlds).
     pub saving_indicator_value: f32,
@@ -1050,4 +1052,12 @@ fn situational_music(game: &GameState) -> Option<eternal_audio::Music> {
         max_delay: music.max_delay,
         replace_current: music.replace_current,
     })
+}
+
+/// Eternal: an entity's name tag text for one tick and the inputs it was
+/// worked out with (tick, targeted, spectating, GUI hidden); `None` when it
+/// shows none.
+pub struct NameTagMemo {
+    pub key: (u64, bool, bool, bool),
+    pub spans: Option<std::sync::Arc<[eternal_text::text_span::TextSpan]>>,
 }

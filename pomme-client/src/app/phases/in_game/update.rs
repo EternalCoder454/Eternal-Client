@@ -2128,36 +2128,48 @@ pub fn update_game(
             if !crate::app::phases::nameplate_cull::body_in_view(entity, camera, &frustum) {
                 continue;
             }
-            // `ArmorStandRenderer.shouldShowName`: exactly when its name is
-            // set to show, with no crosshair, invisibility or team rule.
-            let stand = entity.entity_type == EntityKind::ArmorStand;
-            // `getDisplayName`: a player's account name, or a mob's custom
-            // name when it shows it or is under the crosshair.
-            let custom = match entity.player_uuid {
-                Some(_) => None,
-                None => match &entity.custom_name_spans {
-                    Some(custom)
-                        if entity.custom_name_visible || !stand && target == Some(entity_id) =>
-                    {
-                        Some(&custom[..])
-                    }
-                    _ => continue,
-                },
-            };
-            let name = entity.scoreboard_name(&game.tab_list);
-            let spans = game.scoreboard.line(&name, custom);
-            if !stand {
-                let visible = !entity.is_invisible
-                    || spectating
-                    || game.scoreboard.sees_friendly_invisible(&viewer, &name);
-                let shown = game
-                    .scoreboard
-                    .name_tag_shown(&viewer, &name, visible)
-                    .unwrap_or(!game.hide_gui && visible);
-                if !shown {
-                    continue;
+            // Eternal: the tag's text (team prefix and suffix, the shown
+            // name) and whether it shows change only with what the server
+            // sends, so they're worked out once a tick per entity and kept,
+            // not formatted, cloned and looked up again every frame.
+            let targeted = target == Some(entity_id);
+            let key = (game.tick_count, targeted, spectating, game.hide_gui);
+            let spans = match game.name_tag_memo.get(&entity_id) {
+                Some(memo) if memo.key == key => memo.spans.clone(),
+                _ => {
+                    let spans = name_tag_spans(
+                        entity,
+                        targeted,
+                        spectating,
+                        game.hide_gui,
+                        &viewer,
+                        &game.scoreboard,
+                        &game.tab_list,
+                    );
+                    // The same text as last tick keeps its shared copy, so
+                    // the renderer's layout for it still applies; a new
+                    // copy every tick laid every tag out again at once.
+                    let old = game
+                        .name_tag_memo
+                        .get(&entity_id)
+                        .and_then(|m| m.spans.clone());
+                    let spans = match (spans, old) {
+                        (Some(new), Some(old)) if *old == new[..] => Some(old),
+                        (spans, _) => spans.map(std::sync::Arc::<[_]>::from),
+                    };
+                    game.name_tag_memo.insert(
+                        entity_id,
+                        super::NameTagMemo {
+                            key,
+                            spans: spans.clone(),
+                        },
+                    );
+                    spans
                 }
-            }
+            };
+            let Some(spans) = spans else {
+                continue;
+            };
             let position = entity
                 .prev_position
                 .lerp(entity.position, partial_tick as f64)
@@ -2186,7 +2198,7 @@ pub fn update_game(
                 0.0
             };
             for (position, spans) in below
-                .map(|below| (*position, below))
+                .map(|below| (*position, std::sync::Arc::<[_]>::from(below)))
                 .into_iter()
                 .chain([(*position + glam::DVec3::Y * lift, spans)])
             {
@@ -2199,6 +2211,12 @@ pub fn update_game(
                     },
                 );
             }
+        }
+        // Entities gone or out of range a few seconds lose their entry.
+        if game.name_tag_memo.len() > 64 && game.tick_count % 100 == 0 {
+            let tick = game.tick_count;
+            game.name_tag_memo
+                .retain(|_, memo| tick.saturating_sub(memo.key.0) < 100);
         }
         list
     };
@@ -2524,4 +2542,42 @@ fn glide_scale(fall_flying: bool, ticks: u32, partial_tick: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// `LivingEntityRenderer.shouldShowName` and `getDisplayName` for one
+/// entity's tag: its text, or `None` when it shows none.
+fn name_tag_spans(
+    entity: &eternal_game::entity::LivingEntity,
+    targeted: bool,
+    spectating: bool,
+    hide_gui: bool,
+    viewer: &str,
+    scoreboard: &eternal_game::scoreboard::Scoreboard,
+    tab_list: &eternal_game::player::tab_list::TabList,
+) -> Option<Vec<eternal_text::text_span::TextSpan>> {
+    // `ArmorStandRenderer.shouldShowName`: exactly when its name is set to
+    // show, with no crosshair, invisibility or team rule.
+    let stand = entity.entity_type == EntityKind::ArmorStand;
+    // `getDisplayName`: a player's account name, or a mob's custom name
+    // when it shows it or is under the crosshair.
+    let custom = match entity.player_uuid {
+        Some(_) => None,
+        None => match &entity.custom_name_spans {
+            Some(custom) if entity.custom_name_visible || !stand && targeted => Some(&custom[..]),
+            _ => return None,
+        },
+    };
+    let name = entity.scoreboard_name(tab_list);
+    let spans = scoreboard.line(&name, custom);
+    if !stand {
+        let visible =
+            !entity.is_invisible || spectating || scoreboard.sees_friendly_invisible(viewer, &name);
+        let shown = scoreboard
+            .name_tag_shown(viewer, &name, visible)
+            .unwrap_or(!hide_gui && visible);
+        if !shown {
+            return None;
+        }
+    }
+    Some(spans)
 }

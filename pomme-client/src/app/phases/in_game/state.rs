@@ -216,6 +216,7 @@ impl GameState {
             progress: Default::default(),
             subtitles: eternal_client_core::ui::subtitles::SubtitleOverlayState::default(),
             tick_count: 0,
+            name_tag_memo: Default::default(),
             saving_indicator_value: 0.0,
             last_saving_indicator_value: 0.0,
             xp_display_start_tick: i64::MIN,

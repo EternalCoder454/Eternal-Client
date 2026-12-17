@@ -830,6 +830,15 @@ pub struct GlyphMap {
     missing_glyph: GlyphInfo,
     /// Font pixels per line (the default font's 8px cell).
     pub cell_h: u32,
+    /// Eternal: unique per loaded map, so a layout cached against one is
+    /// known stale once fonts reload.
+    pub id: u64,
+}
+
+/// Eternal: [`GlyphMap::id`]'s source.
+fn next_glyph_map_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl GlyphMap {
@@ -890,6 +899,7 @@ impl GlyphMap {
             store: RefCell::new(store),
             missing_glyph,
             cell_h: 8,
+            id: next_glyph_map_id(),
         })
     }
 
@@ -2114,6 +2124,7 @@ mod tests {
             store: RefCell::new(store),
             missing_glyph,
             cell_h: 8,
+            id: next_glyph_map_id(),
         }
     }
 
