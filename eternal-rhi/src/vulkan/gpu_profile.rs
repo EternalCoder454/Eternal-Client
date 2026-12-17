@@ -116,7 +116,14 @@ impl GpuProfile {
             && supports_timeline_semaphores(device)
         {
             LowLatencyMode::Reflex
-        } else if has(pyronyx::amd::anti_lag::NAME) && supports_anti_lag(device) {
+        } else if has(pyronyx::amd::anti_lag::NAME)
+            && supports_anti_lag(device)
+            // Eternal: Anti-Lag only when asked for. Measured on RADV
+            // (2026-12-17): +2.5% in a GPU-bound shader pack scene, but its
+            // per-frame wait cost a busy hub 663 vs 871 fps and singleplayer
+            // 1,318 vs 2,180. See PERF_DECISIONS.md.
+            && env_is("ETERNAL_LOW_LATENCY", "1")
+        {
             LowLatencyMode::AntiLag
         } else {
             LowLatencyMode::Off

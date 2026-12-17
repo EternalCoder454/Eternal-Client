@@ -612,6 +612,49 @@ The rest of the frame is Complementary's own per-pixel maths (deferred and
 composites, about 2.4 ms at 4K), which Iris runs too.
 Code of the switches: `reverted/pack-midblock-depthcopy-fsload-switches.diff`.
 
+## Anti-Lag capped high frame rates; Gemini's CPU list (2026-12-17)
+
+The owner saw 866 fps in singleplayer against vanilla 26.4's 2,228 with
+the GPU at 0.13 ms. `frame_times` now splits the CPU side (`cpu: update ..
+(acquire, present, net), outside ..`), and that showed the frame's own work
+at 0.07-0.08 ms with ~0.7 ms *outside* it. The cause was AMD Anti-Lag: a
+newer Mesa now lists `VK_AMD_anti_lag` (it didn't when audit 8 added the
+path), so it had quietly been running every frame, and its wait was the
+biggest cost of a fast frame.
+
+| Scene (RADV, 7900 XTX) | Anti-Lag on | off |
+|---|---|---|
+| busy hub (`perf/eternal_lobby_heavy`) | 663 fps | 834 fps |
+| singleplayer (`perf/eternal_singleplayer`) | 1,318 fps | 2,180 fps |
+| Complementary, 150% scale (`perf/eternal_gpu_heavy_pack`, 3 views) | 441 / 436 / 206 fps | 429 / 427 / 201 fps |
+
+Changed: Anti-Lag is now opt-in (`ETERNAL_LOW_LATENCY=1`). A gate that ran
+it only while frames took 4 ms or more was tried first and worked in the
+busy hub (871 fps) and the first two pack views, but it couldn't be judged
+on slow frames (the third view's GPU was shared with another game running
+at the time), and Mesa's layer crashes in `vkQueuePresentKHR` when a frame
+skips its calls, so a gate has to keep sending them with mode Off. For a
+best case of +2.5% here that isn't worth the risk; opt-in is simpler.
+Reflex (NVIDIA) is unchanged: it can't be measured here.
+
+Gemini's list of per-frame CPU work, checked against the code and these
+timings (no samply: `perf_event_paranoid` is 2 after the reboot):
+
+- **One shared camera buffer instead of 17 `update_camera` calls:** each is
+  a small memcpy into mapped memory, microseconds in total. Not built.
+- **`mobs` HashMap per entity, `vis` allocated per frame:** the map is
+  already the fast hash; instance and transform buffers are already reused
+  (`scratch_instances`, `transform_pool`). `vis` borrows the mob table, so
+  keeping it across frames needs unsafe lifetimes for a few hundred bytes.
+  Not built.
+- **Name tag glyph `Vec`s per tag:** they are allocated once per call, not
+  per tag, and each glyph is looked up once already (audit 8). A layout
+  cache keyed on the text is the remaining idea; it waits for a profile of
+  the busy hub, where the frame is now 1.2 ms of entity and text work.
+- **Weather columns, entity extras, GUI icon atlas, overlapping CPU work
+  with the fence wait:** the fence wait is 0.00 ms in every CPU-bound scene
+  above, so there is nothing to overlap; the rest wait for a profile too.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

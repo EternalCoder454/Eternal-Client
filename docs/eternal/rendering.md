@@ -41,7 +41,9 @@ low-latency extensions) and logs one line, also in F3's GPU card. On a
 small BAR window (256 MB, no Resizable BAR) uploads of 4 MB and up go to
 system memory (`Allocator::set_large_host_outside_bar` in
 `pomme-gpu-allocator`). NVIDIA Reflex (`VK_NV_low_latency2`) or AMD
-Anti-Lag (`VK_AMD_anti_lag`) pace frames when the driver offers them.
+Anti-Lag (`VK_AMD_anti_lag`) pace frames when the driver offers them;
+Anti-Lag only with `ETERNAL_LOW_LATENCY=1`, since on RADV its per-frame wait
+cost a quarter to two fifths of the frame rate wherever the CPU sets it.
 `ETERNAL_GPU_PROFILE=generic`, `ETERNAL_LOW_LATENCY=0` and
 `ETERNAL_FORCE_SMALL_BAR=1` override. See PERF_DECISIONS, audit 8.
 
