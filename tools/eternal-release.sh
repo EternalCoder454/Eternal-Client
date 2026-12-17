@@ -76,7 +76,9 @@ echo "== The launcher for Linux"
 # This machine's own libraries (libxkbcommon) may want a newer glibc than
 # the target; only the player's copies load at run time, so lld may let
 # their undefined symbols through.
-(cd "$repo/eternal-launcher" &&
+# The launcher is a workspace of its own and always builds in its own
+# target folder, whatever CARGO_TARGET_DIR says for the game.
+(cd "$repo/eternal-launcher" && CARGO_TARGET_DIR="$repo/eternal-launcher/target" \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Z threads=8 -C link-arg=-Wl,--allow-shlib-undefined" \
     heavy cargo zigbuild --release --target "$linux_target")
 "$repo/tools/linux/package.sh" "$version" \

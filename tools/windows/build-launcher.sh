@@ -79,7 +79,8 @@ export CXXFLAGS_x86_64_pc_windows_gnu="-Wno-error=date-time -Wno-date-time"
 cap=()
 command -v systemd-run >/dev/null && cap=(systemd-run --user --scope -q \
     -p MemoryMax="${BUILD_MEM_MAX:-12G}" -p MemorySwapMax=0)
-(cd "$repo/eternal-launcher" && "${cap[@]}" cargo zigbuild --release --target x86_64-pc-windows-gnu)
+(cd "$repo/eternal-launcher" && CARGO_TARGET_DIR="$repo/eternal-launcher/target" \
+    "${cap[@]}" cargo zigbuild --release --target x86_64-pc-windows-gnu)
 exe="$repo/eternal-launcher/target/x86_64-pc-windows-gnu/release/eternal-launcher.exe"
 
 echo "== The installer"
