@@ -183,11 +183,14 @@ notes="Eternal Client $version for Minecraft $minecraft.
 - Anything else: \`eternal-client-linux-x64.tar.gz\`, unpack it and run \`./install.sh\`
 
 The launcher downloads the game and keeps it up to date. The \`.zip\` files are the game itself, which the launcher fetches; you don't need them."
-body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": "Eternal Client " + sys.argv[2], "body": sys.argv[3], "target_commitish": sys.argv[4]}))' "$tag" "$version" "$notes" "$commit")
+body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": "Eternal Client " + sys.argv[2], "body": sys.argv[3], "target_commitish": sys.argv[4], "draft": True}))' "$tag" "$version" "$notes" "$commit")
 release=$(curl -sSf -H @"$header" -H 'Content-Type: application/json' -d "$body" "$api/releases")
 id=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 for file in "${files[@]}" sha256sums.txt; do
     curl -sSf -H @"$header" -F "attachment=@$out/$file" "$api/releases/$id/assets?name=$file" >/dev/null
     echo "uploaded $file"
 done
+# Publish atomically once every asset and sha256sums.txt are uploaded so
+# updaters and the Forgejo-to-GitHub release mirror never see a half-uploaded release.
+curl -sSf -X PATCH -H @"$header" -H 'Content-Type: application/json' -d '{"draft":false}' "$api/releases/$id" >/dev/null
 echo "PUBLISHED $tag"
