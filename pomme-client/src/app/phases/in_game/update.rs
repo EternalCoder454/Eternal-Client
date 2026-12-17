@@ -1870,10 +1870,36 @@ pub fn update_game(
         let viewer = game
             .spectated()
             .map_or(*game.player.position, |entity| *entity.position);
-        game.chunk_store
-            .block_entities
-            .near(camera, 64.0)
-            .filter_map(|(&pos, be)| {
+        // Eternal: each column's signs are listed again only when its
+        // block entities change; scanning every block entity in 81 columns
+        // each frame for the few signs was 8% of a Minehut lobby frame.
+        let block_entities = &game.chunk_store.block_entities;
+        for (column, entities) in block_entities.columns_near(camera, 64.0) {
+            let stamp = block_entities.stamp(column);
+            let entry = game.sign_columns.entry(column).or_default();
+            if entry.0 != stamp || stamp == 0 {
+                entry.0 = stamp;
+                entry.1.clear();
+                entry.1.extend(
+                    entities
+                        .iter()
+                        .filter(|(_, be)| be.sign.is_some())
+                        .map(|(&pos, _)| pos),
+                );
+            }
+        }
+        if game.sign_columns.len() > 1024 {
+            game.sign_columns
+                .retain(|column, (stamp, _)| block_entities.stamp(*column) == *stamp);
+        }
+        let near = |at: f64| ((at - 64.0).floor() as i32 >> 4)..=((at + 64.0).floor() as i32 >> 4);
+        let sign_columns = &game.sign_columns;
+        near(camera.x)
+            .flat_map(|x| near(camera.z).map(move |z| ChunkPos::new(x, z)))
+            .filter_map(|column| sign_columns.get(&column))
+            .flat_map(|(_, signs)| signs.iter())
+            .filter_map(|&pos| {
+                let be = block_entities.get(&pos)?;
                 let texts = be.sign.as_deref()?;
                 let center = pos.center();
                 if center.distance_squared(camera) >= 64.0 * 64.0 {

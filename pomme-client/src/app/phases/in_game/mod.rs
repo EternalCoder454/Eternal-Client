@@ -403,6 +403,9 @@ pub struct GameState {
     pub tick_count: u64,
     /// Eternal: each entity's name tag text, worked out once a tick.
     pub name_tag_memo: foldhash::HashMap<i32, NameTagMemo>,
+    /// Eternal: each nearby column's sign positions, with the block
+    /// entity stamp they were listed at.
+    pub sign_columns: foldhash::HashMap<eternal_world::position::ChunkPos, (u64, Vec<BlockPos>)>,
     /// Vanilla `Hud.autosaveIndicatorValue` / `lastAutosaveIndicatorValue`;
     /// driven by in-flight screenshot writes (pomme saves no worlds).
     pub saving_indicator_value: f32,
