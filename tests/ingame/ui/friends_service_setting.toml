@@ -1,0 +1,73 @@
+# Settings > Friends (Eternal): the friends service cycles Eternal Friends,
+# Microsoft, Off, and back, taking effect at once (no restart).
+
+pomme_only = true
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Settings..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Friends"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends Service: Eternal Friends" }
+
+[[step]]
+cursor_to_button = "Friends Service: Eternal Friends"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends Service: Microsoft" }
+
+[[step]]
+cursor_to_button = "Friends Service: Microsoft"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends Service: Off" }
+
+[[step]]
+cursor_to_button = "Friends Service: Off"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Friends Service: Eternal Friends" }
+
+[[step]]
+cursor = [2, 2]
+
+[[step]]
+screenshot = "friends_setting"

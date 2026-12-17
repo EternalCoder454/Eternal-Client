@@ -639,6 +639,7 @@ impl MainMenu {
                     if !self.open_settings_page(&label, key_bindings)
                         && !self.apply_discord_click(&label, key_bindings)
                         && !self.apply_telemetry_click(&label, key_bindings)
+                        && !self.apply_friends_service_click(&label, key_bindings)
                     {
                         self.apply_option_click(&label, sw, sh, key_bindings);
                     }

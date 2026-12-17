@@ -110,6 +110,8 @@ pub const DISCORD_SERVER: &str = "Show Server Name:";
 pub const DISCORD_WORLD: &str = "Show World Name:";
 pub const DISCORD_TIME: &str = "Show Play Time:";
 pub const DISCORD_VERSION: &str = "Show Minecraft Version:";
+/// Eternal: Settings > Friends' row.
+pub const FRIENDS_SERVICE: &str = "Friends Service:";
 /// Eternal: Settings > Telemetry's id row.
 pub const TELEMETRY_NEW_ID: &str = "New Anonymous ID";
 
@@ -715,6 +717,52 @@ impl MainMenu {
                 ),
             ],
         ]
+    }
+
+    /// Eternal: Settings > Friends: the service, cycled Eternal Friends,
+    /// Microsoft, Off.
+    pub(super) fn friends_service_groups(&self) -> Vec<Vec<Opt>> {
+        use crate::friends::FriendsBackend;
+        let (name, what) = match self.friends_backend {
+            FriendsBackend::Eternal => (
+                "Eternal Friends",
+                "Eternal Friends: friends, chats and group chats, and sharing your \
+                 singleplayer world with them.",
+            ),
+            FriendsBackend::Mojang => (
+                "Microsoft",
+                "Microsoft's friends service, as vanilla: friends and requests only.",
+            ),
+            FriendsBackend::Disabled => (
+                "Off",
+                "No friends service: no requests and nobody sees you online.",
+            ),
+        };
+        let mut opt = button(format!("{FRIENDS_SERVICE} {name}"), what, "Low");
+        opt.impact = None;
+        vec![vec![header("Service"), opt]]
+    }
+
+    /// Eternal: a click on Settings > Friends' row: the next service, live.
+    /// The old service's lists, chats and connection go; the new one loads.
+    pub fn apply_friends_service_click(&mut self, label: &str, key_bindings: &KeyBindings) -> bool {
+        use crate::friends::FriendsBackend;
+        if !label.starts_with(FRIENDS_SERVICE) {
+            return false;
+        }
+        self.friends_backend = match self.friends_backend {
+            FriendsBackend::Eternal => FriendsBackend::Mojang,
+            FriendsBackend::Mojang => FriendsBackend::Disabled,
+            FriendsBackend::Disabled => FriendsBackend::Eternal,
+        };
+        *self.friends_data.write() = crate::ui::friends::FriendsState::Idle;
+        crate::friends::chat::reset();
+        self.friends_ui.reset();
+        self.save_settings(key_bindings);
+        // Stops Eternal Friends' connection when leaving it, starts it
+        // when coming back.
+        self.refresh_friends_now();
+        true
     }
 
     /// Eternal: Settings > Telemetry: the three parts the first start

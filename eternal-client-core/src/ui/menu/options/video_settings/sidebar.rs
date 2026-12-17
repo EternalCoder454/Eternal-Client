@@ -45,6 +45,7 @@ fn sections() -> Vec<(&'static str, Vec<VideoTab>)> {
                 VideoTab::Zoom,
                 VideoTab::Plugins,
                 VideoTab::Discord,
+                VideoTab::Friends,
                 VideoTab::Telemetry,
                 VideoTab::Profiles,
             ]),

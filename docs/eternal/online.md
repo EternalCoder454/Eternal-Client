@@ -96,6 +96,14 @@ application's id in `APP_ID` (or `ETERNAL_DISCORD_APP_ID`) and an art
 asset named `logo` (`tools/windows/eternal-icon.png`); until then it stays
 off and Discord's own game detection shows the process name.
 
+## Switching the friends service (2026-12-16)
+
+Settings > Friends (under Client) cycles Eternal Friends, Microsoft and Off,
+live: the old service's lists and chats are cleared, Eternal Friends'
+connection stops when leaving it (`friends::provider_for`), and the new
+service loads at once (`apply_friends_service_click`). Test:
+`ui/friends_service_setting`.
+
 ## Telemetry (2026-12-16)
 
 Opt-in reports to the developers (`eternal-client-services/src/telemetry.rs`),
