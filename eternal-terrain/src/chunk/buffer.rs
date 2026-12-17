@@ -3405,30 +3405,43 @@ struct WaterSection {
 fn water_runs(water: &[WaterSection]) -> Vec<usize> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
-    let at: HashMap<[i32; 3], usize> = water
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.section, i))
-        .collect();
-    // Per section, the nearer neighbours waiting on it, and how many
-    // farther ones it waits on.
-    let mut nearer: Vec<Vec<usize>> = vec![Vec::new(); water.len()];
-    let mut waiting = vec![0u32; water.len()];
+    // Eternal: kept between calls; the water is re-ordered every frame
+    // sections stream in, and building these was a quarter of a pack
+    // frame's CPU time at render distance 32.
+    thread_local! {
+        static SCRATCH: std::cell::Cell<WaterScratch> = std::cell::Cell::new(WaterScratch::default());
+    }
+    let mut scratch = SCRATCH.take();
+    let WaterScratch {
+        grid,
+        edges,
+        starts,
+        waiting,
+    } = &mut scratch;
+    let index = WaterIndex::new(water, grid);
+    // Per section, the nearer neighbours waiting on it (`edges` from
+    // `starts[i]`), and how many farther ones it waits on.
+    edges.clear();
+    starts.clear();
+    waiting.clear();
+    waiting.resize(water.len(), 0);
     for (i, w) in water.iter().enumerate() {
+        starts.push(edges.len() as u32);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
                     let n = [w.section[0] + dx, w.section[1] + dy, w.section[2] + dz];
-                    if let Some(&j) = at.get(&n)
+                    if let Some(j) = index.get(n, grid)
                         && j > i
                     {
-                        nearer[i].push(j);
+                        edges.push(j as u32);
                         waiting[j] += 1;
                     }
                 }
             }
         }
     }
+    starts.push(edges.len() as u32);
     let arenas = water
         .iter()
         .map(|w| w.arena as usize + 1)
@@ -3459,14 +3472,95 @@ fn water_runs(water: &[WaterSection]) -> Vec<usize> {
             }
         };
         order.push(next);
-        for &j in &nearer[next] {
+        for &j in &edges[starts[next] as usize..starts[next + 1] as usize] {
+            let j = j as usize;
             waiting[j] -= 1;
             if waiting[j] == 0 {
                 ready[water[j].arena as usize].push(Reverse(j));
             }
         }
     }
+    SCRATCH.set(scratch);
     order
+}
+
+/// Eternal: [`water_runs`]' lists, kept between calls.
+#[derive(Default)]
+struct WaterScratch {
+    grid: Vec<u32>,
+    edges: Vec<u32>,
+    starts: Vec<u32>,
+    waiting: Vec<u32>,
+}
+
+/// Eternal: each water section's index by its coordinates: a dense grid
+/// over their bounds, or a map past [`WaterIndex::GRID_CELLS`].
+enum WaterIndex {
+    Grid { min: [i32; 3], dims: [usize; 3] },
+    Map(HashMap<[i32; 3], usize>),
+}
+
+impl WaterIndex {
+    /// Render distance 64's sections fit (129 x 24 x 129 cells, 1.6 MB).
+    const GRID_CELLS: usize = 1 << 19;
+
+    fn new(water: &[WaterSection], grid: &mut Vec<u32>) -> Self {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        for w in water {
+            for a in 0..3 {
+                min[a] = min[a].min(w.section[a]);
+                max[a] = max[a].max(w.section[a]);
+            }
+        }
+        let dims = std::array::from_fn(|a| (max[a] as i64 - min[a] as i64 + 1).max(0) as usize);
+        let cells = dims.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
+        match cells {
+            Some(cells) if cells <= Self::GRID_CELLS => {
+                grid.clear();
+                grid.resize(cells, u32::MAX);
+                for (i, w) in water.iter().enumerate() {
+                    // A later section at the same place wins, as the map's
+                    // insert did.
+                    if let Some(c) = Self::cell(w.section, min, dims) {
+                        grid[c] = i as u32;
+                    }
+                }
+                Self::Grid { min, dims }
+            }
+            _ => Self::Map(
+                water
+                    .iter()
+                    .enumerate()
+                    .map(|(i, w)| (w.section, i))
+                    .collect(),
+            ),
+        }
+    }
+
+    #[inline]
+    fn cell(at: [i32; 3], min: [i32; 3], dims: [usize; 3]) -> Option<usize> {
+        let mut cell = 0;
+        for a in 0..3 {
+            let d = at[a].checked_sub(min[a])?;
+            if d < 0 || d as usize >= dims[a] {
+                return None;
+            }
+            cell = cell * dims[a] + d as usize;
+        }
+        Some(cell)
+    }
+
+    #[inline]
+    fn get(&self, at: [i32; 3], grid: &[u32]) -> Option<usize> {
+        match self {
+            Self::Grid { min, dims } => Self::cell(at, *min, *dims)
+                .map(|c| grid[c])
+                .filter(|&i| i != u32::MAX)
+                .map(|i| i as usize),
+            Self::Map(map) => map.get(&at).copied(),
+        }
+    }
 }
 
 /// Eternal: `order`'s runs of one arena, as `(arena, first, sections)`.
@@ -4947,4 +5041,112 @@ fn extruded_view_planes(view: &[[f32; 4]; 6], light: [f32; 3]) -> ([[f32; 4]; 16
         }
     }
     (out, n as u32)
+}
+
+#[cfg(test)]
+mod water_runs_tests {
+    use super::*;
+
+    /// The map-and-lists version [`water_runs`] replaced.
+    fn reference(water: &[WaterSection]) -> Vec<usize> {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+        let at: HashMap<[i32; 3], usize> = water
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (w.section, i))
+            .collect();
+        let mut nearer: Vec<Vec<usize>> = vec![Vec::new(); water.len()];
+        let mut waiting = vec![0u32; water.len()];
+        for (i, w) in water.iter().enumerate() {
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let n = [w.section[0] + dx, w.section[1] + dy, w.section[2] + dz];
+                        if let Some(&j) = at.get(&n)
+                            && j > i
+                        {
+                            nearer[i].push(j);
+                            waiting[j] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let arenas = water
+            .iter()
+            .map(|w| w.arena as usize + 1)
+            .max()
+            .unwrap_or(0);
+        let mut ready: Vec<BinaryHeap<Reverse<usize>>> =
+            (0..arenas).map(|_| BinaryHeap::new()).collect();
+        for (i, w) in water.iter().enumerate() {
+            if waiting[i] == 0 {
+                ready[w.arena as usize].push(Reverse(i));
+            }
+        }
+        let mut order = Vec::new();
+        let mut current = water.first().map_or(0, |w| w.arena as usize);
+        while order.len() < water.len() {
+            let next = match ready[current].pop() {
+                Some(Reverse(i)) => i,
+                None => {
+                    let Some(arena) = (0..arenas)
+                        .filter_map(|a| ready[a].peek().map(|&Reverse(i)| (i, a)))
+                        .min()
+                        .map(|(_, a)| a)
+                    else {
+                        break;
+                    };
+                    current = arena;
+                    continue;
+                }
+            };
+            order.push(next);
+            for &j in &nearer[next] {
+                waiting[j] -= 1;
+                if waiting[j] == 0 {
+                    ready[water[j].arena as usize].push(Reverse(j));
+                }
+            }
+        }
+        order
+    }
+
+    fn sections(seed: u64, n: usize, spread: i32, arenas: u16) -> Vec<WaterSection> {
+        let mut x = seed;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut water: Vec<WaterSection> = (0..n)
+            .map(|_| WaterSection {
+                distance: (next() % 100_000) as f64,
+                arena: (next() % u64::from(arenas)) as u16,
+                slot: 0,
+                section: [
+                    (next() % spread as u64) as i32 - spread / 2,
+                    (next() % 6) as i32 - 4,
+                    (next() % spread as u64) as i32 - spread / 2,
+                ],
+            })
+            .collect();
+        water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+        water
+    }
+
+    #[test]
+    fn grid_index_orders_like_the_map() {
+        for seed in 1..40 {
+            let water = sections(seed, 300, 12, 3);
+            assert_eq!(water_runs(&water), reference(&water), "seed {seed}");
+        }
+        // Spread past the grid's limit: the map fallback.
+        let mut far = sections(7, 50, 4, 2);
+        far[3].section[0] = 1 << 20;
+        assert_eq!(water_runs(&far), reference(&far));
+        assert!(water_runs(&[]).is_empty());
+    }
 }
