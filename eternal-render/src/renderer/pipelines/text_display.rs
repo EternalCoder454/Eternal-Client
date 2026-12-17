@@ -8,7 +8,7 @@ use eternal_text::text::{TextSpan, font_spans};
 use glam::{Mat4, Vec3};
 
 use crate::renderer::pipelines::world_text::{
-    WorldTextVertices, push_quad, push_spans, spans_advance, spans_width,
+    WorldTextVertices, push_quad, spans_advance, spans_width,
 };
 
 /// `Font.lineHeight` plus `submitInner`'s one-pixel line spacing.
@@ -73,31 +73,40 @@ pub fn push_text_displays(
     let advance = |spans: &[TextSpan]| spans_advance(spans, glyph_map);
     let measure = |spans: &[TextSpan]| spans_width(spans, glyph_map);
     // Eternal: vanilla's `TextDisplay.cacheDisplay`: the split lines are
-    // kept per text and line width, and split again only when either
-    // changes or fonts reload. Splitting every frame was 15% of a Minehut
-    // lobby frame, its holograms rewrapped thousands of times a second.
+    // kept per text, line width and alignment, here with their glyphs laid
+    // out, and done again only when one changes or fonts reload; a frame
+    // only places them by the display's pose. Splitting every frame was
+    // 15% of a Minehut lobby frame, placing glyph by glyph 9% of Minekeep's.
     SPLITS.with_borrow_mut(|splits| {
         splits.begin(glyph_map.id);
         for display in displays {
-            let (lines, width) = splits.get(&display.spans, display.line_width, || {
+            let layout = splits.get(&display.spans, display.line_width, display.align, || {
                 let spans = font_spans(&display.spans);
-                split_lines(&spans, display.line_width, &advance, &measure)
+                let (lines, width) = split_lines(&spans, display.line_width, &advance, &measure);
+                lay_out(&lines, width, display.align, glyph_map)
             });
-            let width = *width;
-            let height = lines.len() as f32 * LINE_HEIGHT - 1.0;
+            let (width, height) = (layout.width, layout.height);
             let pose = display.pose
                 * Mat4::from_rotation_y(std::f32::consts::PI)
                 * Mat4::from_scale(Vec3::splat(-0.025))
                 * Mat4::from_translation(Vec3::new(1.0 - width / 2.0, -height, 0.0));
             // The text render types cull back faces, by the winding of the
             // plane its x and y axes span.
-            let facing = pose
-                .transform_vector3(Vec3::Y)
-                .cross(pose.transform_vector3(Vec3::X));
-            if facing.dot(camera - pose.transform_point3(Vec3::ZERO)) <= 0.0 {
+            let (axis_x, axis_y, axis_z) = (
+                pose.transform_vector3(Vec3::X),
+                pose.transform_vector3(Vec3::Y),
+                pose.transform_vector3(Vec3::Z),
+            );
+            let origin = pose.transform_point3(Vec3::ZERO);
+            if axis_y.cross(axis_x).dot(camera - origin) <= 0.0 {
                 continue;
             }
-            let at = |z: f32| move |x: f32, y: f32| pose.transform_point3(Vec3::new(x, y, z));
+            // The pose is affine, so a point is its origin plus its axes
+            // scaled.
+            let at = |z: f32| {
+                let base = origin + axis_z * z;
+                move |x: f32, y: f32| base + axis_x * x + axis_y * y
+            };
             let list = if display.see_through {
                 &mut verts.see_through
             } else {
@@ -124,63 +133,128 @@ pub fn push_text_displays(
                 );
             }
             let alpha = f32::from(display.opacity) / 255.0;
-            let color = |span: &TextSpan| [span.color[0], span.color[1], span.color[2], alpha];
-            // `ARGB.scaleRGB(color, 0.25)`.
+            // `ARGB.scaleRGB(color, 0.25)` for the shadow.
             // TODO: a span's own `shadow_color` (`getShadowColor`), drawn even
             // without the shadow flag.
-            let shadow = |span: &TextSpan| {
-                let [r, g, b, a] = color(span);
-                [r * 0.25, g * 0.25, b * 0.25, a]
-            };
-            for (i, (line, line_w)) in lines.iter().enumerate() {
-                let x = match display.align {
-                    Align::Left => 0.0,
-                    Align::Right => width - line_w,
-                    Align::Center => width / 2.0 - line_w / 2.0,
-                };
-                let y = i as f32 * LINE_HEIGHT;
-                let line_at = |z: f32| {
-                    let at = at(z);
-                    move |lx: f32, ly: f32| at(lx, ly + y)
-                };
-                let text_z = if display.shadow {
-                    push_spans(
+            let mut push = |z: f32, shadow: bool| {
+                let at = at(z);
+                for glyph in &layout.glyphs {
+                    let shift = if shadow { glyph.shadow_offset } else { 0.0 };
+                    let (x, y) = (glyph.x + shift, glyph.y + shift);
+                    let [r, g, b] = glyph.rgb;
+                    let color = if shadow {
+                        [r * 0.25, g * 0.25, b * 0.25, alpha]
+                    } else {
+                        [r, g, b, alpha]
+                    };
+                    push_quad(
                         list,
-                        glyph_map,
-                        line,
-                        x,
-                        &line_at(0.0),
-                        &shadow,
+                        [
+                            at(x, y),
+                            at(x + glyph.w, y),
+                            at(x + glyph.w, y + glyph.h),
+                            at(x, y + glyph.h),
+                        ],
+                        glyph.uv,
+                        glyph.layer,
+                        glyph.tex,
+                        color,
                         light,
-                        true,
                     );
-                    SHADOW_DEPTH
-                } else {
-                    0.0
-                };
-                push_spans(
-                    list,
-                    glyph_map,
-                    line,
-                    x,
-                    &line_at(text_z),
-                    &color,
-                    light,
-                    false,
-                );
-            }
+                }
+            };
+            let text_z = if display.shadow {
+                push(0.0, true);
+                SHADOW_DEPTH
+            } else {
+                0.0
+            };
+            push(text_z, false);
         }
     });
 }
 
-type Split = (Vec<(Vec<TextSpan>, f32)>, f32);
+/// Eternal: one glyph of a display laid out in its text space (aligned on
+/// its line), with its span's colour and its shadow's offset.
+struct LaidGlyph {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    uv: [f32; 4],
+    layer: f32,
+    tex: f32,
+    rgb: [f32; 3],
+    shadow_offset: f32,
+}
 
-/// Eternal: split lines by their text's address and line width, each
+/// Eternal: a display's text, split and laid out.
+struct Layout {
+    width: f32,
+    height: f32,
+    glyphs: Vec<LaidGlyph>,
+}
+
+/// `submitInner`'s lines, each aligned in the widest's width, placed as
+/// `push_spans` places a line's glyphs.
+fn lay_out(
+    lines: &[(Vec<TextSpan>, f32)],
+    width: f32,
+    align: Align,
+    glyph_map: &GlyphMap,
+) -> Layout {
+    let mut glyphs = Vec::new();
+    for (i, (line, line_w)) in lines.iter().enumerate() {
+        let mut cur_x = match align {
+            Align::Left => 0.0,
+            Align::Right => width - line_w,
+            Align::Center => width / 2.0 - line_w / 2.0,
+        };
+        let line_y = i as f32 * LINE_HEIGHT;
+        for span in line {
+            let font_set = glyph_map.font_set(span.font.as_deref());
+            for ch in span.text.chars() {
+                let gi = glyph_map.glyph_in(font_set, ch);
+                if gi.pixel_w > 0 && gi.pixel_h > 0 {
+                    let offsets: &[f32] = if span.bold {
+                        &[0.0, gi.bold_offset]
+                    } else {
+                        &[0.0]
+                    };
+                    for &offset in offsets {
+                        glyphs.push(LaidGlyph {
+                            x: cur_x + gi.left + offset,
+                            y: line_y + gi.top,
+                            w: gi.draw_w,
+                            h: gi.draw_h,
+                            uv: gi.uv_bounds(),
+                            layer: gi.atlas_layer as f32,
+                            tex: if gi.colored { 1.0 } else { 0.0 },
+                            rgb: [span.color[0], span.color[1], span.color[2]],
+                            shadow_offset: gi.shadow_offset,
+                        });
+                    }
+                }
+                cur_x += gi.advance;
+                if span.bold {
+                    cur_x += gi.bold_offset;
+                }
+            }
+        }
+    }
+    Layout {
+        width,
+        height: lines.len() as f32 * LINE_HEIGHT - 1.0,
+        glyphs,
+    }
+}
+
+/// Eternal: layouts by their text's address, line width and alignment, each
 /// holding its text so the address can't be reused while cached; one unused
 /// a few hundred frames is dropped, and all of them when fonts reload.
 #[derive(Default)]
 struct Splits {
-    map: foldhash::HashMap<(usize, u32), (std::sync::Arc<[TextSpan]>, Split, u32)>,
+    map: foldhash::HashMap<(usize, u32, u8), (std::sync::Arc<[TextSpan]>, Layout, u32)>,
     frame: u32,
     glyph_map: u64,
 }
@@ -207,19 +281,21 @@ impl Splits {
         &mut self,
         text: &std::sync::Arc<[TextSpan]>,
         line_width: f32,
-        split: impl FnOnce() -> Split,
-    ) -> (&Vec<(Vec<TextSpan>, f32)>, &f32) {
+        align: Align,
+        lay_out: impl FnOnce() -> Layout,
+    ) -> &Layout {
         let frame = self.frame;
         let key = (
             std::sync::Arc::as_ptr(text) as *const TextSpan as usize,
             line_width.to_bits(),
+            align as u8,
         );
         let entry = self
             .map
             .entry(key)
-            .or_insert_with(|| (text.clone(), split(), frame));
+            .or_insert_with(|| (text.clone(), lay_out(), frame));
         entry.2 = frame;
-        (&entry.1.0, &entry.1.1)
+        &entry.1
     }
 }
 
