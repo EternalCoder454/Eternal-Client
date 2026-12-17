@@ -277,7 +277,11 @@ blur, 0.26 to 0.08 ms). Harness option `anisotropy` and scene
     two fades: `DH_BLENDING`'s `exp(-3 (d / far)^16)`, about one fragment
     in a million at 0.4 `far`, and its snow flicker fix (`snowFadeOut`),
     none within 32 blocks. Any other discard keeps the late test
-    everywhere. The cutout pair needs no split: its depth pre-pass runs the
+    everywhere. Solid terrain gets the same depth pre-pass (2026-12-16,
+    `pack_world.rs`, `solid_prepass`), so its early-depth shading runs once
+    per visible pixel: Complementary at 4K, terrain 0.03-0.06 ms less in
+    four of four runs. Skipped for a pack fading chunks out. The cutout pair
+    needs no split: its depth pre-pass runs the
     program's own discards. At 4K with Complementary (`perf/
     user_settings_pack`), terrain went from 1.70/1.74 ms with the late test
     everywhere to 1.42/1.38 ms, 202.6/191.8 to 213.3/206.5 fps; early tests

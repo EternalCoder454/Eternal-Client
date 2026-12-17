@@ -1,0 +1,49 @@
+diff --git a/eternal-render/src/renderer/pipelines/shaderpack.rs b/eternal-render/src/renderer/pipelines/shaderpack.rs
+index 35896052..43b12ba6 100644
+--- a/eternal-render/src/renderer/pipelines/shaderpack.rs
++++ b/eternal-render/src/renderer/pipelines/shaderpack.rs
+@@ -2225,6 +2225,9 @@ impl PackRenderer {
+     /// Copies `depthtex0` into `depthtex1`, or `shadowtex0` into `shadowtex1`,
+     /// as Iris does before the translucent geometry.
+     pub fn copy_opaque_depth(&self, encoder: &rhi::backend::CommandEncoder, shadow: bool) {
++        if rhi::perf_off("opaque_depth_copy") {
++            return;
++        }
+         let (depth, opaque, extent) = self.depths(shadow);
+         let transitions = [
+             TextureTransition::color(depth, TextureUse::DepthRead, TextureUse::DepthCopySrc),
+@@ -2750,7 +2753,12 @@ impl PackRenderer {
+             }
+             // Writes go to each buffer's other texture, so the pass still
+             // reads the current one.
+-            let attachments = self.attachments(&written, true);
++            let mut attachments = self.attachments(&written, true);
++            if rhi::perf_off("fs_load") {
++                for a in &mut attachments {
++                    a.load = rhi::LoadOp::Clear([0.0; 4]);
++                }
++            }
+             self.transition(encoder, &attachments, None, true);
+             // Eternal: the size of the buffers it writes (`size.buffer`), all
+             // alike as Iris requires; the smallest if not.
+diff --git a/eternal-shaderpack/src/prelude.rs b/eternal-shaderpack/src/prelude.rs
+index e6b4d7b9..0535a775 100644
+--- a/eternal-shaderpack/src/prelude.rs
++++ b/eternal-shaderpack/src/prelude.rs
+@@ -570,7 +570,15 @@ fn terrain_setup(lighting: TerrainLighting) -> String {
+     } else {
+         "vec4(pomme_in_light_tint.gba * pomme_shade, 1.0)"
+     };
+-    format!("{TERRAIN_SETUP}    float pomme_shade = {shade};\n    pomme_Color = {color};\n")
++    let setup = if std::env::var("ETERNAL_PERF_OFF").is_ok_and(|v| v.contains("midblock")) {
++        TERRAIN_SETUP.replace(
++            "pomme_mid_block(local, pomme_Normal, (pomme_in_sprite >> POMME_SPRITE_BITS) != 0u)",
++            "vec3(0.0)",
++        )
++    } else {
++        TERRAIN_SETUP.to_owned()
++    };
++    format!("{setup}    float pomme_shade = {shade};\n    pomme_Color = {color};\n")
+ }
+ 
+ const ENTITY_INPUTS: &str = "

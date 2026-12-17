@@ -5,9 +5,7 @@
 //! `friends_backend` option ([`FriendsBackend`]); a provider that isn't
 //! selected is never built, so Microsoft's service gets no request unless
 //! `mojang` is chosen. Eternal Friends (`docs/eternal/FRIENDS_PLAN.md`) is
-//! the planned default once its server runs; until then the default stays
-//! Microsoft's, as vanilla, and choosing it makes no request unless
-//! `ETERNAL_FRIENDS_URL` names a server (`eternal::service_url`).
+//! the default since its server came up (2026-12-16).
 
 pub mod eternal;
 pub mod mojang;
@@ -30,10 +28,9 @@ pub enum FriendsBackend {
     /// No friends service: no requests, no presence.
     Disabled,
     /// Microsoft's (`api.minecraftservices.com`), as vanilla.
-    #[default]
     Mojang,
-    /// Eternal Friends (`friends.eterneon.net`); not live yet, so it acts as
-    /// `Disabled` and says so.
+    /// Eternal Friends (`friends.eterneon.net`), the default.
+    #[default]
     Eternal,
 }
 
@@ -226,8 +223,8 @@ mod tests {
     }
 
     #[test]
-    fn the_backend_is_microsofts_until_eternal_friends_runs() {
-        assert_eq!(FriendsBackend::default(), FriendsBackend::Mojang);
+    fn the_backend_is_eternal_friends() {
+        assert_eq!(FriendsBackend::default(), FriendsBackend::Eternal);
         let parsed: FriendsBackend = serde_json::from_str("\"disabled\"").unwrap();
         assert_eq!(parsed, FriendsBackend::Disabled);
     }
@@ -239,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn off_and_not_yet_live_backends_say_so_without_the_network() {
+    fn off_and_serverless_backends_say_so_without_the_network() {
         for (backend, id) in [
             (FriendsBackend::Disabled, "disabled"),
             (FriendsBackend::Eternal, "eternal"),

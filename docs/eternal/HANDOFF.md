@@ -150,7 +150,7 @@ with `cargo check -p pomme-client --features test-harness --tests`
 
 Splitting `app/` further isn't planned: it is the program.
 
-## Eternal Friends (2026-12-16; dormant until the server runs)
+## Eternal Friends (2026-12-16; live, the default)
 
 The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
 - **Wire types:** `eternal-friends-proto` (this workspace): sign-in, the
@@ -163,14 +163,19 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   stand-in Mojang session server, and a relay with a host and guests. Not
   pushed: the owner creates its Forgejo repo first.
 - **Client:** `eternal-client-core/src/friends/eternal.rs`, the `eternal`
-  value of `friends_backend` (default stays `mojang`). It signs in through
+  value of `friends_backend`, the default since the server went up on the
+  owner's VPS (2026-12-16; `LIVE = true`). A saved `options.json` naming
+  `mojang` moves to `eternal` once (`friends_eternal_default`); `disabled`
+  stays. It signs in through
   Mojang's session join (the token never reaches the friends server), keeps
   one WebSocket with backoff, maps snapshots and presence onto the Friends
-  screen, and sends presence only on change. It makes no request unless
-  `ETERNAL_FRIENDS_URL` is set (a local server) or `LIVE` is turned on.
-- **When the server is up:** set `LIVE = true`, make `eternal` the default
-  backend, pin the services' proto dependency to a git revision. Then
-  phase 4: the host and guest bridges to `eternal-relay` for sharing a
+  screen, and sends presence only on change. Unit tests and test-harness
+  builds reach no server unless `ETERNAL_FRIENDS_URL` is set.
+- **Checked against the live server:** `/health` answers, sign-in's
+  `/v1/auth/challenge` and the `/v1/ws` upgrade pass the proxy (422 and
+  401 without credentials). A real sign-in needs a Microsoft account join,
+  so the owner's first launch is the end-to-end check.
+- **Next:** pin the services' proto dependency to a git revision; phase 4: the host and guest bridges to `eternal-relay` for sharing a
   singleplayer world, and invites on the Friends screen.
 
 ## What to do next, in order
@@ -180,25 +185,26 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
      something drawn over the pack's final image needs its depth
      (`late_pack_draws_need_depth`): name tags, chunk borders, hitboxes,
      the world border nearby, and what the pack doesn't draw itself. Name
-     tags through `gbuffers_entities_translucent` would remove the common
-     case; the font is a greyscale array texture, so it needs a 2D RGBA view
-     the pack can sample.
+     tags and world text already draw through `gbuffers_entities_translucent`
+     (7be24711), so an ordinary frame skips the copy.
    - Composite #1 (0.61 ms) and deferred: profile with RGP/RADV to see
      whether it's ALU or bandwidth.
    - Compare terrain draw counts with Sodium's in the same view; two-phase
      Hi-Z culling only if ours is higher.
 2. **Pack compatibility (Iris parity):** done 2026-12-16: `gbuffers_line`
    (block outline, including Iris core-profile names), `gbuffers_clouds`,
-   `gbuffers_damagedblock`, weather, entity LabPBR maps, and distant terrain
-   through `dh_terrain` / `dh_water` ([shaderpacks.md](shaderpacks.md)
-   "Distant terrain under a shader pack"). Left: name tags through `gbuffers_entities_translucent`.
+   `gbuffers_damagedblock`, weather, entity LabPBR maps, name tags and
+   world text, and distant terrain through `dh_terrain` / `dh_water`
+   ([shaderpacks.md](shaderpacks.md) "Distant terrain under a shader
+   pack").
    Before changing the translator, run the corpus test (`just
    shaderpack-corpus <dir>`: 258 of 258 programs compile for Complementary,
    Solas and Ethereal).
    The band of sky where the chunks end under Complementary is fixed
    (d8b3cf43, `world/shaderpack_distant_seam`).
-3. **Architecture items left:** Vulkan 1.3 dynamic rendering / bindless.
-   Measured and not built: lazy model baking (40 ms and 10 MB at most, see
+3. **Architecture:** nothing left. Measured and not built: Vulkan 1.3
+   dynamic rendering and bindless (under 1.5% of CPU samples in the busy
+   hub, and pack frames are GPU-bound); lazy model baking (40 ms and 10 MB at most, see
    `PERF_DECISIONS.md`); one depth buffer shared by distant terrain and
    chunks (needs reversed depth renderer-wide for 0.29 ms at 18.7 MP,
    about 0.03 ms at 1080p; the owner chose to leave it, 2026-12-16; the

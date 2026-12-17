@@ -198,6 +198,7 @@ impl Renderer {
         let chunks = &self.chunk_buffers;
         let moving_blocks = &self.moving_block_buffers;
         let cutout_prepass = !rhi::perf_off("cutout_prepass");
+        let solid_prepass = cutout_prepass && !rhi::perf_off("solid_prepass");
         let terrain = |pack: &mut PackRenderer, geometry, view| {
             if let Some((mut pass, binding)) = pack.begin_geometry(device, encoder, frame, geometry)
             {
@@ -219,6 +220,26 @@ impl Renderer {
                         0,
                         bytemuck::bytes_of(&reference),
                     );
+                    // Eternal: solid's depth first too, through the cutout
+                    // pre-pass pipeline (alpha reference 0 here), so the
+                    // early-depth shading below runs once per visible pixel:
+                    // Complementary at 4K, terrain 0.03-0.06 ms less in every
+                    // run. Not for a pack fading chunks out, whose far band
+                    // discards pixels this depth would already hide behind.
+                    if layer == Layer::Solid
+                        && solid_prepass
+                        && !binding.fades
+                        && let Some((pre, _)) = binding.cutout
+                    {
+                        pass.set_pipeline(&pre);
+                        chunks.draw_indirect_with(&pass, frame, layer, view, &mut |id, v| {
+                            pack.bind_arena(device, &pass, id, v)
+                        });
+                        moving_blocks.draw(&pass, frame, layer, &mut |id, v| {
+                            pack.bind_arena(device, &pass, id, v)
+                        });
+                        pass.set_pipeline(binding.variant.as_ref().unwrap_or(&binding.pipeline));
+                    }
                     // Eternal: cutout's depth first, then shading over it
                     // (`Program::cutout`).
                     if layer == Layer::Cutout

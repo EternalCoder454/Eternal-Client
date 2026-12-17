@@ -164,6 +164,8 @@ enum Expect {
     ItemEntity(ItemEntityExpect),
     Gone(GoneExpect),
     Riding(RidingExpect),
+    // Eternal: the crosshair's target, as the agents' `target` reads it.
+    Target(TargetExpect),
     Player(PlayerExpect),
     Hud(HudExpect),
     Sound(SoundExpect),
@@ -250,6 +252,14 @@ struct GoneExpect {
 #[serde(deny_unknown_fields)]
 struct RidingExpect {
     riding: bool,
+}
+
+/// Eternal: the `target` command's `block` (a block id) or `entity` (an
+/// entity kind) is this.
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetExpect {
+    target: String,
 }
 
 /// The local player's state; each field is checked when given.
@@ -1315,6 +1325,14 @@ fn check(expect: &Expect, core: &AppCore, phase: &AppPhase) -> Result<(), String
                     && !entities.items.iter().any(|e| e.item == *gone),
                 || format!("{gone} is still there"),
             )
+        }
+        Expect::Target(TargetExpect { target }) => {
+            let seen = super::agent::target(game);
+            let name = seen["block"].as_str().or(seen["entity"].as_str()).unwrap_or("none");
+            let bare = name.strip_prefix("minecraft:").unwrap_or(name);
+            ensure(bare == target.strip_prefix("minecraft:").unwrap_or(target), || {
+                format!("target: {seen}")
+            })
         }
         Expect::Riding(RidingExpect { riding }) => {
             ensure(game.riding_vehicle_id.is_some() == *riding, || {

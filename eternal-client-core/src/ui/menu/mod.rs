@@ -228,6 +228,10 @@ struct Settings {
     /// Eternal: which friends service (`crate::friends`).
     #[serde(default)]
     friends_backend: crate::friends::FriendsBackend,
+    /// Eternal: set once a file saved while Microsoft's service was the
+    /// default has moved to Eternal Friends ([`move_to_eternal_friends`]).
+    #[serde(default)]
+    friends_eternal_default: bool,
     #[serde(default = "default_true")]
     show_current_server: bool,
     #[serde(default = "default_true")]
@@ -574,6 +578,7 @@ impl Default for Settings {
             show_online_status: true,
             presence_sharing: crate::online::PresenceSharing::default(),
             friends_backend: crate::friends::FriendsBackend::default(),
+            friends_eternal_default: true,
             show_current_server: true,
             skin_cape: true,
             skin_jacket: true,
@@ -625,10 +630,24 @@ fn load_settings(game_dir: &Path) -> Settings {
         return settings;
     }
     let path = game_dir.join("options.json");
-    std::fs::read_to_string(&path)
+    let mut settings: Settings = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    move_to_eternal_friends(&mut settings);
+    settings
+}
+
+/// Eternal: Microsoft's friends service was the default until Eternal
+/// Friends went live, so every saved file names it; once, those move to
+/// Eternal Friends. Friends turned off stay off.
+fn move_to_eternal_friends(settings: &mut Settings) {
+    if !settings.friends_eternal_default {
+        if settings.friends_backend == crate::friends::FriendsBackend::Mojang {
+            settings.friends_backend = crate::friends::FriendsBackend::Eternal;
+        }
+        settings.friends_eternal_default = true;
+    }
 }
 
 /// Eternal: written by [`disk_writer`], so a click saving its option
@@ -2037,6 +2056,7 @@ impl MainMenu {
                 show_online_status: self.show_online_status,
                 presence_sharing: self.presence_sharing,
                 friends_backend: self.friends_backend,
+                friends_eternal_default: true,
                 show_current_server: self.show_current_server,
                 master_volume: self.master_volume,
                 music_volume: self.music_volume,
@@ -2952,6 +2972,31 @@ mod tests {
         for step in 0..=DISTANT_TERRAIN_STEPS {
             assert_eq!(distant_terrain_step(distant_terrain_chunks(step)), step);
         }
+    }
+
+    #[test]
+    fn saves_from_before_eternal_friends_move_to_it_once() {
+        let old = |backend: &str| {
+            let mut json = serde_json::to_value(Settings::default()).unwrap();
+            let fields = json.as_object_mut().unwrap();
+            fields.remove("friends_eternal_default");
+            fields.insert("friends_backend".into(), backend.into());
+            let mut settings: Settings = serde_json::from_value(json).unwrap();
+            move_to_eternal_friends(&mut settings);
+            settings
+        };
+        let moved = old("mojang");
+        assert_eq!(moved.friends_backend, crate::friends::FriendsBackend::Eternal);
+        assert!(moved.friends_eternal_default);
+        assert_eq!(
+            old("disabled").friends_backend,
+            crate::friends::FriendsBackend::Disabled
+        );
+        // Chosen again after the move, Microsoft's stays.
+        let mut chosen = moved;
+        chosen.friends_backend = crate::friends::FriendsBackend::Mojang;
+        move_to_eternal_friends(&mut chosen);
+        assert_eq!(chosen.friends_backend, crate::friends::FriendsBackend::Mojang);
     }
 
     #[test]

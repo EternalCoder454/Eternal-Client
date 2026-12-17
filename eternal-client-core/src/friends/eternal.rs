@@ -6,10 +6,9 @@
 //! server checks Mojang's `hasJoined`. Then one WebSocket carries lists,
 //! presence and invites; it reconnects with backoff and jitter.
 //!
-//! Dormant until the server runs: [`service_url`] is `None` unless
-//! `ETERNAL_FRIENDS_URL` is set (a local test server) or [`LIVE`] is turned
-//! on, and with no URL the backend says it isn't available and makes no
-//! request.
+//! Live since 2026-12-16 (`friends.eterneon.net`). `ETERNAL_FRIENDS_URL`
+//! points it at another server (a local test one); unit tests and
+//! test-harness builds reach no server unless it is set.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -27,8 +26,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use super::{FriendsProvider, FriendsShared};
 use crate::ui::friends::{FriendLists, FriendStatus, FriendView, FriendsState};
 
-/// Turned on once `friends.eterneon.net` is up.
-pub const LIVE: bool = false;
+/// Eternal: on since `friends.eterneon.net` came up (2026-12-16).
+pub const LIVE: bool = true;
 const PRODUCTION_URL: &str = "https://friends.eterneon.net";
 
 /// Where the friends server is, or None while it isn't live.
@@ -37,6 +36,10 @@ pub fn service_url() -> Option<String> {
         && !url.trim().is_empty()
     {
         return Some(url.trim().trim_end_matches('/').to_owned());
+    }
+    // Tests never sign in to the real service.
+    if cfg!(any(test, feature = "test-harness")) {
+        return None;
     }
     LIVE.then(|| PRODUCTION_URL.to_owned())
 }
@@ -413,8 +416,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dormant_without_a_url() {
-        assert!(!LIVE, "turn LIVE on only once friends.eterneon.net runs");
+    fn tests_reach_no_server_without_a_url() {
         // SAFETY: tests in this crate don't read this variable concurrently.
         unsafe { std::env::remove_var("ETERNAL_FRIENDS_URL") };
         assert_eq!(service_url(), None);

@@ -569,6 +569,49 @@ Built: see `development.md`, "Several clients and AI agents". Not built:
   for screenshots: the game loop runs from the window and renderer, so
   either is a large restructuring of the app, not a flag.
 
+## Vulkan 1.3 dynamic rendering and bindless: measured, not built (2026-12-16)
+
+What they remove is CPU work recording a frame: render pass and framebuffer
+cache lookups, and descriptor set binds. Stack samples of the busy-hub scene
+(`perf/eternal_lobby_heavy`, CPU-bound at about 860 fps; `eu-stack`, 263 to
+443 samples a run across all threads, three runs) show render pass setup in
+1-2 samples (under 0.5%) and descriptor work in 0-3 (under 1%). With a
+shader pack at 4K the GPU is the limit (Complementary: 4.6 ms of GPU work a
+frame, no CPU wait), so neither can raise fps there. Not worth a backend
+rewrite.
+
+## A shader pack list (Gemini), checked at 4K (2026-12-16)
+
+Complementary Reimagined, `perf/user_settings_pack`, 3840x2160 headless,
+`ETERNAL_PACK_STAMPS=1`, two views. Base: 4.56-4.80 ms GPU, 196-213 fps
+(terrain 1.37-1.52, shadow terrain 0.22-0.40, Deferred 0.46, Composite #1
+0.65, water 0.30/0.62, Composites #4/#5 0.37/0.35).
+
+- Shadow face culling by the light: already in `cull.comp` (solid faces
+  turned from the light are skipped; cutout draws all, as light passes
+  through it).
+- Name tags through `gbuffers_entities_translucent`: already (7be24711);
+  the 4K depth copy runs only for what still draws late.
+- `at_midBlock` loop off: no change in any stamp. Complementary reads it
+  only with colored lighting on; otherwise the driver drops it.
+- Opaque depth copies (`depthtex1`, `shadowtex1`) off: the copy is 0.04 ms,
+  and Complementary samples both (Composite #1 went 0.65 -> 0.85 ms reading
+  garbage). Could save 0.04 ms only for a pack that reads neither.
+- Full-screen targets cleared instead of loaded (as `DONT_CARE` would):
+  no change in any stamp. RDNA3 doesn't load tiles.
+- Narrower barriers: already one image barrier per texture with its exact
+  stages.
+- Hi-Z occlusion: not built. Terrain is 0.51 ms at 1080p and 1.39 at 4K,
+  so about 0.22 ms is geometry and the rest per-pixel shading; occlusion
+  culling only removes hidden geometry, at most part of the 0.22 ms
+  (about 2%), and the draw lists are already sorted front to back.
+- Kept instead: a depth pre-pass for solid terrain (see `shaderpacks.md`):
+  terrain 0.03-0.06 ms less in all four alternating runs.
+
+The rest of the frame is Complementary's own per-pixel maths (deferred and
+composites, about 2.4 ms at 4K), which Iris runs too.
+Code of the switches: `reverted/pack-midblock-depthcopy-fsload-switches.diff`.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:
