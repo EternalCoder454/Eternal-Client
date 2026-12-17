@@ -137,7 +137,10 @@ impl VertexSlot {
             "menu_vertices",
             (capacity * VERTEX_SIZE) as u64,
             rhi::BufferUsages::VERTEX,
-            rhi::MemoryLocation::Host,
+            // Eternal: cached system memory, as entity instances use: the
+            // whole HUD is rewritten every frame, and the copy straight into
+            // video memory was 2.5% of a lobby frame.
+            crate::renderer::pipelines::entity_renderer::stream_location(),
         );
         Self {
             buffer,
