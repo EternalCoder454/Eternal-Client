@@ -771,6 +771,37 @@ Then posing and uploads, against the build above (three runs each):
   now borrow it, and the camera pass, its last user, takes it; a pack's
   shadow pass, drawn first, still copies. Mixed mobs +1-3%, hub level.
 
+### Round 4: a shader pack's CPU encode (2026-12-17)
+
+Profiled the Complementary Unbound scene's CPU side (samply). Kept, two
+runs each against the build before:
+
+| Scene | Before | After |
+|---|---|---|
+| Pack scene, CPU encode (3 views) | 0.86 / 0.94 / 1.66 ms | 0.80 / 0.87 / 1.44 ms |
+| Vanilla distant terrain, fps (3 views) | 2,145 / 2,000 / 2,605 | 2,243 / 2,075 / 2,710 |
+
+Pack fps is level: that scene is GPU-bound, so encode time is the number.
+
+- Translucent section order (`water_runs`) looked each water section's 26
+  neighbours up in a SipHash map and allocated a list per section, every
+  frame while sections streamed in: 28% of the pack frame's CPU. It now
+  uses a dense grid (a map only past half a million cells) and reused
+  scratch. A unit test compares it with the old version on random input.
+- A pack's uniform blocks were built every frame with a new list per
+  uniform and a scan of the custom uniforms by name. Custom slots are now
+  found once per program and bytes written in place.
+- The render-pass and framebuffer caches hash with foldhash (SipHash showed
+  at every pass begin).
+- The Hi-Z levels load instead of clearing: the full-screen triangle writes
+  every texel, and RADV clears small mips by drawing, a dozen a frame.
+
+The glass view's timing had varied from 2.6 to 11.6 ms of pack water
+between runs: the script waited a guessed 8 seconds after filling twenty
+layers of glass, and some runs timed it before every layer had meshed. The
+GPU-heavy scripts now wait for the terrain to settle; the full stack is
+11.5 ms of pack water, Complementary's own per-layer shading.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

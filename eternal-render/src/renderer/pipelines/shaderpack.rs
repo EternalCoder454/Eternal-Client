@@ -458,6 +458,8 @@ struct Program {
     /// a frame may still use it.
     sampler_sets: Vec<(SamplerBindings, rhi::backend::BindGroup)>,
     compiled: CompiledProgram,
+    /// Eternal: [`UniformValues::block`]'s custom uniform slots.
+    custom_slots: Option<Vec<Option<u32>>>,
     /// The colortex indices its outputs write, in output order.
     draw_buffers: Vec<u8>,
     /// Eternal: `scale.<program>`, for a full-screen program.
@@ -487,6 +489,8 @@ struct ComputeProgram {
     uniform_sets: Vec<rhi::backend::BindGroup>,
     sampler_sets: Vec<(SamplerBindings, rhi::backend::BindGroup)>,
     compiled: CompiledCompute,
+    /// Eternal: [`UniformValues::block`]'s custom uniform slots.
+    custom_slots: Option<Vec<Option<u32>>>,
 }
 
 /// Eternal: a program's name without its folder (`world0/deferred1` →
@@ -1316,6 +1320,7 @@ impl PackRenderer {
             uniform_sets,
             sampler_sets: Vec::new(),
             compiled,
+            custom_slots: None,
         }
     }
 
@@ -1806,6 +1811,7 @@ impl PackRenderer {
             uniform_buffers,
             uniform_sets,
             sampler_sets: Vec::new(),
+            custom_slots: None,
             scale: None,
             mipmapped: mipmapped_buffers(&compiled.text),
             // Eternal: the pipelines are made, so the SPIR-V and the source
@@ -2056,13 +2062,20 @@ impl PackRenderer {
         // in by it; with the chunks' projection it read too near and left a
         // band of sky past the chunks).
         let distant_values = values.with_distant_projection();
+        let mut bytes = Vec::new();
         for (geometry, program) in self.geometry.iter_mut() {
             let values = if matches!(geometry, PackGeometry::Distant | PackGeometry::DistantWater) {
                 &distant_values
             } else {
                 &values
             };
-            let bytes = values.block(&program.compiled.interface, &self.custom);
+            let interface = &program.compiled.interface;
+            values.block(
+                interface,
+                &self.custom,
+                &mut program.custom_slots,
+                &mut bytes,
+            );
             program.uniform_buffers[frame].write(&bytes);
         }
         for program in self
@@ -2071,11 +2084,23 @@ impl PackRenderer {
             .flatten()
             .chain(&mut self.final_pass)
         {
-            let bytes = values.block(&program.compiled.interface, &self.custom);
+            let interface = &program.compiled.interface;
+            values.block(
+                interface,
+                &self.custom,
+                &mut program.custom_slots,
+                &mut bytes,
+            );
             program.uniform_buffers[frame].write(&bytes);
         }
         for program in self.compute.values_mut().flatten() {
-            let bytes = values.block(&program.compiled.interface, &self.custom);
+            let interface = &program.compiled.interface;
+            values.block(
+                interface,
+                &self.custom,
+                &mut program.custom_slots,
+                &mut bytes,
+            );
             program.uniform_buffers[frame].write(&bytes);
         }
         self.previous = Some(current);
@@ -3549,50 +3574,70 @@ impl UniformValues {
     }
 
     /// `compiled`'s uniforms block, std140, from the values it declares:
-    /// the pack's custom uniforms first, then the built-in ones.
-    fn block(&self, interface: &Translated, custom: &CustomUniforms) -> Vec<u8> {
-        let mut bytes = vec![0u8; interface.uniform_size as usize];
-        for uniform in &interface.uniforms {
-            let name = uniform.name.as_str();
-            let Some(value) = custom.get(name).or_else(|| self.get(name)) else {
-                continue;
-            };
-            let floats = |n: usize| {
-                value
-                    .components()
-                    .map(|(c, _)| bytemuck::cast_slice::<f32, u8>(&c.to_array()[..n]).to_vec())
-            };
-            let ints = |n: usize| {
-                value.components().map(|(c, _)| {
-                    let ints = c.to_array().map(|v| v as i32);
-                    bytemuck::cast_slice::<i32, u8>(&ints[..n]).to_vec()
-                })
-            };
-            let data = match (uniform.ty, value) {
-                (UniformType::Mat4, Value::Mat4(m)) => {
-                    Some(bytemuck::cast_slice(&m.to_cols_array()).to_vec())
-                }
-                (UniformType::Float, _) => Some(value.as_f32().to_le_bytes().to_vec()),
-                (UniformType::Int | UniformType::Bool, _) => {
-                    Some(value.as_i32().to_le_bytes().to_vec())
-                }
-                (UniformType::UInt, _) => Some((value.as_i32() as u32).to_le_bytes().to_vec()),
-                (UniformType::Vec2, _) => floats(2),
-                (UniformType::Vec3, _) => floats(3),
-                (UniformType::Vec4, _) => floats(4),
-                (UniformType::IVec2, _) => ints(2),
-                (UniformType::IVec3, _) => ints(3),
-                (UniformType::IVec4, _) => ints(4),
-                _ => None,
-            };
-            let Some(data) = data else {
+    /// the pack's custom uniforms first, then the built-in ones. Eternal:
+    /// into `bytes`, with the custom ones' slots found once (`slots`), where
+    /// every uniform was a fresh list and a scan of the custom ones by name,
+    /// for every program every frame.
+    fn block(
+        &self,
+        interface: &Translated,
+        custom: &CustomUniforms,
+        slots: &mut Option<Vec<Option<u32>>>,
+        bytes: &mut Vec<u8>,
+    ) {
+        let slots = slots.get_or_insert_with(|| {
+            interface
+                .uniforms
+                .iter()
+                .map(|u| custom.slot(&u.name).map(|s| s as u32))
+                .collect()
+        });
+        bytes.clear();
+        bytes.resize(interface.uniform_size as usize, 0);
+        for (uniform, slot) in interface.uniforms.iter().zip(slots.iter()) {
+            let custom_value = slot.and_then(|s| custom.value(s as usize));
+            let Some(value) = custom_value.or_else(|| self.get(&uniform.name)) else {
                 continue;
             };
             let at = uniform.offset as usize;
-            let end = (at + data.len()).min(bytes.len());
-            bytes[at..end].copy_from_slice(&data[..end - at]);
+            let mut put = |data: &[u8]| {
+                if at < bytes.len() {
+                    let end = (at + data.len()).min(bytes.len());
+                    bytes[at..end].copy_from_slice(&data[..end - at]);
+                }
+            };
+            let components = |n: usize| value.components().map(|(c, _)| (c.to_array(), n));
+            match (uniform.ty, value) {
+                (UniformType::Mat4, Value::Mat4(m)) => {
+                    put(bytemuck::cast_slice(&m.to_cols_array()));
+                }
+                (UniformType::Float, _) => put(&value.as_f32().to_le_bytes()),
+                (UniformType::Int | UniformType::Bool, _) => put(&value.as_i32().to_le_bytes()),
+                (UniformType::UInt, _) => put(&(value.as_i32() as u32).to_le_bytes()),
+                (UniformType::Vec2 | UniformType::Vec3 | UniformType::Vec4, _) => {
+                    let n = match uniform.ty {
+                        UniformType::Vec2 => 2,
+                        UniformType::Vec3 => 3,
+                        _ => 4,
+                    };
+                    if let Some((floats, n)) = components(n) {
+                        put(bytemuck::cast_slice(&floats[..n]));
+                    }
+                }
+                (UniformType::IVec2 | UniformType::IVec3 | UniformType::IVec4, _) => {
+                    let n = match uniform.ty {
+                        UniformType::IVec2 => 2,
+                        UniformType::IVec3 => 3,
+                        _ => 4,
+                    };
+                    if let Some((floats, n)) = components(n) {
+                        let ints = floats.map(|v| v as i32);
+                        put(bytemuck::cast_slice(&ints[..n]));
+                    }
+                }
+                _ => {}
+            }
         }
-        bytes
     }
 }
 

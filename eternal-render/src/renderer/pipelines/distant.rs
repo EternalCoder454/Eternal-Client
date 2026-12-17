@@ -986,7 +986,10 @@ impl DistantPipeline {
                     color: Some(rhi::backend::ColorAttachment {
                         texture: targets.hiz.mip_handle(level),
                         format: rhi::backend::texture_format(HIZ),
-                        load: rhi::LoadOp::Clear([0.0; 4]),
+                        // Eternal: the triangle writes every texel, so no
+                        // clear first (RADV clears small mips by drawing,
+                        // a dozen a frame on the CPU).
+                        load: rhi::LoadOp::Load,
                         store: rhi::StoreOp::Store,
                     }),
                     extra_colors: Vec::new(),

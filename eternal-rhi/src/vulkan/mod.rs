@@ -1,6 +1,5 @@
 //! The Vulkan backend of [`super`].
 
-use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 use std::ops::BitOr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -2670,10 +2669,12 @@ pub type RenderPassDesc = super::RenderPassDesc<TextureHandle, vk::Format>;
 #[derive(Default)]
 pub struct RenderTargets(Mutex<TargetCache>);
 
+/// Eternal: foldhash maps; looked up at every pass begin (dozens a frame
+/// with a shader pack), where SipHash showed in profiles.
 #[derive(Default)]
 struct TargetCache {
-    passes: HashMap<PassKey, vk::RenderPass>,
-    framebuffers: HashMap<FramebufferKey, vk::Framebuffer>,
+    passes: foldhash::HashMap<PassKey, vk::RenderPass>,
+    framebuffers: foldhash::HashMap<FramebufferKey, vk::Framebuffer>,
 }
 
 /// A pass's color targets: format, and whether it loads, in location order.

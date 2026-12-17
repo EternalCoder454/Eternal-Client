@@ -123,8 +123,13 @@ chat = "/fill -152 136 128 -88 136 192 minecraft:pink_stained_glass"
 [[step]]
 chat = "/fill -152 138 128 -88 138 192 minecraft:white_stained_glass"
 
+# Every pane meshed before timing: a guessed wait left some layers
+# unmeshed in some runs, and those timed at under half the water cost.
 [[step]]
-wait_ms = 8000
+expect = { synced = true }
+
+[[step]]
+expect = { terrain = "settled" }
 
 [[step]]
 screenshot = "view_c"

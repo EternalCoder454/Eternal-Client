@@ -7,6 +7,7 @@ description = "The client's Vulkan rendering layer: devices, swapchain, pipeline
 
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
+foldhash.workspace = true
 pomme-gpu-allocator = { path = "../pomme-gpu-allocator" }
 pyronyx = { workspace = true }
 raw-window-handle = "0.6"

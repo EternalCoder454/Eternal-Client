@@ -137,10 +137,21 @@ impl CustomUniforms {
 
     /// A `uniform.` line's value from the last evaluation.
     pub fn get(&self, name: &str) -> Option<Value> {
+        self.slot(name).and_then(|slot| self.value(slot))
+    }
+
+    /// Eternal: where the custom uniform `name` sits, for [`Self::value`]:
+    /// found once per program, where [`Self::get`] compares every entry's
+    /// name each time.
+    pub fn slot(&self, name: &str) -> Option<usize> {
         self.entries
             .iter()
             .rposition(|e| e.uniform && e.name == name)
-            .map(|i| self.values[i])
+    }
+
+    /// The last evaluation's value in `slot`.
+    pub fn value(&self, slot: usize) -> Option<Value> {
+        self.values.get(slot).copied()
     }
 }
 
