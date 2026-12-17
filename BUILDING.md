@@ -179,7 +179,12 @@ newer. Beyond glibc they need libudev and libdbus (the game) and libxcb and
 libxkbcommon (the launcher), which every desktop distro has, systemd or
 not, plus a Vulkan driver. OpenAL is embedded, so the game is one file.
 `tools/linux/package.sh <version> <launcher>` makes the three Linux
-packages alone (needs `ar` and `rpmbuild`). Each build runs under a
+packages alone (needs `ar` and `rpmbuild`); each carries the GPL-3.0 license,
+and the `.tar.gz`'s `install.sh` names any library the system lacks.
+Tested 2026-12-16 in containers: the `.deb` on Ubuntu 20.04 and Debian 11,
+the `.rpm` on Fedora 44 and openSUSE Tumbleweed, the `.tar.gz` on Arch;
+each installed, and the launcher and the game found every library and
+symbol and started. Each build runs under a
 12 GB memory cap (`systemd-run`, `BUILD_MEM_MAX`): an LTO link that runs out
 is killed instead of freezing the desktop.
 

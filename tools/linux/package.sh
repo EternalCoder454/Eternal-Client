@@ -31,9 +31,22 @@ root="$work/root"
 install -Dm755 "$launcher" "$root/usr/bin/eternal-client"
 install -Dm644 "$desktop" "$root/usr/share/applications/eternal-client.desktop"
 install -Dm644 "$icon" "$root/usr/share/icons/hicolor/scalable/apps/eternal-client.svg"
+install -Dm644 "$repo/LICENSE" "$root/usr/share/licenses/eternal-client/LICENSE"
 
 echo "== .deb"
 deb="$work/deb"
+# Debian's place for the license: a machine-readable copyright file.
+install -d "$root/usr/share/doc/eternal-client"
+cat >"$root/usr/share/doc/eternal-client/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Eternal Client
+Source: https://repository.eterneon.net/eterneon/Eternal-Client
+
+Files: *
+Copyright: Eterneon and Eternal Client's contributors
+License: GPL-3.0-or-later
+ On Debian systems, the full text is in /usr/share/common-licenses/GPL-3.
+EOF
 mkdir -p "$deb/control"
 size=$(du -sk "$root" | cut -f1)
 cat >"$deb/control/control" <<EOF
@@ -66,7 +79,7 @@ Name: eternal-client
 Version: $version
 Release: 1
 Summary: $summary
-License: Proprietary
+License: GPL-3.0-or-later
 URL: https://repository.eterneon.net/eterneon/Eternal-Client
 BuildArch: x86_64
 # The game the launcher downloads needs these; rpm only sees the launcher.
@@ -88,6 +101,8 @@ cp -a $root/. %{buildroot}/
 /usr/bin/eternal-client
 /usr/share/applications/eternal-client.desktop
 /usr/share/icons/hicolor/scalable/apps/eternal-client.svg
+%license /usr/share/licenses/eternal-client/LICENSE
+/usr/share/doc/eternal-client/copyright
 EOF
 rpmbuild -bb --quiet --define "_topdir $rpmtop" --define "debug_package %{nil}" \
     --define "__strip /bin/true" "$rpmtop/SPECS/eternal-client.spec"
@@ -97,7 +112,7 @@ echo "== .tar.gz"
 tgz="$work/tgz/eternal-client"
 mkdir -p "$tgz"
 install -m755 "$launcher" "$tgz/eternal-client"
-install -m644 "$desktop" "$icon" "$tgz/"
+install -m644 "$desktop" "$icon" "$repo/LICENSE" "$tgz/"
 cat >"$tgz/install.sh" <<'EOF'
 #!/bin/sh
 # Installs Eternal Client's launcher for this user (no root needed):
@@ -121,7 +136,23 @@ sed "s|^Exec=eternal-client|Exec=$bin/eternal-client|" "$here/eternal-client.des
     >"$apps/eternal-client.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$apps" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$(dirname "$(dirname "$icons")")" || true
+# What the launcher and the game it downloads need besides glibc; desktop
+# distros have them, minimal installs may not.
+missing=""
+for lib in libxcb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0 libdbus-1.so.3 libudev.so.1 libvulkan.so.1; do
+    found=""
+    for d in /lib64 /usr/lib64 /lib /usr/lib /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+        [ -e "$d/$lib" ] && found=1 && break
+    done
+    [ -n "$found" ] || missing="$missing $lib"
+done
 echo "Installed. Open Eternal Client from your app menu, or run $bin/eternal-client"
+if [ -n "$missing" ]; then
+    echo "Missing libraries:$missing"
+    echo "Install them with your package manager (xkbcommon, libxcb, dbus, udev or"
+    echo "eudev, and the Vulkan loader), e.g. on Arch:"
+    echo "  pacman -S libxkbcommon-x11 libxcb dbus systemd-libs vulkan-icd-loader"
+fi
 EOF
 chmod 755 "$tgz/install.sh"
 cat >"$tgz/README.txt" <<EOF
@@ -129,7 +160,9 @@ Eternal Client $version launcher for Linux (x86_64)
 
 Run ./install.sh, then open Eternal Client from your app menu. The launcher
 downloads the game and keeps it up to date. Needs a Vulkan driver (Mesa on
-AMD and Intel, or NVIDIA's driver).
+AMD and Intel, or NVIDIA's driver), glibc 2.30 or newer, and libxcb,
+libxkbcommon(-x11), dbus, udev (or eudev) and the Vulkan loader; desktop
+distros have them, and install.sh names any that are missing.
 
 You can also run ./eternal-client from this folder without installing.
 EOF
