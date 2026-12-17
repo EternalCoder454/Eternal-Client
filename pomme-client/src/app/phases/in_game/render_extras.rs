@@ -156,7 +156,13 @@ pub(super) fn spawner_renders(
 ) -> Vec<EntityRenderInfo> {
     game.chunk_store
         .block_entities
-        .near(eye, BLOCK_ENTITY_VIEW_DISTANCE)
+        .near_kinds(
+            eye,
+            BLOCK_ENTITY_VIEW_DISTANCE,
+            eternal_game::world::block_entity::kind_bit(
+                pomme_registry::builtin::BlockEntityKind::MobSpawner,
+            ),
+        )
         .filter_map(|(&pos, be)| {
             let spawner = be.spawner.as_ref()?;
             // TODO: a spawner showing an entity that isn't a mob (an item,

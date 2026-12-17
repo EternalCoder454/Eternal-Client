@@ -340,6 +340,18 @@ pub struct BlockEntities {
     /// Eternal: each column's last change, for the kept render lists
     /// (`world::block_entity_render`).
     stamps: HashMap<ChunkPos, u64>,
+    /// Eternal: the kinds each column has held since it loaded, a bit per
+    /// kind ([`kind_bit`]), so a frame looking for a rare kind (beacons,
+    /// portals, spawners) skips the columns without one instead of going
+    /// through every chest and head in them. Removing an entry leaves its
+    /// bit: a column may hold fewer kinds than it says, never more.
+    kinds: HashMap<ChunkPos, u64>,
+}
+
+/// Eternal: `kind`'s bit in [`BlockEntities`]' column masks; kinds past 63
+/// share bits, which only makes a mask say more than the column holds.
+pub fn kind_bit(kind: BlockEntityKind) -> u64 {
+    1u64 << ((kind as u32) & 63)
 }
 
 /// Eternal: change stamps, unique across stores so a list kept from another
@@ -364,6 +376,7 @@ impl BlockEntities {
 
     pub fn insert(&mut self, pos: BlockPos, entity: StoredBlockEntity) {
         let column = ChunkPos::containing(pos);
+        *self.kinds.entry(column).or_default() |= kind_bit(entity.kind);
         self.columns.entry(column).or_default().insert(pos, entity);
         self.touch(column);
     }
@@ -380,9 +393,11 @@ impl BlockEntities {
     pub fn remove_column(&mut self, column: ChunkPos) {
         self.columns.remove(&column);
         self.stamps.remove(&column);
+        self.kinds.remove(&column);
         // Eternal: a teleport leaves the maps at their peak size.
         eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.columns);
         eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.stamps);
+        eternal_core::shrink::ShrinkSparse::shrink_sparse(&mut self.kinds);
     }
 
     /// Eternal: marks `column`'s block entities changed.
@@ -459,6 +474,43 @@ impl BlockEntities {
             }
         }
         smoking
+    }
+
+    /// Eternal: [`Self::near`] over only the columns that may hold one of
+    /// `kinds` (a mask of [`kind_bit`]s); the caller still checks each
+    /// entry's kind.
+    pub fn near_kinds(
+        &self,
+        center: glam::DVec3,
+        blocks: f64,
+        kinds: u64,
+    ) -> impl Iterator<Item = (&BlockPos, &StoredBlockEntity)> {
+        let chunks = move |at: f64| {
+            ((at - blocks).floor() as i32 >> 4)..=((at + blocks).floor() as i32 >> 4)
+        };
+        let (xs, zs) = (chunks(center.x), chunks(center.z));
+        let square = xs.clone().count() * zs.clone().count();
+        // Whichever is fewer: the columns in range, or the loaded ones with
+        // block entities (a beacon's range is the whole render distance).
+        let wanted =
+            |column: &ChunkPos| self.kinds.get(column).is_some_and(|mask| mask & kinds != 0);
+        let matching: Vec<ChunkPos> = if square <= self.kinds.len() {
+            xs.flat_map(|x| zs.clone().map(move |z| ChunkPos::new(x, z)))
+                .filter(wanted)
+                .collect()
+        } else {
+            self.kinds
+                .iter()
+                .filter(|(column, mask)| {
+                    *mask & kinds != 0 && xs.contains(&column.x) && zs.contains(&column.z)
+                })
+                .map(|(column, _)| *column)
+                .collect()
+        };
+        matching
+            .into_iter()
+            .filter_map(|column| self.columns.get(&column))
+            .flatten()
     }
 
     /// The block entities of every column within `blocks` of `center` on X
@@ -1261,6 +1313,44 @@ mod tests {
         assert!(map.get(&here).is_none() && map.get(&far).is_some());
         map.remove(&next_column);
         assert!(near(&map).is_empty());
+    }
+
+    #[test]
+    fn near_kinds_finds_only_columns_holding_a_kind() {
+        let at = |kind, x, z| {
+            (
+                BlockPos::new(x, 70, z),
+                StoredBlockEntity::new(kind, NbtCompound::default()),
+            )
+        };
+        let mut map = BlockEntities::default();
+        for (pos, entity) in [
+            at(BlockEntityKind::Chest, 3, 3),
+            at(BlockEntityKind::Beacon, 4, 4),
+            at(BlockEntityKind::Chest, 40, 3),
+            at(BlockEntityKind::Beacon, 400, 3),
+        ] {
+            map.insert(pos, entity);
+        }
+        let beacons = |map: &BlockEntities, blocks| {
+            let mut found: Vec<_> = map
+                .near_kinds(glam::DVec3::ZERO, blocks, kind_bit(BlockEntityKind::Beacon))
+                .filter(|(_, e)| e.kind == BlockEntityKind::Beacon)
+                .map(|(pos, _)| pos.x)
+                .collect();
+            found.sort();
+            found
+        };
+        // A small range walks the columns in it; a big one, the loaded ones.
+        assert_eq!(beacons(&map, 20.0), [4]);
+        assert_eq!(beacons(&map, 1000.0), [4, 400]);
+        // Only the beacon's column is gone through, not the chest's.
+        let seen: Vec<_> = map
+            .near_kinds(glam::DVec3::ZERO, 64.0, kind_bit(BlockEntityKind::Beacon))
+            .collect();
+        assert_eq!(seen.len(), 2, "the beacon and the chest beside it");
+        map.remove_column(ChunkPos::new(0, 0));
+        assert!(beacons(&map, 20.0).is_empty());
     }
 
     /// Eternal: what the kept render lists rebuild on: an entry coming,

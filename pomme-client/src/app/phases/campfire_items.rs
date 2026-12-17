@@ -48,7 +48,13 @@ pub fn campfire_item_render_infos(
     anchor: DVec3,
 ) -> Vec<ItemRenderInfo> {
     let mut infos = Vec::new();
-    for (pos, entity) in chunks.block_entities.near(eye, VIEW_DISTANCE) {
+    for (pos, entity) in chunks.block_entities.near_kinds(
+        eye,
+        VIEW_DISTANCE,
+        eternal_game::world::block_entity::kind_bit(
+            pomme_registry::builtin::BlockEntityKind::Campfire,
+        ),
+    ) {
         let ClientState::Campfire(items) = &entity.client else {
             continue;
         };

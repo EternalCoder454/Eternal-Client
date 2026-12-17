@@ -491,7 +491,13 @@ pub(super) fn vault_item_render_infos(
     /// `BlockEntityRenderer.getViewDistance`.
     const VIEW_DISTANCE: f64 = 64.0;
     let mut infos = Vec::new();
-    for (pos, be) in game.chunk_store.block_entities.near(eye, VIEW_DISTANCE) {
+    for (pos, be) in game.chunk_store.block_entities.near_kinds(
+        eye,
+        VIEW_DISTANCE,
+        eternal_game::world::block_entity::kind_bit(
+            pomme_registry::builtin::BlockEntityKind::Vault,
+        ),
+    ) {
         let Some(vault) = &be.vault else { continue };
         let Some(stack) = &vault.item else { continue };
         if pos.center().distance_squared(eye) >= VIEW_DISTANCE * VIEW_DISTANCE {

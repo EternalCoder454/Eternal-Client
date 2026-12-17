@@ -1973,7 +1973,16 @@ pub fn update_game(
         );
     }
     if !benchmark_running {
-        for (pos, be) in game.chunk_store.block_entities.near(eye, 256.0) {
+        let portals = eternal_game::world::block_entity::kind_bit(
+            pomme_registry::builtin::BlockEntityKind::EndPortal,
+        ) | eternal_game::world::block_entity::kind_bit(
+            pomme_registry::builtin::BlockEntityKind::EndGateway,
+        );
+        for (pos, be) in game
+            .chunk_store
+            .block_entities
+            .near_kinds(eye, 256.0, portals)
+        {
             let Some(view_distance) = crate::app::phases::end_portal::view_distance(be.kind) else {
                 continue;
             };
@@ -2032,7 +2041,13 @@ pub fn update_game(
         };
         let beacon_distance = f64::from(render_distance) * 16.0;
         let scoping = game.interaction.is_scoping();
-        for (pos, be) in game.chunk_store.block_entities.near(eye, beacon_distance) {
+        for (pos, be) in game.chunk_store.block_entities.near_kinds(
+            eye,
+            beacon_distance,
+            eternal_game::world::block_entity::kind_bit(
+                pomme_registry::builtin::BlockEntityKind::Beacon,
+            ),
+        ) {
             let eternal_game::world::block_entity_client::ClientState::Beacon(beacon) = &be.client
             else {
                 continue;
