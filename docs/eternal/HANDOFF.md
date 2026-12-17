@@ -244,8 +244,12 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
    outside ..`) to catch this kind of thing. Profiled with samply
    (`perf_event_paranoid` -1, which takes sudo and resets on reboot):
    text vertices in cached system memory and mob sizes by id took the busy
-   hub 857 -> 980 fps. Next there: name tags placed on the GPU (upload
-   glyphs once, positions per frame); see `PERF_DECISIONS.md`.
+   hub 857 -> 980 fps; round 2 (tag text written once, boxed phase
+   state, integer sprite mix, pose scratch, sorted pose memo) took it to
+   1,128 fps with 1% lows 498 -> 668. Parallel posing was tried and
+   dropped (rayon's spinning workers: 1,119 -> 414 fps). No single cost
+   dominates now; next there: name tags placed on the GPU, or skinning in
+   the vertex shader; see `PERF_DECISIONS.md`.
 5. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
    with private bytes first); per-world plugins in Create World: covered
    by Create World's Server tab (Fabric, the default, with server-side

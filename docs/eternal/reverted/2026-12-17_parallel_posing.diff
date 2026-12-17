@@ -1,0 +1,238 @@
+diff --git a/eternal-render/src/renderer/assets.rs b/eternal-render/src/renderer/assets.rs
+index 489da53e..e80436e9 100644
+--- a/eternal-render/src/renderer/assets.rs
++++ b/eternal-render/src/renderer/assets.rs
+@@ -59,6 +59,12 @@ impl Renderer {
+             .then(|| self.player_hand_items(&hands, false));
+         let held_items = self.player_hand_items(&hands, true);
+         self.entity_renderer.begin_frame();
++        self.entity_renderer.prepose(
++            entities,
++            &self.camera.frustum_planes(),
++            self.camera_render_position(),
++            entity_cull_distance(render_distance),
++        );
+         let item_entities = &*self.with_mob_layers(block_render, item_entities, entities);
+         let entity_preview = entity_preview.map(|preview| self.with_preview_hands(preview));
+         sky.fog_color =
+diff --git a/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs b/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
+index d235c98a..65e0589c 100644
+--- a/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
++++ b/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
+@@ -3,6 +3,10 @@
+ #[allow(unused_imports)]
+ use super::*;
+ 
++/// Eternal: the fewest mobs in view [`EntityRenderer::prepose`] poses in
++/// parallel.
++const PREPOSE_FROM: usize = 32;
++
+ impl EntityRenderer {
+     pub(super) fn compute_anim(
+         &self,
+@@ -410,6 +414,49 @@ impl EntityRenderer {
+             .clear();
+     }
+ 
++    /// Eternal: poses this frame's mobs in view on rayon's threads, ahead of
++    /// [`Self::part_frames`] and the draw, which then find them in
++    /// [`Self::anim_memo`]. A busy hub's posing was a tenth of its frame,
++    /// one mob after another. Below [`PREPOSE_FROM`] mobs the hand-off costs
++    /// more than it saves, and they are posed as they are drawn.
++    pub fn prepose(
++        &self,
++        entities: &[EntityRenderInfo],
++        frustum: &[[f32; 4]; 6],
++        eye: glam::DVec3,
++        cull_dist: f32,
++    ) {
++        use rayon::prelude::*;
++        let todo: Vec<_> = entities
++            .iter()
++            .filter_map(|info| {
++                let entry = self.mobs.get(&info.entity_kind)?;
++                (info.skip_cull || super::loading::entity_visible(info, frustum, eye, cull_dist))
++                    .then(|| {
++                        let variant =
++                            entry.base_variant(info.is_baby, self.effective_variant_index(info));
++                        (info, entry.anim, variant)
++                    })
++            })
++            .collect();
++        if todo.len() < PREPOSE_FROM {
++            return;
++        }
++        let posed: Vec<_> = todo
++            .par_iter()
++            .map(|&(info, anim_type, variant)| {
++                (
++                    std::ptr::from_ref(info) as usize,
++                    self.compute_variant_anim(anim_type, variant, info),
++                )
++            })
++            .collect();
++        let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
++        memo.extend(posed);
++        memo.sort_unstable_by_key(|(key, _)| *key);
++        memo.dedup_by_key(|(key, _)| *key);
++    }
++
+     /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
+     /// between [`Self::part_frames`] and the body's draw.
+     pub(super) fn memo_variant_anim(
+@@ -420,13 +467,16 @@ impl EntityRenderer {
+         store: bool,
+     ) -> entity_model::PartAnim {
+         let key = std::ptr::from_ref(info) as usize;
++        // Eternal: kept sorted by key, searched in halves: a scan from the
++        // front made a frame's lookups quadratic in its mobs.
+         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+-        if let Some((_, anim)) = memo.iter().find(|(k, _)| *k == key) {
+-            return anim.clone();
+-        }
++        let at = match memo.binary_search_by_key(&key, |(k, _)| *k) {
++            Ok(at) => return memo[at].1.clone(),
++            Err(at) => at,
++        };
+         let anim = self.compute_variant_anim(anim_type, variant, info);
+         if store {
+-            memo.push((key, anim.clone()));
++            memo.insert(at, (key, anim.clone()));
+         }
+         anim
+     }
+diff --git a/eternal-models/src/optifine_entity/rot.rs b/eternal-models/src/optifine_entity/rot.rs
+index ece7c99b..8cddbf6a 100644
+--- a/eternal-models/src/optifine_entity/rot.rs
++++ b/eternal-models/src/optifine_entity/rot.rs
+@@ -13,7 +13,10 @@ use std::sync::Mutex;
+ 
+ /// Per entity: the last angle given (degrees, wrapped) and the continuous
+ /// one (degrees).
+-static YAW: Mutex<Option<HashMap<i32, (f32, f32)>>> = Mutex::new(None);
++/// Eternal: in shards by id, as mobs are posed on several threads at once.
++static YAW: [Mutex<Option<HashMap<i32, (f32, f32)>>>; SHARDS] =
++    [const { Mutex::new(None) }; SHARDS];
++const SHARDS: usize = 16;
+ 
+ /// The continuous angle after `deg`, from the previous one: the step taken is
+ /// the shortest way round.
+@@ -29,9 +32,11 @@ pub fn unwrap_step(prev_input: f32, prev_out: f32, deg: f32) -> f32 {
+ 
+ /// Entity `id`'s `rot_y` in radians, continuous across the ±180 wrap.
+ pub fn rot_y_radians(id: i32, deg: f32) -> f32 {
+-    let mut guard = YAW.lock().unwrap_or_else(|e| e.into_inner());
++    let mut guard = YAW[id.rem_euclid(SHARDS as i32) as usize]
++        .lock()
++        .unwrap_or_else(|e| e.into_inner());
+     let map = guard.get_or_insert_with(HashMap::new);
+-    if map.len() > 1024 {
++    if map.len() > 1024 / SHARDS {
+         map.clear();
+     }
+     let slot = map.entry(id).or_insert((deg, deg));
+diff --git a/eternal-models/src/rig.rs b/eternal-models/src/rig.rs
+index f1637481..5d327578 100644
+--- a/eternal-models/src/rig.rs
++++ b/eternal-models/src/rig.rs
+@@ -19,7 +19,7 @@
+ 
+ // Eternal: foldhash, not SipHash; these maps are looked up per entity per
+ // frame.
+-use std::sync::{Arc, Mutex};
++use std::sync::{Arc, RwLock};
+ 
+ use foldhash::HashMap;
+ 
+@@ -98,29 +98,38 @@ struct Cached {
+ 
+ type Key = (&'static str, usize, usize);
+ 
+-static CACHE: Mutex<Option<HashMap<Key, Cached>>> = Mutex::new(None);
++/// Eternal: read-locked, its entries shared, so mobs posed on several
++/// threads at once (`EntityRenderer::prepose`) look up together and check
++/// the names with the lock let go; a plain lock held over the check made
++/// them take turns.
++static CACHE: RwLock<Option<HashMap<Key, Arc<Cached>>>> = RwLock::new(None);
+ 
+ /// The rig `name`'s program for `model`, compiled once per model.
+ pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Animations>> {
+     let key = (name, model.parts.as_ptr() as usize, model.parts.len());
+-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+-    let cache = cache.get_or_insert_with(HashMap::default);
+     let same = |c: &Cached| c.names.iter().zip(&model.parts).all(|(a, b)| *a == b.name);
+-    if let Some(c) = cache.get(&key)
+-        && same(c)
++    let found = CACHE
++        .read()
++        .unwrap_or_else(|e| e.into_inner())
++        .as_ref()
++        .and_then(|cache| cache.get(&key).cloned());
++    if let Some(c) = found
++        && same(&c)
+     {
+         return c.program.clone();
+     }
+     let program = entries(name).and_then(|e| anim::compile_rig(&e, model));
++    let mut cache = CACHE.write().unwrap_or_else(|e| e.into_inner());
++    let cache = cache.get_or_insert_with(HashMap::default);
+     if cache.len() > 512 {
+         cache.clear();
+     }
+     cache.insert(
+         key,
+-        Cached {
++        Arc::new(Cached {
+             program: program.clone(),
+             names: model.parts.iter().map(|p| p.name.clone()).collect(),
+-        },
++        }),
+     );
+     program
+ }
+diff --git a/eternal-render/src/renderer/pipelines/entity_renderer/features.rs b/eternal-render/src/renderer/pipelines/entity_renderer/features.rs
+index c055a285..3cd81470 100644
+--- a/eternal-render/src/renderer/pipelines/entity_renderer/features.rs
++++ b/eternal-render/src/renderer/pipelines/entity_renderer/features.rs
+@@ -567,23 +567,32 @@ pub fn emissive_set(
+     etf.emissive.get(i)?.as_ref().map(|t| t.set)
+ }
+ 
+-static FRAME: std::sync::Mutex<(Option<std::time::Instant>, f32, u32)> =
+-    std::sync::Mutex::new((None, 0.0, 0));
++static LAST_FRAME: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++/// Eternal: the last frame's length (`f32` bits) and the frame counter,
++/// atomics as every mob reads them, on several threads at once.
++static FRAME_TIME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++static FRAME_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ 
+ /// Marks a new frame for `frame_time` and `frame_counter`.
+ fn tick_frame() {
+-    let mut f = FRAME.lock().unwrap_or_else(|e| e.into_inner());
++    use std::sync::atomic::Ordering::Relaxed;
++    let mut last = LAST_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+     let now = std::time::Instant::now();
+-    if let Some(last) = f.0 {
+-        f.1 = now.duration_since(last).as_secs_f32().min(1.0);
++    if let Some(last) = *last {
++        let time = now.duration_since(last).as_secs_f32().min(1.0);
++        FRAME_TIME.store(time.to_bits(), Relaxed);
+     }
+-    f.0 = Some(now);
+-    f.2 = f.2.wrapping_add(1) % 1_000_000;
++    *last = Some(now);
++    let counter = FRAME_COUNTER.load(Relaxed).wrapping_add(1) % 1_000_000;
++    FRAME_COUNTER.store(counter, Relaxed);
+ }
+ 
+ fn frame_clock() -> (f32, u32) {
+-    let f = FRAME.lock().unwrap_or_else(|e| e.into_inner());
+-    (f.1, f.2)
++    use std::sync::atomic::Ordering::Relaxed;
++    (
++        f32::from_bits(FRAME_TIME.load(Relaxed)),
++        FRAME_COUNTER.load(Relaxed),
++    )
+ }
+ 
+ /// Eternal: an entity's expression inputs, built on first use and shared by

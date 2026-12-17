@@ -420,13 +420,16 @@ impl EntityRenderer {
         store: bool,
     ) -> entity_model::PartAnim {
         let key = std::ptr::from_ref(info) as usize;
+        // Eternal: kept sorted by key, searched in halves: a scan from the
+        // front made a frame's lookups quadratic in its mobs.
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, anim)) = memo.iter().find(|(k, _)| *k == key) {
-            return anim.clone();
-        }
+        let at = match memo.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(at) => return memo[at].1.clone(),
+            Err(at) => at,
+        };
         let anim = self.compute_variant_anim(anim_type, variant, info);
         if store {
-            memo.push((key, anim.clone()));
+            memo.insert(at, (key, anim.clone()));
         }
         anim
     }

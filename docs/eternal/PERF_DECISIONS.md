@@ -685,6 +685,36 @@ samples at 1 kHz) showed 18.6% in `memcpy` and 4.7% in `memcmp`.
   It touches the shader pack text path (`gbuffers_entities_translucent`),
   so it's its own piece of work.
 
+### Round 2: balancing the frame
+
+Each change against the one before, two runs each:
+
+| Change | Busy hub | 1% low | Kept |
+|---|---|---|---|
+| Name tag text written once: the see-through shader halves its alpha (no shader pack) | 999 -> 1,090 fps (GPU 0.30 -> 0.27 ms) | 498 -> 526 | yes |
+| Renderer and game state boxed, so the per-frame phase move is pointers | 1,089 -> 1,106 | about the same | yes |
+| Interpolated sprites mixed in integers; rig pose scratch lists kept between calls | 1,102 -> 1,121 | 529 -> 663 | yes |
+| Pose memo searched in halves instead of from the front | 1,112 -> 1,128 | about the same | yes |
+| Posing every mob in view on rayon's threads ahead of the draw | 1,119 -> 267 fps; 414 with the locks below fixed | 670 -> 120 | no |
+
+- Parallel posing (`docs/eternal/reverted/2026-12-17_parallel_posing.diff`)
+  first queued on three global locks every pose takes (the rig program
+  cache, which compared every part name while held; the frame clock; the
+  continuous-yaw table). With those made a read lock, atomics and shards
+  it was still 414 fps: rayon's workers spin between jobs, and at 1,000+
+  frames a second they never sleep (about 1,100 samples each against
+  ~100 for any thread before), taking the main thread's core time, while
+  the main thread blocked waiting on them (15% fewer samples on it).
+  Posing is a tenth of a 0.9 ms frame, so a hand-off per frame can't pay;
+  it might for a dedicated pool that sleeps, or far more mobs.
+- The 1% low jump came from allocations: two lists per mob per frame in
+  `apply_local` and pose lists grown one entry at a time.
+- Main thread after round 2: entity draw ~23% (posing ~10%, armour ~6%,
+  draw calls ~6%, instance copy ~4%), name tags ~9%, building
+  `EntityRenderInfo` ~7%, HUD ~4%, present ~4%. No one item dominates any
+  more; the next step down is the GPU-placed name tags above, or skinning
+  in the vertex shader (one draw per mob group, not per part).
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:
