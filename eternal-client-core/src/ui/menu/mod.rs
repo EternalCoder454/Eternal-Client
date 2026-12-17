@@ -2514,10 +2514,10 @@ impl MainMenu {
     /// Resolves a world for launch, since the world list and the saves
     /// directory are private to the menu.
     pub fn world_to_launch(
-        &self,
+        &mut self,
         folder: &str,
     ) -> Option<(crate::ui::world_list::WorldSummary, PathBuf)> {
-        let world = self.world_list.get(folder)?.clone();
+        let world = self.world_list.get_or_load(folder)?.clone();
         Some((world, self.saves_dir.join(folder)))
     }
 

@@ -178,6 +178,18 @@ pub struct WorldList {
     saves_dir: PathBuf,
 }
 
+/// The summary of the save at `dir` (named `folder`), or `None` without a
+/// readable sidecar.
+fn read_summary(dir: &Path, folder: &str) -> Option<WorldSummary> {
+    let json = std::fs::read_to_string(dir.join(SIDECAR)).ok()?;
+    let mut summary: WorldSummary = serde_json::from_str(&json)
+        .inspect_err(|e| tracing::warn!("Skipping save {folder}: {e}"))
+        .ok()?;
+    summary.incompatible = !crate::singleplayer::can_open(dir);
+    summary.folder = folder.to_owned();
+    Some(summary)
+}
+
 impl WorldList {
     /// No worlds yet, for a list filled later by a background [`Self::scan`].
     pub fn empty(saves_dir: &Path) -> Self {
@@ -194,16 +206,7 @@ impl WorldList {
             .into_iter()
             .flatten() // a missing saves directory is simply no worlds
             .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let folder = entry.file_name().to_str()?.to_owned();
-                let json = std::fs::read_to_string(entry.path().join(SIDECAR)).ok()?;
-                let mut summary: WorldSummary = serde_json::from_str(&json)
-                    .inspect_err(|e| tracing::warn!("Skipping save {folder}: {e}"))
-                    .ok()?;
-                summary.incompatible = !crate::singleplayer::can_open(&entry.path());
-                summary.folder = folder;
-                Some(summary)
-            })
+            .filter_map(|entry| read_summary(&entry.path(), entry.file_name().to_str()?))
             .collect();
         let mut list = Self {
             worlds,
@@ -224,6 +227,25 @@ impl WorldList {
 
     pub fn get(&self, folder: &str) -> Option<&WorldSummary> {
         self.worlds.iter().find(|w| w.folder == folder)
+    }
+
+    /// Eternal: `folder` from the list, or read from disk when the list hasn't
+    /// been scanned yet (the menu scans only when the world list opens, so a
+    /// `--quick-play-singleplayer` launch would otherwise find nothing).
+    pub fn get_or_load(&mut self, folder: &str) -> Option<&WorldSummary> {
+        if self.get(folder).is_none() {
+            // A quick-play identifier is one folder name, never a path.
+            let plain = !folder.is_empty()
+                && folder != "."
+                && folder != ".."
+                && !folder.contains(['/', '\\']);
+            let summary = plain
+                .then(|| read_summary(&self.saves_dir.join(folder), folder))
+                .flatten()?;
+            self.worlds.push(summary);
+            self.sort();
+        }
+        self.get(folder)
     }
 
     /// A free directory name for `name`, deduplicated with a counter suffix.
@@ -506,6 +528,23 @@ mod tests {
         let reloaded = WorldList::scan(&dir);
         let world = reloaded.get("Before").expect("folder should be unchanged");
         assert_eq!(world.name, "After", "name is trimmed and rewritten");
+    }
+
+    #[test]
+    fn get_or_load_reads_an_unscanned_save() {
+        let dir = TempSaves::new();
+        WorldList::scan(&dir)
+            .create(summary("Quick", "Quick", 5))
+            .unwrap();
+
+        // Vanilla quick-play: the menu's list is empty until the world list
+        // screen opens.
+        let mut list = WorldList::empty(&dir);
+        assert_eq!(list.get_or_load("Quick").unwrap().name, "Quick");
+        assert!(list.get("Quick").is_some(), "kept for touch_last_played");
+        assert!(list.get_or_load("Missing").is_none());
+        assert!(list.get_or_load("../Quick").is_none());
+        assert!(list.get_or_load("..").is_none());
     }
 
     #[test]
