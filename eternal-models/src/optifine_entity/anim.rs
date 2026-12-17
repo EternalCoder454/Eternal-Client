@@ -899,6 +899,30 @@ enum Op {
     /// of a pack's operations have a constant right side.
     BinK(Bin, f32),
     Call(Func, u8),
+    /// Eternal: the commonest operations with their right side named in
+    /// the op, a constant (`K`), an entity variable (`V`) or an input
+    /// (`P`), so a frame spends one dispatch on what took two or three.
+    AddK(f32),
+    SubK(f32),
+    MulK(f32),
+    DivK(f32),
+    AddV(u16),
+    SubV(u16),
+    MulV(u16),
+    DivV(u16),
+    AddP(Param),
+    SubP(Param),
+    MulP(Param),
+    DivP(Param),
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Sin,
+    Cos,
+    /// `clamp(x, lo, hi)` with constant bounds, as two steps.
+    MaxK(f32),
+    MinK(f32),
     /// Eternal: pops the top, and goes to the op at the index when it's 0
     /// (`if`'s and `&&`'s lazy branches).
     JumpIfZero(u32),
@@ -1062,11 +1086,38 @@ impl Parser<'_, '_> {
     fn binary(&mut self, op: Bin) {
         if !self.fold(2, |a| bin(op, a[0], a[1])) {
             let len = self.code.len();
-            match self.code.last() {
-                Some(&Op::Const(k)) if len - 1 >= self.fold_floor => {
-                    self.code[len - 1] = Op::BinK(op, k);
-                }
-                _ => self.code.push(Op::Bin(op)),
+            // The right side's op becomes part of this one, unless a jump
+            // lands between them.
+            let last = self
+                .code
+                .last()
+                .copied()
+                .filter(|_| len - 1 >= self.fold_floor);
+            let fused = match (op, last) {
+                (Bin::Add, Some(Op::Const(k))) => Some(Op::AddK(k)),
+                (Bin::Sub, Some(Op::Const(k))) => Some(Op::SubK(k)),
+                (Bin::Mul, Some(Op::Const(k))) => Some(Op::MulK(k)),
+                (Bin::Div, Some(Op::Const(k))) => Some(Op::DivK(k)),
+                (_, Some(Op::Const(k))) => Some(Op::BinK(op, k)),
+                (Bin::Add, Some(Op::Var(i))) => Some(Op::AddV(i)),
+                (Bin::Sub, Some(Op::Var(i))) => Some(Op::SubV(i)),
+                (Bin::Mul, Some(Op::Var(i))) => Some(Op::MulV(i)),
+                (Bin::Div, Some(Op::Var(i))) => Some(Op::DivV(i)),
+                (Bin::Add, Some(Op::Param(p))) => Some(Op::AddP(p)),
+                (Bin::Sub, Some(Op::Param(p))) => Some(Op::SubP(p)),
+                (Bin::Mul, Some(Op::Param(p))) => Some(Op::MulP(p)),
+                (Bin::Div, Some(Op::Param(p))) => Some(Op::DivP(p)),
+                _ => None,
+            };
+            match fused {
+                Some(op) => self.code[len - 1] = op,
+                None => self.code.push(match op {
+                    Bin::Add => Op::Add,
+                    Bin::Sub => Op::Sub,
+                    Bin::Mul => Op::Mul,
+                    Bin::Div => Op::Div,
+                    op => Op::Bin(op),
+                }),
             }
         }
         self.depth -= 1;
@@ -1254,7 +1305,23 @@ impl Parser<'_, '_> {
         // of constants is a constant.
         let pure = !(func == Func::Random && argc == 0);
         if !(pure && self.fold(argc, |a| call(func, a, &mut 0))) {
-            self.code.push(Op::Call(func, argc as u8));
+            let len = self.code.len();
+            let tail = |n: usize| len >= n && len - n >= self.fold_floor;
+            match (func, argc) {
+                (Func::Sin, 1) => self.code.push(Op::Sin),
+                (Func::Cos, 1) => self.code.push(Op::Cos),
+                // `to_radians` is this multiplication.
+                (Func::ToRad, 1) => self.code.push(Op::MulK(std::f32::consts::PI / 180.0)),
+                (Func::Clamp, 3) if tail(2) => match self.code[len - 2..] {
+                    [Op::Const(lo), Op::Const(hi)] => {
+                        self.code.truncate(len - 2);
+                        self.code.push(Op::MaxK(lo));
+                        self.code.push(Op::MinK(hi));
+                    }
+                    _ => self.code.push(Op::Call(func, argc as u8)),
+                },
+                _ => self.code.push(Op::Call(func, argc as u8)),
+            }
         }
         self.depth = self.depth + 1 - argc;
         self.max_depth = self.max_depth.max(self.depth);
@@ -2052,6 +2119,15 @@ fn run(
     rng: &mut u32,
     st: &mut [f32; STACK],
 ) -> f32 {
+    // Eternal: the compiler refuses code deeper than `STACK` and tracks
+    // the depth through every branch, so `sp` stays in bounds; the checks
+    // were a fifth of a Fresh Animations frame.
+    let st = st.as_mut_ptr();
+    // SAFETY: `0 <= i < STACK` per the compiler's depth check, above.
+    let at = |i: usize| unsafe {
+        debug_assert!(i < STACK);
+        &mut *st.add(i)
+    };
     let mut sp = 0;
     let mut pc = 0;
     while let Some(&op) = code.get(pc) {
@@ -2059,52 +2135,85 @@ fn run(
         match op {
             Op::JumpIfZero(to) => {
                 sp -= 1;
-                if st[sp] == 0.0 {
+                if *at(sp) == 0.0 {
                     pc = to as usize;
                 }
             }
             Op::JumpIfNonZero(to) => {
                 sp -= 1;
-                if st[sp] != 0.0 {
+                if *at(sp) != 0.0 {
                     pc = to as usize;
                 }
             }
             Op::Jump(to) => pc = to as usize,
-            Op::Bool => st[sp - 1] = b(st[sp - 1] != 0.0),
+            Op::Bool => *at(sp - 1) = b(*at(sp - 1) != 0.0),
             Op::Const(c) => {
-                st[sp] = c;
+                *at(sp) = c;
                 sp += 1;
             }
             Op::Param(p) => {
-                st[sp] = inputs.0[p as usize];
+                *at(sp) = inputs.0[p as usize];
                 sp += 1;
             }
             Op::Var(i) => {
-                st[sp] = vars[i as usize];
+                *at(sp) = vars[i as usize];
                 sp += 1;
             }
             Op::Part(slot, p) => {
-                st[sp] = read(&parts[slot as usize], p);
+                *at(sp) = read(&parts[slot as usize], p);
                 sp += 1;
             }
-            Op::Neg => st[sp - 1] = -st[sp - 1],
-            Op::Not => st[sp - 1] = b(st[sp - 1] == 0.0),
+            Op::Neg => *at(sp - 1) = -*at(sp - 1),
+            Op::Not => *at(sp - 1) = b(*at(sp - 1) == 0.0),
             Op::Bin(op) => {
                 sp -= 1;
-                st[sp - 1] = bin(op, st[sp - 1], st[sp]);
+                *at(sp - 1) = bin(op, *at(sp - 1), *at(sp));
             }
-            Op::BinK(op, k) => st[sp - 1] = bin(op, st[sp - 1], k),
+            Op::BinK(op, k) => *at(sp - 1) = bin(op, *at(sp - 1), k),
+            Op::AddK(k) => *at(sp - 1) += k,
+            Op::SubK(k) => *at(sp - 1) -= k,
+            Op::MulK(k) => *at(sp - 1) *= k,
+            Op::DivK(k) => *at(sp - 1) /= k,
+            Op::AddV(i) => *at(sp - 1) += vars[i as usize],
+            Op::SubV(i) => *at(sp - 1) -= vars[i as usize],
+            Op::MulV(i) => *at(sp - 1) *= vars[i as usize],
+            Op::DivV(i) => *at(sp - 1) /= vars[i as usize],
+            Op::AddP(p) => *at(sp - 1) += inputs.0[p as usize],
+            Op::SubP(p) => *at(sp - 1) -= inputs.0[p as usize],
+            Op::MulP(p) => *at(sp - 1) *= inputs.0[p as usize],
+            Op::DivP(p) => *at(sp - 1) /= inputs.0[p as usize],
+            Op::Add => {
+                sp -= 1;
+                *at(sp - 1) += *at(sp);
+            }
+            Op::Sub => {
+                sp -= 1;
+                *at(sp - 1) -= *at(sp);
+            }
+            Op::Mul => {
+                sp -= 1;
+                *at(sp - 1) *= *at(sp);
+            }
+            Op::Div => {
+                sp -= 1;
+                *at(sp - 1) /= *at(sp);
+            }
+            Op::Sin => *at(sp - 1) = at(sp - 1).sin(),
+            Op::Cos => *at(sp - 1) = at(sp - 1).cos(),
+            Op::MaxK(k) => *at(sp - 1) = at(sp - 1).max(k),
+            Op::MinK(k) => *at(sp - 1) = at(sp - 1).min(k),
             Op::Call(f, n) => {
                 let n = n as usize;
                 let base = sp - n;
-                let a = &st[base..sp];
+                // SAFETY: `base..sp` is within the stack, as above.
+                let a = unsafe { std::slice::from_raw_parts(st.add(base), n) };
                 let v = call(f, a, rng);
-                st[base] = v;
+                *at(base) = v;
                 sp = base + 1;
             }
         }
     }
-    if sp == 0 { 0.0 } else { st[sp - 1] }
+    if sp == 0 { 0.0 } else { *at(sp - 1) }
 }
 
 fn bin(op: Bin, l: f32, r: f32) -> f32 {
@@ -2286,6 +2395,9 @@ mod tests {
         assert_eq!(eval("(1 || 0) * 2 + (0 && 1) * 7"), 2.0);
         assert_eq!(eval("-(0 || 0) + !(0 && 1)"), 1.0);
         assert!((eval("torad(180) / 2 + pi * 0") - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(eval("clamp(5, -1, 1) + clamp(-5, -1, 1) * 10"), -9.0);
+        assert_eq!(eval("if(1, 4, 0) - if(0, 0, 1) * 2 / if(1, 4, 0)"), 3.5);
+        assert!((eval("sin(torad(90)) + cos(0)") - 2.0).abs() < 1e-6);
         assert_eq!(
             eval("between(3, 1, 5) + equals(1, 1.05, 0.1) + in(3, 1, 2, 3)"),
             3.0
@@ -2574,5 +2686,35 @@ mod fold_tests {
                 .iter()
                 .any(|op| matches!(op, Op::Call(..)))
         );
+    }
+
+    /// Eternal: an operation's right side is part of its op, and sin, cos,
+    /// torad and constant clamps skip the generic call; still 8 bytes an op.
+    #[test]
+    fn common_operations_fuse() {
+        assert_eq!(std::mem::size_of::<Op>(), 8);
+        assert!(matches!(
+            code("limb_swing * 2")[..],
+            [Op::Param(_), Op::MulK(_)]
+        ));
+        assert!(matches!(
+            code("age + limb_speed")[..],
+            [Op::Param(_), Op::AddP(_)]
+        ));
+        assert!(matches!(
+            code("clamp(age, -1, 1)")[..],
+            [Op::Param(_), Op::MaxK(_), Op::MinK(_)]
+        ));
+        assert!(matches!(code("sin(age)")[..], [Op::Param(_), Op::Sin]));
+        // Where a jump lands right before the operator, nothing fuses
+        // across it.
+        assert!(matches!(
+            code("if(age, 1, 2) + limb_speed").last(),
+            Some(Op::AddP(_))
+        ));
+        assert!(matches!(
+            code("age + if(limb_speed, 1, 2)").last(),
+            Some(Op::Add)
+        ));
     }
 }

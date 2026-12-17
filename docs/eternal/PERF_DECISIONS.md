@@ -845,6 +845,7 @@ step measured against the one before, two runs each:
 | `if`, `&&`, `\|\|` jump over the branch not taken | 159 → 160 | level |
 | Constants folded when compiling (`torad(20)`, `pi / 5`, `-1`), never across where a branch lands; unseeded `random()` stays a call | 160 → 172 | 143 → 157 |
 | Ops 8 bytes instead of 16; a constant right side folded into its operation (`x * 2` is one op); one stack reused for a mob's expressions | 173 → 193 | 155 → 172 |
+| The four arithmetic operations with a constant, variable or input right side as one op each; `sin`, `cos`, `torad` and constant-bound `clamp` as their own ops; stack checks dropped (the compiler proves the depth) | 192 → 241 | 171 → 207 |
 
 Pack poses are unchanged: the four Fresh Animations scripts pass and the
 unit tests check folding against branches. Next, if it's still the top
