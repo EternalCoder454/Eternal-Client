@@ -326,11 +326,12 @@ fn apply(shared: &FriendsShared, rt: &tokio::runtime::Runtime, msg: ServerMessag
             {
                 crate::ui::friends::fetch_face(rt, v.uuid.clone(), &shared.faces);
             }
+            let friend_uuids: Vec<String> = lists.friends.iter().map(|f| f.uuid.clone()).collect();
             for f in &lists.friends {
                 super::chat::name_friend(&f.uuid, &f.name);
             }
             *shared.data.write() = FriendsState::Loaded(lists);
-            super::chat::after_snapshot();
+            super::chat::after_snapshot(&friend_uuids);
         }
         ServerMessage::PresenceUpdate {
             uuid,
@@ -368,7 +369,9 @@ fn apply(shared: &FriendsShared, rt: &tokio::runtime::Runtime, msg: ServerMessag
         | ServerMessage::GroupMessageSent { .. }
         | ServerMessage::GroupMessageRejected { .. }
         | ServerMessage::GroupHistory { .. }
-        | ServerMessage::GroupUnreadCounts { .. } => super::chat::on_message(msg),
+        | ServerMessage::GroupUnreadCounts { .. }
+        | ServerMessage::IdentityKeys { .. }
+        | ServerMessage::IdentityKeyUpdated { .. } => super::chat::on_message(msg),
     }
 }
 
@@ -439,6 +442,7 @@ async fn run(
     let mut token: Option<String> = None;
     let mut backoff = Duration::from_secs(1);
     *ME.lock() = undashed(&account.uuid).to_ascii_lowercase();
+    super::chat::init_identity(&account.uuid);
     loop {
         if token.is_none() {
             match sign_in(&http, &url, &account).await {

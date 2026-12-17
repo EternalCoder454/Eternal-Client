@@ -1907,9 +1907,15 @@ dependencies = [
 name = "eternal-friends-proto"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "ed25519-dalek",
+ "getrandom 0.3.4",
+ "hkdf",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

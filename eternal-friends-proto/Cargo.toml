@@ -8,10 +8,26 @@ description = "Eternal Friends' wire types, shared by the client and the eternal
 [features]
 # Signing and checking relay tickets: the friends server and relays.
 sign = ["dep:ed25519-dalek"]
+# End-to-end encryption for direct & group messages (X25519 + HKDF-SHA256 + AES-256-GCM).
+# Enabled by Eternal Client; intentionally NOT enabled by the friends server binary.
+e2ee = [
+    "dep:x25519-dalek",
+    "dep:aes-gcm",
+    "dep:hkdf",
+    "dep:sha2",
+    "dep:getrandom",
+    "dep:zeroize",
+]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 ed25519-dalek = { version = "2", optional = true }
+x25519-dalek = { version = "3", features = ["static_secrets"], optional = true }
+aes-gcm = { version = "0.10", optional = true }
+hkdf = { version = "0.13", optional = true }
+sha2 = { version = "0.11", optional = true }
+getrandom = { version = "0.3", optional = true }
+zeroize = { version = "1", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

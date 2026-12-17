@@ -96,6 +96,28 @@ application's id in `APP_ID` (or `ETERNAL_DISCORD_APP_ID`) and an art
 asset named `logo` (`tools/windows/eternal-icon.png`); until then it stays
 off and Discord's own game detection shows the process name.
 
+## Encrypted chats (2026-12-16)
+
+Direct and group messages are end-to-end encrypted
+(`eternal-friends-proto/src/e2ee.rs`, feature `e2ee`, which only the client
+turns on): X25519 identity keys, HKDF-SHA256, AES-256-GCM; a group message
+is encrypted once and its key wrapped for each member, so someone who left
+can't read later ones. Each install keeps its private key in
+`friends-e2ee/<uuid>.key` and publishes the public half; the friends server
+stores and relays only public keys and ciphertext, and refuses plain text.
+
+Reviewed before shipping (`friends/chat.rs`):
+- Decrypted text is cleaned like what we send (`shown`): the server can't
+  strip `§` codes or control characters from ciphertext any more.
+- The server hands out the keys, so a friend's first key is pinned
+  (`<uuid>.pins`) and a different one later shows a warning in the
+  conversation and in chat (`learn_key`); the server can't replace our own.
+- A message that doesn't decrypt says so; one waiting for a key waits (at
+  most 2000); one from before encryption is marked "(not encrypted)".
+- Not covered: forward secrecy (long-lived keys), the server re-sending an
+  old message, and a second PC (a new key: messages to the old one stay
+  unreadable there).
+
 ## Switching the friends service (2026-12-16)
 
 Settings > Friends (under Client) cycles Eternal Friends, Microsoft and Off,

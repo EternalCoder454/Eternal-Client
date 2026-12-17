@@ -46,6 +46,22 @@ pub const MAX_GROUP_NAME_CHARS: usize = 32;
 pub const MAX_GROUPS_PER_PLAYER: usize = 20;
 /// The most messages one [`ServerMessage::GroupHistory`] page carries.
 pub const GROUP_HISTORY_PAGE: usize = 50;
+/// Wire prefix for end-to-end encrypted direct message envelopes
+/// (`e2ee1:<base64url>`).
+pub const E2EE_DM_PREFIX: &str = "e2ee1:";
+/// Wire prefix for end-to-end encrypted group chat envelopes
+/// (`e2eeg1:<base64url>`).
+pub const E2EE_GROUP_PREFIX: &str = "e2eeg1:";
+/// Maximum wire length (ASCII chars) for an encrypted direct message envelope.
+pub const MAX_E2EE_DM_LEN: usize = 2400;
+/// Maximum wire length (ASCII chars) for an encrypted group chat envelope (up
+/// to 10 members).
+pub const MAX_E2EE_GROUP_LEN: usize = 3600;
+/// Maximum UUIDs requested in a single [`ClientMessage::RequestIdentityKeys`].
+pub const MAX_KEY_REQUEST: usize = 200;
+
+#[cfg(feature = "e2ee")]
+pub mod e2ee;
 
 /// A Minecraft profile id, hyphenated lowercase (`xxxxxxxx-xxxx-...`).
 pub type PlayerId = String;
@@ -217,6 +233,14 @@ pub struct GroupUnreadCount {
     pub count: u32,
 }
 
+/// A player's public X25519 identity key (64 lowercase hex characters = 32
+/// bytes) used for end-to-end encrypted DMs and group chats.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PlayerKey {
+    pub uuid: PlayerId,
+    pub public_key: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RoomAccess {
@@ -341,6 +365,16 @@ pub enum ClientMessage {
     },
     /// Asks for [`ServerMessage::GroupUnreadCounts`].
     RequestGroupUnreadCounts,
+    /// Publishes this player's public X25519 identity key (64 lowercase hex
+    /// chars).
+    SetIdentityKey {
+        public_key: String,
+    },
+    /// Asks for the public X25519 identity keys of the given players (friends
+    /// or group members).
+    RequestIdentityKeys {
+        uuids: Vec<PlayerId>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,6 +507,16 @@ pub enum ServerMessage {
     GroupUnreadCounts {
         unread: Vec<GroupUnreadCount>,
     },
+    /// Public X25519 identity keys for friends or requested group members.
+    IdentityKeys {
+        keys: Vec<PlayerKey>,
+    },
+    /// Broadcast to online friends when a player publishes or rotates their
+    /// public X25519 identity key.
+    IdentityKeyUpdated {
+        uuid: PlayerId,
+        public_key: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -568,6 +612,49 @@ pub fn hyphenate_uuid(id: &str) -> String {
     } else {
         id
     }
+}
+
+/// Validates a 64-character lowercase hex X25519 public key (rejects all-zero).
+pub fn is_valid_identity_key(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && s.bytes().any(|b| b != b'0')
+}
+
+fn is_valid_b64url(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() % 4 != 1
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Zero-dependency envelope format validator for `e2ee1:<base64url>` DMs.
+/// Enforced by `eternal-friends` so plaintext DMs are always rejected.
+pub fn is_valid_e2ee_dm(s: &str) -> bool {
+    if s.len() > MAX_E2EE_DM_LEN {
+        return false;
+    }
+    let Some(b64) = s.strip_prefix(E2EE_DM_PREFIX) else {
+        return false;
+    };
+    // Minimum decoded size: 1B version + 32B salt + 12B nonce + 1B pt + 16B tag
+    // = 62B -> 83 b64 chars.
+    b64.len() >= 83 && is_valid_b64url(b64)
+}
+
+/// Zero-dependency envelope format validator for `e2eeg1:<base64url>` group
+/// messages. Enforced by `eternal-friends` so plaintext group messages are
+/// always rejected.
+pub fn is_valid_e2ee_group(s: &str) -> bool {
+    if s.len() > MAX_E2EE_GROUP_LEN {
+        return false;
+    }
+    let Some(b64) = s.strip_prefix(E2EE_GROUP_PREFIX) else {
+        return false;
+    };
+    // Minimum decoded size: 1B ver + 32B salt + 12B nonce + 1B count + 64B slot
+    // + 17B ct+tag = 127B -> 170 b64 chars.
+    b64.len() >= 170 && is_valid_b64url(b64)
 }
 
 /// Signing and checking relay tickets (Ed25519), for the friends server and

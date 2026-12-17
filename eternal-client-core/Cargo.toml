@@ -39,7 +39,7 @@ tracing-appender = "0.2"
 eternal-net-client = { path = "../eternal-net-client" }
 # Eternal: Eternal Friends' wire types and its WebSocket (TLS through the
 # platform's certificate store, as reqwest does).
-eternal-friends-proto = { path = "../eternal-friends-proto" }
+eternal-friends-proto = { path = "../eternal-friends-proto", features = ["e2ee"] }
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 rustls = "0.23"
