@@ -184,9 +184,17 @@ and the `.tar.gz`'s `install.sh` names any library the system lacks.
 Tested 2026-12-16 in containers: the `.deb` on Ubuntu 20.04 and Debian 11,
 the `.rpm` on Fedora 44 and openSUSE Tumbleweed, the `.tar.gz` on Arch;
 each installed, and the launcher and the game found every library and
-symbol and started. Each build runs under a
-12 GB memory cap (`systemd-run`, `BUILD_MEM_MAX`): an LTO link that runs out
-is killed instead of freezing the desktop.
+symbol and started.
+
+Speed: with 20 GB or more free, Linux and Windows build at the same time,
+each in its own target folder (`target/windows-release` for Windows) and
+under an 8 GB memory cap; a platform that fails that way builds again alone.
+With less free memory, or `ETERNAL_RELEASE_SERIAL=1`, they build one after
+the other under a 10 GB cap (`BUILD_MEM_MAX`). Either way an LTO link that
+runs out is killed instead of freezing the desktop. The version is read only
+in `pomme-client/src/main.rs`, so a new version recompiles that one file;
+the time goes on crates whose code changed. `ETERNAL_RELEASE_DRY_RUN=1`
+builds everything without tagging or publishing.
 
 Windows players install with `EternalClient-Setup.msi`: it puts the
 launcher in Program Files with Start Menu and Desktop shortcuts, and the
