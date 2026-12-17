@@ -61,6 +61,38 @@ pub struct SpritePixels {
     pub dark_cutout: bool,
 }
 
+impl SpritePixels {
+    /// Eternal: distant terrain bakes every face at
+    /// [`MODEL_TEXTURE_SIZE`](crate::distant::bakery::MODEL_TEXTURE_SIZE)
+    /// texels with nearest sampling, so an HD sprite is kept only at that
+    /// size: the texel each face texel's centre lands on, as the full sprite
+    /// gives it. A 512x pack's thousand block sprites were 1 GB here.
+    pub fn for_distant(rgba: &[u8], width: u32, height: u32, dark_cutout: bool) -> Self {
+        let side = crate::distant::bakery::MODEL_TEXTURE_SIZE as u32;
+        let (w, h) = (width.min(side), height.min(side));
+        let rgba: Arc<[u8]> = if (w, h) == (width, height) {
+            rgba[..util::rgba_len(width, height)].into()
+        } else {
+            let mut out = Vec::with_capacity(util::rgba_len(w, h));
+            for y in 0..h {
+                let sy = (2 * y + 1) * height / (2 * h);
+                for x in 0..w {
+                    let sx = (2 * x + 1) * width / (2 * w);
+                    let at = ((sy * width + sx) * 4) as usize;
+                    out.extend_from_slice(&rgba[at..at + 4]);
+                }
+            }
+            out.into()
+        };
+        Self {
+            width: w,
+            height: h,
+            rgba,
+            dark_cutout,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AtlasUVMap {
     regions: HashMap<String, AtlasRegion>,
@@ -1244,15 +1276,14 @@ impl TextureAtlas {
                         sprite_alpha_masks.insert(src.name.clone(), mask.clone());
                     }
                     if let Some(mip) = &src.mip_source {
-                        let texels = util::rgba_len(src.w, src.h);
                         sprite_pixels.insert(
                             src.name.clone(),
-                            SpritePixels {
-                                width: src.w,
-                                height: src.h,
-                                rgba: src.data[..texels].into(),
-                                dark_cutout: mip.strategy == MipmapStrategy::DarkCutout,
-                            },
+                            SpritePixels::for_distant(
+                                &src.data,
+                                src.w,
+                                src.h,
+                                mip.strategy == MipmapStrategy::DarkCutout,
+                            ),
                         );
                     }
                     regions.insert(src.name.clone(), region);

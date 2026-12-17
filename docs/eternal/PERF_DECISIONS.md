@@ -450,6 +450,46 @@ maps keyed by our own data (item meshes by name, the held-item memo,
 equipment layers, entity culling, block entities by chunk, the rig cache);
 those maps use `foldhash` now, 861 to 890 fps in the same scene.
 
+## Busy-hub CPU, second pass (2026-12-16)
+
+Measured, nothing built. 245 main-thread samples of the same hub with
+source lines (`eu-stack -s` on the `perf` build, which has line tables):
+world text (name tags, holograms) is about 20%, of which 6% is the
+upload itself (`render_frame.rs` `world_text_pipeline.prepare`, already
+written straight into the mapped buffer, so only fewer bytes would help)
+and the rest glyph quads; mob poses about 14%, computed once per mob and
+reused by armour, held items and the draw. What's left is spread over
+uploads, the entity list and matrix maths, with no single place worth a
+change. Next idea if needed: build each name tag's glyph quads once in
+tag space and only move them per frame, which also needs the shader pack
+text path changed.
+
+## RAM: the research list, checked against the code (2026-12-16)
+
+A list of six RAM causes from another tool, each checked first. Measured
+with `perf/zz_ram_pack_cycle`-style runs (RSS each second while
+MineTanki's server pack loads, then is removed), the `perf` build:
+
+- Atlas copies kept after upload: not so. `TextureAtlas::upload` consumes
+  the CPU atlas, its PBR images and the staging buffers. Only distant
+  terrain's per-sprite pixels stayed, at full size; they are now kept at
+  16x16, the size distant terrain bakes at (unit test: same texels). No
+  saving with 16x packs; a 512x pack's thousand sprites drop from about
+  1 GB to 1 MB. Not measured in-game (no HD pack fixture).
+- Font sheets kept decoded: so. MineTanki's 86 bitmap sheets were 97 MiB
+  decoded. Sheets over 256 KiB now keep their file and decode when a glyph
+  is first drawn (32 MiB cache). With the pack loaded 1,593 -> 1,497 MiB,
+  peak 1,810 -> 1,690.
+- mimalloc never purging: not so. `lib.rs` already sets
+  `mi_option_purge_delay` to 10 ms. Dropped: an idle `mi_collect(true)`
+  after leaving a world or a pack swap. After the pack was removed RSS was
+  412 MiB without it and 424 with it (noise).
+- 64 MiB minimum host memory blocks: dropped. 16 MiB showed no change in
+  the same runs. Diff: `reverted/ram-mi-collect-host-blocks.diff`.
+- Unbounded player skins: not so. `MAX_PLAYER_SKINS` is 128 and skins
+  are cleared when leaving a server.
+- Server packs held in RAM: not so (zips stream from disk).
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

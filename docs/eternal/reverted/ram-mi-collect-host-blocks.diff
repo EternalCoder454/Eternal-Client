@@ -1,0 +1,75 @@
+diff --git a/pomme-client/src/app/core/server_packs.rs b/pomme-client/src/app/core/server_packs.rs
+index 2f096474..7d8cd4c8 100644
+--- a/pomme-client/src/app/core/server_packs.rs
++++ b/pomme-client/src/app/core/server_packs.rs
+@@ -38,6 +38,7 @@ impl AppCore {
+         );
+ 
+         game.rebuild_meshes();
++        crate::collect_freed_memory_soon();
+         // Eternal: what the swap held the frame up for.
+         tracing::info!(
+             "Resource swap: {:.0} ms on the main thread ({assets_ms:.0} ms assets)",
+diff --git a/pomme-client/src/app/mod.rs b/pomme-client/src/app/mod.rs
+index 7ad4f53b..13dda79b 100644
+--- a/pomme-client/src/app/mod.rs
++++ b/pomme-client/src/app/mod.rs
+@@ -245,6 +245,7 @@ fn leave_world(
+     drop(connection);
+     core.audio.stop_all_sounds();
+     core.return_to_menu(&mut gfx);
++    crate::collect_freed_memory_soon();
+     core.carried_ticks = 0;
+ 
+     match world {
+@@ -1757,6 +1758,7 @@ impl ApplicationHandler for App {
+     }
+ 
+     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
++        crate::collect_freed_memory();
+         self.core.tick_discord();
+         // Vanilla `FramerateLimitTracker` holds its loading screen to 60 fps
+         // (`OUT_OF_LEVEL_MENU_LIMIT`).
+diff --git a/pomme-client/src/lib.rs b/pomme-client/src/lib.rs
+index 4bc2289f..46edc6c0 100644
+--- a/pomme-client/src/lib.rs
++++ b/pomme-client/src/lib.rs
+@@ -93,6 +93,22 @@ pub struct Platform {
+     pub android_app: AndroidApp,
+ }
+ 
++/// Eternal: set when a world, server or resource pack has just let go of a
++/// lot of memory; the next idle moment hands mimalloc's free pages back to
++/// the OS ([`collect_freed_memory`]) instead of keeping the peak resident.
++static COLLECT_FREED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub(crate) fn collect_freed_memory_soon() {
++    COLLECT_FREED.store(true, std::sync::atomic::Ordering::Relaxed);
++}
++
++pub(crate) fn collect_freed_memory() {
++    if COLLECT_FREED.swap(false, std::sync::atomic::Ordering::Relaxed) {
++        // SAFETY: no arguments but a flag; callable from any thread.
++        unsafe { libmimalloc_sys::mi_collect(true) };
++    }
++}
++
+ pub fn run(args: LaunchArgs, platform: Platform) {
+     // mimalloc v3 holds freed memory for a second before returning it to the
+     // OS, so a chunk-load spike lingers; 10 ms (v2's default) returns it
+diff --git a/pomme-gpu-allocator/src/lib.rs b/pomme-gpu-allocator/src/lib.rs
+index f1dc2f68..e6c6ced0 100644
+--- a/pomme-gpu-allocator/src/lib.rs
++++ b/pomme-gpu-allocator/src/lib.rs
+@@ -276,7 +276,10 @@ impl Default for AllocationSizes {
+         Self {
+             min_device_memblock_size: 256 * MB,
+             max_device_memblock_size: 256 * MB,
+-            min_host_memblock_size: 64 * MB,
++            // Eternal: host-visible blocks are system RAM; a few small
++            // buffers no longer pin a whole 64 MiB block. Later blocks
++            // still double up to the maximum.
++            min_host_memblock_size: 16 * MB,
+             max_host_memblock_size: 64 * MB,
+         }
+     }

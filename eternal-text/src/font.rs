@@ -285,7 +285,10 @@ fn read_unihex_line_bounded<R: BufRead>(
     }
 }
 
-fn load_bitmap_image_bounded(path: &ResourceContent) -> Result<image::DynamicImage, String> {
+/// The bitmap font file's bytes and its decoded image.
+fn load_bitmap_image_bounded(
+    path: &ResourceContent,
+) -> Result<(Vec<u8>, image::DynamicImage), String> {
     let bytes = read_file_bounded(path, MAX_BITMAP_FILE_BYTES, "bitmap font texture")?;
     let reader = image::ImageReader::new(Cursor::new(bytes.as_slice()))
         .with_guessed_format()
@@ -310,8 +313,9 @@ fn load_bitmap_image_bounded(path: &ResourceContent) -> Result<image::DynamicIma
             path.id()
         ));
     }
-    eternal_resources::assets::load_image_bytes(&bytes)
-        .map_err(|error| format!("failed to decode bitmap font {}: {error}", path.id()))
+    let image = eternal_resources::assets::load_image_bytes(&bytes)
+        .map_err(|error| format!("failed to decode bitmap font {}: {error}", path.id()))?;
+    Ok((bytes, image))
 }
 
 #[derive(Clone, Copy)]
@@ -468,12 +472,90 @@ impl FontFilter {
 /// A bitmap provider's decoded sheet, kept like vanilla `BitmapProvider`'s
 /// image to stitch cells from.
 struct BitmapSheet {
-    image: image::RgbaImage,
+    image: SheetImage,
     pixel_w: u32,
     pixel_h: u32,
     draw_w: f32,
     draw_h: f32,
     top: f32,
+}
+
+/// Eternal: a bitmap provider's pixels. A big sheet keeps only its file
+/// once its glyphs are measured, and is decoded again when a glyph is first
+/// drawn: server packs ship dozens of HUD sheets (MineTanki: 86, 97 MiB
+/// decoded) whose pixels were all kept for glyphs that mostly never show.
+enum SheetImage {
+    Decoded(image::RgbaImage),
+    File {
+        id: u64,
+        bytes: std::sync::Arc<[u8]>,
+    },
+}
+
+/// Sheets decoded at or under this stay decoded (vanilla's are 64 KiB).
+const SHEET_KEEP_DECODED: usize = 256 * 1024;
+/// Recently decoded big sheets, kept while they fit this together, so a
+/// line of new text decodes its sheet once.
+const SHEET_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+type SheetCache = Vec<(u64, std::sync::Arc<image::RgbaImage>)>;
+
+fn sheet_cache() -> std::sync::MutexGuard<'static, SheetCache> {
+    static CACHE: std::sync::Mutex<SheetCache> = std::sync::Mutex::new(Vec::new());
+    CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl SheetImage {
+    fn new(bytes: Vec<u8>, image: image::RgbaImage) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if image.as_raw().len() <= SHEET_KEEP_DECODED {
+            Self::Decoded(image)
+        } else {
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Self::File {
+                id,
+                bytes: bytes.into(),
+            }
+        }
+    }
+
+    /// Runs `f` over the decoded pixels; `None` if the file no longer
+    /// decodes.
+    fn with<R>(&self, f: impl FnOnce(&image::RgbaImage) -> R) -> Option<R> {
+        let (id, bytes) = match self {
+            Self::Decoded(image) => return Some(f(image)),
+            Self::File { id, bytes } => (*id, bytes),
+        };
+        let cached = {
+            let mut cache = sheet_cache();
+            let at = cache.iter().position(|(cached, _)| *cached == id);
+            at.map(|at| {
+                let entry = cache.remove(at);
+                cache.push(entry.clone());
+                entry.1
+            })
+        };
+        let image = match cached {
+            Some(image) => image,
+            None => {
+                let image = std::sync::Arc::new(
+                    eternal_resources::assets::load_image_bytes(bytes)
+                        .ok()?
+                        .to_rgba8(),
+                );
+                let mut cache = sheet_cache();
+                cache.push((id, image.clone()));
+                let mut total: usize = cache.iter().map(|(_, i)| i.as_raw().len()).sum();
+                while total > SHEET_CACHE_BYTES && cache.len() > 1 {
+                    total -= cache.remove(0).1.as_raw().len();
+                }
+                image
+            }
+        };
+        Some(f(&image))
+    }
 }
 
 /// A pack TrueType font, rasterized in pure Rust with `ab_glyph` (the `ttf`
@@ -661,7 +743,9 @@ impl GlyphStore {
                 let (width, height) = (sheet.pixel_w, sheet.pixel_h);
                 let source = (col * width, row * height, width, height);
                 let (atlas_layer, atlas_x, atlas_y) = self.stitch(true, width, height, |dst| {
-                    blit_bitmap_cell_rgba(dst, &sheet.image, source);
+                    sheet
+                        .image
+                        .with(|image| blit_bitmap_cell_rgba(dst, image, source));
                 })?;
                 Some(GlyphInfo {
                     atlas_layer,
@@ -1441,7 +1525,8 @@ fn load_bitmap_provider(
     let path = ctx
         .sources
         .resolve(&resource_id(&definition.file, "textures/")?)?;
-    let image = load_bitmap_image_bounded(&path)?.to_rgba8();
+    let (bytes, image) = load_bitmap_image_bounded(&path)?;
+    let image = image.to_rgba8();
     // Vanilla `BitmapProvider.Definition.load` floors the cell size.
     let pixel_w = image.width() / cols;
     let pixel_h = image.height() / rows;
@@ -1487,7 +1572,7 @@ fn load_bitmap_provider(
         ProviderBacking::None
     } else {
         ProviderBacking::Bitmap(BitmapSheet {
-            image,
+            image: SheetImage::new(bytes, image),
             pixel_w,
             pixel_h,
             draw_w: pixel_w as f32 * pixel_scale,
@@ -2491,6 +2576,30 @@ mod tests {
         assert_eq!((glyph.draw_w, glyph.draw_h), (9.0, 12.0));
         assert_eq!(glyph.top, -3.0);
         assert_eq!(glyph.advance, 6.0);
+    }
+
+    /// Eternal: a big sheet is kept as its file and decodes back to the
+    /// same pixels; a small one stays decoded.
+    #[test]
+    fn a_big_bitmap_sheet_keeps_its_file_and_decodes_the_same() {
+        let mut image = image::RgbaImage::new(512, 512);
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            *pixel = image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255]);
+        }
+        let mut png = Vec::new();
+        image
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let sheet = SheetImage::new(png.clone(), image.clone());
+        assert!(matches!(sheet, SheetImage::File { .. }));
+        for _ in 0..2 {
+            assert_eq!(sheet.with(|decoded| decoded == &image), Some(true));
+        }
+        let small = image::RgbaImage::new(128, 128);
+        assert!(matches!(
+            SheetImage::new(png, small),
+            SheetImage::Decoded(_)
+        ));
     }
 
     #[test]

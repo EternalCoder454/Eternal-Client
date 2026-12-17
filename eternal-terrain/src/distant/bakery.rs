@@ -464,6 +464,34 @@ fn fluid_quads(uv_map: &AtlasUVMap, fluid: FluidKind) -> Vec<Quad<'_>> {
 
 #[cfg(test)]
 mod tests {
+    /// Eternal: a sprite kept at 16x16 for distant terrain gives each face
+    /// texel the colour the full HD sprite would.
+    #[test]
+    fn a_downscaled_sprite_samples_like_the_full_one() {
+        for (w, h) in [(64u32, 64u32), (512, 512), (32, 96), (16, 16), (8, 8)] {
+            let rgba: Vec<u8> = (0..w * h * 4)
+                .map(|i| (i.wrapping_mul(2654435761) >> 7) as u8)
+                .collect();
+            let full = SpritePixels {
+                width: w,
+                height: h,
+                rgba: Arc::from(rgba.as_slice()),
+                dark_cutout: false,
+            };
+            let small = SpritePixels::for_distant(&rgba, w, h, false);
+            for i in 0..MODEL_TEXTURE_SIZE {
+                for j in 0..MODEL_TEXTURE_SIZE {
+                    let (u, v) = ((i as f32 + 0.5) / 16.0, (j as f32 + 0.5) / 16.0);
+                    assert_eq!(
+                        sample(&full, u, v),
+                        sample(&small, u, v),
+                        "{w}x{h} at {i},{j}"
+                    );
+                }
+            }
+        }
+    }
+
     use std::sync::Arc;
 
     use super::*;
