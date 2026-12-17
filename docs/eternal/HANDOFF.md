@@ -236,6 +236,14 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
    language/sounds off the main thread, tick shedding. See
    `PERF_DECISIONS.md`. RAM: font sheets decode on demand (-96 MiB with
    MineTanki); distant terrain keeps 16x16 sprite copies.
+   **Singleplayer is the next CPU target (owner's numbers, 2026-12-17):**
+   in multiplayer Eternal beats vanilla 26.4's Vulkan renderer (Hypixel:
+   804 vs 588 fps, 604 vs 286 with shaders), but in singleplayer it shows
+   866 fps against vanilla's 2,228 with the GPU at only 0.13 ms, so the
+   frame waits on the CPU. Profile a singleplayer frame (samply, the
+   `samply` profile) before guessing: suspects are the integrated server
+   sharing cores with the render thread, the in-memory transport's wakeups,
+   and per-frame work that scales with the server's chunk sends.
 5. **Backlog:** Windows RAM (1.8 GB vs 600 MB on Linux: compare working set
    with private bytes first); per-world plugins in Create World: covered
    by Create World's Server tab (Fabric, the default, with server-side
