@@ -802,6 +802,55 @@ layers of glass, and some runs timed it before every layer had meshed. The
 GPU-heavy scripts now wait for the terrain to settle; the full stack is
 11.5 ms of pack water, Complementary's own per-layer shading.
 
+## Real server lobbies, profiled (2026-12-17)
+
+Profiles from Hypixel's Bed Wars lobby, Minehut's hub and Minekeep's hub,
+joined one at a time with the user's account, standing still, 75 seconds
+each with samply (Fresh Animations on). The test hub has none of what
+these lobbies are full of: hundreds of signs, text-display holograms,
+and heads and chests in every column. Each fix below was found in one of
+them and kept.
+
+| Change | Where it showed | Its share before |
+|---|---|---|
+| Entity culling rechecks once a tick (50 ms), not every 8 frames | Hypixel | 15% (retraced every entity every 1.6 ms at 5,000 fps) |
+| Name tag text worked out once a tick per entity; glyphs laid out once per text | Hypixel | 12% |
+| HUD vertices in cached system memory | Hypixel | 2.5% (the sidebar and scoreboard) |
+| Text displays keep their split lines (vanilla `TextDisplay.cacheDisplay`) | Minehut | 15% |
+| ... and their glyphs laid out, placed by the pose each frame | Minekeep | 9% |
+| Signs: each column's signs listed once per change | Minehut | 8% (scanned every block entity in 81 columns) |
+| Signs keep their styled faces, the renderer compares pointers | Minehut | 4% |
+| Rare block entities (beacons, portals, spawners, vaults, campfires) found by a per-column kind mask | Minekeep | 7% |
+| Fresh Animations: `if`, `&&` and `||` evaluate only the branch taken, as OptiFine's do | Hypixel | part of 12% |
+
+Minehut, same lobby before and after (different spawn spot): 1,752 fps
+average and 584 1% low, then 2,378 and 687. Hypixel spawned a crowd on
+the second join, so its two runs aren't comparable; the culling and name
+tag costs left its profile's top. On the local busy hub: 1,224 to 1,268
+fps from the name tag and culling changes; the HUD and sign changes are
+level there (it has one hotbar and 25 signs).
+
+What these lobbies still spend on is per-entity work that changes every
+frame: Fresh Animations' expressions (about 12% in a Hypixel crowd), mob
+posing, and gathering each entity's light and extras.
+
+### Fresh Animations' expressions (2026-12-17)
+
+`perf/eternal_fa_crowd` (128 villagers, 64 zombies, 64 pigs, Fresh
+Animations) spent 68% of its frame in the expression interpreter. Each
+step measured against the one before, two runs each:
+
+| Change | fps | 1% low |
+|---|---|---|
+| `if`, `&&`, `\|\|` jump over the branch not taken | 159 → 160 | level |
+| Constants folded when compiling (`torad(20)`, `pi / 5`, `-1`), never across where a branch lands; unseeded `random()` stays a call | 160 → 172 | 143 → 157 |
+| Ops 8 bytes instead of 16; a constant right side folded into its operation (`x * 2` is one op); one stack reused for a mob's expressions | 173 → 193 | 155 → 172 |
+
+Pack poses are unchanged: the four Fresh Animations scripts pass and the
+unit tests check folding against branches. Next, if it's still the top
+cost: animating distant mobs less often, as EMF can. That changes what
+the player sees, so it would be a setting.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

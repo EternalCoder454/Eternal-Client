@@ -1,0 +1,129 @@
+# Eternal: a timing run, not a check. A crowd under Fresh Animations: 128
+# villagers, 64 zombies and 64 pigs, still (NoAI) but animating, all in
+# view, with VSync and the frame limit off. Needs the git-ignored
+# `FreshAnimations_test` fixture (the user's own pack, unzipped). One
+# `frame_times` line.
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260 }
+
+[[step]]
+option = { resource_pack = "FreshAnimations_test" }
+
+[[step]]
+expect = { resources = "ready" }
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+chat = "/time set noon"
+
+[[step]]
+chat = "/gamerule doMobSpawning false"
+
+[[step]]
+chat = "/gamerule doDaylightCycle false"
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"
+
+[[step]]
+chat = "/tp @s 0 -58 -2 0 20"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+chat = '/summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/execute as @e[tag=v] at @s run summon minecraft:villager 0 -60 12 {NoAI:1b,Silent:1b,Tags:["v"]}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 10 false @e[tag=v]'
+
+[[step]]
+chat = '/summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/execute as @e[tag=z] at @s run summon minecraft:zombie 0 -60 12 {NoAI:1b,Silent:1b,Tags:["z"]}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 10 false @e[tag=z]'
+
+[[step]]
+chat = '/summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/execute as @e[tag=p] at @s run summon minecraft:pig 0 -60 12 {NoAI:1b,Silent:1b,Tags:["p"]}'
+
+[[step]]
+chat = '/spreadplayers 0 14 0 10 false @e[tag=p]'
+
+[[step]]
+expect = { synced = true }
+
+# The mobs' idle animations settle in.
+[[step]]
+wait_ms = 1500
+
+[[step]]
+screenshot = "fa_crowd"
+
+[[step]]
+frame_times = { ms = 6000 }
+
+[[step]]
+chat = "/kill @e[type=!minecraft:player]"

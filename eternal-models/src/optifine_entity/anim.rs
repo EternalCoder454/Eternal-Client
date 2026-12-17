@@ -109,7 +109,7 @@ pub fn read_animations(text: &str) -> Vec<RawAnimations> {
 
 /// An entity's numbers an expression can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(usize)]
+#[repr(u8)]
 pub enum Param {
     LimbSwing,
     LimbSpeed,
@@ -876,8 +876,6 @@ enum Bin {
     Mul,
     Div,
     Rem,
-    And,
-    Or,
     Eq,
     Ne,
     Lt,
@@ -891,13 +889,25 @@ enum Op {
     Const(f32),
     Param(Param),
     /// An entity variable's slot.
-    Var(usize),
+    Var(u16),
     /// A touched part's slot and property.
-    Part(usize, Prop),
+    Part(u16, Prop),
     Neg,
     Not,
     Bin(Bin),
+    /// Eternal: `Const(k)` then `Bin(op)` in one: the top `op` k, as most
+    /// of a pack's operations have a constant right side.
+    BinK(Bin, f32),
     Call(Func, u8),
+    /// Eternal: pops the top, and goes to the op at the index when it's 0
+    /// (`if`'s and `&&`'s lazy branches).
+    JumpIfZero(u32),
+    /// Pops the top, and goes to the op at the index when it isn't 0 (`||`).
+    JumpIfNonZero(u32),
+    /// Goes to the op at the index.
+    Jump(u32),
+    /// The top as a boolean, 1 or 0.
+    Bool,
 }
 
 /// The deepest an expression's stack may get.
@@ -1019,6 +1029,9 @@ struct Parser<'a, 'b> {
     depth: usize,
     max_depth: usize,
     scope: &'a mut Scope<'b>,
+    /// Eternal: the first op a fold may take in; a jump lands at or past
+    /// it, so a fold must not reach back over where one lands.
+    fold_floor: usize,
 }
 
 impl Parser<'_, '_> {
@@ -1047,8 +1060,43 @@ impl Parser<'_, '_> {
     }
 
     fn binary(&mut self, op: Bin) {
-        self.code.push(Op::Bin(op));
+        if !self.fold(2, |a| bin(op, a[0], a[1])) {
+            let len = self.code.len();
+            match self.code.last() {
+                Some(&Op::Const(k)) if len - 1 >= self.fold_floor => {
+                    self.code[len - 1] = Op::BinK(op, k);
+                }
+                _ => self.code.push(Op::Bin(op)),
+            }
+        }
         self.depth -= 1;
+    }
+
+    /// Eternal: when the last `n` ops are constants no jump lands among,
+    /// replaces them with `f` of them, so a frame doesn't work out
+    /// `torad(20)` or `pi / 5` again for every mob.
+    fn fold(&mut self, n: usize, f: impl FnOnce(&[f32]) -> f32) -> bool {
+        let len = self.code.len();
+        if n == 0 || len < n || len - n < self.fold_floor {
+            return false;
+        }
+        let mut args = [0.0f32; 16];
+        for (i, op) in self.code[len - n..].iter().enumerate() {
+            match op {
+                Op::Const(c) if i < args.len() => args[i] = *c,
+                _ => return false,
+            }
+        }
+        let v = f(&args[..n]);
+        self.code.truncate(len - n);
+        self.code.push(Op::Const(v));
+        true
+    }
+
+    /// Eternal: marks the end of the code as where a jump lands.
+    fn land(&mut self) -> u32 {
+        self.fold_floor = self.code.len();
+        self.code.len() as u32
     }
 
     /// One precedence level: `ops` joins `next`s, left to right.
@@ -1070,11 +1118,45 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// OptiFine's `||` and `&&` are Java's: the right side runs only when
+    /// the left doesn't decide it.
     fn or(&mut self) -> Result<(), String> {
-        self.level(&[("||", Bin::Or)], Self::and)
+        self.short_circuit("||", Self::and)
     }
     fn and(&mut self) -> Result<(), String> {
-        self.level(&[("&&", Bin::And)], Self::equality)
+        self.short_circuit("&&", Self::equality)
+    }
+
+    /// Eternal: `l || r` as `l; JumpIfNonZero(T); r; Bool; Jump(E); T:
+    /// Const(1); E:`, and `&&` likewise with 0, so a decided left side skips
+    /// the right.
+    fn short_circuit(
+        &mut self,
+        sym: &str,
+        next: fn(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        next(self)?;
+        while self.eat(sym) {
+            let or = sym == "||";
+            let decided = self.code.len();
+            self.code.push(Op::Jump(0));
+            self.depth -= 1;
+            next(self)?;
+            self.code.push(Op::Bool);
+            let end = self.code.len();
+            self.code.push(Op::Jump(0));
+            let short = self.land();
+            self.code[decided] = if or {
+                Op::JumpIfNonZero(short)
+            } else {
+                Op::JumpIfZero(short)
+            };
+            // Only one of the two pushes runs.
+            self.depth -= 1;
+            self.push(Op::Const(if or { 1.0 } else { 0.0 }), true);
+            self.code[end] = Op::Jump(self.land());
+        }
+        Ok(())
     }
     fn equality(&mut self) -> Result<(), String> {
         self.level(&[("==", Bin::Eq), ("!=", Bin::Ne)], Self::compare)
@@ -1103,11 +1185,15 @@ impl Parser<'_, '_> {
     fn unary(&mut self) -> Result<(), String> {
         if self.eat("-") {
             self.unary()?;
-            self.code.push(Op::Neg);
+            if !self.fold(1, |a| -a[0]) {
+                self.code.push(Op::Neg);
+            }
             Ok(())
         } else if self.eat("!") {
             self.unary()?;
-            self.code.push(Op::Not);
+            if !self.fold(1, |a| b(a[0] == 0.0)) {
+                self.code.push(Op::Not);
+            }
             Ok(())
         } else if self.eat("+") {
             self.unary()
@@ -1145,6 +1231,9 @@ impl Parser<'_, '_> {
             .iter()
             .find(|f| f.0 == name)
             .ok_or_else(|| format!("no function {name}"))?;
+        if func == Func::If {
+            return self.lazy_if(name);
+        }
         let mut argc = 0;
         if !self.eat(")") {
             loop {
@@ -1161,9 +1250,59 @@ impl Parser<'_, '_> {
         if argc < min || argc > max || func == Func::If && argc % 2 == 0 {
             return Err(format!("{argc} arguments to {name}"));
         }
-        self.code.push(Op::Call(func, argc as u8));
+        // `random()` with no seed differs each call; every other function
+        // of constants is a constant.
+        let pure = !(func == Func::Random && argc == 0);
+        if !(pure && self.fold(argc, |a| call(func, a, &mut 0))) {
+            self.code.push(Op::Call(func, argc as u8));
+        }
         self.depth = self.depth + 1 - argc;
         self.max_depth = self.max_depth.max(self.depth);
+        Ok(())
+    }
+
+    /// Eternal: `if(c1, v1, c2, v2, ..., else)` with only the value taken
+    /// run, as OptiFine's `IF` does: each condition jumps past its value
+    /// when false, each value jumps to the end.
+    fn lazy_if(&mut self, name: &str) -> Result<(), String> {
+        let start_depth = self.depth;
+        let mut args = 0;
+        let mut pending: Option<usize> = None;
+        let mut ends = Vec::new();
+        loop {
+            if args > 0 && args % 2 == 0 {
+                // The last value ends its branch, and its false condition
+                // comes here, to the next condition or the else.
+                ends.push(self.code.len());
+                self.code.push(Op::Jump(0));
+                self.depth = start_depth;
+                if let Some(at) = pending.take() {
+                    self.code[at] = Op::JumpIfZero(self.land());
+                }
+            }
+            self.or()?;
+            args += 1;
+            if args % 2 == 1 && self.peek_sym() == Some(",") {
+                // A condition: false skips its value.
+                pending = Some(self.code.len());
+                self.code.push(Op::JumpIfZero(0));
+                self.depth -= 1;
+            }
+            if self.eat(")") {
+                break;
+            }
+            if !self.eat(",") {
+                return Err(format!("bad arguments to {name}"));
+            }
+        }
+        if args < 3 || args > 15 || args % 2 == 0 {
+            return Err(format!("{args} arguments to {name}"));
+        }
+        let end = self.land();
+        for at in ends {
+            self.code[at] = Op::Jump(end);
+        }
+        self.depth = start_depth + 1;
         Ok(())
     }
 
@@ -1177,6 +1316,7 @@ impl Parser<'_, '_> {
                     self.push(Op::Param(p), true);
                 } else if name.starts_with("var.") || name.starts_with("varb.") {
                     let slot = self.scope.var(name);
+                    let slot = u16::try_from(slot).map_err(|_| "too many variables")?;
                     self.push(Op::Var(slot), true);
                 } else if name.starts_with("render.") {
                     self.push(Op::Const(0.0), true);
@@ -1186,6 +1326,7 @@ impl Parser<'_, '_> {
                     let part =
                         (self.scope.resolve)(target).ok_or_else(|| format!("no part {target}"))?;
                     let slot = self.scope.slot(part);
+                    let slot = u16::try_from(slot).map_err(|_| "too many parts")?;
                     self.push(Op::Part(slot, p), true);
                 } else {
                     return Err(format!("unknown name {name}"));
@@ -1257,6 +1398,7 @@ fn compile_expr(src: &str, scope: &mut Scope) -> Result<Vec<Op>, String> {
         depth: 0,
         max_depth: 0,
         scope,
+        fold_floor: 0,
     };
     p.or()?;
     if p.at != p.toks.len() {
@@ -1578,6 +1720,7 @@ impl Animations {
     /// Runs the steps for one entity over `anim` (vanilla's pose of `model`),
     /// leaving the parts they wrote in it.
     pub fn apply(&self, model: &BakedEntityModel, anim: &mut PartAnim, inputs: &Inputs) {
+        let mut stack = [0.0f32; STACK];
         let mut state = [PartState {
             rot: Vec3::ZERO,
             pos: Vec3::ZERO,
@@ -1655,7 +1798,7 @@ impl Animations {
                 );
                 scratch.copy_from_slice(&rest);
                 for step in &self.steps {
-                    let v = run(&step.code, &quiet, &vars.0, &scratch, &mut rng);
+                    let v = run(&step.code, &quiet, &vars.0, &scratch, &mut rng, &mut stack);
                     match step.target {
                         Target::Var(slot) => vars.0[slot] = v,
                         Target::Ignore => {}
@@ -1666,7 +1809,7 @@ impl Animations {
         }
 
         for step in &self.steps {
-            let v = run(&step.code, inputs, &vars.0, state, &mut rng);
+            let v = run(&step.code, inputs, &vars.0, state, &mut rng, &mut stack);
             match step.target {
                 Target::Var(slot) => vars.0[slot] = v,
                 Target::Ignore => {}
@@ -1766,6 +1909,7 @@ impl Animations {
     /// [`PartAnim::translation`]), `sx sy sz` and `visible` its scale.
     /// Reading a part gives its rest, or what an earlier step wrote.
     pub fn apply_local(&self, model: &BakedEntityModel, anim: &mut PartAnim, inputs: &Inputs) {
+        let mut stack = [0.0f32; STACK];
         // Eternal: this thread's scratch from the last call, as every mob
         // runs this each frame: two new lists apiece were 2% of a busy hub's
         // frame. Taken, not borrowed, so a nested call only allocates.
@@ -1800,7 +1944,7 @@ impl Animations {
         anim.scale.reserve(room);
         let mut rng = (inputs.0[Param::Id as usize] as i32 as u32).wrapping_mul(0x9E37_79B9);
         for step in &self.steps {
-            let v = run(&step.code, inputs, &vars, &state, &mut rng);
+            let v = run(&step.code, inputs, &vars, &state, &mut rng, &mut stack);
             match step.target {
                 Target::Var(slot) => vars[slot] = v,
                 Target::Ignore => {}
@@ -1898,11 +2042,35 @@ fn b(v: bool) -> f32 {
     f32::from(u8::from(v))
 }
 
-fn run(code: &[Op], inputs: &Inputs, vars: &[f32], parts: &[PartState], rng: &mut u32) -> f32 {
-    let mut st = [0.0f32; STACK];
+/// `st` is the caller's, kept across a mob's expressions rather than
+/// zeroed again for each.
+fn run(
+    code: &[Op],
+    inputs: &Inputs,
+    vars: &[f32],
+    parts: &[PartState],
+    rng: &mut u32,
+    st: &mut [f32; STACK],
+) -> f32 {
     let mut sp = 0;
-    for &op in code {
+    let mut pc = 0;
+    while let Some(&op) = code.get(pc) {
+        pc += 1;
         match op {
+            Op::JumpIfZero(to) => {
+                sp -= 1;
+                if st[sp] == 0.0 {
+                    pc = to as usize;
+                }
+            }
+            Op::JumpIfNonZero(to) => {
+                sp -= 1;
+                if st[sp] != 0.0 {
+                    pc = to as usize;
+                }
+            }
+            Op::Jump(to) => pc = to as usize,
+            Op::Bool => st[sp - 1] = b(st[sp - 1] != 0.0),
             Op::Const(c) => {
                 st[sp] = c;
                 sp += 1;
@@ -1912,34 +2080,20 @@ fn run(code: &[Op], inputs: &Inputs, vars: &[f32], parts: &[PartState], rng: &mu
                 sp += 1;
             }
             Op::Var(i) => {
-                st[sp] = vars[i];
+                st[sp] = vars[i as usize];
                 sp += 1;
             }
             Op::Part(slot, p) => {
-                st[sp] = read(&parts[slot], p);
+                st[sp] = read(&parts[slot as usize], p);
                 sp += 1;
             }
             Op::Neg => st[sp - 1] = -st[sp - 1],
             Op::Not => st[sp - 1] = b(st[sp - 1] == 0.0),
             Op::Bin(op) => {
                 sp -= 1;
-                let (l, r) = (st[sp - 1], st[sp]);
-                st[sp - 1] = match op {
-                    Bin::Add => l + r,
-                    Bin::Sub => l - r,
-                    Bin::Mul => l * r,
-                    Bin::Div => l / r,
-                    Bin::Rem => l % r,
-                    Bin::And => b(l != 0.0 && r != 0.0),
-                    Bin::Or => b(l != 0.0 || r != 0.0),
-                    Bin::Eq => b(l == r),
-                    Bin::Ne => b(l != r),
-                    Bin::Lt => b(l < r),
-                    Bin::Le => b(l <= r),
-                    Bin::Gt => b(l > r),
-                    Bin::Ge => b(l >= r),
-                };
+                st[sp - 1] = bin(op, st[sp - 1], st[sp]);
             }
+            Op::BinK(op, k) => st[sp - 1] = bin(op, st[sp - 1], k),
             Op::Call(f, n) => {
                 let n = n as usize;
                 let base = sp - n;
@@ -1951,6 +2105,22 @@ fn run(code: &[Op], inputs: &Inputs, vars: &[f32], parts: &[PartState], rng: &mu
         }
     }
     if sp == 0 { 0.0 } else { st[sp - 1] }
+}
+
+fn bin(op: Bin, l: f32, r: f32) -> f32 {
+    match op {
+        Bin::Add => l + r,
+        Bin::Sub => l - r,
+        Bin::Mul => l * r,
+        Bin::Div => l / r,
+        Bin::Rem => l % r,
+        Bin::Eq => b(l == r),
+        Bin::Ne => b(l != r),
+        Bin::Lt => b(l < r),
+        Bin::Le => b(l <= r),
+        Bin::Gt => b(l > r),
+        Bin::Ge => b(l >= r),
+    }
 }
 
 fn call(f: Func, a: &[f32], rng: &mut u32) -> f32 {
@@ -2046,7 +2216,7 @@ mod tests {
             vars: &mut vars,
         };
         let code = compile_expr(src, &mut scope).unwrap_or_else(|e| panic!("{src}: {e}"));
-        run(&code, inputs, &[], &[], &mut 7)
+        run(&code, inputs, &[], &[], &mut 7, &mut [0.0; STACK])
     }
 
     #[test]
@@ -2100,6 +2270,22 @@ mod tests {
         assert_eq!(eval("if(0, 1, 0, 2, 3)"), 3.0);
         assert_eq!(eval("if(1 > 0, 4, 5)"), 4.0);
         assert_eq!(eval("if(0, 1, 1, 2, 3)"), 2.0);
+        assert_eq!(eval("if(1, 1, 1, 2, 3)"), 1.0);
+        assert_eq!(eval("if(0, 1, 0, 2, 0, 3, 4) * 2"), 8.0);
+        assert_eq!(eval("1 + if(2 > 1, if(0, 5, 6), 7) * 10"), 61.0);
+        assert_eq!(eval("if(0 || 0, 1, 1 && 0, 2, 1 || 0, 3, 4)"), 3.0);
+        assert_eq!(eval("0 && 1 || 1"), 1.0);
+        assert_eq!(eval("1 || 0 && 0"), 1.0);
+        assert_eq!(eval("2 && 3"), 1.0);
+        assert_eq!(eval("0 || 0.5"), 1.0);
+        assert_eq!(eval("-if(1, 2, 3)"), -2.0);
+        // Constants fold, but never across where a branch lands.
+        assert_eq!(eval("if(1, 5, 3) * 2"), 10.0);
+        assert_eq!(eval("if(0, 5, 3) * 2"), 6.0);
+        assert_eq!(eval("if(1, 5, 0, 4, 3) - 1"), 4.0);
+        assert_eq!(eval("(1 || 0) * 2 + (0 && 1) * 7"), 2.0);
+        assert_eq!(eval("-(0 || 0) + !(0 && 1)"), 1.0);
+        assert!((eval("torad(180) / 2 + pi * 0") - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(
             eval("between(3, 1, 5) + equals(1, 1.05, 0.1) + in(3, 1, 2, 3)"),
             3.0
@@ -2355,5 +2541,38 @@ mod tests {
             at("head")
         );
         assert!((at("nose") - at("head")).length() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::*;
+
+    fn code(src: &str) -> Vec<Op> {
+        let mut touched = Vec::new();
+        let mut vars = HashMap::new();
+        let resolve = |_: &str| None;
+        let mut scope = Scope {
+            resolve: &resolve,
+            touched: &mut touched,
+            vars: &mut vars,
+        };
+        compile_expr(src, &mut scope).unwrap()
+    }
+
+    /// Eternal: constant work is done once, when compiling.
+    #[test]
+    fn constants_fold_to_one_op() {
+        assert!(matches!(
+            code("torad(20) * -2 + pi / 5")[..],
+            [Op::Const(_)]
+        ));
+        assert!(matches!(code("random(3) + 1")[..], [Op::Const(_)]));
+        // An unseeded `random()` stays a call.
+        assert!(
+            code("random() + 1")
+                .iter()
+                .any(|op| matches!(op, Op::Call(..)))
+        );
     }
 }
