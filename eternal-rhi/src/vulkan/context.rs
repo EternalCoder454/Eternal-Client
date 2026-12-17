@@ -99,7 +99,26 @@ impl Context {
     pub fn new(window: &Window) -> Result<Self, ContextError> {
         #[cfg(vulkan_loaded)]
         pyronyx::load()?;
+        match Self::create(window) {
+            Err(error @ (ContextError::NoDriver { .. } | ContextError::NoSuitableGpu)) => {
+                let Some(drivers) = fallback_drivers() else {
+                    return Err(error);
+                };
+                tracing::warn!(
+                    "{error}; trying the bundled Mesa drivers: {}",
+                    drivers.display()
+                );
+                // SAFETY: the renderer starts before any other thread reads
+                // the environment. The loader reads this at instance
+                // creation and lists only these drivers.
+                unsafe { std::env::set_var("VK_DRIVER_FILES", &drivers) };
+                Self::create(window)
+            }
+            other => other,
+        }
+    }
 
+    fn create(window: &Window) -> Result<Self, ContextError> {
         #[cfg(target_os = "android")]
         let required = [
             khr::surface::NAME.as_ptr(),
@@ -476,6 +495,28 @@ impl Drop for Context {
     }
 }
 
+/// Eternal: Mesa's Dozen (Vulkan over Direct3D 12) and lavapipe (Vulkan on
+/// the CPU) shipped beside the game's binary (release zips unpack flat), as a
+/// `VK_DRIVER_FILES` list, for where the system has no working Vulkan
+/// driver: Windows Sandbox, Remote Desktop, virtual machines with only a
+/// Direct3D adapter. `ETERNAL_VULKAN_FALLBACK` names another folder.
+fn fallback_drivers() -> Option<std::ffi::OsString> {
+    let folder = match std::env::var_os("ETERNAL_VULKAN_FALLBACK") {
+        Some(folder) => std::path::PathBuf::from(folder),
+        None => std::env::current_exe().ok()?.parent()?.to_path_buf(),
+    };
+    // Dozen first: it draws on the (virtual) GPU; lavapipe is the last resort.
+    let files: Vec<_> = ["dzn_icd.x86_64.json", "lvp_icd.x86_64.json"]
+        .iter()
+        .map(|name| folder.join(name))
+        .filter(|path| path.is_file())
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    std::env::join_paths(files).ok()
+}
+
 fn pick_physical_device(
     instance: &vk::Instance,
     surface: vk::SurfaceKHR,
@@ -507,6 +548,9 @@ fn pick_physical_device(
             let score = match props.device_type {
                 vk::PhysicalDeviceType::DiscreteGpu => 100,
                 vk::PhysicalDeviceType::IntegratedGpu => 50,
+                // Eternal: a software driver (lavapipe) only when nothing
+                // else draws.
+                vk::PhysicalDeviceType::Cpu => 1,
                 _ => 10,
             };
             Some((pd, gf, pf, score))
