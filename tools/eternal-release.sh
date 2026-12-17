@@ -108,6 +108,8 @@ build_windows() {
         heavy cargo zigbuild -p pomme-client --release --target x86_64-pc-windows-gnu)
     cp "$target/windows-release/x86_64-pc-windows-gnu/release/pomme-client.exe" \
         "$out/windows/Eternal Client.exe"
+    # Mesa's Vulkan drivers, for Windows without a working one (Sandbox, VMs).
+    "$repo/tools/windows/fetch-mesa.sh" "$out/windows"
     printf '%s\n' "Eternal Client $version (Minecraft $minecraft)" "" \
         'Run "Eternal Client.exe". It signs in with your Microsoft account and' \
         "downloads the game's assets on first start. Keep this folder where it is:" \

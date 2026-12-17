@@ -99,23 +99,26 @@ impl Context {
     pub fn new(window: &Window) -> Result<Self, ContextError> {
         #[cfg(vulkan_loaded)]
         pyronyx::load()?;
-        match Self::create(window) {
-            Err(error @ (ContextError::NoDriver { .. } | ContextError::NoSuitableGpu)) => {
-                let Some(drivers) = fallback_drivers() else {
-                    return Err(error);
-                };
-                tracing::warn!(
-                    "{error}; trying the bundled Mesa drivers: {}",
-                    drivers.display()
-                );
-                // SAFETY: the renderer starts before any other thread reads
-                // the environment. The loader reads this at instance
-                // creation and lists only these drivers.
-                unsafe { std::env::set_var("VK_DRIVER_FILES", &drivers) };
-                Self::create(window)
+        let error = match Self::create(window) {
+            Err(error @ (ContextError::NoDriver { .. } | ContextError::NoSuitableGpu)) => error,
+            other => return other,
+        };
+        // Each bundled driver alone, Dozen first: one that can't run the
+        // renderer here (Dozen reports Vulkan 1.1 on some adapters) gives
+        // way to the next.
+        let mut last = error;
+        for driver in fallback_drivers() {
+            tracing::warn!("{last}; trying the bundled {}", driver.display());
+            // SAFETY: the renderer starts before any other thread reads the
+            // environment. The loader reads this at instance creation and
+            // lists only this driver.
+            unsafe { std::env::set_var("VK_DRIVER_FILES", &driver) };
+            match Self::create(window) {
+                Ok(context) => return Ok(context),
+                Err(error) => last = error,
             }
-            other => other,
         }
+        Err(last)
     }
 
     fn create(window: &Window) -> Result<Self, ContextError> {
@@ -496,25 +499,23 @@ impl Drop for Context {
 }
 
 /// Eternal: Mesa's Dozen (Vulkan over Direct3D 12) and lavapipe (Vulkan on
-/// the CPU) shipped beside the game's binary (release zips unpack flat), as a
-/// `VK_DRIVER_FILES` list, for where the system has no working Vulkan
-/// driver: Windows Sandbox, Remote Desktop, virtual machines with only a
-/// Direct3D adapter. `ETERNAL_VULKAN_FALLBACK` names another folder.
-fn fallback_drivers() -> Option<std::ffi::OsString> {
+/// the CPU) shipped beside the game's binary (release zips unpack flat), in
+/// the order to try, for where the system has no working Vulkan driver:
+/// Windows Sandbox, Remote Desktop, virtual machines with only a Direct3D
+/// adapter. `ETERNAL_VULKAN_FALLBACK` names another folder.
+fn fallback_drivers() -> Vec<std::path::PathBuf> {
     let folder = match std::env::var_os("ETERNAL_VULKAN_FALLBACK") {
         Some(folder) => std::path::PathBuf::from(folder),
-        None => std::env::current_exe().ok()?.parent()?.to_path_buf(),
+        None => match std::env::current_exe() {
+            Ok(exe) => exe.parent().map(ToOwned::to_owned).unwrap_or_default(),
+            Err(_) => return Vec::new(),
+        },
     };
-    // Dozen first: it draws on the (virtual) GPU; lavapipe is the last resort.
-    let files: Vec<_> = ["dzn_icd.x86_64.json", "lvp_icd.x86_64.json"]
+    ["dzn_icd.x86_64.json", "lvp_icd.x86_64.json"]
         .iter()
         .map(|name| folder.join(name))
         .filter(|path| path.is_file())
-        .collect();
-    if files.is_empty() {
-        return None;
-    }
-    std::env::join_paths(files).ok()
+        .collect()
 }
 
 fn pick_physical_device(
@@ -534,7 +535,9 @@ fn pick_physical_device(
             let (gf, pf) = find_queue_families(&pd, surface)?;
             let props = pd.get_properties();
             // The chunk pass indexes each section's meta by `firstInstance`.
-            let missing = if !supports_extensions(&pd, DEVICE_EXTENSIONS) {
+            let missing = if props.api_version < VK_API_VERSION {
+                Some("Vulkan 1.2")
+            } else if !supports_extensions(&pd, DEVICE_EXTENSIONS) {
                 Some("a required extension")
             } else if pd.get_features().draw_indirect_first_instance != vk::TRUE {
                 Some("drawIndirectFirstInstance")
