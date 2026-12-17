@@ -499,6 +499,7 @@ impl MainMenu {
                         ),
                         self.toggle_row(&toggles::SHOW_AUTOSAVE_INDICATOR),
                         self.toggle_row(&toggles::VIGNETTE),
+                        self.toggle_row(&toggles::PER_SERVER_SETTINGS),
                     ],
                 ]
             }

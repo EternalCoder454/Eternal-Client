@@ -524,6 +524,33 @@ Another research list, each claim checked against the code first.
   on worker threads, and in the 128-NPC hub sample ticking was about 1%
   of the main thread (3 of 245 samples).
 
+## A third list: ten ideas, checked (2026-12-16)
+
+- Disk cache for shader pack SPIR-V: not built. The programs compiled one
+  after another on one worker; they now compile on every core (rayon).
+  Complementary in-game: 1,440 -> 230 ms (two runs each, optimized build,
+  `RAYON_NUM_THREADS=1` for the before). A cache could only save the
+  remaining ~0.2 s.
+- A dedicated transfer queue: not built. Uploads cost CPU copying into
+  mapped memory (`write_at`), not GPU queue time: the frame reports show
+  uploads at 0.00 ms of GPU time and no GPU wait.
+- zlib-rs for packets: already used (`flate2` with `zlib-rs`).
+- Recovering from a lost GPU device: not built. It means rebuilding every
+  GPU resource mid-game, and the only way to test it is to hang the GPU,
+  which on amdgpu resets the whole desktop.
+- Late-latched mouse look: not so. winit delivers input between frames, so
+  no newer mouse movement exists while a frame is built; reading it later
+  in the frame gets the same value.
+- A disk cache for baked models: not built. Baking block and item models
+  takes about 45 ms at startup (1,313 blocks, 931 items).
+- Auto-reconnect: already there (the Disconnected screen counts down, with
+  Cancel). Server pre-ping: built (see `online.md`).
+- Per-server presets: built (see `online.md`).
+- GPU pass and memory breakdown: built as two F3 cards (see `ui.md`).
+- Streaming big custom sounds: already so. Sounds marked `stream` stream,
+  and every sound decodes on the sound engine's own thread, never the
+  render thread.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

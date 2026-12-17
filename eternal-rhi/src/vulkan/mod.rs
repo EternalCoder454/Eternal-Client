@@ -183,9 +183,8 @@ impl Device {
     }
 
     /// Eternal: live allocations summed by name, largest first, then the
-    /// memory blocks' total capacity (test builds, for finding what holds
-    /// video memory).
-    #[cfg(feature = "test-harness")]
+    /// memory blocks' total capacity (F3's video memory card, and test
+    /// builds' GPU report).
     pub fn allocation_summary(&self) -> (Vec<(String, u64, usize)>, u64) {
         let report = self.allocator().generate_report();
         let mut by_name = std::collections::HashMap::<String, (u64, usize)>::new();

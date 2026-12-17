@@ -377,7 +377,66 @@ pub(super) fn eternal_debug_overlay<'a>(
         network,
         entities,
         screen: (gfx.renderer.screen_width(), gfx.renderer.screen_height()),
+        gpu_passes: averaged_gpu_passes(&gfx.renderer.last_timings().gpu),
+        vram_by_name: {
+            type Parts = std::sync::Mutex<Option<(std::time::Instant, Vec<(String, u64)>)>>;
+            static PARTS: Parts = std::sync::Mutex::new(None);
+            let mut parts = PARTS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match &*parts {
+                Some((at, list)) if at.elapsed() < std::time::Duration::from_secs(1) => {
+                    list.clone()
+                }
+                _ => {
+                    let list = gfx.renderer.vram_by_name(6);
+                    *parts = Some((std::time::Instant::now(), list.clone()));
+                    list
+                }
+            }
+        },
     }
+}
+
+/// Eternal: each GPU pass's time averaged over half a second, slowest
+/// first, so F3's GPU passes card is readable instead of flickering.
+fn averaged_gpu_passes(frame: &[(&'static str, f32)]) -> Vec<(&'static str, f32)> {
+    struct Average {
+        since: std::time::Instant,
+        sums: Vec<(&'static str, f32)>,
+        frames: u32,
+        shown: Vec<(&'static str, f32)>,
+    }
+    static AVERAGE: std::sync::Mutex<Option<Average>> = std::sync::Mutex::new(None);
+    let mut average = AVERAGE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let average = average.get_or_insert_with(|| Average {
+        since: std::time::Instant::now(),
+        sums: Vec::new(),
+        frames: 0,
+        shown: Vec::new(),
+    });
+    for &(name, ms) in frame {
+        match average.sums.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, sum)) => *sum += ms,
+            None => average.sums.push((name, ms)),
+        }
+    }
+    average.frames += u32::from(!frame.is_empty());
+    if average.since.elapsed() >= std::time::Duration::from_millis(500) && average.frames > 0 {
+        let frames = average.frames as f32;
+        let mut shown: Vec<_> = average
+            .sums
+            .drain(..)
+            .map(|(name, sum)| (name, sum / frames))
+            .collect();
+        shown.sort_by(|a, b| b.1.total_cmp(&a.1));
+        average.shown = shown;
+        average.frames = 0;
+        average.since = std::time::Instant::now();
+    }
+    average.shown.clone()
 }
 
 /// Eternal: the camera a first-person fishing line runs to.

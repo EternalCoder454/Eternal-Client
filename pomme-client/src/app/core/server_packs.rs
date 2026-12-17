@@ -91,6 +91,11 @@ impl AppCore {
         if let Some(server) = &server {
             crate::harness::exec::remember_server(&server.address);
         }
+        // Eternal: per-server settings, for a server (not a world).
+        match &server {
+            Some(server) => self.menu.begin_server_preset(&server.address),
+            None => self.menu.end_server_preset(),
+        }
         self.joined_server = server;
     }
 

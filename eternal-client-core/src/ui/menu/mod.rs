@@ -204,6 +204,8 @@ struct Settings {
     nightly_builds: bool,
     #[serde(default = "default_true")]
     show_autosave_indicator: bool,
+    #[serde(default = "default_true")]
+    per_server_settings: bool,
     #[serde(default)]
     vsync: eternal_rhi::vsync_mode::VsyncMode,
     // Eternal: Render Scale (percent) and Upscale Sharpening.
@@ -530,6 +532,7 @@ impl Default for Settings {
             show_subtitles: false,
             advanced_item_tooltips: false,
             show_autosave_indicator: true,
+            per_server_settings: true,
             vignette: true,
             discord: Default::default(),
             low_health_warning: false,
@@ -1134,6 +1137,9 @@ pub struct MainMenu {
     saved_resource_packs: Vec<String>,
     ping_results: PingResults,
     ping_generation: PingGeneration,
+    /// Eternal: when the title screen first drew, for pre-pinging the
+    /// server list a moment later; `None` once that's done.
+    preping_after: Option<Instant>,
     access_token: Option<String>,
     friends_data: FriendsData,
     face_cache: FaceCache,
@@ -1249,6 +1255,11 @@ pub struct MainMenu {
     /// Vanilla `Options.advancedItemTooltips`.
     pub advanced_item_tooltips: bool,
     pub show_autosave_indicator: bool,
+    /// Eternal: servers remember their shader pack, render distance and
+    /// distant terrain (`ui/server_presets.rs`).
+    pub per_server_settings: bool,
+    server_presets: crate::ui::server_presets::ServerPresets,
+    active_preset: Option<crate::ui::server_presets::ActivePreset>,
     pub vignette: bool,
     /// Eternal: what Discord's presence shows
     /// (`eternal_client_services::discord`).
@@ -1478,6 +1489,7 @@ impl MainMenu {
             last_mp_ip: settings.last_server,
             ping_results,
             ping_generation: Default::default(),
+            preping_after: Some(Instant::now()),
             access_token,
             friends_data: Default::default(),
             face_cache: Default::default(),
@@ -1559,6 +1571,9 @@ impl MainMenu {
             show_subtitles: settings.show_subtitles,
             advanced_item_tooltips: settings.advanced_item_tooltips,
             show_autosave_indicator: settings.show_autosave_indicator,
+            per_server_settings: settings.per_server_settings,
+            server_presets: crate::ui::server_presets::ServerPresets::load(game_dir),
+            active_preset: None,
             vignette: settings.vignette,
             discord: settings.discord.clone(),
             low_health_warning: settings.low_health_warning,
@@ -1920,6 +1935,12 @@ impl MainMenu {
     }
 
     fn save_settings(&mut self, key_bindings: &KeyBindings) {
+        // Eternal: on a server with per-server settings, the file keeps the
+        // usual ones.
+        let usual = self
+            .active_preset
+            .as_ref()
+            .map(|active| active.before.clone());
         // A failed write stays dirty so the next screen change retries it.
         self.settings_dirty = save_settings(
             &self.settings_dir,
@@ -1929,9 +1950,12 @@ impl MainMenu {
                 render_distance: self
                     .bench_render_distance
                     .saved()
+                    .or(usual.as_ref().map(|u| u.render_distance))
                     .unwrap_or(self.render_distance),
                 chunk_detail: self.chunk_detail,
-                distant_terrain: self.distant_terrain,
+                distant_terrain: usual
+                    .as_ref()
+                    .map_or(self.distant_terrain, |u| u.distant_terrain),
                 generate_distant_terrain: self.generate_distant_terrain,
                 simulation_distance: self.simulation_distance,
                 fov: self.fov,
@@ -1949,6 +1973,7 @@ impl MainMenu {
                 show_subtitles: self.show_subtitles,
                 advanced_item_tooltips: self.advanced_item_tooltips,
                 show_autosave_indicator: self.show_autosave_indicator,
+                per_server_settings: self.per_server_settings,
                 vignette: self.vignette,
                 discord: self.discord.clone(),
                 low_health_warning: self.low_health_warning,
@@ -2011,7 +2036,10 @@ impl MainMenu {
                 skin_hat: self.skin_hat,
                 skin_main_hand_right: self.skin_main_hand_right,
                 cloud_mode: self.cloud_mode.to_u8(),
-                shader_pack: self.shader_pack.clone(),
+                shader_pack: match &usual {
+                    Some(usual) => usual.shader_pack.clone(),
+                    None => self.shader_pack.clone(),
+                },
                 attack_indicator: self.attack_indicator.to_u8(),
                 display_mode: self.display_mode.to_u8(),
                 theme: self.theme.to_u8(),
@@ -2060,9 +2088,56 @@ impl MainMenu {
         }
     }
 
+    fn current_server_preset(&self) -> crate::ui::server_presets::ServerPreset {
+        crate::ui::server_presets::ServerPreset {
+            shader_pack: self.shader_pack.clone(),
+            render_distance: self.render_distance,
+            distant_terrain: self.distant_terrain,
+        }
+    }
+
+    fn apply_server_preset(&mut self, preset: &crate::ui::server_presets::ServerPreset) {
+        // A pack since deleted stays as it is.
+        if preset
+            .shader_pack
+            .as_ref()
+            .is_none_or(|name| self.shader_packs_dir.join(name).exists())
+        {
+            self.shader_pack = preset.shader_pack.clone();
+        }
+        self.render_distance = preset.render_distance.clamp(2, self.render_distance_max());
+        self.set_distant_terrain(preset.distant_terrain);
+    }
+
+    /// Eternal: joining a server: its remembered settings go on.
+    pub fn begin_server_preset(&mut self, address: &str) {
+        self.end_server_preset();
+        if !self.per_server_settings {
+            return;
+        }
+        let (active, apply) = self
+            .server_presets
+            .join(address, self.current_server_preset());
+        if let Some(preset) = apply {
+            tracing::info!("Using this server's own settings ({address})");
+            self.apply_server_preset(&preset);
+        }
+        self.active_preset = Some(active);
+    }
+
+    /// Eternal: leaving a server: a change made there is remembered for it,
+    /// and the usual settings come back.
+    pub fn end_server_preset(&mut self) {
+        let Some(active) = self.active_preset.take() else {
+            return;
+        };
+        let current = self.current_server_preset();
+        let usual = self.server_presets.leave(active, current);
+        self.apply_server_preset(&usual);
+    }
+
     /// Sets Distant Terrain to `chunks`, 0 for off, else snapped to the
     /// slider's steps, as a script asks.
-    #[cfg(feature = "test-harness")]
     pub fn set_distant_terrain(&mut self, chunks: u32) {
         self.distant_terrain = distant_terrain_chunks(distant_terrain_step(chunks));
     }
@@ -2463,6 +2538,7 @@ impl MainMenu {
     ) -> MainMenuResult {
         match self.screen {
             Screen::Main => {
+                self.preping_servers();
                 let mut result =
                     self.build_main(screen_w, screen_h, input, text_width_fn, key_bindings);
                 if let Some(action) =
@@ -2595,6 +2671,38 @@ impl MainMenu {
             Screen::DebugOptions => {
                 self.build_debug_options(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
+        }
+    }
+
+    /// Eternal: pings the first servers in the list a second after the
+    /// title screen appears, so Multiplayer opens with their status already
+    /// in. Not at boot (startup stays as it was), and only once a launch.
+    fn preping_servers(&mut self) {
+        const SERVERS: usize = 12;
+        let Some(after) = self.preping_after else {
+            return;
+        };
+        if after.elapsed() < std::time::Duration::from_secs(1) {
+            return;
+        }
+        self.preping_after = None;
+        let pinged = self.ping_results.read();
+        let to_ping: Vec<_> = self
+            .server_list
+            .servers
+            .iter()
+            .filter(|server| !pinged.contains_key(&server.address))
+            .take(SERVERS)
+            .cloned()
+            .collect();
+        drop(pinged);
+        if !to_ping.is_empty() {
+            ping_all_servers(
+                &self.rt,
+                &to_ping,
+                &self.ping_results,
+                &self.ping_generation,
+            );
         }
     }
 

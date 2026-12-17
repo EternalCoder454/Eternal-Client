@@ -53,6 +53,17 @@ toggle!(
     |_| {}
 );
 toggle!(
+    PER_SERVER_SETTINGS,
+    "Per-Server Settings:",
+    per_server_settings,
+    "Each server remembers the shader pack, render distance and distant \
+     terrain you changed while on it, and leaving puts your usual ones back.",
+    None,
+    on_off,
+    true,
+    |_| {}
+);
+toggle!(
     SHOW_AUTOSAVE_INDICATOR,
     "Show Autosave Indicator:",
     show_autosave_indicator,
@@ -722,6 +733,7 @@ toggle!(
 pub(crate) const ALL: &[&Toggle] = &[
     &VIEW_BOBBING,
     &SHOW_AUTOSAVE_INDICATOR,
+    &PER_SERVER_SETTINGS,
     &UPSCALE_SHARPENING,
     &SHOW_SUBTITLES,
     &FORCE_UNICODE_FONT,

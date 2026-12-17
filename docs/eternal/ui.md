@@ -171,6 +171,12 @@ switches to Pomme's own Pomme and Bedrock themes. There is no narrator.
   - top left, where you are: position, block, chunk, facing, the block
     you're looking at and its state, chunks loaded and drawn, the CPU and the
     window size;
+  - a second column left of the right one, when the window is at least
+    620 GUI pixels wide (2026-12-16): **GPU passes** (the frame's GPU time,
+    then its six slowest passes, averaged over half a second, a pass taking
+    a quarter of the frame in yellow) and **video memory** (the six largest
+    allocations by name, read once a second), so a shader or server pack's
+    cost shows without a profiler;
   - down the right, one card each, its accent on its right edge, for the GPU (name, vendor, Vulkan version,
     VRAM used of the driver's budget), memory (the game's own and the
     system's, with a bar), frame rate (now, the last minute's average,

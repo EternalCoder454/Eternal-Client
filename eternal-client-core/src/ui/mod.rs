@@ -54,7 +54,8 @@ pub mod progress;
 pub mod recipe_book;
 pub mod server_dialog;
 pub mod server_list;
-pub mod server_pins; // Eternal: pinned servers and the list filter
+pub mod server_pins;
+pub mod server_presets; // Eternal: per-server settings // Eternal: pinned servers and the list filter
 // Eternal: shift-drag across slots.
 pub mod mount; // Eternal: horse, donkey, llama, camel and nautilus inventories
 pub mod shift_sweep;

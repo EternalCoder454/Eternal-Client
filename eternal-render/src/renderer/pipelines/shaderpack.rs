@@ -776,8 +776,12 @@ pub struct PackPrograms {
 
 impl PackPrograms {
     pub fn compile(pack: &ShaderPack, dimension: &str) -> Result<Self, String> {
+        use rayon::prelude::*;
+        let started = std::time::Instant::now();
         let shadow_casters = ShadowCasters::read(pack);
-        let gbuffers: Vec<(PackGeometry, CompiledProgram)> = [
+        // Eternal: every program compiles on its own core; one after another
+        // Complementary took about 3.5 s.
+        let geometries: Vec<PackGeometry> = [
             PackGeometry::ShadowTerrain,
             PackGeometry::ShadowEntities,
             PackGeometry::ShadowBlockEntities,
@@ -804,24 +808,36 @@ impl PackPrograms {
         ]
         .into_iter()
         .filter(|&g| shadow_casters.draws(g))
-        .filter_map(|g| {
-            let text = g.source(pack, dimension).transpose()?;
-            Some(text.and_then(|t| {
-                shaderpack::compile(&t, g.vertices(), g.alpha_test()).map(|c| (g, c))
-            }))
-        })
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
+        .collect();
+        let gbuffers: Vec<(PackGeometry, CompiledProgram)> = geometries
+            .into_par_iter()
+            .filter_map(|g| {
+                let text = g.source(pack, dimension).transpose()?;
+                Some(text.and_then(|t| {
+                    shaderpack::compile(&t, g.vertices(), g.alpha_test()).map(|c| (g, c))
+                }))
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
         let mut full_screen: [Vec<CompiledProgram>; Stage::ALL.len()] = Default::default();
-        for stage in Stage::ALL {
-            full_screen[stage as usize] = stage
-                .names()
-                .filter_map(|name| pack.program(dimension, &name).transpose())
-                .map(|t| {
-                    t.and_then(|t| shaderpack::compile(&t, Geometry::FullScreen, AlphaTest::OFF))
-                })
-                .collect::<Result<_, _>>()
-                .map_err(|e| e.to_string())?;
+        let names: Vec<(Stage, String)> = Stage::ALL
+            .into_iter()
+            .flat_map(|stage| stage.names().map(move |name| (stage, name)))
+            .collect();
+        // In the stage's own order, as `names` lists them.
+        let compiled: Vec<(Stage, CompiledProgram)> = names
+            .into_par_iter()
+            .filter_map(|(stage, name)| {
+                let text = pack.program(dimension, &name).transpose()?;
+                Some(text.and_then(|t| {
+                    shaderpack::compile(&t, Geometry::FullScreen, AlphaTest::OFF)
+                        .map(|c| (stage, c))
+                }))
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        for (stage, program) in compiled {
+            full_screen[stage as usize].push(program);
         }
         let final_pass = pack
             .program(dimension, "final")
@@ -836,6 +852,10 @@ impl PackPrograms {
             })
             .filter(|(_, programs)| !programs.is_empty())
             .collect();
+        tracing::info!(
+            "Shader pack {dimension} programs compiled in {} ms",
+            started.elapsed().as_millis()
+        );
         Ok(Self {
             shadow_casters,
             gbuffers,

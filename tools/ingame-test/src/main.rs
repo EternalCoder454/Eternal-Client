@@ -651,6 +651,9 @@ fn run_script(
     }
     // Options a script saved would otherwise start the next one.
     let _ = std::fs::remove_file(game_dir.join("options.json"));
+    // Eternal: per-server settings would carry one script's options into the
+    // next, which joins the same test server.
+    let _ = std::fs::remove_file(game_dir.join("eternal_server_presets.json"));
     // Eternal: or a script's `options_json` starts it, as a restart would.
     if let Some(options) = script_options_json(script)? {
         std::fs::write(game_dir.join("options.json"), options).map_err(|e| e.to_string())?;

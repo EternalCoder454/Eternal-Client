@@ -105,6 +105,10 @@ zero.
   true <x> <y>`, sized by the screen) in `shaders.properties` are zeroed
   device buffers at set 5, binding `n`; every `buffer` block with a
   `binding` is moved to that set. `IRIS_FEATURE_SSBO` is defined.
+- **Programs compile in parallel** (2026-12-16, `PackPrograms::compile`):
+  every gbuffers and full-screen program compiles on its own core, off the
+  render thread as before. Complementary: 1,440 -> 230 ms; the log says
+  "Shader pack <dimension> programs compiled in N ms".
 - **glslang fallback:** naga's GLSL front end has no atomics at all, and its
   IR has no image compare-exchange or image atomic results. A program naga
   rejects is compiled by glslang instead (the `glslang` crate, built

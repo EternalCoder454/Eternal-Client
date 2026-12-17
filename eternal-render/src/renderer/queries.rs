@@ -37,6 +37,17 @@ impl Renderer {
         true
     }
 
+    /// Eternal: live video memory by allocation name, largest first, for
+    /// F3. Walks every allocation, so callers read it at most once a second.
+    pub fn vram_by_name(&self, count: usize) -> Vec<(String, u64)> {
+        let (summary, _) = self.ctx.device.allocation_summary();
+        summary
+            .into_iter()
+            .take(count)
+            .map(|(name, bytes, _)| (name, bytes))
+            .collect()
+    }
+
     pub fn vram(&self) -> Option<(u64, u64)> {
         let location = rhi::MemoryLocation::Device;
         match self.ctx.device.memory_budget(location) {
