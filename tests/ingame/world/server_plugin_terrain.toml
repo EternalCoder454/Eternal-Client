@@ -72,7 +72,7 @@ expect = { screen = "create_world" }
 text = " PLAIN"
 
 [[step]]
-cursor_to_button = "Allow Cheats: OFF"
+cursor_to_button = "Allow Commands: OFF"
 
 [[step]]
 mouse_down = "left"
@@ -244,7 +244,7 @@ expect = { screen = "create_world" }
 text = " TECT"
 
 [[step]]
-cursor_to_button = "Allow Cheats: OFF"
+cursor_to_button = "Allow Commands: OFF"
 
 [[step]]
 mouse_down = "left"
@@ -470,7 +470,7 @@ expect = { screen = "create_world" }
 text = " AGAIN"
 
 [[step]]
-cursor_to_button = "Allow Cheats: OFF"
+cursor_to_button = "Allow Commands: OFF"
 
 [[step]]
 mouse_down = "left"

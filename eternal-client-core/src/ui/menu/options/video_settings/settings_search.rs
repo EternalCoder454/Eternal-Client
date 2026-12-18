@@ -255,7 +255,7 @@ impl MainMenu {
             let screen = tab_screen(tab);
             for opt in self.video_groups(tab, sw, sh).into_iter().flatten() {
                 let kind = match opt.control {
-                    Control::Header => continue,
+                    Control::Header | Control::Meter { .. } => continue,
                     Control::Button => Kind::Button,
                     Control::Slider { prefix, value } => Kind::Slider { prefix, value },
                 };

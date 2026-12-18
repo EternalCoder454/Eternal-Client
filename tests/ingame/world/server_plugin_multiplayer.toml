@@ -76,7 +76,7 @@ expect = { screen = "create_world" }
 text = " TECT"
 
 [[step]]
-cursor_to_button = "Allow Cheats: OFF"
+cursor_to_button = "Allow Commands: OFF"
 
 [[step]]
 mouse_down = "left"

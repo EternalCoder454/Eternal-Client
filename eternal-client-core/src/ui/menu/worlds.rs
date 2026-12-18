@@ -212,7 +212,8 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: common::gui_half_width(screen_w, gs),
                 y: list_top + 20.0 * gs,
-                text: "Loading...".into(),
+                // Vanilla `selectWorld.loading_list`.
+                text: "Loading World List".into(),
                 scale: fs,
                 color: COL_GREY,
                 centered: true,
@@ -394,6 +395,17 @@ impl MainMenu {
             can_open && playable,
             (!playable).then_some(crate::singleplayer::UNAVAILABLE_MESSAGE),
         ) && let Some(folder) = self.selected_world.clone()
+        {
+            action = MenuAction::PlayWorld { folder };
+        }
+        // Vanilla `WorldListEntry.keyPressed`: Enter plays the selected
+        // world when no button has the keyboard's focus.
+        if input.enter
+            && self.focus.is_none()
+            && can_open
+            && playable
+            && matches!(action, MenuAction::None)
+            && let Some(folder) = self.selected_world.clone()
         {
             action = MenuAction::PlayWorld { folder };
         }
@@ -902,7 +914,8 @@ impl MainMenu {
                         self.create.difficulty().info(),
                     ),
                     (
-                        format!("Allow Cheats: {cheats}"),
+                        // Vanilla `selectWorld.allowCommands.new`.
+                        format!("Allow Commands: {cheats}"),
                         !hardcore,
                         "Commands like /gamemode, /experience",
                     ),
@@ -1212,7 +1225,12 @@ impl MainMenu {
 
     /// Makes the world; its folder when it was made, to play it now.
     pub fn create_world(&mut self, key_bindings: &KeyBindings) -> Option<String> {
-        let name = self.world_name.value().trim();
+        // Vanilla `CreateWorldScreen`: a blank name is "New World", the
+        // name its folder already falls back to.
+        let name = match self.world_name.value().trim() {
+            "" => "New World",
+            name => name,
+        };
         let (game_mode, hardcore) = self.create.mode.stored();
         let folder = self.world_list.available_folder_name(name);
         let summary = crate::ui::world_list::WorldSummary {
@@ -1240,6 +1258,11 @@ impl MainMenu {
             }
             Err(e) => {
                 tracing::error!("Failed to create world: {e}");
+                // Vanilla `selectWorld.access_failure`.
+                self.world_list_error = Some((
+                    "Failed to access world".to_owned(),
+                    std::time::Instant::now(),
+                ));
                 None
             }
         }
@@ -1432,6 +1455,7 @@ impl MainMenu {
         if !name.is_empty() && ((save_hit && clicked) || enter) {
             if let Err(e) = self.world_list.rename(&folder, &name) {
                 tracing::error!("Failed to rename world: {e}");
+                self.world_list_error = Some(("Failed to access world".into(), Instant::now()));
             }
             self.set_screen(Screen::WorldList, key_bindings);
         }

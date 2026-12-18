@@ -111,6 +111,9 @@ enum Control {
     Slider { prefix: &'static str, value: f32 },
     /// Eternal: a group's heading, drawn over it and not clickable.
     Header,
+    /// Eternal: a read-only level bar, filled to `level` (0 to 1), with a
+    /// tick at `mark` when there is one.
+    Meter { level: f32, mark: Option<f32> },
 }
 
 /// One option row.
@@ -122,6 +125,35 @@ pub struct Opt {
     enabled: bool,
     description: String,
     impact: Option<&'static str>,
+    /// Eternal: steps through three or more values, so it never draws as
+    /// a checkbox, even when one of them is On or Off.
+    cycles: bool,
+}
+
+impl Opt {
+    fn cycling(self) -> Self {
+        Self {
+            cycles: true,
+            ..self
+        }
+    }
+}
+
+/// Eternal: a level bar row: filled to `level`, green from `mark` up.
+fn meter(
+    label: impl Into<String>,
+    level: f32,
+    mark: Option<f32>,
+    description: impl Into<String>,
+) -> Opt {
+    Opt {
+        label: label.into(),
+        control: Control::Meter { level, mark },
+        enabled: true,
+        description: description.into(),
+        impact: None,
+        cycles: false,
+    }
 }
 
 /// A panel line that ends where text was cut: an ellipsis at its end.
@@ -140,6 +172,7 @@ fn button(label: impl Into<String>, description: impl Into<String>, impact: &'st
         enabled: true,
         description: description.into(),
         impact: Some(impact),
+        cycles: false,
     }
 }
 
@@ -156,6 +189,7 @@ pub(super) fn button_with_impact(
         enabled: true,
         description: description.to_owned(),
         impact,
+        cycles: false,
     }
 }
 
@@ -172,6 +206,7 @@ fn slider(
         enabled: true,
         description: description.into(),
         impact: Some(impact),
+        cycles: false,
     }
 }
 
@@ -476,7 +511,8 @@ impl MainMenu {
                              out. OFF shows frames at once and may tear. Where the \
                              computer lacks Mailbox or OFF, ON is used.",
                             "Varies",
-                        ),
+                        )
+                        .cycling(),
                         slider(
                             "Max Framerate:",
                             mf,
@@ -520,7 +556,8 @@ impl MainMenu {
                             "Where the attack cooldown shows: under the crosshair, beside the \
                              hotbar, or not at all.",
                             "Low",
-                        ),
+                        )
+                        .cycling(),
                         self.toggle_row(&toggles::SHOW_AUTOSAVE_INDICATOR),
                         self.toggle_row(&toggles::VIGNETTE),
                         self.toggle_row(&toggles::PER_SERVER_SETTINGS),
@@ -539,7 +576,8 @@ impl MainMenu {
                             "How clouds are drawn: Fancy as 3D volumes, Fast as flat \
                              layers, or not at all.",
                             "Low",
-                        ),
+                        )
+                        .cycling(),
                         button(
                             format!("{PARTICLES} {}", particles_name(self.particles)),
                             "How many particles show: All, Decreased or Minimal.",
@@ -602,7 +640,8 @@ impl MainMenu {
                             "Keeps textures sharp when seen at a slant, such as the ground \
                              ahead. Needs Mipmap Levels.",
                             "Low",
-                        ),
+                        )
+                        .cycling(),
                     ],
                     // Eternal: the world drawn at another size.
                     vec![
@@ -746,7 +785,8 @@ impl MainMenu {
                     "The shader pack in the shaderpacks folder to draw the world with. Click to \
                      go to the next one, or back to none.",
                     "High",
-                ),
+                )
+                .cycling(),
                 // Eternal: the pack's own settings, once one is on.
                 {
                     let mut settings = button(
@@ -1069,8 +1109,9 @@ impl MainMenu {
                 // dots for an arrow at its end.
                 let submenu = value.is_empty() && name.ends_with("...");
                 let name = name.strip_suffix("...").unwrap_or(name);
-                let toggle =
-                    matches!(opt.control, Control::Button) && (value == "On" || value == "Off");
+                let toggle = matches!(opt.control, Control::Button)
+                    && !opt.cycles
+                    && (value == "On" || value == "Off");
                 let toggle_on = value == "On";
                 // Eternal: drawn in the chosen language; clicks and the
                 // harness still go by the English label.
@@ -1168,6 +1209,29 @@ impl MainMenu {
                             let step = self.slider_key_step(prefix, track_w, gs);
                             slid = Some((prefix, (frac + steps as f32 * step).clamp(0.0, 1.0)));
                         }
+                    }
+                    Control::Meter { level, mark } => {
+                        let track_x = value_right - track_w;
+                        let mid = y + px(ROW_H) / 2.0;
+                        let h = px(4.0);
+                        rect(
+                            &mut elements,
+                            [track_x, mid - h / 2.0, track_w, h],
+                            [1.0, 1.0, 1.0, 0.15],
+                        );
+                        let level = level.clamp(0.0, 1.0);
+                        let open = mark.is_none_or(|m| level >= m);
+                        rect(
+                            &mut elements,
+                            [track_x, mid - h / 2.0, track_w * level, h],
+                            if open { ON } else { DIM },
+                        );
+                        if let Some(m) = mark {
+                            let mx = track_x + m.clamp(0.0, 1.0) * (track_w - px(1.0));
+                            rect(&mut elements, [mx, mid - px(4.0), px(1.0), px(8.0)], WHITE);
+                        }
+                        let vx = track_x - px(6.0) - text_w(&value);
+                        text(&mut elements, vx, text_y(y, px(ROW_H)), &value, color);
                     }
                     _ if submenu => {
                         text(

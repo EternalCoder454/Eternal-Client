@@ -1,0 +1,10 @@
+- **Settings rows with three or more values** (VSync, Clouds, Attack Indicator, Anisotropic Filtering, Shader Pack, Friends Service) always read as text. Before, they turned into an On/Off checkbox whenever their value happened to be On or Off.
+- **Voice Chat settings:** the microphone level is a drawn bar, green while it's above the voice activation threshold, with the threshold marked on it.
+- **Friends:** double-click a friend to open your chat with them.
+- **Singleplayer:**
+  - Mods picked in Create World finish installing before the world's first start ("Installing server mods..."), instead of possibly missing from that start or overwriting the default mods' list.
+  - The mod and plugin search shows every result: each page used to skip 12 of 20. Next greys out on the last page.
+  - The loading screen says what the start is doing in plain words ("Loading the server...", "Preparing spawn area: 42%" with a progress bar) instead of the server's own log lines.
+  - Create World says "Allow Commands", as vanilla does, and a world made with a blank name is called "New World" in the list instead of showing no name.
+  - Enter plays the selected world, as in vanilla. The list says "Loading World List" while it loads.
+  - Failing to create, rename or save a world's settings says "Failed to access world" instead of failing silently.

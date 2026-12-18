@@ -47,6 +47,45 @@ pub struct LocalWorld {
 }
 
 /// Where downloaded servers and Java are kept, shared by every world.
+/// Eternal: worlds whose picked add-ons are still installing (Create World
+/// starts them in the background); a start waits for them, so the mods are
+/// there and the world's add-on list has one writer at a time.
+static INSTALLING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    a == b || std::fs::canonicalize(a).ok() == std::fs::canonicalize(b).ok()
+}
+
+/// Marks `dir` as installing add-ons until the returned guard drops.
+pub fn installing(dir: &Path) -> InstallingGuard {
+    INSTALLING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(dir.to_path_buf());
+    InstallingGuard(dir.to_path_buf())
+}
+
+pub struct InstallingGuard(PathBuf);
+
+impl Drop for InstallingGuard {
+    fn drop(&mut self) {
+        let mut list = INSTALLING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(i) = list.iter().position(|d| *d == self.0) {
+            list.swap_remove(i);
+        }
+    }
+}
+
+fn still_installing(dir: &Path) -> bool {
+    INSTALLING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|d| same_dir(d, dir))
+}
+
 pub fn cache(game_dir: &Path) -> Cache {
     Cache::new(game_dir.join("local-servers"))
 }
@@ -378,6 +417,34 @@ fn set_download(shared: &Mutex<Shared>, text: String, done: u64, total: Option<u
         .map(|t| (done as f64 / t as f64).clamp(0.0, 1.0) as f32);
 }
 
+/// A server's start-up line as the loading screen says it, with how far
+/// spawn preparation is when the line gives it.
+fn starting_text(line: &str) -> (String, Option<f32>) {
+    // Vanilla `menu.preparingSpawn`.
+    if let Some(rest) = line.split("Preparing spawn area: ").nth(1) {
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if let Ok(percent) = digits.parse::<u32>() {
+            let percent = percent.min(100);
+            return (
+                format!("Preparing spawn area: {percent}%"),
+                Some(percent as f32 / 100.0),
+            );
+        }
+    }
+    let text = if line.starts_with("Preparing") || line.starts_with("Generating") {
+        "Preparing the world..."
+    } else if line.starts_with("Downloading") {
+        "Downloading server files..."
+    } else if line.starts_with("Loading") || line.starts_with("Applying") {
+        "Loading the server..."
+    } else if line.starts_with("Done") {
+        "Joining world..."
+    } else {
+        "Starting the server..."
+    };
+    (text.to_owned(), None)
+}
+
 fn megabytes(done: u64, total: Option<u64>) -> String {
     match total {
         Some(t) => format!("{:.1} / {:.1} MB", done as f64 / 1e6, t as f64 / 1e6),
@@ -440,6 +507,20 @@ fn start(
     } else {
         None
     };
+    // Eternal: the add-ons picked in Create World first.
+    if still_installing(&spec.dir) {
+        set_status(shared, "Installing server mods...".into());
+        while still_installing(&spec.dir) {
+            if shared
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .closing
+            {
+                return Err("Left before the server started".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     // Eternal: a Fabric world gets its default mods (and a later default
     // when the list grows).
     if !eternal_localserver::addons::pending_defaults(&spec.server).is_empty() {
@@ -544,7 +625,15 @@ fn start(
             }
             Status::Exited(why) => return Err(why),
             Status::Starting(line) if !line.is_empty() => {
-                set_status(shared, format!("{kind}: {line}"))
+                // Eternal: the player sees what the start is at in plain
+                // words; the server's own line goes to the log.
+                tracing::debug!("{kind}: {line}");
+                let (text, progress) = starting_text(&line);
+                let mut s = shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                s.status = text;
+                s.progress = progress;
             }
             Status::Starting(_) => {}
         }
@@ -571,6 +660,21 @@ pub fn is_local_server(dir: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn starting_lines_are_plain() {
+        let (text, p) = super::starting_text("Preparing spawn area: 42%");
+        assert_eq!(text, "Preparing spawn area: 42%");
+        assert_eq!(p, Some(0.42));
+        assert_eq!(
+            super::starting_text("Loading 12 mods:").0,
+            "Loading the server..."
+        );
+        assert_eq!(
+            super::starting_text("Starting minecraft server version 26.4").0,
+            "Starting the server..."
+        );
+    }
+
     use super::*;
 
     #[test]

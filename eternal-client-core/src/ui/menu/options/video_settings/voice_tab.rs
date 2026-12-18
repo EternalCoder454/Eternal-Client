@@ -87,9 +87,10 @@ fn percent(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
 }
 
-fn level_bar(db: f32) -> String {
-    let filled = (((db + 70.0) / 70.0).clamp(0.0, 1.0) * 20.0).round() as usize;
-    format!("{}{}", "|".repeat(filled), ".".repeat(20 - filled))
+/// Where a level sits on the meter: the threshold slider's scale, so the
+/// meter's tick lines up with the slider's handle.
+fn level_frac(db: f32) -> f32 {
+    ((db + 90.0) / 90.0).clamp(0.0, 1.0)
 }
 
 fn row(label: impl Into<String>, description: impl Into<String>) -> Opt {
@@ -116,6 +117,7 @@ fn head(text: &str) -> Opt {
         enabled: true,
         description: String::new(),
         impact: None,
+        cycles: false,
     }
 }
 
@@ -157,8 +159,10 @@ impl MainMenu {
             || device_name(&s.input_device),
             |_| "Unavailable".to_owned(),
         );
-        let mut meter = row(
-            format!("Level: {} {:.0} dB", level_bar(level), level.max(-99.0)),
+        let mut meter = meter(
+            format!("Level: {:.0} dB", level.max(-99.0)),
+            level_frac(level),
+            (s.mode == Mode::Voice).then(|| level_frac(s.threshold_db)),
             match &error {
                 Some(e) => format!("No microphone could be opened: {e}"),
                 None => "The microphone's current level. Voice activation opens above the \
@@ -408,8 +412,9 @@ mod tests {
 
     #[test]
     fn meter_and_percent() {
-        assert_eq!(level_bar(-100.0), "....................");
-        assert_eq!(level_bar(0.0), "||||||||||||||||||||");
+        assert_eq!(level_frac(-100.0), 0.0);
+        assert_eq!(level_frac(0.0), 1.0);
+        assert_eq!(level_frac(-45.0), 0.5);
         assert_eq!(percent(1.5), "150%");
     }
 }

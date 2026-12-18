@@ -143,7 +143,11 @@ fn install_in_background(
     if addons.is_empty() {
         return;
     }
+    // Marked before the thread starts, so a world played straight away
+    // already waits for it.
+    let guard = crate::local_server::installing(&dir);
     std::thread::spawn(move || {
+        let _guard = guard;
         for (project, title) in addons {
             status
                 .lock()
@@ -186,6 +190,8 @@ impl MainMenu {
             let dir = self.saves_dir.join(folder);
             if let Err(e) = self.world_server.server.save(&dir) {
                 tracing::error!("Saving the world's server settings: {e}");
+                self.world_list_error =
+                    Some(("Failed to access world".into(), std::time::Instant::now()));
             }
         }
     }
@@ -197,6 +203,8 @@ impl MainMenu {
         self.world_server.server.java_args = self.java_args.value().trim().to_owned();
         if let Err(e) = self.world_server.server.save(&dir) {
             tracing::error!("Saving the new world's server settings: {e}");
+            self.world_list_error =
+                Some(("Failed to access world".into(), std::time::Instant::now()));
         }
         let queued = std::mem::take(&mut self.world_server.queued);
         install_in_background(dir, queued, self.world_server.installs.clone());
@@ -556,7 +564,9 @@ impl MainMenu {
         if self.world_server.search.key.as_ref() != Some(&key) {
             let slot: Slot<_> = Arc::default();
             let out = slot.clone();
-            let offset = self.world_server.page * eternal_modrinth::api::PAGE_SIZE;
+            // Eternal: pages step by the rows shown; a search brings back more
+            // than fit, and the rest were skipped by the next page.
+            let offset = self.world_server.page * ADDON_ROWS as u32;
             let (k, v, q) = (kind, version.clone(), query.clone());
             std::thread::spawn(move || {
                 let result = eternal_localserver::addons::search(k, &v, &q, offset);
@@ -577,6 +587,8 @@ impl MainMenu {
             .clone();
         let row_h = btn_h + 2.0 * gs;
         let add_w = 60.0 * gs;
+        // More results past this page's rows: Next has somewhere to go.
+        let more = matches!(&result, Some(Ok(hits)) if hits.len() > ADDON_ROWS);
         match result {
             None => {
                 elements.push(MenuElement::Text {
@@ -696,7 +708,7 @@ impl MainMenu {
             btn_h,
             gs,
             "Next >",
-            true,
+            more,
         ) && clicked
         {
             self.world_server.page += 1;

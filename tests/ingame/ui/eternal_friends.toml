@@ -263,6 +263,39 @@ wait_ms = 300
 [[step]]
 screenshot = "friends_gui1"
 
+# Double-clicking a friend opens your chat with them (Glowberry: no
+# unread messages, so the Chats tab keeps its count); Esc backs out.
+[[step]]
+cursor_to_button = "Glowberry"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "friend_double_click"
+
+# The first Esc leaves the message field, the second the chat.
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+screenshot = "friend_double_click_back"
+
 # Eternal: the Chats tab, a direct chat, a group chat and its roster
 # tooltip, and Esc backing out of a chat rather than leaving the screen.
 [[step]]

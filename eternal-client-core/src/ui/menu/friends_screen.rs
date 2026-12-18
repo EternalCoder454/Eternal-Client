@@ -47,6 +47,9 @@ pub struct FriendsUi {
     /// Eternal: a group the player asked to leave, waiting on the confirm
     /// screen: its id and name.
     pending_leave: Option<(String, String)>,
+    /// Eternal: the friend row last clicked and when, for a double-click
+    /// that opens your chat with them (as a server row's double-click joins).
+    last_row_click: Option<(String, std::time::Instant)>,
 }
 
 impl FriendsUi {
@@ -57,6 +60,7 @@ impl FriendsUi {
             sent_to: None,
             note: None,
             pending_leave: None,
+            last_row_click: None,
         }
     }
 
@@ -66,6 +70,7 @@ impl FriendsUi {
         self.sent_to = None;
         self.note = None;
         self.pending_leave = None;
+        self.last_row_click = None;
         self.chats.reset();
     }
 }
@@ -815,6 +820,7 @@ impl MainMenu {
                     }
                     let size = f.px(ACTION);
                     let by = y + (item_h - size) / 2.0;
+                    let mut on_action = false;
                     for (action, ax) in
                         actions
                             .iter()
@@ -823,6 +829,7 @@ impl MainMenu {
                         let bx = f.px(ax);
                         let on = common::hit_test(cursor, [bx, by, size, size]);
                         *any_hovered |= on;
+                        on_action |= on;
                         push_icon_widget(elements, bx, by, size, gs, action.icon(), true, on);
                         #[cfg(feature = "test-harness")]
                         crate::ui::harness_buttons::note(
@@ -834,6 +841,26 @@ impl MainMenu {
                             if clicked {
                                 act = Some((*action, *person));
                             }
+                        }
+                    }
+                    // Eternal: double-clicking a friend (off its buttons)
+                    // opens your chat with them.
+                    if clicked && !on_action && actions.contains(&RowAction::Message) {
+                        let now = std::time::Instant::now();
+                        let double =
+                            self.friends_ui
+                                .last_row_click
+                                .as_ref()
+                                .is_some_and(|(uuid, at)| {
+                                    *uuid == person.uuid
+                                        && now.duration_since(*at).as_millis()
+                                            < super::DOUBLE_CLICK_MS
+                                });
+                        if double {
+                            act = Some((RowAction::Message, *person));
+                            self.friends_ui.last_row_click = None;
+                        } else {
+                            self.friends_ui.last_row_click = Some((person.uuid.clone(), now));
                         }
                     }
                 }

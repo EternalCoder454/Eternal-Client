@@ -138,6 +138,7 @@ fn header(text: impl Into<String>) -> Opt {
         enabled: true,
         description: String::new(),
         impact: None,
+        cycles: false,
     }
 }
 
@@ -754,7 +755,7 @@ impl MainMenu {
                 "No friends service: no requests and nobody sees you online.",
             ),
         };
-        let mut opt = button(format!("{FRIENDS_SERVICE} {name}"), what, "Low");
+        let mut opt = button(format!("{FRIENDS_SERVICE} {name}"), what, "Low").cycling();
         opt.impact = None;
         vec![vec![header("Service"), opt]]
     }

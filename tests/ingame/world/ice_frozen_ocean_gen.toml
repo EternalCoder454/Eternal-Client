@@ -63,7 +63,7 @@ mouse_up = "left"
 expect = { screen = "create_world" }
 
 [[step]]
-cursor_to_button = "Allow Cheats: OFF"
+cursor_to_button = "Allow Commands: OFF"
 
 [[step]]
 mouse_down = "left"
