@@ -102,6 +102,13 @@ struct Asset {
 /// read-only mount.
 pub const APPIMAGE: &str = "eternal-client-linux-x64.AppImage";
 
+/// Eternal: the game's program inside a release zip.
+pub const ZIP_BINARY: &str = if cfg!(windows) {
+    "Eternal Client.exe"
+} else {
+    "eternal-client"
+};
+
 /// This platform's release zip, the files that sit beside the binary.
 pub fn platform_zip() -> Result<&'static str, String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {

@@ -68,11 +68,18 @@ pub async fn run(
         replace_appimage(&file, &appimage).await?;
         return Ok(Some(appimage));
     }
-    let zip = client::download(http, &release, client::platform_zip()?, on_progress).await?;
     // Before the swap: Linux reports a renamed running binary by its new name.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("the binary has no folder")?.to_owned();
-    tokio::task::spawn_blocking(move || apply(&zip, &dir))
+    // Eternal: the launcher's install (its `build.json` beside the program)
+    // is the launcher's to update; replacing files there while it names an
+    // older build made this relaunch the old program in a loop.
+    if dir.join("build.json").exists() {
+        return Ok(None);
+    }
+    let zip = client::download(http, &release, client::platform_zip()?, on_progress).await?;
+    let name = exe.file_name().ok_or("the binary has no name")?.to_owned();
+    tokio::task::spawn_blocking(move || apply(&zip, &dir, &name))
         .await
         .map_err(|e| e.to_string())??;
     Ok(Some(exe))
@@ -128,10 +135,17 @@ fn remove_leftovers(dir: &Path) {
 /// Moves each file of `zip` into `dir`, the one it replaces renamed aside;
 /// on any failure the replaced files come back, so a half-applied release
 /// never runs.
-fn apply(zip: &[u8], dir: &Path) -> Result<(), String> {
+fn apply(zip: &[u8], dir: &Path, exe_name: &std::ffi::OsStr) -> Result<(), String> {
     let staging = dir.join(STAGING);
     let _ = std::fs::remove_dir_all(&staging);
     client::extract_flat(zip, &staging)?;
+    // Eternal: the new program takes the running one's name, so a player
+    // who renamed it relaunches the new build rather than the old one.
+    let program = staging.join(client::ZIP_BINARY);
+    if program.exists() && exe_name != client::ZIP_BINARY {
+        std::fs::rename(&program, staging.join(exe_name))
+            .map_err(|e| format!("{}: {e}", program.display()))?;
+    }
     let mut moved = Vec::new();
     if let Err(e) = move_into_place(&staging, dir, &mut moved) {
         for target in moved.iter().rev() {
@@ -207,7 +221,7 @@ mod tests {
             ("libopenal.so", "new"),
             ("OpenAL-Soft-NOTICE.txt", "new"),
         ]);
-        apply(&zip, &dir).unwrap();
+        apply(&zip, &dir, "pomme-client".as_ref()).unwrap();
         for name in ["pomme-client", "libopenal.so", "OpenAL-Soft-NOTICE.txt"] {
             assert_eq!(read(&dir, name), "new");
         }
@@ -218,6 +232,16 @@ mod tests {
         assert!(!dir.join("pomme-client.old").exists());
         assert!(!dir.join("libopenal.so.old").exists());
         assert_eq!(read(&dir, "pomme-client"), "new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_renamed_program_gets_the_new_build_under_its_name() {
+        let dir = install_dir("renamed", &[("my-client", "old")]);
+        let zip = release_zip(&[(client::ZIP_BINARY, "new"), ("libopenal.so", "new")]);
+        apply(&zip, &dir, "my-client".as_ref()).unwrap();
+        assert_eq!(read(&dir, "my-client"), "new");
+        assert!(!dir.join(client::ZIP_BINARY).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -246,7 +270,7 @@ mod tests {
         // Nothing can be renamed onto a folder that isn't empty.
         std::fs::create_dir_all(dir.join("libopenal.so.old/busy")).unwrap();
         let zip = release_zip(&[("pomme-client", "new"), ("libopenal.so", "new")]);
-        assert!(apply(&zip, &dir).is_err());
+        assert!(apply(&zip, &dir, "pomme-client".as_ref()).is_err());
         assert_eq!(read(&dir, "pomme-client"), "old");
         assert_eq!(read(&dir, "libopenal.so"), "old");
         assert!(!dir.join("pomme-client.old").exists());

@@ -62,11 +62,7 @@ pub async fn latest_release() -> Result<Option<Release>, String> {
 
 /// The binary's name inside a release zip.
 fn zip_binary() -> &'static str {
-    if cfg!(windows) {
-        "Eternal Client.exe"
-    } else {
-        "eternal-client"
-    }
+    pomme_install::client::ZIP_BINARY
 }
 
 /// Downloads `release` into `dist`, as `scripts/install.sh` would stage it.
