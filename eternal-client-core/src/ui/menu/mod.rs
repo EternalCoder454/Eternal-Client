@@ -640,12 +640,54 @@ fn load_settings(game_dir: &Path) -> Settings {
         return settings;
     }
     let path = game_dir.join("options.json");
-    let mut settings: Settings = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let mut settings = match std::fs::read_to_string(&path) {
+        Ok(text) => parse_settings(&text, &path),
+        Err(_) => Settings::default(),
+    };
     move_to_eternal_friends(&mut settings);
     settings
+}
+
+/// Eternal: the saved settings, keeping every one that still reads. Vanilla
+/// `Options.load` reads each option on its own and skips a bad one; here a
+/// single bad value (a setting an older version doesn't know the value of,
+/// a damaged file) used to reset them all, and the next save wrote the
+/// defaults over the file. The file as it was is kept beside it.
+fn parse_settings(text: &str, path: &Path) -> Settings {
+    use serde_json::Value;
+    let error = match serde_json::from_str::<Settings>(text) {
+        Ok(settings) => return settings,
+        Err(error) => error,
+    };
+    let kept = path.with_extension("json.unreadable");
+    let _ = std::fs::write(&kept, text);
+    let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(text) else {
+        tracing::warn!(
+            "Settings unreadable ({error}); starting from the defaults, the file kept as {}",
+            kept.display()
+        );
+        return Settings::default();
+    };
+    let Ok(Value::Object(mut merged)) = serde_json::to_value(Settings::default()) else {
+        return Settings::default();
+    };
+    let mut dropped = Vec::new();
+    for (key, value) in saved {
+        let previous = merged.insert(key.clone(), value);
+        if serde_json::from_value::<Settings>(Value::Object(merged.clone())).is_err() {
+            match previous {
+                Some(previous) => merged.insert(key.clone(), previous),
+                None => merged.remove(&key),
+            };
+            dropped.push(key);
+        }
+    }
+    tracing::warn!(
+        "Settings: {} unreadable ({error}), the rest kept; the file as it was is {}",
+        dropped.join(", "),
+        kept.display()
+    );
+    serde_json::from_value(Value::Object(merged)).unwrap_or_default()
 }
 
 /// Eternal: Microsoft's friends service was the default until Eternal
@@ -2844,6 +2886,28 @@ fn test_menu(dir: &str, key_bindings: &mut KeyBindings) -> MainMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_bad_setting_keeps_the_rest() {
+        let dir = std::env::temp_dir().join(format!("eternal-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("options.json");
+        let text = r#"{"render_distance": 17, "fov": "very wide", "gui_scale": 3}"#;
+        let settings = parse_settings(text, &path);
+        assert_eq!(settings.render_distance, 17);
+        assert_eq!(settings.gui_scale, 3);
+        assert_eq!(settings.fov, Settings::default().fov);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("options.json.unreadable")).unwrap(),
+            text
+        );
+        // Not JSON at all: the defaults.
+        assert_eq!(
+            parse_settings("{\"render_dis", &path).render_distance,
+            Settings::default().render_distance
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Eternal: how long building each main screen takes, for
     /// `cargo test -p eternal-client-core --lib menu_build_time -- --ignored
