@@ -234,6 +234,18 @@ Done, each with its test or switch:
   file in; local-server Java unpacks whole, asks Adoptium for musl
   builds on Alpine; Java gets relative paths (non-ANSI Windows user
   names); Linux install scripts quote the menu entry's path.
+- Saved files (after 0.1.15): every file the client writes and reads
+  back was audited for damage (cut short by a crash, garbage, an older
+  or newer shape, unreadable). Lists are read entry by entry, settings
+  key by key over defaults; an unreadable file is copied to
+  `<name>.unreadable` before anything can be saved over it; writes go
+  through a temp file and rename. Covered: servers.json, per-world
+  eternal-server.json (kind falls back to what the server folder holds)
+  and pomme_level.json, friends E2EE key and pins, per-server presets,
+  plugins.json (unreadable keeps added plugins off), server.properties,
+  voice.json, zoom.json, chat history, settings profiles (index rebuilt
+  from files), log rotation. Left: launcher.json (two toggles and the
+  selected account; low harm).
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
