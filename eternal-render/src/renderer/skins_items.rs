@@ -278,6 +278,7 @@ impl Renderer {
         }
         // Eternal: each stack resolved once (`held_memo`), not every frame.
         let mut memo = std::mem::take(&mut self.held_memo);
+        memo.begin_frame();
         let holders = entities
             .clone()
             .filter(|info| info.held_items.iter().any(Option::is_some));

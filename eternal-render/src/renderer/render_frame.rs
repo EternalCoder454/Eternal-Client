@@ -50,19 +50,24 @@ impl Renderer {
         // Fence signalled: reclaim chunk slices the GPU is now provably done
         // with, and read back any screenshot copy recorded for this frame
         // index.
+        eternal_core::slow_frames::lap_render("gpu_timer");
         self.chunk_buffers.begin_frame(&self.ctx.device);
         self.chunk_pipeline.begin_frame(&self.ctx.device);
+        eternal_core::slow_frames::lap_render("reclaim/chunks");
         // Eternal: likewise the skins and heads no longer drawn.
         self.retired.tick(&self.ctx.device);
+        eternal_core::slow_frames::lap_render("reclaim/retired");
         // Eternal: the glowing outline's and the post chains' screen-size
         // targets go once unused for a while, before this frame records.
         self.entity_outline.trim_idle(&mut self.retired);
         if self.post_effects.trim_idle(&mut self.retired) {
             self.point_menu_blur_slot();
         }
+        eternal_core::slow_frames::lap_render("reclaim/trim_idle");
         if let Some(distant) = &mut self.distant {
             distant.buffers.begin_frame(&self.ctx.device, frame);
         }
+        eternal_core::slow_frames::lap_render("reclaim/distant");
         self.screenshot.collect_ready(frame, &self.ctx.device);
         eternal_core::slow_frames::lap_render("reclaim");
 

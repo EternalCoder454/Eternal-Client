@@ -15,9 +15,23 @@ use pomme_item::ItemStackData;
 
 use super::{Renderer, is_skull, pipelines};
 
-/// Past this many stacks the memo starts over, so a stack that changes every
-/// tick (a count-down name, a durability bar) can't grow it forever.
+/// Past this many stacks the memo drops the ones not drawn lately, so a
+/// stack that changes every tick (a count-down name, a durability bar)
+/// can't grow it forever.
 const MAX_ENTRIES: usize = 2048;
+
+/// Eternal: stacks drawn within this many frames survive a trim. Emptying
+/// the whole memo instead made every mob's items resolve again in one
+/// frame: in a lobby whose items change names each tick, a 0.5 ms spike
+/// every few seconds.
+const KEEP_FRAMES: u32 = 8;
+
+/// One resolved stack, or none when it draws nothing, and the frame it was
+/// last drawn in.
+struct Slot {
+    entry: Option<Entry>,
+    used: u32,
+}
 
 /// One resolved stack.
 struct Entry {
@@ -45,14 +59,35 @@ pub struct Held {
 
 #[derive(Default)]
 pub struct HeldMemo {
-    entries: HashMap<ItemContext, HashMap<ItemStackData, Option<Entry>>>,
+    entries: HashMap<ItemContext, HashMap<ItemStackData, Slot>>,
     len: usize,
+    frame: u32,
 }
 
 impl HeldMemo {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.len = 0;
+    }
+
+    /// Eternal: starts a frame, for [`KEEP_FRAMES`].
+    pub fn begin_frame(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+    }
+
+    /// Eternal: drops the stacks not drawn in the last [`KEEP_FRAMES`]
+    /// frames; all of them when that frees too little (more live stacks
+    /// than the cap).
+    fn trim(&mut self) {
+        let frame = self.frame;
+        for stacks in self.entries.values_mut() {
+            stacks.retain(|_, slot| frame.wrapping_sub(slot.used) <= KEEP_FRAMES);
+        }
+        self.entries.retain(|_, stacks| !stacks.is_empty());
+        self.len = self.entries.values().map(HashMap::len).sum();
+        if self.len >= MAX_ENTRIES / 2 {
+            self.clear();
+        }
     }
 }
 
@@ -66,25 +101,27 @@ impl Renderer {
     ) -> Option<Held> {
         // Eternal: a known stack is hashed once, not twice: hashing reads all
         // its components' bytes (a player head's whole profile).
-        if let Some(entry) = memo
+        let frame = memo.frame;
+        if let Some(slot) = memo
             .entries
             .get_mut(context)
             .and_then(|stacks| stacks.get_mut(stack))
         {
-            return self.held_from(entry.as_mut()?);
+            slot.used = frame;
+            return self.held_from(slot.entry.as_mut()?);
         }
         if memo.len >= MAX_ENTRIES {
-            memo.clear();
+            memo.trim();
         }
         let entry = self.resolve_entry(stack, context);
-        let entry = memo
+        let slot = memo
             .entries
             .entry(*context)
             .or_default()
             .entry(stack.clone())
-            .or_insert(entry);
+            .or_insert(Slot { entry, used: frame });
         memo.len += 1;
-        self.held_from(entry.as_mut()?)
+        self.held_from(slot.entry.as_mut()?)
     }
 
     /// `entry` with the head skin found so far.
