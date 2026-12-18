@@ -17,12 +17,50 @@ pub(super) fn stack_render_count(count: i32) -> usize {
     }
 }
 
+/// Eternal: what [`build_weather_columns`] found around the camera's block,
+/// before the per-frame occlusion test; kept while the key matches.
+#[derive(Default)]
+struct WeatherColumnCache {
+    key: Option<WeatherKey>,
+    /// `(x, z, bottom_y, top_y, precipitation, light)` per column.
+    columns: Vec<(
+        i32,
+        i32,
+        i32,
+        i32,
+        eternal_render::renderer::pipelines::weather::Precip,
+        LightLevels,
+    )>,
+}
+
+/// Everything the column scan reads: the camera's block (each column's span
+/// and the biome sample's height), the radius, the biome climates and the
+/// world (heightmaps, biomes and light), which [`GameState::world_revision`]
+/// stands for: every block, light or biome change remeshes or (un)loads a
+/// column, and each of those bumps it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct WeatherKey {
+    cam: [i32; 3],
+    radius: i32,
+    climate: usize,
+    world_revision: u64,
+}
+
+thread_local! {
+    static WEATHER_COLUMNS: std::cell::RefCell<WeatherColumnCache> = Default::default();
+}
+
 /// Builds the rain/snow columns in a square around the camera (vanilla
 /// WeatherEffectRenderer.extractRenderState). Returns empty when it is not
 /// raining or when no precipitation biomes are nearby.
+/// Eternal: the scan (two chunk reads and a light lookup per column, some
+/// 441 columns) runs again only when the camera changes block, the radius
+/// changes or the world changes ([`WeatherKey`]); the occlusion test, which
+/// follows the view, still runs every frame.
 pub(super) fn build_weather_columns(
     world_light: &WorldLight,
     biome_climate: &HashMap<u32, BiomeClimate>,
+    world_revision: u64,
     cam: glam::DVec3,
     rain: f32,
     hidden: &dyn Fn(glam::DVec3, glam::DVec3) -> bool,
@@ -38,46 +76,62 @@ pub(super) fn build_weather_columns(
     let cam_x = cam.x.floor() as i32;
     let cam_y = cam.y.floor() as i32;
     let cam_z = cam.z.floor() as i32;
-
-    let mut columns = Vec::new();
     // Eternal: Video Settings' Weather Radius, at most the buffers' size.
     let radius = eternal_render::renderer::view_options::weather_radius().min(WEATHER_RADIUS);
-    for dz in -radius..=radius {
-        for dx in -radius..=radius {
-            let wx = cam_x + dx;
-            let wz = cam_z + dz;
-            let terrain = chunk_store.motion_blocking_height(wx, wz);
-            let y0 = (cam_y - radius).max(terrain);
-            let y1 = (cam_y + radius).max(terrain);
-            if y1 - y0 == 0 {
-                continue;
+    let key = WeatherKey {
+        cam: [cam_x, cam_y, cam_z],
+        radius,
+        climate: std::ptr::from_ref(biome_climate) as usize,
+        world_revision,
+    };
+
+    WEATHER_COLUMNS.with_borrow_mut(|cache| {
+        if cache.key != Some(key) {
+            cache.key = Some(key);
+            cache.columns.clear();
+            for dz in -radius..=radius {
+                for dx in -radius..=radius {
+                    let wx = cam_x + dx;
+                    let wz = cam_z + dz;
+                    let terrain = chunk_store.motion_blocking_height(wx, wz);
+                    let y0 = (cam_y - radius).max(terrain);
+                    let y1 = (cam_y + radius).max(terrain);
+                    if y1 - y0 == 0 {
+                        continue;
+                    }
+                    let climate = biome_climate
+                        .get(&chunk_store.biome_id(wx, cam_y, wz))
+                        .copied()
+                        .unwrap_or_default();
+                    let precip = precipitation_for(&climate, cam_y);
+                    if precip == Precip::None {
+                        continue;
+                    }
+                    let light =
+                        block_lighter::light_coords(world_light, [wx, cam_y.max(terrain), wz]);
+                    cache.columns.push((wx, wz, y0, y1, precip, light));
+                }
             }
-            if hidden(
-                glam::dvec3(f64::from(wx), f64::from(y0), f64::from(wz)),
-                glam::dvec3(f64::from(wx + 1), f64::from(y1), f64::from(wz + 1)),
-            ) {
-                continue;
-            }
-            let climate = biome_climate
-                .get(&chunk_store.biome_id(wx, cam_y, wz))
-                .copied()
-                .unwrap_or_default();
-            let precip = precipitation_for(&climate, cam_y);
-            if precip == Precip::None {
-                continue;
-            }
-            let light = block_lighter::light_coords(world_light, [wx, cam_y.max(terrain), wz]);
-            columns.push(WeatherColumn {
-                x: wx,
-                z: wz,
+        }
+        cache
+            .columns
+            .iter()
+            .filter(|&&(wx, wz, y0, y1, ..)| {
+                !hidden(
+                    glam::dvec3(f64::from(wx), f64::from(y0), f64::from(wz)),
+                    glam::dvec3(f64::from(wx + 1), f64::from(y1), f64::from(wz + 1)),
+                )
+            })
+            .map(|&(x, z, y0, y1, precip, light)| WeatherColumn {
+                x,
+                z,
                 bottom_y: y0 as f32,
                 top_y: y1 as f32,
                 precip,
                 light,
-            });
-        }
-    }
-    columns
+            })
+            .collect()
+    })
 }
 
 pub(super) fn item_stack_seed(item_id: u32, damage: i32) -> i64 {

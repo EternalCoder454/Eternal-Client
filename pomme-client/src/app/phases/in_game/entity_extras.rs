@@ -3,6 +3,24 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Vanilla `EntityRenderer.getRenderOffset`: zero but for
+/// `EndermanRenderer`'s per-frame gaussian x/z shake while screaming. It
+/// moves the name tag too; the pufferfish's bob, which this client also
+/// carries as a render offset, is vanilla's `setupRotations` and moves only
+/// the model.
+/// Eternal: on its own, so a name tag's anchor needn't build every extra.
+pub(super) fn render_offset(e: &eternal_game::entity::LivingEntity) -> glam::DVec3 {
+    if e.entity_type == EntityKind::Enderman && e.is_creepy {
+        glam::DVec3::new(
+            eternal_game::particle::next_gaussian() * 0.02,
+            0.0,
+            eternal_game::particle::next_gaussian() * 0.02,
+        )
+    } else {
+        glam::DVec3::ZERO
+    }
+}
+
 pub(super) fn entity_extras(
     entity_id: i32,
     e: &eternal_game::entity::LivingEntity,
@@ -62,17 +80,7 @@ pub(super) fn entity_extras(
         }
         EntityKind::Enderman => EntityExtras {
             overlay_tints: SLOT0_TINTS,
-            // Vanilla `EndermanRenderer.getRenderOffset`: per-frame gaussian
-            // x/z shake while screaming.
-            render_offset: if e.is_creepy {
-                glam::DVec3::new(
-                    eternal_game::particle::next_gaussian() * 0.02,
-                    0.0,
-                    eternal_game::particle::next_gaussian() * 0.02,
-                )
-            } else {
-                glam::DVec3::ZERO
-            },
+            render_offset: render_offset(e),
             ..Default::default()
         },
         EntityKind::Slime => EntityExtras {

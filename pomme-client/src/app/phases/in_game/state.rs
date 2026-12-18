@@ -109,6 +109,7 @@ impl GameState {
                 block_registry.block_state_table(),
             ),
             pending_load_rescan: false,
+            world_revision: 0,
             chunk_store,
             entity_store: EntityStore::new(),
             entity_positions: HashMap::new(),
@@ -1444,11 +1445,13 @@ impl GameState {
     pub(crate) fn mark_column_dirty(&mut self, pos: ChunkPos) {
         let full = section_mask(self.chunk_store.section_count());
         self.mesh_columns.mark(pos, full, false);
+        self.world_revision += 1;
     }
 
     /// Drops `pos`'s scheduling state when it unloads, retiring its queued
     /// work.
     pub fn forget_mesh_column(&mut self, pos: ChunkPos) {
+        self.world_revision += 1;
         if let Some(retired) = self.mesh_columns.forget(pos) {
             self.mesh_dispatcher.cancel(pos, retired);
         }
@@ -1508,6 +1511,7 @@ impl GameState {
 
     /// Forgets every column's scheduling state, for a new level or dispatcher.
     pub fn reset_mesh_columns(&mut self) {
+        self.world_revision += 1;
         self.mesh_columns.reset();
         self.translucent_sorts.reset();
     }
@@ -1617,6 +1621,7 @@ impl GameState {
     /// Mark an edited section for remeshing as a recompile, ungated by
     /// visibility.
     pub fn enqueue_section_edit(&mut self, col: ChunkPos, si: i32) {
+        self.world_revision += 1;
         self.mesh_columns.mark(col, section_bit(si), true);
     }
 
@@ -1634,6 +1639,8 @@ impl GameState {
         col: ChunkPos,
         sections: std::ops::Range<i32>,
     ) {
+        // The edit is in the store already, whichever way it meshes.
+        self.world_revision += 1;
         let may_mesh_now =
             self.mesh_columns
                 .may_mesh_edit_now(col, section_bits(sections.clone()), || {

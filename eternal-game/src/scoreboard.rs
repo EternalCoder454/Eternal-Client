@@ -73,6 +73,11 @@ pub struct Scoreboard {
     /// Eternal: each member's team, kept with the rosters, so a lookup per
     /// name tag, push or sidebar row isn't a scan of every team.
     member_team: HashMap<String, String>,
+    /// Eternal: [`Self::sidebar`]'s rows as of the last change. The HUD
+    /// draws them every frame, and working them out scans every score of
+    /// every objective, sorts and formats; they change only with a packet,
+    /// and every method taking `&mut self` empties this.
+    sidebar_rows: std::sync::OnceLock<Option<Vec<SidebarRow>>>,
 }
 
 pub struct ScoreboardTeam {
@@ -107,6 +112,7 @@ impl TeamOptions {
 
 impl Scoreboard {
     pub fn clear(&mut self) {
+        self.changed();
         self.sidebar = None;
         self.objectives.clear();
         self.scores.clear();
@@ -120,6 +126,7 @@ impl Scoreboard {
         display: Option<Vec<TextSpan>>,
         number_format: Option<ScoreNumberFormat>,
     ) {
+        self.changed();
         if let Some(display) = display {
             self.objectives.insert(
                 name,
@@ -138,6 +145,7 @@ impl Scoreboard {
     }
 
     pub fn set_display(&mut self, name: Option<String>) {
+        self.changed();
         // Vanilla resolves the objective at packet time; an unknown name
         // leaves the slot empty even if the objective arrives later.
         self.sidebar = name.filter(|name| self.objectives.contains_key(name));
@@ -151,6 +159,7 @@ impl Scoreboard {
         display: Option<Vec<TextSpan>>,
         number_format: Option<ScoreNumberFormat>,
     ) {
+        self.changed();
         // Vanilla drops scores for objectives it doesn't know.
         if !self.objectives.contains_key(&objective) {
             return;
@@ -166,6 +175,7 @@ impl Scoreboard {
     }
 
     pub fn reset_score(&mut self, owner: &str, objective: Option<&str>) {
+        self.changed();
         self.scores.retain(|(entry_objective, entry_owner), _| {
             entry_owner != owner || objective.is_some_and(|objective| entry_objective != objective)
         });
@@ -185,6 +195,7 @@ impl Scoreboard {
         options: TeamOptions,
         members: Option<Vec<String>>,
     ) {
+        self.changed();
         // Vanilla ignores a parameter change for a team it doesn't know;
         // only method ADD creates one.
         if members.is_none() && !self.teams.contains_key(&name) {
@@ -225,6 +236,7 @@ impl Scoreboard {
     }
 
     pub fn update_team_members(&mut self, name: &str, members: Vec<String>, join: bool) {
+        self.changed();
         // Vanilla ignores joins/leaves for unknown teams without touching
         // other teams' rosters.
         if !self.teams.contains_key(name) {
@@ -246,11 +258,19 @@ impl Scoreboard {
     }
 
     pub fn remove_team(&mut self, name: &str) {
+        self.changed();
         if let Some(team) = self.teams.remove(name) {
             for member in &team.members {
                 self.member_team.remove(member);
             }
         }
+    }
+
+    /// Eternal: drops the kept sidebar rows; the rows read the objectives,
+    /// scores and teams (prefix, suffix and colour), so any change may
+    /// alter them.
+    fn changed(&mut self) {
+        self.sidebar_rows = std::sync::OnceLock::new();
     }
 
     pub fn teams(&self) -> impl Iterator<Item = (&String, &ScoreboardTeam)> {
@@ -384,6 +404,22 @@ impl Scoreboard {
     /// each number format falling back to the objective's and then to
     /// styled red.
     pub fn sidebar(&self) -> Option<(&[TextSpan], Vec<SidebarRow>)> {
+        let (title, rows) = self.sidebar_rows()?;
+        Some((title, rows.to_vec()))
+    }
+
+    /// [`Self::sidebar`] without copying the rows: worked out once per
+    /// change and kept (Eternal).
+    pub fn sidebar_rows(&self) -> Option<(&[TextSpan], &[SidebarRow])> {
+        let rows = self
+            .sidebar_rows
+            .get_or_init(|| self.compute_sidebar_rows())
+            .as_deref()?;
+        let title = &self.objectives.get(self.sidebar.as_ref()?)?.display;
+        Some((title, rows))
+    }
+
+    fn compute_sidebar_rows(&self) -> Option<Vec<SidebarRow>> {
         let objective = self.sidebar.as_ref()?;
         let obj = self.objectives.get(objective)?;
         let mut entries: Vec<_> = self
@@ -418,7 +454,7 @@ impl Scoreboard {
                 (name, number)
             })
             .collect();
-        Some((&obj.display, rows))
+        Some(rows)
     }
 }
 
@@ -638,5 +674,44 @@ mod tests {
 
         scoreboard.remove_team("red");
         assert_eq!(scoreboard.member_team_color("Player"), None);
+    }
+
+    /// Eternal: the kept sidebar rows follow every change, a team's
+    /// colour among them.
+    #[test]
+    fn kept_sidebar_rows_follow_changes() {
+        let mut scoreboard = Scoreboard::default();
+        assert!(scoreboard.sidebar_rows().is_none());
+        scoreboard.set_objective("obj".into(), Some(Vec::new()), None);
+        scoreboard.set_display(Some("obj".into()));
+        scoreboard.set_score("a".into(), "obj".into(), 1, None, None);
+        let names = |scoreboard: &Scoreboard| -> Vec<String> {
+            let (_, rows) = scoreboard.sidebar_rows().unwrap();
+            rows.iter()
+                .map(|(name, number)| format!("{}={}", name[0].text, number[0].text))
+                .collect()
+        };
+        assert_eq!(names(&scoreboard), ["a=1"]);
+        scoreboard.set_score("b".into(), "obj".into(), 5, None, None);
+        assert_eq!(names(&scoreboard), ["b=5", "a=1"]);
+        scoreboard.reset_score("b", None);
+        assert_eq!(names(&scoreboard), ["a=1"]);
+        add_team(&mut scoreboard, "t", CollisionRule::Always, &["a"]);
+        scoreboard.set_team(
+            "t".into(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            rgb(0x55ff55),
+            None,
+            CollisionRule::Always,
+            NameTagVisibility::Always,
+            TeamOptions::default(),
+            None,
+        );
+        let (_, rows) = scoreboard.sidebar_rows().unwrap();
+        assert_eq!(rows[0].0[0].color, rgb(0x55ff55));
+        scoreboard.set_display(None);
+        assert!(scoreboard.sidebar_rows().is_none());
     }
 }

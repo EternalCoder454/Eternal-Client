@@ -2157,6 +2157,7 @@ pub fn update_game(
         build_weather_columns(
             &world_light,
             &game.biome_climate,
+            game.world_revision,
             gfx.renderer.camera_render_position(),
             sky.rain(),
             // Eternal: More Culling's weather columns behind terrain.
@@ -2282,14 +2283,7 @@ pub fn update_game(
             let position = entity
                 .prev_position
                 .lerp(entity.position, partial_tick as f64)
-                + entity_extras(
-                    entity_id,
-                    entity,
-                    partial_tick,
-                    game.sky_state.game_time as i64,
-                    game.recipe_book.item_tags(),
-                )
-                    .render_offset
+                + render_offset(entity)
                 // `submitNameTag` lifts the tag half a block over its anchor.
                 + glam::DVec3::Y * (f64::from(entity.name_tag_height()) + 0.5);
             let light = entity_light(

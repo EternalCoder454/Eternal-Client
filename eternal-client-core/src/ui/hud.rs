@@ -825,14 +825,16 @@ fn build_scoreboard(
     text_width_fn: TextWidthFn,
     spans_width_fn: super::common::SpansWidthFn<'_>,
 ) {
-    let Some((title, rows)) = scoreboard.sidebar() else {
+    // Eternal: the rows the scoreboard keeps between changes, not scanned,
+    // sorted and formatted again every frame.
+    let Some((title, rows)) = scoreboard.sidebar_rows() else {
         return;
     };
     let fs = FONT_SIZE * gs;
-    let rows: Vec<(Vec<TextSpan>, Vec<TextSpan>, f32)> = rows
-        .into_iter()
+    let rows: Vec<(&Vec<TextSpan>, &Vec<TextSpan>, f32)> = rows
+        .iter()
         .map(|(name, number)| {
-            let number_w = spans_width_fn(&number, fs);
+            let number_w = spans_width_fn(number, fs);
             (name, number, number_w)
         })
         .collect();
@@ -884,7 +886,7 @@ fn build_scoreboard(
         elements.push(MenuElement::McText {
             x: left,
             y: row_y,
-            spans: name.clone(),
+            spans: name.to_vec(),
             scale: fs,
             centered: false,
             shadow: false,
@@ -893,7 +895,7 @@ fn build_scoreboard(
             elements.push(MenuElement::McText {
                 x: right - number_w,
                 y: row_y,
-                spans: number.clone(),
+                spans: number.to_vec(),
                 scale: fs,
                 centered: false,
                 shadow: false,

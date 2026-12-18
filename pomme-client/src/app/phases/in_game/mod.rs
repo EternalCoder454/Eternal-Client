@@ -271,6 +271,11 @@ pub struct GameState {
     /// Set by [`Self::update_light`] when chunk-load light marked columns
     /// dirty; consumed by the visibility refresh as its new-loads signal.
     pub pending_load_rescan: bool,
+    /// Eternal: bumped by every change to the loaded blocks, light or
+    /// biomes (each one either remeshes or loads/unloads a column), so
+    /// per-frame work that reads the world near the camera, like the
+    /// weather columns, can be kept until it moves.
+    pub world_revision: u64,
     pub entity_store: EntityStore,
     /// Last server position for every spawned entity, including entity kinds
     /// Pomme does not otherwise render. Used by packet-driven entity-bound

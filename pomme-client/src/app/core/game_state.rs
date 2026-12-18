@@ -184,6 +184,9 @@ impl GameState {
         light: &eternal_net_client::net::PacketLightData,
     ) {
         self.chunk_store.insert_parsed(pos, chunk);
+        // Eternal: its heightmap and biomes are readable before its light
+        // lands and marks it for meshing.
+        self.world_revision += 1;
         if let Some(chunk) = self.chunk_store.get_chunk(&pos) {
             self.light_engine.chunk_loaded((pos.x, pos.z), chunk);
         }
