@@ -3,14 +3,19 @@ name = "pomme-voice"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Eternal: Simple Voice Chat (compatibility version 20) protocol, Opus, a UDP client and a routing server core."
+description = "Eternal: Simple Voice Chat (compatibility 20 and 21) and Plasmo Voice protocols, Opus, a UDP client and a routing server core."
 
 [dependencies]
 aes-gcm = "0.10"
+# Eternal: Plasmo Voice: RSA key exchange, AES-CBC audio.
+rsa = { workspace = true }
+aes-plasmo = { package = "aes", version = "0.9" }
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 libopus_sys = { version = "0.4", features = ["bundled", "static"] }
 crossbeam-channel = "0.5"
 rand = { workspace = true }
 uuid = { version = "1", features = ["v4"] }
+md5 = "0.8"
 thiserror = { workspace = true }
 
 [lints]

@@ -193,7 +193,7 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   the owner's to deploy from `docs/eternal/TELEMETRY_SERVER_PROMPT.md`.
 - **Next:** pin the services' proto dependency to a git revision.
 
-## Stability and compatibility (2026-12-18; 0.1.12 to 0.1.15)
+## Stability and compatibility (2026-12-18; 0.1.12 to 0.1.17)
 
 The owner moved the focus from frame rate to stability on many machines.
 Done, each with its test or switch:
@@ -312,6 +312,31 @@ Done, each with its test or switch:
   the GPU's size limit drops small sprites rather than shrinking large
   ones; lang `%d` isn't normalised to `%s`; Windows junctions count as
   symlinks.
+
+- Long sessions, data folders and the local server (after 0.1.16, for
+  0.1.17): GPU resources freed while minimised; voice decoders of idle
+  senders dropped; server distant-terrain caches pruned to 2 GB (oldest
+  worlds first, on join); local server memory fitted to the machine,
+  tied to the client's lifetime on Linux (PDEATHSIG), named exit causes,
+  required Java remembered per version, `java -version` limited to 10 s,
+  downloads cancelled with the world; options/servers/accounts/shader
+  settings tolerate a BOM and keep an unreadable copy; a second window
+  on one folder is read-only and doesn't update; damaged asset index
+  reinstalled; first-run failure names its cause; update cleanup only
+  removes `<file>.old` beside `<file>`. Open from the audits: signed-in
+  players can't open a local world offline (online-mode); no "start
+  without mods" retry; `$HOME` unset gives a relative data folder; server
+  pins and chat history reset silently when corrupt; failed saves are
+  only logged (no toast).
+- Voice compatibility (after 0.1.16): Simple Voice Chat 21 and 20 (21
+  asked first, 20 on SVC's incompatible line or 4 s of silence), audio
+  per channel id, SRV peer address and bare-port voice hosts, handshake
+  restarted after a proxy server switch, groups and categories tracked
+  (no group screen yet). Plasmo Voice 2.x: `pomme-voice/src/plasmo/`
+  (crypto, Java wire codec, UDP session tested against a fake server);
+  the game-connection handshake is done and tested against a fake server (`voice/plasmo.rs` test). Nothing has
+  been tested against a real SVC 2.7 or Plasmo server (no downloads were
+  allowed overnight): the first thing to do with a real server.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes

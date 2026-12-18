@@ -5,6 +5,7 @@
 
 pub mod capture;
 pub mod hud;
+mod plasmo;
 pub mod settings;
 
 use std::collections::HashMap;
@@ -60,6 +61,9 @@ pub struct Voice {
     /// Eternal: audio categories add-ons register (id, name).
     pub categories: HashMap<String, String>,
     sent_muted: bool,
+    /// Eternal: Plasmo Voice, for servers running it instead of SVC.
+    plasmo: plasmo::Plasmo,
+    plasmo_range: f32,
     session: Option<VoiceClient>,
     /// A session being resolved and connected on a thread.
     pending: Option<crossbeam_channel::Receiver<Result<VoiceClient, String>>>,
@@ -95,6 +99,8 @@ impl Default for Voice {
             group: None,
             categories: HashMap::new(),
             sent_muted: false,
+            plasmo: plasmo::Plasmo::default(),
+            plasmo_range: 16.0,
             session: None,
             pending: None,
             bank: SpeakerBank::default(),
@@ -131,7 +137,7 @@ pub fn with<R>(f: impl FnOnce(&mut Voice) -> R) -> R {
 
 /// The network thread's hand-off for a `voicechat:*` plugin message.
 pub fn push_message(channel: &str, data: &[u8]) {
-    if channel.starts_with("voicechat:") {
+    if channel.starts_with("voicechat:") || channel == pomme_voice::plasmo::tcp::CHANNEL {
         let mut inbox = INBOX
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -225,6 +231,7 @@ impl Voice {
         self.group = None;
         self.categories.clear();
         self.sent_muted = false;
+        self.plasmo = plasmo::Plasmo::default();
         self.secret = None;
         self.session = None;
         self.pending = None;
@@ -438,14 +445,25 @@ impl Voice {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         for (chan, data) in messages {
-            self.handle_message(&chan, &data);
+            if chan == pomme_voice::plasmo::tcp::CHANNEL {
+                self.handle_plasmo(ctx, &data);
+            } else {
+                self.handle_message(&chan, &data);
+            }
         }
+        self.plasmo_frame(ctx);
         if !self.requested {
             self.requested = true;
             if self.settings.enabled {
                 // Bukkit-style servers deliver plugin messages only on
                 // channels the client registered.
-                let register = channel::REGISTER.join("\0").into_bytes();
+                let register = channel::REGISTER
+                    .iter()
+                    .chain(plasmo::REGISTER)
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join("\0")
+                    .into_bytes();
                 ctx.sender
                     .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
                         id: "minecraft:register".into(),
@@ -489,16 +507,29 @@ impl Voice {
         }
         let mut lost = None;
         let mut sounds = Vec::new();
+        let mut ended = None;
         if let Some(session) = &self.session {
             while let Ok(event) = session.events.try_recv() {
                 match event {
                     Event::Connected => self.status = Status::Connected,
                     Event::Sound(s) => sounds.push(s),
                     Event::Lost(why) => lost = Some(why),
+                    Event::SpeechEnded { seq } => ended = Some(seq),
                 }
             }
         }
+        if let Some(seq) = ended {
+            self.plasmo_speech_ended(ctx, seq);
+        }
         for s in sounds {
+            let s = if self.plasmo.active() && self.secret.is_none() {
+                match self.plasmo_place(ctx, s) {
+                    Some(s) => s,
+                    None => continue,
+                }
+            } else {
+                s
+            };
             self.on_sound(ctx, s);
         }
         if let Some(why) = lost {
@@ -596,7 +627,9 @@ impl Voice {
             let codec = self
                 .secret
                 .as_ref()
-                .map_or(pomme_voice::opus::Codec::Voip, |s| s.codec);
+                .map(|s| s.codec)
+                .or(self.plasmo.codec)
+                .unwrap_or(pomme_voice::opus::Codec::Voip);
             self.capture = Some(Capture::start(kind.clone(), codec));
             self.capture_kind = Some(kind);
         }

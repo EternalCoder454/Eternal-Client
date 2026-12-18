@@ -1,14 +1,16 @@
 //! Eternal: Simple Voice Chat (SVC) support shared by the client and the
 //! integrated server.
 //!
-//! Targets SVC's compatibility version 20 (mod 2.6.x on Minecraft 26.x). The
-//! byte layouts are written from SVC's public protocol description and
-//! re-derived from the packet field order; no SVC code is used.
+//! Targets SVC's compatibility versions 20 and 21 (mod 2.6 and 2.7 on
+//! Minecraft 26.x), and Plasmo Voice 2.x (`plasmo`). The byte layouts are
+//! written from each mod's public protocol description and re-derived from
+//! the packet field order; no code of either mod is used.
 
 pub mod client;
 pub mod crypto;
 pub mod gate;
 pub mod opus;
+pub mod plasmo;
 pub mod proto;
 pub mod proximity;
 pub mod receiver;

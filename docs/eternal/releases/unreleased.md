@@ -25,3 +25,4 @@
 - **Shader pack settings** can no longer be emptied by a full disk or a crash while saving.
 - **"Protected" resource packs:** an updated pack is no longer swapped for an old repaired copy after the computer's clock was wrong.
 - **Voice chat on Simple Voice Chat servers:** works with the newest Simple Voice Chat (protocol 21) as well as older servers, picking the right one automatically. Servers reached through an SRV record, a voice host given as just a port, and moving between servers behind a proxy (Velocity, BungeeCord) now connect voice too. Add-ons that play music or several sounds at once no longer break up.
+- **Voice chat on Plasmo Voice servers:** proximity voice now works on servers running Plasmo Voice 2.x as well as Simple Voice Chat, with nothing to set up.

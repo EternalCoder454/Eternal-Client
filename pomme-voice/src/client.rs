@@ -27,6 +27,11 @@ pub enum Event {
     Sound(Sound),
     /// The session ended: no answer, or the server went quiet.
     Lost(String),
+    /// Eternal: Plasmo ends a stretch of speech over the game connection,
+    /// not UDP; the session asks the game to send it.
+    SpeechEnded {
+        seq: i64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +50,7 @@ pub struct Sound {
     pub location: Option<[f64; 3]>,
 }
 
-enum Cmd {
+pub(crate) enum Cmd {
     Send(Packet),
     Stop,
 }
@@ -84,6 +89,24 @@ impl VoiceClient {
         let thread = std::thread::Builder::new()
             .name("Eternal voice net".into())
             .spawn(move || run(params, socket, cmd_rx, event_tx))?;
+        Ok(Self {
+            cmd,
+            events,
+            thread: Some(thread),
+        })
+    }
+
+    /// Eternal: a session run by another protocol's loop (Plasmo), taking
+    /// the same Mic packets and reporting the same events.
+    pub(crate) fn spawn(
+        name: &str,
+        run: impl FnOnce(Receiver<Cmd>, Sender<Event>) + Send + 'static,
+    ) -> io::Result<Self> {
+        let (cmd, cmd_rx) = crossbeam_channel::unbounded();
+        let (event_tx, events) = crossbeam_channel::unbounded();
+        let thread = std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || run(cmd_rx, event_tx))?;
         Ok(Self {
             cmd,
             events,
