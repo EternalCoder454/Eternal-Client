@@ -209,7 +209,11 @@ struct Settings {
     nightly_builds: bool,
     #[serde(default = "default_true")]
     show_autosave_indicator: bool,
-    #[serde(default = "default_true")]
+    /// Eternal: off by default, as players expect a setting to apply
+    /// everywhere. Saved under a new name: the old one, `per_server_settings`,
+    /// was on by default and written to every settings file, so a saved
+    /// `true` there was rarely the player's choice.
+    #[serde(rename = "per_server_settings_v2", default)]
     per_server_settings: bool,
     #[serde(default)]
     vsync: eternal_rhi::vsync_mode::VsyncMode,
@@ -541,7 +545,7 @@ impl Default for Settings {
             show_subtitles: false,
             advanced_item_tooltips: false,
             show_autosave_indicator: true,
-            per_server_settings: true,
+            per_server_settings: false,
             vignette: true,
             discord: Default::default(),
             telemetry: Default::default(),
