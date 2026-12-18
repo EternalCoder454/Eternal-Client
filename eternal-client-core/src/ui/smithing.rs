@@ -310,18 +310,20 @@ fn armor_stand_preview(panel: &Panel, result: &ItemStack) -> EntityPreview {
             entity_kind: pomme_registry::builtin::EntityKind::ArmorStand,
             body_y_rot_deg,
             head_x_rot_deg: 25.0,
-            armor,
+            armor: Some(std::sync::Arc::new(armor)),
             held_items,
-            armor_stand: eternal_models::entity_model::ArmorStandPose {
-                poses: eternal_game::entity::ArmorStandState::default().poses,
-                show_arms: true,
-                show_base_plate: false,
-                y_rot_deg: body_y_rot_deg,
-            },
+            kind_data: eternal_render::renderer::pipelines::entity_renderer::KindData::ArmorStand(
+                eternal_models::entity_model::ArmorStandPose {
+                    poses: eternal_game::entity::ArmorStandState::default().poses,
+                    show_arms: true,
+                    show_base_plate: false,
+                    y_rot_deg: body_y_rot_deg,
+                },
+            ),
             // `GuiGraphicsExtractor.entity`'s full-bright light.
             light: eternal_terrain::chunk::block_lighter::LightLevels::FULL_BRIGHT,
             skip_cull: true,
-            gui_pose: Some(gui_pose),
+            gui_pose: Some(Box::new(gui_pose)),
             ..EntityRenderInfo::default()
         },
     }
@@ -377,10 +379,10 @@ mod tests {
     #[test]
     fn the_preview_wears_armor_and_holds_anything_else_in_its_left_hand() {
         let worn = armor_stand_preview(&panel(), &stack(ItemKind::NetheriteChestplate));
-        assert!(worn.info.armor[1].is_some());
+        assert!(worn.info.armor()[1].is_some());
         assert_eq!(worn.info.held_items, [None, None]);
         let held = armor_stand_preview(&panel(), &stack(ItemKind::NetheriteSword));
-        assert!(held.info.armor.iter().all(Option::is_none));
+        assert!(held.info.armor().iter().all(Option::is_none));
         assert_eq!(
             held.info.held_items[1].as_ref().unwrap().kind,
             ItemKind::NetheriteSword

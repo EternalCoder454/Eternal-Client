@@ -10,7 +10,9 @@ use eternal_models::entity_model::end_crystal_y;
 use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
-use eternal_render::renderer::pipelines::entity_renderer::EntityRenderInfo;
+use eternal_render::renderer::pipelines::entity_renderer::{
+    BodyLayers, EntityRenderInfo, KindData,
+};
 use eternal_terrain::chunk::block_lighter::LightLevels;
 use eternal_world::position::BlockPos;
 use glam::{DVec3, Mat4, Vec3};
@@ -27,14 +29,21 @@ pub fn render_info(e: &NonLivingEntity, position: DVec3, partial: f32) -> Entity
         entity_kind: e.kind,
         // `entity_matrix` turns by 180 minus this: no turn.
         body_y_rot_deg: 180.0,
-        body_transform: Some(
-            Mat4::from_scale(Vec3::splat(2.0)) * Mat4::from_translation(Vec3::new(0.0, -0.5, 0.0)),
-        ),
+        body: BodyLayers {
+            body_transform: Some(
+                Mat4::from_scale(Vec3::splat(2.0))
+                    * Mat4::from_translation(Vec3::new(0.0, -0.5, 0.0)),
+            ),
+            ..BodyLayers::NONE
+        }
+        .boxed(),
         age_in_ticks,
-        crystal_shows_bottom: e.shows_bottom,
-        crystal_beam: e
-            .beam_target
-            .map(|target| target_beam(target, position, age_in_ticks)),
+        kind_data: KindData::EndCrystal {
+            shows_bottom: e.shows_bottom,
+            beam: e
+                .beam_target
+                .map(|target| target_beam(target, position, age_in_ticks)),
+        },
         skip_cull: e.beam_target.is_some(),
         ..Default::default()
     }

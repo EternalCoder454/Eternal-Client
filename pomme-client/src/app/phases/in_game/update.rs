@@ -1251,6 +1251,29 @@ pub fn update_game(
                         .contains(&entity_id)
                         .then(|| fishing_arm(&held, true))
                         .flatten();
+                    let body = extras.body_layers();
+                    // `GuardianRenderer.extractRenderState` reads the world
+                    // as well as the guardian, so it's found here.
+                    let mut kind_data = if eternal_game::entity::is_guardian(e.entity_type) {
+                        KindData::Guardian(Box::new(guardian_anims(
+                            e,
+                            partial_tick,
+                            game,
+                            camera_eye,
+                        )))
+                    } else {
+                        extras.kind_data
+                    };
+                    if let KindData::EnderDragon(dragon) = &mut kind_data {
+                        dragon.crystal_beam = e.ender_dragon.nearest_crystal.map(|crystal| {
+                            crate::app::phases::end_crystal::dragon_beam(
+                                *interp_pos,
+                                &crystal,
+                                &game.non_living_store,
+                                partial_tick,
+                            )
+                        });
+                    }
                     let info = EntityRenderInfo {
                         position: interp_pos + extras.render_offset,
                         occluded: false,
@@ -1350,13 +1373,10 @@ pub fn update_game(
                         player_uuid: e.player_uuid.or_else(|| {
                             e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())
                         }),
-                        armor: e.armor.clone(),
+                        armor: Some(e.armor.clone()),
                         variant_index: extras.variant_index,
-                        overlay_tints: extras.overlay_tints,
-                        overlay_variants: extras.overlay_variants,
+                        body,
                         is_unhappy: e.unhappy_counter > 0,
-                        head_y_offset: extras.head_y_offset,
-                        head_x_rot_deg_override: extras.head_x_rot_deg_override,
                         // `CreakingRenderer.extractRenderState`'s tearing-down
                         // overrides, which leave any other mob's alone.
                         has_red_overlay: e
@@ -1368,8 +1388,6 @@ pub fn update_game(
                             .creaking
                             .render_death_time(render_death_time(e.death_time, partial_tick)),
                         aggressive: e.aggressive,
-                        flap: extras.flap,
-                        flap_speed: extras.flap_speed,
                         is_creepy: e.is_creepy,
                         // `isShaking`: `StriderRenderer` adds `isSuffocating`,
                         // `HoglinRenderer` and `PiglinRenderer` `isConverting`.
@@ -1381,67 +1399,13 @@ pub fn update_game(
                         held_items: held,
                         head_item: worn_head_item(e),
                         fishing_arm: fishing,
-                        nose_wobble_speed: extras.nose_wobble_speed,
                         is_sitting: e.is_sitting,
                         is_passenger: passengers.contains(&entity_id),
                         is_sprinting: e.is_sprinting,
-                        is_angry: extras.is_angry,
-                        tail_angle: extras.tail_angle,
-                        head_roll_angle: extras.head_roll_angle,
-                        shake_anim: extras.shake_anim,
-                        lie_down_amount: extras.lie_down_amount,
-                        lie_down_amount_tail: extras.lie_down_amount_tail,
-                        relax_state_one_amount: extras.relax_state_one_amount,
-                        hop_elapsed_secs: extras.hop_elapsed_secs,
-                        base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
-                        eat_anim: extras.eat_anim,
-                        stand_anim: extras.stand_anim,
-                        feeding_anim: extras.feeding_anim,
-                        animate_tail: extras.animate_tail,
                         is_in_water: e.is_in_water,
-                        tentacle_angle: extras.tentacle_angle,
-                        squish: extras.squish,
                         bat_resting: e.bat_resting,
-                        bat_elapsed_secs: extras.bat_elapsed_secs,
-                        sniffer: extras.sniffer,
-                        allay: extras.allay,
-                        copper_golem: extras.copper_golem,
-                        llama_decor: extras.llama_decor,
-                        happy_ghast_harness: extras.happy_ghast_harness,
-                        happy_ghast: extras.happy_ghast,
-                        saddle: extras.saddle.or_else(|| worn_saddle(e)),
-                        body_armor: worn_body_armor(e),
                         is_ridden: e.is_vehicle,
-                        bee: extras.bee,
-                        fox: extras.fox,
-                        axolotl: extras.axolotl,
-                        panda: extras.panda,
-                        armadillo: extras.armadillo,
-                        goat: extras.goat,
-                        ender_dragon: extras.ender_dragon,
-                        wither: extras.wither,
-                        parrot: extras.parrot,
-                        dolphin_moving: extras.dolphin_moving,
-                        turtle: extras.turtle,
-                        piglin: extras.piglin,
-                        illager: extras.illager,
-                        guardian: guardian_anims(e, partial_tick, game, camera_eye),
-                        creaking: extras.creaking,
-                        warden: extras.warden,
-                        arrow_shake: 0.0,
-                        crystal_shows_bottom: true,
-                        crystal_beam: e.ender_dragon.nearest_crystal.map(|crystal| {
-                            crate::app::phases::end_crystal::dragon_beam(
-                                *interp_pos,
-                                &crystal,
-                                &game.non_living_store,
-                                partial_tick,
-                            )
-                        }),
-                        armor_stand: extras.armor_stand,
-                        golem_attack_ticks: extras.golem_attack_ticks,
-                        golem_offer_flower_ticks: extras.golem_offer_flower_ticks,
-                        body_transform: extras.body_transform,
+                        kind_data,
                         gui_pose: None,
                         white_overlay_progress: extras.white_overlay_progress,
                         layer_block: layer_block(e, game.block_registry.block_state_table()),
@@ -1601,7 +1565,9 @@ pub fn update_game(
                     size.y as f32,
                 )
             }),
-            armor: armor_render_infos(game.player.inventory.armor_slots()),
+            armor: Some(Arc::new(armor_render_infos(
+                game.player.inventory.armor_slots(),
+            ))),
             has_red_overlay: has_red_overlay(game.player.hurt_time, game.player.death_time),
             death_time: render_death_time(game.player.death_time, partial_tick),
             // Eternal: what Fresh Animations' player reads of the local one.
@@ -1880,10 +1846,10 @@ pub fn update_game(
         if let Some(size) = info.flame {
             flames.push(&mut custom_quads, relative, size, info.light);
         }
-        if let Some(beam) = info.guardian.beam {
+        if let Some(beam) = info.guardian().beam {
             crate::app::phases::guardian_beam::push_beam(&mut custom_quads, relative, beam);
         }
-        if let Some((start, delta)) = info.crystal_beam {
+        if let Some((start, delta)) = info.crystal_beam() {
             crate::app::phases::end_crystal::push_beam(
                 &mut custom_quads,
                 relative + start,

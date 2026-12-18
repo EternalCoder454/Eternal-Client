@@ -79,7 +79,7 @@ impl EntityRenderer {
                 model,
                 info.head_x_rot_deg,
                 local_head_y,
-                info.hop_elapsed_secs,
+                info.hop_elapsed_secs(),
                 info.is_baby,
             ),
             AnimationType::Equine => rig("equine"),
@@ -87,7 +87,7 @@ impl EntityRenderer {
             AnimationType::Bat => entity_model::compute_bat_anim(
                 model,
                 local_head_y,
-                info.bat_elapsed_secs,
+                info.bat_elapsed_secs(),
                 info.bat_resting,
             ),
             AnimationType::Armadillo => entity_model::compute_armadillo_anim(
@@ -97,7 +97,7 @@ impl EntityRenderer {
                 info.walk_anim_pos,
                 info.walk_anim_speed,
                 info.is_baby,
-                &info.armadillo,
+                &info.armadillo(),
             ),
             AnimationType::Breeze => {
                 entity_model::compute_breeze_anim(model, info.age_in_ticks / 20.0)
@@ -143,7 +143,7 @@ impl EntityRenderer {
                 info.walk_anim_pos,
                 info.walk_anim_speed,
                 info.age_in_ticks,
-                &info.warden,
+                &info.warden(),
             ),
             AnimationType::Creaking => entity_model::compute_creaking_anim(
                 model,
@@ -151,7 +151,7 @@ impl EntityRenderer {
                 local_head_y,
                 info.walk_anim_pos,
                 info.walk_anim_speed,
-                &info.creaking,
+                &info.creaking(),
             ),
             AnimationType::Guardian => rig("guardian"),
             AnimationType::Illager => rig("illager"),
@@ -160,7 +160,7 @@ impl EntityRenderer {
             AnimationType::EnderDragon => eternal_models::rig::pose(
                 "ender_dragon",
                 model,
-                &eternal_models::rig::dragon_inputs(&info.ender_dragon),
+                &eternal_models::rig::dragon_inputs(info.ender_dragon()),
             ),
             AnimationType::Axolotl => entity_model::compute_axolotl_anim(
                 model,
@@ -170,7 +170,7 @@ impl EntityRenderer {
                 info.age_in_ticks,
                 info.walk_anim_pos,
                 info.walk_anim_speed,
-                &info.axolotl,
+                &info.axolotl(),
             ),
             AnimationType::PolarBear => rig("polar_bear"),
             AnimationType::Fox => entity_model::compute_fox_anim(
@@ -181,7 +181,7 @@ impl EntityRenderer {
                 info.walk_anim_pos,
                 info.walk_anim_speed,
                 info.age_in_ticks,
-                &info.fox,
+                &info.fox(),
             ),
             AnimationType::Panda => rig("panda"),
             AnimationType::Bee => rig("bee"),
@@ -194,7 +194,7 @@ impl EntityRenderer {
                 local_head_y,
                 info.walk_anim_pos,
                 info.walk_anim_speed,
-                &info.sniffer,
+                &info.sniffer(),
             ),
             AnimationType::Allay => rig("allay"),
             AnimationType::SnowGolem => rig("snow_golem"),
@@ -204,7 +204,7 @@ impl EntityRenderer {
                 local_head_y,
                 info.walk_anim_pos,
                 info.walk_anim_speed,
-                &info.copper_golem,
+                &info.copper_golem(),
             ),
             AnimationType::Fish => rig("fish"),
             AnimationType::Golem => rig("iron_golem"),
@@ -235,7 +235,11 @@ impl EntityRenderer {
             // with the body like vanilla.
             body_y_rot_deg += (info.age_in_ticks.floor() * 3.25).cos() * std::f32::consts::PI * 0.4;
         }
-        let translation = info.gui_pose.unwrap_or(glam::Mat4::IDENTITY)
+        let translation = info
+            .gui_pose
+            .as_deref()
+            .copied()
+            .unwrap_or(glam::Mat4::IDENTITY)
             * glam::Mat4::from_translation((*info.position - anchor).as_vec3());
         // Vanilla `LivingEntityRenderer.submit`'s bed offset, then
         // `setupRotations`: death wins over the sleeping pose.
@@ -280,7 +284,7 @@ impl EntityRenderer {
         }
         // body_transform sits before the parts (whose root transforms carry
         // the convention's X flip), matching vanilla's setupRotations order.
-        let base = info.body_transform.map_or(base, |m| base * m);
+        let base = info.body_transform().map_or(base, |m| base * m);
         // AvatarRenderer applies its fixed player scale after setupRotations
         // and before the model's -1.501 Y translation. Pomme's part transforms
         // own that rebase, so the scale belongs immediately before the parts
@@ -306,7 +310,7 @@ impl EntityRenderer {
     ) -> Option<[glam::Mat4; 2]> {
         // The vindicator's, evoker's and illusioner's `ItemInHandLayer`s
         // draw only while fighting or casting.
-        let casting = info.illager.arm_pose == entity_model::IllagerArmPose::Spellcasting;
+        let casting = info.illager().arm_pose == entity_model::IllagerArmPose::Spellcasting;
         let shown = match info.entity_kind {
             EntityKind::Vindicator => info.aggressive,
             EntityKind::Evoker => casting,

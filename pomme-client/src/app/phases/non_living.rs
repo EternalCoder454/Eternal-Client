@@ -20,7 +20,7 @@ use eternal_render::renderer::pipelines::custom_geometry::{
     CustomQuad, CustomRender, CustomTexture, CustomVertex,
 };
 use eternal_render::renderer::pipelines::entity_renderer::{
-    EntityRenderInfo, MAX_OVERLAYS, NO_OVERLAY, white_overlay,
+    BodyLayers, EntityRenderInfo, KindData, MAX_OVERLAYS, NO_OVERLAY, white_overlay,
 };
 use eternal_render::renderer::pipelines::entity_shadow::ShadowCaster;
 use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
@@ -242,9 +242,13 @@ fn push_entity(
             entity_kind: e.kind,
             // `entity_matrix` turns by 180 minus this: no turn.
             body_y_rot_deg: 180.0,
-            body_transform: Some(eternal_models::entity_model::cushion_body_transform(
-                e.lerped_y_rot(partial),
-            )),
+            body: BodyLayers {
+                body_transform: Some(eternal_models::entity_model::cushion_body_transform(
+                    e.lerped_y_rot(partial),
+                )),
+                ..BodyLayers::NONE
+            }
+            .boxed(),
             variant_index: e.color.into(),
             outline_color: outline,
             light: light(),
@@ -268,13 +272,19 @@ fn push_entity(
                 entity_kind: e.kind,
                 // `entity_matrix` turns by 180 minus this: no turn.
                 body_y_rot_deg: 180.0,
-                body_transform: Some(eternal_models::entity_model::shulker_bullet_body_transform(
-                    age_in_ticks,
-                    e.lerped_y_rot(partial),
-                    e.lerped_x_rot(partial),
-                )),
+                body: BodyLayers {
+                    body_transform: Some(
+                        eternal_models::entity_model::shulker_bullet_body_transform(
+                            age_in_ticks,
+                            e.lerped_y_rot(partial),
+                            e.lerped_x_rot(partial),
+                        ),
+                    ),
+                    overlay_tints,
+                    ..BodyLayers::NONE
+                }
+                .boxed(),
                 age_in_ticks,
-                overlay_tints,
                 outline_color: outline,
                 light: light(),
                 ..Default::default()
@@ -424,8 +434,14 @@ fn arrow(
         entity_kind: e.kind,
         // `entity_matrix` turns by 180 - body.
         body_y_rot_deg: 270.0 - y_rot,
-        body_transform: Some(Mat4::from_rotation_z(x_rot.to_radians())),
-        arrow_shake: e.shake_time as f32 - partial,
+        body: BodyLayers {
+            body_transform: Some(Mat4::from_rotation_z(x_rot.to_radians())),
+            ..BodyLayers::NONE
+        }
+        .boxed(),
+        kind_data: KindData::Arrow {
+            shake: e.shake_time as f32 - partial,
+        },
         // `TippableArrowRenderer`: a colour above 0 is tipped.
         variant_index: u32::from(e.kind == EntityKind::Arrow && e.arrow_color > 0),
         outline_color,
@@ -549,7 +565,11 @@ fn minecart(
         position,
         entity_kind: e.kind,
         body_y_rot_deg: 180.0,
-        body_transform: Some(eternal_models::entity_model::minecart_body_transform(pose)),
+        body: BodyLayers {
+            body_transform: Some(eternal_models::entity_model::minecart_body_transform(pose)),
+            ..BodyLayers::NONE
+        }
+        .boxed(),
         outline_color,
         light,
         ..Default::default()

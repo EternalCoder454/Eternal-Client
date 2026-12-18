@@ -135,7 +135,7 @@ impl EntityRenderer {
                     emissive.add(base, set, (vi, WHITE_TINT, NO_OVERLAY, [0.0, 0.0]));
                 }
                 let overlay = overlay_color(v.info, v.info.white_overlay_progress);
-                let member = (vi, v.info.base_tint, overlay, [0.0, 0.0]);
+                let member = (vi, v.info.base_tint(), overlay, [0.0, 0.0]);
                 match body_route(v.info) {
                     Route::Draw if base.overlay_kind == OverlayKind::OpaqueCulled => {
                         culled.add(base, texture_set, member);
@@ -145,7 +145,7 @@ impl EntityRenderer {
                     }
                     Route::Draw => opaque.add(base, texture_set, member),
                     Route::Translucent => {
-                        let [r, g, b, a] = v.info.base_tint;
+                        let [r, g, b, a] = v.info.base_tint();
                         translucent.add(
                             base,
                             texture_set,
@@ -164,14 +164,14 @@ impl EntityRenderer {
                     let overlay = v.entry.overlay_variant(
                         v.info.is_baby,
                         slot,
-                        v.info.overlay_variants[slot],
+                        v.info.overlay_variants()[slot],
                     );
                     let group = match overlay.overlay_kind {
                         OverlayKind::Opaque => &mut opaque,
                         OverlayKind::OpaqueCulled => &mut culled,
                         _ => continue,
                     };
-                    if let Some(tint) = v.info.overlay_tints[slot] {
+                    if let Some(tint) = v.info.overlay_tints()[slot] {
                         let member = (vi, tint, overlay_color(v.info, 0.0), [0.0, 0.0]);
                         add_layer(v.info, overlay, member, group, &mut outline_only);
                     }

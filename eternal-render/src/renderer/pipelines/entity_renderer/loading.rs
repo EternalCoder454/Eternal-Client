@@ -31,7 +31,7 @@ pub(super) fn entity_visible(
     let (w, mut h) = entity_bounds(info.entity_kind, info.is_baby);
     // A standing polar bear's hitbox stretches up to double height.
     if info.entity_kind == EntityKind::PolarBear {
-        h *= 1.0 + info.stand_anim;
+        h *= 1.0 + info.stand_anim();
     }
     // Renderer `getBoundingBoxForCulling().inflate(..)` overrides grow the
     // box on every side around the same center (the sniffer's head reaches
@@ -52,7 +52,7 @@ pub(super) fn entity_visible(
     // base bounds: scale the sphere and its center by the largest axis scale,
     // and pad the radius by the translation (pure-rotation transforms still
     // displace pivots — squid pitch, cat lie-down).
-    let (scale, shift) = info.body_transform.map_or((1.0, 0.0), |m| {
+    let (scale, shift) = info.body_transform().map_or((1.0, 0.0), |m| {
         let s = m
             .x_axis
             .length_squared()

@@ -653,15 +653,17 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     let mut inputs = anim_inputs(info);
     inputs.set(
         Param::RigHeadPitch,
-        info.head_x_rot_deg_override.unwrap_or(info.head_x_rot_deg),
+        info.head_x_rot_deg_override()
+            .unwrap_or(info.head_x_rot_deg),
     );
-    inputs.set(Param::RigHeadYOffset, info.head_y_offset);
-    inputs.set(Param::RigFlap, info.flap);
-    inputs.set(Param::RigFlapSpeed, info.flap_speed);
-    inputs.set(Param::RigTentacleAngle, info.tentacle_angle);
-    inputs.set(Param::RigSquish, info.squish);
-    inputs.set_bool(Param::RigBodyItem, info.happy_ghast.has_body_item);
-    inputs.set_bool(Param::RigRidden, info.happy_ghast.is_ridden);
+    inputs.set(Param::RigHeadYOffset, info.head_y_offset());
+    inputs.set(Param::RigFlap, info.flap());
+    inputs.set(Param::RigFlapSpeed, info.flap_speed());
+    inputs.set(Param::RigTentacleAngle, info.tentacle_angle());
+    inputs.set(Param::RigSquish, info.squish());
+    let happy_ghast = info.happy_ghast();
+    inputs.set_bool(Param::RigBodyItem, happy_ghast.has_body_item);
+    inputs.set_bool(Param::RigRidden, happy_ghast.is_ridden);
     inputs.set(Param::RigLimbSpeed, info.walk_anim_speed);
     inputs.set(Param::RigAttack, info.attack_time);
     inputs.set_bool(Param::RigCrouching, info.is_crouching);
@@ -676,14 +678,17 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set_bool(Param::RigUnhappy, info.is_unhappy);
     inputs.set_bool(Param::RigCreepy, info.is_creepy);
     inputs.set_bool(Param::RigCarrying, info.layer_block.is_some());
-    inputs.set(Param::RigAttackTicks, info.golem_attack_ticks);
-    inputs.set(Param::RigOfferFlower, info.golem_offer_flower_ticks as f32);
-    inputs.set_bool(Param::RigMoving, info.dolphin_moving);
+    inputs.set(Param::RigAttackTicks, info.golem_attack_ticks());
+    inputs.set(
+        Param::RigOfferFlower,
+        info.golem_offer_flower_ticks() as f32,
+    );
+    inputs.set_bool(Param::RigMoving, info.dolphin_moving());
     inputs.set_bool(
         Param::RigPufferfish,
         info.entity_kind == EntityKind::Pufferfish,
     );
-    let wither = &info.wither;
+    let wither = info.wither();
     inputs.set(Param::RigSidePitchRight, wither.x_head_rots[0]);
     inputs.set(Param::RigSidePitchLeft, wither.x_head_rots[1]);
     inputs.set(
@@ -694,42 +699,48 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
         Param::RigSideYawLeft,
         wither.y_head_rots[1] - info.body_y_rot_deg,
     );
-    inputs.set(Param::RigRam, info.goat.ramming_x_head_rot);
-    inputs.set_bool(Param::RigLeftHorn, info.goat.has_left_horn);
-    inputs.set_bool(Param::RigRightHorn, info.goat.has_right_horn);
-    inputs.set(Param::RigStand, info.stand_anim);
-    inputs.set(Param::RigNoseSpeed, info.nose_wobble_speed);
+    let goat = info.goat();
+    inputs.set(Param::RigRam, goat.ramming_x_head_rot);
+    inputs.set_bool(Param::RigLeftHorn, goat.has_left_horn);
+    inputs.set_bool(Param::RigRightHorn, goat.has_right_horn);
+    inputs.set(Param::RigStand, info.stand_anim());
+    inputs.set(Param::RigNoseSpeed, info.nose_wobble_speed());
     inputs.set_bool(Param::RigHolding, info.main_hand.is_some());
-    inputs.set(Param::RigShake, info.arrow_shake);
-    inputs.set_bool(Param::RigDancing, info.allay.dancing);
-    inputs.set_bool(Param::RigSpinning, info.allay.spinning);
-    inputs.set(Param::RigSpinProgress, info.allay.spinning_progress);
-    inputs.set(Param::RigHoldingProgress, info.allay.holding_progress);
+    inputs.set(Param::RigShake, info.arrow_shake());
+    let allay = info.allay();
+    inputs.set_bool(Param::RigDancing, allay.dancing);
+    inputs.set_bool(Param::RigSpinning, allay.spinning);
+    inputs.set(Param::RigSpinProgress, allay.spinning_progress);
+    inputs.set(Param::RigHoldingProgress, allay.holding_progress);
     inputs.set(Param::RigRowLeft, info.rowing_time_left);
     inputs.set(Param::RigRowRight, info.rowing_time_right);
     // `ParrotPose` in declaration order: flying, standing, sitting, party.
-    inputs.set(Param::RigParrotPose, info.parrot.pose as u8 as f32);
-    inputs.set(Param::RigFlapAngle, info.parrot.flap_angle);
-    inputs.set_bool(Param::RigOnGround, info.bee.is_on_ground);
-    inputs.set_bool(Param::RigAngry, info.bee.is_angry);
-    inputs.set(Param::RigTailAngle, info.tail_angle);
-    inputs.set(Param::RigHeadRoll, info.head_roll_angle);
-    inputs.set(Param::RigWetShake, info.shake_anim);
-    inputs.set_bool(Param::RigWolfAngry, info.is_angry);
-    inputs.set(Param::RigLieDown, info.lie_down_amount);
-    inputs.set(Param::RigLieDownTail, info.lie_down_amount_tail);
-    inputs.set(Param::RigRelax, info.relax_state_one_amount);
-    inputs.set_bool(Param::RigShowsBottom, info.crystal_shows_bottom);
-    let illager_pose = info.illager.arm_pose as u8;
-    let piglin_pose = info.piglin.arm_pose as u8;
+    let parrot = info.parrot();
+    inputs.set(Param::RigParrotPose, parrot.pose as u8 as f32);
+    inputs.set(Param::RigFlapAngle, parrot.flap_angle);
+    let bee = info.bee();
+    inputs.set_bool(Param::RigOnGround, bee.is_on_ground);
+    inputs.set_bool(Param::RigAngry, bee.is_angry);
+    inputs.set(Param::RigTailAngle, info.tail_angle());
+    inputs.set(Param::RigHeadRoll, info.head_roll_angle());
+    inputs.set(Param::RigWetShake, info.shake_anim());
+    inputs.set_bool(Param::RigWolfAngry, info.is_angry());
+    inputs.set(Param::RigLieDown, info.lie_down_amount());
+    inputs.set(Param::RigLieDownTail, info.lie_down_amount_tail());
+    inputs.set(Param::RigRelax, info.relax_state_one_amount());
+    inputs.set_bool(Param::RigShowsBottom, info.crystal_shows_bottom());
+    let illager = info.illager();
+    let piglin = info.piglin();
+    let illager_pose = illager.arm_pose as u8;
+    let piglin_pose = piglin.arm_pose as u8;
     inputs.set(Param::RigIllagerPose, f32::from(illager_pose));
     inputs.set(Param::RigPiglinPose, f32::from(piglin_pose));
     // The armed state of whichever armed mob this is.
     let (left_handed, ticks_using) = match info.entity_kind {
         EntityKind::Piglin | EntityKind::PiglinBrute | EntityKind::ZombifiedPiglin => {
-            (info.piglin.left_handed, info.piglin.ticks_using_item)
+            (piglin.left_handed, piglin.ticks_using_item)
         }
-        _ => (info.illager.left_handed, info.illager.ticks_using_item),
+        _ => (illager.left_handed, illager.ticks_using_item),
     };
     inputs.set_bool(Param::RigLeftHanded, left_handed);
     inputs.set(Param::RigTicksUsing, ticks_using);
@@ -757,11 +768,11 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
             1.0
         },
     );
-    inputs.set(Param::RigEat, info.eat_anim);
-    inputs.set(Param::RigStandAnim, info.stand_anim);
-    inputs.set(Param::RigFeeding, info.feeding_anim);
-    inputs.set_bool(Param::RigTailSwish, info.animate_tail);
-    let panda = &info.panda;
+    inputs.set(Param::RigEat, info.eat_anim());
+    inputs.set(Param::RigStandAnim, info.stand_anim());
+    inputs.set(Param::RigFeeding, info.feeding_anim());
+    inputs.set_bool(Param::RigTailSwish, info.animate_tail());
+    let panda = info.panda();
     inputs.set_bool(Param::RigPandaUnhappy, panda.is_unhappy);
     inputs.set_bool(Param::RigSneezing, panda.is_sneezing);
     inputs.set(Param::RigSneezeTime, panda.sneeze_time as f32);
@@ -770,20 +781,22 @@ fn rig_inputs(info: &EntityRenderInfo) -> Inputs {
     inputs.set(Param::RigSit, panda.sit_amount);
     inputs.set(Param::RigLieOnBack, panda.lie_on_back_amount);
     inputs.set(Param::RigRollAmount, panda.roll_amount);
-    inputs.set(Param::RigSpikes, info.guardian.spikes);
-    inputs.set(Param::RigGuardianTail, info.guardian.tail);
-    if let Some((eye, look_at, direction)) = info.guardian.look {
+    let guardian = info.guardian();
+    inputs.set(Param::RigSpikes, guardian.spikes);
+    inputs.set(Param::RigGuardianTail, guardian.tail);
+    if let Some((eye, look_at, direction)) = guardian.look {
         let (up, side) = eternal_models::entity_model::guardian_eye(eye, look_at, direction);
         inputs.set_bool(Param::RigLooking, true);
         inputs.set_bool(Param::RigEyeUp, up);
         inputs.set(Param::RigEyeSide, side);
     }
-    inputs.set(Param::RigRoll, info.bee.roll_amount);
-    inputs.set_bool(Param::RigStinger, info.bee.has_stinger);
-    inputs.set_bool(Param::RigOnLand, info.turtle.on_land);
-    inputs.set_bool(Param::RigLayingEgg, info.turtle.laying_egg);
-    inputs.set_bool(Param::RigHasEgg, info.turtle.has_egg);
-    let stand = &info.armor_stand;
+    inputs.set(Param::RigRoll, bee.roll_amount);
+    inputs.set_bool(Param::RigStinger, bee.has_stinger);
+    let turtle = info.turtle();
+    inputs.set_bool(Param::RigOnLand, turtle.on_land);
+    inputs.set_bool(Param::RigLayingEgg, turtle.laying_egg);
+    inputs.set_bool(Param::RigHasEgg, turtle.has_egg);
+    let stand = info.armor_stand();
     let limbs = [
         [
             Param::RigPoseHeadX,

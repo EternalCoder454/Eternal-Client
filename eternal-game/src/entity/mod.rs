@@ -1009,7 +1009,9 @@ pub struct LivingEntity {
     /// Latest server equipment by slot (`SetEquipment`).
     pub equipment: Equipment, // Eternal: boxed slot array
     /// Indexed like `ARMOR_SLOTS`, refreshed by `set_equipment`.
-    pub armor: [Option<ArmorRenderInfo>; 4],
+    /// Eternal: shared, so each frame's render record takes a pointer to it
+    /// rather than copying four assets.
+    pub armor: std::sync::Arc<[Option<ArmorRenderInfo>; 4]>,
     /// Packet-driven velocity (vanilla remote entities never integrate their
     /// own); feeds the squid body-rotation sim.
     // TODO: a remote player eases into each packet's velocity over three
@@ -1645,7 +1647,8 @@ impl LivingEntity {
             self.equipment.remove(&slot);
         }
         if let Some(i) = ARMOR_SLOTS.iter().position(|&s| s == slot) {
-            self.armor[i] = armor_render_info(self.equipment.get(&slot), slot);
+            std::sync::Arc::make_mut(&mut self.armor)[i] =
+                armor_render_info(self.equipment.get(&slot), slot);
         }
     }
 

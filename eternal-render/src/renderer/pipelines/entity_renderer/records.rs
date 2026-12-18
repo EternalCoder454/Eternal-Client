@@ -274,11 +274,11 @@ pub(super) fn draws_nothing(info: &EntityRenderInfo, entry: &MobEntry) -> bool {
     info.visibility == Visibility::Hidden
         && info.outline_color.is_none()
         && entry.overlays(info.is_baby).is_empty()
-        && info.armor.iter().all(Option::is_none)
-        && info.llama_decor.is_none()
-        && info.happy_ghast_harness.is_none()
-        && info.saddle.is_none()
-        && info.body_armor.is_none()
+        && info.armor().iter().all(Option::is_none)
+        && info.llama_decor().is_none()
+        && info.happy_ghast_harness().is_none()
+        && info.saddle().is_none()
+        && info.body_armor().is_none()
 }
 
 /// `LivingEntityRenderer.getRenderType` for the base model.
@@ -352,11 +352,11 @@ pub(super) fn collect_overlays<'a>(
         for slot in 0..v.entry.overlays(v.info.is_baby).len() {
             let overlay =
                 v.entry
-                    .overlay_variant(v.info.is_baby, slot, v.info.overlay_variants[slot]);
+                    .overlay_variant(v.info.is_baby, slot, v.info.overlay_variants()[slot]);
             if overlay.overlay_kind != kind {
                 continue;
             }
-            if let Some(tint) = v.info.overlay_tints[slot] {
+            if let Some(tint) = v.info.overlay_tints()[slot] {
                 let member = (vi, tint, overlay_color, uv);
                 add_layer(v.info, overlay, member, &mut groups, outline_only);
             }

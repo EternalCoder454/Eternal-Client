@@ -313,7 +313,7 @@ impl Renderer {
                 let mut context = third_person_context(arm == 0);
                 // Eternal: the rod it fishes with draws cast.
                 if let Some(holder) = &mut context.holder {
-                    holder.fishing = info.fishing_arm == Some(arm);
+                    holder.fishing = info.fishing_arm.map(usize::from) == Some(arm);
                 }
                 let Some(item) = self.memo_held(&mut memo, stack, &context) else {
                     continue;

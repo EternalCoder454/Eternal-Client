@@ -52,6 +52,8 @@ pub use records::*;
 mod loading;
 #[allow(unused_imports)]
 pub use loading::*;
+mod kind_data;
+pub use kind_data::*;
 
 pub const MAX_OVERLAYS: usize = 5;
 
@@ -233,8 +235,10 @@ pub struct EntityRenderInfo {
     pub walk_anim_speed: f32,
     pub entity_kind: EntityKind,
     pub player_uuid: Option<uuid::Uuid>,
-    /// Indexed like [`ARMOR_SLOTS`].
-    pub armor: [Option<ArmorRenderInfo>; 4],
+    /// Read through [`Self::armor`]. Eternal: shared with the entity
+    /// (`LivingEntity::armor`), so a frame copies a pointer, not four
+    /// assets; `None` wears nothing.
+    pub armor: Option<Arc<ArmorSet>>,
     /// Vanilla `ArmedEntityRenderState`'s right then left hand items.
     /// Eternal: shared with the entity's equipment, so a frame copies a
     /// pointer, not each stack's components.
@@ -243,17 +247,17 @@ pub struct EntityRenderInfo {
     /// `CustomHeadLayer` draws: a head slot item no armor layer draws.
     pub head_item: Option<Arc<pomme_item::ItemStackData>>,
     /// Eternal: the arm (0 right, 1 left) holding the rod it fishes with.
-    pub fishing_arm: Option<usize>,
+    pub fishing_arm: Option<u8>,
     /// The block its block layer draws.
     pub layer_block: Option<pomme_block::BlockState>,
     pub variant_index: u32,
-    pub overlay_tints: [Option<[f32; 4]>; MAX_OVERLAYS],
-    /// Per-slot overlay texture variant (villager type/profession/level).
-    pub overlay_variants: [u32; MAX_OVERLAYS],
+    /// Eternal: the base tint, body transform and overlay layers, read
+    /// through [`Self::base_tint`], [`Self::body_transform`],
+    /// [`Self::overlay_tints`] and [`Self::overlay_variants`]; `None` (no
+    /// allocation) when all are defaults, as for players and armor stands.
+    pub body: Option<Box<BodyLayers>>,
     /// Villager head-shake (unhappy counter > 0).
     pub is_unhappy: bool,
-    pub head_y_offset: f32,
-    pub head_x_rot_deg_override: Option<f32>,
     pub has_red_overlay: bool,
     /// `LivingEntityRenderer.getWhiteOverlayProgress`.
     pub white_overlay_progress: f32,
@@ -262,9 +266,6 @@ pub struct EntityRenderInfo {
     pub death_time: f32,
     /// Mob is targeting/attacking — raises zombie/skeleton arms.
     pub aggressive: bool,
-    /// Chicken wing-flap phase and 0..1 amplitude, interpolated.
-    pub flap: f32,
-    pub flap_speed: f32,
     /// Enderman screaming state — raises the head.
     pub is_creepy: bool,
     /// Vanilla `isShaking` (zombie-family conversion, a cold strider):
@@ -274,99 +275,24 @@ pub struct EntityRenderInfo {
     pub main_hand: Option<ItemKind>,
     /// Eternal: the local player has a book and quill's screen open.
     pub writing_book: bool,
-    /// Witch per-entity nose-wobble rate, resolved from the entity id.
-    pub nose_wobble_speed: f32,
     /// Tamable sitting pose (wolf/cat).
     pub is_sitting: bool,
     /// Riding something: humanoids sit (`HumanoidRenderState.isPassenger`).
     pub is_passenger: bool,
     pub is_sprinting: bool,
-    /// Wolf anger — angry face texture is picked upstream; this pins the tail.
-    pub is_angry: bool,
-    /// Wolf tail pitch (vanilla `getTailAngle`), radians.
-    pub tail_angle: f32,
-    /// Wolf beg head tilt, radians, interpolated.
-    pub head_roll_angle: f32,
-    /// Wolf wet-shake progress 0..2, interpolated.
-    pub shake_anim: f32,
-    /// Cat lie-down / relax springs, interpolated.
-    pub lie_down_amount: f32,
-    pub lie_down_amount_tail: f32,
-    pub relax_state_one_amount: f32,
-    /// Rabbit hop keyframe clock, seconds since the hop started.
-    pub hop_elapsed_secs: Option<f32>,
-    /// Equine grass-eat / rear-up / feeding springs, interpolated.
-    pub eat_anim: f32,
-    pub stand_anim: f32,
-    pub feeding_anim: f32,
-    /// Equine tail swish (client-local RNG counter).
-    pub animate_tail: bool,
     /// Fish flop pose / squid body branch.
     pub is_in_water: bool,
-    /// Squid tentacle stroke angle, interpolated.
-    pub tentacle_angle: f32,
-    /// Vanilla `SlimeRenderState.squish`, interpolated.
-    pub squish: f32,
-    /// Bat pose flag + its fly/rest animation clock.
+    /// Bat pose flag; its clock is in [`KindData::Bat`].
     pub bat_resting: bool,
-    pub bat_elapsed_secs: Option<f32>,
-    /// Sniffer search flag + its five animation clocks.
-    pub sniffer: entity_model::SnifferAnims,
-    pub allay: entity_model::AllayAnims,
-    pub copper_golem: entity_model::CopperGolemAnims,
-    /// Llama carpet or trader decor.
-    pub llama_decor: Option<LlamaDecor>,
-    /// Vanilla `HappyGhastRenderer`'s `SimpleEquipmentLayer`: the body
-    /// item's `happy_ghast_body` layers on the harness model.
-    pub happy_ghast_harness: Option<ArmorRenderInfo>,
-    pub happy_ghast: entity_model::HappyGhastAnims,
-    /// The saddle slot's item, drawn by the strider's, pig's and equines'
-    /// `SimpleEquipmentLayer`s, adults only.
-    pub saddle: Option<ArmorRenderInfo>,
-    /// The body slot's horse or wolf armour.
-    pub body_armor: Option<ArmorRenderInfo>,
     /// Vanilla `isVehicle`, `StriderRenderState.isRidden`.
     pub is_ridden: bool,
-    pub bee: entity_model::BeeAnims,
-    pub fox: entity_model::FoxAnims,
-    /// Axolotl animator factors and baby animation clocks.
-    pub axolotl: entity_model::AxolotlAnims,
-    pub panda: entity_model::PandaAnims,
-    pub armadillo: entity_model::ArmadilloAnims,
-    pub goat: entity_model::GoatAnims,
-    pub ender_dragon: entity_model::EnderDragonAnims,
-    pub wither: entity_model::WitherAnims,
-    pub parrot: entity_model::ParrotAnims,
-    /// `DolphinRenderState.isMoving`.
-    pub dolphin_moving: bool,
-    pub turtle: entity_model::TurtleAnims,
-    pub piglin: entity_model::PiglinAnims,
-    pub illager: entity_model::IllagerAnims,
-    pub guardian: entity_model::GuardianAnims,
-    pub creaking: entity_model::CreakingAnims,
-    pub warden: entity_model::WardenAnims,
-    /// `ArrowRenderState.shake`: the landing quiver's remaining ticks.
-    pub arrow_shake: f32,
-    /// `EndCrystalRenderState.showsBottom`.
-    pub crystal_shows_bottom: bool,
-    /// The end crystal beam it draws
-    /// (`EnderDragonRenderer.submitCrystalBeams`): where it starts,
-    /// relative to the entity, and the way to its far end.
-    pub crystal_beam: Option<(glam::Vec3, glam::Vec3)>,
-    pub armor_stand: entity_model::ArmorStandPose,
-    /// Iron golem countdowns; the punch one is partial-tick adjusted. The
-    /// hoglin's and zoglin's headbutt (`attackAnimationRemainingTicks`) is
-    /// the whole-tick punch countdown.
-    pub golem_attack_ticks: f32,
-    pub golem_offer_flower_ticks: u32,
-    /// Base-model tint (wolf wet-shade grayscale); white for everyone else.
-    pub base_tint: [f32; 4],
-    /// Extra scale applied after the entity rotation (slime size + squish),
-    /// shared by base and overlay draws.
-    pub body_transform: Option<glam::Mat4>,
+    /// Eternal: what its mob family's renderer adds to the render state,
+    /// read through the accessors named after the old fields.
+    pub kind_data: KindData,
     /// Where a GUI box puts the entity, in its pixel space
-    /// ([`EntityRenderer::draw_in_gui`]): before everything else.
-    pub gui_pose: Option<glam::Mat4>,
+    /// ([`EntityRenderer::draw_in_gui`]): before everything else. Eternal:
+    /// boxed, as only a GUI box's entity has one.
+    pub gui_pose: Option<Box<glam::Mat4>>,
     /// Interpolated entity age in ticks; drives the undead idle arm bob.
     pub age_in_ticks: f32,
     /// Arm-swing progress 0..1; drives the zombie attack swing.
@@ -398,6 +324,11 @@ pub struct EntityRenderInfo {
     /// Eternal: what custom model animations read besides the rest.
     pub cem_live: eternal_models::optifine_entity::anim::CemLive,
 }
+
+/// Eternal: a frame builds, copies and walks one of these per entity, so it
+/// stays small; per-family data lives in [`KindData`], the rest of the
+/// rarely-set data in [`BodyLayers`]. It was 1,968 bytes.
+const _: () = assert!(std::mem::size_of::<EntityRenderInfo>() <= 464);
 
 /// Everything inert: mob-family animation inputs zeroed, no overlays, white
 /// tint. Construction sites spell out only the fields that apply to them.
@@ -432,85 +363,33 @@ impl Default for EntityRenderInfo {
             walk_anim_speed: 0.0,
             entity_kind: EntityKind::Player,
             player_uuid: None,
-            armor: Default::default(),
+            armor: None,
             held_items: Default::default(),
             head_item: None,
             fishing_arm: None,
             layer_block: None,
             variant_index: 0,
-            overlay_tints: [None; MAX_OVERLAYS],
-            overlay_variants: [0; MAX_OVERLAYS],
+            body: None,
             is_unhappy: false,
-            head_y_offset: 0.0,
-            head_x_rot_deg_override: None,
             has_red_overlay: false,
             white_overlay_progress: 0.0,
             rowing_time_left: 0.0,
             rowing_time_right: 0.0,
             death_time: 0.0,
             aggressive: false,
-            flap: 0.0,
-            flap_speed: 0.0,
             is_creepy: false,
             is_converting: false,
             main_hand: None,
             writing_book: false,
-            nose_wobble_speed: 0.0,
             is_sitting: false,
             cape: Default::default(),
             shoulder_parrots: [None; 2],
             is_passenger: false,
             is_sprinting: false,
-            is_angry: false,
-            tail_angle: 0.0,
-            head_roll_angle: 0.0,
-            shake_anim: 0.0,
-            lie_down_amount: 0.0,
-            lie_down_amount_tail: 0.0,
-            relax_state_one_amount: 0.0,
-            hop_elapsed_secs: None,
-            eat_anim: 0.0,
-            stand_anim: 0.0,
-            feeding_anim: 0.0,
-            animate_tail: false,
             is_in_water: false,
-            tentacle_angle: 0.0,
-            squish: 0.0,
             bat_resting: false,
-            bat_elapsed_secs: None,
-            sniffer: entity_model::SnifferAnims::default(),
-            allay: entity_model::AllayAnims::default(),
-            copper_golem: entity_model::CopperGolemAnims::default(),
-            llama_decor: None,
-            happy_ghast_harness: None,
-            happy_ghast: entity_model::HappyGhastAnims::default(),
-            saddle: None,
-            body_armor: None,
             is_ridden: false,
-            bee: entity_model::BeeAnims::default(),
-            fox: entity_model::FoxAnims::default(),
-            axolotl: entity_model::AxolotlAnims::default(),
-            panda: entity_model::PandaAnims::default(),
-            armadillo: entity_model::ArmadilloAnims::default(),
-            goat: entity_model::GoatAnims::default(),
-            ender_dragon: entity_model::EnderDragonAnims::default(),
-            wither: entity_model::WitherAnims::default(),
-            parrot: entity_model::ParrotAnims::default(),
-            dolphin_moving: false,
-            turtle: entity_model::TurtleAnims::default(),
-            piglin: entity_model::PiglinAnims::default(),
-            illager: entity_model::IllagerAnims::default(),
-            guardian: entity_model::GuardianAnims::default(),
-            creaking: entity_model::CreakingAnims::default(),
-            warden: entity_model::WardenAnims::default(),
-            arrow_shake: 0.0,
-            crystal_shows_bottom: true,
-            crystal_beam: None,
-            armor_stand: Default::default(),
-            golem_attack_ticks: 0.0,
-            golem_offer_flower_ticks: 0,
-            base_tint: WHITE_TINT,
-            body_transform: None,
+            kind_data: KindData::None,
             gui_pose: None,
             age_in_ticks: 0.0,
             attack_time: 0.0,

@@ -231,7 +231,7 @@ pub fn portrait_preview(
     info.walk_anim_speed = 0.0;
     info.light = eternal_terrain::chunk::block_lighter::LightLevels::FULL_BRIGHT;
     info.skip_cull = true;
-    info.gui_pose = Some(gui_pose);
+    info.gui_pose = Some(Box::new(gui_pose));
     Some(eternal_render::renderer::EntityPreview {
         rect: portrait,
         info,

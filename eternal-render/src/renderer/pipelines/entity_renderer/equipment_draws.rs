@@ -63,7 +63,7 @@ impl EntityRenderer {
             let inputs = features::PoseInputs::new(v.info);
             let worn =
                 |model: &BakedEntityModel| self.compute_anim(v.entry.anim, model, v.info, &inputs);
-            if let Some(decor) = &v.info.llama_decor {
+            if let Some(decor) = v.info.llama_decor() {
                 let mesh = if v.info.is_baby {
                     &self.armor_meshes.baby_llama_decor
                 } else {
@@ -72,12 +72,12 @@ impl EntityRenderer {
                 let layers = self.equipment_layers(&decor.equipment, |asset| &asset.llama_body);
                 self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
-            if let Some(harness) = &v.info.happy_ghast_harness {
+            if let Some(harness) = v.info.happy_ghast_harness() {
                 let mesh = &self.armor_meshes.happy_ghast_harness[v.info.is_baby as usize];
                 let layers = self.equipment_layers(harness, |asset| &asset.happy_ghast_body);
                 self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
-            if let Some(saddle) = v.info.saddle.as_ref().filter(|_| !v.info.is_baby)
+            if let Some(saddle) = v.info.saddle().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) = self
                     .armor_meshes
                     .saddle_for(v.info.entity_kind, v.info.is_ridden)
@@ -91,7 +91,7 @@ impl EntityRenderer {
                 });
                 self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
-            if let Some(body) = v.info.body_armor.as_ref().filter(|_| !v.info.is_baby)
+            if let Some(body) = v.info.body_armor().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) =
                     self.armor_meshes.body_armor_for(v.info.entity_kind)
             {
@@ -100,7 +100,7 @@ impl EntityRenderer {
                 self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
             }
             for slot in ARMOR_SUBMIT_ORDER {
-                let Some(armor) = &v.info.armor[slot] else {
+                let Some(armor) = &v.info.armor()[slot] else {
                     continue;
                 };
                 let Some(mesh) =
@@ -114,7 +114,7 @@ impl EntityRenderer {
             }
             // Vanilla `WingsLayer`: the chest item's `wings` layers.
             if wears_wings(v.info.entity_kind)
-                && let Some(chest) = &v.info.armor[CHEST_SLOT]
+                && let Some(chest) = &v.info.armor()[CHEST_SLOT]
             {
                 let mesh = &self.armor_meshes.elytra[v.info.is_baby as usize];
                 // `WingsLayer.getPlayerElytraTexture`: the profile's own
@@ -183,7 +183,7 @@ impl EntityRenderer {
         let Some((_, cape_set)) = self.player_skin(v.info).and_then(|s| s.cape.as_ref()) else {
             return;
         };
-        let chest = v.info.armor[CHEST_SLOT]
+        let chest = v.info.armor()[CHEST_SLOT]
             .as_ref()
             .and_then(|chest| self.armor_assets.get(&*chest.asset_id));
         if chest.is_some_and(|asset| !asset.wings.is_empty()) {
@@ -257,10 +257,10 @@ impl EntityRenderer {
         let mut info = v.info.clone();
         info.entity_kind = EntityKind::Parrot;
         info.is_baby = false;
-        info.parrot = entity_model::ParrotAnims {
+        info.kind_data = KindData::Parrot(entity_model::ParrotAnims {
             flap_angle: 0.0,
             pose: entity_model::ParrotPose::OnShoulder,
-        };
+        });
         info.cem_live = Default::default();
         let inputs = features::PoseInputs::new(&info);
         for (side, variant) in v.info.shoulder_parrots.iter().enumerate() {

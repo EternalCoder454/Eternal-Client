@@ -88,7 +88,7 @@ pub(super) fn warden_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) 
         *tint = (!e.is_invisible && layer_alpha > 1.0e-5).then_some([1.0, 1.0, 1.0, layer_alpha]);
     }
     EntityExtras {
-        warden,
+        kind_data: KindData::Warden(warden),
         overlay_tints,
         ..Default::default()
     }
@@ -179,11 +179,12 @@ pub(super) fn happy_ghast_extras(
             .and_then(|stack| stack.as_present())
             .is_some_and(|d| item_tags.is_tagged("harnesses", d.kind));
     EntityExtras {
-        happy_ghast_harness: body
-            .and_then(eternal_game::entity::render_data::equipment_render_info),
-        happy_ghast: eternal_models::entity_model::HappyGhastAnims {
-            has_body_item: body.is_some(),
-            is_ridden: e.is_vehicle,
+        kind_data: KindData::HappyGhast {
+            anims: eternal_models::entity_model::HappyGhastAnims {
+                has_body_item: body.is_some(),
+                is_ridden: e.is_vehicle,
+            },
+            harness: body.and_then(eternal_game::entity::render_data::equipment_render_info),
         },
         overlay_tints: slot0_tints(ropes),
         ..Default::default()
@@ -205,13 +206,17 @@ pub(super) fn ender_dragon_extras(
     });
     let climb = (history[5].y - history[10].y) as f32;
     EntityExtras {
-        ender_dragon: EnderDragonAnims {
-            flap_time: lerp(alpha, d.prev_flap_time, d.flap_time),
-            history,
-            is_landing_or_taking_off: d.is_landing_or_taking_off(),
-            is_sitting: d.is_sitting(),
-            distance_to_egg: d.distance_to_egg,
-        },
+        // The crystal beam is filled in with the rest of the record.
+        kind_data: KindData::EnderDragon(Box::new(DragonData {
+            anims: EnderDragonAnims {
+                flap_time: lerp(alpha, d.prev_flap_time, d.flap_time),
+                history,
+                is_landing_or_taking_off: d.is_landing_or_taking_off(),
+                is_sitting: d.is_sitting(),
+                distance_to_egg: d.distance_to_egg,
+            },
+            crystal_beam: None,
+        })),
         // `entity_matrix` turns by 180 minus this: vanilla's `-yr`.
         body_y_rot_deg: Some(180.0 + history[7].y_rot),
         // The eyes.
@@ -250,10 +255,10 @@ pub(super) fn llama_extras(e: &eternal_game::entity::LivingEntity) -> EntityExtr
     };
     EntityExtras {
         variant_index: e.variant + if has_chest { 4 } else { 0 },
-        llama_decor: equipment.map(|equipment| LlamaDecor {
+        kind_data: KindData::Llama(equipment.map(|equipment| LlamaDecor {
             equipment,
             has_chest,
-        }),
+        })),
         ..Default::default()
     }
 }
@@ -282,7 +287,7 @@ pub(super) fn fox_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> 
         variant_index: e.variant * 2 + u32::from(fox.is_sleeping),
         body_transform: (fox.is_pouncing || fox.is_faceplanted)
             .then(|| glam::Mat4::from_rotation_x((-x_rot).to_radians())),
-        fox,
+        kind_data: KindData::Fox(fox),
         ..Default::default()
     }
 }
@@ -320,7 +325,7 @@ pub(super) fn panda_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -
             x_rot,
             e.age_in_ticks as f32 + alpha,
         ),
-        panda,
+        kind_data: KindData::Panda(panda),
         ..Default::default()
     }
 }
@@ -337,12 +342,12 @@ pub(super) fn bee_extras(
     let has_nectar = e.bee.has_nectar();
     EntityExtras {
         variant_index: u32::from(is_angry) * 2 + u32::from(has_nectar),
-        bee: eternal_models::entity_model::BeeAnims {
+        kind_data: KindData::Bee(eternal_models::entity_model::BeeAnims {
             roll_amount: lerp(alpha, e.bee.prev_roll_amount, e.bee.roll_amount),
             has_stinger: !e.bee.has_stung(),
             is_on_ground: e.on_ground && e.velocity.length_squared() < 1.0e-7,
             is_angry,
-        },
+        }),
         ..Default::default()
     }
 }
@@ -363,10 +368,10 @@ pub(super) fn parrot_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) 
     };
     EntityExtras {
         variant_index: e.variant,
-        parrot: eternal_models::entity_model::ParrotAnims {
+        kind_data: KindData::Parrot(eternal_models::entity_model::ParrotAnims {
             flap_angle: (flap.sin() + 1.0) * flap_speed,
             pose,
-        },
+        }),
         ..Default::default()
     }
 }
@@ -468,7 +473,7 @@ pub(super) fn copper_golem_extras(
         variant_index: g.weather,
         overlay_tints,
         overlay_variants,
-        copper_golem: eternal_models::entity_model::CopperGolemAnims {
+        kind_data: KindData::CopperGolem(eternal_models::entity_model::CopperGolemAnims {
             holding_item: [EquipmentSlot::Mainhand, EquipmentSlot::Offhand]
                 .into_iter()
                 .any(|slot| e.equipment(slot).is_some()),
@@ -477,7 +482,7 @@ pub(super) fn copper_golem_extras(
             get_no_item: interaction(2),
             drop_item: interaction(3),
             drop_no_item: interaction(4),
-        },
+        }),
         ..Default::default()
     }
 }
@@ -616,12 +621,14 @@ pub(super) fn golem_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -
     };
     let (overlay_tints, overlay_variants) = slot0_overlay(crack_level);
     EntityExtras {
-        golem_attack_ticks: if e.golem_attack_ticks > 0 {
-            e.golem_attack_ticks as f32 - alpha
-        } else {
-            0.0
+        kind_data: KindData::Golem {
+            attack_ticks: if e.golem_attack_ticks > 0 {
+                e.golem_attack_ticks as f32 - alpha
+            } else {
+                0.0
+            },
+            offer_flower_ticks: e.golem_offer_flower_ticks as u32,
         },
-        golem_offer_flower_ticks: e.golem_offer_flower_ticks as u32,
         // +-6.5 degree roll in step with the walk cycle.
         body_transform: (e.walk_speed(alpha) >= 0.01).then(|| {
             let sway = 6.5 * triangle_wave(e.walk_pos(alpha) + 6.0, 13.0);
@@ -641,7 +648,10 @@ pub(super) fn squid_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -
     let z_rot = (e.prev_z_body_rot + (e.z_body_rot - e.prev_z_body_rot) * alpha).rem_euclid(360.0);
     let (up, down) = if e.is_baby { (0.25, -0.6) } else { (0.5, -1.2) };
     EntityExtras {
-        tentacle_angle: e.prev_tentacle_angle + (e.tentacle_angle - e.prev_tentacle_angle) * alpha,
+        kind_data: KindData::Squid {
+            tentacle_angle: e.prev_tentacle_angle
+                + (e.tentacle_angle - e.prev_tentacle_angle) * alpha,
+        },
         // The axial spin is applied about Y, after the pitch (vanilla).
         body_transform: Some(
             glam::Mat4::from_translation(glam::Vec3::new(0.0, up, 0.0))
@@ -707,12 +717,19 @@ pub(super) fn fish_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) ->
     extras
 }
 
+/// The equines' springs and tail swish, and what they wear.
 pub(super) fn equine_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> EntityExtras {
     EntityExtras {
-        eat_anim: e.prev_eat_anim + (e.eat_anim - e.prev_eat_anim) * alpha,
-        stand_anim: e.prev_stand_anim + (e.stand_anim - e.prev_stand_anim) * alpha,
-        feeding_anim: e.prev_mouth_anim + (e.mouth_anim - e.prev_mouth_anim) * alpha,
-        animate_tail: e.tail_swishing(),
+        kind_data: KindData::Equine(EquineData {
+            eat_anim: e.prev_eat_anim + (e.eat_anim - e.prev_eat_anim) * alpha,
+            stand_anim: e.prev_stand_anim + (e.stand_anim - e.prev_stand_anim) * alpha,
+            feeding_anim: e.prev_mouth_anim + (e.mouth_anim - e.prev_mouth_anim) * alpha,
+            animate_tail: e.tail_swishing(),
+            tack: Tack {
+                saddle: worn_saddle(e),
+                body_armor: worn_body_armor(e),
+            },
+        }),
         ..Default::default()
     }
 }
@@ -751,10 +768,13 @@ pub(super) fn wolf_extras(
     EntityExtras {
         variant_index: e.variant * 3 + state,
         overlay_tints,
-        is_angry,
-        tail_angle,
-        head_roll_angle: e.interested_angle(alpha) * 0.15 * PI,
-        shake_anim: e.prev_shake_anim + (e.shake_anim - e.prev_shake_anim) * alpha,
+        kind_data: KindData::Wolf(WolfData {
+            is_angry,
+            tail_angle,
+            head_roll_angle: e.interested_angle(alpha) * 0.15 * PI,
+            shake_anim: e.prev_shake_anim + (e.shake_anim - e.prev_shake_anim) * alpha,
+            body_armor: worn_body_armor(e),
+        }),
         base_tint: Some([wet, wet, wet, 1.0]),
         ..Default::default()
     }
@@ -776,11 +796,13 @@ pub(super) fn cat_extras(e: &eternal_game::entity::LivingEntity, alpha: f32) -> 
     EntityExtras {
         variant_index: e.variant,
         overlay_tints,
-        lie_down_amount: lie,
-        lie_down_amount_tail: e.prev_lie_down_amount_tail
-            + (e.lie_down_amount_tail - e.prev_lie_down_amount_tail) * alpha,
-        relax_state_one_amount: e.prev_relax_state_one_amount
-            + (e.relax_state_one_amount - e.prev_relax_state_one_amount) * alpha,
+        kind_data: KindData::Cat(CatData {
+            lie_down_amount: lie,
+            lie_down_amount_tail: e.prev_lie_down_amount_tail
+                + (e.lie_down_amount_tail - e.prev_lie_down_amount_tail) * alpha,
+            relax_state_one_amount: e.prev_relax_state_one_amount
+                + (e.relax_state_one_amount - e.prev_relax_state_one_amount) * alpha,
+        }),
         body_transform,
         ..Default::default()
     }
@@ -822,8 +844,10 @@ pub(super) fn sheep_extras(
 
     EntityExtras {
         overlay_tints,
-        head_y_offset,
-        head_x_rot_deg_override,
+        kind_data: KindData::Sheep {
+            head_y_offset,
+            head_x_rot_deg_override,
+        },
         ..Default::default()
     }
 }

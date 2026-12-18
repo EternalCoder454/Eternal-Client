@@ -38,8 +38,9 @@ use eternal_game::world::tick_rate::TickRateManager;
 use eternal_models::entity_model::{lerp, triangle_wave};
 use eternal_net_client::net::connection::ConnectionHandle;
 use eternal_render::renderer::pipelines::entity_renderer::{
-    EntityRenderInfo, FallFlyingPose, MAX_OVERLAYS, NO_OVERLAY, PackShadow, WHITE_TINT,
-    armor_render_infos, dye_color_tint, jeb_sheep_tint, standing_eye_height, wool_color_tint,
+    BodyLayers, CatData, DragonData, EntityRenderInfo, EquineData, FallFlyingPose, KindData,
+    MAX_OVERLAYS, NO_OVERLAY, PackShadow, Tack, WHITE_TINT, WolfData, armor_render_infos,
+    dye_color_tint, jeb_sheep_tint, standing_eye_height, wool_color_tint,
 };
 use eternal_render::renderer::pipelines::entity_shadow::{ShadowCaster, ShadowScene};
 use eternal_render::renderer::pipelines::lightmap::LightmapInfo;
