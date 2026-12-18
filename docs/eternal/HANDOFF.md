@@ -334,7 +334,7 @@ Done, each with its test or switch:
   restarted after a proxy server switch, groups and categories tracked
   (no group screen yet). Plasmo Voice 2.x: `pomme-voice/src/plasmo/`
   (crypto, Java wire codec, UDP session tested against a fake server);
-  the game-connection handshake is done and tested against a fake server (`voice/plasmo.rs` test). Nothing has
+  the game-connection handshake is done and tested against a fake server (`voice/plasmo.rs` test). A review fixed the order (UDP opens on Connection; Plasmo sends Config only after the first ping) and the play-phase routing (`voice_wire.rs` now passes `plasmo:voice/v2`). Voice channels are registered only with servers that announce them (`minecraft:register`), with a 3 s probe for servers announcing none. Server-plugin audit (2026-12-18) left open: the brand is `eternal-client` (vanilla sends `vanilla`; brand-whitelist plugins may flag it: the owner's call), `client_information` always sends particles All and listing on, and 26.4 transfer properties are dropped (`net/cookies.rs` TODO). Nothing has
   been tested against a real SVC 2.7 or Plasmo server (no downloads were
   allowed overnight): the first thing to do with a real server.
 
