@@ -613,6 +613,12 @@ pub struct Lists {
     water_keys: Vec<(u32, i32)>,
     /// Eternal: the order's working list, kept between frames.
     water_scratch: Vec<WaterSection>,
+    /// Eternal: the order the worker thread is making from
+    /// [`Self::water_snapshot`], by id, while one is wanted: an order made
+    /// afresh here meanwhile, or the lists cleared, drop it, as it would
+    /// only be older.
+    water_job: Option<u64>,
+    water_jobs: u64,
 }
 
 /// Eternal: sort steps after a sort before sections listed since start
@@ -874,6 +880,7 @@ impl Lists {
         self.water_dirty = false;
         self.water_slots_moved = false;
         self.water_delta.clear();
+        self.water_job = None;
         use eternal_core::slow_frames as sf;
         let t = sf::start();
         let mut water = std::mem::take(&mut self.water_scratch);
@@ -899,31 +906,132 @@ impl Lists {
         );
         sf::add_since("water/collect", t);
         sf::count("water_sections", water.len() as u64);
+        let order = water_order_indices(&water);
         let t = sf::start();
-        water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
-        sf::add_since("water/sort", t);
-        let t = sf::start();
-        let mut order = water_runs(&water);
-        sf::add_since("water/runs", t);
-        let t = sf::start();
-        let mut runs = runs_of(&water, &order);
-        if runs.len() > MAX_ARENAS {
-            order.sort_by_key(|&i| water[i].arena);
-            runs = runs_of(&water, &order);
-        }
-        words.clear();
-        words.resize(ORDER_HEADER_WORDS, 0);
-        for (i, &(_, first, len)) in runs.iter().enumerate() {
-            words[2 * i] = first;
-            words[2 * i + 1] = len;
-        }
-        words[2 * MAX_ARENAS] = runs.len() as u32;
-        words.extend(order.iter().map(|&i| water[i].slot));
         self.water_keys.clear();
-        self.water_keys.extend(order.iter().map(|&i| water[i].key));
-        *runs_out = runs;
+        self.water_keys
+            .extend(order.iter().map(|&i| water[i as usize].key));
+        write_order(
+            order.iter().map(|&i| {
+                let w = &water[i as usize];
+                (w.arena, w.slot)
+            }),
+            runs_out,
+            words,
+        );
         self.water_scratch = water;
         sf::add_since("water/words", t);
+    }
+
+    /// Eternal: the shown order's sections, for the worker thread to order
+    /// afresh from `eye` ([`WaterJob::run`]) while this one keeps drawing
+    /// it. Read from the shown order rather than the lists: its slots are
+    /// at hand, where the full order walks every list for the few with
+    /// water. It must be up to date, patched and its slots refreshed this
+    /// frame; `water` is a spare list to fill.
+    fn water_snapshot(
+        &mut self,
+        eye: DVec3,
+        runs: &[(u16, u32, u32)],
+        words: &[u32],
+        mut water: Vec<WaterSection>,
+    ) -> WaterJob {
+        debug_assert!(!self.water_changed() && !self.water_slots_moved);
+        water.clear();
+        let slots = &words[ORDER_HEADER_WORDS..];
+        for &(arena, first, len) in runs {
+            let segment = &self.segments[arena as usize];
+            for at in first as usize..(first + len) as usize {
+                let slot = slots[at];
+                let meta = &segment.metas[(slot - segment.base) as usize];
+                water.push(WaterSection {
+                    distance: meta.center_dist_sq(eye),
+                    arena,
+                    slot,
+                    section: meta.origin.map(|c| c.div_euclid(16)),
+                    key: self.water_keys[at],
+                });
+            }
+        }
+        self.water_jobs += 1;
+        self.water_job = Some(self.water_jobs);
+        WaterJob {
+            id: self.water_jobs,
+            water,
+        }
+    }
+
+    /// Eternal: puts the order the worker thread made from
+    /// [`Self::water_snapshot`] in place of the shown one, which must be up
+    /// to date (patched and its slots refreshed this frame). Sections may
+    /// have come and gone since the snapshot, and slots moved; the shown
+    /// order already holds every one at its current slot: those patched in
+    /// first, then the snapshot's that stayed, in the snapshot's order. So
+    /// the two are matched in one walk from the back, by key and place,
+    /// without looking each section up in its column: the patched-in ones
+    /// stay first, as [`Self::water_patch`] put them, and the rest take the
+    /// new order. Returns false, changing nothing, for an
+    /// order dropped since.
+    fn water_apply(
+        &mut self,
+        done: &WaterDone,
+        runs: &mut Vec<(u16, u32, u32)>,
+        words: &mut Vec<u32>,
+    ) -> bool {
+        if self.water_job != Some(done.id) || self.water_changed() || self.water_slots_moved {
+            return false;
+        }
+        self.water_job = None;
+        let shown = self.water_keys.len();
+        let mut arena_at: Vec<u16> = Vec::with_capacity(shown);
+        for &(arena, _, len) in runs.iter() {
+            arena_at.extend(std::iter::repeat_n(arena, len as usize));
+        }
+        let old_words = std::mem::take(words);
+        let slots = &old_words[ORDER_HEADER_WORDS..];
+        debug_assert_eq!((arena_at.len(), slots.len()), (shown, shown));
+        // Each snapshot section's place in the shown order, if still there.
+        // A key alone could be another column's that took a freed slot, so
+        // the section's place in the world must match too.
+        let mut at = vec![u32::MAX; done.water.len()];
+        let mut taken = vec![false; shown];
+        let (mut i, mut j) = (done.water.len(), shown);
+        while i > 0 && j > 0 {
+            let w = &done.water[i - 1];
+            if self.water_keys[j - 1] == w.key {
+                let segment = &self.segments[arena_at[j - 1] as usize];
+                let meta = &segment.metas[(slots[j - 1] - segment.base) as usize];
+                if meta.origin.map(|c| c.div_euclid(16)) == w.section {
+                    at[i - 1] = (j - 1) as u32;
+                    taken[j - 1] = true;
+                    j -= 1;
+                }
+            }
+            i -= 1;
+        }
+        let mut order: Vec<usize> = (0..shown)
+            .filter(|&p| !taken[p])
+            .chain(
+                done.order
+                    .iter()
+                    .map(|&s| at[s as usize])
+                    .filter(|&p| p != u32::MAX)
+                    .map(|p| p as usize),
+            )
+            .collect();
+        debug_assert_eq!(order.len(), shown);
+        // As in `water_order`: past `MAX_ARENAS` runs, each arena's water as
+        // one run, in order within it.
+        let run_count = 1 + order
+            .windows(2)
+            .filter(|p| arena_at[p[0]] != arena_at[p[1]])
+            .count();
+        if run_count > MAX_ARENAS {
+            order.sort_by_key(|&p| arena_at[p]);
+        }
+        self.water_keys = order.iter().map(|&p| self.water_keys[p]).collect();
+        write_order(order.iter().map(|&p| (arena_at[p], slots[p])), runs, words);
+        true
     }
 
     /// Eternal: the order [`Self::water_order`] last made, with each
@@ -950,10 +1058,10 @@ impl Lists {
     /// first (most stream in at the edge, behind everything they touch), and
     /// the rest keep their order with their current slots. A full order costs
     /// about 0.5 ms at 3,000 water sections, and while flying sections come
-    /// and go nearly every frame; [`ChunkBuffers::dispatch_cull`] still makes
-    /// it afresh every [`WATER_REORDER_EVERY`]. Returns false, changing
-    /// nothing, if the lists were cleared or the order would need more than
-    /// [`MAX_ARENAS`] runs.
+    /// and go nearly every frame; [`ChunkBufferStore::dispatch_cull`] still
+    /// has it made afresh every [`WATER_REORDER_EVERY`], on the water
+    /// thread. Returns false, changing nothing, if the lists were cleared or
+    /// the order would need more than [`MAX_ARENAS`] runs.
     fn water_patch(
         &mut self,
         eye: DVec3,
@@ -1074,6 +1182,7 @@ impl Lists {
 
     fn clear(&mut self) {
         self.water_dirty = true; // Eternal: no slot of the order is left
+        self.water_job = None;
         self.columns.clear();
         for segment in &mut self.segments {
             segment.metas.clear();
@@ -1712,6 +1821,8 @@ pub struct ChunkBufferStore {
     /// sections were patched into it since.
     water_ordered_at: Instant,
     water_patched: bool,
+    /// Eternal: makes the water's order afresh off this thread.
+    water_worker: WaterWorker,
     /// By id; a destroyed arena's slot is reused by the next one.
     arenas: Vec<Option<Arena>>,
     /// A frame's uploads, written during the update and copied into the
@@ -1909,6 +2020,7 @@ impl ChunkBufferStore {
             order_block: None,
             water_ordered_at: Instant::now(),
             water_patched: false,
+            water_worker: WaterWorker::default(),
             arenas: Vec::new(),
             staging,
             staging_used: [(0, 0); STAGING_SLOTS],
@@ -3415,18 +3527,28 @@ impl ChunkBufferStore {
         let t = sf::start();
         // Eternal: the water's order follows the lists, and the eye only
         // when it crosses a plane where two touching sections swap which is
-        // farther ([`water_order_cell`]). Made afresh at most every
-        // [`WATER_REORDER_EVERY`]; sections listed or dropped in between are
-        // patched in ([`ChunkLists::water_patch`]).
+        // farther ([`water_order_cell`]). The shown order is kept up to date
+        // every frame: sections listed or dropped are patched in
+        // ([`Lists::water_patch`]), moved slots refreshed. It is made afresh
+        // at most every [`WATER_REORDER_EVERY`], on the water thread from a
+        // copy of the shown order, and put in place when done, a frame or so
+        // later ([`Lists::water_apply`]); until then the last order draws,
+        // which the cap allows anyway. Made here, about 0.6 ms at 3,200
+        // water sections, it was most of the slowest frames flying over the
+        // sea. The first order, and one the patch can't keep within
+        // [`MAX_ARENAS`] runs or after the lists were cleared, are still
+        // made here; the lists are nearly empty then, or it is rare.
         let block = water_order_cell(eye);
-        let due = self.water_ordered_at.elapsed() >= WATER_REORDER_EVERY;
-        let stale = self.order_block != Some(block) || self.water_patched;
-        if self.order_block.is_none() || (due && (stale || self.lists.water_changed())) {
-            self.order_block = Some(block);
-            self.water_ordered_at = Instant::now();
-            self.water_patched = false;
-            self.lists
-                .water_order(eye, &mut self.water_runs, &mut self.order_words);
+        let order_here = move |store: &mut Self| {
+            store.order_block = Some(block);
+            store.water_ordered_at = Instant::now();
+            store.water_patched = false;
+            store
+                .lists
+                .water_order(eye, &mut store.water_runs, &mut store.order_words);
+        };
+        if self.order_block.is_none() {
+            order_here(self);
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
         } else if self.lists.water_changed() {
             if self
@@ -3435,16 +3557,37 @@ impl ChunkBufferStore {
             {
                 self.water_patched = true;
             } else {
-                self.order_block = Some(block);
-                self.water_ordered_at = Instant::now();
-                self.water_patched = false;
-                self.lists
-                    .water_order(eye, &mut self.water_runs, &mut self.order_words);
+                order_here(self);
             }
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
         } else if self.lists.water_slots_moved {
             self.lists.water_reslot(&mut self.order_words);
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
+        }
+        if let Some(done) = self.water_worker.try_result() {
+            let t = sf::start();
+            if self
+                .lists
+                .water_apply(&done, &mut self.water_runs, &mut self.order_words)
+            {
+                self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
+            }
+            self.water_worker.spare = done.water;
+            sf::add_since("water/apply", t);
+        }
+        let due = self.water_ordered_at.elapsed() >= WATER_REORDER_EVERY;
+        let stale = self.order_block != Some(block) || self.water_patched;
+        if due && stale && !self.water_worker.busy && !self.lists.water_keys.is_empty() {
+            let t = sf::start();
+            self.order_block = Some(block);
+            self.water_ordered_at = Instant::now();
+            self.water_patched = false;
+            let spare = std::mem::take(&mut self.water_worker.spare);
+            let job = self
+                .lists
+                .water_snapshot(eye, &self.water_runs, &self.order_words, spare);
+            self.water_worker.start(job);
+            sf::add_since("water/snapshot", t);
         }
         sf::add_since("cull/water_order", t);
         let t = sf::start();
@@ -3803,6 +3946,7 @@ impl ChunkBufferStore {
 }
 
 /// Eternal: a section with water, for [`Lists::water_order`].
+#[derive(Clone, Copy)]
 struct WaterSection {
     distance: f64,
     arena: u16,
@@ -3811,6 +3955,134 @@ struct WaterSection {
     section: [i32; 3],
     /// Its column's slot and its section index, which find it again.
     key: (u32, i32),
+}
+
+/// Eternal: [`Lists::water_order`]'s order of `water`, listed in any order,
+/// as indices into it: farthest first, ties by key, so the same sections
+/// come out the same however they were listed (the worker's from the shown
+/// order, the full one from the lists); each after its touching farther
+/// ones ([`water_runs`]); and past [`MAX_ARENAS`] runs, each arena's as one
+/// run.
+fn water_order_indices(water: &[WaterSection]) -> Vec<u32> {
+    use eternal_core::slow_frames as sf;
+    let t = sf::start();
+    let mut by_distance: Vec<u32> = (0..water.len() as u32).collect();
+    by_distance.sort_unstable_by(|&a, &b| {
+        let (a, b) = (&water[a as usize], &water[b as usize]);
+        b.distance.total_cmp(&a.distance).then(a.key.cmp(&b.key))
+    });
+    let sorted: Vec<WaterSection> = by_distance.iter().map(|&i| water[i as usize]).collect();
+    sf::add_since("water/sort", t);
+    let t = sf::start();
+    let mut order = water_runs(&sorted);
+    sf::add_since("water/runs", t);
+    if runs_of(&sorted, &order).len() > MAX_ARENAS {
+        order.sort_by_key(|&i| sorted[i].arena);
+    }
+    order.into_iter().map(|i| by_distance[i]).collect()
+}
+
+/// Eternal: the words `water_order.comp` reads for sections in `order`, as
+/// `(arena, slot)`: the runs of one arena, their count, the slots; and the
+/// runs as `(arena, first, sections)`. The caller keeps the runs within
+/// [`MAX_ARENAS`].
+fn write_order(
+    order: impl Iterator<Item = (u16, u32)>,
+    runs: &mut Vec<(u16, u32, u32)>,
+    words: &mut Vec<u32>,
+) {
+    runs.clear();
+    words.clear();
+    words.resize(ORDER_HEADER_WORDS, 0);
+    for (i, (arena, slot)) in order.enumerate() {
+        match runs.last_mut() {
+            Some(run) if run.0 == arena => run.2 += 1,
+            _ => runs.push((arena, i as u32, 1)),
+        }
+        words.push(slot);
+    }
+    debug_assert!(runs.len() <= MAX_ARENAS);
+    for (i, &(_, first, len)) in runs.iter().take(MAX_ARENAS).enumerate() {
+        words[2 * i] = first;
+        words[2 * i + 1] = len;
+    }
+    words[2 * MAX_ARENAS] = runs.len() as u32;
+}
+
+/// Eternal: an order for the water thread to make
+/// ([`Lists::water_snapshot`]).
+struct WaterJob {
+    id: u64,
+    water: Vec<WaterSection>,
+}
+
+/// Eternal: a [`WaterJob`] done: its sections back, and their order as
+/// indices into them.
+struct WaterDone {
+    id: u64,
+    water: Vec<WaterSection>,
+    order: Vec<u32>,
+}
+
+impl WaterJob {
+    fn run(self) -> WaterDone {
+        let order = water_order_indices(&self.water);
+        WaterDone {
+            id: self.id,
+            water: self.water,
+            order,
+        }
+    }
+}
+
+/// Eternal: the thread that makes the water's order afresh, so the frame
+/// that wants it only copies the shown order's sections out and, a frame or
+/// so later, the result in ([`Lists::water_apply`]); made on the render
+/// thread it was about 0.6 ms at 3,200 water sections, the main 1% low cost
+/// flying over the sea. Its own thread rather than the meshing pool, which
+/// can be busy for longer than the order may wait; [`water_runs`]' scratch
+/// stays warm there too. Started on first use, it ends with its sender.
+#[derive(Default)]
+struct WaterWorker {
+    thread: Option<(
+        crossbeam_channel::Sender<WaterJob>,
+        crossbeam_channel::Receiver<WaterDone>,
+    )>,
+    /// An order is under way.
+    busy: bool,
+    /// The last order's sections, to fill again.
+    spare: Vec<WaterSection>,
+}
+
+const WATER_THREAD_GONE: &str = "the water order thread panicked";
+
+impl WaterWorker {
+    fn start(&mut self, job: WaterJob) {
+        let (jobs, _) = self.thread.get_or_insert_with(|| {
+            let (jobs, rx) = crossbeam_channel::unbounded::<WaterJob>();
+            let (tx, done) = crossbeam_channel::unbounded::<WaterDone>();
+            std::thread::Builder::new()
+                .name("water-order".into())
+                .spawn(move || {
+                    while let Ok(job) = rx.recv() {
+                        if tx.send(job.run()).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .expect("failed to spawn the water order thread");
+            (jobs, done)
+        });
+        jobs.send(job).expect(WATER_THREAD_GONE);
+        self.busy = true;
+    }
+
+    fn try_result(&mut self) -> Option<WaterDone> {
+        let (_, done) = self.thread.as_ref()?;
+        let done = eternal_core::util::try_recv_live(done, WATER_THREAD_GONE)?;
+        self.busy = false;
+        Some(done)
+    }
 }
 
 /// Eternal: `water` (sorted farthest first) in an order that keeps every
@@ -4771,6 +5043,155 @@ mod tests {
         let covered: u32 = runs.iter().map(|r| r.2).sum();
         assert_eq!(covered as usize, patched_slots.len());
         assert_eq!(words[2 * MAX_ARENAS] as usize, runs.len());
+    }
+
+    /// Eternal: six columns of four sections over two arenas, every other
+    /// section with water.
+    fn wet_lists() -> Lists {
+        let mut lists = Lists::default();
+        for x in 0..6 {
+            let pos = ChunkPos::new(x, x % 3);
+            let slot = lists.columns.slot_or_insert(pos);
+            for si in 0..4 {
+                let mut section = SectionAlloc::synthetic(pos, -64, si, (x % 2) as u16);
+                if (x + si) % 2 == 0 {
+                    section.translucent_index_count = 6;
+                }
+                lists.insert(slot, section);
+            }
+        }
+        lists
+    }
+
+    /// Eternal: what `dispatch_cull` does each frame to the shown water
+    /// order: sections listed or dropped patched in, moved slots refreshed.
+    fn keep_shown(
+        lists: &mut Lists,
+        eye: DVec3,
+        runs: &mut Vec<(u16, u32, u32)>,
+        words: &mut Vec<u32>,
+    ) {
+        if lists.water_changed() {
+            assert!(lists.water_patch(eye, runs, words));
+        } else if lists.water_slots_moved {
+            lists.water_reslot(words);
+        }
+    }
+
+    /// Eternal: the shown water order holds every listed section with water
+    /// once, at its current slot, in runs of its current arena that cover
+    /// it all.
+    fn shown_order_holds(lists: &Lists, runs: &[(u16, u32, u32)], words: &[u32]) {
+        let slots = &words[ORDER_HEADER_WORDS..];
+        assert_eq!(slots.len(), lists.water_keys.len());
+        assert_eq!(words[2 * MAX_ARENAS] as usize, runs.len());
+        let mut at = 0;
+        for (i, &(arena, first, len)) in runs.iter().enumerate() {
+            assert_eq!((words[2 * i], words[2 * i + 1], first), (first, len, at));
+            for p in first..first + len {
+                let key = lists.water_keys[p as usize];
+                assert_eq!(lists.water_slot(key), (arena, slots[p as usize]));
+            }
+            at += len;
+        }
+        assert_eq!(at as usize, slots.len());
+        let mut listed: Vec<(u32, i32)> = lists
+            .segments
+            .iter()
+            .flat_map(|s| &s.metas)
+            .filter(|m| m.translucent_index_count != 0)
+            .map(|m| (m.column, m.section as i32))
+            .collect();
+        listed.sort();
+        let mut shown = lists.water_keys.clone();
+        shown.sort();
+        assert_eq!(shown, listed);
+    }
+
+    /// Eternal: the order the water thread makes from a snapshot of the
+    /// shown one is the order made here, and one made here meanwhile drops
+    /// it.
+    #[test]
+    fn water_order_off_thread_matches_the_full_one() {
+        let mut lists = wet_lists();
+        let (mut runs, mut words) = (Vec::new(), Vec::new());
+        lists.water_order(DVec3::new(20.0, 0.0, 8.0), &mut runs, &mut words);
+        let eye = DVec3::new(-30.0, -40.0, 70.0);
+        let mut worker = WaterWorker::default();
+        worker.start(lists.water_snapshot(eye, &runs, &words, Vec::new()));
+        let started = Instant::now();
+        let done = loop {
+            if let Some(done) = worker.try_result() {
+                break done;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::yield_now();
+        };
+        assert!(!worker.busy);
+        assert!(lists.water_apply(&done, &mut runs, &mut words));
+        shown_order_holds(&lists, &runs, &words);
+        let keys = lists.water_keys.clone();
+        let (mut fresh_runs, mut fresh) = (Vec::new(), Vec::new());
+        lists.water_order(eye, &mut fresh_runs, &mut fresh);
+        assert_eq!(runs, fresh_runs);
+        assert_eq!(words, fresh);
+        assert_eq!(keys, lists.water_keys);
+
+        let done = lists.water_snapshot(eye, &runs, &words, Vec::new()).run();
+        lists.water_order(eye, &mut runs, &mut words);
+        let before = words.clone();
+        assert!(!lists.water_apply(&done, &mut runs, &mut words));
+        assert_eq!(words, before);
+    }
+
+    /// Eternal: sections that come and go while the water thread works,
+    /// and slots that move, are all in the order it puts in place: those
+    /// patched in first, the rest in its order.
+    #[test]
+    fn water_order_off_thread_keeps_what_changed_meanwhile() {
+        let mut lists = wet_lists();
+        let (mut runs, mut words) = (Vec::new(), Vec::new());
+        let eye = DVec3::new(20.0, 0.0, 8.0);
+        lists.water_order(eye, &mut runs, &mut words);
+        let done = lists.water_snapshot(eye, &runs, &words, Vec::new()).run();
+        // A column gone, and its slot taken by a new one with water at the
+        // same section indices.
+        let gone_pos = ChunkPos::new(4, 1);
+        let gone = lists.columns.slot(&gone_pos).unwrap();
+        lists.remove_sections(gone, |_| false);
+        lists.columns.remove(&gone_pos);
+        keep_shown(&mut lists, eye, &mut runs, &mut words);
+        let pos = ChunkPos::new(9, 1);
+        let slot = lists.columns.slot_or_insert(pos);
+        assert_eq!(slot, gone);
+        for si in 0..4 {
+            let mut section = SectionAlloc::synthetic(pos, -64, si, 1);
+            section.translucent_index_count = 6;
+            lists.insert(slot, section);
+        }
+        keep_shown(&mut lists, eye, &mut runs, &mut words);
+        // A section moved arena, and slots moved by sorting from elsewhere.
+        let moved_pos = ChunkPos::new(2, 2);
+        let moved_slot = lists.columns.slot(&moved_pos).unwrap();
+        let dropped = lists.remove_sections(moved_slot, |s| s.section_index != 0);
+        let mut moved = SectionAlloc::synthetic(moved_pos, -64, 0, 1);
+        moved.translucent_index_count = dropped[0].translucent_index_count;
+        lists.insert(moved_slot, moved);
+        lists.sort_step(DVec3::new(-200.0, 0.0, 0.0));
+        lists.sort_step(DVec3::new(-200.0, 0.0, 0.0));
+        keep_shown(&mut lists, eye, &mut runs, &mut words);
+        shown_order_holds(&lists, &runs, &words);
+
+        assert!(lists.water_apply(&done, &mut runs, &mut words));
+        shown_order_holds(&lists, &runs, &words);
+        assert!(lists.water_keys[..4].iter().all(|k| k.0 == slot));
+        let kept: Vec<(u32, i32)> = done
+            .order
+            .iter()
+            .map(|&s| done.water[s as usize].key)
+            .filter(|k| k.0 != gone)
+            .collect();
+        assert_eq!(lists.water_keys[4..], kept[..]);
     }
 
     /// Eternal: a section re-meshed into its arena keeps its slot, so the
