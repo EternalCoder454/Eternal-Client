@@ -57,8 +57,18 @@ if [ -f "${DATA_DIR}/icon.svg" ]; then
 fi
 install -m 644 "$ICON_SRC" "$ICON_DIR/eternal-client.svg"
 # An absolute Exec path, so the menu entry works without ~/.local/bin on PATH.
-sed "s|^Exec=eternal-client|Exec=${BIN_DIR}/eternal-client|" packaging/eternal/eternal-client.desktop \
-  > "$APP_DIR/eternal-client.desktop"
+# The path quoted as the desktop entry spec asks, so a home folder with
+# spaces, quotes or & still launches (sed broke on | and &).
+EXEC_PATH="${BIN_DIR}/eternal-client" awk 'BEGIN {
+        p = ENVIRON["EXEC_PATH"]; q = ""
+        for (i = 1; i <= length(p); i++) {
+            c = substr(p, i, 1)
+            if (c == "\"" || c == "`" || c == "$" || c == "\\") q = q "\\"
+            q = q c
+        }
+    }
+    /^Exec=eternal-client/ { sub(/^Exec=eternal-client/, ""); print "Exec=\"" q "\"" $0; next }
+    { print }' packaging/eternal/eternal-client.desktop >"$APP_DIR/eternal-client.desktop"
 chmod 644 "$APP_DIR/eternal-client.desktop"
 
 command -v update-desktop-database >/dev/null && update-desktop-database "$APP_DIR" || true

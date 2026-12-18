@@ -132,8 +132,18 @@ fi
 mkdir -p "$bin" "$apps" "$icons"
 install -m755 "$here/eternal-client" "$bin/eternal-client"
 install -m644 "$here/eternal-client.svg" "$icons/eternal-client.svg"
-sed "s|^Exec=eternal-client|Exec=$bin/eternal-client|" "$here/eternal-client.desktop" \
-    >"$apps/eternal-client.desktop"
+# The path quoted as the desktop entry spec asks, so a home folder with
+# spaces, quotes or & still launches (sed broke on | and &).
+EXEC_PATH="$bin/eternal-client" awk 'BEGIN {
+        p = ENVIRON["EXEC_PATH"]; q = ""
+        for (i = 1; i <= length(p); i++) {
+            c = substr(p, i, 1)
+            if (c == "\"" || c == "`" || c == "$" || c == "\\") q = q "\\"
+            q = q c
+        }
+    }
+    /^Exec=eternal-client/ { sub(/^Exec=eternal-client/, ""); print "Exec=\"" q "\"" $0; next }
+    { print }' "$here/eternal-client.desktop" >"$apps/eternal-client.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$apps" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$(dirname "$(dirname "$icons")")" || true
 # What the launcher and the game it downloads need besides glibc; desktop
