@@ -153,6 +153,11 @@ fn expand(text: &str, macros: &BTreeMap<String, String>) -> String {
         if expanded == text {
             break;
         }
+        // Eternal: a macro naming itself more than once (`A A`) doubles the
+        // text each round; past any real condition, stop expanding.
+        if expanded.len() > 64 * 1024 {
+            break;
+        }
         text = expanded.into_owned();
     }
     text
@@ -211,6 +216,16 @@ pub fn dimension_folder(dimensions: &BTreeMap<String, String>, dimension: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Eternal: a macro that multiplies itself stops growing, rather than
+    /// filling memory over its eight rounds.
+    #[test]
+    fn self_multiplying_macros_stay_small() {
+        let macros = BTreeMap::from([("A".to_owned(), "A A A A A A A A A A A A".to_owned())]);
+        assert!(expand("A", &macros).len() < 2 * 1024 * 1024);
+        // And the condition that uses it is refused, not a crash.
+        assert!(!condition("A", &macros));
+    }
 
     fn parse(text: &str) -> BTreeMap<String, String> {
         parse_ordered(text).into_iter().collect()

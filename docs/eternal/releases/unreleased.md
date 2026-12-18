@@ -1,3 +1,4 @@
 - **Steadier while flying or loading chunks:** chunk-building threads no longer interrupt the game when they wake, and the check for which water and glass to re-sort looks only along your path.
 - **Busy lobbies about 6% faster, with steadier frames:** the threads that pose mobs and players no longer wait on each other for shared lookups.
 - **Fewer crashes from broken servers:** a damaged or malformed chunk packet from a 26.3 or older server is now refused instead of crashing the game, and one bad packet can no longer leave the connection in a state that crashes later.
+- **Broken or hostile packs can't crash the game:** an entity animation or shader pack expression nested thousands deep, or a shader pack macro that multiplies itself, is now refused with a warning instead of crashing or filling memory.

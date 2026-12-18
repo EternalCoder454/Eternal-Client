@@ -1056,7 +1056,14 @@ struct Parser<'a, 'b> {
     /// Eternal: the first op a fold may take in; a jump lands at or past
     /// it, so a fold must not reach back over where one lands.
     fold_floor: usize,
+    /// Eternal: how deep the recursive descent is, capped at `MAX_NESTING`
+    /// so a pack's runaway parentheses are refused rather than overflowing
+    /// the thread's stack (which ends the process).
+    nesting: usize,
 }
+
+/// Eternal: far past any real pack (Fresh Animations nests about 15).
+const MAX_NESTING: usize = 100;
 
 impl Parser<'_, '_> {
     fn peek_sym(&self) -> Option<&'static str> {
@@ -1234,6 +1241,16 @@ impl Parser<'_, '_> {
     }
 
     fn unary(&mut self) -> Result<(), String> {
+        if self.nesting >= MAX_NESTING {
+            return Err("nested too deep".into());
+        }
+        self.nesting += 1;
+        let parsed = self.unary_inner();
+        self.nesting -= 1;
+        parsed
+    }
+
+    fn unary_inner(&mut self) -> Result<(), String> {
         if self.eat("-") {
             self.unary()?;
             if !self.fold(1, |a| -a[0]) {
@@ -1466,6 +1483,7 @@ fn compile_expr(src: &str, scope: &mut Scope) -> Result<Vec<Op>, String> {
         max_depth: 0,
         scope,
         fold_floor: 0,
+        nesting: 0,
     };
     p.or()?;
     if p.at != p.toks.len() {
@@ -2344,6 +2362,218 @@ mod tests {
         };
         let code = compile_expr(src, &mut scope).unwrap_or_else(|e| panic!("{src}: {e}"));
         run(&code, inputs, &[], &[], &mut 7, &mut [0.0; STACK])
+    }
+
+    /// Eternal: pack expressions come in every shape; random token runs
+    /// (deep nesting, missing arguments, stray operators, part and variable
+    /// reads) either compile and run with the stack in bounds or are
+    /// refused, never panic. `run` reads its stack unchecked, trusting the
+    /// compiler's depth count, so this also checks that count.
+    #[test]
+    fn random_expressions_compile_or_are_refused() {
+        const ATOMS: &[&str] = &[
+            "1",
+            "0.5",
+            "-2",
+            "1e3",
+            "pi",
+            "true",
+            "false",
+            "limb_swing",
+            "age",
+            "head_yaw",
+            "is_hurt",
+            "head.rx",
+            "body.ty",
+            "var.a",
+            "varb.b",
+            "this.rx",
+            "nbt(x, raw:y)",
+            "missing.rx",
+            "",
+            "(",
+            ")",
+            ",",
+        ];
+        const OPS: &[&str] = &[
+            "+", "-", "*", "/", "%", "!", "==", "!=", "<", "<=", ">", ">=", "&&", "||", "?", ":",
+        ];
+        const FUNCS: &[&str] = &[
+            "sin", "cos", "tan", "asin", "acos", "atan", "torad", "todeg", "min", "max", "clamp",
+            "abs", "floor", "ceil", "round", "signum", "sqrt", "exp", "log", "pow", "frac",
+            "wraprad", "wrapdeg", "fmod", "lerp", "random", "if", "ifb", "between", "equals", "in",
+            "mth_sin", "mth_cos", "rem", "nope",
+        ];
+        struct Rng(u32);
+        impl Rng {
+            fn next(&mut self) -> usize {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 17;
+                self.0 ^= self.0 << 5;
+                self.0 as usize
+            }
+        }
+        /// A random expression, nested up to `depth`: mostly well formed,
+        /// with wrong argument counts now and then.
+        fn expr(r: &mut Rng, depth: u32, out: &mut String) {
+            let leaf = depth == 0 || r.next() % 4 == 0;
+            match if leaf { 0 } else { 1 + r.next() % 4 } {
+                0 => out.push_str(ATOMS[r.next() % (ATOMS.len() - 4)]),
+                1 => {
+                    out.push_str(["-", "!", ""][r.next() % 3]);
+                    out.push('(');
+                    expr(r, depth - 1, out);
+                    out.push(')');
+                }
+                2 => {
+                    expr(r, depth - 1, out);
+                    out.push_str(OPS[r.next() % (OPS.len() - 2)]);
+                    expr(r, depth - 1, out);
+                }
+                3 => {
+                    expr(r, depth - 1, out);
+                    out.push('?');
+                    expr(r, depth - 1, out);
+                    out.push(':');
+                    expr(r, depth - 1, out);
+                }
+                _ => {
+                    out.push_str(FUNCS[r.next() % FUNCS.len()]);
+                    out.push('(');
+                    for i in 0..r.next() % 6 {
+                        if i > 0 {
+                            out.push(',');
+                        }
+                        expr(r, depth - 1, out);
+                    }
+                    out.push(')');
+                }
+            }
+        }
+        let mut r = Rng(0x9e37_79b9);
+        let pig = bake_pig_model();
+        let mut compiled = 0;
+        for i in 0..40_000 {
+            let mut src = String::new();
+            let depth = 1 + r.next() as u32 % 12;
+            expr(&mut r, depth, &mut src);
+            // A quarter damaged: a character dropped or one of the tokens
+            // spliced in somewhere.
+            if i % 4 == 0 && !src.is_empty() {
+                let at = r.next() % src.len();
+                if src.is_char_boundary(at) && src.is_char_boundary(at + 1) {
+                    if r.next() % 2 == 0 {
+                        src.remove(at);
+                    } else {
+                        src.insert_str(at, OPS[r.next() % OPS.len()]);
+                    }
+                }
+            }
+            let mut touched = Vec::new();
+            let mut vars = HashMap::new();
+            let resolve = |name: &str| cem::resolve_part(&pig.parts, name);
+            let mut scope = Scope {
+                resolve: &resolve,
+                touched: &mut touched,
+                vars: &mut vars,
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Ok(code) = compile_expr(&src, &mut scope) {
+                    let var_values = vec![0.0; scope.vars.len()];
+                    let parts = vec![
+                        PartState {
+                            rot: Vec3::ZERO,
+                            pos: Vec3::ZERO,
+                            scale: Vec3::ONE,
+                            visible: true,
+                            dirty: 0,
+                        };
+                        scope.touched.len()
+                    ];
+                    run(
+                        &code,
+                        &Inputs::default(),
+                        &var_values,
+                        &parts,
+                        &mut 7,
+                        &mut [0.0; STACK],
+                    );
+                    true
+                } else {
+                    false
+                }
+            }));
+            match result {
+                Ok(true) => compiled += 1,
+                Ok(false) => {}
+                Err(_) => panic!("panicked on {src:?}"),
+            }
+        }
+        // Enough of them compile that the run half is exercised.
+        assert!(compiled > 1_000, "only {compiled} compiled");
+
+        // Chains around the stack's size, each shape keeping more values
+        // live: they run within it or are refused as too deep.
+        let shapes: [(&str, &str, &str); 5] = [
+            ("1+(", "1", ")"),
+            ("max(1,", "2", ")"),
+            ("clamp(1,2,", "3", ")"),
+            ("lerp(0.5,head.rx,", "body.ty", ")"),
+            ("true?1:(", "0", ")"),
+        ];
+        let mut refused = 0;
+        for (open, leaf, close) in shapes {
+            for n in 1..=80 {
+                let src = format!("{}{leaf}{}", open.repeat(n), close.repeat(n));
+                let mut touched = Vec::new();
+                let mut vars = HashMap::new();
+                let resolve = |name: &str| cem::resolve_part(&pig.parts, name);
+                let mut scope = Scope {
+                    resolve: &resolve,
+                    touched: &mut touched,
+                    vars: &mut vars,
+                };
+                match compile_expr(&src, &mut scope) {
+                    Ok(code) => {
+                        let parts = vec![
+                            PartState {
+                                rot: Vec3::ZERO,
+                                pos: Vec3::ZERO,
+                                scale: Vec3::ONE,
+                                visible: true,
+                                dirty: 0,
+                            };
+                            scope.touched.len()
+                        ];
+                        run(
+                            &code,
+                            &Inputs::default(),
+                            &[],
+                            &parts,
+                            &mut 7,
+                            &mut [0.0; STACK],
+                        );
+                    }
+                    Err(_) => refused += 1,
+                }
+            }
+        }
+        assert!(refused > 0, "no chain reached the stack's size");
+
+        // Nesting far past any stack: refused, not a stack overflow in the
+        // recursive parser (which would end the process, not panic).
+        for (open, close) in [("(", ")"), ("-", ""), ("!", ""), ("sin(", ")")] {
+            let src = format!("{}1{}", open.repeat(200_000), close.repeat(200_000));
+            let mut touched = Vec::new();
+            let mut vars = HashMap::new();
+            let resolve = |_: &str| None;
+            let mut scope = Scope {
+                resolve: &resolve,
+                touched: &mut touched,
+                vars: &mut vars,
+            };
+            assert!(compile_expr(&src, &mut scope).is_err(), "{open}");
+        }
     }
 
     #[test]

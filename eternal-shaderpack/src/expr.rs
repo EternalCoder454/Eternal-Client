@@ -108,10 +108,16 @@ impl Expr {
     /// Parses `text`, numbering its `smooth` calls from `smooth_slots`.
     pub fn parse(text: &str, smooth_slots: &mut usize) -> Result<Self, ExprError> {
         let tokens = lex(text)?;
+        // Eternal: a long operator chain parses in a loop but makes a tree
+        // as deep, which evaluating and dropping walk recursively.
+        if tokens.len() > MAX_TOKENS {
+            return Err(ExprError(format!("longer than {MAX_TOKENS} tokens")));
+        }
         let mut parser = Parser {
             tokens,
             at: 0,
             smooth_slots,
+            nesting: 0,
         };
         let expr = parser.or()?;
         match parser.tokens.get(parser.at) {
@@ -370,7 +376,16 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     at: usize,
     smooth_slots: &'a mut usize,
+    /// Eternal: how deep the recursive descent is, capped at `MAX_NESTING`:
+    /// parsing, evaluating and dropping the tree all recurse, and a stack
+    /// overflow ends the process.
+    nesting: usize,
 }
+
+/// Eternal: far past any pack's expressions.
+const MAX_NESTING: usize = 100;
+/// Eternal: packs' longest are a few hundred.
+const MAX_TOKENS: usize = 2048;
 
 impl Parser<'_> {
     fn eat(&mut self, op: &str) -> bool {
@@ -446,6 +461,16 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Result<Expr, ExprError> {
+        if self.nesting >= MAX_NESTING {
+            return Err(ExprError("nested too deep".into()));
+        }
+        self.nesting += 1;
+        let parsed = self.unary_inner();
+        self.nesting -= 1;
+        parsed
+    }
+
+    fn unary_inner(&mut self) -> Result<Expr, ExprError> {
         if self.eat("-") {
             Ok(Expr::Neg(Box::new(self.unary()?)))
         } else if self.eat("!") {
@@ -566,6 +591,21 @@ mod tests {
 
     fn eval(text: &str) -> Value {
         eval_with(text, &[])
+    }
+
+    /// Eternal: runaway nesting or chains are refused, not a stack
+    /// overflow (which ends the process); the longest allowed chain still
+    /// evaluates and drops.
+    #[test]
+    fn runaway_expressions_are_refused() {
+        let mut slots = 0;
+        for (open, close) in [("(", ")"), ("-", ""), ("!", ""), ("abs(", ")")] {
+            let text = format!("{}1{}", open.repeat(200_000), close.repeat(200_000));
+            assert!(Expr::parse(&text, &mut slots).is_err(), "{open}");
+        }
+        assert!(Expr::parse(&"1+".repeat(200_000), &mut slots).is_err());
+        let longest = format!("{}1", "1+".repeat((MAX_TOKENS - 1) / 2));
+        assert_eq!(eval(&longest), Value::Int((MAX_TOKENS as i32 - 1) / 2 + 1));
     }
 
     #[test]
