@@ -35,6 +35,10 @@ macro_rules! handle_type {
     };
 }
 
+/// Eternal: images this big or bigger get a memory allocation of their own
+/// (see `Texture::try_new_as`).
+const DEDICATED_IMAGE_BYTES: u64 = 16 << 20;
+
 handle_type!(
     BindGroupLayout(vk::DescriptorSetLayout),
     destroy_descriptor_set_layout
@@ -220,6 +224,16 @@ impl Device {
     /// Eternal: live allocations summed by name, largest first, then the
     /// memory blocks' total capacity (F3's video memory card, and test
     /// builds' GPU report).
+    /// Eternal: see `Allocator::release_empty_blocks`.
+    pub fn release_empty_blocks(&self) -> u64 {
+        self.allocator().release_empty_blocks()
+    }
+
+    /// Eternal: see `Allocator::block_usage`.
+    pub fn block_usage(&self) -> Vec<(usize, usize, u64, u64, String)> {
+        self.allocator().block_usage()
+    }
+
     pub fn allocation_summary(&self) -> (Vec<(String, u64, usize)>, u64) {
         let report = self.allocator().generate_report();
         let mut by_name = std::collections::HashMap::<String, (u64, usize)>::new();
@@ -749,13 +763,23 @@ impl Texture {
             .raw
             .create_image(&info, None)
             .map_err(|error| format!("failed to create image {label}: {error}"))?;
+        // Eternal: a big image gets memory of its own, which goes back to
+        // the driver when it is destroyed. In a shared block, a small image
+        // placed beside it (the title panorama's 1x1 stand-in, made while
+        // the real one still lived) kept the whole block once it was freed.
+        let requirements = device.raw.get_image_memory_requirements(raw);
+        let scheme = if requirements.size >= DEDICATED_IMAGE_BYTES {
+            AllocationScheme::DedicatedImage(raw)
+        } else {
+            AllocationScheme::GpuAllocatorManaged
+        };
         let allocation = match allocate(
             device,
             label,
-            device.raw.get_image_memory_requirements(raw),
+            requirements,
             pomme_gpu_allocator::MemoryLocation::GpuOnly,
             false,
-            AllocationScheme::GpuAllocatorManaged,
+            scheme,
         ) {
             Ok(allocation) => allocation,
             Err(error) => {

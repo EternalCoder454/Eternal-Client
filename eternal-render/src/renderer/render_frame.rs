@@ -56,6 +56,27 @@ impl Renderer {
         eternal_core::slow_frames::lap_render("reclaim/chunks");
         // Eternal: likewise the skins and heads no longer drawn.
         self.retired.tick(&self.ctx.device);
+        // Eternal: memory blocks left empty are given back every
+        // `RELEASE_EMPTY_EVERY`; between times the allocator keeps one per
+        // memory type, so memory freed and taken again soon doesn't stall.
+        thread_local! {
+            static LAST_RELEASE: std::cell::Cell<Option<std::time::Instant>> =
+                const { std::cell::Cell::new(None) };
+        }
+        const RELEASE_EMPTY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+        let now = std::time::Instant::now();
+        if LAST_RELEASE
+            .get()
+            .is_none_or(|at| now - at >= RELEASE_EMPTY_EVERY)
+        {
+            if LAST_RELEASE.get().is_some() {
+                let released = self.ctx.device.release_empty_blocks();
+                if released > 0 {
+                    tracing::debug!("Gave back {} MiB of empty memory blocks", released >> 20);
+                }
+            }
+            LAST_RELEASE.set(Some(now));
+        }
         eternal_core::slow_frames::lap_render("reclaim/retired");
         // Eternal: the glowing outline's and the post chains' screen-size
         // targets go once unused for a while, before this frame records.

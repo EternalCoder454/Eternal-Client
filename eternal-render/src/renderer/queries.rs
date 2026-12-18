@@ -33,6 +33,14 @@ impl Renderer {
         for (name, bytes, count) in summary.iter().take(40) {
             out.push_str(&format!("{:9.2} MiB  {count:5}  {name}\n", mib(*bytes)));
         }
+        out.push_str("blocks: type heap size used largest\n");
+        for (kind, heap, size, used, largest) in self.ctx.device.block_usage() {
+            out.push_str(&format!(
+                "  {kind:2} {heap} {:8.2} {:8.2}  {largest}\n",
+                mib(size),
+                mib(used)
+            ));
+        }
         std::fs::write(path, out).ok();
         true
     }

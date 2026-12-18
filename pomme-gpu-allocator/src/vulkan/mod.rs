@@ -947,6 +947,31 @@ impl Allocator {
         Ok(())
     }
 
+    /// Eternal: destroys every empty general block, the spare `free` keeps
+    /// included, returning the bytes given back. The spare saves a stall
+    /// when memory is freed and taken again soon; one left empty long (the
+    /// title panorama's, a whole block, once in game) only holds memory.
+    pub fn release_empty_blocks(&mut self) -> u64 {
+        let mut released = 0;
+        for memory_type in &mut self.memory_types {
+            for slot in &mut memory_type.memory_blocks {
+                let empty = slot.as_ref().is_some_and(|block| {
+                    block.sub_allocator.supports_general_allocations()
+                        && block.sub_allocator.is_empty()
+                });
+                if !empty {
+                    continue;
+                }
+                if let Some(block) = slot.take() {
+                    released += block.size;
+                    memory_type.active_general_blocks -= 1;
+                    block.destroy(&self.device);
+                }
+            }
+        }
+        released
+    }
+
     pub fn rename_allocation(&mut self, allocation: &mut Allocation, name: &str) -> Result<()> {
         allocation.name = Some(name.into());
 
@@ -1039,6 +1064,32 @@ impl Allocator {
             total_allocated_bytes,
             total_capacity_bytes,
         }
+    }
+
+    /// Eternal: every memory block as (memory type index, heap index,
+    /// block size, bytes allocated in it, its largest allocation's name),
+    /// to see where blocks sit partly empty.
+    pub fn block_usage(&self) -> Vec<(usize, usize, u64, u64, String)> {
+        let mut out = Vec::new();
+        for memory_type in &self.memory_types {
+            for block in memory_type.memory_blocks.iter().flatten() {
+                let allocations = block.sub_allocator.report_allocations();
+                let used = allocations.iter().map(|a| a.size).sum();
+                let largest = allocations
+                    .iter()
+                    .max_by_key(|a| a.size)
+                    .map(|a| a.name.clone())
+                    .unwrap_or_default();
+                out.push((
+                    memory_type.memory_type_index,
+                    memory_type.heap_index,
+                    block.size,
+                    used,
+                    largest,
+                ));
+            }
+        }
+        out
     }
 
     /// Current total capacity of memory blocks allocated on the device, in
