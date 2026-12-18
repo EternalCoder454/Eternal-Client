@@ -82,6 +82,14 @@ impl ServerProcess {
         // gets must not depend on the client's working directory.
         let world_dir = std::path::absolute(&spec.world_dir)
             .map_err(|e| format!("{}: {e}", spec.world_dir.display()))?;
+        // Eternal: the server is handed its world as `../..` from its
+        // folder plus the world's name. A symlinked world (or saves folder)
+        // made `..` leave through the link's target, where the name means
+        // nothing, so the server made a fresh world there. The real path
+        // keeps both halves on the same side. Windows resolves `..` by the
+        // path's text, so a junction there needs nothing.
+        #[cfg(unix)]
+        let world_dir = world_dir.canonicalize().unwrap_or(world_dir);
         let spec = &LaunchSpec {
             world_dir,
             server_file: std::path::absolute(&spec.server_file).unwrap_or(spec.server_file.clone()),
