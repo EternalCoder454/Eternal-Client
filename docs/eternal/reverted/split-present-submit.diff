@@ -1,0 +1,128 @@
+diff --git a/eternal-render/src/renderer/render_frame.rs b/eternal-render/src/renderer/render_frame.rs
+index 68f336b7..d6561601 100644
+--- a/eternal-render/src/renderer/render_frame.rs
++++ b/eternal-render/src/renderer/render_frame.rs
+@@ -642,6 +642,12 @@ impl Renderer {
+                     true
+                 });
+ 
++        // Eternal: what comes before draws into images of the client's own;
++        // from here on the frame draws into the swapchain image, so only
++        // this part waits for it (`Frames::split`).
++        let encoder = self.frames.split(encoder)?;
++        eternal_core::slow_frames::lap_render("split");
++
+         // Depth kept past the pass: distant terrain draws against it in
+         // passes of its own, then the frame goes on.
+         let mut pass = encoder.begin_render_pass(
+diff --git a/eternal-rhi/src/vulkan/mod.rs b/eternal-rhi/src/vulkan/mod.rs
+index f5ec81fa..11e29581 100644
+--- a/eternal-rhi/src/vulkan/mod.rs
++++ b/eternal-rhi/src/vulkan/mod.rs
+@@ -2408,6 +2408,11 @@ fn color_blend_attachment(
+ /// does all of this itself.
+ pub struct Frames {
+     command_buffers: [vk::CommandBuffer; MAX_FRAMES_IN_FLIGHT],
++    /// Eternal: each frame's second command buffer, which [`Self::split`]
++    /// moves recording to: only it waits for the swapchain image.
++    present_buffers: [vk::CommandBuffer; MAX_FRAMES_IN_FLIGHT],
++    /// Whether this frame's recording was split.
++    split: bool,
+     image_available: [vk::Semaphore; MAX_FRAMES_IN_FLIGHT],
+     in_flight: [vk::Fence; MAX_FRAMES_IN_FLIGHT],
+     /// One per swapchain image, since an image's present waits on its own.
+@@ -2432,10 +2437,14 @@ impl Frames {
+             ..Default::default()
+         };
+         let mut command_buffers = [vk::CommandBuffer::default(); MAX_FRAMES_IN_FLIGHT];
++        let mut present_buffers = [vk::CommandBuffer::default(); MAX_FRAMES_IN_FLIGHT];
+         unsafe {
+             device
+                 .raw
+-                .allocate_command_buffers(&alloc_info, &mut command_buffers)?
++                .allocate_command_buffers(&alloc_info, &mut command_buffers)?;
++            device
++                .raw
++                .allocate_command_buffers(&alloc_info, &mut present_buffers)?;
+         };
+         let fence_info = vk::FenceCreateInfo {
+             flags: vk::FenceCreateFlags::Signaled,
+@@ -2450,6 +2459,8 @@ impl Frames {
+             .expect("one per frame");
+         Ok(Self {
+             command_buffers,
++            present_buffers,
++            split: false,
+             image_available,
+             in_flight,
+             render_finished: create_semaphores(&device.raw, image_count)?,
+@@ -2499,8 +2510,9 @@ impl Frames {
+     }
+ 
+     /// Starts recording the frame, once its image is acquired.
+-    pub fn begin(&self, device: &Device) -> Result<CommandEncoder, vk::Error> {
++    pub fn begin(&mut self, device: &Device) -> Result<CommandEncoder, vk::Error> {
+         device.raw.reset_fences(&[self.in_flight[self.index]])?;
++        self.split = false;
+         let cmd = self.command_buffers[self.index];
+         cmd.reset(vk::CommandBufferResetFlags::empty())?;
+         cmd.begin(&vk::CommandBufferBeginInfo {
+@@ -2510,6 +2522,25 @@ impl Frames {
+         Ok(CommandEncoder::new(cmd))
+     }
+ 
++    /// Eternal: ends the frame's first part (`encoder`) and goes on in a
++    /// second, for the passes that draw into the swapchain image. Submitted
++    /// together, only the second waits for the image: a semaphore wait
++    /// holds back every colour write of its batch, so one batch kept a
++    /// shader pack's whole scene waiting for the compositor to hand the
++    /// image back (at 4K under Complementary, frames that drew in 4.2 ms of
++    /// GPU time took 8).
++    pub fn split(&mut self, encoder: CommandEncoder) -> Result<CommandEncoder, vk::Error> {
++        encoder.cmd.end()?;
++        self.split = true;
++        let cmd = self.present_buffers[self.index];
++        cmd.reset(vk::CommandBufferResetFlags::empty())?;
++        cmd.begin(&vk::CommandBufferBeginInfo {
++            flags: vk::CommandBufferUsageFlags::OneTimeSubmit,
++            ..Default::default()
++        })?;
++        Ok(CommandEncoder::new(cmd))
++    }
++
+     /// Submits the frame and presents `image` once it's drawn, then moves on
+     /// to the next frame. With present wait, the present carries an id for
+     /// [`Self::pace`] to wait on.
+@@ -2528,6 +2559,7 @@ impl Frames {
+         self.low_latency
+             .submit(raw, swapchain.handle, next_id, false);
+         let render_finished = self.render_finished[image as usize];
++        let first = self.command_buffers[self.index].handle();
+         let submit_info = vk::SubmitInfo {
+             wait_semaphore_count: 1,
+             wait_semaphores: &self.image_available[self.index],
+@@ -2538,9 +2570,21 @@ impl Frames {
+             signal_semaphores: &render_finished,
+             ..Default::default()
+         };
+-        queues
+-            .graphics
+-            .submit(&[submit_info], self.in_flight[self.index])?;
++        let unwaited = vk::SubmitInfo {
++            command_buffer_count: 1,
++            command_buffers: &first,
++            ..Default::default()
++        };
++        if self.split {
++            queues
++                .graphics
++                .submit(&[unwaited, submit_info], self.in_flight[self.index])?;
++        } else {
++            queues
++                .graphics
++                .submit(&[submit_info], self.in_flight[self.index])?;
++        }
++        self.split = false;
+         self.low_latency
+             .submit(raw, swapchain.handle, next_id, true);
+ 

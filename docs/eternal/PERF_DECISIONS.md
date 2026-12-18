@@ -893,6 +893,22 @@ why they were not done:
   in rotated models and HD water. Not worth a format change that every
   shader pack path reads.
 
+## Two submits a frame, only the second waiting for the image (dropped, 2026-12-18)
+
+At 4K under Complementary (`site_singleplayer_pack`), a quarter of frames
+took over 7 ms, almost all of it in `frames.wait`, while each frame's GPU
+stamps still summed to 4.2 ms: the GPU sat idle between frames. The frame's
+one submit waits on the acquire semaphore at `COLOR_ATTACHMENT_OUTPUT`, which
+holds back every colour write in the batch, the pack's gbuffer and
+composite passes included. `Frames::split` ended the first command buffer
+before the swapchain pass and submitted both in one `vkQueueSubmit`, only
+the second waiting.
+
+Measured interleaved, three pairs: 202/228/229 fps (1% low 104/123/183)
+with the split against 209/228/229 (99/180/187) without. Run-to-run swings
+dwarf any difference; GPU time stayed 4.24 ms. The gaps don't come from
+the image wait. Diff: `reverted/split-present-submit.diff`.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:
