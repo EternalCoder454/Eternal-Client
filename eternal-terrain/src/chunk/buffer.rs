@@ -123,6 +123,10 @@ const CULL_BINDINGS: &[rhi::BindGroupLayoutEntry] = &[
 /// length per run, then the run count. Runs share the translucent count
 /// buffer's per-arena draw counts, so there are as many at most.
 const ORDER_HEADER_WORDS: usize = 2 * MAX_ARENAS + 1;
+
+/// Eternal: how often at most the water's back-to-front order is made
+/// afresh; changes in between are patched in (`ChunkLists::water_patch`).
+const WATER_REORDER_EVERY: Duration = Duration::from_millis(50);
 /// A draw count per arena, then an index count per arena.
 /// Per layer: the draws per arena, the indices per arena, then (opaque
 /// layers) the far draws per arena (`cull.comp`'s `split_distance`).
@@ -870,6 +874,8 @@ impl Lists {
         self.water_dirty = false;
         self.water_slots_moved = false;
         self.water_delta.clear();
+        use eternal_core::slow_frames as sf;
+        let t = sf::start();
         let mut water = std::mem::take(&mut self.water_scratch);
         water.clear();
         water.extend(
@@ -891,8 +897,15 @@ impl Lists {
                         })
                 }),
         );
+        sf::add_since("water/collect", t);
+        sf::count("water_sections", water.len() as u64);
+        let t = sf::start();
         water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+        sf::add_since("water/sort", t);
+        let t = sf::start();
         let mut order = water_runs(&water);
+        sf::add_since("water/runs", t);
+        let t = sf::start();
         let mut runs = runs_of(&water, &order);
         if runs.len() > MAX_ARENAS {
             order.sort_by_key(|&i| water[i].arena);
@@ -910,6 +923,7 @@ impl Lists {
         self.water_keys.extend(order.iter().map(|&i| water[i].key));
         *runs_out = runs;
         self.water_scratch = water;
+        sf::add_since("water/words", t);
     }
 
     /// Eternal: the order [`Self::water_order`] last made, with each
@@ -928,6 +942,105 @@ impl Lists {
                 .expect("a listed section with water");
             *word = self.segments[section.arena as usize].base + section.meta_index;
         }
+    }
+
+    /// Eternal: brings the order [`Self::water_order`] last made up to date
+    /// without making it afresh, after sections with water were only listed
+    /// or dropped: dropped ones leave it, newly listed ones go first, farthest
+    /// first (most stream in at the edge, behind everything they touch), and
+    /// the rest keep their order with their current slots. A full order costs
+    /// about 0.5 ms at 3,000 water sections, and while flying sections come
+    /// and go nearly every frame; [`ChunkBuffers::dispatch_cull`] still makes
+    /// it afresh every [`WATER_REORDER_EVERY`]. Returns false, changing
+    /// nothing, if the lists were cleared or the order would need more than
+    /// [`MAX_ARENAS`] runs.
+    fn water_patch(
+        &mut self,
+        eye: DVec3,
+        runs_out: &mut Vec<(u16, u32, u32)>,
+        words: &mut Vec<u32>,
+    ) -> bool {
+        if self.water_dirty {
+            return false;
+        }
+        // Net change per section, whatever arena it went to or left: zero for
+        // one that moved arena, which keeps its place.
+        let mut net: HashMap<(u32, u32, [i32; 3]), i32> = HashMap::new();
+        for (&(column, section, origin, _), &by) in &self.water_delta {
+            *net.entry((column, section, origin)).or_insert(0) += by;
+        }
+        let gone: HashSet<(u32, i32)> = net
+            .iter()
+            .filter(|&(_, &by)| by < 0)
+            .map(|(&(column, section, _), _)| (column, section as i32))
+            .collect();
+        let mut new: Vec<(f64, (u32, i32))> = net
+            .iter()
+            .filter(|&(_, &by)| by > 0)
+            .map(|(&(column, section, _), _)| {
+                let key = (column, section as i32);
+                (self.water_meta(key).center_dist_sq(eye), key)
+            })
+            .collect();
+        new.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let keys: Vec<(u32, i32)> = new
+            .iter()
+            .map(|&(_, key)| key)
+            .chain(
+                self.water_keys
+                    .iter()
+                    .copied()
+                    .filter(|key| !gone.contains(key)),
+            )
+            .collect();
+        let mut runs: Vec<(u16, u32, u32)> = Vec::new();
+        let mut slots = Vec::with_capacity(keys.len());
+        for (i, &key) in keys.iter().enumerate() {
+            let (arena, slot) = self.water_slot(key);
+            match runs.last_mut() {
+                Some((a, _, len)) if *a == arena => *len += 1,
+                _ => runs.push((arena, i as u32, 1)),
+            }
+            slots.push(slot);
+        }
+        if runs.len() > MAX_ARENAS {
+            return false;
+        }
+        words.clear();
+        words.resize(ORDER_HEADER_WORDS, 0);
+        for (i, &(_, first, len)) in runs.iter().enumerate() {
+            words[2 * i] = first;
+            words[2 * i + 1] = len;
+        }
+        words[2 * MAX_ARENAS] = runs.len() as u32;
+        words.extend(slots);
+        self.water_keys = keys;
+        self.water_delta.clear();
+        self.water_slots_moved = false;
+        *runs_out = runs;
+        true
+    }
+
+    /// Eternal: the arena and slot of a listed section with water.
+    fn water_slot(&self, (column, section_index): (u32, i32)) -> (u16, u32) {
+        let section = self
+            .columns
+            .by_slot(column)
+            .sections
+            .iter()
+            .find(|s| s.section_index == section_index)
+            .expect("a listed section with water");
+        (
+            section.arena,
+            self.segments[section.arena as usize].base + section.meta_index,
+        )
+    }
+
+    /// Eternal: the meta of a listed section with water.
+    fn water_meta(&self, key: (u32, i32)) -> &ChunkMeta {
+        let (arena, slot) = self.water_slot(key);
+        let segment = &self.segments[arena as usize];
+        &segment.metas[(slot - segment.base) as usize]
     }
 
     /// Hands the slots marked since to `write`, as `(byte offset, metas)`,
@@ -1594,7 +1707,11 @@ pub struct ChunkBufferStore {
     /// Frame slots still to write `order_words` to, and the eye's block the
     /// order was made from.
     order_pending: u32,
-    order_block: Option<[i64; 3]>,
+    order_block: Option<[i64; 13]>,
+    /// Eternal: when the water's order was last made afresh, and whether
+    /// sections were patched into it since.
+    water_ordered_at: Instant,
+    water_patched: bool,
     /// By id; a destroyed arena's slot is reused by the next one.
     arenas: Vec<Option<Arena>>,
     /// A frame's uploads, written during the update and copied into the
@@ -1790,6 +1907,8 @@ impl ChunkBufferStore {
             order_words: Vec::new(),
             order_pending: 0,
             order_block: None,
+            water_ordered_at: Instant::now(),
+            water_patched: false,
             arenas: Vec::new(),
             staging,
             staging_used: [(0, 0); STAGING_SLOTS],
@@ -1896,6 +2015,8 @@ impl ChunkBufferStore {
     /// when a batch outgrows its staging buffer, or a frame that never drew
     /// left them.
     fn flush_now(&mut self, device: &rhi::backend::Device) {
+        // Eternal: the slow-frame log counts these waits for the GPU.
+        eternal_core::slow_frames::count("staging_flushes", 1);
         device.submit(|encoder| self.record_pending(encoder, 0));
         self.staging_used = [(0, 0); STAGING_SLOTS];
         self.staging_busy = [0; STAGING_SLOTS];
@@ -1979,6 +2100,7 @@ impl ChunkBufferStore {
         // unbounded. Past a sane bound, force a GPU wait and reclaim it all.
         const PENDING_FREE_DRAIN_THRESHOLD: usize = 8192;
         if self.pending_free.len() > PENDING_FREE_DRAIN_THRESHOLD {
+            eternal_core::slow_frames::count("upload_wait_idle", 1);
             device.wait_idle();
             while let Some((_, slice)) = self.pending_free.pop_front() {
                 self.reclaim(slice);
@@ -1990,6 +2112,7 @@ impl ChunkBufferStore {
         // A frame that began but never drew left its staging buffer waiting
         // on copies no frame recorded; a frame may still be reading it.
         if self.staging_busy[slot] > self.frame_seq {
+            eternal_core::slow_frames::count("upload_wait_idle", 1);
             device.wait_idle();
             self.flush_now(device);
         }
@@ -2236,6 +2359,10 @@ impl ChunkBufferStore {
                     };
                     self.pending_copies.push((slot, (p.arena, vertex, index)));
                 }
+                eternal_core::slow_frames::count(
+                    "staged_bytes",
+                    (stg_v - self.staging_used[slot].0) as u64,
+                );
                 self.staging_used[slot] = (stg_v, stg_i);
                 self.last_staged = Instant::now();
             } else {
@@ -2248,6 +2375,7 @@ impl ChunkBufferStore {
                 }
             }
 
+            eternal_core::slow_frames::count("sections", plans.len() as u64);
             let column = self.column_slot(mesh.pos);
             for p in &plans {
                 let uploaded_ms = self.upload_ms(mesh.pos, p.section_index, &was_present, now_ms);
@@ -2282,6 +2410,7 @@ impl ChunkBufferStore {
         }
 
         self.ensure_meta_capacity(device);
+        eternal_core::slow_frames::count("meshes", taken as u64);
 
         self.uploads(device, taken)
     }
@@ -2525,6 +2654,7 @@ impl ChunkBufferStore {
         }
         self.refresh_alloc_order();
         self.log_arenas("added");
+        eternal_core::slow_frames::count("arenas_added", 1);
         true
     }
 
@@ -2743,6 +2873,7 @@ impl ChunkBufferStore {
     /// Eternal: swaps `slot`'s staging buffer, which no frame reads, for a
     /// full-size one.
     fn grow_staging(&mut self, device: &rhi::backend::Device, slot: usize) {
+        eternal_core::slow_frames::count("staging_grown", 1);
         let grown = rhi::backend::Buffer::new(
             device,
             "staging",
@@ -2944,6 +3075,7 @@ impl ChunkBufferStore {
             }
             moved += vtx_len;
         }
+        eternal_core::slow_frames::count("compact_vertices", u64::from(moved));
         let drained = self.defragmenting
             && self
                 .lists
@@ -3266,38 +3398,74 @@ impl ChunkBufferStore {
         anchor: DVec3,
         eye: DVec3,
     ) {
+        use eternal_core::slow_frames as sf;
+        let t = sf::start();
         self.set_eye(eye);
         self.record_uploads(encoder);
+        sf::add_since("cull/record_uploads", t);
         if self.lists.columns.is_empty() {
             return;
         }
 
         // Front-to-back order is an early-Z optimization, so it follows the
         // camera a list per frame, once it has moved far enough.
+        let t = sf::start();
         self.lists.sort_step(eye);
-        // Eternal: the water's order follows the lists and the eye's block.
-        let block = eye.floor().as_i64vec3().to_array();
-        if self.order_block != Some(block) || self.lists.water_changed() {
+        sf::add_since("cull/sort_step", t);
+        let t = sf::start();
+        // Eternal: the water's order follows the lists, and the eye only
+        // when it crosses a plane where two touching sections swap which is
+        // farther ([`water_order_cell`]). Made afresh at most every
+        // [`WATER_REORDER_EVERY`]; sections listed or dropped in between are
+        // patched in ([`ChunkLists::water_patch`]).
+        let block = water_order_cell(eye);
+        let due = self.water_ordered_at.elapsed() >= WATER_REORDER_EVERY;
+        let stale = self.order_block != Some(block) || self.water_patched;
+        if self.order_block.is_none() || (due && (stale || self.lists.water_changed())) {
             self.order_block = Some(block);
+            self.water_ordered_at = Instant::now();
+            self.water_patched = false;
             self.lists
                 .water_order(eye, &mut self.water_runs, &mut self.order_words);
+            self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
+        } else if self.lists.water_changed() {
+            if self
+                .lists
+                .water_patch(eye, &mut self.water_runs, &mut self.order_words)
+            {
+                self.water_patched = true;
+            } else {
+                self.order_block = Some(block);
+                self.water_ordered_at = Instant::now();
+                self.water_patched = false;
+                self.lists
+                    .water_order(eye, &mut self.water_runs, &mut self.order_words);
+            }
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
         } else if self.lists.water_slots_moved {
             self.lists.water_reslot(&mut self.order_words);
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
         }
+        sf::add_since("cull/water_order", t);
+        let t = sf::start();
         if self.order_pending > 0 {
             self.order_buffers[frame].write(bytemuck::cast_slice(&self.order_words));
             self.order_pending -= 1;
         }
+        sf::add_since("cull/order_write", t);
+        let t = sf::start();
         let meta = &mut self.meta_buffers[frame];
         self.lists.write_pending(|offset, metas| {
             meta.write_at(offset, bytemuck::cast_slice(metas));
         });
+        sf::add_since("cull/meta_write", t);
+        let t = sf::start();
         if self.visibility_pending > 0 {
             self.visibility_buffers[frame].write(bytemuck::cast_slice(&self.column_visibility));
             self.visibility_pending -= 1;
         }
+        sf::add_since("cull/visibility_write", t);
+        let t = sf::start();
 
         // This frame slot's GPU work has completed (fence-waited at frame
         // start), so its readback holds the previous cull's totals: per layer,
@@ -3320,8 +3488,11 @@ impl ChunkBufferStore {
                     (draws, indices)
                 });
         }
+        sf::add_since("cull/stats", t);
+        let t = sf::start();
         let mut data = self.frustum_data(frustum, anchor, eye, true, None, 0.0, None);
         data.split_distance = self.split_distance;
+        sf::add_since("cull/frustum_data", t);
         self.camera.cull(
             encoder,
             [&self.compute_pipeline, &self.order_pipeline],
@@ -3670,17 +3841,54 @@ fn water_runs(water: &[WaterSection]) -> Vec<usize> {
     starts.clear();
     waiting.clear();
     waiting.resize(water.len(), 0);
-    for (i, w) in water.iter().enumerate() {
-        starts.push(edges.len() as u32);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    let n = [w.section[0] + dx, w.section[1] + dy, w.section[2] + dz];
-                    if let Some(j) = index.get(n, grid)
-                        && j > i
-                    {
-                        edges.push(j as u32);
-                        waiting[j] += 1;
+    match &index {
+        // Eternal: the grid has a cell of margin all round, so each
+        // neighbour is the section's cell plus a fixed stride, with no
+        // bounds checks; this was most of the order's 0.5 ms at 3,200
+        // water sections.
+        WaterIndex::Grid { min, dims } => {
+            let strides = [(dims[1] * dims[2]) as isize, dims[2] as isize, 1];
+            let mut offsets = [0isize; 27];
+            let mut k = 0;
+            for dx in -1..=1isize {
+                for dy in -1..=1isize {
+                    for dz in -1..=1isize {
+                        offsets[k] = dx * strides[0] + dy * strides[1] + dz * strides[2];
+                        k += 1;
+                    }
+                }
+            }
+            for (i, w) in water.iter().enumerate() {
+                starts.push(edges.len() as u32);
+                let cell = WaterIndex::padded_cell(w.section, *min, *dims) as isize;
+                for off in offsets {
+                    let j = grid[(cell + off) as usize];
+                    if j != u32::MAX && j as usize > i {
+                        edges.push(j);
+                        waiting[j as usize] += 1;
+                    }
+                }
+            }
+            // Leave the grid all empty for the next call, without
+            // clearing every cell of it.
+            for w in water {
+                grid[WaterIndex::padded_cell(w.section, *min, *dims)] = u32::MAX;
+            }
+        }
+        WaterIndex::Map(_) => {
+            for (i, w) in water.iter().enumerate() {
+                starts.push(edges.len() as u32);
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for dz in -1..=1 {
+                            let n = [w.section[0] + dx, w.section[1] + dy, w.section[2] + dz];
+                            if let Some(j) = index.get(n)
+                                && j > i
+                            {
+                                edges.push(j as u32);
+                                waiting[j] += 1;
+                            }
+                        }
                     }
                 }
             }
@@ -3729,6 +3937,35 @@ fn water_runs(water: &[WaterSection]) -> Vec<usize> {
     order
 }
 
+/// Eternal: which side of every plane the eye is on where two touching
+/// sections are equally far, so the water's order is made again only when
+/// one of [`water_runs`]' constraints can change.
+///
+/// Sections `a` and `a + d` (`d` a step to a face, edge or corner
+/// neighbour) have centers `16a + 8` and `16(a + d) + 8`; the eye is as far
+/// from both where `d . eye = d . (16a + 8) + 8|d|^2`, which works out to
+/// `d . eye` a multiple of 16 for every one of the 13 directions (up to
+/// sign). So the floors of `d . eye / 16` say which of each touching pair is
+/// farther.
+fn water_order_cell(eye: DVec3) -> [i64; 13] {
+    const DIRS: [[f64; 3]; 13] = [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 0.0, -1.0],
+        [0.0, 1.0, 1.0],
+        [0.0, 1.0, -1.0],
+        [1.0, 1.0, 1.0],
+        [1.0, 1.0, -1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, -1.0, -1.0],
+    ];
+    DIRS.map(|d| ((d[0] * eye.x + d[1] * eye.y + d[2] * eye.z) / 16.0).floor() as i64)
+}
+
 /// Eternal: [`water_runs`]' lists, kept between calls.
 #[derive(Default)]
 struct WaterScratch {
@@ -3739,7 +3976,8 @@ struct WaterScratch {
 }
 
 /// Eternal: each water section's index by its coordinates: a dense grid
-/// over their bounds, or a map past [`WaterIndex::GRID_CELLS`].
+/// over their bounds with one empty cell of margin on every side (kept all
+/// `u32::MAX` between calls), or a map past [`WaterIndex::GRID_CELLS`].
 enum WaterIndex {
     Grid { min: [i32; 3], dims: [usize; 3] },
     Map(HashMap<[i32; 3], usize>),
@@ -3758,18 +3996,19 @@ impl WaterIndex {
                 max[a] = max[a].max(w.section[a]);
             }
         }
-        let dims = std::array::from_fn(|a| (max[a] as i64 - min[a] as i64 + 1).max(0) as usize);
+        // The margin: one empty cell before and after on each axis.
+        let dims: [usize; 3] =
+            std::array::from_fn(|a| (max[a] as i64 - min[a] as i64 + 3).max(0) as usize);
         let cells = dims.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
         match cells {
-            Some(cells) if cells <= Self::GRID_CELLS => {
-                grid.clear();
-                grid.resize(cells, u32::MAX);
+            Some(cells) if !water.is_empty() && cells <= Self::GRID_CELLS => {
+                if grid.len() < cells {
+                    grid.resize(cells, u32::MAX);
+                }
                 for (i, w) in water.iter().enumerate() {
                     // A later section at the same place wins, as the map's
                     // insert did.
-                    if let Some(c) = Self::cell(w.section, min, dims) {
-                        grid[c] = i as u32;
-                    }
+                    grid[Self::padded_cell(w.section, min, dims)] = i as u32;
                 }
                 Self::Grid { min, dims }
             }
@@ -3783,26 +4022,22 @@ impl WaterIndex {
         }
     }
 
+    /// The cell of a section inside the bounds: one past `min` on each
+    /// axis, for the margin.
     #[inline]
-    fn cell(at: [i32; 3], min: [i32; 3], dims: [usize; 3]) -> Option<usize> {
+    fn padded_cell(at: [i32; 3], min: [i32; 3], dims: [usize; 3]) -> usize {
         let mut cell = 0;
         for a in 0..3 {
-            let d = at[a].checked_sub(min[a])?;
-            if d < 0 || d as usize >= dims[a] {
-                return None;
-            }
-            cell = cell * dims[a] + d as usize;
+            cell = cell * dims[a] + (at[a] as i64 - min[a] as i64 + 1) as usize;
         }
-        Some(cell)
+        cell
     }
 
+    /// The map's lookup; the grid is read by stride in [`water_runs`].
     #[inline]
-    fn get(&self, at: [i32; 3], grid: &[u32]) -> Option<usize> {
+    fn get(&self, at: [i32; 3]) -> Option<usize> {
         match self {
-            Self::Grid { min, dims } => Self::cell(at, *min, *dims)
-                .map(|c| grid[c])
-                .filter(|&i| i != u32::MAX)
-                .map(|i| i as usize),
+            Self::Grid { .. } => None,
             Self::Map(map) => map.get(&at).copied(),
         }
     }
@@ -4478,6 +4713,64 @@ mod tests {
         moved.translucent_index_count = dropped[0].translucent_index_count;
         lists.insert(slot, moved);
         assert!(lists.water_changed());
+    }
+
+    /// Eternal: a patched water order holds the same sections, at their
+    /// current slots, as one made afresh, with new sections first and runs
+    /// that cover it all.
+    #[test]
+    fn water_patch_keeps_every_section_with_water() {
+        let mut lists = Lists::default();
+        for x in 0..6 {
+            let pos = ChunkPos::new(x, x % 3);
+            let slot = lists.columns.slot_or_insert(pos);
+            for si in 0..4 {
+                let mut section = SectionAlloc::synthetic(pos, -64, si, (x % 2) as u16);
+                if (x + si) % 2 == 0 {
+                    section.translucent_index_count = 6;
+                }
+                lists.insert(slot, section);
+            }
+        }
+        let eye = DVec3::new(20.0, 0.0, 8.0);
+        let (mut runs, mut words) = (Vec::new(), Vec::new());
+        lists.water_order(eye, &mut runs, &mut words);
+        // A new column with water, a column gone, and a section moved arena.
+        let pos = ChunkPos::new(9, 1);
+        let slot = lists.columns.slot_or_insert(pos);
+        for si in 0..3 {
+            let mut section = SectionAlloc::synthetic(pos, -64, si, 1);
+            section.translucent_index_count = 6;
+            lists.insert(slot, section);
+        }
+        let gone = lists.columns.slot(&ChunkPos::new(4, 1)).unwrap();
+        lists.remove_sections(gone, |_| false);
+        let moved_pos = ChunkPos::new(2, 2);
+        let moved_slot = lists.columns.slot(&moved_pos).unwrap();
+        let dropped = lists.remove_sections(moved_slot, |s| s.section_index != 0);
+        let mut moved = SectionAlloc::synthetic(moved_pos, -64, 0, 1);
+        moved.translucent_index_count = dropped[0].translucent_index_count;
+        lists.insert(moved_slot, moved);
+        assert!(lists.water_changed());
+        assert!(lists.water_patch(eye, &mut runs, &mut words));
+        assert!(!lists.water_changed());
+        let (mut fresh_runs, mut fresh) = (Vec::new(), Vec::new());
+        lists.water_order(eye, &mut fresh_runs, &mut fresh);
+        let mut patched_slots = words[ORDER_HEADER_WORDS..].to_vec();
+        let mut fresh_slots = fresh[ORDER_HEADER_WORDS..].to_vec();
+        // The new column's three go first.
+        let new_slots: Vec<u32> = (0..3).map(|si| lists.water_slot((slot, si)).1).collect();
+        let mut first = patched_slots[..3].to_vec();
+        first.sort();
+        let mut want = new_slots.clone();
+        want.sort();
+        assert_eq!(first, want);
+        patched_slots.sort();
+        fresh_slots.sort();
+        assert_eq!(patched_slots, fresh_slots);
+        let covered: u32 = runs.iter().map(|r| r.2).sum();
+        assert_eq!(covered as usize, patched_slots.len());
+        assert_eq!(words[2 * MAX_ARENAS] as usize, runs.len());
     }
 
     /// Eternal: a section re-meshed into its arena keeps its slot, so the
@@ -5494,6 +5787,106 @@ mod water_runs_tests {
             .collect();
         water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
         water
+    }
+
+    /// Eternal: while [`water_order_cell`] stays the same, no two touching
+    /// sections swap which is farther from the eye.
+    #[test]
+    fn water_order_cell_covers_every_touching_pair() {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % 1_000_000) as f64 / 1_000_000.0
+        };
+        let dist = |eye: DVec3, s: [i32; 3]| {
+            let c = DVec3::new(
+                s[0] as f64 * 16.0 + 8.0,
+                s[1] as f64 * 16.0 + 8.0,
+                s[2] as f64 * 16.0 + 8.0,
+            );
+            (c - eye).length_squared()
+        };
+        let mut same = 0;
+        for _ in 0..20_000 {
+            let a = DVec3::new(
+                next() * 96.0 - 48.0,
+                next() * 96.0 - 48.0,
+                next() * 96.0 - 48.0,
+            );
+            let b = a + DVec3::new(next() * 6.0 - 3.0, next() * 6.0 - 3.0, next() * 6.0 - 3.0);
+            if water_order_cell(a) != water_order_cell(b) {
+                continue;
+            }
+            same += 1;
+            for sx in -4..4 {
+                for sy in -4..4 {
+                    for sz in -4..4 {
+                        let s = [sx, sy, sz];
+                        for d in [-1, 0, 1] {
+                            for e in [-1, 0, 1] {
+                                for f in [-1, 0, 1] {
+                                    let n = [sx + d, sy + e, sz + f];
+                                    let at_a = dist(a, s) - dist(a, n);
+                                    let at_b = dist(b, s) - dist(b, n);
+                                    if at_a != 0.0 && at_b != 0.0 {
+                                        assert_eq!(
+                                            at_a > 0.0,
+                                            at_b > 0.0,
+                                            "{a:?} {b:?} {s:?} {n:?}"
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(same > 1000, "too few pairs in one cell: {same}");
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_water_runs() {
+        for arenas in [1u16, 3, 8, 24] {
+            let mut water = Vec::new();
+            let mut x = 88172645463325252u64;
+            for sx in -12..=12 {
+                for sz in -12..=12 {
+                    for sy in -1..4 {
+                        x ^= x << 13;
+                        x ^= x >> 7;
+                        x ^= x << 17;
+                        let c = DVec3::new(
+                            sx as f64 * 16.0 + 8.0,
+                            sy as f64 * 16.0 + 8.0,
+                            sz as f64 * 16.0 + 8.0,
+                        );
+                        water.push(WaterSection {
+                            distance: (c - DVec3::new(3.0, 70.0, 5.0)).length_squared(),
+                            arena: (x % u64::from(arenas)) as u16,
+                            slot: 0,
+                            section: [sx, sy, sz],
+                            key: (0, 0),
+                        });
+                    }
+                }
+            }
+            water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+            let _ = water_runs(&water);
+            let t = std::time::Instant::now();
+            for _ in 0..200 {
+                std::hint::black_box(water_runs(std::hint::black_box(&water)));
+            }
+            let runs = runs_of(&water, &water_runs(&water)).len();
+            eprintln!(
+                "ZZ arenas {arenas}: {} sections, {:.3} ms, {runs} runs",
+                water.len(),
+                t.elapsed().as_secs_f64() * 1000.0 / 200.0
+            );
+        }
     }
 
     #[test]
