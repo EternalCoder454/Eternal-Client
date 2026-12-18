@@ -18,6 +18,10 @@ use super::section::SectionKey;
 const REGION_SHIFT: i32 = 4;
 /// Files held in memory, least recently used dropped first.
 const CACHE_SIZE: usize = 64;
+/// Eternal: and at most this many bytes of sections. A region keeps every
+/// section ever stored in it, so flying on filled the 64 with ~75 MB that
+/// only grew; one dropped is read back from its file when needed.
+const CACHE_BYTES: usize = 16 << 20;
 const MAGIC: &[u8; 4] = b"PDTR";
 const VERSION: u32 = 1;
 
@@ -73,6 +77,11 @@ impl Region {
         })
     }
 
+    /// Eternal: the bytes its sections hold.
+    fn size(&self) -> usize {
+        self.sections.values().map(|bytes| bytes.len()).sum()
+    }
+
     fn write(&self) -> Vec<u8> {
         let size: usize = self.sections.values().map(|bytes| 12 + bytes.len()).sum();
         let mut out = Vec::with_capacity(12 + size);
@@ -98,6 +107,8 @@ pub struct Regions {
     dir: Option<PathBuf>,
     /// Each with when it was last used.
     cache: HashMap<RegionKey, (Region, u64)>,
+    /// Eternal: the bytes of sections `cache` holds.
+    bytes: usize,
     used: BTreeMap<u64, RegionKey>,
     clock: u64,
     /// Changed since last written.
@@ -109,6 +120,7 @@ impl Regions {
         Self {
             dir,
             cache: HashMap::new(),
+            bytes: 0,
             used: BTreeMap::new(),
             clock: 0,
             dirty: HashSet::new(),
@@ -120,6 +132,7 @@ impl Regions {
         // Nothing cached came from the new folder.
         self.cache.retain(|key, _| self.dirty.contains(key));
         self.used.retain(|_, key| self.dirty.contains(key));
+        self.bytes = self.cache.values().map(|(region, _)| region.size()).sum();
     }
 
     fn path(&self, key: RegionKey) -> Option<PathBuf> {
@@ -143,6 +156,7 @@ impl Regions {
                 }),
                 _ => Region::default(),
             };
+            self.bytes += region.size();
             self.cache.insert(key, (region, clock));
             self.used.insert(clock, key);
             self.evict(key);
@@ -153,7 +167,7 @@ impl Regions {
     /// Drops the least recently used past the cache's size, but `keep`,
     /// writing those changed first.
     fn evict(&mut self, keep: RegionKey) {
-        while self.cache.len() > CACHE_SIZE {
+        while self.cache.len() > CACHE_SIZE || self.bytes > CACHE_BYTES {
             let Some((&clock, &key)) = self.used.first_key_value() else {
                 break;
             };
@@ -161,10 +175,11 @@ impl Regions {
                 break;
             }
             self.used.remove(&clock);
-            if let Some((mut region, _)) = self.cache.remove(&key)
-                && self.dirty.remove(&key)
-            {
-                self.write(key, &mut region);
+            if let Some((mut region, _)) = self.cache.remove(&key) {
+                self.bytes -= region.size();
+                if self.dirty.remove(&key) {
+                    self.write(key, &mut region);
+                }
             }
         }
     }
@@ -187,17 +202,20 @@ impl Regions {
         }
         let region_key = RegionKey::of(key);
         let region = self.region(region_key);
-        let changed = match bytes {
-            Some(bytes) => {
-                region.sections.insert(key.pack(), bytes.into());
-                true
-            }
-            None => region.sections.remove(&key.pack()).is_some(),
+        let stored = bytes.is_some();
+        let added = bytes.as_ref().map_or(0, Vec::len);
+        let old = match bytes {
+            Some(bytes) => region.sections.insert(key.pack(), bytes.into()),
+            None => region.sections.remove(&key.pack()),
         };
+        let changed = stored || old.is_some();
         region.retire.extend(retire);
-        if changed || !region.retire.is_empty() {
+        let dirty = changed || !region.retire.is_empty();
+        self.bytes = self.bytes + added - old.map_or(0, |old| old.len());
+        if dirty {
             self.dirty.insert(region_key);
         }
+        self.evict(region_key);
     }
 
     /// Writes every region changed since it was last written.
@@ -274,6 +292,27 @@ mod tests {
         again.put(key(0, 15, 5, -1), None, None);
         again.flush();
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), CACHE_SIZE + 7);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Eternal: the cache keeps under its byte limit, and what it let go
+    /// is read back from the files.
+    #[test]
+    fn the_cache_stays_under_its_bytes() {
+        let dir = crate::distant::world::tests::temp_dir("regions-bytes");
+        let mut regions = Regions::new(Some(dir.clone()));
+        let big = CACHE_BYTES / 8;
+        for i in 0..16 {
+            regions.put(key(0, i * 16, 0, 0), Some(vec![i as u8; big]), None);
+            assert!(regions.bytes <= CACHE_BYTES + big);
+            let held: usize = regions.cache.values().map(|(r, _)| r.size()).sum();
+            assert_eq!(regions.bytes, held);
+        }
+        assert!(regions.cache.len() < 16);
+        regions.flush();
+        let mut again = Regions::new(Some(dir.clone()));
+        assert_eq!(again.get(key(0, 0, 0, 0)).map(<[u8]>::len), Some(big));
+        assert_eq!(again.get(key(0, 15 * 16, 0, 0)).map(|b| b[0]), Some(15));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

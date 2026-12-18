@@ -16,11 +16,12 @@ use super::section::{self, LEVELS, SIDE, SectionKey, UNSEEN, VoxelizedSection, W
 use super::voxel::States;
 
 /// Least-recently-used sections held in memory, expanded. Changes are
-/// written by [`World::flush`] or on eviction. Eternal: 192 where the
+/// written by [`World::flush`] or on eviction. Eternal: 96 where the
 /// reference keeps 1024: at 256 KiB each that was up to 256 MiB, and a
 /// section dropped comes back quickly from the region files' cached,
-/// compressed bytes (or [`World::cold`]'s), not the disk.
-const CACHE_SIZE: usize = 192;
+/// compressed bytes (or [`World::cold`]'s), not the disk. Meshing reads a
+/// section and its six neighbours, so 96 keeps a batch's sections at hand.
+const CACHE_SIZE: usize = 96;
 /// Eternal: the bytes of compressed sections a world with no folder yet
 /// keeps once they leave the expanded cache, rather than losing them.
 const COLD_BYTES: usize = 48 << 20;
