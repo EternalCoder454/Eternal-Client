@@ -232,6 +232,13 @@ pub fn try_upload_image_level(
     label: &str,
 ) -> Result<(), String> {
     debug_assert_eq!(pixels.len(), rgba_len(width, height));
+    let row_bytes = rgba_len(width, 1);
+    let band_rows = (UPLOAD_BAND_BYTES / row_bytes).max(1) as u32;
+    if height > band_rows {
+        return upload_image_level_in_bands(
+            device, image, level, pixels, width, height, band_rows, label,
+        );
+    }
     let staging =
         rhi::backend::Buffer::try_with_data(device, label, pixels, rhi::BufferUsages::COPY_SRC)?;
     let uploaded = device.try_submit(|encoder| {
@@ -254,6 +261,78 @@ pub fn try_upload_image_level(
     });
     staging.destroy(device);
     uploaded
+}
+
+/// Eternal: the most an image level stages at once. A server pack's
+/// 16384x16384 block atlas staged its 1 GB base level whole, doubling the
+/// game's memory for the moment of the upload.
+const UPLOAD_BAND_BYTES: usize = 64 << 20;
+
+/// Eternal: [`try_upload_image_level`] `band_rows` rows at a time through one
+/// staging buffer, each band waited on before the next is written.
+#[allow(clippy::too_many_arguments)]
+fn upload_image_level_in_bands(
+    device: &rhi::backend::Device,
+    image: rhi::backend::TextureHandle,
+    level: u32,
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    band_rows: u32,
+    label: &str,
+) -> Result<(), String> {
+    let row_bytes = rgba_len(width, 1);
+    let mut staging = rhi::backend::Buffer::try_dedicated(
+        device,
+        label,
+        (band_rows as usize * row_bytes) as u64,
+        rhi::BufferUsages::COPY_SRC,
+        rhi::MemoryLocation::Host,
+    )?;
+    let range = rhi::TextureRange {
+        first_mip: level,
+        ..rhi::TextureRange::BASE
+    };
+    let mut result = Ok(());
+    let mut y = 0;
+    while y < height && result.is_ok() {
+        let rows = band_rows.min(height - y);
+        staging.write(&pixels[y as usize * row_bytes..][..rows as usize * row_bytes]);
+        // Only the first band may discard the level's contents.
+        let from = if y == 0 {
+            rhi::TextureUse::Undefined
+        } else {
+            rhi::TextureUse::ShaderRead
+        };
+        let transition = |from, to| rhi::backend::TextureTransition {
+            texture: image,
+            range,
+            from,
+            to,
+        };
+        result = device.try_submit(|encoder| {
+            encoder.transition_textures(&[transition(from, rhi::TextureUse::CopyDst)]);
+            encoder.copy_buffer_to_texture(
+                staging.handle(),
+                image,
+                &[rhi::TexelCopy {
+                    buffer_offset: 0,
+                    mip_level: level,
+                    layer: 0,
+                    origin: [0, y],
+                    width,
+                    height: rows,
+                }],
+            );
+            encoder.transition_textures(&[transition(
+                rhi::TextureUse::CopyDst,
+                rhi::TextureUse::ShaderRead,
+            )]);
+        });
+        y += rows;
+    }
+    staging.destroy(device);
+    result
 }
 
 /// Base level copies of `layers` layers, each `layer_bytes` after the last.
