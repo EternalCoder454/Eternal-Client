@@ -654,6 +654,9 @@ fn run_script(
     // Eternal: per-server settings would carry one script's options into the
     // next, which joins the same test server.
     let _ = std::fs::remove_file(game_dir.join("eternal_server_presets.json"));
+    // Eternal: pins are by address, so one run's pin showed "Unpin" on the
+    // next run's copy of the same server.
+    let _ = std::fs::remove_file(game_dir.join("eternal_server_pins.json"));
     // Eternal: or a script's `options_json` starts it, as a restart would.
     if let Some(options) = script_options_json(script)? {
         std::fs::write(game_dir.join("options.json"), options).map_err(|e| e.to_string())?;
