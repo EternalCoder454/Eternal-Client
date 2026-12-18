@@ -34,7 +34,8 @@ const ACCENT_NET: u32 = 0x7DCFFF;
 const ACCENT_ENTITIES: u32 = 0xFF9E64;
 const ACCENT_PASSES: u32 = 0xE0AF68;
 /// Rows in the GPU passes and video memory cards.
-const TOP_ROWS: usize = 6;
+/// Eternal: rows each half of the GPU detail card lists.
+const DETAIL_ROWS: usize = 3;
 const HOSTILE: u32 = 0xEF5B5B;
 const PASSIVE: u32 = 0x5BD67A;
 const ITEMS: u32 = 0xF2C14E;
@@ -115,8 +116,9 @@ pub struct Overlay<'a> {
     pub gpu_name: &'a str,
     pub gpu_vendor: &'a str,
     pub api_version: &'a str,
-    /// Device memory used and available, in bytes.
-    pub vram: Option<(u64, u64)>,
+    /// Device memory in bytes: the game's use, what the driver lets it use
+    /// (less what other programs hold), and the card's size.
+    pub vram: Option<(u64, u64, u64)>,
     pub fps: u32,
     /// The last minute's frame rates, a second each, oldest first.
     pub fps_history: &'a VecDeque<u32>,
@@ -163,9 +165,7 @@ pub fn push(
     // top left.
     if screen_w / gs >= 2.0 * CARD_W + 280.0 {
         let x2 = x - CARD_W - GAP;
-        let mut y2 = MARGIN;
-        y2 += ui.passes_card(x2, y2, &overlay.gpu_passes) + GAP;
-        ui.vram_card(x2, y2, &overlay.vram_by_name);
+        ui.detail_card(x2, MARGIN, &overlay.gpu_passes, &overlay.vram_by_name);
     }
 
     // Bottom right, under the others, unless the window is too short to
@@ -353,16 +353,22 @@ impl Painter<'_, '_> {
         self.row(x, ry, "API", o.api_version, VALUE);
         ry += LINE;
         match o.vram {
-            Some((used, total)) if total > 0 => {
+            Some((used, total, card)) if total > 0 => {
                 let frac = used as f32 / total as f32;
                 self.percent(x, y, frac);
-                self.row(
-                    x,
-                    ry,
-                    "VRAM",
-                    &format!("{} / {}", gib_bare(used), gib(total)),
-                    load_color(frac),
-                );
+                // Eternal: the budget is what's left after other programs,
+                // so the card's own size goes beside it when they differ.
+                let text = if card > total + (256 << 20) {
+                    format!(
+                        "{} / {} free of {}",
+                        gib_bare(used),
+                        gib_bare(total),
+                        gib(card)
+                    )
+                } else {
+                    format!("{} / {}", gib_bare(used), gib(total))
+                };
+                self.row(x, ry, "VRAM", &text, load_color(frac));
                 self.bar(
                     x + PAD,
                     ry + LINE,
@@ -478,39 +484,47 @@ impl Painter<'_, '_> {
         h
     }
 
-    fn passes_card(&mut self, x: f32, y: f32, passes: &[(&'static str, f32)]) -> f32 {
-        let rows = passes.len().clamp(1, TOP_ROWS);
-        // The title, Total, then a row a pass.
-        let h = PAD * 2.0 + LINE * (rows + 2) as f32;
-        let mut ry = self.card(x, y, h, "GPU PASSES", ACCENT_PASSES);
-        if passes.is_empty() {
-            self.row(x, ry, "Timing", "unknown", LABEL);
-            return h;
-        }
+    /// Eternal: the costliest GPU passes and video memory users, a few of
+    /// each, in one card.
+    fn detail_card(
+        &mut self,
+        x: f32,
+        y: f32,
+        passes: &[(&'static str, f32)],
+        parts: &[(String, u64)],
+    ) -> f32 {
+        let pass_rows = passes.len().clamp(1, DETAIL_ROWS);
+        let part_rows = parts.len().clamp(1, DETAIL_ROWS);
+        // The title, a heading and rows for each half.
+        let h = PAD * 2.0 + LINE * (3 + pass_rows + part_rows) as f32;
+        let mut ry = self.card(x, y, h, "GPU DETAIL", ACCENT_PASSES);
         let total: f32 = passes.iter().map(|(_, ms)| ms).sum();
-        self.row(x, ry, "Total", &format!("{total:.2} ms"), VALUE);
-        for (name, ms) in passes.iter().take(TOP_ROWS) {
+        let heading = if passes.is_empty() {
+            "unknown".to_owned()
+        } else {
+            format!("{total:.2} ms")
+        };
+        self.row(x, ry, "Passes", &heading, ACCENT_PASSES);
+        for (name, ms) in passes.iter().take(DETAIL_ROWS) {
             ry += LINE;
-            let label = self.fit(name, CARD_W * 0.6);
+            let label = self.fit(&format!("  {name}"), CARD_W * 0.62);
             let color = if *ms >= total * 0.25 { FAIR } else { VALUE };
-            self.row(x, ry, &label, &format!("{ms:.2} ms"), color);
+            self.row(x, ry, &label, &format!("{ms:.2}"), color);
         }
-        h
-    }
-
-    fn vram_card(&mut self, x: f32, y: f32, parts: &[(String, u64)]) -> f32 {
-        let rows = parts.len().clamp(1, TOP_ROWS);
-        // The title, then a row a part.
-        let h = PAD * 2.0 + LINE * (rows + 1) as f32;
-        let mut ry = self.card(x, y, h, "VIDEO MEMORY", ACCENT_RAM);
-        if parts.is_empty() {
-            self.row(x, ry, "Use", "unknown", LABEL);
-            return h;
-        }
-        for (name, bytes) in parts.iter().take(TOP_ROWS) {
-            let label = self.fit(name, CARD_W * 0.6);
-            self.row(x, ry, &label, &mib(*bytes), VALUE);
+        ry += LINE * (1 + pass_rows - passes.len().min(DETAIL_ROWS)) as f32;
+        // Every part is listed to here, for the total; the card shows the
+        // largest few.
+        let used: u64 = parts.iter().map(|(_, bytes)| bytes).sum();
+        let heading = if parts.is_empty() {
+            "unknown".to_owned()
+        } else {
+            mib(used)
+        };
+        self.row(x, ry, "Video memory", &heading, ACCENT_RAM);
+        for (name, bytes) in parts.iter().take(DETAIL_ROWS) {
             ry += LINE;
+            let label = self.fit(&format!("  {name}"), CARD_W * 0.62);
+            self.row(x, ry, &label, &mib(*bytes), VALUE);
         }
         h
     }

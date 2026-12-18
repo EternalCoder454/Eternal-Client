@@ -48,11 +48,14 @@ impl Renderer {
             .collect()
     }
 
-    pub fn vram(&self) -> Option<(u64, u64)> {
+    /// Video memory: what the game uses, what the driver lets it use (the
+    /// card's memory less what other programs hold), and the card's size.
+    pub fn vram(&self) -> Option<(u64, u64, u64)> {
         let location = rhi::MemoryLocation::Device;
+        let card = self.ctx.device.memory_bytes(location);
         match self.ctx.device.memory_budget(location) {
-            Some(budget) => Some((budget.usage, budget.budget)),
-            None => Some((0, self.ctx.device.memory_bytes(location))).filter(|(_, t)| *t > 0),
+            Some(budget) => Some((budget.usage, budget.budget, card)),
+            None => Some((0, card, card)).filter(|&(_, t, _)| t > 0),
         }
     }
 

@@ -34,7 +34,7 @@ pub fn hardware(renderer: &Renderer, display: [u32; 2], refresh_hz: u32) {
         gpu_driver: renderer.api_version().to_owned(),
         vram_mb: renderer
             .vram()
-            .map_or(0, |(_, total)| total / (1024 * 1024)),
+            .map_or(0, |(_, _, card)| card / (1024 * 1024)),
         display,
         refresh_hz,
     });

@@ -373,7 +373,7 @@ pub(super) fn eternal_debug_overlay<'a>(
         gpu_vendor: gfx.renderer.gpu_vendor(),
         api_version: gfx.renderer.api_version(),
         vram: {
-            static VRAM: cards::Throttle<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+            static VRAM: cards::Throttle<Option<(u64, u64, u64)>> = std::sync::Mutex::new(None);
             cards::throttled(&VRAM, || gfx.renderer.vram())
         },
         fps: gfx.fps_counter.display_fps(),
@@ -395,7 +395,7 @@ pub(super) fn eternal_debug_overlay<'a>(
                     list.clone()
                 }
                 _ => {
-                    let list = gfx.renderer.vram_by_name(6);
+                    let list = gfx.renderer.vram_by_name(usize::MAX);
                     *parts = Some((std::time::Instant::now(), list.clone()));
                     list
                 }
