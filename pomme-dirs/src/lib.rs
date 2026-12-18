@@ -166,10 +166,29 @@ pub fn layout() -> &'static Layout {
             };
             directories::BaseDirs::new()
                 .map(|dirs| dirs.data_local_dir().join(name))
-                .unwrap_or_else(|| PathBuf::from(name))
+                .unwrap_or_else(|| homeless_root(name))
         });
         Layout::new(root)
     })
+}
+
+/// Eternal: no home folder at all (`$HOME` unset and no passwd entry, as in
+/// containers run under an arbitrary user id). A bare relative name put the
+/// data wherever the game happened to be started from, a different folder
+/// each time; beside the executable stays put, and the system's temporary
+/// folder is the last resort.
+fn homeless_root(name: &str) -> PathBuf {
+    let beside_exe = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(name)));
+    let chosen = beside_exe
+        .filter(|dir| fs::create_dir_all(dir).is_ok())
+        .unwrap_or_else(|| std::env::temp_dir().join(name));
+    eprintln!(
+        "No home folder found; keeping Eternal Client's data in {}",
+        chosen.display()
+    );
+    chosen
 }
 
 /// [`Layout::migrate_from`] for this user's old `.pomme` folder.

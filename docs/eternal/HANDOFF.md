@@ -327,8 +327,9 @@ Done, each with its test or switch:
   unreachable open Fabric/Paper worlds offline (player files moved to the
   offline UUID and back, `players/eternal-offline-session.json`); server
   pins and chat history keep an `.unreadable` copy; failed saves show a
-  system toast. Open from the audits: no "start without mods" retry;
-  `$HOME` unset gives a relative data folder.
+  system toast. No home folder (no `$HOME`, no passwd
+  entry) keeps data beside the executable, else in the temp folder. Open
+  from the audits: no "start without mods" retry.
 - Voice compatibility (after 0.1.16): Simple Voice Chat 21 and 20 (21
   asked first, 20 on SVC's incompatible line or 4 s of silence), audio
   per channel id, SRV peer address and bare-port voice hosts, handshake
