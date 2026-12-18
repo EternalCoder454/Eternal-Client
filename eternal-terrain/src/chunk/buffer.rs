@@ -849,7 +849,11 @@ impl Lists {
         self.sort_at = Some(arena + 1);
         let eye = self.last_sort_cam.unwrap_or(eye);
         let mut metas = std::mem::take(&mut self.segments[arena].metas);
-        metas.sort_by_cached_key(|m| (m.center_dist_sq(eye) as f32).to_bits());
+        // Eternal: a stable sort by the same key gives the same order as the
+        // cached-key sort did, without its key array per call; the segment
+        // is nearly in order from its last sort, which the sort's run
+        // detection makes close to one pass.
+        metas.sort_by_key(|m| (m.center_dist_sq(eye) as f32).to_bits());
         for (i, meta) in metas.iter().enumerate() {
             self.section_mut(meta).meta_index = i as u32;
         }
@@ -1162,20 +1166,24 @@ impl Lists {
                 continue;
             };
             let hi = hi.min(segment.cap);
+            // Eternal: the live slots straight from the segment, and zeros
+            // only for slots past its end (a shrunk segment), where every
+            // dirty range was first copied into a new Vec each frame.
             let len = segment.metas.len() as u32;
-            let metas: Vec<ChunkMeta> = (lo..hi)
-                .map(|i| {
-                    if i < len {
-                        segment.metas[i as usize]
-                    } else {
-                        bytemuck::Zeroable::zeroed()
-                    }
-                })
-                .collect();
-            write(
-                (segment.base + lo) as usize * size_of::<ChunkMeta>(),
-                &metas,
-            );
+            let split = hi.min(len).max(lo);
+            if split > lo {
+                write(
+                    (segment.base + lo) as usize * size_of::<ChunkMeta>(),
+                    &segment.metas[lo as usize..split as usize],
+                );
+            }
+            if hi > split {
+                let zeros = vec![bytemuck::Zeroable::zeroed(); (hi - split) as usize];
+                write(
+                    (segment.base + split) as usize * size_of::<ChunkMeta>(),
+                    &zeros,
+                );
+            }
             segment.pending -= 1;
             if segment.pending == 0 {
                 segment.dirty = None;
@@ -5341,11 +5349,21 @@ mod tests {
         indices_hold(&lists);
 
         // A frame's pending write covers the slots that changed, cleared
-        // slots included, for each frame slot in flight.
+        // slots included, for each frame slot in flight: the live slots, then
+        // zeros for the ones past each segment's end.
         let mut writes = Vec::new();
         lists.write_pending(|offset, metas| writes.push((offset, metas.len())));
         let meta = size_of::<ChunkMeta>();
-        assert_eq!(writes, [(0, 128), (128 * meta, 64), (192 * meta, 64)]);
+        assert_eq!(
+            writes,
+            [
+                (0, 65),
+                (65 * meta, 63),
+                (128 * meta, 64),
+                (192 * meta, 1),
+                (193 * meta, 63)
+            ]
+        );
         for _ in 1..MAX_FRAMES_IN_FLIGHT {
             lists.write_pending(|_, _| {});
         }
