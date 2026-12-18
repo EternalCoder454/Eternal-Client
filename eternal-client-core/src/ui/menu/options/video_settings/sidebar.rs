@@ -22,7 +22,9 @@ fn sections() -> Vec<(&'static str, Vec<VideoTab>)> {
     };
     vec![
         (
-            "Video",
+            // Eternal: General holds sound, language and key binds too, so
+            // the heading isn't "Video".
+            "Display & Sound",
             pick(&[
                 VideoTab::General,
                 VideoTab::Quality,

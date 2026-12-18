@@ -674,7 +674,7 @@ actions! {
     VoiceDeafen => {
         id: "key.disable_voice_chat",
         translation_id: None,
-        fallback: "Disable/Enable Voice Chat",
+        fallback: "Deafen/Undeafen Voice Chat",
         category: Multiplayer,
         listed: true,
         defaults: [Keyboard(KeyCode::KeyN)],

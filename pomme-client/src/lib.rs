@@ -234,6 +234,10 @@ pub fn run(args: LaunchArgs, platform: Platform) {
 
     data_dirs.ensure_game_dir().ok();
     tracing::info!("Installation directory: {}", data_dirs.game_dir.display());
+    // Eternal: voice settings live with the rest of this launch's settings,
+    // not always in the default profile (a test run read and could write
+    // the player's own).
+    eternal_net_client::voice::settings::set_profile_dir(data_dirs.game_dir.clone());
     if let Some(cpus) = eternal_core::cores::pinned() {
         tracing::info!("Kept on the CPU's performance cores ({cpus})");
     }

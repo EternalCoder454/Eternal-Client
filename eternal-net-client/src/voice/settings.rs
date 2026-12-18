@@ -67,10 +67,21 @@ impl Default for Settings {
     }
 }
 
+/// Eternal: the game folder this launch uses (`--gameDir`, a profile, a
+/// test's own folder); the default profile only when none was set.
+static PROFILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Names the launch's game folder; call before voice settings are read.
+pub fn set_profile_dir(dir: PathBuf) {
+    let _ = PROFILE.set(dir);
+}
+
 impl Settings {
     pub fn path() -> PathBuf {
-        pomme_dirs::layout()
-            .default_profile()
+        PROFILE
+            .get()
+            .cloned()
+            .unwrap_or_else(|| pomme_dirs::layout().default_profile())
             .join("config")
             .join("voice.json")
     }

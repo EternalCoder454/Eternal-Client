@@ -199,7 +199,7 @@ impl MainMenu {
             ),
             row(
                 format!("{MUTE_MIC} {}", on_off(s.muted)),
-                "Stops sending your voice. Also on the M key.",
+                "Stops sending your voice. Also on the Mute/Unmute Microphone key (M unless changed in Key Binds).",
             ),
         ];
         let playback = vec![
@@ -216,7 +216,7 @@ impl MainMenu {
             ),
             row(
                 format!("{DEAFEN} {}", on_off(s.deafened)),
-                "Silences everyone and tells the server you are not listening. Also on the N key.",
+                "Silences everyone and tells the server you are not listening. Also on the Deafen/Undeafen Voice Chat key (N unless changed in Key Binds).",
             ),
             row(REFRESH, "Looks for microphones and speakers again."),
         ];
