@@ -522,14 +522,18 @@ impl Context {
             physical_device,
             debug_settings: Default::default(),
             buffer_device_address: false,
-            // Eternal: blocks start small and double as more are needed
-            // (up to the old fixed 256 MB device / 64 MB host), so a session
-            // doesn't hold mostly empty 256 MB blocks (~150 MB at render
-            // distance 8).
+            // Eternal: blocks start small and double as more are needed, so
+            // a session doesn't hold mostly empty 256 MB blocks (~150 MB at
+            // render distance 8). Device blocks stop at 64 MB: doubling to
+            // 256 made the fourth block (32 + 64 + 128 + 256 = 480 MB held)
+            // mostly empty past ~230 MB of use, and the spare empty block the
+            // allocator keeps could be 256 MB. At 64 MB the slack is under
+            // one block; anything bigger gets memory of its own, which goes
+            // back to the driver when it is freed.
             allocation_sizes: {
                 const MB: u64 = 1024 * 1024;
                 pomme_gpu_allocator::AllocationSizes::new(32 * MB, 16 * MB)
-                    .with_max_device_memblock_size(256 * MB)
+                    .with_max_device_memblock_size(64 * MB)
                     .with_max_host_memblock_size(64 * MB)
             },
         })?;

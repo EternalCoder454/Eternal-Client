@@ -139,12 +139,7 @@ impl Target {
         let bytes: usize = (0..self.levels())
             .map(|l| util::rgba_len(self.size[0] >> l, self.size[1] >> l))
             .sum();
-        self.staging = util::create_per_frame_host_buffers(
-            device,
-            bytes as u64,
-            rhi::BufferUsages::COPY_SRC,
-            "custom_anim",
-        );
+        self.staging = util::create_per_frame_staging_buffers(device, bytes as u64, "custom_anim");
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {

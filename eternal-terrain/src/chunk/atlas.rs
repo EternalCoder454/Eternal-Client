@@ -612,7 +612,7 @@ impl FrameBank {
             "atlas_frame_bank_staging",
             bytes,
             rhi::BufferUsages::COPY_SRC,
-            rhi::MemoryLocation::Host,
+            rhi::MemoryLocation::staging(),
         ) {
             Ok(staging) => staging,
             Err(error) => {
@@ -1501,12 +1501,7 @@ impl TextureAtlas {
         let animation_staging = if staging_bytes == 0 {
             Vec::new()
         } else {
-            util::create_per_frame_host_buffers(
-                device,
-                staging_bytes as u64,
-                rhi::BufferUsages::COPY_SRC,
-                "atlas_animation",
-            )
+            util::create_per_frame_staging_buffers(device, staging_bytes as u64, "atlas_animation")
         };
 
         tracing::info!(

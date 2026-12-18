@@ -108,6 +108,26 @@ pub fn create_per_frame_host_buffers(
         .collect()
 }
 
+/// Eternal: one staging buffer per frame in flight, copy sources only, in
+/// [`rhi::MemoryLocation::staging`] (out of VRAM).
+pub fn create_per_frame_staging_buffers(
+    device: &rhi::backend::Device,
+    size: u64,
+    name: &str,
+) -> Vec<rhi::backend::Buffer> {
+    (0..MAX_FRAMES_IN_FLIGHT)
+        .map(|_| {
+            rhi::backend::Buffer::new(
+                device,
+                name,
+                size,
+                rhi::BufferUsages::COPY_SRC,
+                rhi::MemoryLocation::staging(),
+            )
+        })
+        .collect()
+}
+
 /// A uniform buffer for the vertex stage, the layout [`create_uniform_sets`]
 /// binds.
 pub const VERTEX_UNIFORM: &[rhi::BindGroupLayoutEntry] = &[rhi::BindGroupLayoutEntry::uniform(
@@ -287,7 +307,7 @@ fn upload_image_level_in_bands(
         label,
         (band_rows as usize * row_bytes) as u64,
         rhi::BufferUsages::COPY_SRC,
-        rhi::MemoryLocation::Host,
+        rhi::MemoryLocation::staging(),
     )?;
     let range = rhi::TextureRange {
         first_mip: level,
@@ -383,7 +403,7 @@ impl LevelBands {
             label,
             bytes as u64,
             rhi::BufferUsages::COPY_SRC,
-            rhi::MemoryLocation::Host,
+            rhi::MemoryLocation::staging(),
         )?;
         Ok(Self {
             staging,
@@ -911,7 +931,7 @@ impl TextureUploads {
                 "texture_upload_staging",
                 bytes.next_power_of_two().max(MIN_UPLOAD_STAGING),
                 rhi::BufferUsages::COPY_SRC,
-                rhi::MemoryLocation::Host,
+                rhi::MemoryLocation::staging(),
             ) {
                 Ok(buffer) => *slot = Some(buffer),
                 Err(error) => {

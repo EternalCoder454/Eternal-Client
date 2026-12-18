@@ -1963,7 +1963,7 @@ impl ChunkBufferStore {
                     "staging",
                     if use_staging { STAGING_SIZE } else { 64 << 10 },
                     rhi::BufferUsages::COPY_SRC,
-                    rhi::MemoryLocation::Host,
+                    rhi::MemoryLocation::staging(),
                 )
             })
             .collect();
@@ -2991,7 +2991,7 @@ impl ChunkBufferStore {
             "staging",
             STAGING_SIZE,
             rhi::BufferUsages::COPY_SRC,
-            rhi::MemoryLocation::Host,
+            rhi::MemoryLocation::staging(),
         );
         std::mem::replace(&mut self.staging[slot], grown).destroy(device);
     }
@@ -3031,7 +3031,7 @@ impl ChunkBufferStore {
                 "staging",
                 STAGING_IDLE_SIZE,
                 rhi::BufferUsages::COPY_SRC,
-                rhi::MemoryLocation::Host,
+                rhi::MemoryLocation::staging(),
             );
             std::mem::replace(&mut self.staging[slot], small).destroy(device);
         }

@@ -307,6 +307,25 @@ pub enum MemoryLocation {
     HostStream,
 }
 
+impl MemoryLocation {
+    /// Eternal: where a staging buffer lives, one the CPU fills and a copy
+    /// into video memory reads once: [`Self::HostStream`]. With Resizable BAR
+    /// every host-visible buffer is in VRAM, so staging held up to 48 MB of
+    /// it while chunks loaded (four 12 MB chunk buffers) and 64 MB for an
+    /// atlas band, only to be copied into more VRAM; a staging buffer shrunk
+    /// back after loading also left its room in a shared block. The copy now
+    /// crosses PCIe once, as it does without Resizable BAR.
+    /// `ETERNAL_PERF_OFF=staging` puts staging back in host-visible VRAM, to
+    /// compare.
+    pub fn staging() -> Self {
+        if perf_off("staging") {
+            Self::Host
+        } else {
+            Self::HostStream
+        }
+    }
+}
+
 flags! {
     /// What a texture can be used for.
     TextureUsages {

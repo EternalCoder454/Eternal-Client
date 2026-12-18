@@ -495,6 +495,7 @@ impl DistantBuffers {
         );
         let per_frame =
             |bytes, usage, name| util::create_per_frame_host_buffers(device, bytes, usage, name);
+        let staging = |bytes, name| util::create_per_frame_staging_buffers(device, bytes, name);
         let readbacks = |name, bytes| -> Vec<rhi::backend::Buffer> {
             (0..MAX_FRAMES_IN_FLIGHT)
                 .map(|_| {
@@ -550,19 +551,11 @@ impl DistantBuffers {
             waiting: HashMap::new(),
             room_changed: false,
             graph: NodeGraph::new(),
-            quad_staging: per_frame(
-                STAGING_BYTES,
-                rhi::BufferUsages::COPY_SRC,
-                "distant_quad_staging",
-            ),
+            quad_staging: staging(STAGING_BYTES, "distant_quad_staging"),
             scatter_staging,
             scatter,
             top_ids: per_frame(TOP_IDS_BYTES, storage, "distant_top_nodes"),
-            queue_meta_staging: per_frame(
-                QUEUE_META_BYTES,
-                rhi::BufferUsages::COPY_SRC,
-                "distant_queue_meta_staging",
-            ),
+            queue_meta_staging: staging(QUEUE_META_BYTES, "distant_queue_meta_staging"),
             visibility_sets: per_frame(VISIBILITY_SETS_BYTES, storage, "distant_visibility_sets"),
             request_readbacks: readbacks("distant_request_readback", REQUESTS_BYTES),
             cleaner_readbacks: readbacks("distant_cleaner_readback", CLEANER_KEYS_BYTES),
@@ -600,14 +593,9 @@ impl DistantBuffers {
             pending_tiles: VecDeque::new(),
             pending_models: BTreeMap::new(),
             pending_tints: None,
-            model_staging: per_frame(
-                MODELS_BYTES + TINTS_BYTES,
-                rhi::BufferUsages::COPY_SRC,
-                "distant_model_data_staging",
-            ),
-            tile_staging: per_frame(
+            model_staging: staging(MODELS_BYTES + TINTS_BYTES, "distant_model_data_staging"),
+            tile_staging: staging(
                 (TILE_BYTES * TILES_PER_FRAME) as u64,
-                rhi::BufferUsages::COPY_SRC,
                 "distant_model_staging",
             ),
             last_staged: std::time::Instant::now(),
@@ -1544,7 +1532,7 @@ fn resize_staging(
         name,
         bytes,
         rhi::BufferUsages::COPY_SRC,
-        rhi::MemoryLocation::Host,
+        rhi::MemoryLocation::staging(),
     );
     std::mem::replace(buffer, resized).destroy(device);
 }

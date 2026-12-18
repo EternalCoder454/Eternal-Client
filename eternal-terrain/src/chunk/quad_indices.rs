@@ -144,7 +144,7 @@ fn make(
         "quad_indices_upload",
         size,
         rhi::BufferUsages::COPY_SRC,
-        rhi::MemoryLocation::Host,
+        rhi::MemoryLocation::staging(),
     );
     staging.write(bytes);
     let submission = device
