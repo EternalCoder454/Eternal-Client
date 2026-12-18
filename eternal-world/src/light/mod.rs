@@ -34,7 +34,7 @@ use sources::ChunkSkyLightSources;
 use storage::StorageCore;
 pub use storage::{LightPos, SectionKey};
 use worker::LightMap;
-pub use worker::LightWorker;
+pub use worker::{LightRemesh, LightWorker};
 use world::{LightBlockGetter, LightWorld};
 
 use crate::block::{BlockStateData, BlockStateTable};

@@ -1577,21 +1577,31 @@ impl GameState {
     /// from `Minecraft.runTick`: drain queued light tasks, then
     /// `runLightUpdates`) and turns the resulting dirty scope into remesh
     /// work: columns whose chunk-load light applied remesh whole like chunk
-    /// loads, individual lit sections remesh as edits.
+    /// loads, individual lit sections remesh as edits. Eternal: the light
+    /// thread lights; this takes its frame's share of the remesh work (see
+    /// `LightWorker::poll`), a handful of columns, so a burst of chunk loads
+    /// spreads over frames.
     pub fn update_light(&mut self) {
-        let mut dirty = eternal_world::light::LightDirty::default();
-        self.light_engine.poll(&mut self.chunk_store, &mut dirty);
+        let mut remesh = eternal_world::light::LightRemesh::default();
+        self.light_engine.poll(&mut self.chunk_store, &mut remesh);
         // Eternal: the slow-frame log's counts of what the light changed.
-        eternal_core::slow_frames::count("lit_columns", dirty.columns.len() as u64);
-        eternal_core::slow_frames::count("lit_sections", dirty.sections.len() as u64);
-        if dirty.columns.is_empty() && dirty.sections.is_empty() {
+        eternal_core::slow_frames::count("lit_columns", remesh.columns.len() as u64);
+        let lit_sections: u32 = remesh
+            .sections
+            .iter()
+            .map(|(_, bits)| bits.count_ones())
+            .sum();
+        eternal_core::slow_frames::count("lit_sections", u64::from(lit_sections));
+        if remesh.columns.is_empty() && remesh.sections.is_empty() {
             return;
         }
-        let mut bumped = HashSet::new();
-        for &(x, z) in &dirty.columns {
+        // Eternal: a quick-hashed set, and loaded checks that borrow the
+        // column instead of cloning its Arc.
+        let mut bumped: eternal_world::light::fast_hash::Set<ChunkPos> = Default::default();
+        for &(x, z) in &remesh.columns {
             self.keep_column(ChunkPos::new(x, z));
             for p in eternal_world::chunk::column_neighborhood(ChunkPos::new(x, z)) {
-                if self.chunk_store.get_chunk(&p).is_some() {
+                if self.chunk_store.borrow_chunk(&p).is_some() {
                     bumped.insert(p);
                 }
             }
@@ -1602,20 +1612,16 @@ impl GameState {
         if !bumped.is_empty() {
             self.pending_load_rescan = true;
         }
-        let min_section_y = self.chunk_store.min_section_y();
-        let section_count = self.chunk_store.section_count();
-        for key in &dirty.sections {
-            let si = key.y - min_section_y;
-            let col = ChunkPos::new(key.x, key.z);
-            // Padding/out-of-range sections have no mesh; columns already
-            // bumped above remesh wholesale anyway.
-            if si < 0 || si >= section_count || bumped.contains(&col) {
+        // One mark a column: the light thread grouped its sections as mesh
+        // bits, padding sections dropped.
+        for &((x, z), sections) in &remesh.sections {
+            let col = ChunkPos::new(x, z);
+            // Columns already bumped above remesh wholesale anyway.
+            if bumped.contains(&col) || self.chunk_store.borrow_chunk(&col).is_none() {
                 continue;
             }
-            if self.chunk_store.get_chunk(&col).is_none() {
-                continue;
-            }
-            self.enqueue_section_edit(col, si);
+            self.world_revision += 1;
+            self.mesh_columns.mark(col, sections, true);
         }
     }
 
