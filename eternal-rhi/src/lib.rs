@@ -721,6 +721,8 @@ pub enum VertexFormat {
     Uint8x2,
     Unorm8x4,
     Snorm8x4,
+    /// Eternal: IEEE half floats, read as `vec4`.
+    Float16x4,
 }
 
 impl VertexFormat {
@@ -733,7 +735,7 @@ impl VertexFormat {
             | Self::Unorm16x2
             | Self::Unorm8x4
             | Self::Snorm8x4 => 4,
-            Self::Float32x2 | Self::Uint32x2 => 8,
+            Self::Float32x2 | Self::Uint32x2 | Self::Float16x4 => 8,
             Self::Float32x3 | Self::Sint32x3 => 12,
             Self::Float32x4 => 16,
         }

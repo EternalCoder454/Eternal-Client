@@ -2338,6 +2338,8 @@ fn vertex_format(format: VertexFormat) -> vk::Format {
         VertexFormat::Uint8x2 => vk::Format::R8G8Uint,
         VertexFormat::Unorm8x4 => vk::Format::R8G8B8A8Unorm,
         VertexFormat::Snorm8x4 => vk::Format::R8G8B8A8Snorm,
+        // Vulkan requires vertex-buffer support for it on every device.
+        VertexFormat::Float16x4 => vk::Format::R16G16B16A16Sfloat,
     }
 }
 

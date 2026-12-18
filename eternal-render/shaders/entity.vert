@@ -14,16 +14,17 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 tex_coords;
 layout(location = 2) in vec4 normal;
 
-// Per-instance data (binding 1, vertexInputRate = instance): the 4 model-matrix
-// columns, then tint, overlay color, and uv scroll offset (xy), alpha cutoff
-// (z) and light lane (w).
-layout(location = 3) in vec4 i_model_0;
-layout(location = 4) in vec4 i_model_1;
-layout(location = 5) in vec4 i_model_2;
-layout(location = 6) in vec4 i_model_3;
-layout(location = 7) in vec4 i_tint;
-layout(location = 8) in vec4 i_overlay;
-layout(location = 9) in vec4 i_uv;
+// Per-instance data (binding 1, vertexInputRate = instance): the model
+// matrix's top three rows, then tint (half floats), overlay color (unorm8),
+// and uv scroll offset (xy), alpha cutoff (z) and light lane (w).
+// Eternal: entity transforms are affine, so the bottom row (0, 0, 0, 1) isn't
+// sent; `EntityInstance` on the Rust side.
+layout(location = 3) in vec4 i_model_row_0;
+layout(location = 4) in vec4 i_model_row_1;
+layout(location = 5) in vec4 i_model_row_2;
+layout(location = 6) in vec4 i_tint;
+layout(location = 7) in vec4 i_overlay;
+layout(location = 8) in vec4 i_uv;
 
 layout(location = 0) out vec2 v_tex_coords;
 layout(location = 1) out vec4 v_tint;
@@ -35,7 +36,12 @@ layout(location = 6) out vec4 v_light;
 layout(location = 7) out float v_diffuse;
 
 void main() {
-    mat4 model = mat4(i_model_0, i_model_1, i_model_2, i_model_3);
+    // The rows laid out as columns: column j is (row0[j], row1[j], row2[j], w).
+    mat4 model = mat4(
+        vec4(i_model_row_0.x, i_model_row_1.x, i_model_row_2.x, 0.0),
+        vec4(i_model_row_0.y, i_model_row_1.y, i_model_row_2.y, 0.0),
+        vec4(i_model_row_0.z, i_model_row_1.z, i_model_row_2.z, 0.0),
+        vec4(i_model_row_0.w, i_model_row_1.w, i_model_row_2.w, 1.0));
     vec4 world_pos = model * vec4(position, 1.0);
     vec3 rel = world_pos.xyz - camera_pos.xyz;
     gl_Position = view_proj * vec4(rel, 1.0);

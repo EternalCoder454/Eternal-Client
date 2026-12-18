@@ -333,14 +333,25 @@ pub(super) fn create_pipelines(
 }
 
 /// Binding 0: per-vertex mesh data. Instanced pipelines add binding 1 with
-/// per-instance data (model columns + tint + overlay + uv), one EntityInstance
-/// per (entity, part); push-constant ones bind only the mesh.
+/// per-instance data (the model matrix's top three rows, tint, overlay, uv),
+/// one `EntityInstance` per (entity, part), at locations 3 to 8;
+/// push-constant ones bind only the mesh.
 pub const INSTANCED_BUFFERS: [rhi::VertexBufferLayout<'static>; 2] = [
     EntityVertex::BUFFER,
     rhi::VertexBufferLayout {
         stride: size_of::<EntityInstance>() as u32,
         step_mode: rhi::VertexStepMode::Instance,
-        attributes: &rhi::packed_attributes(3, [VertexFormat::Float32x4; 7]),
+        attributes: &rhi::packed_attributes(
+            3,
+            [
+                VertexFormat::Float32x4,
+                VertexFormat::Float32x4,
+                VertexFormat::Float32x4,
+                VertexFormat::Float16x4,
+                VertexFormat::Unorm8x4,
+                VertexFormat::Float32x4,
+            ],
+        ),
     },
 ];
 

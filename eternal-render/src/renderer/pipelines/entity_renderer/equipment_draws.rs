@@ -280,13 +280,13 @@ impl EntityRenderer {
             let first_instance = instances.len() as u32;
             instances.push(
                 vi,
-                EntityInstance {
-                    model: (base * part_transforms[part]).to_cols_array_2d(),
-                    tint: [1.0; 4],
-                    overlay_color: NO_OVERLAY,
+                EntityInstance::new(
+                    base * part_transforms[part],
+                    [1.0; 4],
+                    NO_OVERLAY,
                     // `entitySolid`: no alpha test.
-                    uv_params: [0.0, 0.0, 0.0, v.info.light.lane()],
-                },
+                    [0.0, 0.0, 0.0, v.info.light.lane()],
+                ),
             );
             records.push(DrawRecord {
                 texture_set: *cape_set,
@@ -343,12 +343,12 @@ impl EntityRenderer {
                 let first_instance = instances.len() as u32;
                 instances.push(
                     vi,
-                    EntityInstance {
-                        model: (base * part_transforms[part]).to_cols_array_2d(),
-                        tint: [1.0; 4],
-                        overlay_color: NO_OVERLAY,
-                        uv_params: [0.0, 0.0, 0.0, v.info.light.lane()],
-                    },
+                    EntityInstance::new(
+                        base * part_transforms[part],
+                        [1.0; 4],
+                        NO_OVERLAY,
+                        [0.0, 0.0, 0.0, v.info.light.lane()],
+                    ),
                 );
                 records.push(DrawRecord {
                     texture_set: mob.texture_set,
@@ -446,7 +446,7 @@ impl<'m> WornRun<'m> {
                     piece.mesh,
                     texture_set,
                     rank as u32,
-                    (piece.vi, tint, light, base + piece.mats),
+                    (piece.vi, pack_tint(tint), light, base + piece.mats),
                 );
             }
         }
@@ -455,7 +455,7 @@ impl<'m> WornRun<'m> {
 
 /// (visible-entity index, tint, light lane, index of its first part
 /// matrix in [`EquipmentBatch::mats`]).
-type EquipmentMember = (usize, [f32; 4], f32, u32);
+type EquipmentMember = (usize, PackedTint, f32, u32);
 
 /// Eternal: equipment layers grouped by mesh and texture across wearers,
 /// so each part is one instanced draw however many wear it.
@@ -522,17 +522,18 @@ impl<'m> EquipmentBatch<'m> {
             }
         }
         let mats = &self.mats;
+        // Vanilla equipment is `NO_OVERLAY`: no hurt/death red.
+        let no_overlay = pack_overlay(NO_OVERLAY);
         fill_runs(instances, &runs, |&(part, members), k| {
             let (vi, tint, light, first) = members[k];
             (
                 vi,
-                EntityInstance {
-                    model: mats[first as usize + part].to_cols_array_2d(),
+                EntityInstance::packed(
+                    mats[first as usize + part],
                     tint,
-                    // Vanilla equipment is `NO_OVERLAY`: no hurt/death red.
-                    overlay_color: NO_OVERLAY,
-                    uv_params: [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],
-                },
+                    no_overlay,
+                    [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],
+                ),
             )
         });
     }

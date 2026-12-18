@@ -10,7 +10,8 @@ use pomme_registry::builtin::BlockEntityKind;
 
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::pipelines::entity_renderer::{
-    BlendMode, ENTITY_ALPHA_CUTOFF, ModelInput, WHITE_TINT, create_pipeline, fallback_texture,
+    BlendMode, ENTITY_ALPHA_CUTOFF, EntityInstance, ModelInput, WHITE_TINT, create_pipeline,
+    fallback_texture,
 };
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{block_entity_model, block_entity_model_more, rhi, util};
@@ -713,31 +714,26 @@ pub fn set_batching(on: bool) {
 }
 
 /// Eternal: one part's draw constants as an instance of the entity pipeline
-/// (`entity.vert`, `INSTANCED_BUFFERS`): the same values [`push_part`] pushes.
-#[repr(C)]
+/// (`entity.vert`, `INSTANCED_BUFFERS`): the same values [`push_part`] pushes,
+/// in the mobs' packed record.
+#[repr(transparent)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct PartInstance {
-    model: [f32; 16],
-    tint: [f32; 4],
-    overlay: [f32; 4],
-    uv_params: [f32; 4],
-}
+struct PartInstance(EntityInstance);
 
 impl PartInstance {
     fn new(matrix: glam::Mat4, tint: [f32; 4], light: LightLevels, uv_v: f32) -> Self {
-        Self {
-            model: matrix.to_cols_array(),
+        Self(EntityInstance::new(
+            matrix,
             tint,
-            overlay: [0.0, 0.0, 0.0, 1.0],
-            uv_params: [0.0, uv_v, ENTITY_ALPHA_CUTOFF, light.lane()],
-        }
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, uv_v, ENTITY_ALPHA_CUTOFF, light.lane()],
+        ))
     }
 
     /// Drawn with a skin's own alpha, as `entityTranslucent` does: only
     /// what is clear is dropped.
-    fn translucent(mut self) -> Self {
-        self.uv_params[2] = TRANSLUCENT_ALPHA_CUTOFF;
-        self
+    fn translucent(self) -> Self {
+        Self(self.0.with_alpha_cutoff(TRANSLUCENT_ALPHA_CUTOFF))
     }
 }
 

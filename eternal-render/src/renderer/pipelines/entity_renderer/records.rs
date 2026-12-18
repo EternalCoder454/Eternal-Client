@@ -97,10 +97,7 @@ pub(super) fn outline_records(
         for i in record.first_instance..record.first_instance + record.instance_count {
             let owner = instances.owners[i as usize];
             if let Some(color) = vis[owner].info.outline_color {
-                let instance = EntityInstance {
-                    tint: rgb_tint(color),
-                    ..instances.data[i as usize]
-                };
+                let instance = instances.data[i as usize].with_tint(rgb_tint(color));
                 instances.push(owner, instance);
             }
         }
@@ -201,8 +198,8 @@ impl<'a> VariantGroups<'a> {
                         Some(own) => &own[k * parts..],
                         None => v.part_transforms.as_slice(),
                     },
-                    tint,
-                    overlay,
+                    tint: pack_tint(tint),
+                    overlay: pack_overlay(overlay),
                     uv_params: [uv[0], uv[1], ENTITY_ALPHA_CUTOFF, light],
                 });
             }
@@ -241,12 +238,7 @@ impl<'a> VariantGroups<'a> {
             let m = &members[k];
             (
                 m.owner,
-                EntityInstance {
-                    model: (m.entity_mat * m.parts[p]).to_cols_array_2d(),
-                    tint: m.tint,
-                    overlay_color: m.overlay,
-                    uv_params: m.uv_params,
-                },
+                EntityInstance::packed(m.entity_mat * m.parts[p], m.tint, m.overlay, m.uv_params),
             )
         });
         records
@@ -259,8 +251,9 @@ struct PackedMember<'p> {
     owner: usize,
     entity_mat: glam::Mat4,
     parts: &'p [glam::Mat4],
-    tint: [f32; 4],
-    overlay: [f32; 4],
+    /// Eternal: packed once per member, not once per part.
+    tint: PackedTint,
+    overlay: PackedOverlay,
     uv_params: [f32; 4],
 }
 
@@ -532,17 +525,17 @@ mod fill_tests {
 
     fn instance(seed: u32, k: usize) -> EntityInstance {
         let f = seed as f32 * 100.0 + k as f32;
-        EntityInstance {
-            model: [
-                [f, 1.0, 2.0, 3.0],
-                [4.0, f, 5.0, 6.0],
-                [7.0, 8.0, f, 9.0],
-                [0.0, 0.0, 0.0, f],
-            ],
-            tint: [f, 0.5, 0.25, 1.0],
-            overlay_color: [1.0, 1.0, 1.0, f],
-            uv_params: [0.0, f, 0.5, 240.0],
-        }
+        EntityInstance::new(
+            glam::Mat4::from_cols_array_2d(&[
+                [f, 1.0, 2.0, 0.0],
+                [4.0, f, 5.0, 0.0],
+                [7.0, 8.0, f, 0.0],
+                [3.0, 6.0, 9.0, 1.0],
+            ]),
+            [f, 0.5, 0.25, 1.0],
+            [1.0, 1.0, 1.0, f32::from((k % 256) as u8) / 255.0],
+            [0.0, f, 0.5, 240.0],
+        )
     }
 
     fn write(&seed: &u32, k: usize) -> (usize, EntityInstance) {

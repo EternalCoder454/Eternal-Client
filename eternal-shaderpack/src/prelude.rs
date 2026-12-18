@@ -573,20 +573,26 @@ fn terrain_setup(lighting: TerrainLighting) -> String {
     format!("{TERRAIN_SETUP}    float pomme_shade = {shade};\n    pomme_Color = {color};\n")
 }
 
+/// The renderer's `INSTANCED_BUFFERS`: the mesh, then each instance's model
+/// matrix as its top three rows (Eternal: entity transforms are affine, so the
+/// bottom row isn't sent), tint, overlay and uv parameters.
 const ENTITY_INPUTS: &str = "
 layout(location = 0) in vec3 pomme_in_position;
 layout(location = 1) in vec2 pomme_in_tex_coords;
 layout(location = 2) in vec4 pomme_in_normal;
-layout(location = 3) in vec4 pomme_in_model_0;
-layout(location = 4) in vec4 pomme_in_model_1;
-layout(location = 5) in vec4 pomme_in_model_2;
-layout(location = 6) in vec4 pomme_in_model_3;
-layout(location = 7) in vec4 pomme_in_tint;
-layout(location = 8) in vec4 pomme_in_overlay;
-layout(location = 9) in vec4 pomme_in_uv;
+layout(location = 3) in vec4 pomme_in_model_row_0;
+layout(location = 4) in vec4 pomme_in_model_row_1;
+layout(location = 5) in vec4 pomme_in_model_row_2;
+layout(location = 6) in vec4 pomme_in_tint;
+layout(location = 7) in vec4 pomme_in_overlay;
+layout(location = 8) in vec4 pomme_in_uv;
 
 mat4 pomme_model() {
-    return mat4(pomme_in_model_0, pomme_in_model_1, pomme_in_model_2, pomme_in_model_3);
+    return mat4(
+        vec4(pomme_in_model_row_0.x, pomme_in_model_row_1.x, pomme_in_model_row_2.x, 0.0),
+        vec4(pomme_in_model_row_0.y, pomme_in_model_row_1.y, pomme_in_model_row_2.y, 0.0),
+        vec4(pomme_in_model_row_0.z, pomme_in_model_row_1.z, pomme_in_model_row_2.z, 0.0),
+        vec4(pomme_in_model_row_0.w, pomme_in_model_row_1.w, pomme_in_model_row_2.w, 1.0));
 }
 ";
 

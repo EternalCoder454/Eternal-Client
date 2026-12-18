@@ -54,6 +54,8 @@ mod loading;
 pub use loading::*;
 mod kind_data;
 pub use kind_data::*;
+mod instance;
+pub(crate) use instance::{EntityInstance, PackedOverlay, PackedTint, pack_overlay, pack_tint};
 
 pub const MAX_OVERLAYS: usize = 5;
 
@@ -105,18 +107,6 @@ pub(super) struct IndirectCommands {
     pub(super) stamp: (usize, u64),
 }
 const MAX_PLAYER_SKINS: usize = 128;
-
-/// Per-instance data for one (entity, part) draw, fed as instance-rate vertex
-/// attributes (binding 1) — the four model-matrix columns, tint, overlay, and
-/// uv scroll, alpha cutoff and light lane.
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct EntityInstance {
-    model: [[f32; 4]; 4],
-    tint: [f32; 4],
-    overlay_color: [f32; 4],
-    uv_params: [f32; 4],
-}
 
 /// Vanilla `LlamaDecorLayer`: an equipment asset's `llama_body` layers on
 /// the decor model, whose chests show with the base model's.
