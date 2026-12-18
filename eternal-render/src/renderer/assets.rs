@@ -58,8 +58,10 @@ impl Renderer {
             .is_some()
             .then(|| self.player_hand_items(&hands, false));
         let held_items = self.player_hand_items(&hands, true);
+        eternal_core::slow_frames::lap_render("rw/hand_items");
         self.entity_renderer.begin_frame();
         let item_entities = &*self.with_mob_layers(block_render, item_entities, entities);
+        eternal_core::slow_frames::lap_render("rw/mob_layers");
         let entity_preview = entity_preview.map(|preview| self.with_preview_hands(preview));
         sky.fog_color =
             fog::frame_fog_color(&sky, self.camera.forward(), render_distance, eyes_in_water);

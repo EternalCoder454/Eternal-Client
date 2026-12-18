@@ -509,6 +509,7 @@ impl Renderer {
                 self.swapchain.extent.width as f32 / (self.swapchain.extent.height as f32).max(1.0);
             let hand_view_proj = pipelines::hand::projection(aspect, self.camera.hud_fov_radians())
                 * self.camera.view_effect_matrix();
+            eternal_core::slow_frames::lap_render("wp/held_scene");
             let map_quads = std::mem::take(&mut self.map_quads);
             self.map_pipeline.prepare(
                 &self.ctx.device,
@@ -522,6 +523,7 @@ impl Renderer {
             self.map_quads_spare = map_quads;
             self.held_map_arms = held_scene.arms;
             let camera = (self.camera_render_position() - self.camera.anchor()).as_vec3();
+            eternal_core::slow_frames::lap_render("wp/maps");
             let (custom, game_time) = std::mem::take(&mut self.custom_quads);
             self.custom_geometry_pipeline.prepare(
                 &self.ctx.device,
@@ -532,6 +534,7 @@ impl Renderer {
             );
             // Eternal: last frame's lists, emptied: rebuilt from nothing they
             // grew to megabytes, copying themselves over a dozen times.
+            eternal_core::slow_frames::lap_render("wp/custom_geometry");
             let mut text = std::mem::take(&mut self.world_text_scratch);
             text.clear();
             if let Some(glyph_map) = self.menu_pipeline.mc_glyph_map() {
@@ -564,8 +567,10 @@ impl Renderer {
                     &std::mem::take(&mut self.text_displays),
                 );
             }
+            eternal_core::slow_frames::lap_render("wp/world_text_build");
             self.world_text_pipeline.prepare(frame, &text);
             self.world_text_scratch = text;
+            eternal_core::slow_frames::lap_render("wp/world_text_upload");
         }
         let menu_elements: &[MenuElement] = match &mode {
             RenderMode::World { overlay, .. } => overlay,
