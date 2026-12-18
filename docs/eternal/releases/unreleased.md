@@ -1,0 +1,3 @@
+- **Steadier frame rate while flying or loading chunks:** the water's draw order is no longer rebuilt almost every frame; the slowest 1% of frames while flying went from about 870 to about 1,250 fps.
+- **Fewer hitches:** particles no longer make the game wait for a late particle update, and growing the shared index buffer or your own skin loading mid-game no longer waits for the graphics card.
+- **A little less memory per loaded chunk:** light data and sky heights are stored more compactly.
