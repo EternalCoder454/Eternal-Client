@@ -11,3 +11,4 @@
 - **About 20 MB less memory for fonts.**
 - **Mobs are posed on several CPU cores at once:** busy lobbies run about 7% faster.
 - **Water is sorted on its own thread:** flying over oceans is smoother (the slowest 1% of frames are about 23% faster).
+- **The HUD isn't rebuilt when nothing on it changed**, and less work is spent placing held items: the slowest 1% of singleplayer frames are about 10% faster.
