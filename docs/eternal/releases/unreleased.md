@@ -1,2 +1,3 @@
 - **Singleplayer servers on Windows with non-English system languages:** a Fabric or Paper server printing an accented character no longer leaves the world stuck on "Starting"; its output is read leniently.
 - **Fewer crashes from odd files and windows:** importing a book whose text has a line reading `=== Page ===`, opening Video Settings in a very short window, a log or save with a far-future date, and a malformed Unihex font no longer crash the game.
+- **A stuck sound system can't freeze startup:** if the sound device doesn't open within 10 seconds (a hung PulseAudio or PipeWire session), the game starts without sound instead of never showing its window. The window also can't be shrunk below 320×240 any more.

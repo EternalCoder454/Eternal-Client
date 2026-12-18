@@ -321,7 +321,11 @@ impl AudioEngine {
             });
 
         let (command_tx, worker) = match worker {
-            Ok(handle) => match init_rx.recv() {
+            // Eternal: bounded, so a sound server that never answers (a
+            // stuck PulseAudio or PipeWire session) leaves the game silent
+            // instead of frozen before its window shows. The worker then
+            // finds its command channel gone and ends.
+            Ok(handle) => match init_rx.recv_timeout(std::time::Duration::from_secs(10)) {
                 Ok(Ok((version, (static_limit, streaming_limit)))) => {
                     tracing::info!(
                         "OpenAL audio initialized ({version}; {static_limit} static, {streaming_limit} streaming sources)"
@@ -335,6 +339,12 @@ impl AudioEngine {
                          `just openal` to stage it."
                     );
                     let _ = handle.join();
+                    (None, None)
+                }
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                    tracing::warn!(
+                        "audio disabled: the sound device didn't open within 10 seconds"
+                    );
                     (None, None)
                 }
                 Err(e) => {
