@@ -64,6 +64,9 @@ pub async fn run(
     }
     tracing::info!("Updating from {ours} to {}", release.id());
     if let Some(appimage) = appimage() {
+        if let Some(folder) = appimage.parent() {
+            writable(folder)?;
+        }
         let file = client::download(http, &release, client::APPIMAGE, on_progress).await?;
         replace_appimage(&file, &appimage).await?;
         return Ok(Some(appimage));
@@ -77,12 +80,23 @@ pub async fn run(
     if dir.join("build.json").exists() {
         return Ok(None);
     }
+    // Eternal: a folder it can't write (Program Files, a read-only mount)
+    // took the whole download at every start before failing.
+    writable(&dir)?;
     let zip = client::download(http, &release, client::platform_zip()?, on_progress).await?;
     let name = exe.file_name().ok_or("the binary has no name")?.to_owned();
     tokio::task::spawn_blocking(move || apply(&zip, &dir, &name))
         .await
         .map_err(|e| e.to_string())??;
     Ok(Some(exe))
+}
+
+/// Eternal: whether files can be made in `dir`, by making and removing one.
+fn writable(dir: &Path) -> Result<(), String> {
+    let probe = dir.join(".eternal-update-probe");
+    std::fs::write(&probe, b"")
+        .and_then(|()| std::fs::remove_file(&probe))
+        .map_err(|e| format!("can't write to {}: {e}", dir.display()))
 }
 
 /// The `.AppImage` this runs from, which its runtime names in `$APPIMAGE`;
