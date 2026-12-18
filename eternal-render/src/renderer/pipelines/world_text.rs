@@ -10,6 +10,7 @@ use glam::Vec3;
 
 use crate::renderer::camera::CameraUniform;
 use crate::renderer::pipelines::lightmap::Lightmap;
+use crate::renderer::stream_store::store_fence;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
 /// Eternal: the most quads a frame's text keeps, each list and all three
@@ -843,15 +844,15 @@ pub fn place_quads<G>(
 }
 
 /// Eternal: `quad` written into `slot`, under `stream` as four 16-byte
-/// non-temporal stores. A busy hub's tags write a quarter of a megabyte of
-/// glyph quads a frame into cached memory nothing on the CPU reads again:
-/// plain stores read each line in first (read for ownership) and leave it
-/// in cache for the GPU to snoop out; streamed, a quad's whole line goes
-/// straight to memory as one write. The bytes are the same.
+/// non-temporal stores ([`stream_words`]). A busy hub's tags write a
+/// quarter of a megabyte of glyph quads a frame into cached memory nothing
+/// on the CPU reads again; streamed, a quad's whole line goes straight to
+/// memory as one write. The bytes are the same.
+///
+/// [`stream_words`]: crate::renderer::stream_store::stream_words
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, stream: bool) {
-    use std::arch::x86_64::{__m128i, _mm_setr_epi32, _mm_stream_si128};
     if !stream {
         *slot = quad;
         return;
@@ -867,27 +868,31 @@ fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, stream: bool) {
     // Little-endian, as the struct lays its fields out: two `u16`s a word.
     let word = |x: f32| x.to_bits() as i32;
     let pair = |low: u16, high: u16| (u32::from(low) | u32::from(high) << 16) as i32;
-    let lanes = (slot as *mut WorldTextQuad).cast::<__m128i>();
     // SAFETY: `stream` is only set for a list whose quads start on a 64-byte
-    // line (`WorldTextPipeline::begin`), so each of a quad's four 16-byte
-    // lanes is aligned and inside `slot`. `store_fence` orders the stores
-    // before the frame is handed to the GPU.
+    // line (`WorldTextPipeline::begin`), so a quad is one aligned line,
+    // all of it `slot`'s. `store_fence` orders the stores before the frame
+    // is handed to the GPU.
     unsafe {
-        _mm_stream_si128(
-            lanes,
-            _mm_setr_epi32(word(cx), word(cy), word(cz), word(ax)),
-        );
-        _mm_stream_si128(
-            lanes.add(1),
-            _mm_setr_epi32(word(ay), word(az), word(dx), word(dy)),
-        );
-        _mm_stream_si128(
-            lanes.add(2),
-            _mm_setr_epi32(word(dz), word(u0), word(v0), word(u1)),
-        );
-        _mm_stream_si128(
-            lanes.add(3),
-            _mm_setr_epi32(word(v1), pair(r, g), pair(b, a), flags as i32),
+        crate::renderer::stream_store::stream_words(
+            (slot as *mut WorldTextQuad).cast(),
+            [
+                word(cx),
+                word(cy),
+                word(cz),
+                word(ax),
+                word(ay),
+                word(az),
+                word(dx),
+                word(dy),
+                word(dz),
+                word(u0),
+                word(v0),
+                word(u1),
+                word(v1),
+                pair(r, g),
+                pair(b, a),
+                flags as i32,
+            ],
         );
     }
 }
@@ -897,17 +902,6 @@ fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, stream: bool) {
 #[inline(always)]
 fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, _stream: bool) {
     *slot = quad;
-}
-
-/// Eternal: makes [`write_quad`]'s streamed stores visible before the frame
-/// is submitted; they are weakly ordered against later stores.
-fn store_fence() {
-    #[cfg(target_arch = "x86_64")]
-    #[allow(unused_unsafe)]
-    // SAFETY: SSE is part of x86_64's baseline.
-    unsafe {
-        std::arch::x86_64::_mm_sfence();
-    };
 }
 
 /// `Font.width`.

@@ -19,6 +19,8 @@ pub mod pack_status; // Eternal // Eternal
 pub mod fog;
 pub mod optifine_entity;
 pub mod pipelines;
+// Eternal: non-temporal stores into the frame's mapped buffers.
+pub(crate) mod stream_store;
 // Eternal: Entity Distance, Weather Radius and Cloud Range.
 pub use eternal_rhi as rhi; // Eternal: its own crate since the 2026-12-15 split
 // Eternal: VSync Off, Mailbox or On.

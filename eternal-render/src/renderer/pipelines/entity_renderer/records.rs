@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::renderer::stream_store::LineWriter;
 
 /// The entity layers a shader pack draws after the opaque ones, each in its
 /// own pass through its program (Iris's `IrisPipelines`), in draw order.
@@ -75,14 +76,34 @@ pub(super) struct Instances<'b> {
     /// dropped, but still counted, so the draws keep their places and
     /// `record_pass` leaves out the ones that ran over.
     pub(super) owners: Vec<usize>,
+    /// Eternal: [`fill_runs`] writes whole cache lines of instances with
+    /// non-temporal stores ([`LineWriter`]), which skip reading each line
+    /// in first; `ETERNAL_PERF_OFF=entity_stream` writes them plain, to
+    /// compare.
+    stream: bool,
+}
+
+/// Eternal: whether [`Instances`] stream, read once.
+fn stream_instances() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !rhi::perf_off("entity_stream"))
 }
 
 impl<'b> Instances<'b> {
     /// Instances written into `data` from its start; `owners` is emptied
     /// and kept for its allocation.
-    pub(super) fn new(data: &'b mut [EntityInstance], mut owners: Vec<usize>) -> Self {
+    pub(super) fn new(data: &'b mut [EntityInstance], owners: Vec<usize>) -> Self {
+        Self::with_stream(data, owners, stream_instances())
+    }
+
+    /// [`Self::new`], streamed or not as `stream` says.
+    fn with_stream(data: &'b mut [EntityInstance], mut owners: Vec<usize>, stream: bool) -> Self {
         owners.clear();
-        Self { data, owners }
+        Self {
+            data,
+            owners,
+            stream,
+        }
     }
 
     pub(super) fn push(&mut self, owner: usize, instance: EntityInstance) {
@@ -358,6 +379,11 @@ pub(super) fn fill_runs<R: Sync>(
     fill_runs_from(instances, runs, write, PARALLEL_INSTANCES);
 }
 
+/// Eternal: the instances one posing thread fills in a row, across runs:
+/// cut at the runs' ends instead, a crowd's many short runs would each
+/// start and end mid-line, where [`LineWriter`] can't stream.
+const FILL_CHUNK: usize = 256;
+
 /// [`fill_runs`], on the posing threads from `parallel_from` instances.
 fn fill_runs_from<R: Sync>(
     instances: &mut Instances<'_>,
@@ -365,64 +391,102 @@ fn fill_runs_from<R: Sync>(
     write: impl Fn(&R, usize) -> (usize, EntityInstance) + Sync,
     parallel_from: usize,
 ) {
-    use std::mem::MaybeUninit;
     let total: usize = runs.iter().map(|(len, _)| len).sum();
     if total == 0 {
         return;
     }
     let len = instances.len();
     let capacity = instances.capacity();
+    let stream = instances.stream;
     instances.owners.reserve(total);
-    // `data` is a run's slots in the buffer, `owners` (as long or longer)
-    // all its owners: the instances past the buffer's end are dropped.
-    let fill = |run: &R, data: &mut [EntityInstance], owners: &mut [MaybeUninit<usize>]| {
-        let (kept, dropped) = owners.split_at_mut(data.len());
-        for (k, (d, o)) in data.iter_mut().zip(kept).enumerate() {
-            let (owner, instance) = write(run, k);
-            *d = instance;
-            *o = MaybeUninit::new(owner);
-        }
-        for (k, o) in dropped.iter_mut().enumerate() {
-            *o = MaybeUninit::new(write(run, data.len() + k).0);
-        }
-    };
+    // `data` is the slots in the buffer, `owners` (as long or longer) all
+    // the owners: the instances past the buffer's end are dropped.
     let mut data = &mut instances.data[len.min(capacity)..(len + total).min(capacity)];
     let mut owners = &mut instances.owners.spare_capacity_mut()[..total];
-    // A run of `n`: as many of its slots as the buffer has left, and all
-    // its owners.
-    let mut split = |n: usize| {
-        let kept = n.min(data.len());
-        let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(kept);
-        let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(n);
-        data = rest_data;
-        owners = rest_owners;
-        (run_data, run_owners)
-    };
     if total < parallel_from {
-        for (n, run) in runs {
-            let (run_data, run_owners) = split(*n);
-            fill(run, run_data, run_owners);
-        }
+        fill_chunk(
+            runs.iter().map(|(n, run)| (run, 0..*n)),
+            data,
+            owners,
+            &write,
+            stream,
+        );
     } else {
         use rayon::prelude::*;
-        let mut slices = Vec::with_capacity(runs.len());
+        // Pieces of runs, `FILL_CHUNK` instances to a chunk (the last
+        // fewer), each chunk with its slots and owners.
+        let mut pieces: Vec<(&R, std::ops::Range<usize>)> = Vec::new();
+        let mut chunks = Vec::with_capacity(total.div_ceil(FILL_CHUNK));
+        let mut first_piece = 0;
+        let mut in_chunk = 0;
         for (n, run) in runs {
-            let (run_data, run_owners) = split(*n);
-            slices.push((run, run_data, run_owners));
+            let mut k = 0;
+            while k < *n {
+                let take = (n - k).min(FILL_CHUNK - in_chunk);
+                pieces.push((run, k..k + take));
+                k += take;
+                in_chunk += take;
+                if in_chunk == FILL_CHUNK {
+                    let kept = in_chunk.min(data.len());
+                    let (chunk_data, rest_data) = std::mem::take(&mut data).split_at_mut(kept);
+                    let (chunk_owners, rest_owners) =
+                        std::mem::take(&mut owners).split_at_mut(in_chunk);
+                    data = rest_data;
+                    owners = rest_owners;
+                    chunks.push((first_piece..pieces.len(), chunk_data, chunk_owners));
+                    first_piece = pieces.len();
+                    in_chunk = 0;
+                }
+            }
         }
+        if in_chunk > 0 {
+            chunks.push((first_piece..pieces.len(), data, owners));
+        }
+        let pieces = &pieces;
+        let write = &write;
         super::poses::pose_pool().install(|| {
-            slices
-                .into_par_iter()
-                .for_each(|(run, data, owners)| fill(run, data, owners));
+            chunks.into_par_iter().for_each(|(range, data, owners)| {
+                fill_chunk(pieces[range].iter().cloned(), data, owners, write, stream);
+            });
         });
     }
-    // SAFETY: the runs' owner slices tile the `total` reserved slots after
-    // `len` (their lengths sum to `total`), and `fill` wrote every slot of
-    // each. A panic in `write` returns before this, leaving the length as
-    // it was.
+    // SAFETY: the chunks' owner slices tile the `total` reserved slots
+    // after `len` (each as long as its pieces, which cover every run), and
+    // `fill_chunk` checked it wrote every slot of each. A panic in `write`
+    // returns before this, leaving the length as it was.
     unsafe {
         instances.owners.set_len(len + total);
     }
+}
+
+/// Eternal: one thread's share of [`fill_runs_from`]: `pieces`' instances
+/// in order, each a run and a range of its `k`s, into `data` (as many as
+/// the buffer has room for) and all their owners into `owners`. The
+/// instances go through a [`LineWriter`], which fences its streamed stores
+/// when done, before the posing threads' join hands the buffer back.
+fn fill_chunk<'r, R: 'r>(
+    pieces: impl IntoIterator<Item = (&'r R, std::ops::Range<usize>)>,
+    data: &mut [EntityInstance],
+    owners: &mut [std::mem::MaybeUninit<usize>],
+    write: &impl Fn(&R, usize) -> (usize, EntityInstance),
+    stream: bool,
+) {
+    let kept = data.len();
+    let mut out = LineWriter::new(data, stream);
+    let mut i = 0;
+    for (run, ks) in pieces {
+        for k in ks {
+            let (owner, instance) = write(run, k);
+            if i < kept {
+                out.push(instance);
+            }
+            owners[i] = std::mem::MaybeUninit::new(owner);
+            i += 1;
+        }
+    }
+    out.finish();
+    // `fill_runs_from`'s `set_len` relies on every owner being written.
+    assert_eq!(i, owners.len(), "fill pieces don't cover their owners");
 }
 
 /// Group the non-opaque overlays of one kind (body / eyes / swirl) by variant.
@@ -570,6 +634,7 @@ pub fn white_overlay(progress: f32) -> [f32; 4] {
 #[cfg(test)]
 mod fill_tests {
     use super::{EntityInstance, Instances, fill_runs_from};
+    use crate::renderer::stream_store::{LINE, Line};
 
     fn instance(seed: u32, k: usize) -> EntityInstance {
         let f = seed as f32 * 100.0 + k as f32;
@@ -593,8 +658,14 @@ mod fill_tests {
     /// Instances already in the buffer, as the opaque draws' are before
     /// the armour's.
     fn prefilled(buffer: &mut [EntityInstance]) -> Instances<'_> {
-        let mut instances = Instances::new(buffer, Vec::new());
-        for k in 0..3 {
+        prefilled_by(buffer, 3, false)
+    }
+
+    /// `count` instances already in the buffer, the fills after them
+    /// streamed or not.
+    fn prefilled_by(buffer: &mut [EntityInstance], count: usize, stream: bool) -> Instances<'_> {
+        let mut instances = Instances::with_stream(buffer, Vec::new(), stream);
+        for k in 0..count {
             instances.push(usize::MAX - k, instance(999, k));
         }
         instances
@@ -670,9 +741,14 @@ mod fill_tests {
                 pushed.push(owner, instance);
             }
         }
-        for parallel_from in [usize::MAX, 0] {
+        for (parallel_from, stream) in [
+            (usize::MAX, false),
+            (0, false),
+            (usize::MAX, true),
+            (0, true),
+        ] {
             let mut short_buffer = buffer(capacity);
-            let mut short = prefilled(&mut short_buffer);
+            let mut short = prefilled_by(&mut short_buffer, 3, stream);
             fill_runs_from(&mut short, &runs, write, parallel_from);
             assert_eq!(short.len(), 3 + total);
             let (short_bytes, short_owners) = bytes(&short);
@@ -688,6 +764,52 @@ mod fill_tests {
             bytemuck::bytes_of(&pushed.get(capacity)),
             bytemuck::bytes_of(&<EntityInstance as bytemuck::Zeroable>::zeroed())
         );
+    }
+
+    /// Eternal: streamed, the buffer holds the bytes plain stores write,
+    /// from every 4-byte offset into a cache line, after any number of
+    /// pushed instances, serially or across the posing threads; the bytes
+    /// past the instances are left alone.
+    #[test]
+    fn streamed_fills_match_plain_ones() {
+        let mut runs = runs();
+        // A long run, crossing several chunks, and single instances.
+        runs.extend([(700, 401), (1, 402), (0, 403), (1, 404)]);
+        let total: usize = runs.iter().map(|(len, _)| len).sum();
+        let room = 5 + total + 2;
+        let size = size_of::<EntityInstance>();
+        for offset in 0..LINE / 4 {
+            for prefill in [0, 1, 3, 5] {
+                for parallel_from in [usize::MAX, 0] {
+                    let mut filled = Vec::new();
+                    for stream in [false, true] {
+                        let mut lines = vec![Line([0xAB; LINE]); (room * size).div_ceil(LINE) + 1];
+                        // SAFETY: the lines are plain bytes, borrowed only
+                        // through `bytes` from here.
+                        let bytes: &mut [u8] = unsafe {
+                            std::slice::from_raw_parts_mut(
+                                lines.as_mut_ptr().cast(),
+                                lines.len() * LINE,
+                            )
+                        };
+                        let buffer: &mut [EntityInstance] = bytemuck::cast_slice_mut(
+                            &mut bytes[offset * 4..offset * 4 + room * size],
+                        );
+                        let mut instances = prefilled_by(buffer, prefill, stream);
+                        fill_runs_from(&mut instances, &runs[..200], write, parallel_from);
+                        instances.push(7, instance(77, 7));
+                        fill_runs_from(&mut instances, &runs[200..], write, parallel_from);
+                        assert_eq!(instances.len(), prefill + total + 1);
+                        let owners = instances.into_owners();
+                        filled.push((bytes.to_vec(), owners));
+                    }
+                    assert!(
+                        filled[0] == filled[1],
+                        "offset {offset} prefill {prefill} parallel from {parallel_from}"
+                    );
+                }
+            }
+        }
     }
 
     /// Nothing to fill leaves the buffer alone.
