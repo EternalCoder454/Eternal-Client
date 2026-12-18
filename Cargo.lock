@@ -1876,6 +1876,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uuid 1.29.3",
+ "windows-sys 0.59.0",
  "winit",
  "x25519-dalek",
  "zip",

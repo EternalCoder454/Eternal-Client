@@ -277,6 +277,12 @@ Done, each with its test or switch:
   eligible card, not the one picked; no retry with implicit layers off;
   built-in pipeline/framebuffer/descriptor creation panics on failure
   (vulkan/mod.rs); GpuOnly allocations don't fall back to host memory.
+  Environments (audit 2026-12-18): Java short path / does-not-run marker,
+  _JAVA_OPTIONS kept from servers, Latin-1 server.properties, read-only
+  fails fast, launcher opens detached, Windows locale for Japanese glyphs,
+  telemetry scrub, args_os in main. Left: libudev and libdbus are hard
+  links (gilrs, keyring), so minimal containers can't start the zip; the
+  profile path and shader pack option files go through lossy UTF-8.
   Secure chat (audit 2026-12-18, all fixed): repeated ADD_PLAYER keeps the
   entry (vanilla putIfAbsent); ChatState::new_chat_session on login and
   reconfiguration flushes the delay queue and drops the last session's

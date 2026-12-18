@@ -7,7 +7,11 @@ use clap::Parser;
 fn main() {
     // Eternal: the renderer's check of one bundled Vulkan driver, run as a
     // child so a driver that crashes takes only the check down.
-    if std::env::args().nth(1).as_deref() == Some(eternal_rhi::vulkan::PROBE_ARG) {
+    // `args_os`: `args` panics on a path that isn't UTF-8 (an older Linux
+    // home folder in Latin-1), and the first item is the game's own path.
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(eternal_rhi::vulkan::PROBE_ARG))
+    {
         std::process::exit(eternal_rhi::vulkan::probe_driver());
     }
     // Eternal: on a hybrid CPU, the game's threads start on its performance

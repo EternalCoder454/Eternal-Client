@@ -7,3 +7,6 @@
 - **`server.properties` edited in an old Notepad** keeps its accented letters (read as Windows' Latin-1, as vanilla does) instead of having them replaced for good.
 - **Read-only settings files** (some players mark `options` read-only to keep them) no longer freeze the game for 5 seconds on every save.
 - **The launcher** no longer freezes while its log or folders are open in an editor on Linux desktops without GNOME or KDE.
+- **Japanese Windows:** Japanese glyph shapes are on by default when Windows is set to Japanese, as vanilla does (only Linux's language setting was read).
+- **Crash reports and telemetry** take your user name out of paths in any letter case, and out of Windows' short form of your user folder.
+- **Linux home folders whose names aren't UTF-8** no longer crash the game at start.

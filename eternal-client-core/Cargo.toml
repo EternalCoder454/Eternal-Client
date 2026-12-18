@@ -139,6 +139,9 @@ pyronyx = { workspace = true, features = ["loaded"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 pomme-auth = { path = "../pomme-auth", features = ["keyring"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Globalization"] }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 raw-window-metal = "1.1"
 objc2 = "0.6"

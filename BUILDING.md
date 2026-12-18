@@ -175,9 +175,11 @@ page with:
 
 Linux builds link against glibc 2.31 (`x86_64-unknown-linux-gnu.2.31`), so
 they need only glibc 2.30: Ubuntu 20.04, Debian 11, RHEL 9 and anything
-newer. Beyond glibc they need libudev and libdbus (the game) and libxcb and
-libxkbcommon (the launcher), which every desktop distro has, systemd or
-not, plus a Vulkan driver. OpenAL is embedded, so the game is one file.
+newer. Beyond glibc they need libudev and libdbus (the game), libxcb and
+libxkbcommon (the launcher), and on X11 libxkbcommon-x11 and libXcursor
+(loaded by the window code when the game starts), which every desktop
+distro has, systemd or not, plus a Vulkan driver. Minimal containers
+(debian-slim, distrobox) may lack libudev or libdbus. OpenAL is embedded, so the game is one file.
 `tools/linux/package.sh <version> <launcher>` makes the three Linux
 packages alone (needs `ar` and `rpmbuild`); each carries the GPL-3.0 license,
 and the `.tar.gz`'s `install.sh` names any library the system lacks.

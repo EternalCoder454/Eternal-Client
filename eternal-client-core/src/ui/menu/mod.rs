@@ -499,17 +499,35 @@ fn default_better_grass() -> u8 {
     2
 }
 
-// TODO: vanilla reads `Locale.getDefault()`, which follows the OS locale;
-// these variables are usually unset on Windows.
+/// Vanilla reads `Locale.getDefault()`, which follows the OS locale: the
+/// POSIX variables (an empty one doesn't count, as in glibc), else on
+/// Windows the user's locale, where the variables are usually unset.
 fn default_japanese_glyph_variants() -> bool {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
-        .find_map(|name| std::env::var(name).ok())
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
+        .or_else(windows_locale)
         .is_some_and(|locale| {
             locale.eq_ignore_ascii_case("ja")
                 || locale.starts_with("ja_")
                 || locale.starts_with("ja-")
         })
+}
+
+/// Eternal: the Windows user's locale name (`ja-JP`).
+#[cfg(windows)]
+fn windows_locale() -> Option<String> {
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer holds LOCALE_NAME_MAX_LENGTH (85) units.
+    let len = unsafe {
+        windows_sys::Win32::Globalization::GetUserDefaultLocaleName(name.as_mut_ptr(), 85)
+    };
+    (len > 1).then(|| String::from_utf16_lossy(&name[..len as usize - 1]))
+}
+
+#[cfg(not(windows))]
+fn windows_locale() -> Option<String> {
+    None
 }
 
 fn default_chunk_detail() -> u32 {

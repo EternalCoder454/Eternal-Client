@@ -227,13 +227,23 @@ fn send(kind: &'static str, data: serde_json::Value) {
 /// Takes the player's names and home folder out of `text`.
 pub fn scrub(text: &str) -> String {
     let mut out = text.to_owned();
-    for var in ["HOME", "USERPROFILE"] {
-        if let Ok(home) = std::env::var(var)
-            && home.len() > 1
+    // Eternal: in any letter case (Windows paths are often written
+    // `c:\users\...`), and the temp folder's form of it too, which is the
+    // 8.3 short name (`C:\Users\JOSE~1`) where the volume keeps them.
+    let mut homes: Vec<String> = ["HOME", "USERPROFILE"]
+        .into_iter()
+        .filter_map(|var| std::env::var(var).ok())
+        .collect();
+    for var in ["TEMP", "TMP"] {
+        if let Ok(temp) = std::env::var(var)
+            && let Some(at) = temp.to_ascii_lowercase().find("\\appdata")
         {
-            out = out.replace(&home, "~");
-            out = out.replace(&home.replace('\\', "/"), "~");
+            homes.push(temp[..at].to_owned());
         }
+    }
+    for home in homes.into_iter().filter(|h| h.len() > 1) {
+        out = replace_ignore_case(&out, &home, "~");
+        out = replace_ignore_case(&out, &home.replace('\\', "/"), "~");
     }
     let mut words: Vec<String> = PRIVATE.read().map(|p| p.clone()).unwrap_or_default();
     for var in ["USER", "USERNAME", "LOGNAME"] {
@@ -409,6 +419,15 @@ mod tests {
         let o: TelemetryOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(o, TelemetryOptions::default());
         assert!(!o.any() && !o.asked);
+    }
+
+    #[test]
+    fn scrub_takes_out_the_home_folder_in_any_case() {
+        let Ok(home) = std::env::var("HOME") else {
+            return;
+        };
+        let out = scrub(&format!("at {}/x", home.to_uppercase()));
+        assert_eq!(out, "at ~/x");
     }
 
     #[test]
