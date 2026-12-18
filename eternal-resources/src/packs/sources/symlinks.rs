@@ -237,9 +237,13 @@ pub(super) fn prepare_pack_path(
 ) -> io::Result<(PathBuf, FileType)> {
     let rules = &policy.rules;
     let mut effective = path.to_owned();
-    // TODO: on Windows, Rust counts a directory junction as a symlink and the
-    // JDK doesn't (`IO_REPARSE_TAG_SYMLINK` only), so a junctioned pack that
-    // loads in vanilla is checked against the allow list here.
+    // Eternal: on Windows, Rust counts a directory junction as a symlink and
+    // the JDK doesn't (`IO_REPARSE_TAG_SYMLINK` only): a junction is opened
+    // as the directory it shows, as vanilla does, not checked against the
+    // allow list (which refused junctioned packs that load in vanilla).
+    if kind.is_symlink() && is_junction(path) {
+        kind = std::fs::metadata(path)?.file_type();
+    }
     if kind.is_symlink() {
         // Java PackDetector follows one stored target, relative to CWD, not
         // the link parent. Open this effective path, never the original alias.
@@ -260,10 +264,43 @@ pub(super) fn prepare_pack_path(
     Ok((effective, kind))
 }
 
+/// Eternal: a Windows directory junction (`IO_REPARSE_TAG_MOUNT_POINT`),
+/// which Java doesn't count as a link.
+#[cfg(windows)]
+pub(crate) fn is_junction(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FindClose, FindFirstFileW, WIN32_FIND_DATAW,
+    };
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and `data` is written by the call.
+    unsafe {
+        let mut data: WIN32_FIND_DATAW = std::mem::zeroed();
+        let handle = FindFirstFileW(wide.as_ptr(), &mut data);
+        if handle == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        FindClose(handle);
+        data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            && data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_junction(_path: &Path) -> bool {
+    false
+}
+
 fn validate_pack_tree(root: &Path, rules: &[SymlinkRule]) -> io::Result<()> {
     for entry in std::fs::read_dir(root)? {
         let entry = entry?;
-        let kind = entry.file_type()?;
+        let mut kind = entry.file_type()?;
+        if kind.is_symlink() && is_junction(&entry.path()) {
+            kind = std::fs::metadata(entry.path())?.file_type();
+        }
         if kind.is_symlink() {
             validate_symlink(&entry.path(), rules)?;
         } else if kind.is_dir() {
