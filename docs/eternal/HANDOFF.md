@@ -281,6 +281,37 @@ Done, each with its test or switch:
   `eternal_world::local_time`, Modrinth names Windows refuses made safe.
   Open: a symlinked world folder resolves `../..` through the link (the
   server opens the link target's sibling); Temurin's tar on exFAT/FAT.
+- Audio (after 0.1.16): no device at start retried every 5 s; decoder
+  panics contained per file; sample rates outside 1-384 kHz refused;
+  unstreamed sounds past 120 s streamed; failed decodes remembered;
+  looping sounds may start silent (minecart rumble); microphone reopened
+  when unplugged or missing; total/16 sources kept for voice speakers;
+  Voice tab lists devices on a thread. Open: the worker join on restart
+  and quit has no deadline; `tick()` on every play is O(active).
+  `voice/voice_singleplayer` fails on purpose-free grounds: it expects
+  SteelMC's voice host, and worlds now open on Fabric (SteelMC is out
+  of scope).
+- Input (after 0.1.16): wheel deltas accumulate into steps; IME allowed
+  on desktop with commits typed (preedit isn't drawn yet, candidate list
+  placed bottom-left); key names follow the layout; absolute-position
+  mice (tablets, RDP, VMs) differenced into motion; pads ignored while
+  unfocused, dropped on disconnect, picked only by real use; F5 only in
+  play.
+- Connection environments (after 0.1.16): server pack downloads 30 min
+  total; 20 s per-address connect; 6 pings at once; addresses trimmed,
+  scheme stripped, punycode; sign-in statuses checked (429, HTML,
+  clock); expired tokens refreshed in the background; Friends websocket
+  timeout, visible failure, 401 backoff, keepalive; relay races IPv4
+  first. Open: self-update has no Skip on a crawling download; the
+  Friends websocket ignores HTTPS_PROXY.
+- Resource packs (after 0.1.16): atlas past 8192 sprites (block sprites
+  numbered first; later ones missing in terrain only); startup marker
+  turns saved packs off after a load crash; BOMs skipped; repaired zip
+  copies hidden; server pack cache pruned to 20. Open: a runtime reload
+  panic leaves resources and renderer on different packs; an atlas past
+  the GPU's size limit drops small sprites rather than shrinking large
+  ones; lang `%d` isn't normalised to `%s`; Windows junctions count as
+  symlinks.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
