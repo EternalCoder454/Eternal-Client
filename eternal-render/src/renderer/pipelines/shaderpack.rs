@@ -674,6 +674,8 @@ pub struct PackRenderer {
     compute: BTreeMap<String, Vec<ComputeProgram>>,
     /// Eternal: the `setup` compute programs have run.
     setup_done: bool,
+    /// Eternal: layouts, clears and uploads the next frame records first.
+    first_use: FirstUse,
     /// Eternal: set 2 for each terrain arena, by its id: the sprites, block
     /// states and that arena's vertices, with the frame it was last bound
     /// in. One unused for [`ARENA_SET_FRAMES`] frames is freed.
@@ -980,6 +982,9 @@ impl PackRenderer {
             .collect();
         flipped.sort_unstable();
         flipped.dedup();
+        // Eternal: every layout and upload below is recorded on the first
+        // frame that draws the pack, not submitted and waited on here.
+        let mut first_use = FirstUse::default();
         let shadow_targets = gbuffers.iter().any(|(g, _)| g.shadow()).then(|| {
             let size = settings.shadow.resolution.clamp(1, device.max_texture_size);
             let extent = rhi::Extent {
@@ -989,14 +994,14 @@ impl PackRenderer {
             let shadowcolor = &settings.shadowcolor;
             ShadowTargets {
                 extent,
-                depth: create_depth(device, extent),
-                depth_opaque: create_depth(device, extent),
+                depth: create_depth(device, &mut first_use, extent),
+                depth_opaque: create_depth(device, &mut first_use, extent),
                 colors: used_shadow
                     .iter()
                     .map(|&i| {
                         let format = buffer_format(shadowcolor.formats.get(&i).map(String::as_str));
                         let color = ShadowColor {
-                            texture: create_color(device, extent, format, false),
+                            texture: create_color(device, &mut first_use, extent, format, false),
                             format,
                             clear: buffer_clear(shadowcolor, i, Clear::Color([1.0; 4])),
                         };
@@ -1089,7 +1094,7 @@ impl PackRenderer {
             atlas.texture.handle(),
             atlas.sampler,
         );
-        let white_texture = create_white(device);
+        let white_texture = create_white(device, &mut first_use);
         let white_group = util::create_texture_group(
             device,
             albedo_layout,
@@ -1097,6 +1102,21 @@ impl PackRenderer {
             atlas.sampler,
         );
         let frame_buffers = create_frame_buffers(device);
+        let noise = match &custom_textures.noise {
+            Some(image) => upload_pack_image(device, &mut first_use, "pack_noise", image),
+            None => create_noise(device, &mut first_use),
+        };
+        let stage_textures = custom_textures
+            .stages
+            .iter()
+            .map(|t| {
+                (
+                    t.stage.clone(),
+                    t.sampler.clone(),
+                    upload_pack_image(device, &mut first_use, "pack_texture", &t.image),
+                )
+            })
+            .collect();
 
         let mut this = Self {
             gpu_timer: None, // Eternal:
@@ -1104,39 +1124,26 @@ impl PackRenderer {
             extent,
             swapchain_targets,
             buffers: BTreeMap::new(),
-            depth: create_depth(device, extent),
-            depth_opaque: create_depth(device, extent),
+            depth: create_depth(device, &mut first_use, extent),
+            depth_opaque: create_depth(device, &mut first_use, extent),
             dh_depth: None,
             distant_depth_wanted: false,
             depth_key: next_depth_key(),
             distant_sets: Default::default(),
             distant_layout,
-            noise: custom_textures.noise.as_ref().map_or_else(
-                || create_noise(device),
-                |i| upload_pack_image(device, "pack_noise", i),
-            ),
-            stage_textures: custom_textures
-                .stages
-                .iter()
-                .map(|t| {
-                    (
-                        t.stage.clone(),
-                        t.sampler.clone(),
-                        upload_pack_image(device, "pack_texture", &t.image),
-                    )
-                })
-                .collect(),
+            noise,
+            stage_textures,
             linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
             white: white_texture,
-            zero_volume: create_zero_volume(device),
-            flat_normal: util::create_sampled_texture(
+            zero_volume: create_zero_volume(device, &mut first_use),
+            flat_normal: first_use.create_sampled_texture(
                 device,
                 "pack_flat_normal",
                 &[127, 127, 255, 255],
                 1,
                 1,
             ),
-            black: util::create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
+            black: first_use.create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
             pbr_atlas: atlas.pbr.as_ref().map(|[n, s]| [n.handle(), s.handle()]),
             vanilla_clouds: pack.property("clouds").is_none_or(|v| v.trim() != "off"),
             images: super::shaderpack_images::PackImages::new(device, &pack.images, extent),
@@ -1148,7 +1155,7 @@ impl PackRenderer {
             setup_done: false,
             arena_sets: Default::default(),
             sprite_rects,
-            far_depth: create_far_depth(device),
+            far_depth: create_far_depth(device, &mut first_use),
             nearest,
             linear,
             linear_mipped,
@@ -1179,6 +1186,7 @@ impl PackRenderer {
             last_prepare: None,
             custom: pack.custom_uniforms.clone(),
             eye_brightness_smooth: None,
+            first_use,
         };
 
         for index in used.into_iter().filter(|&i| (i as usize) < BUFFERS) {
@@ -1204,7 +1212,15 @@ impl PackRenderer {
                 index,
                 Buffer {
                     textures: (0..sides)
-                        .map(|_| create_color(device, size.extent(extent), format, mipped))
+                        .map(|_| {
+                            create_color(
+                                device,
+                                &mut this.first_use,
+                                size.extent(extent),
+                                format,
+                                mipped,
+                            )
+                        })
                         .collect(),
                     format,
                     size,
@@ -2030,6 +2046,7 @@ impl PackRenderer {
 
     /// Fills the frame's uniforms for every program.
     pub fn prepare(&mut self, frame: usize, data: &PackFrame) {
+        self.first_use.frame_began(frame);
         let current = Previous {
             view: data.view,
             projection: data.projection,
@@ -2216,6 +2233,9 @@ impl PackRenderer {
     /// Clears both textures of the buffers that clear each frame, the
     /// shadow buffers that do, and the depth targets.
     pub fn clear(&mut self, encoder: &rhi::backend::CommandEncoder, fog_color: Vec3) {
+        // Eternal: targets and textures made since the last frame, first:
+        // the clears below and every pass after expect their layouts.
+        self.first_use.record(encoder);
         self.images.begin_frame(encoder);
         self.buffer_objects.begin_frame(encoder);
         let color = |clear| match clear {
@@ -2534,10 +2554,13 @@ impl PackRenderer {
     /// off, never needs. Turning distant terrain off keeps it until the next
     /// resize or rebuild: a set made for it may still be in flight.
     pub fn use_distant_depth(&mut self, device: &rhi::backend::Device, on: bool) {
+        // Eternal: called every frame the pack draws, with the device that
+        // frees staging the last frame in this slot copied from.
+        self.first_use.free_idle(device);
         let on = on && self.has_distant();
         self.distant_depth_wanted = on;
         if on && self.dh_depth.is_none() {
-            self.dh_depth = Some(create_depth(device, self.extent));
+            self.dh_depth = Some(create_depth(device, &mut self.first_use, self.extent));
         }
     }
 
@@ -2900,15 +2923,21 @@ impl PackRenderer {
             return;
         }
         self.extent = extent;
+        // Eternal: a resize before the first frame drew the pack leaves the
+        // old targets' layouts queued; they mustn't be recorded once freed.
+        let first_use = &mut self.first_use;
         for depth in [&mut self.depth, &mut self.depth_opaque] {
-            std::mem::replace(depth, create_depth(device, extent)).destroy(device);
+            let old = std::mem::replace(depth, create_depth(device, first_use, extent));
+            first_use.forget(old.handle());
+            old.destroy(device);
         }
         // Eternal: remade at the new size only while distant terrain draws.
         if let Some(dh_depth) = self.dh_depth.take() {
+            first_use.forget(dh_depth.handle());
             dh_depth.destroy(device);
         }
         if self.distant_depth_wanted {
-            self.dh_depth = Some(create_depth(device, extent));
+            self.dh_depth = Some(create_depth(device, first_use, extent));
         }
         self.depth_key = next_depth_key();
         for buffer in self.buffers.values_mut() {
@@ -2916,8 +2945,10 @@ impl PackRenderer {
             let mipped = buffer.mips > 1;
             buffer.mips = if mipped { mip_count(size) } else { 1 };
             for texture in &mut buffer.textures {
-                std::mem::replace(texture, create_color(device, size, buffer.format, mipped))
-                    .destroy(device);
+                let new = create_color(device, first_use, size, buffer.format, mipped);
+                let old = std::mem::replace(texture, new);
+                first_use.forget(old.handle());
+                old.destroy(device);
             }
             buffer.current = 0;
         }
@@ -3018,6 +3049,7 @@ impl PackRenderer {
         }
         self.images.destroy(device);
         self.buffer_objects.destroy(device);
+        self.first_use.destroy(device);
         for sampler in [
             self.nearest,
             self.linear,
@@ -3140,19 +3172,186 @@ fn draw_buffers(compiled: &CompiledProgram) -> Vec<u8> {
         .unwrap_or_else(|| (0..compiled.interface.outputs.max(1) as u8).collect())
 }
 
-/// A render target that can also be sampled, moved into `layout`.
+/// Eternal: what new targets and textures need before their first use,
+/// recorded on the frame's own command buffer by [`PackRenderer::clear`],
+/// the pack's first command of every frame it draws. Each of these used a
+/// submit of its own, which waits on a fence and so holds the CPU until the
+/// GPU has finished every frame queued before it: 5-15 ms each with a pack,
+/// about 20 of them per build or resize.
+///
+/// The renderer's `util::TextureUploads` does the same for skins and maps;
+/// the pack keeps its own so its staging is freed once the copies are done
+/// rather than kept for the queue's life.
+#[derive(Default)]
+struct FirstUse {
+    /// From `Undefined` into the layout each target rests in.
+    layouts: Vec<rhi::backend::TextureTransition>,
+    /// Depth targets, already in `layouts` as `DepthCopyDst`, cleared to the
+    /// far plane and left `DepthRead`.
+    far_depths: Vec<rhi::backend::TextureHandle>,
+    /// Whole base levels, each from a staging buffer of its own.
+    uploads: Vec<StagedUpload>,
+    /// Staging the frame in that slot recorded copies from.
+    in_flight: Vec<(usize, rhi::backend::Buffer)>,
+    /// Staging no frame reads any more, freed at the next call with a
+    /// device.
+    idle: Vec<rhi::backend::Buffer>,
+    /// The frame slot [`PackRenderer::prepare`] last began.
+    frame: usize,
+}
+
+struct StagedUpload {
+    image: rhi::backend::TextureHandle,
+    staging: rhi::backend::Buffer,
+    width: u32,
+    height: u32,
+}
+
+impl FirstUse {
+    /// A sampled RGBA8 texture holding `pixels` from the next frame on.
+    fn create_sampled_texture(
+        &mut self,
+        device: &rhi::backend::Device,
+        label: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> rhi::backend::Texture {
+        let texture =
+            rhi::backend::Texture::new(device, &util::sampled_texture_desc(label, width, height));
+        self.upload(device, texture.handle(), pixels, width, height, label);
+        texture
+    }
+
+    /// `pixels` as the whole base level of `image`, never uploaded to.
+    fn upload(
+        &mut self,
+        device: &rhi::backend::Device,
+        image: rhi::backend::TextureHandle,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        label: &str,
+    ) {
+        debug_assert_eq!(pixels.len(), util::rgba_len(width, height));
+        let staging = rhi::backend::Buffer::with_data(
+            device,
+            &format!("{label}_staging"),
+            pixels,
+            rhi::BufferUsages::COPY_SRC,
+        );
+        self.uploads.push(StagedUpload {
+            image,
+            staging,
+            width,
+            height,
+        });
+    }
+
+    /// `texture` is about to be destroyed before a frame set it up.
+    /// Uploads are left alone: only targets are remade (resize, distant
+    /// depth), and the textures uploaded to live as long as the pack.
+    fn forget(&mut self, texture: rhi::backend::TextureHandle) {
+        self.layouts.retain(|t| t.texture != texture);
+        self.far_depths.retain(|&d| d != texture);
+    }
+
+    /// Frame `frame` began: its fence has signalled, so the copies it
+    /// recorded the last time round have finished.
+    fn frame_began(&mut self, frame: usize) {
+        self.frame = frame;
+        self.idle.extend(
+            self.in_flight
+                .extract_if(.., |(slot, _)| *slot == frame)
+                .map(|(_, buffer)| buffer),
+        );
+    }
+
+    fn free_idle(&mut self, device: &rhi::backend::Device) {
+        for buffer in self.idle.drain(..) {
+            buffer.destroy(device);
+        }
+    }
+
+    /// Records everything queued, before any pass of this frame reads or
+    /// draws into it.
+    fn record(&mut self, encoder: &rhi::backend::CommandEncoder) {
+        if self.layouts.is_empty() && self.uploads.is_empty() {
+            return;
+        }
+        let uploads = std::mem::take(&mut self.uploads);
+        let far_depths = std::mem::take(&mut self.far_depths);
+        let first: Vec<_> = std::mem::take(&mut self.layouts)
+            .into_iter()
+            .chain(uploads.iter().map(|u| {
+                TextureTransition::color(u.image, TextureUse::Undefined, TextureUse::CopyDst)
+            }))
+            .collect();
+        encoder.transition_textures(&first);
+        for &depth in &far_depths {
+            encoder.clear_depth(depth, 1.0);
+        }
+        for upload in &uploads {
+            encoder.copy_buffer_to_texture(
+                upload.staging.handle(),
+                upload.image,
+                &[rhi::TexelCopy {
+                    buffer_offset: 0,
+                    mip_level: 0,
+                    layer: 0,
+                    origin: [0, 0],
+                    width: upload.width,
+                    height: upload.height,
+                }],
+            );
+        }
+        let then: Vec<_> = far_depths
+            .iter()
+            .map(|&d| TextureTransition::color(d, TextureUse::DepthCopyDst, TextureUse::DepthRead))
+            .chain(uploads.iter().map(|u| {
+                TextureTransition::color(u.image, TextureUse::CopyDst, TextureUse::ShaderRead)
+            }))
+            .collect();
+        if !then.is_empty() {
+            encoder.transition_textures(&then);
+        }
+        let frame = self.frame;
+        self.in_flight
+            .extend(uploads.into_iter().map(|u| (frame, u.staging)));
+    }
+
+    /// Frees every staging buffer, once the GPU is done with the pack.
+    fn destroy(&mut self, device: &rhi::backend::Device) {
+        self.layouts.clear();
+        self.far_depths.clear();
+        let staging = self
+            .uploads
+            .drain(..)
+            .map(|u| u.staging)
+            .chain(self.in_flight.drain(..).map(|(_, buffer)| buffer))
+            .chain(self.idle.drain(..));
+        for buffer in staging {
+            buffer.destroy(device);
+        }
+    }
+}
+
+/// A render target that can also be sampled, moved into `layout` by the
+/// next frame's [`PackRenderer::clear`].
 fn create_target(
     device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
     label: &str,
     extent: rhi::Extent,
     format: rhi::TextureFormat,
     layout: TextureUse,
 ) -> rhi::backend::Texture {
-    create_target_mips(device, label, extent, format, layout, 1)
+    create_target_mips(device, first_use, label, extent, format, layout, 1)
 }
 
 fn create_target_mips(
     device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
     label: &str,
     extent: rhi::Extent,
     format: rhi::TextureFormat,
@@ -3175,14 +3374,12 @@ fn create_target_mips(
             )
         },
     );
-    device.submit(|encoder| {
-        encoder.transition_textures(&[TextureTransition {
-            range: rhi::TextureRange {
-                mips,
-                ..rhi::TextureRange::BASE
-            },
-            ..TextureTransition::color(texture.handle(), TextureUse::Undefined, layout)
-        }]);
+    first_use.layouts.push(TextureTransition {
+        range: rhi::TextureRange {
+            mips,
+            ..rhi::TextureRange::BASE
+        },
+        ..TextureTransition::color(texture.handle(), TextureUse::Undefined, layout)
     });
     texture
 }
@@ -3224,6 +3421,7 @@ fn buffer_property<'a>(pack: &'a ShaderPack, prefix: &str, index: u8) -> Option<
 
 fn create_color(
     device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
     extent: rhi::Extent,
     format: rhi::TextureFormat,
     mipped: bool,
@@ -3231,6 +3429,7 @@ fn create_color(
     let mips = if mipped { mip_count(extent) } else { 1 };
     create_target_mips(
         device,
+        first_use,
         "pack_colortex",
         extent,
         format,
@@ -3315,9 +3514,14 @@ fn mipmapped_buffers(text: &str) -> Vec<u8> {
     out
 }
 
-fn create_depth(device: &rhi::backend::Device, extent: rhi::Extent) -> rhi::backend::Texture {
+fn create_depth(
+    device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
+    extent: rhi::Extent,
+) -> rhi::backend::Texture {
     create_target(
         device,
+        first_use,
         "pack_depth",
         extent,
         rhi::TextureFormat::Depth32Float,
@@ -3327,65 +3531,59 @@ fn create_depth(device: &rhi::backend::Device, extent: rhi::Extent) -> rhi::back
 
 /// A depth texture at the far plane, standing in for shadow maps: every
 /// comparison passes, so nothing is in shadow.
-fn create_far_depth(device: &rhi::backend::Device) -> rhi::backend::Texture {
+fn create_far_depth(
+    device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
+) -> rhi::backend::Texture {
     let one = rhi::Extent {
         width: 1,
         height: 1,
     };
     let texture = create_target(
         device,
+        first_use,
         "pack_far_depth",
         one,
         rhi::TextureFormat::Depth32Float,
         TextureUse::DepthCopyDst,
     );
-    device.submit(|encoder| {
-        encoder.clear_depth(texture.handle(), 1.0);
-        encoder.transition_textures(&[TextureTransition::color(
-            texture.handle(),
-            TextureUse::DepthCopyDst,
-            TextureUse::DepthRead,
-        )]);
-    });
+    first_use.far_depths.push(texture.handle());
     texture
 }
 
 /// Eternal: see [`PackRenderer::zero_volume`].
-fn create_zero_volume(device: &rhi::backend::Device) -> rhi::backend::Texture {
+fn create_zero_volume(
+    device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
+) -> rhi::backend::Texture {
     let mut desc = util::sampled_texture_desc("pack_zero_volume", 1, 1);
     desc.dimension = rhi::TextureViewDimension::D3;
     let texture = rhi::backend::Texture::new(device, &desc);
-    util::upload_image(
-        device,
-        texture.handle(),
-        &[0; 4],
-        1,
-        1,
-        "pack_zero_volume_staging",
-    );
+    first_use.upload(device, texture.handle(), &[0; 4], 1, 1, "pack_zero_volume");
     texture
 }
 
-fn create_white(device: &rhi::backend::Device) -> rhi::backend::Texture {
-    util::create_sampled_texture(device, "pack_white", &[255; 4], 1, 1)
+fn create_white(device: &rhi::backend::Device, first_use: &mut FirstUse) -> rhi::backend::Texture {
+    first_use.create_sampled_texture(device, "pack_white", &[255; 4], 1, 1)
 }
 
 /// Iris's default `noisetex`: 256² of random RGB.
-fn create_noise(device: &rhi::backend::Device) -> rhi::backend::Texture {
+fn create_noise(device: &rhi::backend::Device, first_use: &mut FirstUse) -> rhi::backend::Texture {
     let mut rng = fastrand::Rng::with_seed(0x5eed);
     let pixels: Vec<u8> = (0..256 * 256 * 4)
         .map(|i| if i % 4 == 3 { 255 } else { rng.u8(..) })
         .collect();
-    util::create_sampled_texture(device, "pack_noise", &pixels, 256, 256)
+    first_use.create_sampled_texture(device, "pack_noise", &pixels, 256, 256)
 }
 
 /// Eternal: a pack's own image as a sampled texture.
 fn upload_pack_image(
     device: &rhi::backend::Device,
+    first_use: &mut FirstUse,
     label: &str,
     image: &eternal_shaderpack::custom_textures::PackImage,
 ) -> rhi::backend::Texture {
-    util::create_sampled_texture(device, label, &image.rgba, image.width, image.height)
+    first_use.create_sampled_texture(device, label, &image.rgba, image.width, image.height)
 }
 
 /// The frame counters the time uniforms read.
