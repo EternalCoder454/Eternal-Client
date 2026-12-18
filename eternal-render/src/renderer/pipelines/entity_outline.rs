@@ -46,8 +46,9 @@ impl OutlineTargets {
         linear: rhi::backend::Sampler,
         extent: rhi::Extent,
     ) -> Self {
-        let outline = post::create_target(device, extent, "entity_outline");
-        let swap = post::create_target(device, extent, "entity_outline_swap");
+        // Eternal: readied on the frame that makes them, in `begin`.
+        let outline = post::create_unready_target(device, extent, "entity_outline");
+        let swap = post::create_unready_target(device, extent, "entity_outline_swap");
         let group = |texture: &rhi::backend::Texture, sampler| {
             util::create_texture_group(device, layout, texture.handle(), sampler)
         };
@@ -126,19 +127,33 @@ impl EntityOutline {
     }
 
     /// Opens the outline geometry's pass, cleared to transparent.
-    /// Eternal: makes the targets first if they were freed or never made.
+    /// Eternal: makes the targets first if they were freed or never made,
+    /// set up on this frame's `encoder` rather than by a submit that waits
+    /// for every frame in flight: the first glowing entity in a while no
+    /// longer costs a frame.
     pub fn begin(
         &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
     ) -> rhi::backend::RenderPassEncoder {
         self.last_used = std::time::Instant::now();
-        let (layout, nearest, linear, extent) =
-            (self.texture_layout, self.nearest, self.linear, self.extent);
-        let targets = self
-            .targets
-            .get_or_insert_with(|| OutlineTargets::new(device, layout, nearest, linear, extent));
-        post::open_pass(device, encoder, targets.outline.handle(), self.extent)
+        if self.targets.is_none() {
+            let made = OutlineTargets::new(
+                device,
+                self.texture_layout,
+                self.nearest,
+                self.linear,
+                self.extent,
+            );
+            post::ready_targets(encoder, [made.outline.handle(), made.swap.handle()]);
+            self.targets = Some(made);
+        }
+        post::open_pass(
+            device,
+            encoder,
+            self.targets().outline.handle(),
+            self.extent,
+        )
     }
 
     /// Closes the geometry pass and runs vanilla's chain: sobel into `swap`,

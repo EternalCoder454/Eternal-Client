@@ -116,6 +116,8 @@ const fn clip(
 }
 
 /// A screen-size target per name, with its nearest and bilinear groups.
+/// Eternal: made unready; [`TargetSet::ready`] sets them up on the frame
+/// that first uses them.
 struct TargetSet {
     textures: Vec<rhi::backend::Texture>,
     nearest: Vec<rhi::backend::BindGroup>,
@@ -131,7 +133,7 @@ impl TargetSet {
     ) -> Self {
         let textures: Vec<_> = names
             .iter()
-            .map(|name| post::create_target(device, extent, name))
+            .map(|name| post::create_unready_target(device, extent, name))
             .collect();
         let groups = |sampler| {
             textures
@@ -144,6 +146,15 @@ impl TargetSet {
             linear: groups(samplers.linear),
             textures,
         }
+    }
+
+    /// Eternal: records the targets' setup on `encoder`, in place of a
+    /// submit per target that waited for every frame in flight.
+    fn ready(&self, encoder: &rhi::backend::CommandEncoder) {
+        post::ready_targets(
+            encoder,
+            self.textures.iter().map(|texture| texture.handle()),
+        );
     }
 
     fn destroy(&mut self, device: &rhi::backend::Device) {
@@ -200,6 +211,8 @@ struct FrameTargets {
     frame: rhi::backend::Texture,
     frame_group: rhi::backend::BindGroup,
     targets: TargetSet,
+    /// Eternal: whether a frame has recorded `targets`' setup.
+    ready: bool,
 }
 
 impl FrameTargets {
@@ -219,6 +232,7 @@ impl FrameTargets {
             frame_group: samplers.group(device, frame.handle(), samplers.nearest),
             frame,
             targets: TargetSet::new(device, samplers, extent, &FRAME_TARGETS),
+            ready: false,
         }
     }
 
@@ -501,12 +515,19 @@ impl PostEffects {
     }
 
     /// Copies `frame` (the swapchain image, between passes) into `main`.
+    /// Eternal: first sets up targets that [`Self::ensure_targets`] made
+    /// since the last capture, on this frame's `encoder`.
     fn capture(
-        &self,
+        &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
         frame: rhi::backend::TextureHandle,
     ) {
+        let targets = self.frame.as_mut().expect("made by ensure_targets");
+        if !targets.ready {
+            targets.targets.ready(encoder);
+            targets.ready = true;
+        }
         let targets = self.frame();
         let size = [targets.extent.width, targets.extent.height];
         util::copy_frame(encoder, frame, size, targets.frame.handle(), size);
@@ -532,7 +553,9 @@ impl PostEffects {
             return;
         };
         if effect == PostEffect::Spider && self.spider.is_none() {
-            self.spider = Some(self.make_spider_targets(device));
+            let spider = self.make_spider_targets(device);
+            spider.targets.ready(encoder);
+            self.spider = Some(spider);
         }
         self.capture(device, encoder, frame);
 
@@ -587,7 +610,7 @@ impl PostEffects {
     /// box blur at `radius` over `frame`, left in `main`. A radius of 0 only
     /// captures the frame. Eternal: after [`Self::ensure_targets`].
     pub fn blur(
-        &self,
+        &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
         frame: rhi::backend::TextureHandle,

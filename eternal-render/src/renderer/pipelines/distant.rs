@@ -532,9 +532,14 @@ impl DistantPipeline {
 
     /// The targets at `extent`, made with `frame_depth` (the swapchain's,
     /// which the setup pass reads), unless they're already made.
+    /// Eternal: new targets are moved into their resting layouts on this
+    /// frame's `encoder`, before any pass uses them. A submit per target
+    /// waited for every frame in flight, four times over, on the first
+    /// distant frame and after every resize or Render Scale change.
     fn ensure_targets(
         &mut self,
         device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
         extent: rhi::Extent,
         frame_depth: rhi::backend::TextureHandle,
         buffers: &DistantBuffers,
@@ -542,18 +547,17 @@ impl DistantPipeline {
         if self.targets.is_some() {
             return;
         }
-        let texture = |desc: rhi::TextureDesc, resting| {
+        let mut setup = Vec::new();
+        let mut texture = |desc: rhi::TextureDesc, resting| {
             let texture = rhi::backend::Texture::new(device, &desc);
-            device.submit(|encoder| {
-                encoder.transition_textures(&[TextureTransition {
-                    texture: texture.handle(),
-                    range: rhi::TextureRange {
-                        mips: desc.mip_levels,
-                        ..rhi::TextureRange::BASE
-                    },
-                    from: TextureUse::Undefined,
-                    to: resting,
-                }]);
+            setup.push(TextureTransition {
+                texture: texture.handle(),
+                range: rhi::TextureRange {
+                    mips: desc.mip_levels,
+                    ..rhi::TextureRange::BASE
+                },
+                from: TextureUse::Undefined,
+                to: resting,
             });
             texture
         };
@@ -583,6 +587,7 @@ impl DistantPipeline {
             },
             TextureUse::ComputeRead,
         );
+        encoder.transition_textures(&setup);
         let texture_set =
             |source| util::create_texture_group(device, self.texture_layout, source, self.sampler);
         let hiz_sets = (0..hiz_levels)
@@ -689,7 +694,7 @@ impl DistantPipeline {
             flipped,
             key,
         } = frame_depth;
-        self.ensure_targets(device, extent, frame_depth, buffers);
+        self.ensure_targets(device, encoder, extent, frame_depth, buffers);
         // Eternal: a shader pack's depth gets a setup set of its own.
         let setup_set = if flipped {
             let (layout, sampler) = (self.texture_layout, self.sampler);

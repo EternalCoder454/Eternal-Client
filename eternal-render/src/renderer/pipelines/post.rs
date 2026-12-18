@@ -32,7 +32,21 @@ pub fn create_target(
     extent: rhi::Extent,
     name: &str,
 ) -> rhi::backend::Texture {
-    let texture = rhi::backend::Texture::new(
+    let texture = create_unready_target(device, extent, name);
+    util::transition_image_to_shader_read(device, texture.handle());
+    texture
+}
+
+/// Eternal: [`create_target`] without its submit, which waits for every
+/// frame in flight (a whole frame or more, in play). The target holds
+/// nothing until [`ready_targets`] runs on the frame that first uses it,
+/// before any pass reads or draws into it.
+pub fn create_unready_target(
+    device: &rhi::backend::Device,
+    extent: rhi::Extent,
+    name: &str,
+) -> rhi::backend::Texture {
+    rhi::backend::Texture::new(
         device,
         &rhi::TextureDesc::new(
             name,
@@ -41,9 +55,24 @@ pub fn create_target(
             FORMAT,
             rhi::TextureUsages::RENDER_ATTACHMENT | rhi::TextureUsages::TEXTURE_BINDING,
         ),
-    );
-    util::transition_image_to_shader_read(device, texture.handle());
-    texture
+    )
+}
+
+/// Eternal: leaves targets from [`create_unready_target`] where every pass
+/// expects them, waiting to be sampled, on `encoder`.
+pub fn ready_targets(
+    encoder: &rhi::backend::CommandEncoder,
+    targets: impl IntoIterator<Item = rhi::backend::TextureHandle>,
+) {
+    let transitions: Vec<_> = targets
+        .into_iter()
+        .map(|target| {
+            TextureTransition::color(target, TextureUse::Undefined, TextureUse::ShaderRead)
+        })
+        .collect();
+    if !transitions.is_empty() {
+        encoder.transition_textures(&transitions);
+    }
 }
 
 /// A pipeline over vanilla's full-screen triangle (`core/screenquad`) unless
