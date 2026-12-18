@@ -374,6 +374,15 @@ impl Source {
     fn padding(&self, mip_level: u32) -> u32 {
         sprite_padding(mip_level, self.mip_source.is_some())
     }
+
+    /// Eternal: the image its mips are made from: its own pixels when it's
+    /// a still sprite, which keeps no second copy.
+    fn full_data(&self) -> &[u8] {
+        match &self.mip_source {
+            Some(mip) if !mip.full_data.is_empty() => &mip.full_data,
+            _ => &self.data,
+        }
+    }
 }
 
 /// Vanilla `SpriteContents.AnimatedTexture`: the frames a sprite plays and
@@ -629,7 +638,7 @@ fn solid_copy(source: &Source) -> Option<Source> {
         translucent: false,
         alpha_mask: None,
         mip_source: Some(MipSource {
-            full_data: data.clone(),
+            full_data: Vec::new(),
             full_width: source.w,
             full_height: source.h,
             animation: mip.animation.clone(),
@@ -642,6 +651,8 @@ fn solid_copy(source: &Source) -> Option<Source> {
 }
 
 struct MipSource {
+    /// The whole image, every frame; empty for a still sprite, whose
+    /// [`Source::data`] is the same (see [`Source::full_data`]).
     full_data: Vec<u8>,
     full_width: u32,
     full_height: u32,
@@ -984,9 +995,16 @@ fn load_source(name: &str, inputs: &AtlasInputs, retain_alpha_mask: bool) -> Sou
             let alpha_mask =
                 retain_alpha_mask.then(|| sprite_alpha_mask_from_rgba(&data, width, &animation));
             let (opaque, translucent) = sprite_transparency(&data);
-            let display =
-                extract_frame_rgba(&data, width, &animation, animation.initial_display_frame);
             let sprite_animation = SpriteAnimation::new(&data, width, &animation);
+            // Eternal: a still sprite's frame is its whole image, kept once.
+            let still = animation.frame_width == width && animation.frame_height == height;
+            let (display, data) = if still {
+                (data, Vec::new())
+            } else {
+                let display =
+                    extract_frame_rgba(&data, width, &animation, animation.initial_display_frame);
+                (display, data)
+            };
             let texture = metadata.texture.as_ref();
             let mip_source = uses_block_atlas_mip_chain(name).then(|| MipSource {
                 full_data: data,
@@ -1114,15 +1132,6 @@ impl TextureAtlas {
             rhi::BufferUsages::STORAGE,
         )?;
 
-        let levels = build_mip_chain(
-            atlas_pixels,
-            (atlas_size, atlas_height),
-            mip_level,
-            &mut sources,
-            &placements,
-            missing,
-        );
-
         let mip_levels = mip_level + 1;
         let texture = rhi::backend::Texture::try_new(
             device,
@@ -1131,9 +1140,39 @@ impl TextureAtlas {
                 ..util::sampled_texture_desc("atlas_image", atlas_size, atlas_height)
             },
         )?;
+        // Eternal: level 0 goes up and is freed before the smaller levels are
+        // built: they come from the sprites, not from it, and holding it
+        // through the build was half the load's peak on a large atlas.
+        let mut atlas_pixels = atlas_pixels;
+        redraw_level_zero(
+            &mut atlas_pixels,
+            atlas_size,
+            mip_level,
+            &sources,
+            &placements,
+        );
+        util::try_upload_image_level(
+            device,
+            texture.handle(),
+            0,
+            &atlas_pixels,
+            atlas_size,
+            atlas_height,
+            "atlas_staging",
+        )?;
+        drop(atlas_pixels);
+        let levels = build_mip_chain(
+            Vec::new(),
+            (atlas_size, atlas_height),
+            mip_level,
+            &mut sources,
+            &placements,
+            missing,
+        );
+
         // One staging buffer per level: level 0 alone is what the device
         // limit sized to fit one allocation.
-        for (level, pixels) in (0..).zip(levels) {
+        for (level, pixels) in (0..).zip(levels).skip(1) {
             util::try_upload_image_level(
                 device,
                 texture.handle(),
@@ -1657,14 +1696,14 @@ fn ctm_sources(
         let (w, h) = (image.width, image.height);
         sources.push(Source {
             name: image.name,
-            data: image.rgba.clone(),
+            data: image.rgba,
             w,
             h,
             opaque,
             translucent,
             alpha_mask: None,
             mip_source: Some(MipSource {
-                full_data: image.rgba,
+                full_data: Vec::new(),
                 full_width: w,
                 full_height: h,
                 animation: static_animation_layout(w, h),
@@ -1685,6 +1724,50 @@ fn effective_mip_level(sources: &[Source]) -> u32 {
             MIPMAP_LEVELS.load(std::sync::atomic::Ordering::Relaxed),
             |level, source| level.min(source.w.trailing_zeros().min(source.h.trailing_zeros())),
         )
+}
+
+/// Eternal: each mipped sprite's level 0 as [`build_mip_chain`] would draw
+/// it, from its own image (whose fully transparent texels keep their
+/// colours), so level 0 can go up before the chain is built.
+fn redraw_level_zero(
+    atlas_pixels: &mut [u8],
+    atlas_size: u32,
+    mip_level: u32,
+    sources: &[Source],
+    placements: &HashMap<String, Option<(u32, u32)>>,
+) {
+    let pad = sprite_padding(mip_level, true);
+    for source in sources {
+        let (Some(mip_source), Some(Some(origin))) =
+            (&source.mip_source, placements.get(source.name.as_str()))
+        else {
+            continue;
+        };
+        let layout = &mip_source.animation;
+        let mut full = source.full_data().to_vec();
+        prepare_level_zero(
+            &mut full,
+            mip_source.full_width,
+            mip_source.full_height,
+            mip_source.strategy,
+        );
+        let frame = extract_frame_rgba_at_mip(
+            &full,
+            mip_source.full_width,
+            layout,
+            layout.initial_display_frame,
+            0,
+        );
+        copy_rect_rgba(
+            &frame,
+            source.w,
+            source.h,
+            atlas_pixels,
+            atlas_size,
+            *origin,
+            pad,
+        );
+    }
 }
 
 fn build_mip_chain(
@@ -1751,7 +1834,7 @@ fn build_mip_chain(
                     let mip_source = source.mip_source.as_ref().expect("filtered above");
                     let layout = &mip_source.animation;
                     let full_mips = generate_rgba_mips(
-                        mip_source.full_data.clone(),
+                        source.full_data().to_vec(),
                         mip_source.full_width,
                         mip_source.full_height,
                         mip_level,
@@ -1790,6 +1873,10 @@ fn build_mip_chain(
         }
         for (level, frame) in initial.into_iter().enumerate() {
             let level = level as u32;
+            // Eternal: an empty level 0 was uploaded already.
+            if levels[level as usize].is_empty() {
+                continue;
+            }
             copy_rect_rgba(
                 &frame,
                 source.w >> level,
@@ -1911,6 +1998,31 @@ fn missing_tile_rgba() -> Vec<u8> {
         .collect()
 }
 
+/// The strategy `requested` resolves to, with level 0's fully transparent
+/// texels filled as it wants before any level is made from it.
+fn prepare_level_zero(
+    level_zero: &mut [u8],
+    width: u32,
+    height: u32,
+    requested: MipmapStrategy,
+) -> MipmapStrategy {
+    let strategy = match requested {
+        MipmapStrategy::Auto if has_fully_transparent_texel(level_zero) => MipmapStrategy::Cutout,
+        MipmapStrategy::Auto => MipmapStrategy::Mean,
+        strategy => strategy,
+    };
+    match strategy {
+        MipmapStrategy::Cutout | MipmapStrategy::StrictCutout => {
+            solidify_transparent_rgb(level_zero, width, height)
+        }
+        MipmapStrategy::DarkCutout => {
+            fill_transparent_rgb_with_dark_color(level_zero, width, height)
+        }
+        MipmapStrategy::Auto | MipmapStrategy::Mean => {}
+    }
+    strategy
+}
+
 fn generate_rgba_mips(
     mut level_zero: Vec<u8>,
     width: u32,
@@ -1919,20 +2031,7 @@ fn generate_rgba_mips(
     requested_strategy: MipmapStrategy,
     alpha_cutoff_bias: f32,
 ) -> Vec<Vec<u8>> {
-    let strategy = match requested_strategy {
-        MipmapStrategy::Auto if has_fully_transparent_texel(&level_zero) => MipmapStrategy::Cutout,
-        MipmapStrategy::Auto => MipmapStrategy::Mean,
-        strategy => strategy,
-    };
-    match strategy {
-        MipmapStrategy::Cutout | MipmapStrategy::StrictCutout => {
-            solidify_transparent_rgb(&mut level_zero, width, height)
-        }
-        MipmapStrategy::DarkCutout => {
-            fill_transparent_rgb_with_dark_color(&mut level_zero, width, height)
-        }
-        MipmapStrategy::Auto | MipmapStrategy::Mean => {}
-    }
+    let strategy = prepare_level_zero(&mut level_zero, width, height, requested_strategy);
 
     let cutout_ref = match strategy {
         MipmapStrategy::StrictCutout => 0.3,
@@ -2403,7 +2502,7 @@ mod tests {
             };
             let layout = &mip_source.animation;
             let full_mips = generate_rgba_mips(
-                mip_source.full_data.clone(),
+                source.full_data().to_vec(),
                 mip_source.full_width,
                 mip_source.full_height,
                 mip_level,
@@ -3100,6 +3199,73 @@ mod tests {
     /// Eternal: a resource pack's `_n` / `_s` land where their sprite does,
     /// scaled to it; sprites without them read LabPBR's defaults; no files,
     /// no atlases.
+    /// Eternal: level 0 is uploaded before the mip chain is built, so the
+    /// chain must leave it as `build_cpu` drew it, an animation whose first
+    /// frame shown isn't its first image and a cutout sprite included.
+    #[test]
+    fn the_mip_chain_leaves_level_zero_as_drawn() {
+        let root = test_temp_dir("mip_level_zero");
+        let dir = root.join("jar/assets/minecraft/textures/block");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut strip = image::RgbaImage::new(16, 48);
+        for (i, pixel) in strip.pixels_mut().enumerate() {
+            let frame = (i / (16 * 16)) as u8;
+            *pixel = image::Rgba([frame * 80, (i % 251) as u8, 40, 255]);
+        }
+        strip.save(dir.join("magma.png")).unwrap();
+        std::fs::write(
+            dir.join("magma.png.mcmeta"),
+            r#"{"animation":{"frames":[2,0,1],"frametime":4}}"#,
+        )
+        .unwrap();
+        let mut cutout = image::RgbaImage::new(16, 16);
+        for (i, pixel) in cutout.pixels_mut().enumerate() {
+            *pixel = image::Rgba([
+                30,
+                200,
+                (i % 7) as u8 * 30,
+                if i % 3 == 0 { 0 } else { 255 },
+            ]);
+        }
+        cutout.save(dir.join("oak_leaves.png")).unwrap();
+        image::RgbaImage::from_fn(32, 32, |x, y| {
+            image::Rgba([(x * 8) as u8, (y * 8) as u8, 9, 255])
+        })
+        .save(dir.join("stone.png"))
+        .unwrap();
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
+        let names: HashSet<&str> = [
+            "minecraft:block/magma",
+            "minecraft:block/oak_leaves",
+            "minecraft:block/stone",
+        ]
+        .into();
+        let mut cpu = TextureAtlas::build_cpu(
+            &AtlasInputs::prepare(&resources).unwrap(),
+            &names,
+            &HashSet::new(),
+            None,
+        );
+        let mut drawn = cpu.atlas_pixels.clone();
+        redraw_level_zero(
+            &mut drawn,
+            cpu.atlas_size,
+            cpu.mip_level,
+            &cpu.sources,
+            &cpu.placements,
+        );
+        let chain = build_mip_chain(
+            cpu.atlas_pixels,
+            (cpu.atlas_size, cpu.atlas_height),
+            cpu.mip_level,
+            &mut cpu.sources,
+            &cpu.placements,
+            cpu.missing,
+        );
+        assert!(chain[0] == drawn, "the chain changed level 0");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn labpbr_atlases_follow_the_colour_atlas() {
         let root = test_temp_dir("labpbr_atlas");
