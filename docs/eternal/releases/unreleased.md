@@ -12,3 +12,5 @@
 - **Mobs are posed on several CPU cores at once:** busy lobbies run about 7% faster.
 - **Water is sorted on its own thread:** flying over oceans is smoother (the slowest 1% of frames are about 23% faster).
 - **The HUD isn't rebuilt when nothing on it changed**, and less work is spent placing held items: the slowest 1% of singleplayer frames are about 10% faster.
+- **Each mob's per-frame record is four times smaller**, and armour and held items are cheaper to place: busy lobbies run about 8% faster.
+- **About 65 MB less video memory:** memory blocks are smaller, and upload buffers sit in system memory instead of on the graphics card.
