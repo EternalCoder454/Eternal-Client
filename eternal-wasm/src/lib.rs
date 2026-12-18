@@ -290,7 +290,8 @@ mod tests {
         };
         let mut plugin = Plugin::load(&bytes, "wasm:example").unwrap();
         let count = || eternal_gui::edit::count_for("wasm:example");
-        assert_eq!(count(), 7, "every edit parses");
+        // Eight edits and one inserted label (`plugins/example-wasm-ui`).
+        assert_eq!(count(), 9, "every edit parses");
         assert_eq!(plugin.event(6, "", 0.0).unwrap(), 0);
         assert_eq!(plugin.take_requests().show.len(), 1);
         assert_eq!(plugin.event(4, ".wasmui", 0.0).unwrap(), 1);
