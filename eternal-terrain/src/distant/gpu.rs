@@ -21,6 +21,7 @@ use super::nodes::{NODE_BYTES, NodeGraph};
 use super::section::{LEVELS, SIDE, SectionKey};
 use super::worker::DistantUpdate;
 use crate::chunk::buffer::DrawCommand;
+use crate::chunk::occlusion_graph::ChunkMasks;
 use crate::chunk::tlsf::Tlsf;
 use crate::{MAX_FRAMES_IN_FLIGHT, shader, util};
 
@@ -1260,7 +1261,7 @@ impl DistantBuffers {
 
     /// Which sections the occlusion graph shows, per column, as the chunk
     /// cull draws them.
-    pub fn set_visibility(&mut self, device: &rhi::backend::Device, vis: &HashMap<ChunkPos, u32>) {
+    pub fn set_visibility(&mut self, device: &rhi::backend::Device, vis: &ChunkMasks) {
         self.bounds.set_visibility(device, self.frame_seq, vis);
     }
 
@@ -1799,12 +1800,7 @@ impl BoundStore {
 
     /// Which sections the occlusion graph shows, per column; a column it
     /// doesn't list shows every section, as the chunk cull takes it.
-    fn set_visibility(
-        &mut self,
-        device: &rhi::backend::Device,
-        frame_seq: u64,
-        vis: &HashMap<ChunkPos, u32>,
-    ) {
+    fn set_visibility(&mut self, device: &rhi::backend::Device, frame_seq: u64, vis: &ChunkMasks) {
         let changed: Vec<(ChunkPos, u32, u32)> = self
             .columns
             .iter()

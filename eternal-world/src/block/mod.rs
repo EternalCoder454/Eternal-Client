@@ -803,13 +803,17 @@ const SHARED_BLOCK_DATA: &[(i32, i32)] = &[
 static BLOCK_TABLES: [OnceLock<Vec<BlockStateData>>; BLOCK_DATA.len()] =
     [const { OnceLock::new() }; BLOCK_DATA.len()];
 
+/// Block names to a state of theirs. Eternal: foldhash, as names are
+/// looked up here at runtime (SipHash was most of the cost).
+type NameStates = foldhash::HashMap<&'static str, BlockState>;
+
 /// Per table slot, each single-state block's one state, for placement
 /// prediction.
-static PLACEABLE_BLOCKS: [OnceLock<HashMap<&'static str, BlockState>>; BLOCK_DATA.len()] =
+static PLACEABLE_BLOCKS: [OnceLock<NameStates>; BLOCK_DATA.len()] =
     [const { OnceLock::new() }; BLOCK_DATA.len()];
 
 /// Per table slot, each block's first state.
-static FIRST_STATES: [OnceLock<HashMap<&'static str, BlockState>>; BLOCK_DATA.len()] =
+static FIRST_STATES: [OnceLock<NameStates>; BLOCK_DATA.len()] =
     [const { OnceLock::new() }; BLOCK_DATA.len()];
 
 /// Server-provided block tags, resolved into Pomme's native block resource

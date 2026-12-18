@@ -55,7 +55,7 @@ use eternal_terrain::chunk::buffer::section_bit;
 use eternal_terrain::chunk::mesh_columns::MeshColumns;
 use eternal_terrain::chunk::mesh_source::MeshSource;
 use eternal_terrain::chunk::mesher::{BiomeClimate, ChunkMeshData, MeshDispatcher};
-use eternal_terrain::chunk::occlusion_graph::{self, section_mask};
+use eternal_terrain::chunk::occlusion_graph::{self, ChunkMasks, section_mask};
 use eternal_terrain::distant::gpu::View as DistantView;
 use eternal_world::block::BedDirection;
 use eternal_world::position::{BlockPos, ChunkPos};
@@ -587,18 +587,20 @@ pub struct GameState {
     pending_upload: Vec<ChunkMeshData>,
     /// The last walk's in-frustum columns and their visible-section masks, so
     /// an unloading column can leave `mesh_gate`.
-    pub in_view_masks: HashMap<ChunkPos, u32>,
+    pub in_view_masks: ChunkMasks,
     /// The occlusion walk thread, holding every section's cave-cull
     /// visibility (vanilla `VisibilitySet`) as mesh results report it.
     pub walker: occlusion_graph::Walker,
     /// Per-column bitmask of sections whose mesh is finished and, if it had
     /// any geometry, uploaded — vanilla's "not `UNCOMPILED`", where an empty
     /// mesh counts too. The level load gate waits on the camera's bit.
-    pub compiled: HashMap<ChunkPos, u32>,
+    /// Eternal: quick-hashed, as every block entity looks it up each frame.
+    pub compiled: ChunkMasks,
     /// Highest upload epoch each section's visibility was sent from; mirrors
     /// the buffer's per-section geometry gate so a stale bulk can't re-stale
     /// an edited section's visibility.
-    pub section_vis_epoch: HashMap<(ChunkPos, i32), u64>,
+    /// Eternal: foldhash, looked up for every section a mesh result brings.
+    pub section_vis_epoch: foldhash::HashMap<(ChunkPos, i32), u64>,
     pub mesh_gate: MeshGate,
     pub vis_valid: bool,
     /// Camera 8-block bucket that last triggered an occlusion walk — movement,

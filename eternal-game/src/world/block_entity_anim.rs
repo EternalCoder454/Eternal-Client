@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use eternal_world::position::BlockPos;
 
 /// Open/close animation for containers whose lid swings (chest) or translates
@@ -36,7 +34,9 @@ impl ContainerAnim {
 
 #[derive(Default)]
 pub struct BlockEntityAnimStore {
-    containers: HashMap<BlockPos, ContainerAnim>,
+    /// Eternal: foldhash, as every chest drawn reads its lid here each frame
+    /// while one moves.
+    containers: foldhash::HashMap<BlockPos, ContainerAnim>,
     /// Blocks pistons are moving, simulated client-side as in vanilla.
     pub pistons: crate::world::piston::MovingPistons,
 }

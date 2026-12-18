@@ -8,6 +8,7 @@ description = "The client's world core: block state tables, per-state rules and 
 [dependencies]
 crossbeam-channel = "0.5"
 eternal-core = { path = "../eternal-core" }
+foldhash.workspace = true
 parking_lot = "0.13"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 glam = { workspace = true }

@@ -2,7 +2,7 @@
 //! 6x6 face-to-face connectivity set at mesh time (vanilla's `VisGraph` flood
 //! fill); the per-frame occlusion walk (`SectionOcclusionGraph`) consumes it.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -16,6 +16,11 @@ use super::buffer::column_is_near;
 /// end (or never meshed) is see-through. Eternal: one quick-hashed lookup a
 /// column per walk, not a SipHash lookup per section reached.
 pub type SectionVis = FastMap<ChunkPos, Vec<VisibilitySet>>;
+
+/// Each column's visible section mask, bit `si`. Eternal: quick-hashed, as
+/// the renderer looks a column up for every entity box and block entity
+/// each frame.
+pub type ChunkMasks = FastMap<ChunkPos, u32>;
 
 /// The six block faces, ordinals matching vanilla `Direction`
 /// (DOWN, UP, NORTH, SOUTH, WEST, EAST).
@@ -280,7 +285,7 @@ impl WalkGrid {
     }
 
     #[cfg(any(test, feature = "cpu-bench"))]
-    fn into_visible(self) -> HashMap<ChunkPos, u32> {
+    fn into_visible(self) -> std::collections::HashMap<ChunkPos, u32> {
         let Self { corner, side, .. } = self;
         self.visible
             .into_iter()
@@ -311,7 +316,7 @@ pub fn compute_visible_mask(
     min_y: i32,
     section_count: i32,
     render_distance: i32,
-) -> HashMap<ChunkPos, u32> {
+) -> std::collections::HashMap<ChunkPos, u32> {
     walk_grid(
         section_vis,
         cam_col,
@@ -553,9 +558,9 @@ pub struct Visibility {
     pub generation: u64,
     /// What the renderer draws: bit `si` set for a section not occluded, or
     /// every section with occlusion off.
-    pub draw: Arc<HashMap<ChunkPos, u32>>,
+    pub draw: Arc<ChunkMasks>,
     /// The in-frustum columns with a visible section, and their masks.
-    pub in_view: HashMap<ChunkPos, u32>,
+    pub in_view: ChunkMasks,
 }
 
 impl Walk {
@@ -584,8 +589,8 @@ impl Walk {
         let min_y = self.min_y as f32;
         let max_y = min_y + (self.section_count * 16) as f32;
         let full = section_mask(self.section_count);
-        let mut in_view = HashMap::new();
-        let mut masks = HashMap::with_capacity(columns.len());
+        let mut in_view = ChunkMasks::default();
+        let mut masks = ChunkMasks::with_capacity_and_hasher(columns.len(), Default::default());
         for &pos in columns {
             let near = column_is_near(pos, self.eye);
             // Near columns always draw fully; otherwise a column draws only the
@@ -727,6 +732,8 @@ fn run(messages: &Receiver<Message>, results: &Sender<Visibility>) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]

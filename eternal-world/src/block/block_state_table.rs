@@ -58,7 +58,7 @@ impl BlockStateTable {
 
     pub fn first_state_of(self, name: &str) -> Option<BlockState> {
         let map = FIRST_STATES[self.slot].get_or_init(|| {
-            let mut first = HashMap::new();
+            let mut first = foldhash::HashMap::default();
             for (id, data) in self.table.iter().enumerate() {
                 first.entry(data.id).or_insert_with(|| state_at(id));
             }

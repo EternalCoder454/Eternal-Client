@@ -9,6 +9,7 @@ use eternal_world::position::{BlockPos, ChunkPos};
 use glam::DVec3;
 
 use super::mesher::{ChunkAABB, ChunkMeshData, PackedQuad, SectionMesh};
+use super::occlusion_graph::ChunkMasks;
 use super::tlsf::Tlsf;
 use crate::{MAX_FRAMES_IN_FLIGHT, shader, util};
 
@@ -417,7 +418,9 @@ const _: () = assert!(size_of::<FrustumData>() == 2208 + 256 + 16);
 pub struct Columns {
     slots: Vec<Option<Column>>,
     free: Vec<u32>,
-    by_pos: HashMap<ChunkPos, u32>,
+    /// Eternal: quick-hashed; block entities look their column up here
+    /// every frame.
+    by_pos: eternal_world::light::fast_hash::Map<ChunkPos, u32>,
     /// Sections over every column.
     sections: usize,
 }
@@ -1889,7 +1892,7 @@ pub struct ChunkBufferStore {
     /// Per-column bitmask of occlusion-visible section indices (bit `si`), from
     /// the CPU visibility graph. A column absent here defaults to fully
     /// visible, so freshly-loaded-but-not-yet-graphed columns still draw.
-    chunk_visibility: Arc<HashMap<ChunkPos, u32>>,
+    chunk_visibility: Arc<ChunkMasks>,
     /// The masks by column slot, as the cull reads them, and the frame slots
     /// still to receive them.
     column_visibility: Vec<u32>,
@@ -3419,7 +3422,7 @@ impl ChunkBufferStore {
     /// Push the CPU visibility graph's per-column visible-section masks.
     /// Columns not present default to fully visible, so the cull only omits
     /// sections the graph proved occluded.
-    pub fn set_chunk_visibility(&mut self, vis: Arc<HashMap<ChunkPos, u32>>) {
+    pub fn set_chunk_visibility(&mut self, vis: Arc<ChunkMasks>) {
         self.chunk_visibility = vis;
         for (slot, column) in self.lists.columns.iter() {
             self.column_visibility[slot as usize] = self

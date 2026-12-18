@@ -7,6 +7,7 @@ description = "The client's dependency-free basics: entity components, sparse-co
 
 [dependencies]
 crossbeam-channel = "0.5"
+foldhash.workspace = true
 glam = { workspace = true }
 pomme-protocol = { path = "../pomme-protocol" }
 pomme-registry = { path = "../pomme-registry" }

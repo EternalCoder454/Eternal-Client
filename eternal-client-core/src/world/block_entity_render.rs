@@ -15,7 +15,6 @@
 //!
 //! [`BlockEntities::stamp`]: eternal_game::world::block_entity::BlockEntities::stamp
 
-use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use eternal_game::net::registry_holder::RegistryHolder;
@@ -317,7 +316,9 @@ impl CachedColumn {
 /// The kept lists, and this frame's.
 #[derive(Default)]
 pub struct BlockEntityRenderCache {
-    columns: HashMap<ChunkPos, CachedColumn>,
+    /// Eternal: quick-hashed; each column near the camera looks itself up
+    /// here every frame.
+    columns: eternal_world::light::fast_hash::Map<ChunkPos, CachedColumn>,
     frame: u32,
     /// This frame's: those the camera sees, then the rest in range for a
     /// shader pack's shadow pass.

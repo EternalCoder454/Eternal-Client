@@ -129,7 +129,9 @@ impl MovingPiston {
 /// added in, which they tick in (vanilla's `blockEntityTickers` list).
 #[derive(Default)]
 pub struct MovingPistons {
-    entries: HashMap<BlockPos, (u64, MovingPiston)>,
+    /// Eternal: foldhash, as collision and the moving-block draw look
+    /// positions up here.
+    entries: foldhash::HashMap<BlockPos, (u64, MovingPiston)>,
     next_order: u64,
 }
 

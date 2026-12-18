@@ -250,6 +250,10 @@ const DATA_VERSION: i32 = 5023;
 /// Pomme keeps as `GameState::show_debug` and passes in.
 pub struct DebugEntries {
     statuses: HashMap<String, DebugEntryStatus>,
+    /// Eternal: [`Self::any_overlay_always_on`]'s answer, kept from when the
+    /// statuses last changed: it's asked every frame, and working it out
+    /// hashes each overlay entry's id.
+    overlay_always_on: bool,
     profile: Option<DebugProfile>,
     path: PathBuf,
 }
@@ -260,6 +264,7 @@ impl DebugEntries {
     pub fn load(game_dir: &Path) -> Self {
         let mut entries = Self {
             statuses: HashMap::new(),
+            overlay_always_on: false,
             profile: None,
             path: game_dir.join("debug-profile.json"),
         };
@@ -277,7 +282,10 @@ impl DebugEntries {
                 profile: Some(profile),
                 ..
             }) => entries.reset_to_profile(profile),
-            Ok(SerializedOptions { custom, .. }) => entries.statuses = custom.unwrap_or_default(),
+            Ok(SerializedOptions { custom, .. }) => {
+                entries.statuses = custom.unwrap_or_default();
+                entries.statuses_changed();
+            }
             Err(e) => {
                 tracing::error!(
                     "Couldn't read debug profile file {}, resetting to default: {e}",
@@ -293,6 +301,14 @@ impl DebugEntries {
     fn reset_to_profile(&mut self, profile: DebugProfile) {
         self.profile = Some(profile);
         self.statuses = profile.statuses();
+        self.statuses_changed();
+    }
+
+    /// Eternal: works out again what's kept from the statuses.
+    fn statuses_changed(&mut self) {
+        self.overlay_always_on = OVERLAY_ENTRIES
+            .iter()
+            .any(|entry| self.status(entry.id) == DebugEntryStatus::AlwaysOn);
     }
 
     pub fn load_profile(&mut self, profile: DebugProfile) {
@@ -331,14 +347,13 @@ impl DebugEntries {
 
     /// Eternal: whether any overlay entry shows with F3 closed.
     pub fn any_overlay_always_on(&self) -> bool {
-        OVERLAY_ENTRIES
-            .iter()
-            .any(|entry| self.status(entry.id) == DebugEntryStatus::AlwaysOn)
+        self.overlay_always_on
     }
 
     pub fn set_status(&mut self, id: &str, status: DebugEntryStatus) {
         self.profile = None;
         self.statuses.insert(id.to_owned(), status);
+        self.statuses_changed();
         self.save();
     }
 
@@ -594,6 +609,7 @@ mod tests {
     fn the_performance_profile_shows_fps_without_the_overlay() {
         let mut list = DebugEntries {
             statuses: HashMap::new(),
+            overlay_always_on: false,
             profile: None,
             path: PathBuf::new(),
         };

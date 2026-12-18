@@ -17,7 +17,6 @@
 //!   drawn late. Only a worker a whole tick further behind than that is waited
 //!   for, which bounds the lag at one tick.
 
-use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -179,9 +178,11 @@ impl AsyncState {
     }
 }
 
-/// Every column within one of a particle, deduplicated.
+/// Every column within one of a particle, deduplicated. Eternal: the sets
+/// hash with foldhash, as a tick's new particles each touch one; the order
+/// they come out in doesn't matter to the mirror.
 fn columns_near(particles: &[Particle]) -> Vec<ChunkPos> {
-    let mut own: HashSet<(i32, i32)> = HashSet::new();
+    let mut own: foldhash::HashSet<(i32, i32)> = foldhash::HashSet::default();
     let mut last = None;
     for p in particles {
         let at = p.pos.floor().as_ivec3();
@@ -191,7 +192,7 @@ fn columns_near(particles: &[Particle]) -> Vec<ChunkPos> {
             last = Some(column);
         }
     }
-    let near: HashSet<ChunkPos> = own
+    let near: foldhash::HashSet<ChunkPos> = own
         .into_iter()
         .flat_map(|(x, z)| column_neighborhood(ChunkPos::new(x, z)))
         .collect();

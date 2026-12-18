@@ -1,7 +1,9 @@
 //! `AbstractMinecart`'s client side: the kinds, the state its synched data
 //! carries, and the rail geometry `OldMinecartBehavior` draws it on.
 
-use eternal_world::block::BlockStateTable;
+use std::sync::OnceLock;
+
+use eternal_world::block::{BlockStateTable, TABLE_SLOTS};
 use eternal_world::position::BlockPos;
 use glam::DVec3;
 use pomme_block::BlockState;
@@ -81,8 +83,33 @@ impl MinecartState {
                 .try_state(id)
                 .filter(|&state| !table.block_state_data(state).is_air());
         }
-        let (block, props): (&str, &[(&str, &str)]) = match kind {
-            EntityKind::ChestMinecart => (
+        default_display_state(kind, self.has_fuel, table)
+    }
+}
+
+/// The kind's `getDefaultDisplayBlockState`; `None` for a plain minecart.
+/// Eternal: each table's are found once and kept, where finding the block
+/// by name and setting its properties for every minecart each frame hashed
+/// the name and scanned the block's states.
+fn default_display_state(
+    kind: EntityKind,
+    has_fuel: bool,
+    table: BlockStateTable,
+) -> Option<BlockState> {
+    static STATES: [OnceLock<[Option<BlockState>; 7]>; TABLE_SLOTS] =
+        [const { OnceLock::new() }; TABLE_SLOTS];
+    let index = match kind {
+        EntityKind::ChestMinecart => 0,
+        EntityKind::CommandBlockMinecart => 1,
+        EntityKind::FurnaceMinecart => 2 + usize::from(has_fuel),
+        EntityKind::HopperMinecart => 4,
+        EntityKind::SpawnerMinecart => 5,
+        EntityKind::TntMinecart => 6,
+        _ => return None,
+    };
+    STATES[table.table_slot()].get_or_init(|| {
+        [
+            table.state_with(
                 "chest",
                 &[
                     ("facing", "north"),
@@ -90,18 +117,14 @@ impl MinecartState {
                     ("waterlogged", "false"),
                 ],
             ),
-            EntityKind::CommandBlockMinecart => ("command_block", &[("conditional", "false")]),
-            EntityKind::FurnaceMinecart => {
-                let lit = if self.has_fuel { "true" } else { "false" };
-                return table.state_with("furnace", &[("facing", "north"), ("lit", lit)]);
-            }
-            EntityKind::HopperMinecart => ("hopper", &[("enabled", "true")]),
-            EntityKind::SpawnerMinecart => ("spawner", &[]),
-            EntityKind::TntMinecart => ("tnt", &[("unstable", "false")]),
-            _ => return None,
-        };
-        table.state_with(block, props)
-    }
+            table.state_with("command_block", &[("conditional", "false")]),
+            table.state_with("furnace", &[("facing", "north"), ("lit", "false")]),
+            table.state_with("furnace", &[("facing", "north"), ("lit", "true")]),
+            table.state_with("hopper", &[("enabled", "true")]),
+            table.state_with("spawner", &[]),
+            table.state_with("tnt", &[("unstable", "false")]),
+        ]
+    })[index]
 }
 
 /// `getDefaultDisplayOffset`.

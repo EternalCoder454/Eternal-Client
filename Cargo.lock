@@ -1898,6 +1898,7 @@ name = "eternal-core"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "foldhash 0.2.0",
  "glam",
  "pomme-protocol",
  "pomme-registry",
@@ -2309,6 +2310,7 @@ dependencies = [
  "eternal-core",
  "fastrand",
  "flate2",
+ "foldhash 0.2.0",
  "glam",
  "parking_lot 0.13.0",
  "pomme-block",

@@ -58,6 +58,7 @@ use chunk::buffer::{ChunkBufferStore, Layer, View};
 use chunk::mesh_source::MeshSource;
 use chunk::mesher::ChunkMeshData;
 use chunk::moving_blocks::{MovingBlockBuffers, MovingBlockRender};
+use chunk::occlusion_graph::ChunkMasks;
 use eternal_core::components::{LookDirection, Position};
 use eternal_game::player::skin::{SkinData, fetch_skin_texture};
 use eternal_game::world::block::item_model::{DisplayContext, ItemContext, ItemHolder, ItemUse};
@@ -518,7 +519,7 @@ pub struct Renderer {
     /// occlusion graph last showed: the bounds distant terrain starts from
     /// when it turns on.
     distant_columns: HashMap<ChunkPos, (u32, i32)>,
-    chunk_visibility: Arc<HashMap<ChunkPos, u32>>,
+    chunk_visibility: Arc<ChunkMasks>,
     frames: rhi::backend::Frames,
     gpu_timer: Option<rhi::backend::GpuTimer>,
     screenshot: screenshot::ScreenshotCapture,

@@ -279,7 +279,9 @@ impl AttributeInstance {
 
 #[derive(Clone, Debug, Default)]
 pub struct AttributeMap {
-    instances: HashMap<AttributeKind, AttributeInstance>,
+    /// Eternal: foldhash, as shadows and movement read a living entity's
+    /// attributes every frame.
+    instances: foldhash::HashMap<AttributeKind, AttributeInstance>,
 }
 
 impl AttributeMap {
