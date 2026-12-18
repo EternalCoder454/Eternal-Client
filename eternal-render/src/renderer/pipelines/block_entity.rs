@@ -574,7 +574,7 @@ pub fn yaw_for_block(kind: BlockEntityKind, props: &eternal_world::block::PropMa
 /// trapped-chest one there, so trapped chests turn christmas too; ender and
 /// copper chests never do.
 fn is_christmas() -> bool {
-    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let now = eternal_world::local_time::now();
     now.month() == time::Month::December && (24..=26).contains(&now.day())
 }
 

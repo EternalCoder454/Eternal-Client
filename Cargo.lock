@@ -2310,6 +2310,7 @@ dependencies = [
 name = "eternal-world"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "crossbeam-channel",
  "eternal-core",
  "fastrand",

@@ -17,4 +17,5 @@ pub mod chunk;
 pub mod chunk_reader;
 pub mod compass;
 pub mod light;
+pub mod local_time;
 pub mod position;

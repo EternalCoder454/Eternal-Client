@@ -180,7 +180,19 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     // Eternal: `--instance`, `--mute`, `--window-title` and the like.
     let extras = args.extras();
     let log_dir = data_dirs.game_dir.join("logs");
-    std::fs::create_dir_all(&log_dir).unwrap();
+    // Eternal: a game folder that can't be written (an unplugged drive, a
+    // read-only place) is said in a message; it panicked here, which a
+    // Windows build shows as nothing at all.
+    if let Err(e) = std::fs::create_dir_all(&log_dir) {
+        let text = format!(
+            "Eternal Client can't write to its folder, so it has to close.\n\n{}\n{e}\n\n\
+             Check that the drive is connected and the folder isn't read-only.",
+            data_dirs.game_dir.display()
+        );
+        eprintln!("{text}");
+        app::show_error_dialog(&text);
+        std::process::exit(1);
+    }
     let _guard = logging::init(&log_dir, extras.instance.as_deref());
     // Eternal: `ETERNAL_SLOW_FRAMES=<ms>` logs what each slower frame did.
     if let Some(threshold) = eternal_core::slow_frames::init() {

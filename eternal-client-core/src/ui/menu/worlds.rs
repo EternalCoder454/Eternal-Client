@@ -532,7 +532,8 @@ pub fn format_last_played(millis: u64) -> String {
          [hour repr:12 padding:none]:[minute] [period]"
     );
 
-    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+    let offset = eternal_world::local_time::offset_at((millis / 1000) as i64)
+        .unwrap_or(time::UtcOffset::UTC);
     time::OffsetDateTime::from_unix_timestamp((millis / 1000) as i64)
         .ok()
         // Checked: a save's last-played time near the year 9999 passed it

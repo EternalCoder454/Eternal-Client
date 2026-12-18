@@ -294,7 +294,7 @@ fn next_filename(dir: &Path) -> Result<(PathBuf, String), String> {
 }
 
 fn timestamp() -> String {
-    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let now = eternal_world::local_time::now();
     now.format(time::macros::format_description!(
         "[year]-[month]-[day]_[hour].[minute].[second]"
     ))

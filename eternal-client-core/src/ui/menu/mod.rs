@@ -2421,8 +2421,7 @@ impl MainMenu {
     /// fresh title screen clears it first.
     pub fn pick_splash(&mut self) {
         if self.splash.is_none() {
-            let now = time::OffsetDateTime::now_local()
-                .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+            let now = eternal_world::local_time::now();
             self.splash = splash::pick(
                 &self.splashes,
                 &self.username,

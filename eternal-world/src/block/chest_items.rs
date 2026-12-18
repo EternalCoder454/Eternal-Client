@@ -82,7 +82,7 @@ fn sheet_key(texture: &str) -> String {
 /// Vanilla's `local_time` `MM-dd` cases for the Christmas chest: Dec 24-26,
 /// local date, decided once when the models bake.
 pub fn is_christmas() -> bool {
-    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let now = crate::local_time::now();
     now.month() == time::Month::December && (24..=26).contains(&now.day())
 }
 
