@@ -965,10 +965,19 @@ impl AudioEngine {
         if let Some(tx) = self.command_tx.take() {
             let _ = tx.send(AudioCommand::Shutdown);
         }
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-        {
-            tracing::warn!("audio worker panicked during shutdown");
+        // Eternal: waited up to 2 s; a worker stuck in the sound system (a
+        // device reopen PulseAudio or PipeWire never answers) hung a restart,
+        // or quitting, for good. Left to finish on its own after that.
+        if let Some(worker) = self.worker.take() {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while !worker.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !worker.is_finished() {
+                tracing::warn!("The sound engine is slow to stop; leaving it to finish");
+            } else if worker.join().is_err() {
+                tracing::warn!("audio worker panicked during shutdown");
+            }
         }
     }
 }

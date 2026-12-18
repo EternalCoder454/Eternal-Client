@@ -44,7 +44,16 @@ pub struct Install {
     state: Arc<Mutex<State>>,
     window: Option<Arc<Window>>,
     screen: Option<BootScreen>,
+    /// Eternal: when the job started; an update past [`SKIPPABLE_AFTER`]
+    /// can be skipped with a click.
+    started: Mutex<Option<std::time::Instant>>,
+    /// Eternal: skipped; the job, still running, writes no more state.
+    skipped: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// Eternal: an update this slow (a crawling or throttled connection) offers
+/// to start the installed version instead.
+const SKIPPABLE_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 
 impl Install {
     /// The boot screen's work, or `None` when the normal startup can go
@@ -62,20 +71,29 @@ impl Install {
             state: Arc::new(Mutex::new(State::Waiting)),
             window: None,
             screen: None,
+            started: Mutex::new(None),
+            skipped: Default::default(),
         })
     }
 
     fn start(&self, core: &AppCore) {
+        *self
+            .started
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
         *self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             State::Running(Default::default());
         let state = Arc::clone(&self.state);
+        let skipped = Arc::clone(&self.skipped);
         let report = move |progress| {
-            *state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Running(progress)
+            if !skipped.load(std::sync::atomic::Ordering::Acquire) {
+                *state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Running(progress)
+            }
         };
         let job: Pin<Box<dyn Future<Output = State> + Send>> = match self.job {
             Job::Update => {
@@ -114,11 +132,14 @@ impl Install {
             }
         };
         let state = Arc::clone(&self.state);
+        let skipped = Arc::clone(&self.skipped);
         let task = core.tokio_rt.spawn(async move {
             let next = job.await;
-            *state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+            if !skipped.load(std::sync::atomic::Ordering::Acquire) {
+                *state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+            }
         });
         // A panic would otherwise leave the screen waiting forever.
         let state = Arc::clone(&self.state);
@@ -181,8 +202,31 @@ impl Install {
         }
     }
 
-    /// A click or tap retries a failed download.
+    /// Eternal: a slow update has run long enough to offer skipping it.
+    fn skippable(&self) -> bool {
+        self.job == Job::Update
+            && self
+                .started
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some_and(|at| at.elapsed() >= SKIPPABLE_AFTER)
+    }
+
+    /// A click or tap retries a failed download (Eternal: or skips a slow
+    /// update; the installed version starts, and the next start tries again).
     pub fn retry(&self, core: &AppCore) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(*state, State::Running(_)) && self.skippable() {
+            tracing::info!("Update skipped by the player");
+            self.skipped
+                .store(true, std::sync::atomic::Ordering::Release);
+            *state = State::Done;
+            return;
+        }
+        drop(state);
         if matches!(
             *self
                 .state
@@ -205,7 +249,11 @@ impl Install {
             State::Running(p) => (
                 p.fraction(),
                 match self.job {
-                    Job::Update => format!("Updating Pomme: {}", p.status),
+                    Job::Update if self.skippable() => format!(
+                        "Updating Eternal Client: {} (click to skip for now)",
+                        p.status
+                    ),
+                    Job::Update => format!("Updating Eternal Client: {}", p.status),
                     Job::Assets => format!("Minecraft {}: {}", core.version, p.status),
                 },
             ),
