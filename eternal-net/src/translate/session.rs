@@ -83,27 +83,48 @@ impl TranslationSession {
 
     /// Splits a legacy login's registries into native configuration packets.
     pub fn split_login_registries(&self, raw: &[u8]) -> Option<Vec<Box<[u8]>>> {
-        self.tables
-            .split_login_registries_with_state(raw, &mut self.state.lock().unwrap())
+        self.tables.split_login_registries_with_state(
+            raw,
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// Translates configuration frames and captures this connection's
     /// dimensions.
     pub fn translate_config_frame(&self, raw: Box<[u8]>) -> Vec<Box<[u8]>> {
-        self.tables
-            .translate_config_frame_with_state(raw, &mut self.state.lock().unwrap())
+        self.tables.translate_config_frame_with_state(
+            raw,
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// Translates a game frame using this connection's mutable state.
     pub fn translate_game_frame(&self, raw: Box<[u8]>) -> Option<Box<[u8]>> {
-        self.tables
-            .translate_game_frame_with_state(raw, &mut self.state.lock().unwrap())
+        self.tables.translate_game_frame_with_state(
+            raw,
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// The frames the last translated game frame must be preceded by, in
     /// order (a 26.3 explosion's knockback as 26.4's `add_entity_motion`).
     pub fn take_before(&self) -> Vec<Box<[u8]>> {
-        std::mem::take(&mut self.state.lock().unwrap().before)
+        std::mem::take(
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .before,
+        )
     }
 
     /// Translates an outbound game frame into the wire version's frames.

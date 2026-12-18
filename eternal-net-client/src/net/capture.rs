@@ -21,7 +21,11 @@ pub fn record(phase: Phase, frame: &[u8]) {
         use std::io::Write;
         let mut record = Vec::with_capacity(frame.len() + 5);
         pomme_protocol::capture::write_record(&mut record, phase, frame);
-        if let Err(e) = file.lock().unwrap().write_all(&record) {
+        if let Err(e) = file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .write_all(&record)
+        {
             tracing::warn!("Couldn't record a frame: {e}");
         }
     }

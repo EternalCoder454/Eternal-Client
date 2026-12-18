@@ -195,7 +195,9 @@ pub fn copy_paletted_container(
     out.extend_from_slice(&cur.get_ref()[at..cur.position() as usize]);
     let longs = match bits {
         0 => 0,
-        _ => entries.div_ceil(64 / bits as usize),
+        // Eternal: over 64 bits an entry no long holds one; a malformed
+        // packet, refused (it divided by zero).
+        _ => entries.div_ceil(64usize.checked_div(bits as usize).filter(|&n| n > 0)?),
     };
     if length_prefixed && var_u32(cur)? as usize != longs {
         return None;

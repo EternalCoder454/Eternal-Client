@@ -25,21 +25,36 @@ pub struct Cookies(Arc<Mutex<HashMap<String, Vec<u8>>>>);
 
 impl Cookies {
     pub fn store(&self, key: String, payload: Vec<u8>) {
-        self.0.lock().unwrap().insert(key, payload);
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key, payload);
     }
 
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
-        self.0.lock().unwrap().get(key).cloned()
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(key)
+            .cloned()
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.0.lock().unwrap().len()
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     /// An independent copy, which a transferred connection starts from.
     pub fn snapshot(&self) -> Self {
-        Self(Arc::new(Mutex::new(self.0.lock().unwrap().clone())))
+        Self(Arc::new(Mutex::new(
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )))
     }
 }
 

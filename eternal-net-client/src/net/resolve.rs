@@ -108,7 +108,10 @@ async fn srv_redirect(server: &ServerAddr) -> Option<ServerAddr> {
 /// of the system-resolver fallbacks.
 pub async fn resolve_candidates(server: &ServerAddr) -> Result<Vec<SocketAddr>, ResolveError> {
     let key = (server.host.to_ascii_lowercase(), server.port);
-    if let Some((at, candidates)) = RESOLVED.lock().unwrap().get(&key)
+    if let Some((at, candidates)) = RESOLVED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key)
         && at.elapsed() < RESOLVED_TTL
     {
         return Ok(candidates.clone());

@@ -193,7 +193,13 @@ pub fn lift_biomes(cur: &mut Cursor<&[u8]>, out: &mut Vec<u8>) -> Option<()> {
     let at = cur.position() as usize;
     let rest = cur.get_ref().get(at..)?;
     let bits = *rest.first()?;
-    let registry_size = if bits > 3 { 1usize << bits } else { 1 };
+    // Eternal: a width no registry needs is a malformed packet, refused (it
+    // overflowed the shift).
+    let registry_size = if bits > 3 {
+        1usize.checked_shl(u32::from(bits)).filter(|_| bits <= 31)?
+    } else {
+        1
+    };
     let mut r = Reader::new(rest);
     let cells = PalettedContainer::read(Strategy::Biomes, &mut r, registry_size).ok()?;
     advance(cur, r.pos())?;

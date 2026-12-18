@@ -49,7 +49,9 @@ pub fn line(label: &str) -> String {
 /// it is not the server joined last, the first join of a launch included, so
 /// the log marks every server it holds.
 pub fn begin_join(key: &str, label: &str) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     state.brand = None;
     let differs = state.last.as_deref() != Some(key);
     state.last = Some(key.to_owned());
@@ -73,7 +75,9 @@ pub fn observe_payload(r: &mut Reader) {
 /// The server announced its brand. A different one than earlier in this
 /// session means a proxy moved the player to another backend.
 pub fn observe_brand(brand: &str) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match state.brand.replace(brand.to_owned()) {
         Some(old) if old != brand => {
             let text = line(&format!("{old} → {brand}"));
@@ -91,7 +95,9 @@ fn queue(state: &mut State, text: String) {
 
 /// The lines to add to chat now.
 pub fn drain() -> Vec<String> {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     std::mem::take(&mut state.pending)
 }
 

@@ -471,7 +471,11 @@ fn protocol_key(server: &ServerAddr) -> String {
 }
 
 fn remembered_protocol(server: &ServerAddr) -> Option<i32> {
-    PROBED.lock().unwrap().get(&protocol_key(server)).copied()
+    PROBED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&protocol_key(server))
+        .copied()
 }
 
 fn remember_protocol(server: &ServerAddr, protocol: i32) {

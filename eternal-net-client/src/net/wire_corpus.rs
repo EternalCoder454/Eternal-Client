@@ -340,29 +340,71 @@ impl Session {
     }
 }
 
-/// Eternal: each game frame of the native join, damaged as a broken or
-/// hostile server might send it (cut short, bytes flipped, a length made
-/// huge), read as the connection would: a malformed packet may be refused,
-/// never take the client down.
+/// Eternal: each game frame of every tested version's join, damaged as a
+/// broken or hostile server might send it (cut short, bytes flipped, a
+/// length made huge), read as the connection would, through the version's
+/// translation: a malformed packet may be refused, never take the client
+/// down.
 #[test]
 fn damaged_join_traffic_never_panics() {
     let _session = eternal_core::version::session_test_lock();
-    let version = tested_versions()
-        .into_iter()
-        .find(|v| v.protocol == pomme_protocol::version::NATIVE.protocol)
-        .expect("the native version is tested");
+    let quiet = std::panic::take_hook();
+    // Where each panic happened, for the failure message.
+    static SITES: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+    std::panic::set_hook(Box::new(|info| {
+        let at = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        let message = info
+            .payload()
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| info.payload().downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        SITES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(format!("{at}: {message}"));
+    }));
+    let mut panics = BTreeSet::new();
+    for version in tested_versions() {
+        damage_join(&version, &mut panics);
+    }
+    std::panic::set_hook(quiet);
+    let sites = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        panics.is_empty(),
+        "damaged packets panicked the readers, at:\n{sites}\npackets:\n{}",
+        panics.into_iter().collect::<Vec<_>>().join("\n")
+    );
+}
+
+/// [`damaged_join_traffic_never_panics`] for one version, each panic noted
+/// in `panics`.
+fn damage_join(version: &ProtocolVersion, panics: &mut BTreeSet<String>) {
     let path = format!(
         "{}/src/net/wire-fixtures/{}/world/join.bin",
         env!("CARGO_MANIFEST_DIR"),
         version.name
     );
-    let deflated = std::fs::read(&path).expect("the native join fixture");
+    let Ok(deflated) = std::fs::read(&path) else {
+        return;
+    };
     let mut bytes = Vec::new();
     flate2::read::DeflateDecoder::new(&deflated[..])
         .read_to_end(&mut bytes)
         .expect("fixture inflates");
     let records = pomme_protocol::capture::records(&bytes).expect("fixture records");
     let wire = PacketTable::for_protocol(version.protocol).expect("wire table");
+    let translation = TranslationSession::for_protocol(version.protocol);
+    let translation = translation.as_ref();
 
     // The state a real join builds, so damaged game frames meet the
     // registries and dimension they would.
@@ -370,25 +412,22 @@ fn damaged_join_traffic_never_panics() {
     let mut games = Vec::new();
     for (phase, frame) in &records {
         let _ = match phase {
-            Phase::Login => session.login(None, frame),
-            Phase::Configuration => session.config(None, frame),
+            Phase::Login => session.login(translation, frame),
+            Phase::Configuration => session.config(translation, frame),
             _ => {
                 games.push(frame.to_vec());
-                session.game(None, frame)
+                session.game(translation, frame)
             }
         };
     }
 
-    let mut seed = 0x2545_f491_u32;
+    let mut seed = 0x2545_f491_u32 ^ version.protocol as u32;
     let mut next = move || {
         seed ^= seed << 13;
         seed ^= seed >> 17;
         seed ^= seed << 5;
         seed
     };
-    let quiet = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let mut panics = BTreeSet::new();
     for frame in &games {
         if frame.len() < 2 {
             continue;
@@ -423,10 +462,8 @@ fn damaged_join_traffic_never_panics() {
                 // A byte turned into the largest varint, as a count or length.
                 2 => {
                     let at = id_len + next() as usize % body.max(1);
-                    damaged.splice(
-                        at..(at + 1).min(damaged.len()),
-                        [0xff, 0xff, 0xff, 0xff, 0x07],
-                    );
+                    let end = (at + 1).min(damaged.len());
+                    damaged.splice(at..end, [0xff, 0xff, 0xff, 0xff, 0x07]);
                 }
                 // Random bytes after the id.
                 _ => {
@@ -435,19 +472,13 @@ fn damaged_join_traffic_never_panics() {
                 }
             }
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = session.game(None, &damaged);
+                let _ = session.game(translation, &damaged);
             }));
             if read.is_err() {
-                panics.insert(format!("{name} (damage {})", kind % 4));
+                panics.insert(format!("{} {name} (damage {})", version.name, kind % 4));
             }
-            // What the readers sent on is dropped as it would be handled.
+            // What the readers sent on is dropped, as handled.
             while session.events_rx.try_recv().is_ok() {}
         }
     }
-    std::panic::set_hook(quiet);
-    assert!(
-        panics.is_empty(),
-        "damaged packets panicked the readers:\n{}",
-        panics.into_iter().collect::<Vec<_>>().join("\n")
-    );
 }
