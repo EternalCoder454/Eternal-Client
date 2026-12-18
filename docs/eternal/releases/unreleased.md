@@ -20,3 +20,4 @@
 - **About 90 MB less video memory:** the title screen's panorama no longer keeps a 64 MB block after you join a world, and empty memory blocks are given back.
 - **Busy lobbies much steadier:** the slowest 1% of frames are about 50% faster (lobby 1% low 655 → 980 fps) and average fps is about 10% higher; held items are posed on worker threads and mob data goes straight to the graphics card.
 - **Faster with many items, name tags and mobs:** item lookups, name tag placement and mob data writes cost less each frame (busy lobby about 1,645 → 1,700 fps).
+- **Walls of framed maps about 2.8× faster:** a wall of item frames holding maps went from 422 to 1,198 fps; the map quads are laid out once and kept while nothing changes.
