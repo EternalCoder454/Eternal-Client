@@ -382,36 +382,42 @@ impl<'m> EquipmentBatch<'m> {
     /// submits a wearer's layers in order and they share depth).
     fn emit(mut self, instances: &mut Instances, records: &mut Vec<DrawRecord>) {
         self.groups.sort_by_key(|g| g.2);
+        // Eternal: records first, each run's slots counted out, then every
+        // instance written in place ([`fill_runs`]).
+        let mut runs: Vec<(usize, (usize, &[EquipmentMember]))> = Vec::new();
+        let mut next = instances.len();
         for (mesh, texture_set, _, members) in &self.groups {
+            let vertex_buffer = mesh.vertex_buffer.handle();
             for (part, (start, part_count)) in mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
                     continue;
                 }
-                let first_instance = instances.len() as u32;
-                for &(vi, tint, light, mats) in members {
-                    let model = self.mats[mats as usize + part];
-                    instances.push(
-                        vi,
-                        EntityInstance {
-                            model: model.to_cols_array_2d(),
-                            tint,
-                            // Vanilla equipment is `NO_OVERLAY`: no hurt/death
-                            // red.
-                            overlay_color: NO_OVERLAY,
-                            uv_params: [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],
-                        },
-                    );
-                }
+                runs.push((members.len(), (part, members.as_slice())));
                 records.push(DrawRecord {
                     texture_set: *texture_set,
                     pbr: None,
-                    vertex_buffer: mesh.vertex_buffer.handle(),
+                    vertex_buffer,
                     part_start: *start,
                     part_count: *part_count,
-                    first_instance,
+                    first_instance: next as u32,
                     instance_count: members.len() as u32,
                 });
+                next += members.len();
             }
         }
+        let mats = &self.mats;
+        fill_runs(instances, &runs, |&(part, members), k| {
+            let (vi, tint, light, first) = members[k];
+            (
+                vi,
+                EntityInstance {
+                    model: mats[first as usize + part].to_cols_array_2d(),
+                    tint,
+                    // Vanilla equipment is `NO_OVERLAY`: no hurt/death red.
+                    overlay_color: NO_OVERLAY,
+                    uv_params: [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],
+                },
+            )
+        });
     }
 }

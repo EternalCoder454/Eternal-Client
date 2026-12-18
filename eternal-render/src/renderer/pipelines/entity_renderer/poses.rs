@@ -807,7 +807,7 @@ const PACK_POSE_COST: usize = 2;
 
 /// Eternal: posing's own threads, kept apart from the pool that meshes
 /// chunks so a frame never waits behind a chunk: half the cores, 2 to 8.
-fn pose_pool() -> &'static rayon::ThreadPool {
+pub(super) fn pose_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
         let threads = std::thread::available_parallelism()

@@ -167,88 +167,220 @@ impl<'a> VariantGroups<'a> {
         instances: &mut Instances,
         unlit: bool,
     ) -> Vec<DrawRecord> {
-        let mut records = Vec::new();
-        for (variant, texture_set, members) in &self.groups {
+        // Eternal: the stray's and bogged's clothing poses its own parts,
+        // worked out first so each member's list can be borrowed below.
+        let own: Vec<Option<Vec<glam::Mat4>>> = self
+            .groups
+            .iter()
+            .map(|(variant, _, members)| {
+                variant
+                    .own_pivots
+                    .then(|| own_part_transforms(variant, members, vis))
+            })
+            .collect();
+        // Eternal: what each instance reads of its member, gathered once
+        // per member rather than looked up in `vis` once per part.
+        let mut packed: Vec<PackedMember> =
+            Vec::with_capacity(self.groups.iter().map(|g| g.2.len()).sum());
+        let mut group_members = Vec::with_capacity(self.groups.len());
+        for ((variant, _, members), own) in self.groups.iter().zip(&own) {
             // Eternal: one buffer for the group, `parts` per member.
             let parts = variant.mesh.model.parts.len();
-            let own: Option<Vec<glam::Mat4>> = variant.own_pivots.then(|| {
-                let mut own = Vec::with_capacity(members.len() * parts);
-                let mut one = Vec::with_capacity(parts);
-                for (vi, ..) in members {
-                    // Eternal: the anim's turns are relative to the base's
-                    // rest rotations, a custom base's among them; this layer
-                    // is vanilla's mesh, so carry them over to its own.
-                    let base = vis[*vi].model;
-                    let adjusted = (!std::ptr::eq(base, &variant.mesh.model)
-                        && variant
-                            .mesh
-                            .model
-                            .parts
-                            .iter()
-                            .zip(&base.parts)
-                            .any(|(a, b)| a.default_rotation != b.default_rotation))
-                    .then(|| {
-                        let mut a = vis[*vi].anim.clone();
-                        for (i, r) in &mut a.rotation {
-                            if let (Some(o), Some(b)) =
-                                (variant.mesh.model.parts.get(*i), base.parts.get(*i))
-                            {
-                                *r = o.default_rotation + (*r - b.default_rotation);
-                            }
-                        }
-                        a
-                    });
-                    variant.mesh.model.compute_part_transforms_into(
-                        adjusted.as_ref().unwrap_or(&vis[*vi].anim),
-                        &mut one,
-                    );
-                    own.extend_from_slice(&one);
-                }
-                own
-            });
+            let first = packed.len();
+            for (k, &(vi, tint, overlay, uv)) in members.iter().enumerate() {
+                let v = &vis[vi];
+                let light = if unlit {
+                    UNLIT_LANE
+                } else {
+                    v.info.light.lane()
+                };
+                packed.push(PackedMember {
+                    owner: vi,
+                    entity_mat: v.entity_mat,
+                    parts: match own {
+                        Some(own) => &own[k * parts..],
+                        None => v.part_transforms.as_slice(),
+                    },
+                    tint,
+                    overlay,
+                    uv_params: [uv[0], uv[1], ENTITY_ALPHA_CUTOFF, light],
+                });
+            }
+            group_members.push(first..packed.len());
+        }
+        let mut records = Vec::new();
+        let mut runs: Vec<(usize, (usize, &[PackedMember<'_>]))> = Vec::new();
+        let mut next = instances.len();
+        for ((variant, texture_set, members), range) in self.groups.iter().zip(group_members) {
+            let members_packed = &packed[range];
+            // Eternal: only the variant's own texture has its maps.
+            let pbr = variant
+                .pbr
+                .as_ref()
+                .filter(|_| *texture_set == variant.texture_set)
+                .map(|[normal, _]| normal.handle());
+            let vertex_buffer = variant.mesh.vertex_buffer.handle();
             for (p, (start, part_count)) in variant.mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
                     continue;
                 }
-                let first_instance = instances.len() as u32;
-                for (k, (vi, tint, overlay, uv)) in members.iter().enumerate() {
-                    let part = match &own {
-                        Some(own) => own[k * parts + p],
-                        None => vis[*vi].part_transforms[p],
-                    };
-                    let model = vis[*vi].entity_mat * part;
-                    let light = if unlit {
-                        UNLIT_LANE
-                    } else {
-                        vis[*vi].info.light.lane()
-                    };
-                    instances.push(
-                        *vi,
-                        EntityInstance {
-                            model: model.to_cols_array_2d(),
-                            tint: *tint,
-                            overlay_color: *overlay,
-                            uv_params: [uv[0], uv[1], ENTITY_ALPHA_CUTOFF, light],
-                        },
-                    );
-                }
+                runs.push((members.len(), (p, members_packed)));
                 records.push(DrawRecord {
                     texture_set: *texture_set,
-                    // Eternal: only the variant's own texture has its maps.
-                    pbr: variant
-                        .pbr
-                        .as_ref()
-                        .filter(|_| *texture_set == variant.texture_set)
-                        .map(|[normal, _]| normal.handle()),
-                    vertex_buffer: variant.mesh.vertex_buffer.handle(),
+                    pbr,
+                    vertex_buffer,
                     part_start: *start,
                     part_count: *part_count,
-                    first_instance,
+                    first_instance: next as u32,
                     instance_count: members.len() as u32,
                 });
+                next += members.len();
             }
         }
+        fill_runs(instances, &runs, |&(p, members), k| {
+            let m = &members[k];
+            (
+                m.owner,
+                EntityInstance {
+                    model: (m.entity_mat * m.parts[p]).to_cols_array_2d(),
+                    tint: m.tint,
+                    overlay_color: m.overlay,
+                    uv_params: m.uv_params,
+                },
+            )
+        });
         records
+    }
+}
+
+/// Eternal: one [`Member`] as its instances read it, its model's part
+/// transforms borrowed from its entity or the group's own.
+struct PackedMember<'p> {
+    owner: usize,
+    entity_mat: glam::Mat4,
+    parts: &'p [glam::Mat4],
+    tint: [f32; 4],
+    overlay: [f32; 4],
+    uv_params: [f32; 4],
+}
+
+/// Eternal: an `own_pivots` layer's part transforms for each member in
+/// turn, `parts` apiece, posed by the member's own animation.
+fn own_part_transforms(
+    variant: &MobVariant,
+    members: &[Member],
+    vis: &[VisEntity],
+) -> Vec<glam::Mat4> {
+    let parts = variant.mesh.model.parts.len();
+    let mut own = Vec::with_capacity(members.len() * parts);
+    let mut one = Vec::with_capacity(parts);
+    for (vi, ..) in members {
+        // Eternal: the anim's turns are relative to the base's
+        // rest rotations, a custom base's among them; this layer
+        // is vanilla's mesh, so carry them over to its own.
+        let base = vis[*vi].model;
+        let adjusted = (!std::ptr::eq(base, &variant.mesh.model)
+            && variant
+                .mesh
+                .model
+                .parts
+                .iter()
+                .zip(&base.parts)
+                .any(|(a, b)| a.default_rotation != b.default_rotation))
+        .then(|| {
+            let mut a = vis[*vi].anim.clone();
+            for (i, r) in &mut a.rotation {
+                if let (Some(o), Some(b)) = (variant.mesh.model.parts.get(*i), base.parts.get(*i)) {
+                    *r = o.default_rotation + (*r - b.default_rotation);
+                }
+            }
+            a
+        });
+        variant
+            .mesh
+            .model
+            .compute_part_transforms_into(adjusted.as_ref().unwrap_or(&vis[*vi].anim), &mut one);
+        own.extend_from_slice(&one);
+    }
+    own
+}
+
+/// Eternal: the fewest instances one fill hands to the posing threads;
+/// below it waking them costs more than they save. A lobby's opaque
+/// bodies run to several thousand.
+// TODO: measure the break-even point.
+const PARALLEL_INSTANCES: usize = 2048;
+
+/// Eternal: appends `runs`' instances to `instances`, run after run, each
+/// `len` long, the `k`th of a run being `write(run, k)`'s (owner,
+/// instance). The slots are reserved first and filled in place, across
+/// the posing threads once there are [`PARALLEL_INSTANCES`] of them; the
+/// result is the same as pushing them one by one.
+pub(super) fn fill_runs<R: Sync>(
+    instances: &mut Instances,
+    runs: &[(usize, R)],
+    write: impl Fn(&R, usize) -> (usize, EntityInstance) + Sync,
+) {
+    fill_runs_from(instances, runs, write, PARALLEL_INSTANCES);
+}
+
+/// [`fill_runs`], on the posing threads from `parallel_from` instances.
+fn fill_runs_from<R: Sync>(
+    instances: &mut Instances,
+    runs: &[(usize, R)],
+    write: impl Fn(&R, usize) -> (usize, EntityInstance) + Sync,
+    parallel_from: usize,
+) {
+    use std::mem::MaybeUninit;
+    let total: usize = runs.iter().map(|(len, _)| len).sum();
+    if total == 0 {
+        return;
+    }
+    let len = instances.len();
+    debug_assert_eq!(instances.owners.len(), len);
+    instances.data.reserve(total);
+    instances.owners.reserve(total);
+    let fill =
+        |run: &R, data: &mut [MaybeUninit<EntityInstance>], owners: &mut [MaybeUninit<usize>]| {
+            for (k, (d, o)) in data.iter_mut().zip(owners).enumerate() {
+                let (owner, instance) = write(run, k);
+                *d = MaybeUninit::new(instance);
+                *o = MaybeUninit::new(owner);
+            }
+        };
+    let mut data = &mut instances.data.spare_capacity_mut()[..total];
+    let mut owners = &mut instances.owners.spare_capacity_mut()[..total];
+    if total < parallel_from {
+        for (n, run) in runs {
+            let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(*n);
+            let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(*n);
+            fill(run, run_data, run_owners);
+            data = rest_data;
+            owners = rest_owners;
+        }
+    } else {
+        use rayon::prelude::*;
+        let mut slices = Vec::with_capacity(runs.len());
+        for (n, run) in runs {
+            let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(*n);
+            let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(*n);
+            slices.push((run, run_data, run_owners));
+            data = rest_data;
+            owners = rest_owners;
+        }
+        super::poses::pose_pool().install(|| {
+            slices
+                .into_par_iter()
+                .for_each(|(run, data, owners)| fill(run, data, owners));
+        });
+    }
+    // SAFETY: the runs' slices tile the `total` reserved slots after `len`
+    // (their lengths sum to `total`), and `fill` wrote every slot of each.
+    // A panic in `write` returns before this, leaving both lengths as they
+    // were.
+    unsafe {
+        instances.data.set_len(len + total);
+        instances.owners.set_len(len + total);
     }
 }
 
@@ -392,4 +524,82 @@ pub fn white_overlay(progress: f32) -> [f32; 4] {
     let u = (progress * 15.0) as i32;
     let survives = ((1.0 - u as f32 / 15.0 * 0.75) * 255.0) as i32;
     [1.0, 1.0, 1.0, survives as f32 / 255.0]
+}
+
+#[cfg(test)]
+mod fill_tests {
+    use super::{EntityInstance, Instances, fill_runs_from};
+
+    fn instance(seed: u32, k: usize) -> EntityInstance {
+        let f = seed as f32 * 100.0 + k as f32;
+        EntityInstance {
+            model: [
+                [f, 1.0, 2.0, 3.0],
+                [4.0, f, 5.0, 6.0],
+                [7.0, 8.0, f, 9.0],
+                [0.0, 0.0, 0.0, f],
+            ],
+            tint: [f, 0.5, 0.25, 1.0],
+            overlay_color: [1.0, 1.0, 1.0, f],
+            uv_params: [0.0, f, 0.5, 240.0],
+        }
+    }
+
+    fn write(&seed: &u32, k: usize) -> (usize, EntityInstance) {
+        (seed as usize * 1000 + k, instance(seed, k))
+    }
+
+    /// Instances already in the buffer, as the opaque draws' are before
+    /// the armour's.
+    fn prefilled() -> Instances {
+        let mut instances = Instances::default();
+        for k in 0..3 {
+            instances.push(usize::MAX - k, instance(999, k));
+        }
+        instances
+    }
+
+    fn bytes(instances: &Instances) -> (Vec<u8>, Vec<usize>) {
+        (
+            bytemuck::cast_slice(&instances.data).to_vec(),
+            instances.owners.clone(),
+        )
+    }
+
+    /// Filled in place, serially or across the posing threads, the
+    /// instances are those pushed one by one, in the same order.
+    #[test]
+    fn filled_runs_match_pushed_ones() {
+        // Runs of uneven length, empty ones among them, as a group whose
+        // members are few beside one that is a crowd.
+        let runs: Vec<(usize, u32)> = (0..400u32)
+            .map(|seed| ((seed as usize * 37) % 23, seed))
+            .collect();
+        let total: usize = runs.iter().map(|(len, _)| len).sum();
+        assert!(total > 2048, "big enough to split: {total}");
+
+        let mut pushed = prefilled();
+        for (len, seed) in &runs {
+            for k in 0..*len {
+                let (owner, instance) = write(seed, k);
+                pushed.push(owner, instance);
+            }
+        }
+        let mut serial = prefilled();
+        fill_runs_from(&mut serial, &runs, write, usize::MAX);
+        let mut parallel = prefilled();
+        fill_runs_from(&mut parallel, &runs, write, 0);
+
+        assert_eq!(pushed.len(), 3 + total);
+        assert_eq!(bytes(&serial), bytes(&pushed));
+        assert_eq!(bytes(&parallel), bytes(&pushed));
+    }
+
+    /// Nothing to fill leaves the buffer alone.
+    #[test]
+    fn empty_runs_add_nothing() {
+        let mut instances = prefilled();
+        fill_runs_from(&mut instances, &[(0, 1u32), (0, 2)], write, 0);
+        assert_eq!(bytes(&instances), bytes(&prefilled()));
+    }
 }
