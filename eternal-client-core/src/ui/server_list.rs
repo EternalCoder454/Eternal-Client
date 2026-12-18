@@ -362,9 +362,23 @@ async fn ping_server_within(
     }
 }
 
+/// A server's list icon as 64x64 RGBA. Vanilla `ServerData.validateIcon`
+/// drops any other size; the list draws the icon square, its side taken
+/// from the byte count, so another size would be drawn wrong.
 fn decode_favicon(data: &str) -> Option<Vec<u8>> {
     let b64 = data.strip_prefix("data:image/png;base64,").unwrap_or(data);
     let png_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok()?;
+    // Eternal: the size is read first, so a server can't make the client
+    // decode a huge image only to drop it.
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(&png_bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    if (width, height) != (64, 64) {
+        tracing::warn!("Server icon is {width}x{height}, not 64x64; not shown");
+        return None;
+    }
     let img = image::load_from_memory(&png_bytes).ok()?.to_rgba8();
     Some(img.into_raw())
 }
@@ -404,6 +418,26 @@ fn motd_spans(description: &serde_json::Value) -> Vec<TextSpan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn icon(width: u32, height: u32) -> String {
+        let mut png = Vec::new();
+        image::RgbaImage::new(width, height)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png);
+        format!("data:image/png;base64,{b64}")
+    }
+
+    #[test]
+    fn only_64_square_icons_are_kept() {
+        assert_eq!(
+            decode_favicon(&icon(64, 64)).map(|v| v.len()),
+            Some(64 * 64 * 4)
+        );
+        assert_eq!(decode_favicon(&icon(64, 32)), None);
+        assert_eq!(decode_favicon(&icon(128, 128)), None);
+        assert_eq!(decode_favicon("data:image/png;base64,!!!"), None);
+    }
 
     /// `CycleButton` steps through the values in order, either way.
     #[test]
