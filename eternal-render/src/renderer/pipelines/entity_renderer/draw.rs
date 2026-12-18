@@ -62,7 +62,9 @@ impl EntityRenderer {
             );
         }
         let (opaque, armor, culled, translucent, body, eyes, swirl, water_mask, outline) = {
-            let mut vis: Vec<VisEntity> = Vec::with_capacity(pool.len());
+            // Eternal: sized for every entity; the pool is mostly in the
+            // pose memo by now, so its length says little.
+            let mut vis: Vec<VisEntity> = Vec::with_capacity(entities.len());
             for info in entities {
                 let Some(entry) = self.mobs.get(&info.entity_kind) else {
                     continue;

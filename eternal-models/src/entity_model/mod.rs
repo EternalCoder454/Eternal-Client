@@ -402,8 +402,13 @@ impl BakedEntityModel {
     /// Eternal: [`Self::compute_part_transforms`] into `transforms`, reusing
     /// its allocation (the entity renderer keeps them between frames).
     pub fn compute_part_transforms_into(&self, anim: &PartAnim, transforms: &mut Vec<Mat4>) {
-        transforms.clear();
-        transforms.reserve(self.parts.len());
+        // Eternal: a list reused from a smaller model is replaced, not
+        // grown: growing copies its whole old block, and it is empty anyway.
+        if transforms.capacity() < self.parts.len() {
+            *transforms = Vec::with_capacity(self.parts.len());
+        } else {
+            transforms.clear();
+        }
         let entries = anim.rotation.len() + anim.translation.len() + anim.scale.len();
         if entries * self.parts.len() <= SCAN_LIMIT {
             for i in 0..self.parts.len() {

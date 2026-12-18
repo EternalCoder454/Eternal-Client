@@ -530,18 +530,38 @@ impl EntityRenderer {
         info: &EntityRenderInfo,
         f: impl FnOnce(&entity_model::PartAnim) -> R,
     ) -> R {
+        self.with_memo_pose(anim_type, variant, info, |anim, _| f(anim))
+    }
+
+    /// Eternal: [`Self::with_memo_anim`], with the pose's part transforms
+    /// when [`Self::pose_crowd`] worked them out for `variant`'s model.
+    pub(super) fn with_memo_pose<R>(
+        &self,
+        anim_type: AnimationType,
+        variant: &MobVariant,
+        info: &EntityRenderInfo,
+        f: impl FnOnce(&entity_model::PartAnim, Option<&[glam::Mat4]>) -> R,
+    ) -> R {
         let key = std::ptr::from_ref(info) as usize;
+        let variant_key = std::ptr::from_ref(variant) as usize;
         // Eternal: kept sorted by key, searched in halves: a scan from the
         // front made a frame's lookups quadratic in its mobs.
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
         match memo.binary_search_by_key(&key, |(k, _)| *k) {
             Ok(at) => match &memo[at].1 {
-                Some(posed) => f(&posed.anim),
-                None => f(&self.compute_variant_anim(anim_type, variant, info)),
+                Some(posed) => {
+                    let transforms = posed
+                        .transforms
+                        .as_ref()
+                        .filter(|(posed_for, _)| *posed_for == variant_key)
+                        .map(|(_, transforms)| transforms.as_slice());
+                    f(&posed.anim, transforms)
+                }
+                None => f(&self.compute_variant_anim(anim_type, variant, info), None),
             },
             Err(at) => {
                 let anim = self.compute_variant_anim(anim_type, variant, info);
-                let out = f(&anim);
+                let out = f(&anim, None);
                 let posed = Posed {
                     anim,
                     transforms: None,
@@ -597,7 +617,7 @@ impl EntityRenderer {
         // Part frames are vanilla's with Y negated (the bake negates it), so
         // the layer's steps go through the mirror back to vanilla's frame.
         let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
-        let frames = |anim: &entity_model::PartAnim| {
+        let frames = |anim: &entity_model::PartAnim, posed: Option<&[glam::Mat4]>| {
             let mut frames = [glam::Mat4::IDENTITY; N];
             for (frame, name) in frames.iter_mut().zip(names) {
                 let part = variant
@@ -606,16 +626,22 @@ impl EntityRenderer {
                     .parts
                     .iter()
                     .position(|p| p.name == name)?;
-                // Eternal: only the parts asked for, not the whole model.
-                *frame = entity * variant.mesh.model.compute_part_transform(anim, part) * y_mirror;
+                // Eternal: the posing pass's transform when it made one (the
+                // same chain); else only the parts asked for, not the whole
+                // model.
+                let transform = match posed.and_then(|posed| posed.get(part)) {
+                    Some(transform) => *transform,
+                    None => variant.mesh.model.compute_part_transform(anim, part),
+                };
+                *frame = entity * transform * y_mirror;
             }
             Some(frames)
         };
         let armor_stand = info.entity_kind == EntityKind::ArmorStand;
         let skeleton = matches!(entry.anim, AnimationType::Skeleton);
-        self.with_memo_anim(entry.anim, variant, info, |memo| {
+        self.with_memo_pose(entry.anim, variant, info, |memo, posed| {
             if !armor_stand && !skeleton {
-                return frames(memo);
+                return frames(memo, posed);
             }
             let mut anim = memo.clone();
             // `ArmorStandModel.translateToHand` shows a hidden arm for the
@@ -637,7 +663,7 @@ impl EntityRenderer {
                     }
                 }
             }
-            frames(&anim)
+            frames(&anim, None)
         })
     }
 

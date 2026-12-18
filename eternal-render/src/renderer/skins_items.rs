@@ -236,6 +236,21 @@ impl Renderer {
         })
     }
 
+    /// Eternal: `items` as an owned list, made with room for `extra` more
+    /// on its first push: `Cow::to_mut` copies the slice at its exact
+    /// length, so every held item after it regrew (and copied) the list.
+    fn owned_items<'b, 'c>(
+        items: &'c mut std::borrow::Cow<'b, [pipelines::item_entity::ItemRenderInfo]>,
+        extra: usize,
+    ) -> &'c mut Vec<pipelines::item_entity::ItemRenderInfo> {
+        if let std::borrow::Cow::Borrowed(slice) = items {
+            let mut list = Vec::with_capacity(slice.len() + extra);
+            list.extend_from_slice(slice);
+            *items = std::borrow::Cow::Owned(list);
+        }
+        items.to_mut()
+    }
+
     /// `item_entities` plus the items `entities` hold (vanilla
     /// `ItemInHandLayer`) and their block layers, which draw with them.
     // TODO: the holder's team colour for `team` tints.
@@ -262,6 +277,7 @@ impl Renderer {
         // Eternal: the player seen from their own eyes is passed for a shader
         // pack's shadow only; their body isn't drawn, so neither is what
         // they hold (the first-person hand draws that).
+        let entity_count = entities.len();
         let entities = entities.iter().filter(move |info| {
             info.pack_shadow != pipelines::entity_renderer::PackShadow::FirstPersonPlayer
                 && pipelines::entity_renderer::camera_may_draw(info, &frustum, eye, cull_dist)
@@ -302,15 +318,17 @@ impl Renderer {
                 let Some(item) = self.memo_held(&mut memo, stack, &context) else {
                     continue;
                 };
-                items.to_mut().push(pipelines::item_entity::ItemRenderInfo {
-                    item_name: item.name,
-                    outline_color: info.outline_color,
-                    tints: item.tints,
-                    model_matrix: hands[arm] * item.display,
-                    light: info.light,
-                    overlay: pipelines::entity_renderer::NO_OVERLAY,
-                    glint: item.glint,
-                });
+                Self::owned_items(&mut items, entity_count).push(
+                    pipelines::item_entity::ItemRenderInfo {
+                        item_name: item.name,
+                        outline_color: info.outline_color,
+                        tints: item.tints,
+                        model_matrix: hands[arm] * item.display,
+                        light: info.light,
+                        overlay: pipelines::entity_renderer::NO_OVERLAY,
+                        glint: item.glint,
+                    },
+                );
             }
         }
         // Eternal: `CustomHeadLayer`, which Pomme left out: a worn skull, or
@@ -335,15 +353,17 @@ impl Renderer {
             } else {
                 pose * item.display
             };
-            items.to_mut().push(pipelines::item_entity::ItemRenderInfo {
-                item_name: item.name,
-                outline_color: info.outline_color,
-                tints: item.tints,
-                model_matrix,
-                light: info.light,
-                overlay: pipelines::entity_renderer::NO_OVERLAY,
-                glint: item.glint,
-            });
+            Self::owned_items(&mut items, entity_count).push(
+                pipelines::item_entity::ItemRenderInfo {
+                    item_name: item.name,
+                    outline_color: info.outline_color,
+                    tints: item.tints,
+                    model_matrix,
+                    light: info.light,
+                    overlay: pipelines::entity_renderer::NO_OVERLAY,
+                    glint: item.glint,
+                },
+            );
         }
         self.held_memo = memo;
         items
