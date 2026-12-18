@@ -1,0 +1,32 @@
+diff --git a/eternal-render/src/renderer/pipelines/entity_renderer/equipment_draws.rs b/eternal-render/src/renderer/pipelines/entity_renderer/equipment_draws.rs
+index 4e2dd23b..45e11b50 100644
+--- a/eternal-render/src/renderer/pipelines/entity_renderer/equipment_draws.rs
++++ b/eternal-render/src/renderer/pipelines/entity_renderer/equipment_draws.rs
+@@ -379,7 +379,7 @@ fn wears_equipment(info: &EntityRenderInfo) -> bool {
+ /// takes at a time: a few runs per thread, so one with many wearers in
+ /// armour stands doesn't hold up the rest, and not so short that each
+ /// run's start costs more than its work.
+-fn wear_chunk(entities: usize, threads: usize) -> usize {
++pub(super) fn wear_chunk(entities: usize, threads: usize) -> usize {
+     entities.div_ceil(threads.max(1) * 4).max(8)
+ }
+ 
+diff --git a/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs b/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
+index db0a9a1c..28efd2f1 100644
+--- a/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
++++ b/eternal-render/src/renderer/pipelines/entity_renderer/poses.rs
+@@ -520,9 +520,14 @@ impl EntityRenderer {
+             }
+         }
+         let anchor = hands.as_deref().map(|hands| hands.anchor);
++        // Eternal: a few runs a thread, as `wear_chunk` gives the equipment
++        // pass: split down to single mobs, the threads spent more time
++        // stealing work from each other than a busy hub's poses take.
++        let min_len = super::equipment_draws::wear_chunk(todo.len(), pose_pool().current_num_threads());
+         let posed: Vec<(usize, Option<Posed>, Option<Option<[glam::Mat4; 2]>>)> = pose_pool()
+             .install(|| {
+                 todo.into_par_iter()
++                    .with_min_len(min_len)
+                     .map(|job| {
+                         let anim = self.compute_variant_anim(job.anim_type, job.variant, job.info);
+                         let model = &job.variant.mesh.model;

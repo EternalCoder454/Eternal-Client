@@ -909,6 +909,17 @@ with the split against 209/228/229 (99/180/187) without. Run-to-run swings
 dwarf any difference; GPU time stayed 4.24 ms. The gaps don't come from
 the image wait. Diff: `reverted/split-present-submit.diff`.
 
+## Posing split into longer runs (dropped, 2026-12-18)
+
+After the posing locks were fixed (`dd3d7cf1`), the posing threads still
+spent a quarter of their samples yielding and stealing work. Giving the
+parallel posing a minimum run length (`with_min_len`, a few runs a thread as
+`wear_chunk` gives the equipment pass) made the busy lobby slower: four
+pairs, 2,328 against 2,350 fps, 1% low 1,430 against 1,455. Poses differ
+in cost (pack-animated mobs take about twice as long), and single-mob
+splitting keeps the threads evenly loaded; the yielding is idle threads
+waiting, not lost work. Diff: `reverted/pose-split-min-len.diff`.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:
