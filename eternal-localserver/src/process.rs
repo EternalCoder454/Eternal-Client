@@ -83,10 +83,15 @@ impl ServerProcess {
         let spec = &LaunchSpec {
             world_dir,
             server_file: std::path::absolute(&spec.server_file).unwrap_or(spec.server_file.clone()),
-            java: spec
-                .java
-                .as_ref()
-                .map(|j| std::path::absolute(j).unwrap_or(j.clone())),
+            // Eternal: a bare `java` (found on PATH) stays bare; made
+            // absolute it named `<client folder>/java`, which doesn't exist.
+            java: spec.java.as_ref().map(|j| {
+                if j.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+                    std::path::absolute(j).unwrap_or(j.clone())
+                } else {
+                    j.clone()
+                }
+            }),
             ..spec.clone()
         };
         let dir = crate::world::server_dir(&spec.world_dir);
@@ -105,9 +110,7 @@ impl ServerProcess {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Could not start the server: {e}"))?;
+        let mut child = spawn_tied(cmd).map_err(|e| format!("Could not start the server: {e}"))?;
         // Eternal: a server the game can't stop (it crashed or was killed)
         // closes with it on Windows, and is found by the next start
         // elsewhere; it held the world's session.lock and gigabytes of
@@ -397,7 +400,7 @@ fn command(spec: &LaunchSpec, dir: &Path) -> Result<Command, String> {
                 universe
             };
             let mut cmd = Command::new(java);
-            cmd.args(&spec.java_args)
+            cmd.args(fit_memory(&spec.java_args, total_memory_mb()))
                 .arg("-jar")
                 .arg("server.jar")
                 .arg("--nogui");
@@ -756,4 +759,130 @@ mod tests {
             "online_mode = false\n"
         );
     }
+}
+
+/// Eternal: the default `-Xms1G -Xmx4G`, sized to the machine: with the
+/// game beside it, 4 GB on an 8 GB computer swapped hard or hit the Linux
+/// OOM killer. A quarter of the RAM, 1-4 GB, and no `-Xms`. Arguments the
+/// player changed are left as they are.
+fn fit_memory(args: &[String], total_mb: Option<u64>) -> Vec<String> {
+    let default = args.iter().any(|a| a == "-Xms1G") && args.iter().any(|a| a == "-Xmx4G");
+    let Some(total_mb) = total_mb.filter(|_| default) else {
+        return args.to_vec();
+    };
+    let heap_mb = (total_mb / 4 / 512 * 512).clamp(1024, 4096);
+    args.iter()
+        .filter(|a| *a != "-Xms1G")
+        .map(|a| {
+            if a == "-Xmx4G" {
+                format!("-Xmx{heap_mb}M")
+            } else {
+                a.clone()
+            }
+        })
+        .collect()
+}
+
+/// Eternal: the machine's RAM in MB, where it can be read.
+fn total_memory_mb() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let kb: u64 = info
+            .lines()
+            .find_map(|l| l.strip_prefix("MemTotal:"))?
+            .trim()
+            .trim_end_matches("kB")
+            .trim()
+            .parse()
+            .ok()?;
+        Some(kb / 1024)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: `status` is sized as the call requires and written by it.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut status) != 0).then(|| status.ullTotalPhys / (1024 * 1024))
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::fit_memory;
+
+    #[test]
+    fn the_default_heap_follows_the_machine_and_edits_stay() {
+        let args: Vec<String> = ["-Xms1G", "-Xmx4G", "-XX:+UseG1GC"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(fit_memory(&args, Some(8192)), ["-Xmx2048M", "-XX:+UseG1GC"]);
+        assert_eq!(
+            fit_memory(&args, Some(32768)),
+            ["-Xmx4096M", "-XX:+UseG1GC"]
+        );
+        assert_eq!(fit_memory(&args, Some(2048)), ["-Xmx1024M", "-XX:+UseG1GC"]);
+        assert_eq!(fit_memory(&args, None), args);
+        let edited: Vec<String> = ["-Xmx6G"].map(String::from).to_vec();
+        assert_eq!(fit_memory(&edited, Some(8192)), edited);
+    }
+}
+
+/// Eternal: on Linux, the server is told to stop (SIGTERM: it saves and
+/// shuts down) when the game's process ends, crash or kill included; it
+/// kept running with the world's lock and gigabytes of memory. The kernel
+/// sends the signal when the *thread* that spawned it exits, so spawns go
+/// through one thread that lives as long as the game.
+#[cfg(target_os = "linux")]
+fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    use std::sync::mpsc;
+    type Request = (Command, mpsc::Sender<std::io::Result<Child>>);
+    static SPAWNER: std::sync::OnceLock<Mutex<mpsc::Sender<Request>>> = std::sync::OnceLock::new();
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: only async-signal-safe calls between fork and exec.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // The game died between fork and prctl: no signal will come.
+            if libc::getppid() != parent {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
+    let spawner = SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Request>();
+        let _ = std::thread::Builder::new()
+            .name("server-spawner".to_owned())
+            .spawn(move || {
+                for (mut cmd, reply) in rx {
+                    let _ = reply.send(cmd.spawn());
+                }
+            });
+        Mutex::new(tx)
+    });
+    let (reply, result) = mpsc::channel();
+    let sent = spawner
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .send((cmd, reply));
+    match sent {
+        Ok(()) => result
+            .recv()
+            .unwrap_or_else(|_| Err(std::io::Error::other("the spawner thread stopped"))),
+        Err(mpsc::SendError((mut cmd, _))) => cmd.spawn(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
+    cmd.spawn()
 }
