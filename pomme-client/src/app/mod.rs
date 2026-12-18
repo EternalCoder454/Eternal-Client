@@ -460,6 +460,17 @@ impl App {
 
     /// Closes the game, saving the world first in singleplayer.
     fn quit(&mut self, event_loop: &ActiveEventLoop) {
+        // Eternal: X11 puts the desktop's video mode back only when leaving
+        // exclusive fullscreen, not when the window goes (GLFW does it in
+        // `glfwDestroyWindow`, under vanilla's `Window.close`).
+        if let Some(gfx) = self.phase.gfx_mut()
+            && matches!(
+                gfx.window.fullscreen(),
+                Some(winit::window::Fullscreen::Exclusive(_))
+            )
+        {
+            gfx.window.set_fullscreen(None);
+        }
         // A world saves on the way out, so the window stays up for it
         // rather than vanishing while the process finishes writing.
         self.phase.transition(|app| match app {
@@ -798,6 +809,17 @@ pub(crate) fn focus_changed(core: &mut AppCore, phase: &mut AppPhase, focused: b
             (&gfx.window, Some(&mut **game))
         }
     };
+    // Eternal: GLFW's `GLFW_AUTO_ICONIFY`, under vanilla: an exclusive
+    // fullscreen window minimises when another app takes focus, rather than
+    // staying over the monitor in its video mode.
+    if !focused
+        && matches!(
+            window.fullscreen(),
+            Some(winit::window::Fullscreen::Exclusive(_))
+        )
+    {
+        window.set_minimized(true);
+    }
     if focused {
         core.apply_cursor_grab(window, game);
     } else {

@@ -45,14 +45,19 @@ impl DisplayMode {
             // it, leaving the window as it was): borderless is the nearest.
             Self::Fullscreen if on_wayland() => Some(Fullscreen::Borderless(None)),
             Self::Fullscreen => {
-                // Eternal: the monitor's own resolution at its highest
+                // Vanilla `Monitor.getPreferredVidMode`: the mode the
+                // desktop is in, so going fullscreen doesn't switch the
+                // monitor (a blank screen for a second or two). Without it
+                // listed, the monitor's own resolution at its highest
                 // refresh rate; the highest refresh at any size put a 4K60
                 // TV into 1080p for its 120 Hz mode.
                 let video_mode = monitor.and_then(|m| {
                     let native = m.size();
+                    let current = m.refresh_rate_millihertz();
                     m.video_modes().max_by_key(|v| {
                         (
                             v.size() == native,
+                            Some(v.refresh_rate_millihertz()) == current,
                             v.refresh_rate_millihertz(),
                             u64::from(v.size().width) * u64::from(v.size().height),
                             v.bit_depth(),

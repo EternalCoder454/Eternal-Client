@@ -229,6 +229,8 @@ pub struct AppCore {
     pub presence_world: String,
     pub display_mode: DisplayMode,
     display_mode_override: Option<DisplayMode>,
+    /// The full-screen mode the fullscreen key goes back to.
+    full_screen_mode: DisplayMode,
     /// The windowed size the window opens at (`--width`/`--height`).
     pub window_size: winit::dpi::LogicalSize<u32>,
     pub input: InputState,
@@ -450,6 +452,10 @@ impl AppCore {
             presence_world: String::new(),
             display_mode,
             display_mode_override: None,
+            full_screen_mode: match display_mode {
+                DisplayMode::Windowed => DisplayMode::Borderless,
+                mode => mode,
+            },
             window_size,
             input,
             menu,

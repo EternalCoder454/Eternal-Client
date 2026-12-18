@@ -48,13 +48,18 @@ impl AppCore {
         self.display_mode_override = Some(mode);
     }
 
-    /// The fullscreen key: cycles and saves the display mode, unless an
-    /// override holds it.
+    /// The fullscreen key, vanilla `Window.toggleFullScreen`: windowed and
+    /// back, the full-screen side being the last one used (Borderless at
+    /// first); Settings' button still goes through all three. Saved, unless
+    /// an override holds it.
     pub fn toggle_display_mode(&mut self, window: &Window) {
         if self.display_mode_override.is_some() {
             return;
         }
-        let display_mode = self.display_mode.cycle();
+        let display_mode = match self.display_mode {
+            DisplayMode::Windowed => self.full_screen_mode,
+            _ => DisplayMode::Windowed,
+        };
         self.menu
             .set_display_mode(display_mode, &self.input.key_bindings);
         self.sync_display_mode(window);
@@ -62,6 +67,9 @@ impl AppCore {
 
     pub fn sync_display_mode(&mut self, window: &Window) {
         let wanted = self.display_mode_override.unwrap_or(self.menu.display_mode);
+        if wanted != DisplayMode::Windowed {
+            self.full_screen_mode = wanted;
+        }
         if wanted != self.display_mode {
             self.display_mode = wanted;
             self.apply_display_mode(window);
@@ -73,6 +81,10 @@ impl AppCore {
         if self.display_mode == DisplayMode::Windowed {
             window.set_decorations(true);
         }
+        // Eternal: Windows clips a locked cursor to where it was locked; the
+        // window moved and resized under it, so it's locked again (GLFW's
+        // `updateClipRect` on WM_SIZE/WM_MOVE, under vanilla).
+        self.invalidate_cursor_grab_state();
     }
 
     pub fn invalidate_cursor_grab_state(&mut self) {
