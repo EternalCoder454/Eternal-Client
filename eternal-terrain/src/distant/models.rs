@@ -343,7 +343,7 @@ impl ModelFactory {
             Tint::Foliage => ModelTint::Foliage,
             Tint::DryFoliage => ModelTint::DryFoliage,
             Tint::Water => ModelTint::Water,
-            Tint::Constant(rgb) => ModelTint::Constant(to_bytes(int_to_rgb(rgb as i32))),
+            Tint::Constant(rgb) => ModelTint::Constant(to_bytes(int_to_rgb(rgb.get() as i32))),
             Tint::Redstone => ModelTint::Constant(to_bytes(data.redstone_wire_rgb())),
             Tint::Stem => ModelTint::Constant(to_bytes(data.stem_rgb())),
         };

@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 use crate::colormap::Colormap;
 use crate::json_bundle::JsonBundle;
-use crate::render_assets::{FaceTextures, LoadProgress, Tint};
+use crate::render_assets::{FaceTextures, LoadProgress, Rgb, Tint};
 
 /// Source-pinned selections prepared before the model worker starts. Only
 /// content suppliers cross the thread boundary; parsing and baking stay there.
@@ -385,6 +385,41 @@ impl TextureId {
     }
 }
 
+/// Eternal: a face `tintindex` in two bytes rather than an `Option<u32>`'s
+/// eight, as every baked quad holds one (a big server pack keeps tens of MB
+/// of quads). `u16::MAX` means none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TintIndex(u16);
+
+impl TintIndex {
+    pub const NONE: Self = Self(u16::MAX);
+
+    /// An index past `u16::MAX - 1` is kept as `u16::MAX - 1`: still past
+    /// any tint palette, so the face draws untinted as it would have.
+    pub const fn new(index: Option<u32>) -> Self {
+        match index {
+            Some(index) if index < u16::MAX as u32 => Self(index as u16),
+            Some(_) => Self(u16::MAX - 1),
+            None => Self::NONE,
+        }
+    }
+
+    pub const fn get(self) -> Option<u32> {
+        if self.0 == u16::MAX {
+            None
+        } else {
+            Some(self.0 as u32)
+        }
+    }
+}
+
+/// Eternal: `shade` as the byte an item vertex carries
+/// (`pack_light_tint`'s rounding), so a quad stores one byte rather than an
+/// `f32` and draws the same.
+pub fn pack_shade(shade: f32) -> u8 {
+    (shade.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
 #[derive(Clone, Debug)]
 pub struct BakedQuad {
     pub positions: [[f32; 3]; 4],
@@ -395,9 +430,10 @@ pub struct BakedQuad {
     /// Raw vanilla face `tintindex`. Terrain resolves this through `tint`,
     /// while item models use it to index the `ItemTintSource` palette from
     /// their item definition.
-    pub tint_index: Option<u32>,
-    /// The default table's shade, for GUI and held items.
-    pub shade_light: f32,
+    pub tint_index: TintIndex,
+    /// The default table's shade, for GUI and held items, as [`pack_shade`]
+    /// gives it (255 is full light). Its only reader packs it into a byte.
+    pub shade_light: u8,
     /// The face terrain shades this quad as, `None` for `shade: false`.
     pub shade_face: Option<Direction>,
     /// The element's `light_emission`, 0..15.
@@ -405,6 +441,13 @@ pub struct BakedQuad {
     /// The model's `ambientocclusion`, which smooth lighting needs.
     pub ambient_occlusion: bool,
 }
+
+// Eternal: quads are the largest live allocation with a big pack loaded;
+// this catches a field that grows them. 80 bytes of positions and UVs,
+// 4 of tint, 2 of texture, 2 of tint index, 5 single bytes, padded to 4.
+// (Was 108 with an `Option<u32>` tint index, an `f32` shade and an 8-byte
+// tint.)
+const _: () = assert!(size_of::<BakedQuad>() == 96);
 
 #[derive(Clone, Debug)]
 pub struct BakedModel {
@@ -1213,7 +1256,7 @@ fn same_shape(a: &BakedQuad, b: &BakedQuad) -> bool {
         (
             q.positions.map(|p| p.map(f32::to_bits)),
             q.uvs.map(|uv| uv.map(f32::to_bits)),
-            q.shade_light.to_bits(),
+            q.shade_light,
         )
     };
     bits(a) == bits(b)
@@ -1381,8 +1424,9 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
         };
         let mut baked = geometry.model();
         for quad in &mut baked.quads {
-            if let Some(index) = quad.tint_index {
-                quad.tint_index = (index < part_tints.len() as u32).then_some(tint_base + index);
+            if let Some(index) = quad.tint_index.get() {
+                quad.tint_index =
+                    TintIndex::new((index < part_tints.len() as u32).then_some(tint_base + index));
             }
         }
         item_tints.extend(part_tints);
@@ -1467,8 +1511,8 @@ fn bake_entity_item_model(
                     texture: TextureId::intern(texture),
                     cullface: None,
                     tint: crate::render_assets::Tint::None,
-                    tint_index: None,
-                    shade_light: lambert_shade(n_gui, l0, l1),
+                    tint_index: TintIndex::NONE,
+                    shade_light: pack_shade(lambert_shade(n_gui, l0, l1)),
                     shade_face: None,
                     emission: 0,
                     ambient_occlusion: true,
@@ -1593,8 +1637,8 @@ fn bake_decorated_pot_item_model(gui: DisplayTransform, gui_light: GuiLight) -> 
                 texture,
                 cullface: None,
                 tint: crate::render_assets::Tint::None,
-                tint_index: None,
-                shade_light: lambert_shade(n_gui, l0, l1),
+                tint_index: TintIndex::NONE,
+                shade_light: pack_shade(lambert_shade(n_gui, l0, l1)),
                 shade_face: None,
                 emission: 0,
                 ambient_occlusion: true,
@@ -1749,7 +1793,7 @@ fn apply_gui_lambert(quads: &mut [BakedQuad], display: DisplayTransform, gui_lig
         let direction = direction_from_positions(&quad.positions).unwrap_or(Direction::Up);
         let n_mesh = direction.offset().map(|component| component as f32);
         let n_gui = transform_gui_normal(n_mesh, display);
-        quad.shade_light = lambert_shade(n_gui, l0, l1);
+        quad.shade_light = pack_shade(lambert_shade(n_gui, l0, l1));
     }
 }
 
@@ -1837,8 +1881,8 @@ fn add_chest_cube(
             texture: TextureId::intern(texture),
             cullface: None,
             tint: crate::render_assets::Tint::None,
-            tint_index: None,
-            shade_light: spec.shade,
+            tint_index: TintIndex::NONE,
+            shade_light: pack_shade(spec.shade),
             shade_face: None,
             emission: 0,
             ambient_occlusion: true,
@@ -2246,10 +2290,12 @@ fn bake_resolved_model(
                 texture: TextureId::intern(&texture_name),
                 cullface,
                 tint: quad_tint,
-                tint_index: face_def
-                    .tint_index
-                    .and_then(|index| u32::try_from(index).ok()),
-                shade_light: shade_face.map_or(1.0, |face| face.shade_light()),
+                tint_index: TintIndex::new(
+                    face_def
+                        .tint_index
+                        .and_then(|index| u32::try_from(index).ok()),
+                ),
+                shade_light: pack_shade(shade_face.map_or(1.0, |face| face.shade_light())),
                 shade_face,
                 emission: element.light_emission,
                 ambient_occlusion: resolved.ambient_occlusion,
@@ -2624,6 +2670,7 @@ fn apply_block_tints(model: &mut BakedModel, block_name: &str) {
     for quad in &mut model.quads {
         quad.tint = quad
             .tint_index
+            .get()
             .map_or(Tint::None, |index| determine_tint(block_name, index));
     }
 }
@@ -2642,8 +2689,8 @@ fn determine_tint(block_name: &str, tint_index: u32) -> Tint {
         }
         ("pink_petals" | "wildflowers", 1) => Tint::Grass,
 
-        ("spruce_leaves", 0) => Tint::Constant(0x619961),
-        ("birch_leaves", 0) => Tint::Constant(0x80A755),
+        ("spruce_leaves", 0) => Tint::Constant(Rgb::new(0x619961)),
+        ("birch_leaves", 0) => Tint::Constant(Rgb::new(0x80A755)),
         (
             "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
             | "mangrove_leaves",
@@ -2652,9 +2699,9 @@ fn determine_tint(block_name: &str, tint_index: u32) -> Tint {
         ("leaf_litter", 0) => Tint::DryFoliage,
 
         ("water_cauldron", 0) => Tint::Water,
-        ("attached_melon_stem" | "attached_pumpkin_stem", 0) => Tint::Constant(0xE0C71C),
+        ("attached_melon_stem" | "attached_pumpkin_stem", 0) => Tint::Constant(Rgb::new(0xE0C71C)),
         ("melon_stem" | "pumpkin_stem", 0) => Tint::Stem,
-        ("lily_pad", 0) => Tint::Constant(0x208030),
+        ("lily_pad", 0) => Tint::Constant(Rgb::new(0x208030)),
 
         _ => Tint::None,
     }
@@ -2824,8 +2871,8 @@ mod tests {
             texture: TextureId::intern(texture),
             cullface: None,
             tint: Tint::None,
-            tint_index: Some(0),
-            shade_light: 1.0,
+            tint_index: TintIndex::new(Some(0)),
+            shade_light: pack_shade(1.0),
             shade_face: Some(dir),
             emission: 0,
             ambient_occlusion: true,
@@ -2879,8 +2926,8 @@ mod tests {
             texture: TextureId::intern("block/stone"),
             cullface: None,
             tint: Tint::None,
-            tint_index: None,
-            shade_light: 0.25,
+            tint_index: TintIndex::NONE,
+            shade_light: pack_shade(0.25),
             shade_face: Some(Direction::Up),
             emission: 0,
             ambient_occlusion: true,
@@ -2890,7 +2937,7 @@ mod tests {
             gui_transform(225.0),
             GuiLight::Side,
         );
-        assert!((quad.shade_light - 1.0).abs() < 1.0e-6);
+        assert_eq!(quad.shade_light, pack_shade(1.0));
     }
 
     #[test]
@@ -2974,7 +3021,10 @@ mod tests {
 
         let baked = bake_resolved_model(&resolved, 0, 270, false, Tint::None).unwrap();
         assert_eq!(baked.quads.len(), 1);
-        assert!((baked.quads[0].shade_light - Direction::South.shade_light()).abs() < 1.0e-6);
+        assert_eq!(
+            baked.quads[0].shade_light,
+            pack_shade(Direction::South.shade_light())
+        );
     }
 
     /// A box with every face on default UVs.
@@ -3078,7 +3128,7 @@ mod tests {
             ground_transform: Mat4::IDENTITY,
         };
         let baked = bake_resolved_model(&resolved, 0, 0, false, Tint::None).unwrap();
-        assert_eq!(baked.quads[0].tint_index, Some(1));
+        assert_eq!(baked.quads[0].tint_index.get(), Some(1));
     }
 
     #[test]
@@ -3328,8 +3378,14 @@ mod tests {
         assert_eq!(determine_tint("tall_grass", 0), Tint::DoubleGrass);
         assert_eq!(determine_tint("pink_petals", 0), Tint::None);
         assert_eq!(determine_tint("pink_petals", 1), Tint::Grass);
-        assert_eq!(determine_tint("spruce_leaves", 0), Tint::Constant(0x619961));
-        assert_eq!(determine_tint("birch_leaves", 0), Tint::Constant(0x80A755));
+        assert_eq!(
+            determine_tint("spruce_leaves", 0),
+            Tint::Constant(Rgb::new(0x619961))
+        );
+        assert_eq!(
+            determine_tint("birch_leaves", 0),
+            Tint::Constant(Rgb::new(0x80A755))
+        );
         assert_eq!(determine_tint("oak_leaves", 0), Tint::Foliage);
         assert_eq!(determine_tint("leaf_litter", 0), Tint::DryFoliage);
         assert_eq!(determine_tint("water_cauldron", 0), Tint::Water);
@@ -3337,10 +3393,13 @@ mod tests {
         assert_eq!(determine_tint("sugar_cane", 0), Tint::Grass);
         assert_eq!(
             determine_tint("attached_melon_stem", 0),
-            Tint::Constant(0xE0C71C)
+            Tint::Constant(Rgb::new(0xE0C71C))
         );
         assert_eq!(determine_tint("melon_stem", 0), Tint::Stem);
-        assert_eq!(determine_tint("lily_pad", 0), Tint::Constant(0x208030));
+        assert_eq!(
+            determine_tint("lily_pad", 0),
+            Tint::Constant(Rgb::new(0x208030))
+        );
         assert_eq!(determine_tint("stone", 0), Tint::None);
     }
 
@@ -3354,8 +3413,8 @@ mod tests {
                     texture: TextureId::intern("fern"),
                     cullface: None,
                     tint: Tint::None,
-                    tint_index: Some(0),
-                    shade_light: 1.0,
+                    tint_index: TintIndex::new(Some(0)),
+                    shade_light: pack_shade(1.0),
                     shade_face: None,
                     emission: 0,
                     ambient_occlusion: true,
@@ -3366,8 +3425,8 @@ mod tests {
                     texture: TextureId::intern("fern_overlay"),
                     cullface: None,
                     tint: Tint::None,
-                    tint_index: None,
-                    shade_light: 1.0,
+                    tint_index: TintIndex::NONE,
+                    shade_light: pack_shade(1.0),
                     shade_face: None,
                     emission: 0,
                     ambient_occlusion: true,
@@ -3756,7 +3815,7 @@ mod tests {
         assert_eq!(model.quads.len(), 6);
         // Each copy's tint index moves past the parts before it.
         for (copy, quads) in model.quads.chunks(2).enumerate() {
-            let mut tints: Vec<_> = quads.iter().map(|quad| quad.tint_index).collect();
+            let mut tints: Vec<_> = quads.iter().map(|quad| quad.tint_index.get()).collect();
             tints.sort();
             assert_eq!(tints, [None, Some(copy as u32)]);
         }

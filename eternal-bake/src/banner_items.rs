@@ -20,7 +20,7 @@ use pomme_item::ItemStackData;
 use pomme_registry::builtin::{DataComponentKind, ItemKind};
 use pomme_registry::data::BannerPatternKindKey;
 
-use crate::model::{BakedModel, TextureId};
+use crate::model::{BakedModel, TextureId, TintIndex};
 
 /// Marks a mesh name as a pattern variant.
 const VARIANT: &str = "#bp";
@@ -106,7 +106,7 @@ pub fn variant_model(plain: &BakedModel, key: &str, palette_len: u32) -> Option<
         model.quads.extend(surface.iter().map(|quad| {
             let mut quad = quad.clone();
             quad.texture = texture;
-            quad.tint_index = Some(palette_len + i as u32);
+            quad.tint_index = TintIndex::new(Some(palette_len + i as u32));
             quad
         }));
     }

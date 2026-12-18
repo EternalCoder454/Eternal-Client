@@ -1344,7 +1344,7 @@ fn build_item_mesh<'q>(
         let region = region_of(quad.texture);
         let u_span = region.u_max - region.u_min;
         let v_span = region.v_max - region.v_min;
-        let tint_index = tint_index_or_none(quad.tint_index);
+        let tint_index = tint_index_or_none(quad.tint_index.get());
         let normal = pack_normal(cardinal_normal(&quad.positions));
 
         for i in [0, 1, 2, 2, 3, 0] {
@@ -1358,7 +1358,7 @@ fn build_item_mesh<'q>(
                 // Held/GUI item rendering still consumes the baked shade byte.
                 // The dropped-item world shader ignores it and instead uses
                 // the baked cardinal normal, matching vanilla's item shader.
-                light_tint: eternal_terrain::chunk::mesher::pack_light_tint(
+                light_tint: eternal_terrain::chunk::mesher::pack_light_byte_tint(
                     quad.shade_light,
                     eternal_terrain::chunk::mesher::PACKED_WHITE_SHIFTED,
                 ),

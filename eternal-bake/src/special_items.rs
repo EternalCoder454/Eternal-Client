@@ -24,8 +24,8 @@ use glam::{Mat3, Mat4, Vec3};
 use serde_json::Value;
 
 use crate::model::{
-    BakedModel, BakedQuad, DisplayTransform, GuiLight, TextureId, gui_lights, lambert_shade,
-    parse_item_transformation, transform_gui_normal,
+    BakedModel, BakedQuad, DisplayTransform, GuiLight, TextureId, TintIndex, gui_lights,
+    lambert_shade, pack_shade, parse_item_transformation, transform_gui_normal,
 };
 use crate::render_assets::Tint;
 
@@ -299,8 +299,8 @@ pub fn bake(item: &SpecialItem, gui: DisplayTransform, gui_light: GuiLight) -> B
                     texture,
                     cullface: None,
                     tint: Tint::None,
-                    tint_index: layer.tint_index,
-                    shade_light: lambert_shade(n_gui, l0, l1),
+                    tint_index: TintIndex::new(layer.tint_index),
+                    shade_light: pack_shade(lambert_shade(n_gui, l0, l1)),
                     shade_face: None,
                     emission: 0,
                     ambient_occlusion: true,
@@ -423,7 +423,7 @@ mod tests {
         let flag: Vec<_> = model
             .quads
             .iter()
-            .filter(|q| q.tint_index == Some(0))
+            .filter(|q| q.tint_index.get() == Some(0))
             .collect();
         assert_eq!(flag.len(), 6);
         assert!(

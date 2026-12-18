@@ -1172,7 +1172,9 @@ impl ParticleStore {
             let tint = match faces.tint {
                 Tint::Redstone => block_state_data.redstone_wire_rgb(),
                 Tint::Stem => block_state_data.stem_rgb(),
-                Tint::Constant(color) => crate::renderer::chunk::mesher::int_to_rgb(color as i32),
+                Tint::Constant(color) => {
+                    crate::renderer::chunk::mesher::int_to_rgb(color.get() as i32)
+                }
                 _ => self.blend_tint(
                     faces.tint,
                     state,

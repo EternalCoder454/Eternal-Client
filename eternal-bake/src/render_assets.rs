@@ -34,11 +34,44 @@ pub enum Tint {
     DryFoliage,
     Water,
     /// Fixed vanilla block tint color (`0xRRGGBB`).
-    Constant(u32),
+    Constant(Rgb),
     /// Power-level color, resolved at mesh time from the state's `power`.
     Redstone,
     /// Age-dependent melon/pumpkin stem color.
     Stem,
+}
+
+/// Eternal: a `0xRRGGBB` colour in three bytes, so a [`Tint`] (held by every
+/// baked quad) is four bytes rather than eight. Serialized as the same
+/// integer, so the block cache reads as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "u32", into = "u32")]
+pub struct Rgb([u8; 3]);
+
+impl Rgb {
+    /// The top byte of `rgb` is dropped.
+    pub const fn new(rgb: u32) -> Self {
+        let [_, r, g, b] = rgb.to_be_bytes();
+        Self([r, g, b])
+    }
+
+    /// As `0x00RRGGBB`.
+    pub const fn get(self) -> u32 {
+        let [r, g, b] = self.0;
+        u32::from_be_bytes([0, r, g, b])
+    }
+}
+
+impl From<u32> for Rgb {
+    fn from(rgb: u32) -> Self {
+        Self::new(rgb)
+    }
+}
+
+impl From<Rgb> for u32 {
+    fn from(rgb: Rgb) -> Self {
+        rgb.get()
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -721,10 +754,10 @@ impl<'a> BlockRenderView<'a> {
     /// `BlockTintSource.color` gives it away from the world, by tint index.
     pub fn display_tints(self, state: BlockState, quads: &[&model::BakedQuad]) -> Vec<u32> {
         let data = self.block_state_table.block_state_data(state);
-        let len = quads.iter().filter_map(|quad| quad.tint_index).max();
+        let len = quads.iter().filter_map(|quad| quad.tint_index.get()).max();
         let mut tints = vec![WHITE_TINT; len.map_or(0, |last| last as usize + 1)];
         for quad in quads {
-            if let Some(index) = quad.tint_index {
+            if let Some(index) = quad.tint_index.get() {
                 tints[index as usize] =
                     display_tint(data, quad.tint, self.assets.default_grass_color);
             }
@@ -807,7 +840,7 @@ fn display_tint(
         (_, Tint::Grass | Tint::DoubleGrass) => default_grass,
         (_, Tint::Foliage) => 0xFF48_B518,
         (_, Tint::DryFoliage) => 0xFF5C_3C32,
-        (_, Tint::Constant(rgb)) => opaque_rgb(rgb),
+        (_, Tint::Constant(rgb)) => opaque_rgb(rgb.get()),
         (_, Tint::Redstone) => opaque(data.redstone_wire_rgb()),
         (_, Tint::Stem) => opaque(data.stem_rgb()),
     }
@@ -1063,7 +1096,7 @@ mod tint_tests {
             WHITE_TINT
         );
         assert_eq!(
-            display_tint(data("lily_pad"), Tint::Constant(0x20_8030), grass),
+            display_tint(data("lily_pad"), Tint::Constant(Rgb::new(0x20_8030)), grass),
             0xFF71_C35C
         );
         assert_eq!(

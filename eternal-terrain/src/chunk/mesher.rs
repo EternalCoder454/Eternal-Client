@@ -244,7 +244,13 @@ fn section_aabb(verts: &[TerrainVertex]) -> ChunkAABB {
 
 pub fn pack_light_tint(light: f32, tint: u32) -> u32 {
     let l = (light.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-    l | (tint & 0xFFFFFF00)
+    pack_light_byte_tint(l as u8, tint)
+}
+
+/// [`pack_light_tint`] for a light already rounded to its byte (a baked
+/// quad's `shade_light`).
+pub fn pack_light_byte_tint(light: u8, tint: u32) -> u32 {
+    u32::from(light) | (tint & 0xFFFFFF00)
 }
 
 pub const fn pack_tint_shifted(rgb: [f32; 3]) -> u32 {
@@ -547,7 +553,7 @@ fn tint_color(
         Tint::Foliage => snapshot.foliage_tint(x, sample_y, z),
         Tint::DryFoliage => snapshot.dry_foliage_tint(x, sample_y, z),
         Tint::Water => snapshot.water_tint(x, sample_y, z),
-        Tint::Constant(color) => int_to_rgb(color as i32),
+        Tint::Constant(color) => int_to_rgb(color.get() as i32),
         Tint::Redstone => snapshot
             .block_state_table
             .block_state_data(state)
