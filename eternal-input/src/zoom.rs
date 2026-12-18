@@ -265,18 +265,26 @@ impl Settings {
                 }
                 settings
             }
-            Err(_) => {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let settings = Self::default();
                 let _ = settings.save(path);
                 settings
             }
+            // Eternal: unreadable isn't missing: the defaults, without
+            // writing them over the player's file.
+            Err(_) => Self::default(),
         }
     }
 
+    /// Eternal: through a temporary file, so a crash can't cut it short.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-        std::fs::write(path, json)
+        let mut temp = path.as_os_str().to_owned();
+        temp.push(".tmp");
+        let temp = std::path::PathBuf::from(temp);
+        std::fs::write(&temp, json)?;
+        std::fs::rename(&temp, path)
     }
 
     /// The zoom at scroll step `step`.

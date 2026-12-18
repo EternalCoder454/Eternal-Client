@@ -157,7 +157,9 @@ pub fn keep(lines: Vec<KeptLine>, sent: VecDeque<String>) {
         && !eternal_client_services::disk_writer::read_only()
         && let Ok(json) = serde_json::to_string(&sent)
     {
-        let _ = std::fs::write(path, json);
+        // Eternal: by the writer thread through a temp file; this runs at
+        // every disconnect, often as the game closes.
+        eternal_client_services::disk_writer::write(path, json.into_bytes(), "chat history");
     }
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((lines, sent));
 }
@@ -175,10 +177,22 @@ pub fn restore() -> (Vec<KeptLine>, VecDeque<String>) {
     if let Some(kept) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).take() {
         return kept;
     }
-    let sent = history_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|json| serde_json::from_str(&json).ok())
+    eternal_client_services::disk_writer::flush();
+    // Eternal: line by line, keeping the newest the chat keeps: one bad
+    // entry lost the whole history, and an edited file grew it unbounded.
+    let lines: Vec<serde_json::Value> = history_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
+    let skip = lines.len().saturating_sub(super::chat::MAX_MESSAGES);
+    let sent = lines
+        .into_iter()
+        .skip(skip)
+        .filter_map(|line| match line {
+            serde_json::Value::String(text) => Some(text),
+            _ => None,
+        })
+        .collect();
     (Vec::new(), sent)
 }
 

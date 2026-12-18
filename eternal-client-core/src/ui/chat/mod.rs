@@ -63,7 +63,7 @@ mod text_helpers;
 #[allow(unused_imports)]
 pub use text_helpers::*;
 
-const MAX_MESSAGES: usize = 100;
+pub(crate) const MAX_MESSAGES: usize = 100;
 const CHAT_X: f32 = 4.0;
 const BOTTOM_MARGIN: f32 = 40.0;
 const MESSAGE_LIFETIME_SECS: f32 = 10.0;

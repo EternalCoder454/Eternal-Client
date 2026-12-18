@@ -78,8 +78,36 @@ impl Settings {
     pub fn load() -> Self {
         std::fs::read(Self::path())
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .map(|bytes| Self::parse(&bytes))
             .unwrap_or_default()
+    }
+
+    /// Eternal: setting by setting over the defaults, so one this build
+    /// can't read (a mode from a newer build) loses only itself, not the
+    /// per-player volumes and mutes.
+    fn parse(bytes: &[u8]) -> Self {
+        if let Ok(settings) = serde_json::from_slice(bytes) {
+            return settings;
+        }
+        let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(bytes) else {
+            return Self::default();
+        };
+        let mut merged = serde_json::to_value(Self::default()).unwrap_or_default();
+        if let serde_json::Value::Object(defaults) = &mut merged {
+            for (key, value) in fields {
+                let previous = defaults.insert(key.clone(), value);
+                if serde_json::from_value::<Self>(serde_json::Value::Object(defaults.clone()))
+                    .is_err()
+                {
+                    tracing::warn!("voice.json: ignoring {key} this version can't read");
+                    match previous {
+                        Some(previous) => defaults.insert(key, previous),
+                        None => defaults.remove(&key),
+                    };
+                }
+            }
+        }
+        serde_json::from_value(merged).unwrap_or_default()
     }
 
     pub fn save(&self) {
@@ -88,7 +116,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Ok(json) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(path, json);
+            let _ = eternal_core::util::write_atomic(&path, &json);
         }
     }
 
@@ -112,5 +140,16 @@ mod tests {
         assert!(s.enabled && s.show_hud_icon);
         assert_eq!(Mode::PushToTalk.next(), Mode::Voice);
         assert_eq!(s.volume_of(&uuid::Uuid::nil()), 1.0);
+    }
+
+    #[test]
+    fn one_unreadable_setting_keeps_the_rest() {
+        let nil = uuid::Uuid::nil().to_string();
+        let json =
+            format!(r#"{{"mode":"whisper","player_volumes":{{"{nil}":0.25}},"muted":true}}"#);
+        let s = Settings::parse(json.as_bytes());
+        assert_eq!(s.mode, Settings::default().mode);
+        assert!(s.muted);
+        assert_eq!(s.volume_of(&uuid::Uuid::nil()), 0.25);
     }
 }
