@@ -578,9 +578,23 @@ pub struct Lists {
     /// in once things settle even if the eye stays put.
     listed_since_sort: u32,
     steps_idle: u32,
-    /// Eternal: a section with water was listed, dropped or moved since the
-    /// water's order was last made (a slot of the order may be stale).
+    /// Eternal: the lists were cleared since the water's order was last made.
     water_dirty: bool,
+    /// Eternal: sections with water listed (+1) and dropped (-1) since the
+    /// order was last made, by column slot, section, origin and arena;
+    /// entries that cancel out are gone. A re-meshed section is dropped and
+    /// listed again in the same place: if it comes back to the same arena
+    /// the order stands and only its slot moved.
+    water_delta: HashMap<(u32, u32, [i32; 3], u16), i32>,
+    /// Eternal: only slots of sections with water moved (a sort, or a
+    /// dropped section's gap filled): the order stands and
+    /// [`Self::water_reslot`] gives it their new slots. A tick's block
+    /// updates start a sort of every list, and rebuilding the order for
+    /// each list it moved made the slowest frames 1 ms slower.
+    water_slots_moved: bool,
+    /// Eternal: the order's sections, `(column slot, section index)`, as
+    /// [`Self::water_order`] last made it.
+    water_keys: Vec<(u32, i32)>,
     /// Eternal: the order's working list, kept between frames.
     water_scratch: Vec<WaterSection>,
 }
@@ -607,6 +621,41 @@ impl Lists {
         self.list_meta(slot, section_index)
     }
 
+    /// Eternal: puts `section` in place of `slot`'s listed section of the
+    /// same index, which must be in the same arena, returning the old one.
+    /// Dropping a re-meshed section and listing it again moved the list's
+    /// last into its gap and appended it out of order: a sort and upload of
+    /// the whole list, and the water's order made afresh, a few times a
+    /// second wherever something re-meshes. In place its slot stays.
+    fn replace(&mut self, slot: u32, mut section: SectionAlloc) -> SectionAlloc {
+        let section_index = section.section_index;
+        let column = self.columns.by_slot_mut(slot);
+        let current = column
+            .sections
+            .iter_mut()
+            .find(|s| s.section_index == section_index)
+            .expect("a listed section to replace");
+        debug_assert_eq!(current.arena, section.arena);
+        section.meta_index = current.meta_index;
+        let old = std::mem::replace(current, section);
+        column.vertices = column.vertices - u64::from(old.vtx_len) + u64::from(current.vtx_len);
+        column.indices = column.indices - u64::from(old.idx_len) + u64::from(current.idx_len);
+        let meta = current.meta(slot);
+        let (arena, index) = (old.arena, old.meta_index);
+        let segment = &mut self.segments[arena as usize];
+        let before = std::mem::replace(&mut segment.metas[index as usize], meta);
+        segment.mark(index, index + 1);
+        match (
+            before.translucent_index_count != 0,
+            meta.translucent_index_count != 0,
+        ) {
+            (true, false) => self.water_change(&before, arena, -1),
+            (false, true) => self.water_change(&meta, arena, 1),
+            _ => {}
+        }
+        old
+    }
+
     /// Lists the meta of `slot`'s section `section_index` in its arena's
     /// segment, laying the segments out anew when that is full. Returns
     /// whether they moved.
@@ -618,7 +667,9 @@ impl Lists {
         }
         let at = self.segments[arena].metas.len() as u32;
         self.listed_since_sort += 1;
-        self.water_dirty |= meta.translucent_index_count != 0; // Eternal:
+        if meta.translucent_index_count != 0 {
+            self.water_change(&meta, arena as u16, 1); // Eternal:
+        }
         self.section_at(slot, section_index).meta_index = at;
         let segment = &mut self.segments[arena];
         segment.metas.push(meta);
@@ -635,10 +686,17 @@ impl Lists {
     fn remove(&mut self, arena: u16, index: u32) {
         let segment = &mut self.segments[arena as usize];
         let last = segment.metas.len() as u32 - 1;
-        // Eternal: a water slot going or moving changes the order's slots.
-        self.water_dirty |= segment.metas[index as usize].translucent_index_count != 0
-            || segment.metas[last as usize].translucent_index_count != 0;
+        // Eternal: a water slot going changes the order; one moving into the
+        // gap changes only its slot.
+        let gone = segment.metas[index as usize];
+        self.water_slots_moved |=
+            index < last && segment.metas[last as usize].translucent_index_count != 0;
+        let segment = &mut self.segments[arena as usize];
         segment.metas.swap_remove(index as usize);
+        if gone.translucent_index_count != 0 {
+            self.water_change(&gone, arena, -1);
+        }
+        let segment = &mut self.segments[arena as usize];
         segment.mark(index, last + 1);
         if index < last {
             let moved = segment.metas[index as usize];
@@ -707,10 +765,27 @@ impl Lists {
         self.list_meta(slot, section_index)
     }
 
+    /// Eternal: counts a section with water listed or dropped, for
+    /// [`Self::water_delta`].
+    fn water_change(&mut self, meta: &ChunkMeta, arena: u16, by: i32) {
+        let key = (meta.column, meta.section, meta.origin, arena);
+        let count = self.water_delta.entry(key).or_insert(0);
+        *count += by;
+        if *count == 0 {
+            self.water_delta.remove(&key);
+        }
+    }
+
+    /// Eternal: whether the water's order must be made afresh, not just its
+    /// slots refreshed.
+    fn water_changed(&self) -> bool {
+        self.water_dirty || !self.water_delta.is_empty()
+    }
+
     /// Lays the segments out back to back, each with headroom.
     fn relayout(&mut self) {
         let mut base = 0;
-        self.water_dirty = true; // Eternal: the slots move
+        self.water_slots_moved = true; // Eternal: the slots move
         for segment in &mut self.segments {
             let len = segment.metas.len() as u32;
             segment.base = base;
@@ -757,7 +832,7 @@ impl Lists {
         segment.metas = metas;
         segment.mark(0, segment.metas.len() as u32);
         // Eternal: the slots of a segment's water moved with its sort.
-        self.water_dirty |= self.segments[arena]
+        self.water_slots_moved |= self.segments[arena]
             .metas
             .iter()
             .any(|m| m.translucent_index_count != 0);
@@ -781,6 +856,8 @@ impl Lists {
         words: &mut Vec<u32>,
     ) {
         self.water_dirty = false;
+        self.water_slots_moved = false;
+        self.water_delta.clear();
         let mut water = std::mem::take(&mut self.water_scratch);
         water.clear();
         water.extend(
@@ -798,6 +875,7 @@ impl Lists {
                             arena: arena as u16,
                             slot: segment.base + i as u32,
                             section: m.origin.map(|c| c.div_euclid(16)),
+                            key: (m.column, m.section as i32),
                         })
                 }),
         );
@@ -816,8 +894,28 @@ impl Lists {
         }
         words[2 * MAX_ARENAS] = runs.len() as u32;
         words.extend(order.iter().map(|&i| water[i].slot));
+        self.water_keys.clear();
+        self.water_keys.extend(order.iter().map(|&i| water[i].key));
         *runs_out = runs;
         self.water_scratch = water;
+    }
+
+    /// Eternal: the order [`Self::water_order`] last made, with each
+    /// section's current slot; for when only slots moved.
+    fn water_reslot(&mut self, words: &mut [u32]) {
+        self.water_slots_moved = false;
+        for (word, &(column, section_index)) in
+            words[ORDER_HEADER_WORDS..].iter_mut().zip(&self.water_keys)
+        {
+            let section = self
+                .columns
+                .by_slot(column)
+                .sections
+                .iter()
+                .find(|s| s.section_index == section_index)
+                .expect("a listed section with water");
+            *word = self.segments[section.arena as usize].base + section.meta_index;
+        }
     }
 
     /// Hands the slots marked since to `write`, as `(byte offset, metas)`,
@@ -850,6 +948,7 @@ impl Lists {
     }
 
     fn clear(&mut self) {
+        self.water_dirty = true; // Eternal: no slot of the order is left
         self.columns.clear();
         for segment in &mut self.segments {
             segment.metas.clear();
@@ -1973,7 +2072,18 @@ impl ChunkBufferStore {
                 if no_room {
                     continue;
                 }
-                let Some((arena, vtx_off, idx_off)) = self.alloc_slice(device, vcount, icount)
+                let current = self
+                    .lists
+                    .columns
+                    .get(&mesh.pos)
+                    .and_then(|c| {
+                        c.sections
+                            .iter()
+                            .find(|s| s.section_index == sec.section_index)
+                    })
+                    .map(|s| s.arena);
+                let Some((arena, vtx_off, idx_off)) =
+                    self.alloc_slice(device, vcount, icount, current)
                 else {
                     no_room = true;
                     continue;
@@ -2027,9 +2137,29 @@ impl ChunkBufferStore {
             self.waiting.stop_waiting(mesh.pos, &accepted);
             // Placed, its room is taken and the rest may try what's left.
             self.retry_due |= unheld;
+            // Eternal: a re-meshed section placed in its arena again takes its
+            // old place in the lists (`Lists::replace`); the rest are
+            // dropped and listed anew.
+            let in_place: HashSet<i32> = plans
+                .iter()
+                .filter(|p| {
+                    self.lists
+                        .columns
+                        .get(&mesh.pos)
+                        .and_then(|c| {
+                            c.sections
+                                .iter()
+                                .find(|s| s.section_index == p.section_index)
+                        })
+                        .is_some_and(|s| s.arena == p.arena)
+                })
+                .map(|p| p.section_index)
+                .collect();
+            let dropping: HashSet<i32> = accepted.difference(&in_place).copied().collect();
             // Remember which sections were present so a re-meshed one swaps
             // instantly while a freshly revealed one still fades in.
-            let was_present = self.retire_sections(mesh.pos, &accepted);
+            let mut was_present = self.retire_sections(mesh.pos, &dropping);
+            was_present.extend(&in_place);
             for &si in &accepted {
                 if !plans.iter().any(|p| p.section_index == si)
                     && self.bare_upload_ms(mesh.pos, si).is_none()
@@ -2115,7 +2245,12 @@ impl ChunkBufferStore {
                     epoch: mesh.upload_epoch,
                     meta_index: 0,
                 };
-                self.lists.insert(column, section);
+                if in_place.contains(&p.section_index) {
+                    let old = self.lists.replace(column, section);
+                    self.retire_slices([old.slice()]);
+                } else {
+                    self.lists.insert(column, section);
+                }
             }
         }
 
@@ -2246,15 +2381,29 @@ impl ChunkBufferStore {
         }
     }
 
-    /// A vertex and an index slice in one arena: stopping a drain to take its
-    /// arena's room, then taking back a doomed arena or adding one when
-    /// they're all full; `None` once that would pass the budget.
+    /// A vertex and an index slice in one arena: `prefer` first when it has
+    /// room, then stopping a drain to take its arena's room, then taking
+    /// back a doomed arena or adding one when they're all full; `None` once
+    /// that would pass the budget.
     fn alloc_slice(
         &mut self,
         device: &rhi::backend::Device,
         vertices: u32,
         indices: u32,
+        prefer: Option<u16>,
     ) -> Option<(u16, u32, u32)> {
+        // Eternal: a re-meshed section stays in its arena when it fits, as if
+        // it hadn't moved. Placed elsewhere, the water's order is made afresh
+        // (its runs are per arena), and underground water re-meshing dozens
+        // of times a second put that in the slowest 1% of frames.
+        if let Some(id) = prefer.filter(|&id| self.draining != Some(id))
+            && let Some(arena) = self.arenas.get_mut(id as usize).and_then(Option::as_mut)
+            && arena.doomed.is_none()
+            && let Some((vertex, index)) =
+                alloc_pair(&mut arena.vertices, &mut arena.indices, vertices, indices)
+        {
+            return Some((id, vertex, index));
+        }
         let alloc = |this: &mut Self| {
             alloc_in(
                 &mut this.arenas,
@@ -3061,10 +3210,13 @@ impl ChunkBufferStore {
         self.lists.sort_step(eye);
         // Eternal: the water's order follows the lists and the eye's block.
         let block = eye.floor().as_i64vec3().to_array();
-        if self.order_block != Some(block) || self.lists.water_dirty {
+        if self.order_block != Some(block) || self.lists.water_changed() {
             self.order_block = Some(block);
             self.lists
                 .water_order(eye, &mut self.water_runs, &mut self.order_words);
+            self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
+        } else if self.lists.water_slots_moved {
+            self.lists.water_reslot(&mut self.order_words);
             self.order_pending = MAX_FRAMES_IN_FLIGHT as u32;
         }
         if self.order_pending > 0 {
@@ -3395,6 +3547,8 @@ struct WaterSection {
     slot: u32,
     /// Its section coordinates.
     section: [i32; 3],
+    /// Its column's slot and its section index, which find it again.
+    key: (u32, i32),
 }
 
 /// Eternal: `water` (sorted farthest first) in an order that keeps every
@@ -4158,6 +4312,86 @@ mod tests {
         assert_eq!(lists.sort_at, None);
     }
 
+    /// Eternal: after sorts and dropped sections move only slots, the kept
+    /// water order with its slots refreshed is the order made afresh.
+    #[test]
+    fn water_reslot_matches_a_fresh_order_after_slots_move() {
+        let mut lists = Lists::default();
+        for x in 0..6 {
+            let pos = ChunkPos::new(x, x % 3);
+            let slot = lists.columns.slot_or_insert(pos);
+            for si in 0..4 {
+                let mut section = SectionAlloc::synthetic(pos, -64, si, (x % 2) as u16);
+                if (x + si) % 2 == 0 {
+                    section.translucent_index_count = 6;
+                }
+                lists.insert(slot, section);
+            }
+        }
+        let eye = DVec3::new(20.0, 0.0, 8.0);
+        let (mut runs, mut words) = (Vec::new(), Vec::new());
+        lists.water_order(eye, &mut runs, &mut words);
+        // Sorting from elsewhere, and a dry section dropped, move water
+        // slots without changing which sections have water.
+        lists.sort_step(DVec3::new(-200.0, 0.0, 0.0));
+        lists.sort_step(DVec3::new(-200.0, 0.0, 0.0));
+        lists.remove_sections(0, |s| s.section_index != 1);
+        // A section with water re-meshed into the same arena.
+        let pos = ChunkPos::new(2, 2);
+        let slot = lists.columns.slot(&pos).unwrap();
+        let dropped = lists.remove_sections(slot, |s| s.section_index != 0);
+        assert_eq!(dropped[0].translucent_index_count, 6);
+        let mut again = SectionAlloc::synthetic(pos, -64, 0, 0);
+        again.translucent_index_count = 6;
+        lists.insert(slot, again);
+        assert!(lists.water_slots_moved && !lists.water_changed());
+        lists.water_reslot(&mut words);
+        let (mut fresh_runs, mut fresh) = (Vec::new(), Vec::new());
+        lists.water_order(eye, &mut fresh_runs, &mut fresh);
+        assert_eq!(words, fresh);
+        // Into another arena, the order is made afresh.
+        let dropped = lists.remove_sections(slot, |s| s.section_index != 0);
+        let mut moved = SectionAlloc::synthetic(pos, -64, 0, 1);
+        moved.translucent_index_count = dropped[0].translucent_index_count;
+        lists.insert(slot, moved);
+        assert!(lists.water_changed());
+    }
+
+    /// Eternal: a section re-meshed into its arena keeps its slot, so the
+    /// list stays sorted and only that slot is uploaded again.
+    #[test]
+    fn a_replaced_section_keeps_its_slot() {
+        let mut lists = Lists::default();
+        let pos = ChunkPos::new(0, 0);
+        lists.list(pos, -64, [0, 1, 2], 0);
+        let slot = lists.columns.slot(&pos).unwrap();
+        let eye = DVec3::new(8.0, -60.0, 8.0);
+        lists.sort_step(eye);
+        lists.sort_step(eye);
+        let order: Vec<u32> = lists.segments[0].metas.iter().map(|m| m.section).collect();
+        let listed_before = lists.listed_since_sort;
+        lists.segments[0].dirty = None;
+        let mut again = SectionAlloc::synthetic(pos, -64, 1, 0);
+        again.vtx_len = 40;
+        let old = lists.replace(slot, again);
+        assert_eq!(old.section_index, 1);
+        indices_hold(&lists);
+        let after: Vec<u32> = lists.segments[0].metas.iter().map(|m| m.section).collect();
+        assert_eq!(order, after);
+        assert_eq!(lists.listed_since_sort, listed_before);
+        let index = lists.section_at(slot, 1).meta_index;
+        assert_eq!(lists.segments[0].dirty, Some((index, index + 1)));
+        assert_eq!(lists.columns.by_slot(slot).vertices, {
+            let sections = &lists.columns.by_slot(slot).sections;
+            sections.iter().map(|s| u64::from(s.vtx_len)).sum::<u64>()
+        });
+        // Gaining water counts as a change to the water's order.
+        let mut wet = SectionAlloc::synthetic(pos, -64, 2, 0);
+        wet.translucent_index_count = 6;
+        lists.replace(slot, wet);
+        assert!(lists.water_changed());
+    }
+
     #[test]
     fn block_entities_wait_for_their_section_to_fade_to_three_tenths() {
         assert!(block_entities_faded_in(0, 5, 1000));
@@ -4224,6 +4458,7 @@ mod tests {
             arena,
             slot: x as u32,
             section: [x, 3, 0],
+            key: (0, 0),
         };
         // A row of sections farthest first, alternating arenas, then a
         // lone one far off in arena 0.
@@ -5131,6 +5366,7 @@ mod water_runs_tests {
                     (next() % 6) as i32 - 4,
                     (next() % spread as u64) as i32 - spread / 2,
                 ],
+                key: (0, 0),
             })
             .collect();
         water.sort_by(|a, b| b.distance.total_cmp(&a.distance));
