@@ -22,32 +22,61 @@ pub fn culling_box(info: &EntityRenderInfo) -> (glam::DVec3, glam::DVec3) {
     )
 }
 
+/// The untransformed culling sphere of a `kind`: its radius, and its
+/// center's height above the entity's feet.
+fn cull_sphere(kind: EntityKind, is_baby: bool, stand_anim: f32) -> (f32, f32) {
+    let (w, mut h) = entity_bounds(kind, is_baby);
+    // A standing polar bear's hitbox stretches up to double height.
+    if kind == EntityKind::PolarBear {
+        h *= 1.0 + stand_anim;
+    }
+    // Renderer `getBoundingBoxForCulling().inflate(..)` overrides grow the
+    // box on every side around the same center (the sniffer's head reaches
+    // well past its hitbox).
+    let inflate = match kind {
+        EntityKind::Sniffer => 0.6,
+        _ => 0.0,
+    };
+    // `HappyGhastRenderer.getBoundingBoxForCulling` drops the box's floor by
+    // half its height.
+    let drop = if kind == EntityKind::HappyGhast {
+        h * 0.5
+    } else {
+        0.0
+    };
+    let (cw, ch) = (w + 2.0 * inflate, h + drop + 2.0 * inflate);
+    (
+        0.5 * (2.0 * cw * cw + ch * ch).sqrt() + ANIM_MARGIN,
+        (h - drop) * 0.5,
+    )
+}
+
+/// Eternal: [`cull_sphere`] of every kind, adult then baby, by kind id. The
+/// cull runs for each entity several times a frame (pose, draw, held items),
+/// and the size lookups and square root were most of its cost; only a polar
+/// bear's sphere changes as it stands up.
+fn cached_cull_sphere(kind: EntityKind, is_baby: bool) -> (f32, f32) {
+    static TABLE: std::sync::OnceLock<Box<[(f32, f32)]>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        EntityKind::ALL
+            .iter()
+            .flat_map(|&kind| [false, true].map(|is_baby| cull_sphere(kind, is_baby, 0.0)))
+            .collect()
+    });
+    table[kind as usize * 2 + usize::from(is_baby)]
+}
+
 pub(super) fn entity_visible(
     info: &EntityRenderInfo,
     frustum: &[[f32; 4]; 6],
     eye: glam::DVec3,
     cull_dist: f32,
 ) -> bool {
-    let (w, mut h) = entity_bounds(info.entity_kind, info.is_baby);
-    // A standing polar bear's hitbox stretches up to double height.
-    if info.entity_kind == EntityKind::PolarBear {
-        h *= 1.0 + info.stand_anim();
-    }
-    // Renderer `getBoundingBoxForCulling().inflate(..)` overrides grow the
-    // box on every side around the same center (the sniffer's head reaches
-    // well past its hitbox).
-    let inflate = match info.entity_kind {
-        EntityKind::Sniffer => 0.6,
-        _ => 0.0,
-    };
-    // `HappyGhastRenderer.getBoundingBoxForCulling` drops the box's floor by
-    // half its height.
-    let drop = if info.entity_kind == EntityKind::HappyGhast {
-        h * 0.5
+    let (base_radius, lift) = if info.entity_kind == EntityKind::PolarBear {
+        cull_sphere(info.entity_kind, info.is_baby, info.stand_anim())
     } else {
-        0.0
+        cached_cull_sphere(info.entity_kind, info.is_baby)
     };
-    let (cw, ch) = (w + 2.0 * inflate, h + drop + 2.0 * inflate);
     // A body transform (slime size/squish) can grow the entity well past its
     // base bounds: scale the sphere and its center by the largest axis scale,
     // and pad the radius by the translation (pure-rotation transforms still
@@ -62,9 +91,9 @@ pub(super) fn entity_visible(
             .max(1.0);
         (s, m.w_axis.truncate().length())
     });
-    let radius = (0.5 * (2.0 * cw * cw + ch * ch).sqrt() + ANIM_MARGIN) * scale + shift;
+    let radius = base_radius * scale + shift;
     let mut q = (*info.position - eye).as_vec3();
-    q.y += (h - drop) * 0.5 * scale;
+    q.y += lift * scale;
     // Distance-cull with the radius as margin so an oversized entity stays
     // visible while any of its body is in range.
     let max_dist = cull_dist + radius;
@@ -552,5 +581,31 @@ impl<'m> WornPoses<'m> {
             }
         };
         &self.sets[i].1
+    }
+}
+
+#[cfg(test)]
+mod cull_tests {
+    use super::*;
+
+    /// The table holds exactly what the direct computation gives, and only a
+    /// polar bear's sphere depends on its stand animation.
+    #[test]
+    fn cached_cull_spheres_match_the_direct_ones() {
+        for &kind in EntityKind::ALL {
+            for is_baby in [false, true] {
+                let direct = cull_sphere(kind, is_baby, 0.0);
+                let cached = cached_cull_sphere(kind, is_baby);
+                assert_eq!(direct.0.to_bits(), cached.0.to_bits(), "{kind:?} {is_baby}");
+                assert_eq!(direct.1.to_bits(), cached.1.to_bits(), "{kind:?} {is_baby}");
+                if kind != EntityKind::PolarBear {
+                    assert_eq!(cull_sphere(kind, is_baby, 0.7), direct, "{kind:?}");
+                }
+            }
+        }
+        assert_ne!(
+            cull_sphere(EntityKind::PolarBear, false, 0.7),
+            cull_sphere(EntityKind::PolarBear, false, 0.0)
+        );
     }
 }
