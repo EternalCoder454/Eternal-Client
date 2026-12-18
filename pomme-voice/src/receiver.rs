@@ -17,7 +17,13 @@ pub struct Decoded {
 struct Speaker {
     decoder: Decoder,
     last_seq: Option<i64>,
+    /// Eternal: the last packet's arrival, for [`SpeakerBank::prune`].
+    heard: std::time::Instant,
 }
+
+/// Eternal: a speaker silent this long gives its decoder back; a new
+/// packet makes a fresh one (as after a key release).
+const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct SpeakerBank {
@@ -29,13 +35,19 @@ const MAX_CONCEAL: i64 = 3;
 
 impl SpeakerBank {
     pub fn on_sound(&mut self, sender: Uuid, seq: i64, data: &[u8]) -> Option<Decoded> {
+        // Eternal: checked as new speakers come, so no timer is needed.
+        if self.speakers.len() >= 16 && !self.speakers.contains_key(&sender) {
+            self.prune();
+        }
         let sp = match self.speakers.entry(sender) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => e.insert(Speaker {
                 decoder: Decoder::new().ok()?,
                 last_seq: None,
+                heard: std::time::Instant::now(),
             }),
         };
+        sp.heard = std::time::Instant::now();
         if data.is_empty() {
             sp.last_seq = None;
             return Some(Decoded {
@@ -66,6 +78,13 @@ impl SpeakerBank {
 
     pub fn forget(&mut self, sender: &Uuid) {
         self.speakers.remove(sender);
+    }
+
+    /// Eternal: drops speakers silent for [`IDLE`]. Audio plugins that send
+    /// from a new random id per sound (or per player join) kept a decoder
+    /// for each until the next connection.
+    pub fn prune(&mut self) {
+        self.speakers.retain(|_, sp| sp.heard.elapsed() < IDLE);
     }
 }
 
