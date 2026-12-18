@@ -1,2 +1,2 @@
-- **Much less memory on servers with big resource packs.** On MineTanki (tanki.minehut.gg) the game used about 1.5 GB after its pack loaded; it now uses about 800 MB. Item models that share a base are built when first shown, and loading leftovers are freed.
+- **Much less memory on servers with big resource packs.** On MineTanki (tanki.minehut.gg) the game used about 1.5 GB after its pack loaded; it now uses about 590 MB. Item models that share a base are built when first shown, texture variants of one model share its shape, and loading leftovers are freed.
 - **Smoother singleplayer:** the 1% low frame rate went from about 260 to about 400 fps, by no longer rebuilding the water's draw order when only its position in memory changed.
