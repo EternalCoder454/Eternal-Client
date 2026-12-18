@@ -236,33 +236,17 @@ impl Renderer {
         })
     }
 
-    /// Eternal: `items` as an owned list, made with room for `extra` more
-    /// on its first push: `Cow::to_mut` copies the slice at its exact
-    /// length, so every held item after it regrew (and copied) the list.
-    fn owned_items<'b, 'c>(
-        items: &'c mut std::borrow::Cow<'b, [pipelines::item_entity::ItemRenderInfo]>,
-        extra: usize,
-    ) -> &'c mut Vec<pipelines::item_entity::ItemRenderInfo> {
-        if let std::borrow::Cow::Borrowed(slice) = items {
-            let mut list = Vec::with_capacity(slice.len() + extra);
-            list.extend_from_slice(slice);
-            *items = std::borrow::Cow::Owned(list);
-        }
-        items.to_mut()
-    }
-
     /// `item_entities` plus the items `entities` hold (vanilla
     /// `ItemInHandLayer`) and their block layers, which draw with them.
     // TODO: the holder's team colour for `team` tints.
-    pub(super) fn with_mob_layers<'a>(
+    pub(super) fn with_mob_layers(
         &mut self,
         block_render: BlockRenderView<'_>,
-        item_entities: &'a [pipelines::item_entity::ItemRenderInfo],
+        items: &mut Vec<pipelines::item_entity::ItemRenderInfo>,
         entities: &[EntityRenderInfo],
         render_distance: u32,
-    ) -> std::borrow::Cow<'a, [pipelines::item_entity::ItemRenderInfo]> {
+    ) {
         let anchor = self.camera_anchor();
-        let mut items = std::borrow::Cow::Borrowed(item_entities);
         // Eternal: culled with the mob, as vanilla culls a mob's layers with
         // it: posing a hand or head is a whole pose of the mob, which an
         // off-screen holder spent every frame. Items draw only from the
@@ -278,7 +262,6 @@ impl Renderer {
         // Eternal: the player seen from their own eyes is passed for a shader
         // pack's shadow only; their body isn't drawn, so neither is what
         // they hold (the first-person hand draws that).
-        let entity_count = entities.len();
         let entities = entities.iter().filter(move |info| {
             info.pack_shadow != pipelines::entity_renderer::PackShadow::FirstPersonPlayer
                 && pipelines::entity_renderer::camera_may_draw(info, &frustum, eye, cull_dist)
@@ -292,9 +275,7 @@ impl Renderer {
             };
             let (poses, overlay) = self.entity_renderer.block_layer_poses(info, anchor);
             for pose in poses {
-                items
-                    .to_mut()
-                    .push(block.submit(pose, info.light, overlay, info.outline_color));
+                items.push(block.submit(pose, info.light, overlay, info.outline_color));
             }
         }
         // Eternal: each stack resolved once (`held_memo`), not every frame.
@@ -319,17 +300,15 @@ impl Renderer {
                 let Some(item) = self.memo_held(&mut memo, stack, &context) else {
                     continue;
                 };
-                Self::owned_items(&mut items, entity_count).push(
-                    pipelines::item_entity::ItemRenderInfo {
-                        item_name: item.name,
-                        outline_color: info.outline_color,
-                        tints: item.tints,
-                        model_matrix: hands[arm] * item.display,
-                        light: info.light,
-                        overlay: pipelines::entity_renderer::NO_OVERLAY,
-                        glint: item.glint,
-                    },
-                );
+                items.push(pipelines::item_entity::ItemRenderInfo {
+                    item_name: item.name,
+                    outline_color: info.outline_color,
+                    tints: item.tints,
+                    model_matrix: hands[arm] * item.display,
+                    light: info.light,
+                    overlay: pipelines::entity_renderer::NO_OVERLAY,
+                    glint: item.glint,
+                });
             }
         }
         // Eternal: `CustomHeadLayer`, which Pomme left out: a worn skull, or
@@ -354,20 +333,17 @@ impl Renderer {
             } else {
                 pose * item.display
             };
-            Self::owned_items(&mut items, entity_count).push(
-                pipelines::item_entity::ItemRenderInfo {
-                    item_name: item.name,
-                    outline_color: info.outline_color,
-                    tints: item.tints,
-                    model_matrix,
-                    light: info.light,
-                    overlay: pipelines::entity_renderer::NO_OVERLAY,
-                    glint: item.glint,
-                },
-            );
+            items.push(pipelines::item_entity::ItemRenderInfo {
+                item_name: item.name,
+                outline_color: info.outline_color,
+                tints: item.tints,
+                model_matrix,
+                light: info.light,
+                overlay: pipelines::entity_renderer::NO_OVERLAY,
+                glint: item.glint,
+            });
         }
         self.held_memo = memo;
-        items
     }
 
     /// Eternal: `model`, or for a profiled player head whose skin has

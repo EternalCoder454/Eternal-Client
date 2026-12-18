@@ -2464,7 +2464,7 @@ pub fn update_game(
         },
         &moving_block_renders,
         &entity_renders,
-        &item_renders,
+        &mut item_renders,
         eternal_render::renderer::BlockEntityList {
             items: game.block_entity_renders.renders(),
             camera_len: game.block_entity_renders.camera_len(),

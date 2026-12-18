@@ -27,7 +27,9 @@ impl Renderer {
         shadows: ShadowScene<'_>,
         moving_blocks: &[MovingBlockRender],
         entities: &[EntityRenderInfo],
-        item_entities: &[pipelines::item_entity::ItemRenderInfo],
+        // Eternal: the frame's own list, which the mobs' held items and block
+        // layers are pushed onto rather than a copy of it.
+        item_entities: &mut Vec<pipelines::item_entity::ItemRenderInfo>,
         block_entities: BlockEntityList<'_>,
         particles: &[ParticleQuad],
         nameplates: &[NameplateRenderInfo],
@@ -60,8 +62,8 @@ impl Renderer {
         let held_items = self.player_hand_items(&hands, true);
         eternal_core::slow_frames::lap_render("rw/hand_items");
         self.entity_renderer.begin_frame();
-        let item_entities =
-            &*self.with_mob_layers(block_render, item_entities, entities, render_distance);
+        self.with_mob_layers(block_render, item_entities, entities, render_distance);
+        let item_entities = &**item_entities;
         eternal_core::slow_frames::lap_render("rw/mob_layers");
         let entity_preview = entity_preview.map(|preview| self.with_preview_hands(preview));
         sky.fog_color =
