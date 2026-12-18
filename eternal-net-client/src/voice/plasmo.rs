@@ -340,9 +340,15 @@ impl Voice {
         let info = known?;
         match &info.kind {
             SourceKind::Player(p) => sound.sender = p.id,
+            // Plasmo's `EntityAudioSource` follows any entity; the eyes of a
+            // living one, the middle of anything else.
             SourceKind::Entity(id) => {
-                let e = ctx.entities.living.get(id)?;
-                sound.location = Some([e.position.x, e.position.y + 1.0, e.position.z]);
+                if let Some(e) = ctx.entities.living.get(id) {
+                    sound.location = Some([e.position.x, e.position.y + 1.0, e.position.z]);
+                } else {
+                    let e = ctx.non_living?.get(*id)?;
+                    sound.location = Some([e.position.x, e.position.y + 0.5, e.position.z]);
+                }
             }
             SourceKind::Static(pos) => sound.location = Some(*pos),
             SourceKind::Direct { relative } => {
@@ -398,6 +404,7 @@ mod tests {
             audio: &audio,
             sender: &sender,
             entities: &entities,
+            non_living: None,
             listener: glam::DVec3::ZERO,
             ptt_held: false,
             whisper: false,

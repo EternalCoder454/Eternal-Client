@@ -308,6 +308,9 @@ pub struct FrameCtx<'a> {
     pub audio: &'a AudioEngine,
     pub sender: &'a PacketSender,
     pub entities: &'a eternal_game::entity::EntityStore,
+    /// Eternal: minecarts, armor stands, displays and the like, which a
+    /// Plasmo source can follow too.
+    pub non_living: Option<&'a eternal_game::entity::non_living::NonLivingStore>,
     pub listener: glam::DVec3,
     pub ptt_held: bool,
     pub whisper: bool,
@@ -969,6 +972,7 @@ mod tests {
             audio: &audio,
             sender: &sender,
             entities: &entities,
+            non_living: None,
             listener: glam::DVec3::ZERO,
             ptt_held: false,
             whisper: false,

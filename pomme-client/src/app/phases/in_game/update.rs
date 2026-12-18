@@ -49,6 +49,7 @@ pub fn update_game(
                 audio: &core.audio,
                 sender: &connection.packet_tx,
                 entities: &game.entity_store,
+                non_living: Some(&game.non_living_store),
                 listener: *listener_pos,
                 ptt_held: keys.ptt,
                 whisper: keys.whisper,
