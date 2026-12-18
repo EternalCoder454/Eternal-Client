@@ -27,7 +27,18 @@ pub struct RawReader {
     chunk: Box<[u8]>,
     compression_threshold: Option<u32>,
     dec_cipher: Option<Decryptor>,
+    /// Eternal: how long the server may send nothing before the connection
+    /// counts as lost (vanilla `Connection.connectToServer`'s
+    /// `ReadTimeoutHandler(30)`); none for the in-memory link, as vanilla's
+    /// local connection has none.
+    idle_limit: Option<std::time::Duration>,
+    /// When bytes last arrived. A deadline rather than a timer per read:
+    /// the loops rebuild the read in `select!` on every chat tick.
+    last_data: tokio::time::Instant,
 }
+
+/// Vanilla's read timeout for a server connection.
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub struct RawWriter {
     stream: NetWriter,
@@ -62,7 +73,16 @@ impl RawReader {
                 self.compact();
                 return Ok(packet);
             }
-            let read = self.stream.read(&mut self.chunk).await?;
+            let read = match self.idle_limit {
+                Some(limit) => tokio::time::timeout_at(
+                    self.last_data + limit,
+                    self.stream.read(&mut self.chunk),
+                )
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Timed out"))??,
+                None => self.stream.read(&mut self.chunk).await?,
+            };
+            self.last_data = tokio::time::Instant::now();
             if read == 0 {
                 return Err(FrameError::Closed);
             }
@@ -198,7 +218,9 @@ impl Conn {
 
     pub fn from_tcp(stream: TcpStream) -> Self {
         let (read, write) = stream.into_split();
-        Self::new(NetReader::Tcp(read), NetWriter::Tcp(write))
+        let mut conn = Self::new(NetReader::Tcp(read), NetWriter::Tcp(write));
+        conn.reader.idle_limit = Some(READ_TIMEOUT);
+        conn
     }
 
     pub fn from_memory(end: MemoryEnd) -> Self {
@@ -215,6 +237,8 @@ impl Conn {
                 chunk: vec![0; READ_CHUNK].into(),
                 compression_threshold: None,
                 dec_cipher: None,
+                idle_limit: None,
+                last_data: tokio::time::Instant::now(),
             },
             writer: RawWriter {
                 stream: stream_out,
@@ -443,6 +467,31 @@ mod tests {
         let mut frame = [0u8; 2];
         wire_rx.read_exact(&mut frame).await.unwrap();
         assert_eq!(frame, [0x01, 0x00], "one byte of payload, packet id zero");
+    }
+
+    /// A server that sends nothing for the read timeout ends the connection,
+    /// even though the loops keep dropping and rebuilding the read.
+    #[tokio::test]
+    async fn a_silent_server_times_out() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (client, server) = tokio::join!(TcpStream::connect(address), listener.accept());
+        let _server = server.unwrap();
+        let mut conn = Conn::from_tcp(client.unwrap());
+        conn.reader.idle_limit = Some(std::time::Duration::from_millis(200));
+        let started = std::time::Instant::now();
+        // As `select!` does on each chat tick: many short reads given up.
+        for _ in 0..5 {
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(20), conn.reader.read())
+                .await;
+        }
+        let error = conn.reader.read().await.unwrap_err();
+        assert!(error.to_string().contains("Timed out"), "{error}");
+        let waited = started.elapsed();
+        assert!(
+            waited < std::time::Duration::from_millis(1000),
+            "the deadline restarted with each read: {waited:?}"
+        );
     }
 
     /// The loops read inside `select!`, which drops a read that another
