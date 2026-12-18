@@ -464,17 +464,56 @@ impl ChunkGrid {
             self.chunks[index] = None;
         }
     }
+
+    /// Vanilla `ClientChunkCache.updateViewRadius`: a grid of `chunk_radius`
+    /// around the same center that keeps the columns in range of it. Returns
+    /// the columns it left out.
+    fn resize(&mut self, chunk_radius: u32) -> Vec<ChunkPos> {
+        let mut grid = Self::new(chunk_radius);
+        grid.view_center = self.view_center;
+        let mut dropped = Vec::new();
+        for (pos, chunk) in self.chunks.iter_mut().filter_map(Option::take) {
+            if grid.in_range(pos) {
+                // Columns in range lie less than a side apart, so they never
+                // share a slot.
+                let index = grid.index(pos);
+                debug_assert!(grid.chunks[index].is_none());
+                grid.chunks[index] = Some((pos, chunk));
+            } else {
+                dropped.push(pos);
+            }
+        }
+        *self = grid;
+        dropped
+    }
 }
 
-/// Per-column values in a fixed square indexed like [`ChunkGrid`] at
-/// [`MAX_VIEW_DISTANCE`], so two columns the store holds at once never share
-/// a slot. Callers compare a stored position to tell a slot's column apart
-/// from an older one it has replaced.
+/// Per-column values in a square indexed like a [`ChunkStore`]'s grid when
+/// built at its [`ChunkStore::ring_side`], so two columns the store holds at
+/// once never share a slot. Callers compare a stored position to tell a
+/// slot's column apart from an older one it has replaced, and
+/// [`Self::resize`] the ring when the store's side changes.
 pub struct ChunkRing<T> {
+    side: i32,
     slots: Box<[T]>,
 }
 
-pub const RING_SIDE: i32 = MAX_VIEW_DISTANCE as i32 * 2 + 1;
+/// Eternal: the smallest radius the column grids are built at. Vanilla sizes
+/// them to the view distance exactly; the floor keeps the usual distances
+/// (up to 29) from rebuilding them on every change, and at side 65 the grids
+/// cost well under a megabyte together.
+pub const MIN_GRID_RADIUS: u32 = 32;
+
+/// The side of a ring built for the smallest grid.
+pub const MIN_RING_SIDE: i32 = MIN_GRID_RADIUS as i32 * 2 + 1;
+
+/// Vanilla `ClientChunkCache.calculateStorageRange`: the grid radius for a
+/// view distance, three columns past it for those the server sends at the
+/// edge.
+// Eternal: floored at `MIN_GRID_RADIUS`.
+pub fn storage_radius(view_distance: u32) -> u32 {
+    (view_distance.clamp(2, MAX_VIEW_DISTANCE) + 3).max(MIN_GRID_RADIUS)
+}
 
 /// A column's slot in a `side`×`side` square that wraps around the world.
 fn ring_index(pos: ChunkPos, side: i32) -> usize {
@@ -482,18 +521,44 @@ fn ring_index(pos: ChunkPos, side: i32) -> usize {
 }
 
 impl<T> ChunkRing<T> {
-    pub fn new(mut init: impl FnMut() -> T) -> Self {
+    pub fn new(side: i32, mut init: impl FnMut() -> T) -> Self {
         Self {
-            slots: (0..RING_SIDE * RING_SIDE).map(|_| init()).collect(),
+            side,
+            slots: (0..side * side).map(|_| init()).collect(),
         }
     }
 
+    pub fn side(&self) -> i32 {
+        self.side
+    }
+
     pub fn get(&self, pos: ChunkPos) -> &T {
-        &self.slots[ring_index(pos, RING_SIDE)]
+        &self.slots[ring_index(pos, self.side)]
     }
 
     pub fn get_mut(&mut self, pos: ChunkPos) -> &mut T {
-        &mut self.slots[ring_index(pos, RING_SIDE)]
+        &mut self.slots[ring_index(pos, self.side)]
+    }
+
+    /// Rebuilds the ring at `side`, moving every slot `holder` names a column
+    /// for to that column's new slot. A slot whose column meets one already
+    /// moved there is dropped, which can't happen for columns one store
+    /// holds at once.
+    pub fn resize(
+        &mut self,
+        side: i32,
+        mut init: impl FnMut() -> T,
+        holder: impl Fn(&T) -> Option<ChunkPos>,
+    ) {
+        let old = std::mem::replace(self, Self::new(side, &mut init));
+        for slot in old.slots {
+            if let Some(pos) = holder(&slot) {
+                let index = ring_index(pos, side);
+                if holder(&self.slots[index]).is_none() {
+                    self.slots[index] = slot;
+                }
+            }
+        }
     }
 }
 
@@ -515,7 +580,7 @@ pub struct ChunkStore<E = ()> {
 }
 
 /// The 128-chunk max extended-view-distance servers allow; server
-/// announcements clamp to it and the chunk grid is sized for it.
+/// announcements clamp to it, and so does [`storage_radius`].
 pub const MAX_VIEW_DISTANCE: u32 = 128;
 
 impl<E: ColumnExtra> ChunkStore<E> {
@@ -523,13 +588,15 @@ impl<E: ColumnExtra> ChunkStore<E> {
         Self::new_with_dimension(view_distance, OVERWORLD_HEIGHT, OVERWORLD_MIN_Y)
     }
 
+    /// A store whose grid holds the columns within [`storage_radius`] of
+    /// `view_distance`; [`Self::set_view_distance`] resizes it.
     pub fn new_with_dimension(view_distance: u32, height: u32, min_y: i32) -> Self {
+        Self::with_grid_radius(storage_radius(view_distance), height, min_y)
+    }
+
+    fn with_grid_radius(chunk_radius: u32, height: u32, min_y: i32) -> Self {
         Self {
-            // The grid silently drops out-of-range chunks and is never resized,
-            // so floor it at the max view distance (~1 MB of slots).
-            // TODO: size to the view distance and rebuild when it changes, like
-            // vanilla `ClientChunkCache.updateViewRadius` (~1 MB at the max).
-            grid: ChunkGrid::new(view_distance.max(MAX_VIEW_DISTANCE)),
+            grid: ChunkGrid::new(chunk_radius),
             height,
             min_y,
             light_data: Default::default(),
@@ -680,6 +747,45 @@ impl<E: ColumnExtra> ChunkStore<E> {
         self.grid.view_center = pos;
     }
 
+    /// Vanilla `ClientChunkCache.updateViewRadius`: rebuilds the grid for
+    /// `view_distance` when its [`storage_radius`] differs, keeping the
+    /// columns in range of the view center. Returns the columns it dropped,
+    /// which the caller unloads as if the server had forgotten them; rings
+    /// built for the old [`Self::ring_side`] need resizing after it.
+    pub fn set_view_distance(&mut self, view_distance: u32) -> Vec<ChunkPos> {
+        let radius = storage_radius(view_distance);
+        if radius == self.grid.chunk_radius {
+            return Vec::new();
+        }
+        self.grid.resize(radius)
+    }
+
+    /// Eternal: the columns [`Self::set_view_distance`] would drop, for the
+    /// caller to unload first while they can still be read.
+    pub fn columns_outside(&self, view_distance: u32) -> Vec<ChunkPos> {
+        let radius = storage_radius(view_distance);
+        if radius == self.grid.chunk_radius {
+            return Vec::new();
+        }
+        let center = self.grid.view_center;
+        self.grid
+            .chunks
+            .iter()
+            .flatten()
+            .map(|(pos, _)| *pos)
+            .filter(|pos| {
+                (pos.x - center.x).unsigned_abs() > radius
+                    || (pos.z - center.z).unsigned_abs() > radius
+            })
+            .collect()
+    }
+
+    /// The side of the grid's square, which a [`ChunkRing`] over this
+    /// store's columns must share.
+    pub fn ring_side(&self) -> i32 {
+        self.grid.view_range as i32
+    }
+
     /// Shares a column with work that must outlive this borrow of the store.
     pub fn get_chunk(&self, pos: &ChunkPos) -> Option<Arc<RwLock<Chunk>>> {
         self.grid.get(*pos).cloned()
@@ -818,13 +924,64 @@ impl<E: ColumnExtra> ChunkStore<E> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ring_slots_repeat_only_past_the_max_view_distance() {
-        let mut ring = ChunkRing::new(|| 0);
+    fn ring_slots_repeat_only_past_the_side() {
+        let radius = MIN_GRID_RADIUS as i32;
+        let mut ring = ChunkRing::new(MIN_RING_SIDE, || 0);
         *ring.get_mut(ChunkPos::new(-1, -1)) = 1;
-        *ring.get_mut(ChunkPos::new(MAX_VIEW_DISTANCE as i32, 0)) = 2;
+        *ring.get_mut(ChunkPos::new(radius, 0)) = 2;
         assert_eq!(*ring.get(ChunkPos::new(-1, -1)), 1);
-        assert_eq!(*ring.get(ChunkPos::new(-(MAX_VIEW_DISTANCE as i32), 0)), 0);
-        assert_eq!(*ring.get(ChunkPos::new(RING_SIDE - 1, RING_SIDE - 1)), 1);
+        assert_eq!(*ring.get(ChunkPos::new(-radius, 0)), 0);
+        assert_eq!(
+            *ring.get(ChunkPos::new(MIN_RING_SIDE - 1, MIN_RING_SIDE - 1)),
+            1
+        );
+    }
+
+    #[test]
+    fn a_resized_ring_moves_what_its_slots_hold() {
+        let (a, b) = (ChunkPos::new(2, -2), ChunkPos::new(-2, 2));
+        let mut ring = ChunkRing::new(5, || None);
+        *ring.get_mut(a) = Some(a);
+        *ring.get_mut(b) = Some(b);
+        ring.resize(9, || None, |slot| *slot);
+        assert_eq!(ring.side(), 9);
+        assert_eq!(*ring.get(a), Some(a));
+        assert_eq!(*ring.get(b), Some(b));
+        // Its slot in the old side is another column's in the new one.
+        assert_eq!(*ring.get(ChunkPos::new(7, -2)), None);
+    }
+
+    #[test]
+    fn the_grid_follows_the_view_distance() {
+        assert_eq!(storage_radius(8), MIN_GRID_RADIUS);
+        assert_eq!(storage_radius(64), 67);
+        assert_eq!(storage_radius(1000), MAX_VIEW_DISTANCE + 3);
+
+        let mut store = ChunkStore::<()>::new(8);
+        assert_eq!(store.ring_side(), MIN_RING_SIDE);
+        let sections = store.section_count() as usize;
+        let near = ChunkPos::new(3, -3);
+        let edge = ChunkPos::new(MIN_GRID_RADIUS as i32, 0);
+        store.insert_chunk(near, Chunk::empty(sections));
+        store.insert_chunk(edge, Chunk::empty(sections));
+        assert!(store.set_view_distance(12).is_empty(), "the floor holds it");
+        assert_eq!(store.ring_side(), MIN_RING_SIDE);
+
+        assert!(store.set_view_distance(64).is_empty());
+        assert_eq!(store.ring_side(), 67 * 2 + 1);
+        let far = ChunkPos::new(60, 0);
+        store.insert_chunk(far, Chunk::empty(sections));
+        for pos in [near, edge, far] {
+            assert!(store.get_chunk(&pos).is_some());
+        }
+
+        assert_eq!(store.columns_outside(12), vec![far]);
+        assert!(store.columns_outside(64).is_empty(), "already that size");
+        assert_eq!(store.set_view_distance(8), vec![far]);
+        assert_eq!(store.ring_side(), MIN_RING_SIDE);
+        assert!(store.get_chunk(&near).is_some());
+        assert!(store.get_chunk(&edge).is_some());
+        assert!(store.get_chunk(&far).is_none());
     }
 
     use super::*;

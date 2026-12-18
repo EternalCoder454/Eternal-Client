@@ -171,6 +171,9 @@ impl GameState {
         );
         self.sync_distant_colors();
         self.reset_mesh_columns();
+        // Eternal: the new store, dispatcher and columns at the grid size
+        // the server's view distance needs too.
+        self.fit_chunk_grid();
     }
 
     /// Stores a column the network thread parsed.
@@ -294,10 +297,12 @@ impl GameState {
     }
 
     /// Vanilla `Options.setServerRenderDistance`, from the login and
-    /// `SetChunkCacheRadius`; clamped to the chunk grid.
+    /// `SetChunkCacheRadius`; clamped to the chunk grid's largest size, which
+    /// vanilla `handleSetChunkCacheRadius` resizes the grid for.
     pub fn set_server_view_distance(&mut self, distance: u32) {
         tracing::info!("Server view distance: {distance}");
         self.server_render_distance = distance.min(eternal_world::chunk::MAX_VIEW_DISTANCE);
+        self.fit_chunk_grid();
     }
 }
 

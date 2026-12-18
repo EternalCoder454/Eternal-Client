@@ -567,6 +567,9 @@ pub struct GameState {
     pub last_update_phases: eternal_client_core::benchmark::UpdatePhases,
     /// Which loaded columns need (re)meshing.
     mesh_columns: MeshColumns,
+    /// Eternal: columns a chunk grid resize unloaded, whose meshes the frame
+    /// removes as for a column the server forgot.
+    pub evicted_columns: Vec<ChunkPos>,
     /// Eternal: the sections drawing translucent quads, resorted as the
     /// camera moves around them.
     translucent_sorts: eternal_terrain::chunk::translucent_sort::TranslucentSorts,

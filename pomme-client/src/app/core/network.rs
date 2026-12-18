@@ -22,6 +22,12 @@ impl AppCore {
         let mut priority_remesh: Vec<(eternal_world::position::ChunkPos, i32)> = Vec::new();
         let mut disconnect_reason: Option<String> = None;
         self.drain_player_skin_results(renderer);
+        // Eternal: columns a chunk grid resize unloaded lose their meshes as
+        // a forgotten column's do.
+        for pos in std::mem::take(&mut game.evicted_columns) {
+            renderer.remove_chunk_mesh(&pos);
+            renderer.set_distant_column_sections(pos, 0, game.chunk_store.min_section_y());
+        }
         if let Some(prompt) = game.pack_prompt.take_if(|prompt| prompt.answer.is_some()) {
             disconnect_reason = self.answer_pack_prompt(connection, prompt);
         }

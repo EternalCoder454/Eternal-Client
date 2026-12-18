@@ -310,6 +310,10 @@ fn drive(
                 _ => {}
             }
         }
+        // Eternal: columns a chunk grid resize unloaded.
+        for pos in game.evicted_columns.drain(..) {
+            drawn.remove(&pos);
+        }
         let ms = |t: Instant| t.elapsed().as_secs_f32() * 1000.0;
         game.last_update_phases.net_decode_ms = ms(t_net);
         // Meshing doesn't wait on visibility, which only orders the drawing.

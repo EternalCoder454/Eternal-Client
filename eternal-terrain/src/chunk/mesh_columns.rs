@@ -1,7 +1,7 @@
 //! Which loaded columns need (re)meshing, and the mesh jobs that asks the
 //! workers for.
 
-use eternal_world::chunk::ChunkRing;
+use eternal_world::chunk::{ChunkRing, MIN_RING_SIDE};
 use eternal_world::position::ChunkPos;
 
 use super::mesher::MeshRequest;
@@ -65,17 +65,39 @@ pub struct MeshColumns {
 
 impl Default for MeshColumns {
     fn default() -> Self {
+        Self::new(MIN_RING_SIDE)
+    }
+}
+
+impl MeshColumns {
+    /// Columns of a chunk store whose `ring_side` is `ring_side`.
+    pub fn new(ring_side: i32) -> Self {
         Self {
-            meta: ChunkRing::new(ColumnMeta::default),
+            meta: ChunkRing::new(ring_side, ColumnMeta::default),
             next_generation: 0,
             changed: true,
             camera: (i32::MIN, i32::MIN),
             lod_key: None,
         }
     }
-}
 
-impl MeshColumns {
+    /// The side of the chunk store grid the columns are kept for.
+    pub fn ring_side(&self) -> i32 {
+        self.meta.side()
+    }
+
+    /// Eternal: follows the chunk store's grid to `ring_side`, keeping the
+    /// columns it still holds (`held`), and asks for the work again, since
+    /// a resize also drops the workers' queue.
+    pub fn resize(&mut self, ring_side: i32, held: impl Fn(ChunkPos) -> bool) {
+        if self.meta.side() != ring_side {
+            self.meta.resize(ring_side, ColumnMeta::default, |meta| {
+                (meta.generation != 0 && held(meta.pos)).then_some(meta.pos)
+            });
+        }
+        self.changed = true;
+    }
+
     /// Eternal: whether [`Self::requests`] would find nothing to do, so the
     /// caller needn't gather every loaded column for it each frame: the
     /// LOD's inputs `key` (the player's chunk and the detail setting) are
@@ -136,7 +158,7 @@ impl MeshColumns {
     pub fn reset(&mut self) {
         *self = Self {
             next_generation: self.next_generation,
-            ..Self::default()
+            ..Self::new(self.ring_side())
         };
     }
 
@@ -420,6 +442,23 @@ mod tests {
         assert_eq!(columns.incarnation(pos), None);
         columns.mark(pos, FULL, false);
         assert!(columns.incarnation(pos).unwrap() > before);
+    }
+
+    #[test]
+    fn a_resize_keeps_the_held_columns_state() {
+        let (kept, dropped) = (ChunkPos::new(20, -20), ChunkPos::new(-5, 5));
+        let mut columns = MeshColumns::default();
+        columns.mark(kept, FULL, false);
+        columns.mark(dropped, FULL, false);
+        let incarnation = columns.incarnation(kept).unwrap();
+        requests(&mut columns, &[kept, dropped], 0);
+        columns.resize(MIN_RING_SIDE + 40, |pos| pos == kept);
+        assert_eq!(columns.ring_side(), MIN_RING_SIDE + 40);
+        assert_eq!(columns.incarnation(kept), Some(incarnation));
+        assert_eq!(columns.incarnation(dropped), None);
+        assert_eq!(requests(&mut columns, &[kept], 0).len(), 1, "asked again");
+        columns.reset();
+        assert_eq!(columns.ring_side(), MIN_RING_SIDE + 40);
     }
 
     #[test]

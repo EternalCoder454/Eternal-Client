@@ -19,7 +19,7 @@ use eternal_world::block::{
     MeshKind, fluid_flow,
 };
 use eternal_world::chunk;
-use eternal_world::chunk::{ChunkRing, ChunkStore, ColumnExtra, SectionBlocks};
+use eternal_world::chunk::{ChunkRing, ChunkStore, ColumnExtra, MIN_RING_SIDE, SectionBlocks};
 use eternal_world::position::ChunkPos;
 
 use super::occlusion_graph::{VisibilitySet, compute_visibility};
@@ -869,7 +869,8 @@ pub struct MeshDispatcher {
     queue: Arc<MeshQueue>,
     /// The newest generation a worker has taken per column, so a generation
     /// meshes once even while it sits in successive published batches.
-    claimed: Arc<ChunkRing<AtomicU64>>,
+    /// Locked only to swap in a ring of another side ([`Self::resize_claims`]).
+    claimed: Arc<parking_lot::RwLock<ChunkRing<AtomicU64>>>,
     /// The last published batch's jobs by column, reused by the next publish
     /// when it asks for the same work.
     published: HashMap<ChunkPos, Arc<PendingJob>>,
@@ -992,7 +993,10 @@ impl MeshDispatcher {
         let (priority_tx, priority_rx) = crossbeam_channel::unbounded();
 
         let queue = Arc::new(MeshQueue::new());
-        let claimed = Arc::new(ChunkRing::new(|| AtomicU64::new(0)));
+        let claimed = Arc::new(parking_lot::RwLock::new(ChunkRing::new(
+            MIN_RING_SIDE,
+            || AtomicU64::new(0),
+        )));
         // Half the cores, capped. Too many saturated workers starve the
         // main/render thread during a load burst (frame spikes); the cap trades
         // some load throughput for that.
@@ -1162,15 +1166,40 @@ impl MeshDispatcher {
 
     /// The newest generation a worker has taken for `pos`.
     pub fn claimed_generation(&self, pos: ChunkPos) -> u64 {
-        self.claimed.get(pos).load(Ordering::Acquire)
+        self.claimed.read().get(pos).load(Ordering::Acquire)
     }
 
     /// Retires `pos`'s queued work when it unloads: `generation` is newer
     /// than anything queued for it, and older than its next load's.
     pub fn cancel(&self, pos: ChunkPos, generation: u64) {
         self.claimed
+            .read()
             .get(pos)
             .fetch_max(generation, Ordering::AcqRel);
+    }
+
+    /// The side of the chunk store grid the claims are kept for.
+    pub fn ring_side(&self) -> i32 {
+        self.claimed.read().side()
+    }
+
+    /// Eternal: follows the chunk store's grid to `ring_side`, carrying over
+    /// the claims of the columns it holds (`held`), and drops the queued
+    /// work: a claim the new ring lost could let a worker mesh an unloaded
+    /// column's old job. The caller asks for the work again
+    /// ([`super::mesh_columns::MeshColumns::resize`]).
+    pub fn resize_claims(&mut self, ring_side: i32, held: impl IntoIterator<Item = ChunkPos>) {
+        let ring = ChunkRing::new(ring_side, || AtomicU64::new(0));
+        {
+            let mut claimed = self.claimed.write();
+            for pos in held {
+                ring.get(pos)
+                    .fetch_max(claimed.get(pos).load(Ordering::Acquire), Ordering::AcqRel);
+            }
+            *claimed = ring;
+        }
+        self.published.clear();
+        self.queue.publish(Vec::new());
     }
 
     /// Vanilla `compileSync` (`PrioritizeChunkUpdates.PLAYER_AFFECTED`): mesh
@@ -1531,7 +1560,7 @@ impl MeshQueue {
         self.available.notify_all();
     }
 
-    fn run_worker(&self, claimed: &ChunkRing<AtomicU64>) {
+    fn run_worker(&self, claimed: &parking_lot::RwLock<ChunkRing<AtomicU64>>) {
         let mut seen = u64::MAX;
         loop {
             let batch = {
@@ -1555,6 +1584,7 @@ impl MeshQueue {
                 // column's claim takes the job's snapshot.
                 let generation = job.content_gen;
                 let won = claimed
+                    .read()
                     .get(job.pos)
                     .try_update(Ordering::AcqRel, Ordering::Acquire, |taken| {
                         (taken < generation).then_some(generation)

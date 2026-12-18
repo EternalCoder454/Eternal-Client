@@ -95,6 +95,7 @@ impl GameState {
         );
 
         let chunk_store = ChunkStore::new(render_distance);
+        let ring_side = chunk_store.ring_side();
         let distant = eternal_terrain::distant::worker::DistantTerrain::new(
             mesh_dispatcher.distant_colors(),
             distant_cache,
@@ -279,7 +280,8 @@ impl GameState {
             chunk_load_abort: false,
             chunk_load_upload: None,
             last_update_phases: eternal_client_core::benchmark::UpdatePhases::default(),
-            mesh_columns: MeshColumns::default(),
+            mesh_columns: MeshColumns::new(ring_side),
+            evicted_columns: Vec::new(),
             translucent_sorts: Default::default(),
             pending_upload: Vec::new(),
             in_view_masks: HashMap::new(),
@@ -1410,6 +1412,9 @@ impl GameState {
         let render_changed = self.last_render_distance != render_distance;
         let options_changed = self.client_options_changed(chat_options, skin_options);
         self.last_render_distance = render_distance;
+        if render_changed {
+            self.fit_chunk_grid();
+        }
         self.last_chat_visibility = chat_options.visibility;
         self.last_chat_colors = chat_options.colors;
         self.last_skin_options = skin_options;
@@ -1464,6 +1469,41 @@ impl GameState {
             .first_unmeshed(self.chunk_store.loaded_positions(), |pos| {
                 neighbourhood_lit(&self.chunk_store, &self.light_engine, pos)
             })
+    }
+
+    /// Eternal: sizes the chunk grid, and the rings kept per column of it,
+    /// for the larger of the server's view distance and the render distance
+    /// last sent to it. Vanilla sizes it from the server's alone
+    /// (`handleSetChunkCacheRadius`), but a server that sends out to the
+    /// client's distance would then lose the columns past its own. The grid
+    /// keeps every column within the server's distance of the center, so
+    /// those it leaves out are ones the server has forgotten or soon will;
+    /// they unload as if it had.
+    pub(crate) fn fit_chunk_grid(&mut self) {
+        let view_distance = self.server_render_distance.max(self.last_render_distance);
+        let mut dropped = self.chunk_store.columns_outside(view_distance);
+        for &pos in &dropped {
+            self.unload_chunk(pos);
+        }
+        // Nothing should be left out now; anything that is goes the same way.
+        let rest = self.chunk_store.set_view_distance(view_distance);
+        for &pos in &rest {
+            self.unload_chunk(pos);
+        }
+        dropped.extend(rest);
+        self.evicted_columns.extend(dropped);
+
+        let side = self.chunk_store.ring_side();
+        let store = &self.chunk_store;
+        let held = |pos: ChunkPos| store.borrow_chunk(&pos).is_some();
+        if self.mesh_dispatcher.ring_side() != side {
+            self.mesh_dispatcher
+                .resize_claims(side, store.loaded_positions().filter(|&pos| held(pos)));
+            // The dispatcher dropped its queue, so the columns ask again.
+            self.mesh_columns.resize(side, held);
+        } else if self.mesh_columns.ring_side() != side {
+            self.mesh_columns.resize(side, held);
+        }
     }
 
     /// Forgets every column's scheduling state, for a new level or dispatcher.
@@ -1845,6 +1885,11 @@ impl GameState {
     /// Runs every frame, publishing only when the work or the camera's
     /// 8-block bucket changed.
     pub fn rescan_mesh_jobs(&mut self, chunk_detail: u32, eye: glam::DVec3) {
+        // Eternal: a dispatcher built since the last fit (a pack reload or a
+        // new protocol) starts at the smallest side.
+        if self.mesh_dispatcher.ring_side() != self.chunk_store.ring_side() {
+            self.fit_chunk_grid();
+        }
         let player_chunk = self.player_chunk();
         let camera = *self.player.position;
         // Eternal: sections the camera has moved around mesh again, their

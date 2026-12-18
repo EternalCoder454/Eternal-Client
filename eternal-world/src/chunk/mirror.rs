@@ -7,7 +7,7 @@
 //! the next collision without any copy, and the grid and the light map are
 //! the worker's alone, so a chunk load or unload never races with a read.
 
-use super::{ChunkGrid, ChunkPos, ChunkStore, ColumnExtra, MAX_VIEW_DISTANCE};
+use super::{ChunkGrid, ChunkPos, ChunkStore, ColumnExtra};
 
 pub struct ChunkMirror<E = ()> {
     pub store: ChunkStore<E>,
@@ -15,16 +15,21 @@ pub struct ChunkMirror<E = ()> {
 }
 
 impl<E: ColumnExtra> ChunkMirror<E> {
+    /// A mirror whose grid is `src`'s size, so the columns it copies from
+    /// `src`'s distinct slots never share one here.
     pub fn new(src: &ChunkStore<E>) -> Self {
         Self {
-            store: ChunkStore::new_with_dimension(MAX_VIEW_DISTANCE, src.height, src.min_y),
+            store: ChunkStore::with_grid_radius(src.grid.chunk_radius, src.height, src.min_y),
             held: Vec::new(),
         }
     }
 
     /// Makes the mirror hold exactly `wanted`'s columns that `src` has.
     pub fn sync(&mut self, src: &ChunkStore<E>, wanted: &[ChunkPos]) {
-        if self.store.height != src.height || self.store.min_y != src.min_y {
+        if self.store.height != src.height
+            || self.store.min_y != src.min_y
+            || self.store.grid.chunk_radius != src.grid.chunk_radius
+        {
             *self = Self::new(src);
         }
         let grid: &mut ChunkGrid = &mut self.store.grid;
@@ -66,5 +71,22 @@ mod tests {
         // Nothing is loaded, so nothing is held, and nothing panics.
         assert!(mirror.store.get_chunk(&ChunkPos::new(0, 0)).is_none());
         assert!(mirror.held.is_empty());
+    }
+
+    #[test]
+    fn a_mirror_follows_its_stores_grid_size() {
+        let mut src = ChunkStore::<()>::new(8);
+        let pos = ChunkPos::new(30, 0);
+        src.insert_chunk(
+            pos,
+            super::super::Chunk::empty(src.section_count() as usize),
+        );
+        let mut mirror = ChunkMirror::new(&src);
+        mirror.sync(&src, &[pos]);
+        assert!(mirror.store.get_chunk(&pos).is_some());
+        assert!(src.set_view_distance(64).is_empty());
+        mirror.sync(&src, &[pos]);
+        assert_eq!(mirror.store.ring_side(), src.ring_side());
+        assert!(mirror.store.get_chunk(&pos).is_some());
     }
 }
