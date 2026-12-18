@@ -281,11 +281,23 @@ impl Renderer {
         }
         self.shader_pack_selected = path.map(std::path::Path::to_path_buf);
         self.pack_compile = None;
+        // Eternal: only a pack reads the LabPBR atlases; the next atlas build
+        // draws them only while one is selected.
+        chunk::atlas::set_pbr_atlases(path.is_some());
         if let Some((_, Some(mut pack))) = self.shader_pack.take() {
             // Eternal: retired, not waited out.
             self.retired.defer(move |device| pack.destroy(device));
         }
         let Some(path) = path else {
+            // Eternal: packs are off, so the LabPBR atlases (as large as the
+            // colour atlas) go, after the retired pack that bound them.
+            if let Some(pbr) = self.atlas.take_pbr() {
+                self.retired.defer(move |device| {
+                    for texture in pbr {
+                        texture.destroy(device);
+                    }
+                });
+            }
             return Ok(());
         };
         let pack = Arc::new(eternal_shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?);

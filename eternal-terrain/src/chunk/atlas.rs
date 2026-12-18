@@ -250,8 +250,12 @@ pub struct TextureAtlas {
     /// Eternal: resource packs' custom animations of block-atlas sprites.
     custom_anim: Vec<crate::custom_anim::Target>,
     /// Eternal: LabPBR normal (`_n`) and specular (`_s`) atlases with the
-    /// colour atlas's layout, when a resource pack has any of those files.
+    /// colour atlas's layout, when a resource pack has any of those files and
+    /// a shader pack is selected.
     pub pbr: Option<[rhi::backend::Texture; 2]>,
+    /// Eternal: where the resource packs' `_n` / `_s` images go, kept so
+    /// [`Self::ensure_pbr`] can draw the atlases after the build.
+    pbr_plan: Option<PbrPlan>,
 }
 
 const MISSING_TILE: u32 = 16;
@@ -260,27 +264,74 @@ const MISSING_TILE: u32 = 16;
 /// normal with no occlusion and full height, and no specular.
 const PBR_DEFAULTS: [[u8; 4]; 2] = [[128, 128, 255, 255], [0, 0, 0, 0]];
 
-/// Eternal: the `_n` and `_s` images laid out as the colour atlas, `None`
+/// Eternal: whether the next atlas build draws its LabPBR atlases. Only a
+/// shader pack reads them, and the two are as large as the colour atlas
+/// (1.16 GB at 16384x8848), so they are made only while one is selected;
+/// [`TextureAtlas::ensure_pbr`] makes them for an atlas built without.
+static PBR_ATLASES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: sets whether the next atlas build draws the LabPBR atlases (a
+/// shader pack is selected).
+pub fn set_pbr_atlases(on: bool) {
+    PBR_ATLASES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Eternal: where each resource pack `_n` / `_s` image goes in the LabPBR
+/// atlases. Cheap to keep (the images stay unopened), so an atlas built
+/// while no shader pack wanted them can still draw them later.
+struct PbrPlan {
+    sprites: Vec<PbrSprite>,
+}
+
+struct PbrSprite {
+    /// 0 for the normal atlas, 1 for specular.
+    map: usize,
+    content: ResourceContent,
+    origin: (u32, u32),
+    w: u32,
+    h: u32,
+    padding: u32,
+}
+
+/// Eternal: the `_n` and `_s` images' places in the colour atlas, `None`
 /// when no sprite has either (the usual case, and no memory spent).
-fn pbr_atlases(
+fn pbr_plan(
     inputs: &AtlasInputs,
     sources: &[Source],
     placements: &HashMap<String, Option<(u32, u32)>>,
-    (atlas_size, atlas_height): (u32, u32),
     mip_level: u32,
-) -> Option<Box<[Vec<u8>; 2]>> {
-    let mut images: Option<Box<[Vec<u8>; 2]>> = None;
+) -> Option<PbrPlan> {
+    let mut sprites = Vec::new();
     for src in sources {
         let Some(Some(origin)) = placements.get(src.name.as_str()) else {
             continue;
         };
-        for (i, suffix) in ["_n", "_s"].into_iter().enumerate() {
+        for (map, suffix) in ["_n", "_s"].into_iter().enumerate() {
             let Some(resource) = atlas_resource_id(&format!("{}{suffix}", src.name))
                 .and_then(|id| inputs.sprites.get(&id))
             else {
                 continue;
             };
-            let Some((data, width, height)) = util::load_resource_png(&resource.content) else {
+            sprites.push(PbrSprite {
+                map,
+                content: resource.content.clone(),
+                origin: *origin,
+                w: src.w,
+                h: src.h,
+                padding: src.padding(mip_level),
+            });
+        }
+    }
+    (!sprites.is_empty()).then_some(PbrPlan { sprites })
+}
+
+impl PbrPlan {
+    /// The `_n` and `_s` images laid out as the colour atlas, `None` when
+    /// none of them decodes.
+    fn draw(&self, (atlas_size, atlas_height): (u32, u32)) -> Option<Box<[Vec<u8>; 2]>> {
+        let mut images: Option<Box<[Vec<u8>; 2]>> = None;
+        for sprite in &self.sprites {
+            let Some((data, width, height)) = util::load_resource_png(&sprite.content) else {
                 continue;
             };
             let images = images.get_or_insert_with(|| {
@@ -288,31 +339,61 @@ fn pbr_atlases(
                     PBR_DEFAULTS.map(|texel| texel.repeat((atlas_size * atlas_height) as usize)),
                 )
             });
+            let (w, h) = (sprite.w, sprite.h);
             // The first frame, scaled to the sprite's size (packs often ship
             // these at a higher resolution).
-            let frame_height = (width * src.h / src.w.max(1)).clamp(1, height);
-            let mut scaled = vec![0u8; util::rgba_len(src.w, src.h)];
-            for y in 0..src.h {
-                for x in 0..src.w {
-                    let sx = (x * width / src.w).min(width - 1);
-                    let sy = (y * frame_height / src.h).min(frame_height - 1);
+            let frame_height = (width * h / w.max(1)).clamp(1, height);
+            let mut scaled = vec![0u8; util::rgba_len(w, h)];
+            for y in 0..h {
+                for x in 0..w {
+                    let sx = (x * width / w).min(width - 1);
+                    let sy = (y * frame_height / h).min(frame_height - 1);
                     let from = ((sy * width + sx) * 4) as usize;
-                    let to = ((y * src.w + x) * 4) as usize;
+                    let to = ((y * w + x) * 4) as usize;
                     scaled[to..to + 4].copy_from_slice(&data[from..from + 4]);
                 }
             }
             copy_rect_rgba(
                 &scaled,
-                src.w,
-                src.h,
-                &mut images[i],
+                w,
+                h,
+                &mut images[sprite.map],
                 atlas_size,
-                *origin,
-                src.padding(mip_level),
+                sprite.origin,
+                sprite.padding,
             );
         }
+        images
     }
-    images
+}
+
+/// Eternal: the LabPBR atlases on the GPU, one level each (a pack's sampler
+/// clamps to it).
+fn upload_pbr(
+    device: &rhi::backend::Device,
+    images: Box<[Vec<u8>; 2]>,
+    (atlas_size, atlas_height): (u32, u32),
+) -> Result<[rhi::backend::Texture; 2], String> {
+    let [normal, specular] = *images;
+    let mut textures = Vec::new();
+    for (label, pixels) in [("atlas_normals", normal), ("atlas_specular", specular)] {
+        let texture = rhi::backend::Texture::try_new(
+            device,
+            &util::sampled_texture_desc(label, atlas_size, atlas_height),
+        )?;
+        util::try_upload_image_level(
+            device,
+            texture.handle(),
+            0,
+            &pixels,
+            atlas_size,
+            atlas_height,
+            "atlas_pbr_staging",
+        )?;
+        textures.push(texture);
+    }
+    tracing::info!("Atlas: LabPBR normal and specular atlases from the resource packs");
+    Ok(textures.try_into().ok().expect("two textures"))
 }
 
 /// Maximum block-atlas mip level. Vanilla requests four levels and then lowers
@@ -1077,8 +1158,11 @@ pub struct AtlasCpu {
         Arc<crate::custom_anim::Defs>,
         Vec<crate::custom_anim::Target>,
     ),
-    /// Eternal: the LabPBR atlases' pixels, see [`TextureAtlas::pbr`].
+    /// Eternal: the LabPBR atlases' pixels, see [`TextureAtlas::pbr`]; drawn
+    /// only while a shader pack is selected ([`set_pbr_atlases`]).
     pbr: Option<Box<[Vec<u8>; 2]>>,
+    /// Eternal: what draws them, see [`TextureAtlas::pbr_plan`].
+    pbr_plan: Option<PbrPlan>,
 }
 
 impl TextureAtlas {
@@ -1095,35 +1179,11 @@ impl TextureAtlas {
             missing,
             custom_anim: (custom_anim_defs, mut custom_anim),
             pbr,
+            pbr_plan,
         } = cpu;
-        // Eternal: one level each; a pack's sampler clamps to it.
-        let pbr = match pbr {
-            Some(images) => {
-                let [normal, specular] = *images;
-                let mut textures = Vec::new();
-                for (label, pixels) in [("atlas_normals", normal), ("atlas_specular", specular)] {
-                    let texture = rhi::backend::Texture::try_new(
-                        device,
-                        &util::sampled_texture_desc(label, atlas_size, atlas_height),
-                    )?;
-                    util::try_upload_image_level(
-                        device,
-                        texture.handle(),
-                        0,
-                        &pixels,
-                        atlas_size,
-                        atlas_height,
-                        "atlas_pbr_staging",
-                    )?;
-                    textures.push(texture);
-                }
-                tracing::info!("Atlas: LabPBR normal and specular atlases from the resource packs");
-                let [normal, specular]: [rhi::backend::Texture; 2] =
-                    textures.try_into().ok().expect("two textures");
-                Some([normal, specular])
-            }
-            None => None,
-        };
+        let pbr = pbr
+            .map(|images| upload_pbr(device, images, (atlas_size, atlas_height)))
+            .transpose()?;
 
         let sprite_rects = rhi::backend::Buffer::try_with_data(
             device,
@@ -1276,6 +1336,7 @@ impl TextureAtlas {
             animation_staging,
             custom_anim,
             pbr,
+            pbr_plan,
         })
     }
 
@@ -1607,7 +1668,11 @@ impl TextureAtlas {
 
         // Eternal: custom animations of sprites, now they have a place.
         // Eternal: LabPBR atlases, before the colour pixels move on.
-        let pbr = pbr_atlases(inputs, &sources, &placements, size, mip_level);
+        let pbr_plan = pbr_plan(inputs, &sources, &placements, mip_level);
+        let pbr = pbr_plan
+            .as_ref()
+            .filter(|_| PBR_ATLASES.load(std::sync::atomic::Ordering::Relaxed))
+            .and_then(|plan| plan.draw(size));
         let custom_anim = crate::custom_anim::plan_atlas(
             &inputs.custom_anim,
             &|name| {
@@ -1628,7 +1693,30 @@ impl TextureAtlas {
             missing,
             custom_anim,
             pbr,
+            pbr_plan,
         }
+    }
+
+    /// Eternal: draws and uploads the LabPBR atlases if this atlas was built
+    /// without them while a resource pack has `_n` / `_s` images: a shader
+    /// pack was selected after the build. Runs on the caller's thread.
+    pub fn ensure_pbr(&mut self, device: &rhi::backend::Device) -> Result<(), String> {
+        if self.pbr.is_some() {
+            return Ok(());
+        }
+        let size = (self.size, self.height);
+        let Some(images) = self.pbr_plan.as_ref().and_then(|plan| plan.draw(size)) else {
+            return Ok(());
+        };
+        self.pbr = Some(upload_pbr(device, images, size)?);
+        Ok(())
+    }
+
+    /// Eternal: hands back the LabPBR atlases, for the caller to free once no
+    /// frame in flight reads them (no shader pack is selected any more).
+    /// [`Self::ensure_pbr`] makes them again.
+    pub fn take_pbr(&mut self) -> Option<[rhi::backend::Texture; 2]> {
+        self.pbr.take()
     }
 
     /// Byte size of `sprite_rects`, for its descriptor range.
@@ -3286,7 +3374,7 @@ mod tests {
             &HashSet::new(),
             None,
         );
-        assert!(cpu.pbr.is_none(), "no _n / _s files, no atlases");
+        assert!(cpu.pbr_plan.is_none(), "no _n / _s files, no atlases");
 
         // A 32x32 normal map for a 16x16 sprite, and a specular map.
         solid(32, 32, [255, 0, 0, 200])
@@ -3315,7 +3403,11 @@ mod tests {
                 assert!(y + source.h <= cpu.atlas_height, "{}", source.name);
             }
         }
-        let [normal, specular] = *cpu.pbr.expect("atlases");
+        let [normal, specular] = *cpu
+            .pbr_plan
+            .as_ref()
+            .and_then(|plan| plan.draw((cpu.atlas_size, cpu.atlas_height)))
+            .expect("atlases");
         let texel = |image: &[u8], name: &str, x: u32, y: u32| {
             let (cx, cy) = cpu.placements[name].unwrap();
             let i = (((cy + y) * cpu.atlas_size + cx + x) * 4) as usize;

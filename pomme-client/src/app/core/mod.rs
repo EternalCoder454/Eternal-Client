@@ -422,6 +422,9 @@ impl AppCore {
         );
 
         let display_mode = menu.display_mode;
+        // Eternal: the first atlas build draws the LabPBR atlases only when
+        // a shader pack will read them; set before it starts, not at join.
+        eternal_terrain::chunk::atlas::set_pbr_atlases(menu.active_shader_pack().is_some());
 
         let audio = eternal_audio::AudioEngine::new(&resources, menu.category_volumes());
         let (player_skin_tx, player_skin_rx) = crossbeam_channel::unbounded();

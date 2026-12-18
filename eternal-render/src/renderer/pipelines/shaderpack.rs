@@ -533,7 +533,11 @@ struct ShadowColor {
 /// A colortex buffer: two textures, flipped between when a full-screen pass
 /// writes what it reads.
 struct Buffer {
-    textures: [rhi::backend::Texture; 2],
+    /// Eternal: one texture for a buffer no full-screen pass writes (only
+    /// geometry draws into it, or nothing does), which never flips; two for
+    /// the rest. A screen-size texture each, so this saves 8-33 MB per such
+    /// buffer at 1080p-4K.
+    textures: Vec<rhi::backend::Texture>,
     format: rhi::TextureFormat,
     /// Eternal: `size.buffer.<name>`, the textures' size against the screen.
     size: BufferSize,
@@ -543,6 +547,15 @@ struct Buffer {
     /// Which of `textures` holds the latest contents.
     current: usize,
     clear: Clear,
+}
+
+impl Buffer {
+    /// The texture that holds the latest contents, or with `flip` the one a
+    /// full-screen pass writes, which is the same one for a buffer that
+    /// never flips.
+    fn side(&self, flip: bool) -> &rhi::backend::Texture {
+        &self.textures[(self.current + usize::from(flip)) % self.textures.len()]
+    }
 }
 
 /// Eternal: Iris's `size.buffer.<name> = <width> <height>`: a fraction of
@@ -621,9 +634,14 @@ pub struct PackRenderer {
     /// `depthtex1`: `depthtex0` copied before translucents.
     depth_opaque: rhi::backend::Texture,
     /// Eternal: distant terrain's depth (`dhDepthTex`), drawn by
-    /// [`PackGeometry::Distant`], and the identity of `depth`
-    /// ([`FrameDepth::key`]).
-    dh_depth: rhi::backend::Texture,
+    /// [`PackGeometry::Distant`]: made by [`Self::use_distant_depth`] only
+    /// once the pack has `dh_terrain` and distant terrain is on; without it
+    /// `dhDepthTex` reads `far_depth`, which a cleared one would equal.
+    dh_depth: Option<rhi::backend::Texture>,
+    /// Eternal: `dh_depth` was wanted at the last [`Self::use_distant_depth`];
+    /// a resize remakes it only then.
+    distant_depth_wanted: bool,
+    /// Eternal: the identity of `depth` ([`FrameDepth::key`]).
     depth_key: u64,
     /// Eternal: set 2 of the distant programs, by the arena's generation and
     /// `depth_key`, with the frame it was last bound in.
@@ -951,6 +969,17 @@ impl PackRenderer {
             .collect();
         mipmapped.sort_unstable();
         mipmapped.dedup();
+        // Eternal: the buffers a full-screen pass writes, the only ones that
+        // flip and so need a second texture. Geometry passes draw into the
+        // current texture, and Iris flips nothing after them (no
+        // `flip.<pass>.<buffer>` directives are read here).
+        let mut flipped: Vec<u8> = full_screen
+            .iter()
+            .flatten()
+            .flat_map(draw_buffers)
+            .collect();
+        flipped.sort_unstable();
+        flipped.dedup();
         let shadow_targets = gbuffers.iter().any(|(g, _)| g.shadow()).then(|| {
             let size = settings.shadow.resolution.clamp(1, device.max_texture_size);
             let extent = rhi::Extent {
@@ -1077,7 +1106,8 @@ impl PackRenderer {
             buffers: BTreeMap::new(),
             depth: create_depth(device, extent),
             depth_opaque: create_depth(device, extent),
-            dh_depth: create_depth(device, extent),
+            dh_depth: None,
+            distant_depth_wanted: false,
             depth_key: next_depth_key(),
             distant_sets: Default::default(),
             distant_layout,
@@ -1169,11 +1199,13 @@ impl PackRenderer {
                     _ => Clear::Color([0.0; 4]),
                 },
             );
+            let sides = if flipped.contains(&index) { 2 } else { 1 };
             this.buffers.insert(
                 index,
                 Buffer {
-                    textures: [0, 1]
-                        .map(|_| create_color(device, size.extent(extent), format, mipped)),
+                    textures: (0..sides)
+                        .map(|_| create_color(device, size.extent(extent), format, mipped))
+                        .collect(),
                     format,
                     size,
                     mips: if mipped {
@@ -1871,7 +1903,7 @@ impl PackRenderer {
                 } else {
                     self.linear
                 };
-                (buffer.textures[buffer.current].handle(), sampler)
+                (buffer.side(false).handle(), sampler)
             } else if let Some(shadow) = self.shadow_map(name, watershadow) {
                 shadow
             } else if let Some((texture, integer)) = self.images.sampled(name) {
@@ -1890,9 +1922,10 @@ impl PackRenderer {
                     }
                     // Eternal: distant terrain's depth, after its passes;
                     // the far plane in the geometry passes.
-                    "dhDepthTex" | "dhDepthTex0" | "dhDepthTex1" if full_screen => {
-                        (self.dh_depth.handle(), self.nearest)
-                    }
+                    "dhDepthTex" | "dhDepthTex0" | "dhDepthTex1" if full_screen => (
+                        self.dh_depth.as_ref().unwrap_or(&self.far_depth).handle(),
+                        self.nearest,
+                    ),
                     "dhDepthTex" | "dhDepthTex0" | "dhDepthTex1" => {
                         (self.far_depth.handle(), self.nearest)
                     }
@@ -2214,8 +2247,9 @@ impl PackRenderer {
                 ))
             })
             .collect();
-        let depths: Vec<_> = [&self.depth, &self.depth_opaque, &self.dh_depth]
+        let depths: Vec<_> = [&self.depth, &self.depth_opaque]
             .into_iter()
+            .chain(&self.dh_depth)
             .chain(shadow.into_iter().flat_map(|s| [&s.depth, &s.depth_opaque]))
             .map(|d| d.handle())
             .collect();
@@ -2298,12 +2332,7 @@ impl PackRenderer {
             .iter()
             .map(|b| {
                 let buffer = &self.buffers[b];
-                let side = if flip {
-                    1 - buffer.current
-                } else {
-                    buffer.current
-                };
-                attachment(&buffer.textures[side], buffer.format)
+                attachment(buffer.side(flip), buffer.format)
             })
             .collect()
     }
@@ -2475,7 +2504,7 @@ impl PackRenderer {
             program.draw_buffers.clone(),
         );
         let attachments = self.attachments(&draw_buffers, false);
-        let depth = self.dh_depth.handle();
+        let depth = self.dh_depth.as_ref()?.handle();
         self.transition(encoder, &attachments, Some(depth), true);
         let mut pass = self.begin(device, encoder, attachments, Some(depth), self.extent);
         pass.set_pipeline(&pipeline);
@@ -2496,6 +2525,20 @@ impl PackRenderer {
     /// Eternal: whether the pack draws distant terrain (`dh_terrain`).
     pub fn has_distant(&self) -> bool {
         self.geometry.contains_key(&PackGeometry::Distant)
+    }
+
+    /// Eternal: makes distant terrain's depth (`dhDepthTex`) the first frame
+    /// distant terrain draws through the pack (`on`), before
+    /// [`Self::clear`] clears it. A screen-size D32 target (8 MB at 1080p,
+    /// 33 MB at 4K) a pack without `dh_terrain`, or with distant terrain
+    /// off, never needs. Turning distant terrain off keeps it until the next
+    /// resize or rebuild: a set made for it may still be in flight.
+    pub fn use_distant_depth(&mut self, device: &rhi::backend::Device, on: bool) {
+        let on = on && self.has_distant();
+        self.distant_depth_wanted = on;
+        if on && self.dh_depth.is_none() {
+            self.dh_depth = Some(create_depth(device, self.extent));
+        }
     }
 
     /// Eternal: the pack's depth after the chunks, for distant terrain's
@@ -2637,8 +2680,10 @@ impl PackRenderer {
         pass.end();
         if let Some(program) = self.program_ref(ProgramRef::Geometry(geometry)) {
             let (attachments, mut depth, _) = self.geometry_targets(program, geometry.shadow());
-            if geometry.distant() {
-                depth = self.dh_depth.handle();
+            if geometry.distant()
+                && let Some(dh_depth) = &self.dh_depth
+            {
+                depth = dh_depth.handle();
             }
             self.transition(encoder, &attachments, Some(depth), false);
         }
@@ -2770,12 +2815,7 @@ impl PackRenderer {
                     && buffer.mips > 1
                 {
                     let extent = buffer.size.extent(self.extent);
-                    make_mips(
-                        encoder,
-                        &buffer.textures[buffer.current],
-                        extent,
-                        buffer.mips,
-                    );
+                    make_mips(encoder, buffer.side(false), extent, buffer.mips);
                 }
             }
             // Writes go to each buffer's other texture, so the pass still
@@ -2821,7 +2861,7 @@ impl PackRenderer {
             }
             for b in written {
                 if let Some(buffer) = self.buffers.get_mut(&b) {
-                    buffer.current = 1 - buffer.current;
+                    buffer.current = (buffer.current + 1) % buffer.textures.len();
                 }
             }
         }
@@ -2860,8 +2900,15 @@ impl PackRenderer {
             return;
         }
         self.extent = extent;
-        for depth in [&mut self.depth, &mut self.depth_opaque, &mut self.dh_depth] {
+        for depth in [&mut self.depth, &mut self.depth_opaque] {
             std::mem::replace(depth, create_depth(device, extent)).destroy(device);
+        }
+        // Eternal: remade at the new size only while distant terrain draws.
+        if let Some(dh_depth) = self.dh_depth.take() {
+            dh_depth.destroy(device);
+        }
+        if self.distant_depth_wanted {
+            self.dh_depth = Some(create_depth(device, extent));
         }
         self.depth_key = next_depth_key();
         for buffer in self.buffers.values_mut() {
@@ -2935,10 +2982,12 @@ impl PackRenderer {
                 .map(|(group, _)| group),
         );
         self.distant_layout.destroy(device);
+        if let Some(dh_depth) = self.dh_depth.take() {
+            dh_depth.destroy(device);
+        }
         for texture in [
             &mut self.depth,
             &mut self.depth_opaque,
-            &mut self.dh_depth,
             &mut self.noise,
             &mut self.white,
             &mut self.zero_volume,

@@ -83,6 +83,11 @@ impl Renderer {
                     return false;
                 }
             };
+            // Eternal: an atlas built while no pack was selected has no
+            // LabPBR atlases yet; the pack binds them, so they come first.
+            if let Err(e) = self.atlas.ensure_pbr(&self.ctx.device) {
+                tracing::warn!("LabPBR atlases: {e}");
+            }
             match PackRenderer::with_programs(
                 &self.ctx.device,
                 files,
@@ -171,6 +176,9 @@ impl Renderer {
                 distant: pack_distant,
             },
         );
+        // Eternal: `dhDepthTex` gets its own target only while distant
+        // terrain draws through the pack.
+        pack.use_distant_depth(device, distant_on);
         pack.clear(encoder, sky.fog_color);
         self.moving_block_buffers
             .upload(device, frame, moving_blocks);
