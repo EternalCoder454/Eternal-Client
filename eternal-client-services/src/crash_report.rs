@@ -35,7 +35,13 @@ pub fn write(info: &std::panic::PanicHookInfo) {
     let now = chrono::Local::now();
     let name = format!("crash-{}-client.txt", now.format("%Y-%m-%d_%H.%M.%S"));
     let backtrace = std::backtrace::Backtrace::force_capture();
-    let log_tail = std::fs::read_to_string(game_dir.join("logs").join("latest.log"))
+    // Eternal: this game's own log (a second game writes `latest-<pid>`),
+    // and only its end: a days-long log read whole inside the panic hook
+    // could run out of memory there.
+    let log_path = crate::logging::log_file()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| game_dir.join("logs").join("latest.log"));
+    let log_tail = crate::logging::read_tail(&log_path, 512 * 1024)
         .map(|log| {
             let lines: Vec<&str> = log.lines().collect();
             lines[lines.len().saturating_sub(LOG_TAIL_LINES)..].join("\n")

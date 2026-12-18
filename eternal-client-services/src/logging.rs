@@ -27,11 +27,7 @@ pub fn init(log_dir: &Path, instance: Option<&str>) -> Option<WorkerGuard> {
     };
     // Eternal: a log file that can't be made (a read-only or unplugged
     // folder) leaves the console log alone; `rolling::never` panicked.
-    let file_appender = match tracing_appender::rolling::RollingFileAppender::builder()
-        .rotation(tracing_appender::rolling::Rotation::NEVER)
-        .filename_prefix(&file)
-        .build(log_dir)
-    {
+    let file_appender = match CappedLog::open(&log_dir.join(&file)) {
         Ok(appender) => appender,
         Err(e) => {
             eprintln!(
@@ -176,6 +172,72 @@ where
 
 const MAX_LOG_FILES: usize = 5;
 
+/// Eternal: the most one session's log holds. Days in a busy lobby log every
+/// chat line; the file grew to gigabytes and the next start read it whole.
+const MAX_LOG_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Eternal: the log file, emptied and started again (with a note) when it
+/// passes [`MAX_LOG_BYTES`]: the newest lines are the ones a report needs.
+/// Opened for appending, so a write after the trim lands at the start.
+struct CappedLog {
+    file: std::fs::File,
+    written: u64,
+}
+
+impl CappedLog {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        let written = file.metadata().map_or(0, |m| m.len());
+        Ok(Self { file, written })
+    }
+}
+
+impl std::io::Write for CappedLog {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.written + buf.len() as u64 > MAX_LOG_BYTES {
+            self.file.set_len(0)?;
+            let note = b"--- The log passed 256 MB; earlier lines were dropped ---\n";
+            self.file.write_all(note)?;
+            self.written = note.len() as u64;
+        }
+        let n = self.file.write(buf)?;
+        self.written += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Eternal: the last `max` bytes of `path`, from the first whole line,
+/// without reading the rest (a crash report wants only the end).
+pub(crate) fn read_tail(path: &Path, max: u64) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let start = len.saturating_sub(max);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::with_capacity((len - start) as usize);
+    file.read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(match (start, text.find('\n')) {
+        (0, _) | (_, None) => text.into_owned(),
+        (_, Some(i)) => text[i + 1..].to_owned(),
+    })
+}
+
+/// Eternal: the log file this game writes, for the crash report.
+pub(crate) fn log_file() -> Option<&'static Path> {
+    LOG_FILE.get().map(PathBuf::as_path)
+}
+
 fn rotate(log_dir: &Path) -> std::io::Result<()> {
     let latest = log_dir.join(LATEST_LOG);
     if !latest.exists() {
@@ -201,11 +263,12 @@ fn rotate(log_dir: &Path) -> std::io::Result<()> {
     let dest = log_dir.join(format!("{date}-{index}.log.gz"));
 
     let compress = || -> std::io::Result<()> {
-        let input = std::fs::read(&latest)?;
+        // Eternal: streamed, not read into memory whole.
+        let mut input = std::fs::File::open(&latest)?;
         let output_file = std::fs::File::create(&dest)?;
         let mut encoder =
             flate2::write::GzEncoder::new(output_file, flate2::Compression::default());
-        std::io::Write::write_all(&mut encoder, &input)?;
+        std::io::copy(&mut input, &mut encoder)?;
         encoder.finish().map_err(std::io::Error::other)?.sync_all()
     };
     if let Err(e) = compress() {
@@ -224,6 +287,26 @@ fn rotate(log_dir: &Path) -> std::io::Result<()> {
 }
 
 fn cleanup_old_logs(log_dir: &Path) {
+    // Eternal: a second game's `latest-<pid>.log` was never removed; one
+    // untouched for a week is from a game long gone.
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    for entry in std::fs::read_dir(log_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let pid_log = name
+            .strip_prefix("latest-")
+            .and_then(|rest| rest.strip_suffix(".log"))
+            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > week);
+        if pid_log && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     let mut gz_files: Vec<_> = std::fs::read_dir(log_dir)
         .into_iter()
         .flatten()
@@ -243,6 +326,30 @@ fn cleanup_old_logs(log_dir: &Path) {
 
     for entry in &gz_files[..gz_files.len() - MAX_LOG_FILES] {
         let _ = std::fs::remove_file(entry.path());
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn the_log_starts_again_past_its_cap_and_the_tail_reads_whole_lines() {
+        let dir = std::env::temp_dir().join(format!("eternal-log-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("latest.log");
+        let mut log = CappedLog::open(&path).unwrap();
+        log.written = MAX_LOG_BYTES - 4;
+        log.write_all(b"first line\n").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("--- The log passed"));
+        assert!(text.ends_with("first line\n"));
+        std::fs::write(&path, "aaaa\nbbbb\ncccc\n").unwrap();
+        assert_eq!(read_tail(&path, 8).unwrap(), "cccc\n");
+        assert_eq!(read_tail(&path, 100).unwrap(), "aaaa\nbbbb\ncccc\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
