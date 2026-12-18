@@ -33,26 +33,83 @@ pub use render_props::{FaceCover, MeshKind, RenderProps};
 use crate::block_shape::LocalBox;
 use crate::position::BlockPos;
 
-/// Compact per-state property map: `(key, value)` pairs sorted by key. States
-/// have at most ~10 properties, so binary search on a boxed slice beats a
-/// `HashMap` in both footprint and lookup cost.
-pub struct PropMap(Box<[(&'static str, &'static str)]>);
+/// One property of a block: its values in state-enumeration order, and how
+/// many consecutive state ids share each value.
+struct PropDef {
+    key: &'static str,
+    values: Vec<&'static str>,
+    stride: u32,
+}
+
+/// Eternal: a block's property layout, shared by all of its states, sorted by
+/// key. Every state of a block has the same keys, so a state only stores its
+/// offset within the block (vanilla `StateDefinition` likewise derives each
+/// state's values from one shared property list) instead of ~30k separate
+/// pair lists.
+struct PropLayout(Vec<PropDef>);
+
+/// The layout of blocks without properties.
+static EMPTY_PROP_LAYOUT: PropLayout = PropLayout(Vec::new());
+
+impl PropLayout {
+    /// `props` in state-enumeration order: the last property varies fastest
+    /// across consecutive state ids. Leaked: the table lives as long as the
+    /// process.
+    fn leak(props: Vec<(&'static str, Vec<&'static str>)>) -> &'static Self {
+        if props.is_empty() {
+            return &EMPTY_PROP_LAYOUT;
+        }
+        let mut stride: u32 = props.iter().map(|(_, vs)| vs.len() as u32).product();
+        let mut defs: Vec<PropDef> = props
+            .into_iter()
+            .map(|(key, values)| {
+                stride /= values.len() as u32;
+                PropDef {
+                    key,
+                    values,
+                    stride,
+                }
+            })
+            .collect();
+        defs.sort_unstable_by_key(|def| def.key);
+        Box::leak(Box::new(Self(defs)))
+    }
+}
+
+/// Compact per-state property map: a block's shared [`PropLayout`] plus the
+/// state's offset within the block. States have at most ~10 properties, so
+/// binary search on the sorted keys beats a `HashMap` in both footprint and
+/// lookup cost.
+pub struct PropMap {
+    layout: &'static PropLayout,
+    offset: u32,
+}
 
 impl PropMap {
-    pub fn from_pairs(mut pairs: Vec<(&'static str, &'static str)>) -> Self {
-        pairs.sort_unstable_by_key(|&(k, _)| k);
-        Self(pairs.into_boxed_slice())
+    /// A one-off map (tests, the unknown-state fallback); each call leaks its
+    /// own small layout, so table states share theirs per block instead.
+    pub fn from_pairs(pairs: Vec<(&'static str, &'static str)>) -> Self {
+        let props = pairs.into_iter().map(|(k, v)| (k, vec![v])).collect();
+        Self {
+            layout: PropLayout::leak(props),
+            offset: 0,
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<&'static str> {
-        self.0
-            .binary_search_by_key(&key, |&(k, _)| k)
+        let defs = &self.layout.0;
+        defs.binary_search_by_key(&key, |def| def.key)
             .ok()
-            .map(|i| self.0[i].1)
+            .map(|i| self.value(&defs[i]))
     }
 
+    /// Sorted by key.
     pub fn entries(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
-        self.0.iter().copied()
+        self.layout.0.iter().map(|def| (def.key, self.value(def)))
+    }
+
+    fn value(&self, def: &PropDef) -> &'static str {
+        def.values[(self.offset / def.stride) as usize % def.values.len()]
     }
 }
 
@@ -264,7 +321,8 @@ pub struct BlockStateData {
     /// Whether the collision/outline shape follows `getOffset(pos)`.
     pub collision_shape_uses_offset: bool,
     pub outline_shape_uses_offset: bool,
-    pub position_offset: Option<PositionOffset>,
+    /// Shared between states (few distinct values) to keep entries small.
+    pub position_offset: Option<&'static PositionOffset>,
     pub fluid: Fluid,
     pub light: LightProps,
     /// Vanilla `getPistonPushReaction`, from the per-version piston table.
@@ -852,6 +910,24 @@ fn build_table(data: &EmbeddedBlocks) -> Vec<BlockStateData> {
             .or_insert_with(|| Box::leak(Box::new(indices.map(|i| masks[i as usize]))))
     };
 
+    // Eternal: only a few distinct offsets exist (flowers, grass, bamboo...);
+    // sharing them keeps the 40-byte value out of every table entry.
+    let mut offsets: HashMap<(u8, u32, u32), &'static PositionOffset> = HashMap::new();
+    let mut shared_offset = |kind: PositionOffsetKind,
+                             max_horizontal: f32,
+                             max_vertical: f32|
+     -> &'static PositionOffset {
+        offsets
+            .entry((kind as u8, max_horizontal.to_bits(), max_vertical.to_bits()))
+            .or_insert_with(|| {
+                Box::leak(Box::new(PositionOffset::new(
+                    kind,
+                    max_horizontal,
+                    max_vertical,
+                )))
+            })
+    };
+
     let mut interner: HashSet<&'static str> = HashSet::new();
     let mut intern = |s: &str| -> &'static str {
         match interner.get(s) {
@@ -903,14 +979,9 @@ fn build_table(data: &EmbeddedBlocks) -> Vec<BlockStateData> {
 
         let count: u32 = props.iter().map(|(_, vs)| vs.len() as u32).product();
         let face_indices = light_face_indices(state_entry, count as usize);
+        let layout = PropLayout::leak(props);
         for offset in 0..count {
-            let mut pairs = Vec::with_capacity(props.len());
-            let mut stride = count;
-            for (key, values) in &props {
-                stride /= values.len() as u32;
-                pairs.push((*key, values[(offset / stride) as usize % values.len()]));
-            }
-            let properties = PropMap::from_pairs(pairs);
+            let properties = PropMap { layout, offset };
             let fluid = state_fluid(name, &properties);
             let i = offset as usize;
             let flag = |field: &Option<PerState<u8>>| field.as_ref().map(|f| f.get(i) != 0);
@@ -926,7 +997,7 @@ fn build_table(data: &EmbeddedBlocks) -> Vec<BlockStateData> {
                 value => panic!("{}: invalid position offset type {value}", block.name),
             }
             .map(|kind| {
-                PositionOffset::new(
+                shared_offset(
                     kind,
                     generated.max_horizontal.get(i),
                     generated.max_vertical.get(i),
