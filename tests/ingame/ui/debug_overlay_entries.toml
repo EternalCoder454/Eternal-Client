@@ -1,0 +1,215 @@
+# Eternal: the F3 overlay's lines, cards and graphs are Debug Options
+# entries. Hiding the network card and the frame rate graph leaves the other
+# cards stacked; a card set to Always stays with F3 closed. The Default
+# profile puts it all back.
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 30000
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+text = "network_card"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "search"
+
+# The row's OFF button.
+[[step]]
+cursor = [343, 93]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+# Closed and opened again, for a fresh search.
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+text = "frame_rate_graph"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+screenshot = "graph_row"
+
+# OFF for the graph too.
+[[step]]
+cursor = [343, 93]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "hidden"
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+text = "gpu_card"
+
+[[step]]
+wait_ms = 300
+
+# Always for the GPU card.
+[[step]]
+cursor = [463, 93]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "always"
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+# The Default profile.
+[[step]]
+cursor_to_button = "Default profile"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 300
+
+[[step]]
+key_down = { key = "key.keyboard.f3" }
+
+[[step]]
+press = { key = "key.keyboard.f6" }
+
+[[step]]
+key_up = { key = "key.keyboard.f3" }
+
+[[step]]
+expect = { menu = "none" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+wait_ms = 500
+
+[[step]]
+screenshot = "restored"
+
+[[step]]
+press = { key = "key.keyboard.f3" }

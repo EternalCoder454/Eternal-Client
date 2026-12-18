@@ -4,6 +4,10 @@
 //!
 //! TODO: only the FPS entry is an entry so far; the overlay's other lines
 //! move onto entries one at a time.
+//!
+//! Eternal: each line, card and graph of the F3 overlay is an entry too
+//! ([`OVERLAY_ENTRIES`]), shown with F3 unless set otherwise, so players
+//! can hide what they don't use or keep a card on screen without F3.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -45,7 +49,7 @@ impl DebugProfile {
     /// `DebugScreenEntries.PROFILES`, ids Pomme has no entry for yet included
     /// so a saved profile keeps them.
     fn statuses(self) -> HashMap<String, DebugEntryStatus> {
-        use DebugEntryStatus::{AlwaysOn, InOverlay};
+        use DebugEntryStatus::{AlwaysOn, InOverlay, Never};
         let pairs: &[(&str, DebugEntryStatus)] = match self {
             Self::Default => &[
                 ("minecraft:3d_crosshair", InOverlay),
@@ -64,6 +68,18 @@ impl DebugProfile {
                 ("minecraft:gpu_utilization", InOverlay),
                 ("minecraft:memory", InOverlay),
                 ("minecraft:simple_performance_impactors", InOverlay),
+                // Eternal: the overlay keeps its performance cards.
+                (CLIENT_NAME.id, Never),
+                (POSITION.id, Never),
+                (BLOCK.id, Never),
+                (CHUNK.id, Never),
+                (FACING.id, Never),
+                (LOOKING_AT.id, Never),
+                (TARGETED_ENTITY.id, Never),
+                (DIFFICULTY.id, Never),
+                (DISPLAY.id, Never),
+                (NETWORK_CARD.id, Never),
+                (ENTITIES_CARD.id, Never),
             ],
         };
         pairs
@@ -77,12 +93,15 @@ impl DebugProfile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DebugEntryCategory {
     ScreenText,
+    /// Eternal: the F3 overlay's lines, cards and graphs.
+    Overlay,
 }
 
 impl DebugEntryCategory {
     pub fn label(self) -> &'static str {
         match self {
             Self::ScreenText => "Debug Screen Text",
+            Self::Overlay => "Eternal Overlay",
         }
     }
 }
@@ -94,6 +113,10 @@ pub struct DebugEntry {
     pub category: DebugEntryCategory,
     /// `DebugScreenEntry.isAllowed`: shown with reduced debug info too.
     allowed_when_reduced: bool,
+    /// Eternal: its status when nothing is saved for it. Vanilla's entries
+    /// are off; the overlay's show with F3, so a saved file from before they
+    /// existed keeps the overlay as it was.
+    default: DebugEntryStatus,
 }
 
 impl DebugEntry {
@@ -111,6 +134,7 @@ pub const FPS: DebugEntry = DebugEntry {
     id: "minecraft:fps",
     category: DebugEntryCategory::ScreenText,
     allowed_when_reduced: true,
+    default: DebugEntryStatus::Never,
 };
 
 /// Pomme-only: the frame rate of the slowest 1% and 0.1% of frames.
@@ -118,9 +142,73 @@ pub const FRAME_TIME_LOWS: DebugEntry = DebugEntry {
     id: "pomme:frame_time_lows",
     category: DebugEntryCategory::ScreenText,
     allowed_when_reduced: true,
+    default: DebugEntryStatus::Never,
 };
 
-pub const ENTRIES: [DebugEntry; 2] = [FPS, FRAME_TIME_LOWS];
+/// Eternal: an entry of the F3 overlay.
+const fn overlay(id: &'static str, allowed_when_reduced: bool) -> DebugEntry {
+    DebugEntry {
+        id,
+        category: DebugEntryCategory::Overlay,
+        allowed_when_reduced,
+        default: DebugEntryStatus::InOverlay,
+    }
+}
+
+/// Eternal: the overlay's lines, top left.
+pub const CLIENT_NAME: DebugEntry = overlay("eternal:client_name", true);
+pub const POSITION: DebugEntry = overlay("eternal:position", false);
+pub const BLOCK: DebugEntry = overlay("eternal:block", false);
+pub const CHUNK: DebugEntry = overlay("eternal:chunk", false);
+pub const FACING: DebugEntry = overlay("eternal:facing", false);
+pub const LOOKING_AT: DebugEntry = overlay("eternal:looking_at", false);
+pub const TARGETED_ENTITY: DebugEntry = overlay("eternal:targeted_entity", false);
+pub const CHUNKS: DebugEntry = overlay("eternal:chunks", true);
+pub const DIFFICULTY: DebugEntry = overlay("eternal:difficulty", true);
+pub const CPU: DebugEntry = overlay("eternal:cpu", true);
+pub const DISPLAY: DebugEntry = overlay("eternal:display", true);
+/// Eternal: the overlay's cards and what's drawn in them.
+pub const GPU_CARD: DebugEntry = overlay("eternal:gpu_card", true);
+pub const MEMORY_CARD: DebugEntry = overlay("eternal:memory_card", true);
+pub const FRAME_RATE_CARD: DebugEntry = overlay("eternal:frame_rate_card", true);
+pub const FRAME_RATE_GRAPH: DebugEntry = overlay("eternal:frame_rate_graph", true);
+pub const USAGE_BARS: DebugEntry = overlay("eternal:usage_bars", true);
+pub const NETWORK_CARD: DebugEntry = overlay("eternal:network_card", true);
+pub const ENTITIES_CARD: DebugEntry = overlay("eternal:entities_card", true);
+pub const GPU_DETAIL_CARD: DebugEntry = overlay("eternal:gpu_detail_card", true);
+
+pub const OVERLAY_ENTRIES: [DebugEntry; 19] = [
+    CLIENT_NAME,
+    POSITION,
+    BLOCK,
+    CHUNK,
+    FACING,
+    LOOKING_AT,
+    TARGETED_ENTITY,
+    CHUNKS,
+    DIFFICULTY,
+    CPU,
+    DISPLAY,
+    GPU_CARD,
+    MEMORY_CARD,
+    FRAME_RATE_CARD,
+    FRAME_RATE_GRAPH,
+    USAGE_BARS,
+    NETWORK_CARD,
+    ENTITIES_CARD,
+    GPU_DETAIL_CARD,
+];
+
+pub const ENTRIES: [DebugEntry; 21] = {
+    let mut all = [FPS; 21];
+    all[1] = FRAME_TIME_LOWS;
+    let mut i = 0;
+    while i < OVERLAY_ENTRIES.len() {
+        all[i + 2] = OVERLAY_ENTRIES[i];
+        i += 1;
+    }
+    all
+};
 
 fn entry(id: &str) -> Option<DebugEntry> {
     ENTRIES.into_iter().find(|entry| entry.id == id)
@@ -220,7 +308,32 @@ impl DebugEntries {
         self.statuses
             .get(id)
             .copied()
-            .unwrap_or(DebugEntryStatus::Never)
+            .unwrap_or_else(|| entry(id).map_or(DebugEntryStatus::Never, |entry| entry.default))
+    }
+
+    /// Eternal: whether an overlay entry shows now. The bars and the graph
+    /// draw inside their cards, so they show wherever the card does unless
+    /// turned off.
+    pub fn shows(
+        &self,
+        entry: DebugEntry,
+        overlay_visible: bool,
+        reduced_debug_info: bool,
+    ) -> bool {
+        let part = entry == USAGE_BARS || entry == FRAME_RATE_GRAPH;
+        entry.is_allowed(reduced_debug_info)
+            && match self.status(entry.id) {
+                DebugEntryStatus::AlwaysOn => true,
+                DebugEntryStatus::InOverlay => overlay_visible || part,
+                DebugEntryStatus::Never => false,
+            }
+    }
+
+    /// Eternal: whether any overlay entry shows with F3 closed.
+    pub fn any_overlay_always_on(&self) -> bool {
+        OVERLAY_ENTRIES
+            .iter()
+            .any(|entry| self.status(entry.id) == DebugEntryStatus::AlwaysOn)
     }
 
     pub fn set_status(&mut self, id: &str, status: DebugEntryStatus) {
@@ -243,6 +356,8 @@ impl DebugEntries {
                     || overlay_visible && status == DebugEntryStatus::InOverlay
             })
             .filter_map(|(id, _)| entry(id))
+            // Eternal: the overlay draws its own entries.
+            .filter(|entry| entry.category == DebugEntryCategory::ScreenText)
             .filter(|entry| entry.is_allowed(reduced_debug_info))
             .collect();
         enabled.sort_by_key(|entry| identifier_order(entry.id));
@@ -511,6 +626,53 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Eternal: the overlay's entries show with F3 unless set otherwise, a
+    /// file saved before they existed included, and can be hidden or kept
+    /// on screen without F3.
+    #[test]
+    fn overlay_entries_show_with_f3_until_set() {
+        let dir = eternal_resources::test_util::test_temp_dir("debug_entries_overlay");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("debug-profile.json"),
+            r#"{"custom":{"minecraft:fps":"inOverlay"}}"#,
+        )
+        .unwrap();
+        let mut list = DebugEntries::load(&dir);
+        for entry in OVERLAY_ENTRIES {
+            assert!(list.shows(entry, true, false), "{}", entry.id);
+            let part = entry == USAGE_BARS || entry == FRAME_RATE_GRAPH;
+            assert_eq!(list.shows(entry, false, false), part, "{}", entry.id);
+        }
+        assert!(!list.any_overlay_always_on());
+        // The overlay draws its own: none join vanilla's columns.
+        assert_eq!(list.currently_enabled(true, false), [FPS]);
+
+        list.set_status(NETWORK_CARD.id, DebugEntryStatus::Never);
+        list.set_status(FRAME_RATE_CARD.id, DebugEntryStatus::AlwaysOn);
+        let reloaded = DebugEntries::load(&dir);
+        assert!(!reloaded.shows(NETWORK_CARD, true, false));
+        assert!(reloaded.shows(FRAME_RATE_CARD, false, false));
+        assert!(reloaded.any_overlay_always_on());
+        assert!(!reloaded.shows(POSITION, true, true), "reduced debug info");
+
+        list.load_profile(DebugProfile::Performance);
+        assert!(!list.shows(POSITION, true, false));
+        assert!(list.shows(GPU_CARD, true, false));
+        assert!(list.shows(FRAME_RATE_GRAPH, true, false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_entry_is_listed_once() {
+        let mut ids: Vec<&str> = ENTRIES.iter().map(|entry| entry.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), ENTRIES.len());
+        // gpu, memory, frame rate, network, entities, gpu detail.
+        assert_eq!(options_list("card").len(), 6);
+    }
+
     #[test]
     fn an_unreadable_file_resets_to_the_default_profile() {
         let dir = eternal_resources::test_util::test_temp_dir("debug_entries_bad");
@@ -562,7 +724,8 @@ mod tests {
 
     #[test]
     fn the_options_list_filters_by_path() {
-        assert_eq!(options_list(""), [FPS, FRAME_TIME_LOWS]);
+        assert_eq!(options_list("").len(), ENTRIES.len());
+        assert_eq!(options_list("")[..2], [FPS, FRAME_TIME_LOWS]);
         assert_eq!(options_list("low"), [FRAME_TIME_LOWS]);
         assert!(options_list("minecraft").is_empty());
     }

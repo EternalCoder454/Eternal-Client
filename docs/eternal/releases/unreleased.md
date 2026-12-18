@@ -1,3 +1,4 @@
 - **Settings apply everywhere by default.** Per-server settings is now off unless you turn it on, so turning distant terrain off on one server no longer leaves it on everywhere else.
 - **Less memory while travelling with distant terrain on:** its cache of saved terrain is capped at 16 MB instead of growing to about 75 MB.
 - **F3:** GPU passes and video memory share one compact card, and the VRAM line shows your card's full size when other programs are using part of it.
+- **Customise F3:** every line, card, usage bar and the frame rate graph of the F3 overlay is listed under "Eternal Overlay" in Debug Options (F3 + F6). Set each to Off, In Overlay or Always (Always keeps it on screen with F3 closed). The Performance profile keeps only the GPU, memory and frame rate cards.

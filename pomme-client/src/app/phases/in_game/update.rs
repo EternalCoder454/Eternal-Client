@@ -1038,12 +1038,15 @@ pub fn update_game(
         debug_entries::push_debug_columns(&mut elements, &debug, sw, sh, gs, &|t, s| {
             gfx.renderer.menu_text_width(t, s)
         });
-        if game.show_debug {
+        // Eternal: with F3 closed, only for the entries set to Always.
+        if game.show_debug || core.menu.debug_entries.any_overlay_always_on() {
             let overlay = eternal_debug_overlay(core, game, gfx);
             eternal_gui::mark(&elements, "debug.eternal");
+            let shows = |entry| core.menu.debug_entries.shows(entry, game.show_debug, false);
             eternal_client_core::ui::eternal_debug::push(
                 &mut elements,
                 &overlay,
+                &shows,
                 sw,
                 sh,
                 gs,

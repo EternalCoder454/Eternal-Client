@@ -12,6 +12,7 @@ use eternal_text::text_span::TextSpan;
 use glam::DVec3;
 
 use crate::ui::common;
+use crate::ui::debug_entries::{self as entries, DebugEntry};
 
 /// The card width, in GUI pixels.
 const CARD_W: f32 = 170.0;
@@ -136,10 +137,12 @@ pub struct Overlay<'a> {
     pub vram_by_name: Vec<(String, u64)>,
 }
 
-/// Lays the screen out.
+/// Lays the screen out: the lines, cards and graphs `shows` lets through
+/// (the Debug Options screen's Eternal Overlay entries).
 pub fn push(
     elements: &mut Vec<MenuElement>,
     overlay: &Overlay<'_>,
+    shows: &dyn Fn(DebugEntry) -> bool,
     screen_w: f32,
     screen_h: f32,
     gs: f32,
@@ -149,30 +152,42 @@ pub fn push(
         elements,
         gs,
         text_width,
+        bars: shows(entries::USAGE_BARS),
     };
     let system = system_stats();
-    ui.location(overlay, &system);
+    ui.location(overlay, &system, shows);
 
+    // Cards stack from the top right in this order, skipping hidden ones.
     let mut y = MARGIN;
     let x = screen_w / gs - MARGIN - CARD_W;
-    y += ui.gpu_card(x, y, overlay) + GAP;
-    y += ui.memory_card(x, y, &system) + GAP;
-    y += ui.fps_card(x, y, overlay) + GAP;
-    y += ui.network_card(x, y, &overlay.network) + GAP;
+    if shows(entries::GPU_CARD) {
+        y += ui.gpu_card(x, y, overlay) + GAP;
+    }
+    if shows(entries::MEMORY_CARD) {
+        y += ui.memory_card(x, y, &system) + GAP;
+    }
+    if shows(entries::FRAME_RATE_CARD) {
+        y += ui.fps_card(x, y, overlay, shows(entries::FRAME_RATE_GRAPH)) + GAP;
+    }
+    if shows(entries::NETWORK_CARD) {
+        y += ui.network_card(x, y, &overlay.network) + GAP;
+    }
 
     // Eternal: what each GPU pass and each part of video memory costs, in a
     // second column when the window is wide enough to keep it off the text
     // top left.
-    if screen_w / gs >= 2.0 * CARD_W + 280.0 {
+    if shows(entries::GPU_DETAIL_CARD) && screen_w / gs >= 2.0 * CARD_W + 280.0 {
         let x2 = x - CARD_W - GAP;
         ui.detail_card(x2, MARGIN, &overlay.gpu_passes, &overlay.vram_by_name);
     }
 
     // Bottom right, under the others, unless the window is too short to
     // keep them apart.
-    let h = ui.entities_height();
-    let entities_y = (screen_h / gs - MARGIN - h).max(y);
-    ui.entities_card(x, entities_y, &overlay.entities);
+    if shows(entries::ENTITIES_CARD) {
+        let h = ui.entities_height();
+        let entities_y = (screen_h / gs - MARGIN - h).max(y);
+        ui.entities_card(x, entities_y, &overlay.entities);
+    }
 }
 
 /// Draws in GUI pixels.
@@ -180,6 +195,8 @@ struct Painter<'a, 'b> {
     elements: &'a mut Vec<MenuElement>,
     gs: f32,
     text_width: common::TextWidthFn<'b>,
+    /// Whether the GPU and memory cards draw their usage bars.
+    bars: bool,
 }
 
 impl Painter<'_, '_> {
@@ -255,6 +272,13 @@ impl Painter<'_, '_> {
         self.rect(x, y, fill, BAR_H, 1.0, rgba(color, 1.0));
     }
 
+    /// A card's usage bar, unless bars are hidden.
+    fn usage_bar(&mut self, x: f32, y: f32, w: f32, frac: f32, color: u32) {
+        if self.bars {
+            self.bar(x, y, w, frac, color);
+        }
+    }
+
     /// The card's backing and title; returns where its rows start.
     fn card(&mut self, x: f32, y: f32, h: f32, title: &str, accent: u32) -> f32 {
         self.rect(x, y, CARD_W, h, 3.0, CARD_BG);
@@ -282,54 +306,83 @@ impl Painter<'_, '_> {
         );
     }
 
-    fn location(&mut self, overlay: &Overlay<'_>, system: &SystemStats) {
+    fn location(
+        &mut self,
+        overlay: &Overlay<'_>,
+        system: &SystemStats,
+        shows: &dyn Fn(DebugEntry) -> bool,
+    ) {
         let l = &overlay.location;
         let p = l.position;
         let block = p.floor().as_ivec3();
         let (cx, cz) = (block.x.div_euclid(16), block.z.div_euclid(16));
-        let mut lines: Vec<Vec<(String, u32)>> = vec![
-            vec![(crate::APP_NAME.to_owned(), ACCENT_GPU)],
-            kv("XYZ", format!("{:.3} / {:.3} / {:.3}", p.x, p.y, p.z)),
-            kv("Block", format!("{} {} {}", block.x, block.y, block.z)),
-            kv(
+        let mut lines: Vec<Vec<(String, u32)>> = Vec::new();
+        if shows(entries::CLIENT_NAME) {
+            lines.push(vec![(crate::APP_NAME.to_owned(), ACCENT_GPU)]);
+        }
+        if shows(entries::POSITION) {
+            lines.push(kv("XYZ", format!("{:.3} / {:.3} / {:.3}", p.x, p.y, p.z)));
+        }
+        if shows(entries::BLOCK) {
+            lines.push(kv("Block", format!("{} {} {}", block.x, block.y, block.z)));
+        }
+        if shows(entries::CHUNK) {
+            lines.push(kv(
                 "Chunk",
                 format!(
                     "{} {} in {cx} {cz}",
                     block.x.rem_euclid(16),
                     block.z.rem_euclid(16)
                 ),
-            ),
-            kv("Facing", facing(l.y_rot_deg, l.x_rot_deg)),
-        ];
-        if let Some((at, id, props)) = &l.target {
+            ));
+        }
+        if shows(entries::FACING) {
+            lines.push(kv("Facing", facing(l.y_rot_deg, l.x_rot_deg)));
+        }
+        if let Some((at, id, props)) = &l.target
+            && shows(entries::LOOKING_AT)
+        {
             lines.push(kv("Looking at", format!("{} {} {}", at.x, at.y, at.z)));
             lines.push(vec![(format!("  {id}"), VALUE)]);
             lines.extend(props.iter().map(|p| vec![(format!("  {p}"), LABEL)]));
         }
-        if let Some((at, id)) = &l.target_entity {
+        if let Some((at, id)) = &l.target_entity
+            && shows(entries::TARGETED_ENTITY)
+        {
             lines.push(kv(
                 "Targeted Entity",
                 format!("{:.2}, {:.2}, {:.2}", at.x, at.y, at.z),
             ));
             lines.push(vec![(format!("  {id}"), VALUE)]);
         }
-        lines.push(kv(
-            "Chunks",
-            format!(
-                "{} loaded, {} sections drawn",
-                l.chunks_loaded, l.sections_drawn
-            ),
-        ));
-        if let Some(difficulty) = &l.difficulty {
+        if shows(entries::CHUNKS) {
+            lines.push(kv(
+                "Chunks",
+                format!(
+                    "{} loaded, {} sections drawn",
+                    l.chunks_loaded, l.sections_drawn
+                ),
+            ));
+        }
+        if let Some(difficulty) = &l.difficulty
+            && shows(entries::DIFFICULTY)
+        {
             lines.push(kv("Difficulty", difficulty.clone()));
         }
-        if let Some(cpu) = &system.cpu {
+        if let Some(cpu) = &system.cpu
+            && shows(entries::CPU)
+        {
             lines.push(kv("CPU", cpu.clone()));
         }
-        lines.push(kv(
-            "Display",
-            format!("{}x{}", overlay.screen.0, overlay.screen.1),
-        ));
+        if shows(entries::DISPLAY) {
+            lines.push(kv(
+                "Display",
+                format!("{}x{}", overlay.screen.0, overlay.screen.1),
+            ));
+        }
+        if lines.is_empty() {
+            return;
+        }
 
         let widest = lines
             .iter()
@@ -342,8 +395,13 @@ impl Painter<'_, '_> {
         }
     }
 
+    /// The room a card's usage bar takes, none when bars are hidden.
+    fn bar_room(&self) -> f32 {
+        if self.bars { 2.0 + BAR_H + 2.0 } else { 0.0 }
+    }
+
     fn gpu_card(&mut self, x: f32, y: f32, o: &Overlay<'_>) -> f32 {
-        let h = PAD * 2.0 + LINE * 5.0 + 2.0 + BAR_H + 2.0;
+        let h = PAD * 2.0 + LINE * 5.0 + self.bar_room();
         let mut ry = self.card(x, y, h, "GPU", ACCENT_GPU);
         let name = self.fit(o.gpu_name, CARD_W - 2.0 * PAD);
         self.text(x + PAD, ry, vec![(name, VALUE)]);
@@ -369,7 +427,7 @@ impl Painter<'_, '_> {
                     format!("{} / {}", gib_bare(used), gib(total))
                 };
                 self.row(x, ry, "VRAM", &text, load_color(frac));
-                self.bar(
+                self.usage_bar(
                     x + PAD,
                     ry + LINE,
                     CARD_W - 2.0 * PAD,
@@ -383,7 +441,7 @@ impl Painter<'_, '_> {
     }
 
     fn memory_card(&mut self, x: f32, y: f32, system: &SystemStats) -> f32 {
-        let h = PAD * 2.0 + LINE * 3.0 + 2.0 + BAR_H + 2.0;
+        let h = PAD * 2.0 + LINE * 3.0 + self.bar_room();
         let mut ry = self.card(x, y, h, "MEMORY", ACCENT_RAM);
         match system.game_bytes {
             // Eternal: Windows also counts what the game alone committed,
@@ -412,7 +470,7 @@ impl Painter<'_, '_> {
                     &format!("{} / {}", gib_bare(used), gib(total)),
                     load_color(frac),
                 );
-                self.bar(
+                self.usage_bar(
                     x + PAD,
                     ry + LINE,
                     CARD_W - 2.0 * PAD,
@@ -425,11 +483,12 @@ impl Painter<'_, '_> {
         h
     }
 
-    fn fps_card(&mut self, x: f32, y: f32, o: &Overlay<'_>) -> f32 {
+    fn fps_card(&mut self, x: f32, y: f32, o: &Overlay<'_>, graph: bool) -> f32 {
         const GRAPH_H: f32 = 18.0;
         // Eternal: title row + three rows + graph + padding (the graph used to
         // run past the card's bottom edge).
-        let h = PAD + LINE + 2.0 + LINE * 3.0 + 2.0 + GRAPH_H + PAD;
+        let graph_room = if graph { 2.0 + GRAPH_H } else { 0.0 };
+        let h = PAD + LINE + 2.0 + LINE * 3.0 + graph_room + PAD;
         let mut ry = self.card(x, y, h, "FRAME RATE", ACCENT_FPS);
         let history = o.fps_history;
         let (min, max, avg) = if history.is_empty() {
@@ -462,6 +521,9 @@ impl Painter<'_, '_> {
             fps_color(o.one_percent_low as f32 / target),
         );
         ry += LINE;
+        if !graph {
+            return h;
+        }
         // The last minute, a column a second, scaled to the highest.
         let gx = x + PAD;
         let gw = CARD_W - 2.0 * PAD;
