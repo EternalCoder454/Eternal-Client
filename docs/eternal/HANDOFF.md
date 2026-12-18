@@ -246,6 +246,15 @@ Done, each with its test or switch:
   voice.json, zoom.json, chat history, settings profiles (index rebuilt
   from files), log rotation. Left: launcher.json (two toggles and the
   selected account; low harm).
+- Hostile server data (after 0.1.15): an audit traced server-reachable
+  panics, hangs and huge allocations from the packet read. Fixed: NBT
+  lists of tag 0 refused (vanilla ListTag), text visits budgeted
+  (nested `%1$s` translations), dimension height/min_y checked as
+  vanilla DimensionType, particles per packet capped, command tree usage
+  depth capped, parse visits budgeted and validation made linear (Kahn),
+  block entity coordinates wrap, network threads 8 MiB stacks. Checked
+  safe: frame and decompression caps, Reader lengths, palettes, maps,
+  containers, merchants, chat signatures.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
