@@ -409,6 +409,157 @@ async fn sign_in(http: &reqwest::Client, url: &str, account: &Account) -> Result
     Ok(verified.token)
 }
 
+/// An HTTP proxy: where it listens and its `user:password`, if any.
+#[derive(Debug, PartialEq)]
+struct Proxy {
+    host: String,
+    port: u16,
+    auth: Option<String>,
+}
+
+/// Eternal: the proxy for `host` from `HTTPS_PROXY` or `ALL_PROXY` (either
+/// case), as reqwest reads them for sign-in, unless `NO_PROXY` covers it.
+/// Only `http://` proxies (or a bare `host:port`); SOCKS isn't tunnelled.
+fn proxy_for(host: &str, var: &dyn Fn(&str) -> Option<String>) -> Option<Proxy> {
+    let get = |name: &str| var(name).or_else(|| var(&name.to_ascii_lowercase()));
+    let no_proxy = get("NO_PROXY").unwrap_or_default();
+    let host = host.to_ascii_lowercase();
+    let excluded = no_proxy.split(',').map(str::trim).any(|n| {
+        let n = n.trim_start_matches('.').to_ascii_lowercase();
+        n == "*" || (!n.is_empty() && (host == n || host.ends_with(&format!(".{n}"))))
+    });
+    if excluded {
+        return None;
+    }
+    let raw = get("HTTPS_PROXY")
+        .or_else(|| get("ALL_PROXY"))
+        .filter(|v| !v.trim().is_empty())?;
+    let rest = match raw.trim().split_once("://") {
+        Some(("http" | "HTTP", rest)) => rest,
+        Some(_) => return None,
+        None => raw.trim(),
+    };
+    let rest = rest.split('/').next().unwrap_or(rest);
+    let (auth, addr) = match rest.rsplit_once('@') {
+        Some((auth, addr)) => (Some(auth.to_owned()), addr),
+        None => (None, rest),
+    };
+    let (host, port) = match addr.rsplit_once(':') {
+        Some((h, p)) if !h.ends_with(']') || h.starts_with('[') => (h, p.parse().ok()?),
+        _ => (addr, 80),
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    (!host.is_empty()).then(|| Proxy {
+        host: host.to_owned(),
+        port,
+        auth,
+    })
+}
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Eternal: the Friends websocket, through an HTTP proxy's `CONNECT` tunnel
+/// when one is set (a school or office network that allows only it).
+async fn connect_ws(
+    req: tokio_tungstenite::tungstenite::handshake::client::Request,
+) -> Result<
+    (
+        Ws,
+        tokio_tungstenite::tungstenite::handshake::client::Response,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
+    let uri = req.uri().clone();
+    let host = uri.host().unwrap_or_default().to_owned();
+    let port = uri
+        .port_u16()
+        .unwrap_or(if uri.scheme_str() == Some("wss") {
+            443
+        } else {
+            80
+        });
+    match proxy_for(&host, &|name| std::env::var(name).ok()) {
+        Some(proxy) => connect_ws_via(req, &host, port, &proxy).await,
+        None => tokio_tungstenite::connect_async_tls_with_config(req, None, false, tls()).await,
+    }
+}
+
+/// The websocket through `proxy`'s `CONNECT` tunnel to `host:port`.
+async fn connect_ws_via(
+    req: tokio_tungstenite::tungstenite::handshake::client::Request,
+    host: &str,
+    port: u16,
+    proxy: &Proxy,
+) -> Result<
+    (
+        Ws,
+        tokio_tungstenite::tungstenite::handshake::client::Response,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_tungstenite::tungstenite::Error;
+    let io = |what: &str| Error::Io(std::io::Error::other(what.to_owned()));
+    let mut stream = tokio::net::TcpStream::connect((proxy.host.as_str(), proxy.port)).await?;
+    let mut ask = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
+    if let Some(auth) = &proxy.auth {
+        use base64::Engine;
+        let auth = percent_decode(auth);
+        ask.push_str(&format!(
+            "Proxy-Authorization: Basic {}\r\n",
+            base64::engine::general_purpose::STANDARD.encode(auth)
+        ));
+    }
+    ask.push_str("\r\n");
+    stream.write_all(ask.as_bytes()).await?;
+    // The proxy's answer, up to its blank line; read a byte at a time so
+    // nothing of the tunnel is taken.
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        if answer.len() > 8192 {
+            return Err(io("the proxy's answer is too long"));
+        }
+        let mut byte = [0u8];
+        if stream.read(&mut byte).await? == 0 {
+            return Err(io("the proxy closed the connection"));
+        }
+        answer.push(byte[0]);
+    }
+    let status = String::from_utf8_lossy(&answer);
+    let ok = status
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .is_some_and(|code| code == "200");
+    if !ok {
+        let line = status.lines().next().unwrap_or_default().to_owned();
+        return Err(io(&format!("the proxy refused the tunnel: {line}")));
+    }
+    tokio_tungstenite::client_async_tls_with_config(req, stream, None, tls()).await
+}
+
+/// `%XX` escapes in a proxy's `user:password`, as URLs carry them.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn tls() -> Option<tokio_tungstenite::Connector> {
     use rustls_platform_verifier::ConfigVerifierExt;
     rustls::ClientConfig::with_platform_verifier()
@@ -462,19 +613,16 @@ async fn run(
                     }
                     // Eternal: bounded, so a network that swallows the
                     // connection can't leave Friends on "Loading" forever.
-                    let connected = tokio::time::timeout(
-                        Duration::from_secs(15),
-                        tokio_tungstenite::connect_async_tls_with_config(req, None, false, tls()),
-                    )
-                    .await
-                    .unwrap_or_else(|_| {
-                        Err(tokio_tungstenite::tungstenite::Error::Io(
-                            std::io::Error::new(
-                                std::io::ErrorKind::TimedOut,
-                                "the connection timed out",
-                            ),
-                        ))
-                    });
+                    let connected = tokio::time::timeout(Duration::from_secs(15), connect_ws(req))
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(tokio_tungstenite::tungstenite::Error::Io(
+                                std::io::Error::new(
+                                    std::io::ErrorKind::TimedOut,
+                                    "the connection timed out",
+                                ),
+                            ))
+                        });
                     match connected {
                         Ok((ws, _)) => {
                             backoff = Duration::from_secs(1);
@@ -558,6 +706,96 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_websocket_goes_through_the_proxy_tunnel() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut ask = Vec::new();
+            while !ask.ends_with(b"\r\n\r\n") {
+                let mut b = [0u8];
+                sock.read_exact(&mut b).await.unwrap();
+                ask.push(b[0]);
+            }
+            let ask = String::from_utf8(ask).unwrap();
+            assert!(
+                ask.starts_with("CONNECT friends.example:443 HTTP/1.1\r\n"),
+                "{ask}"
+            );
+            assert!(
+                ask.contains("Proxy-Authorization: Basic dUB4OnA=\r\n"),
+                "{ask}"
+            );
+            sock.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .await
+                .unwrap();
+            // The far end, here on the same socket: a plain websocket.
+            let mut ws = tokio_tungstenite::accept_async(sock).await.unwrap();
+            ws.send(Message::text("hello")).await.unwrap();
+        });
+        let req = "ws://friends.example:443/v1/ws"
+            .into_client_request()
+            .unwrap();
+        let proxy = Proxy {
+            host: "127.0.0.1".into(),
+            port,
+            auth: Some("u%40x:p".into()),
+        };
+        let (mut ws, _) = connect_ws_via(req, "friends.example", 443, &proxy)
+            .await
+            .unwrap();
+        let first = ws.next().await.unwrap().unwrap();
+        assert_eq!(first.into_text().unwrap().as_str(), "hello");
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn the_websocket_takes_the_https_proxy() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        let host = "friends.eterneon.net";
+        assert_eq!(proxy_for(host, &env(&[])), None);
+        assert_eq!(
+            proxy_for(
+                host,
+                &env(&[("https_proxy", "http://u%40x:p@proxy.lan:3128/")])
+            ),
+            Some(Proxy {
+                host: "proxy.lan".into(),
+                port: 3128,
+                auth: Some("u%40x:p".into()),
+            })
+        );
+        assert_eq!(
+            proxy_for(host, &env(&[("ALL_PROXY", "10.0.0.1:8080")])).map(|p| p.port),
+            Some(8080)
+        );
+        assert_eq!(
+            proxy_for(
+                host,
+                &env(&[
+                    ("HTTPS_PROXY", "http://p:1"),
+                    ("NO_PROXY", "localhost,.eterneon.net")
+                ])
+            ),
+            None
+        );
+        assert_eq!(
+            proxy_for(host, &env(&[("HTTPS_PROXY", "socks5://p:1")])),
+            None
+        );
+        assert_eq!(percent_decode("u%40x:p%3"), "u@x:p%3");
+    }
 
     #[test]
     fn tests_reach_no_server_without_a_url() {
