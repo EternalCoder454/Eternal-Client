@@ -12,7 +12,15 @@ pub enum IncludeError {
     Missing { from: String, path: String },
     #[error("{0}: includes nest too deep")]
     TooDeep(String),
+    /// Eternal: a file included twice per level doubles each level, so 32
+    /// levels made four billion copies.
+    #[error("{0}: includes expand past {MAX_EXPANDED} bytes")]
+    TooLarge(String),
 }
+
+/// Eternal: the most source one program may expand to. Large real packs
+/// expand to a few hundred kilobytes.
+const MAX_EXPANDED: usize = 16 << 20;
 
 /// `path`'s source with every `#include` replaced by the file's contents.
 pub fn expand(source: &PackSource, path: &str) -> Result<String, IncludeError> {
@@ -36,6 +44,9 @@ fn expand_into(
         return Err(IncludeError::TooDeep(path.into()));
     }
     for line in text.lines() {
+        if out.len() > MAX_EXPANDED {
+            return Err(IncludeError::TooLarge(path.into()));
+        }
         let Some(target) = include_target(line) else {
             out.push_str(line);
             out.push('\n');

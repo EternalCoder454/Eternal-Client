@@ -48,6 +48,10 @@ use programs::Gbuffers;
 use source::{PackSource, SourceError};
 use uniforms::CustomUniforms;
 
+/// Eternal: the highest `bufferObject.N` index plus one that a pack may
+/// declare.
+const MAX_BUFFER_OBJECTS: u32 = 64;
+
 pub struct ShaderPack {
     pub name: String,
     source: PackSource,
@@ -271,7 +275,13 @@ impl ShaderPack {
         self.properties
             .iter()
             .filter_map(|(key, value)| {
-                let index = key.strip_prefix("bufferObject.")?.trim().parse().ok()?;
+                let index: u32 = key.strip_prefix("bufferObject.")?.trim().parse().ok()?;
+                // Eternal: one binding per index up to the highest, so
+                // `bufferObject.4000000000` asked for four billion. Packs
+                // use a handful.
+                if index >= MAX_BUFFER_OBJECTS {
+                    return None;
+                }
                 let mut parts = value.split_whitespace();
                 let bytes: u64 = parts.next()?.parse().ok()?;
                 let size = match parts.next() {
@@ -279,7 +289,7 @@ impl ShaderPack {
                         let x: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
                         let y: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
                         let pixels = (f64::from(width) * x).ceil() * (f64::from(height) * y).ceil();
-                        bytes * pixels as u64
+                        bytes.saturating_mul(pixels as u64)
                     }
                     _ => bytes,
                 };

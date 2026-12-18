@@ -402,6 +402,11 @@ impl PackBuffers {
         self.buffers.get(index as usize).map(|b| b.handle())
     }
 
+    /// Eternal: buffer `index`'s size in bytes.
+    pub fn buffer_size(&self, index: u32) -> Option<u64> {
+        self.buffers.get(index as usize).map(|b| b.size())
+    }
+
     /// Zeroes new buffers before any shader reads them.
     pub fn begin_frame(&mut self, encoder: &rhi::backend::CommandEncoder) {
         if !std::mem::take(&mut self.fresh) || self.buffers.is_empty() {

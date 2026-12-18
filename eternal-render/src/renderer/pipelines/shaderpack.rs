@@ -1390,16 +1390,25 @@ impl PackRenderer {
         for i in 0..count {
             let p = &self.compute[name][i];
             let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, None);
-            let groups = p.compiled.work_groups.count(
-                p.compiled.local_size,
-                self.extent.width,
-                self.extent.height,
-            );
+            // Eternal: within 65535 each, the `maxComputeWorkGroupCount`
+            // every driver allows; past it the dispatch is undefined.
+            let groups = p
+                .compiled
+                .work_groups
+                .count(p.compiled.local_size, self.extent.width, self.extent.height)
+                .map(|n| n.min(65535));
             let storage = self.storage_groups();
             let empty = self.empty_group;
             let indirect = p
                 .compiled
                 .indirect
+                // Eternal: Vulkan needs the three counts inside the buffer
+                // and four-byte aligned; a pack's bad offset gets none.
+                .filter(|&(index, offset)| {
+                    self.buffer_objects.buffer_size(index).is_some_and(|size| {
+                        offset % 4 == 0 && u64::from(offset).saturating_add(12) <= size
+                    })
+                })
                 .and_then(|(index, offset)| Some((self.buffer_objects.buffer(index)?, offset)));
             let p = &mut self.compute.get_mut(name).expect("counted")[i];
             let layout = p.sampler_layout;
