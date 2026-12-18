@@ -1841,6 +1841,26 @@ impl ApplicationHandler for App {
                             Some(Err(reason)) => GameUpdateResult::Disconnected { reason },
                             _ => update_game(core, dt, raw_dt, &mut gfx, &connection, &mut game),
                         };
+                        // Eternal: a server that crashed closes the connection
+                        // before its process is seen gone; its own reason
+                        // (the crash) beats "connection lost". Briefly waited
+                        // for.
+                        let update_result = match (update_result, world.as_mut()) {
+                            (GameUpdateResult::Disconnected { reason }, Some(world)) => {
+                                let deadline =
+                                    std::time::Instant::now() + std::time::Duration::from_secs(1);
+                                let mut reason = reason;
+                                while std::time::Instant::now() < deadline {
+                                    if let Err(why) = world.poll() {
+                                        reason = why;
+                                        break;
+                                    }
+                                    std::thread::sleep(std::time::Duration::from_millis(50));
+                                }
+                                GameUpdateResult::Disconnected { reason }
+                            }
+                            (result, _) => result,
+                        };
                         if !matches!(update_result, GameUpdateResult::None) {
                             core.plugins.leave_world();
                             core.zoom.leave();

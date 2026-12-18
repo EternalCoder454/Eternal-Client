@@ -69,6 +69,8 @@ pub struct ServerProcess {
     wait_for_done: bool,
     /// Eternal: its `.server` folder, where the pid file is.
     dir: PathBuf,
+    /// Eternal: output readers still running.
+    reading: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// Lines of the server's output kept for errors and the progress line.
@@ -119,6 +121,7 @@ impl ServerProcess {
         let _ = std::fs::write(dir.join(PID_FILE), child.id().to_string());
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let done = Arc::new(AtomicBool::new(false));
+        let reading = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         for out in [
             child
                 .stdout
@@ -134,6 +137,8 @@ impl ServerProcess {
         {
             let log = log.clone();
             let done = done.clone();
+            let reading = reading.clone();
+            reading.fetch_add(1, Ordering::AcqRel);
             std::thread::Builder::new()
                 .name("local-server-log".into())
                 .spawn(move || {
@@ -163,6 +168,7 @@ impl ServerProcess {
                         }
                         log.push_back(line);
                     }
+                    reading.fetch_sub(1, Ordering::AcqRel);
                 })
                 .map_err(|e| e.to_string())?;
         }
@@ -175,20 +181,27 @@ impl ServerProcess {
             done,
             wait_for_done: matches!(spec.kind, ServerKind::Fabric | ServerKind::Paper),
             dir,
+            reading,
         })
     }
 
     /// Checks on the start without blocking.
     pub fn poll(&mut self) -> Status {
         if let Ok(Some(status)) = self.child.try_wait() {
+            // Eternal: the readers may still hold the last lines (the
+            // reason); waited for briefly, or the message came up empty.
+            let deadline = std::time::Instant::now() + Duration::from_millis(500);
+            while self.reading.load(Ordering::Acquire) > 0 && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             let log = self
                 .log
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let tail: Vec<_> = log.iter().rev().take(12).rev().cloned().collect();
-            return Status::Exited(format!(
-                "The server stopped ({status}).\n{}",
-                tail.join("\n")
+            return Status::Exited(exit_message(
+                &status.to_string(),
+                &log.iter().cloned().collect::<Vec<_>>(),
+                &self.dir,
             ));
         }
         if !self.ready && (!self.wait_for_done || self.done.load(Ordering::Relaxed)) {
@@ -885,4 +898,40 @@ fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
 #[cfg(not(target_os = "linux"))]
 fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
     cmd.spawn()
+}
+
+/// Eternal: why the server stopped, for the player: the line that names
+/// the cause when there is one (Fabric's incompatible mods, a mixin that
+/// failed, a world in use, a Java too old), the last lines, and where the
+/// crash report is. The last 12 lines alone were mostly a stack trace.
+fn exit_message(status: &str, log: &[String], dir: &Path) -> String {
+    const CAUSES: [&str; 6] = [
+        "Incompatible mods found",
+        "Mixin apply",
+        "requires version",
+        "session.lock",
+        "UnsupportedClassVersionError",
+        "Could not reserve enough space",
+    ];
+    let cause = log
+        .iter()
+        .find(|line| CAUSES.iter().any(|c| line.contains(c)));
+    let mut message = format!("The server stopped ({status}).");
+    if let Some(cause) = cause {
+        message.push('\n');
+        message.push_str(cause.trim());
+        if cause.contains("Incompatible mods") || cause.contains("Mixin") {
+            message.push_str(
+                "\nA server mod doesn't work with this version; remove it in the world's settings.",
+            );
+        }
+    }
+    let tail: Vec<_> = log.iter().rev().take(8).rev().cloned().collect();
+    message.push('\n');
+    message.push_str(&tail.join("\n"));
+    let reports = dir.join("crash-reports");
+    if reports.is_dir() {
+        message.push_str(&format!("\nCrash report: {}", reports.display()));
+    }
+    message
 }
