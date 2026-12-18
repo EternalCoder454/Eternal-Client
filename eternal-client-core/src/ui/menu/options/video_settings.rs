@@ -124,6 +124,15 @@ pub struct Opt {
     impact: Option<&'static str>,
 }
 
+/// A panel line that ends where text was cut: an ellipsis at its end.
+fn layout_ellipsis(line: &str, max_w: f32, width: &dyn Fn(&str) -> f32) -> String {
+    let mut s = line.trim_end().to_owned();
+    while !s.is_empty() && width(&format!("{s}…")) > max_w {
+        s.pop();
+    }
+    format!("{s}…")
+}
+
 fn button(label: impl Into<String>, description: impl Into<String>, impact: &'static str) -> Opt {
     Opt {
         label: label.into(),
@@ -1239,7 +1248,37 @@ impl MainMenu {
         {
             let panel_x = col_x + row_w + px(8.0);
             let panel_w = px(PANEL_W).min(sw - panel_x - px(MARGIN));
-            if panel_w > px(60.0) {
+            // Eternal: too narrow to read (a small window), the hovered
+            // setting's description comes up as a tooltip instead.
+            if panel_w <= px(140.0) {
+                if let Some((opt, _)) = hovered_opt {
+                    let wrap_w = px(200.0).min(sw - px(24.0));
+                    let mut tip = Vec::new();
+                    let (name, _) = split_label(&opt.label);
+                    tip.push(
+                        eternal_render::renderer::pipelines::menu_overlay::TooltipLine::new(
+                            name.trim_end_matches('.').to_owned(),
+                            ACCENT,
+                        ),
+                    );
+                    for line in wrap(&opt.description, wrap_w, &text_w) {
+                        tip.push(
+                            eternal_render::renderer::pipelines::menu_overlay::TooltipLine::new(
+                                line, WHITE,
+                            ),
+                        );
+                    }
+                    if let Some(impact) = opt.impact {
+                        tip.push(
+                            eternal_render::renderer::pipelines::menu_overlay::TooltipLine::new(
+                                format!("Performance Impact: {impact}"),
+                                IMPACT,
+                            ),
+                        );
+                    }
+                    common::push_tooltip_lines(&mut elements, cursor, sw, sh, px(1.0), tip);
+                }
+            } else {
                 let pad = px(4.0);
                 let line_h = px(10.0);
                 let mut lines: Vec<(String, [f32; 4])> = Vec::new();
@@ -1292,6 +1331,14 @@ impl MainMenu {
                 for (i, (line, color)) in lines.iter().enumerate() {
                     let ly = panel_y + pad + i as f32 * line_h;
                     if ly + line_h > panel_y + panel_h + px(2.0) {
+                        break;
+                    }
+                    // Eternal: the last line that fits says more was cut.
+                    let cut =
+                        ly + 2.0 * line_h > panel_y + panel_h + px(2.0) && i + 1 < lines.len();
+                    if cut {
+                        let shown = layout_ellipsis(line, panel_w - 2.0 * pad, &text_w);
+                        text(&mut elements, panel_x + pad, ly, &shown, *color);
                         break;
                     }
                     text(&mut elements, panel_x + pad, ly, line, *color);

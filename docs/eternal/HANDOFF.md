@@ -458,3 +458,18 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
    `tests/ingame/world/minetanki_map_pieces.toml`), the Discord
    Application ID, making the Forgejo repo and releases public (for the
    updater), the friend's feedback on the Windows MSI.
+
+## UI polish follow-ups (2026-12-18)
+
+- Button labels that don't fit only scroll where a caller passes
+  `LabelScroll` (about 10 sites). Vanilla scrolls every overflowing label.
+  Doing it everywhere needs text width without a closure: publish the
+  menu pipeline's `GlyphMap` (Arc) and measure in `push_widget_label`.
+  Matters most for long translations.
+- Friends: keyboard/controller reach for row actions (arrow-key selection,
+  double-click to DM), message timestamps on hover, click-to-resend a
+  failed message.
+- VSync draws as a checkbox for ON/OFF and as text for Mailbox; a
+  three-way setting should always draw as a cycler.
+- The voice level meter is ASCII (`|||....`); a drawn bar would fit better.
+
