@@ -35,7 +35,9 @@ pub struct MenuOverlayPipeline {
     pub(super) warned_font_growth: [bool; 2],
     pub(super) vertex_slots: Vec<VertexSlot>,
     pub(super) favicon: TextureResources,
-    pub(super) favicon_atlas_size: u32,
+    /// Eternal: what the favicon texture holds, kept so a picture arriving
+    /// writes its own cell rather than rebuilding the atlas.
+    pub(super) favicon_atlas: DynamicAtlas,
     pub(super) overlay: TextureResources,
     pub(super) underwater: TextureResources,
     /// Eternal: a resource pack's core GUI shaders, drawing the GUI's text,
@@ -226,7 +228,7 @@ impl MenuOverlayPipeline {
             warned_font_growth: [false; 2],
             vertex_slots,
             favicon,
-            favicon_atlas_size: 1,
+            favicon_atlas: DynamicAtlas::default(),
             overlay,
             underwater,
             core_gui: core_gui::CoreGui::load(device, targets, resources),
@@ -858,65 +860,45 @@ impl MenuOverlayPipeline {
             return;
         }
 
-        // Eternal: cells as big as the biggest picture (Modrinth's gallery
-        // shots are 256); servers' 64px favicons keep 64.
-        let icon_size = favicons
-            .iter()
-            .map(|f| f.2)
-            .max()
-            .unwrap_or(64)
-            .clamp(64, 256);
-        let cols = (favicons.len() as f32).sqrt().ceil() as u32;
-        let rows = (favicons.len() as u32).div_ceil(cols);
-        let atlas_w = cols * icon_size;
-        let atlas_h = rows * icon_size;
-        let mut pixels = vec![0u8; (atlas_w * atlas_h * 4) as usize];
-        let mut regions = std::collections::HashMap::new();
-
-        for (i, (addr, rgba, src_size)) in favicons.iter().enumerate() {
-            let col = i as u32 % cols;
-            let row = i as u32 / cols;
-            let dst_x = col * icon_size;
-            let dst_y = row * icon_size;
-
-            for py in 0..icon_size {
-                for px in 0..icon_size {
-                    let sx = (px * src_size / icon_size).min(src_size - 1);
-                    let sy = (py * src_size / icon_size).min(src_size - 1);
-                    let src_off = ((sy * src_size + sx) * 4) as usize;
-                    let dst_off = (((dst_y + py) * atlas_w + dst_x + px) * 4) as usize;
-                    if src_off + 3 < rgba.len() && dst_off + 3 < pixels.len() {
-                        pixels[dst_off..dst_off + 4].copy_from_slice(&rgba[src_off..src_off + 4]);
-                    }
+        let change = self.favicon_atlas.update(favicons);
+        let atlas = &self.favicon_atlas;
+        match change {
+            AtlasChange::Unchanged => {}
+            AtlasChange::Updated { pixels } => {
+                // Eternal: the same texture, rewritten on the next frame's
+                // command buffer behind the frames still sampling it.
+                if pixels {
+                    uploads.queue_rewrite(
+                        self.favicon.texture.handle(),
+                        atlas.pixels().to_vec(),
+                        atlas.width(),
+                        atlas.height(),
+                    );
                 }
+                self.geometry.favicon_regions = atlas.regions();
             }
+            AtlasChange::Rebuilt => {
+                // Eternal: a new atlas and texture set, the old pair freed
+                // once no frame in flight reads them, in place of `wait_idle`
+                // (which stalled the frame every time a face or favicon
+                // arrived). The pixels go up on the next frame's command
+                // buffer, not by a submit that waits for the GPU.
+                let (width, height) = (atlas.width(), atlas.height());
+                let texture = rhi::backend::Texture::new(
+                    device,
+                    &util::sampled_texture_desc("favicon_atlas", width, height),
+                );
+                uploads.queue_new(texture.handle(), atlas.pixels().to_vec(), width, height);
+                let old_texture = std::mem::replace(&mut self.favicon.texture, texture);
+                self.geometry.favicon_regions = atlas.regions();
 
-            let u0 = dst_x as f32 / atlas_w as f32;
-            let v0 = dst_y as f32 / atlas_h as f32;
-            let u1 = (dst_x + icon_size) as f32 / atlas_w as f32;
-            let v1 = (dst_y + icon_size) as f32 / atlas_h as f32;
-            regions.insert(addr.clone(), [u0, v0, u1, v1]);
+                self.tex_slots[5] = self.favicon.slot();
+                let new_set = device
+                    .create_bind_group(self.tex_layout, &texture_slot_bindings(&self.tex_slots));
+                let old_set = std::mem::replace(&mut self.tex_set, new_set);
+                retired.retire(old_texture, old_set);
+            }
         }
-
-        // Eternal: a new atlas and texture set, the old pair freed once no
-        // frame in flight reads them, in place of `wait_idle` (which stalled
-        // the frame every time a face or favicon arrived). The pixels go up
-        // on the next frame's command buffer, not by a submit that waits for
-        // the GPU (a skin arriving with the tab list open rebuilds it).
-        let texture = rhi::backend::Texture::new(
-            device,
-            &util::sampled_texture_desc("favicon_atlas", atlas_w, atlas_h),
-        );
-        uploads.queue_new(texture.handle(), pixels, atlas_w, atlas_h);
-        let old_texture = std::mem::replace(&mut self.favicon.texture, texture);
-        self.geometry.favicon_regions = regions;
-        self.favicon_atlas_size = atlas_w;
-
-        self.tex_slots[5] = self.favicon.slot();
-        let new_set =
-            device.create_bind_group(self.tex_layout, &texture_slot_bindings(&self.tex_slots));
-        let old_set = std::mem::replace(&mut self.tex_set, new_set);
-        retired.retire(old_texture, old_set);
     }
 
     pub fn recreate_pipeline(

@@ -37,6 +37,9 @@ pub use textures::*;
 mod draw;
 #[allow(unused_imports)]
 pub use draw::*;
+mod dynamic_atlas;
+#[allow(unused_imports)]
+pub use dynamic_atlas::*;
 mod mc_text;
 #[allow(unused_imports)]
 pub use mc_text::*;
