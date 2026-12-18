@@ -37,8 +37,20 @@ impl Renderer {
             // there); rebuilt once it has a size again, not at 1x1, which
             // the surface's 0x0 limit forbids.
             if self.swapchain.surface_is_empty(&self.ctx) {
+                // Eternal: nothing is drawn while minimised, but the game
+                // goes on: skins, heads and maps are replaced and chunks
+                // remeshed, and what they free waited for a frame that never
+                // came (memory climbed for hours of AFK). With the GPU idle
+                // once, it's all freed on the spot.
+                if !self.minimized_idle {
+                    self.ctx.device.wait_idle();
+                    self.minimized_idle = true;
+                }
+                self.retired.destroy_all(&self.ctx.device);
+                self.chunk_buffers.begin_frame(&self.ctx.device);
                 return Ok(());
             }
+            self.minimized_idle = false;
             self.recreate_swapchain()?;
         }
         eternal_core::slow_frames::lap_render("skin_swapchain");

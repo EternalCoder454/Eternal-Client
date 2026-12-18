@@ -528,6 +528,8 @@ pub struct Renderer {
     gpu_timer: Option<rhi::backend::GpuTimer>,
     screenshot: screenshot::ScreenshotCapture,
     swapchain_dirty: bool,
+    /// Eternal: minimised with the GPU idle; see `render_frame`.
+    minimized_idle: bool,
     /// The native window is gone (Android backgrounded the app), and with it
     /// the surface and swapchain; nothing renders until `resume`.
     suspended: bool,

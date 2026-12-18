@@ -335,6 +335,7 @@ impl Renderer {
             gpu_timer,
             screenshot: screenshot::ScreenshotCapture::new(game_dir.to_path_buf()),
             swapchain_dirty: false,
+            minimized_idle: false,
             suspended: false,
             vsync,
             width: swapchain_extent.width,
