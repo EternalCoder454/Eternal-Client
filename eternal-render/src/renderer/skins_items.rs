@@ -412,15 +412,16 @@ impl Renderer {
         self.map_pipeline.has_picture(id)
     }
 
-    /// Eternal: `MapRenderer.submit` for a framed map under `pose`.
+    /// Eternal: `MapRenderer.submit` for a framed map under `pose`, made
+    /// into quads when the frame is prepared.
     pub fn push_map(
         &self,
-        quads: &mut Vec<pipelines::map::MapQuad>,
+        maps: &mut Vec<pipelines::map::FramedMap>,
         pose: Mat4,
         id: i32,
         light: LightLevels,
     ) {
-        self.map_pipeline.push_map(quads, pose, id, true, light);
+        maps.push(pipelines::map::FramedMap::new(pose, id, light));
     }
 
     /// Eternal: what held maps draw this frame, vanilla
@@ -461,11 +462,11 @@ impl Renderer {
     /// Eternal: the framed maps the next world frame draws.
     /// Eternal: an empty list that kept last frame's room, to fill with the
     /// framed maps and hand back to [`Self::set_map_quads`].
-    pub fn take_map_quads_scratch(&mut self) -> Vec<pipelines::map::MapQuad> {
+    pub fn take_map_quads_scratch(&mut self) -> Vec<pipelines::map::FramedMap> {
         std::mem::take(&mut self.map_quads_spare)
     }
 
-    pub fn set_map_quads(&mut self, quads: Vec<pipelines::map::MapQuad>) {
+    pub fn set_map_quads(&mut self, quads: Vec<pipelines::map::FramedMap>) {
         self.map_quads = quads;
     }
 

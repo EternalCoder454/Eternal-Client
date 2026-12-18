@@ -42,7 +42,7 @@ pub struct NonLivingRenders {
     pub text_displays:
         Vec<eternal_render::renderer::pipelines::text_display::TextDisplayRenderInfo>,
     /// Eternal: framed maps.
-    pub maps: Vec<eternal_render::renderer::pipelines::map::MapQuad>,
+    pub maps: Vec<eternal_render::renderer::pipelines::map::FramedMap>,
 }
 
 /// `ExperienceOrbRenderer`'s `shadowRadius` and `shadowStrength`.

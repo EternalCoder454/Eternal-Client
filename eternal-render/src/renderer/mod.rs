@@ -459,10 +459,9 @@ pub struct Renderer {
     /// Eternal: filled maps, framed and held.
     map_pipeline: pipelines::map::MapPipeline,
     /// Eternal: the framed maps the next world frame draws.
-    map_quads: Vec<pipelines::map::MapQuad>,
-    /// Eternal: last frame's framed-map quads, emptied, for the next to fill
-    /// (a wall of framed maps is megabytes).
-    map_quads_spare: Vec<pipelines::map::MapQuad>,
+    map_quads: Vec<pipelines::map::FramedMap>,
+    /// Eternal: last frame's framed maps, emptied, for the next to fill.
+    map_quads_spare: Vec<pipelines::map::FramedMap>,
     /// Eternal: this frame's arms holding a map.
     held_map_arms: Vec<pipelines::held_map::MapArm>,
     /// The next frame's custom geometry and `GameTime`
