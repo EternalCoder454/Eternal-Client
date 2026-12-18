@@ -8,3 +8,4 @@
 - **Moving between servers (26.4 transfers):** information a server passes along when it sends you to another one now reaches that server, as in vanilla 26.4, so networks that keep your party, queue or room across servers work.
 - **Simple Voice Chat groups:** on servers running Simple Voice Chat, Settings > Voice Chat now lists the server's groups so you can join one, make your own or leave. Groups with a password can't be joined from here yet.
 - **Singleplayer without internet:** if you're signed in but Mojang can't be reached, your Fabric or Paper world now opens offline instead of refusing you. Your inventory and progress carry over, and come back to your account the next time you play online.
+- **Broken server mods:** if a mod you added to a Fabric world stops it from starting (built for another version, or failing to load), the world now starts without that mod, and a message says which one was turned off.

@@ -36,6 +36,12 @@ pub fn update_connecting(
         if let Err(reason) = world.poll() {
             return ConnectingUpdateResult::Disconnected { reason };
         }
+        if let Some(mods) = world.take_notice() {
+            game.toasts.add_system(
+                "Server mod turned off".to_owned(),
+                vec![mods, "It stopped the world from starting.".to_owned()],
+            );
+        }
         // Eternal: a downloaded server says what its start is doing
         // (downloads, Java, spawn preparation).
         if matches!(connect_phase, ConnectionPhase::StartingWorld) {

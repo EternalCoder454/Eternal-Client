@@ -34,6 +34,9 @@ struct Shared {
     cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Eternal: where the server listens, for sharing it with friends.
     port: Option<u16>,
+    /// Eternal: server mods taken out because they stopped the start, for
+    /// a toast.
+    notice: Option<String>,
 }
 
 pub struct LocalWorld {
@@ -152,6 +155,15 @@ impl LocalWorld {
     }
 
     /// What the start is doing.
+    /// Eternal: the server mods taken out to start this world, once.
+    pub fn take_notice(&self) -> Option<String> {
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .notice
+            .take()
+    }
+
     pub fn status(&self) -> String {
         self.shared
             .lock()
@@ -438,7 +450,7 @@ fn start(
         }
     }
     set_status(shared, format!("Starting {kind} {version}..."));
-    let mut process = ServerProcess::start(&LaunchSpec {
+    let launch = LaunchSpec {
         kind,
         java,
         java_args: spec.server.java_arg_list(),
@@ -458,12 +470,50 @@ fn start(
             player_uuid.hyphenated().to_string(),
         )),
         allow_commands: spec.allow_commands,
-    })?;
+    };
+    let mut retried = false;
+    let mut process = ServerProcess::start(&launch)?;
     // A first start downloads the game and its libraries: give it time.
-    let deadline = std::time::Instant::now() + Duration::from_secs(15 * 60);
+    let mut deadline = std::time::Instant::now() + Duration::from_secs(15 * 60);
     loop {
         match process.poll() {
             Status::Ready(port) => return Ok((process, port)),
+            // Eternal: a server mod that breaks the start (built for another
+            // version, a failing mixin) is taken out and the world started
+            // again, once; the player is told which.
+            Status::Exited(why) if !retried && kind == ServerKind::Fabric => {
+                retried = true;
+                let log = std::fs::read_to_string(
+                    eternal_localserver::world::server_dir(&spec.dir)
+                        .join("logs")
+                        .join("latest.log"),
+                )
+                .unwrap_or_default();
+                let mut server = WorldServer::load(&spec.dir);
+                let removed =
+                    eternal_localserver::addons::remove_blamed(&mut server, &spec.dir, &log);
+                if removed.is_empty() {
+                    return Err(why);
+                }
+                if let Err(e) = server.save(&spec.dir) {
+                    tracing::warn!("Couldn't save the world's server settings: {e}");
+                }
+                tracing::warn!("Server mods that stopped the start were removed: {removed:?}");
+                shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .notice = Some(removed.join(", "));
+                set_status(
+                    shared,
+                    format!(
+                        "Starting {kind} {version} without {}...",
+                        removed.join(", ")
+                    ),
+                );
+                process = ServerProcess::start(&launch)?;
+                deadline = std::time::Instant::now() + Duration::from_secs(15 * 60);
+                continue;
+            }
             Status::Exited(why) => return Err(why),
             Status::Starting(line) if !line.is_empty() => {
                 set_status(shared, format!("{kind}: {line}"))

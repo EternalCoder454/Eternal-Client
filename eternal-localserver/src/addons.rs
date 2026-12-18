@@ -162,6 +162,77 @@ pub fn install_defaults(
     notes
 }
 
+/// Eternal: the mod ids a failed Fabric start's log blames: the mod an
+/// "Incompatible mods found" entry is about (` - Mod 'Title' (id) ...`,
+/// not the mods it requires) and a failed mixin's owner ("Mixin apply for
+/// mod id failed").
+pub fn blamed_mod_ids(log: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for line in log.lines() {
+        let found = if let Some(rest) = line.split_once("- Mod '").map(|(_, r)| r) {
+            rest.split_once("' (")
+                .and_then(|(_, r)| r.split_once(')'))
+                .map(|(id, _)| id)
+        } else if let Some((_, rest)) = line.split_once("Mixin apply for mod ") {
+            rest.split_whitespace().next()
+        } else {
+            None
+        };
+        if let Some(id) = found.map(str::trim).filter(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        }) && !ids.iter().any(|i| i == id)
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    ids
+}
+
+/// The Fabric mod id in an add-on jar's `fabric.mod.json`.
+pub fn jar_mod_id(jar: &Path) -> Option<String> {
+    let file = std::fs::File::open(jar).ok()?;
+    let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    let entry = archive.by_name("fabric.mod.json").ok()?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(entry, 1 << 20), &mut text).ok()?;
+    let json: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    Some(json.get("id")?.as_str()?.to_owned())
+}
+
+/// Eternal: after a Fabric start failed on a mod, removes the world's
+/// add-ons its log blames (a default one stays given, so it isn't put back).
+/// Returns their titles; empty when the log blames none of them, and the
+/// failure is shown as it is.
+pub fn remove_blamed(world: &mut WorldServer, world_dir: &Path, log: &str) -> Vec<String> {
+    if world.kind != ServerKind::Fabric {
+        return Vec::new();
+    }
+    let ids = blamed_mod_ids(log);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let folder = server_dir(world_dir).join(world.kind.addon_dir().unwrap_or("mods"));
+    let blamed: Vec<(String, String)> = world
+        .addons
+        .iter()
+        .filter(|a| {
+            eternal_modrinth::install::safe_file_name_with(&a.file_name, ".jar")
+                .ok()
+                .and_then(|name| jar_mod_id(&folder.join(name)))
+                .is_some_and(|id| ids.contains(&id))
+        })
+        .map(|a| (a.project_id.clone(), a.title.clone()))
+        .collect();
+    for (project_id, _) in &blamed {
+        remove(world, world_dir, project_id);
+    }
+    blamed.into_iter().map(|(_, title)| title).collect()
+}
+
 /// Removes an add-on's file and its record.
 pub fn remove(world: &mut WorldServer, world_dir: &Path, project_id: &str) {
     let folder = server_dir(world_dir).join(world.kind.addon_dir().unwrap_or("mods"));
@@ -177,6 +248,59 @@ pub fn remove(world: &mut WorldServer, world_dir: &Path, project_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_start_blames_the_mod_not_what_it_needs() {
+        let log = "\
+[main/ERROR]: Incompatible mods found!
+ - Mod 'Lithium' (lithium) 0.15.0 requires version 1.21.4 of 'Minecraft' (minecraft), but only 26.4 is present!
+ - Mod 'Tweaks' (tweaks) 1.0 requires any version of 'Fabric API' (fabric-api), which is missing!
+[main/ERROR]: Mixin apply for mod ferritecore failed ferritecore.mixins.json:Foo
+ - Mod '$(rm -rf /)' (bad id!) 1.0";
+        assert_eq!(blamed_mod_ids(log), ["lithium", "tweaks", "ferritecore"]);
+        assert!(blamed_mod_ids("[Server thread/INFO]: Done (3.1s)!").is_empty());
+    }
+
+    #[test]
+    fn a_blamed_add_on_is_removed_and_stays_given() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let world_dir = dir.path();
+        let mods = server_dir(world_dir).join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        for (file, id) in [("lithium.jar", "lithium"), ("spark.jar", "spark")] {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(mods.join(file)).unwrap());
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            write!(zip, "{{\"id\": \"{id}\"}}").unwrap();
+            zip.finish().unwrap();
+        }
+        let mut world = WorldServer::default();
+        for (project, file) in [("gvQqBUqZ", "lithium.jar"), ("l6YH9Als", "spark.jar")] {
+            world.addons.push(Addon {
+                project_id: project.into(),
+                version_id: "v".into(),
+                title: project.into(),
+                file_name: file.into(),
+            });
+            world.defaults_given.push(project.into());
+        }
+        let removed = remove_blamed(
+            &mut world,
+            world_dir,
+            " - Mod 'Lithium' (lithium) 1 requires x",
+        );
+        assert_eq!(removed, ["gvQqBUqZ"]);
+        assert!(!mods.join("lithium.jar").exists());
+        assert!(mods.join("spark.jar").exists());
+        assert_eq!(world.addons.len(), 1);
+        assert!(world.defaults_given.iter().any(|g| g == "gvQqBUqZ"));
+        assert!(
+            !pending_defaults(&world)
+                .iter()
+                .any(|(id, _)| *id == "gvQqBUqZ")
+        );
+    }
 
     #[test]
     fn only_fabric_worlds_get_the_defaults() {

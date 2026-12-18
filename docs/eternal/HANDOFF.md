@@ -328,8 +328,10 @@ Done, each with its test or switch:
   offline UUID and back, `players/eternal-offline-session.json`); server
   pins and chat history keep an `.unreadable` copy; failed saves show a
   system toast. No home folder (no `$HOME`, no passwd
-  entry) keeps data beside the executable, else in the temp folder. Open
-  from the audits: no "start without mods" retry.
+  entry) keeps data beside the executable, else in the temp folder. A Fabric
+  start that fails on a mod (Fabric's "- Mod 'X' (id)" or "Mixin apply
+  for mod id") removes the add-ons whose jar id it names and starts once
+  more, with a toast (`addons::remove_blamed`).
 - Voice compatibility (after 0.1.16): Simple Voice Chat 21 and 20 (21
   asked first, 20 on SVC's incompatible line or 4 s of silence), audio
   per channel id, SRV peer address and bare-port voice hosts, handshake

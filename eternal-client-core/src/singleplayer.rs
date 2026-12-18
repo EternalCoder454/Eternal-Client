@@ -389,6 +389,14 @@ impl World {
         }
     }
 
+    /// Eternal: server mods turned off to start the world, for a toast.
+    pub fn take_notice(&self) -> Option<String> {
+        match self {
+            Self::Steel(_) => None,
+            Self::Local(w) => w.take_notice(),
+        }
+    }
+
     /// What a starting downloaded server is doing, for the loading screen.
     pub fn status(&self) -> Option<String> {
         match self {
