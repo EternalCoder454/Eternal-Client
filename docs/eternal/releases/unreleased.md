@@ -22,3 +22,4 @@
 - **Saved accounts** (Linux without a keyring, or several accounts on Windows): a damaged account file is copied aside instead of being overwritten at the next sign-in, and saving retries while an antivirus scans it.
 - **Two windows from the same folder:** the second one no longer saves its old copy of the server list and settings over the first window's, and only the first checks for updates.
 - **After a power cut during the first start:** a damaged Minecraft asset index is noticed and downloaded again (it used to leave the game without sounds or languages until the folder was deleted by hand).
+- **Shader pack settings** can no longer be emptied by a full disk or a crash while saving.

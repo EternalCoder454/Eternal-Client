@@ -500,7 +500,13 @@ pub fn write_overrides(
     overrides: &Overrides,
 ) -> std::io::Result<()> {
     let path = overrides_path(pack);
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    // Eternal: a file that can't be read is left alone rather than saved
+    // over without the lines this build doesn't know.
+    let existing = match std::fs::read(&path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
     let text = render_overrides(settings, overrides, &existing);
     if text.is_empty() {
         return match std::fs::remove_file(&path) {
@@ -508,7 +514,29 @@ pub fn write_overrides(
             _ => Ok(()),
         };
     }
-    std::fs::write(&path, text)
+    // Eternal: through a flushed temp file, so a full disk or a crash
+    // can't leave the pack's settings empty.
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    {
+        use std::io::Write as _;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
+    let mut result = std::fs::rename(&tmp, &path);
+    for _ in 0..24 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        result = std::fs::rename(&tmp, &path);
+    }
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]
