@@ -6,3 +6,4 @@
 - **Startup update:** if an update at startup is crawling (a slow or throttled connection), a click after 15 seconds skips it and starts the version you have; the next start tries again. Quitting or restarting sound can no longer hang on a sound system that stopped answering.
 - **Translations:** language files in resource packs that use `%d` or `%.1f` (common in older packs) now show their numbers instead of the raw code, and a language file with a number or true/false as a value no longer fails to load entirely.
 - **Resource packs:** if turning on a pack fails partway through loading, the game goes back to the packs you had before (and says so in chat), instead of mixing textures from both.
+- **Typing in Chinese, Japanese or Korean:** the text you're composing with your input method now shows in a box at the bottom left while you type it.

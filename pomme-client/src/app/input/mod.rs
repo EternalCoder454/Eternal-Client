@@ -117,6 +117,9 @@ pub struct InputState {
     /// Eternal: an input method is composing (Chinese, Japanese, Korean):
     /// the keys belong to it, and the text comes as its commit.
     ime_composing: bool,
+    /// Eternal: the input method's text being composed, drawn by
+    /// [`Self::push_ime_preedit`] until it's committed.
+    ime_preedit: String,
     /// Eternal: see [`Self::on_raw_motion`]; each one's last position.
     absolute_devices: HashMap<winit::event::DeviceId, Option<(f64, f64)>>,
     /// Eternal: the last text typed, where it came from (`true` an IME
@@ -255,6 +258,7 @@ impl InputState {
             click_counts: HashMap::new(),
             text_events: Vec::new(),
             ime_composing: false,
+            ime_preedit: String::new(),
             absolute_devices: HashMap::new(),
             last_text: None,
             binding_capture: false,
@@ -1194,6 +1198,7 @@ impl InputState {
     /// Eternal: text an input method committed, typed as keys' text is.
     pub fn on_ime_commit(&mut self, text: &str) {
         self.ime_composing = false;
+        self.ime_preedit.clear();
         if !self.fresh_text(text, true) {
             return;
         }
@@ -1203,9 +1208,47 @@ impl InputState {
         }
     }
 
-    /// Eternal: an input method's composition started or ended.
-    pub fn set_ime_composing(&mut self, composing: bool) {
-        self.ime_composing = composing;
+    /// Eternal: an input method's composition, empty when it ended.
+    pub fn set_ime_preedit(&mut self, text: &str) {
+        self.ime_composing = !text.is_empty();
+        self.ime_preedit.clear();
+        self.ime_preedit.push_str(text);
+    }
+
+    /// Eternal: the text being composed, in a box at the bottom left where
+    /// the input method's candidate list is placed (`set_ime_cursor_area`);
+    /// without it the syllables typed so far were invisible.
+    pub fn push_ime_preedit(
+        &self,
+        elements: &mut Vec<eternal_render::renderer::pipelines::menu_overlay::MenuElement>,
+        gs: f32,
+        screen_h: f32,
+        text_width: impl Fn(&str, f32) -> f32,
+    ) {
+        use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
+        if self.ime_preedit.is_empty() {
+            return;
+        }
+        let scale = eternal_text::text::FONT_SIZE * gs;
+        let pad = 2.0 * gs;
+        let h = scale + 2.0 * pad;
+        let y = screen_h - 30.0 * gs - h;
+        elements.push(MenuElement::Rect {
+            x: pad,
+            y,
+            w: text_width(&self.ime_preedit, scale) + 2.0 * pad,
+            h,
+            corner_radius: 0.0,
+            color: [0.0, 0.0, 0.0, 0.8],
+        });
+        elements.push(MenuElement::Text {
+            x: 2.0 * pad,
+            y: y + pad,
+            text: self.ime_preedit.clone().into(),
+            scale,
+            color: [1.0, 1.0, 0.33, 1.0],
+            centered: false,
+        });
     }
 
     /// False for text the other source (keys or IME) just delivered.

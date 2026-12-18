@@ -1224,10 +1224,8 @@ impl ApplicationHandler for App {
             // Eternal: Chinese, Japanese and Korean input methods.
             WindowEvent::Ime(ime) => match ime {
                 winit::event::Ime::Commit(text) => self.core.input.on_ime_commit(&text),
-                winit::event::Ime::Preedit(text, _) => {
-                    self.core.input.set_ime_composing(!text.is_empty())
-                }
-                winit::event::Ime::Disabled => self.core.input.set_ime_composing(false),
+                winit::event::Ime::Preedit(text, _) => self.core.input.set_ime_preedit(&text),
+                winit::event::Ime::Disabled => self.core.input.set_ime_preedit(""),
                 winit::event::Ime::Enabled => {}
             },
             // TODO: Migrate _fully_ to Action system
@@ -1952,7 +1950,7 @@ impl ApplicationHandler for App {
                                 winit::dpi::PhysicalSize::new(200, 24),
                             );
                         } else {
-                            self.core.input.set_ime_composing(false);
+                            self.core.input.set_ime_preedit("");
                         }
                         self.soft_keyboard = wanted;
                     }

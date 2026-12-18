@@ -2423,6 +2423,9 @@ pub fn update_game(
     }
     eternal_core::slow_frames::lap("held_shader_pack");
     gfx.renderer.set_skin_parts(game.player.skin_parts);
+    core.input.push_ime_preedit(&mut elements, gs, sh, |t, s| {
+        gfx.renderer.menu_text_width(t, s)
+    });
     {
         let r = &gfx.renderer;
         eternal_gui::frame::finish(

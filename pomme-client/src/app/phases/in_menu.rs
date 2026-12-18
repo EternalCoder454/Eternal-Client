@@ -202,6 +202,12 @@ pub fn update_menu(
     gfx.renderer.set_core_gui(gs, 0);
     // Eternal: the screen is one surface, `screen.<name>`, for UI edits.
     let mut elements = result.elements;
+    core.input.push_ime_preedit(
+        &mut elements,
+        gs,
+        gfx.renderer.screen_height() as f32,
+        |t, s| gfx.renderer.menu_text_width(t, s),
+    );
     {
         let r = &gfx.renderer;
         let metrics = eternal_gui::Metrics {
