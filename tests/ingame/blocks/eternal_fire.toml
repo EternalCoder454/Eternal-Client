@@ -20,6 +20,11 @@ chat = "/tp @s 2440.5 -60 2440.5 0 0"
 [[step]]
 expect = { player = { position = [2440.5, -60.0, 2440.5] } }
 
+# The server loads the area after the teleport; until then /setblock
+# answers "That position is not loaded".
+[[step]]
+expect = { synced = true }
+
 [[step]]
 chat = "/setblock 2440 -61 2443 minecraft:netherrack"
 
