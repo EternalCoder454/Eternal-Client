@@ -339,3 +339,115 @@ impl Session {
         Ok(())
     }
 }
+
+/// Eternal: each game frame of the native join, damaged as a broken or
+/// hostile server might send it (cut short, bytes flipped, a length made
+/// huge), read as the connection would: a malformed packet may be refused,
+/// never take the client down.
+#[test]
+fn damaged_join_traffic_never_panics() {
+    let _session = eternal_core::version::session_test_lock();
+    let version = tested_versions()
+        .into_iter()
+        .find(|v| v.protocol == pomme_protocol::version::NATIVE.protocol)
+        .expect("the native version is tested");
+    let path = format!(
+        "{}/src/net/wire-fixtures/{}/world/join.bin",
+        env!("CARGO_MANIFEST_DIR"),
+        version.name
+    );
+    let deflated = std::fs::read(&path).expect("the native join fixture");
+    let mut bytes = Vec::new();
+    flate2::read::DeflateDecoder::new(&deflated[..])
+        .read_to_end(&mut bytes)
+        .expect("fixture inflates");
+    let records = pomme_protocol::capture::records(&bytes).expect("fixture records");
+    let wire = PacketTable::for_protocol(version.protocol).expect("wire table");
+
+    // The state a real join builds, so damaged game frames meet the
+    // registries and dimension they would.
+    let mut session = Session::new(version.protocol);
+    let mut games = Vec::new();
+    for (phase, frame) in &records {
+        let _ = match phase {
+            Phase::Login => session.login(None, frame),
+            Phase::Configuration => session.config(None, frame),
+            _ => {
+                games.push(frame.to_vec());
+                session.game(None, frame)
+            }
+        };
+    }
+
+    let mut seed = 0x2545_f491_u32;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    let quiet = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut panics = BTreeSet::new();
+    for frame in &games {
+        if frame.len() < 2 {
+            continue;
+        }
+        let id = pomme_protocol::codec::Reader::new(frame)
+            .varint()
+            .unwrap_or(u32::MAX);
+        let name = wire
+            .name_of(Phase::Game, Direction::Clientbound, id)
+            .unwrap_or("?");
+        // The id's own bytes are kept, so the frame still goes to its reader.
+        let id_len = frame.len() - {
+            let mut r = pomme_protocol::codec::Reader::new(frame);
+            let _ = r.varint();
+            r.remaining()
+        };
+        for kind in 0..64u32 {
+            let mut damaged = frame.clone();
+            let body = damaged.len() - id_len;
+            match kind % 4 {
+                // Cut short.
+                0 => damaged.truncate(id_len + (next() as usize % body.max(1))),
+                // A few bytes flipped.
+                1 => {
+                    for _ in 0..1 + next() % 4 {
+                        let at = id_len + next() as usize % body.max(1);
+                        if let Some(b) = damaged.get_mut(at) {
+                            *b ^= 1 << (next() % 8);
+                        }
+                    }
+                }
+                // A byte turned into the largest varint, as a count or length.
+                2 => {
+                    let at = id_len + next() as usize % body.max(1);
+                    damaged.splice(
+                        at..(at + 1).min(damaged.len()),
+                        [0xff, 0xff, 0xff, 0xff, 0x07],
+                    );
+                }
+                // Random bytes after the id.
+                _ => {
+                    damaged.truncate(id_len);
+                    damaged.extend((0..next() % 64).map(|_| next() as u8));
+                }
+            }
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = session.game(None, &damaged);
+            }));
+            if read.is_err() {
+                panics.insert(format!("{name} (damage {})", kind % 4));
+            }
+            // What the readers sent on is dropped as it would be handled.
+            while session.events_rx.try_recv().is_ok() {}
+        }
+    }
+    std::panic::set_hook(quiet);
+    assert!(
+        panics.is_empty(),
+        "damaged packets panicked the readers:\n{}",
+        panics.into_iter().collect::<Vec<_>>().join("\n")
+    );
+}
