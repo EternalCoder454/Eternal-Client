@@ -323,16 +323,17 @@ Done, each with its test or switch:
   settings tolerate a BOM and keep an unreadable copy; a second window
   on one folder is read-only and doesn't update; damaged asset index
   reinstalled; first-run failure names its cause; update cleanup only
-  removes `<file>.old` beside `<file>`. Open from the audits: signed-in
-  players can't open a local world offline (online-mode); no "start
-  without mods" retry; `$HOME` unset gives a relative data folder; server
-  pins and chat history reset silently when corrupt; failed saves are
-  only logged (no toast).
+  removes `<file>.old` beside `<file>`. Signed-in players with Mojang
+  unreachable open Fabric/Paper worlds offline (player files moved to the
+  offline UUID and back, `players/eternal-offline-session.json`); server
+  pins and chat history keep an `.unreadable` copy; failed saves show a
+  system toast. Open from the audits: no "start without mods" retry;
+  `$HOME` unset gives a relative data folder.
 - Voice compatibility (after 0.1.16): Simple Voice Chat 21 and 20 (21
   asked first, 20 on SVC's incompatible line or 4 s of silence), audio
   per channel id, SRV peer address and bare-port voice hosts, handshake
-  restarted after a proxy server switch, groups and categories tracked
-  (no group screen yet). Plasmo Voice 2.x: `pomme-voice/src/plasmo/`
+  restarted after a proxy server switch, groups and categories tracked;
+  Settings > Voice Chat lists, joins, creates and leaves open groups. Plasmo Voice 2.x: `pomme-voice/src/plasmo/`
   (crypto, Java wire codec, UDP session tested against a fake server);
   the game-connection handshake is done and tested against a fake server (`voice/plasmo.rs` test). A review fixed the order (UDP opens on Connection; Plasmo sends Config only after the first ping) and the play-phase routing (`voice_wire.rs` now passes `plasmo:voice/v2`). Voice channels are registered only with servers that announce them (`minecraft:register`), with a 3 s probe for servers announcing none. Server-plugin audit (2026-12-18) left open: the brand is `eternal-client` (vanilla sends `vanilla`; brand-whitelist plugins may flag it: the owner's call), `client_information` always sends particles All and listing on. 26.4 transfer properties and the SRV origin (`_o`) now ride in the handshake host as vanilla 26.4 does (`resolve.rs` `intent_host`). Nothing has
   been tested against a real SVC 2.7 or Plasmo server (no downloads were

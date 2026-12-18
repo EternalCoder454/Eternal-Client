@@ -241,6 +241,100 @@ struct Spec {
     player: LocalPlayer,
 }
 
+/// Whether Mojang's session server takes a connection within a few
+/// seconds; on its own thread so a resolver that hangs can't hold the start.
+fn session_server_reachable() -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("Session check".into())
+        .spawn(move || {
+            use std::net::ToSocketAddrs;
+            let reached = ("sessionserver.mojang.com", 443)
+                .to_socket_addrs()
+                .is_ok_and(|mut addrs| {
+                    addrs.by_ref().take(2).any(|a| {
+                        std::net::TcpStream::connect_timeout(&a, Duration::from_secs(3)).is_ok()
+                    })
+                });
+            let _ = tx.send(reached);
+        });
+    // A thread that can't start: assume online, as before.
+    spawned.is_err() || rx.recv_timeout(Duration::from_secs(8)).unwrap_or(false)
+}
+
+/// The per-player files of a 26.x world: inventory, statistics and
+/// advancements.
+const PLAYER_FILES: [(&str, &str); 3] = [
+    ("players/data", "dat"),
+    ("players/stats", "json"),
+    ("players/advancements", "json"),
+];
+
+/// Written while a world runs offline: whose files were moved where.
+const OFFLINE_MARK: &str = "players/eternal-offline-session.json";
+
+/// Copies the player's files to their offline profile, the offline ones
+/// kept as `.before-offline`.
+fn use_offline_profile(world: &Path, real: uuid::Uuid, offline: uuid::Uuid) {
+    for (dir, ext) in PLAYER_FILES {
+        let folder = world.join(dir);
+        let from = folder.join(format!("{real}.{ext}"));
+        let to = folder.join(format!("{offline}.{ext}"));
+        if !from.is_file() {
+            continue;
+        }
+        if to.is_file() {
+            let _ = std::fs::rename(&to, folder.join(format!("{offline}.{ext}.before-offline")));
+        }
+        if let Err(e) = std::fs::copy(&from, &to) {
+            tracing::warn!("Couldn't copy {} for offline play: {e}", from.display());
+        }
+    }
+    let mark = serde_json::json!({ "real": real, "offline": offline });
+    if let Err(e) = std::fs::create_dir_all(world.join("players"))
+        .and_then(|()| std::fs::write(world.join(OFFLINE_MARK), mark.to_string()))
+    {
+        tracing::warn!("Couldn't note the offline session: {e}");
+    }
+}
+
+/// After an offline session: what was played offline goes back to the
+/// signed-in profile, the old files kept as `.before-online`.
+fn restore_online_profile(world: &Path) {
+    let mark_path = world.join(OFFLINE_MARK);
+    let Ok(text) = std::fs::read_to_string(&mark_path) else {
+        return;
+    };
+    let parse = |key: &str| {
+        serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v.get(key)?.as_str()?.parse::<uuid::Uuid>().ok())
+    };
+    let (Some(real), Some(offline)) = (parse("real"), parse("offline")) else {
+        let _ = std::fs::remove_file(&mark_path);
+        return;
+    };
+    for (dir, ext) in PLAYER_FILES {
+        let folder = world.join(dir);
+        let from = folder.join(format!("{offline}.{ext}"));
+        let to = folder.join(format!("{real}.{ext}"));
+        if !from.is_file() {
+            continue;
+        }
+        if to.is_file() {
+            let _ = std::fs::rename(&to, folder.join(format!("{real}.{ext}.before-online")));
+        }
+        if let Err(e) = std::fs::copy(&from, &to) {
+            tracing::warn!(
+                "Couldn't bring back {} from offline play: {e}",
+                to.display()
+            );
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(&mark_path);
+}
+
 fn set_status(shared: &Mutex<Shared>, text: String) {
     shared
         .lock()
@@ -321,6 +415,28 @@ fn start(
             tracing::warn!("Couldn't save the world's server settings: {e}");
         }
     }
+    // Eternal: a signed-in player with no way to Mojang (a laptop on a
+    // train) couldn't open their own world: the server's sign-in check
+    // fails. Vanilla's integrated server skips the check for its owner;
+    // here the server runs offline and the player's files move to the
+    // offline profile, and back at the next online start.
+    let vanilla_files = matches!(kind, ServerKind::Fabric | ServerKind::Paper);
+    let mut online = spec.player.signed_in;
+    let mut player_uuid = spec.player.uuid;
+    if online {
+        set_status(shared, "Checking Mojang's sign-in servers...".into());
+        if !session_server_reachable() {
+            tracing::warn!("Mojang's session server is unreachable; opening the world offline");
+            set_status(shared, "Mojang can't be reached: opening offline".into());
+            online = false;
+            player_uuid = eternal_game::user::UserData::offline_uuid(&spec.player.name);
+            if vanilla_files {
+                use_offline_profile(&spec.dir, spec.player.uuid, player_uuid);
+            }
+        } else if vanilla_files {
+            restore_online_profile(&spec.dir);
+        }
+    }
     set_status(shared, format!("Starting {kind} {version}..."));
     let mut process = ServerProcess::start(&LaunchSpec {
         kind,
@@ -336,10 +452,10 @@ fn start(
         generate_structures: spec.generate_structures,
         view_distance: spec.view_distance,
         simulation_distance: spec.simulation_distance,
-        online_mode: spec.player.signed_in,
+        online_mode: online,
         player: Some((
             spec.player.name.clone(),
-            spec.player.uuid.hyphenated().to_string(),
+            player_uuid.hyphenated().to_string(),
         )),
         allow_commands: spec.allow_commands,
     })?;
@@ -373,4 +489,49 @@ fn start(
 /// Whether `dir` runs on a downloaded server rather than SteelMC.
 pub fn is_local_server(dir: &Path) -> bool {
     WorldServer::load(dir).kind != ServerKind::Steel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_play_moves_the_players_files_and_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = dir.path();
+        let real = uuid::Uuid::from_u128(1);
+        let offline = uuid::Uuid::from_u128(2);
+        let data = world.join("players/data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join(format!("{real}.dat")), "online inventory").unwrap();
+        std::fs::write(data.join(format!("{offline}.dat")), "old offline").unwrap();
+
+        use_offline_profile(world, real, offline);
+        assert_eq!(
+            std::fs::read_to_string(data.join(format!("{offline}.dat"))).unwrap(),
+            "online inventory"
+        );
+        assert!(data.join(format!("{offline}.dat.before-offline")).is_file());
+        assert!(world.join(OFFLINE_MARK).is_file());
+
+        // Played offline: the offline file changed.
+        std::fs::write(data.join(format!("{offline}.dat")), "after offline play").unwrap();
+        restore_online_profile(world);
+        assert_eq!(
+            std::fs::read_to_string(data.join(format!("{real}.dat"))).unwrap(),
+            "after offline play"
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join(format!("{real}.dat.before-online"))).unwrap(),
+            "online inventory"
+        );
+        assert!(!world.join(OFFLINE_MARK).exists());
+        // Nothing to bring back without the mark.
+        std::fs::write(data.join(format!("{offline}.dat")), "stray").unwrap();
+        restore_online_profile(world);
+        assert_eq!(
+            std::fs::read_to_string(data.join(format!("{real}.dat"))).unwrap(),
+            "after offline play"
+        );
+    }
 }
