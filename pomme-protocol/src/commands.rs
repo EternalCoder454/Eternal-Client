@@ -147,15 +147,8 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<CommandsPacket>> 
         // ClientboundCommandsPacket.java:76-80
         let nodes = r.list(usize::MAX, read_node)?;
         let root_index = r.varint()?;
-        validate(r, &nodes, |node, unbuilt| {
-            node.redirect
-                .is_none_or(|redirect| !pending(unbuilt, redirect))
-        })?;
-        validate(r, &nodes, |node, unresolved| {
-            node.children
-                .iter()
-                .all(|&child| !pending(unresolved, child))
-        })?;
+        validate(r, &nodes, |node| node.redirect.into_iter().collect())?;
+        validate(r, &nodes, |node| node.children.clone())?;
         Ok(CommandsPacket { nodes, root_index })
     })
 }
@@ -347,35 +340,50 @@ fn bounds<'a, T>(
     Ok(Bounds { min, max })
 }
 
-/// `ClientboundCommandsPacket.validateEntries`: repeatedly drops the nodes
-/// `ready` accepts given the ones still pending, failing when a pass drops
-/// none.
-fn validate(
-    r: &Reader,
-    nodes: &[Node],
-    ready: impl Fn(&Node, &[bool]) -> bool,
-) -> DecodeResult<()> {
-    let mut pending = vec![true; nodes.len()];
-    let mut left = nodes.len();
-    while left > 0 {
-        let before = left;
-        for (i, node) in nodes.iter().enumerate() {
-            if pending[i] && ready(node, &pending) {
-                pending[i] = false;
-                left -= 1;
-            }
-        }
-        if left == before {
-            return Err(r.error("impossible command tree"));
+/// `ClientboundCommandsPacket.validateEntries`: every node can be built
+/// once the nodes it names (`deps`, in range) are; fails on a loop.
+/// Eternal: one topological pass (Kahn) where vanilla repeats sweeps until
+/// none drops a node; same answer, but a chain listed in the wrong order
+/// took a sweep per node, 10^12 steps for a million, on the network task.
+fn validate(r: &Reader, nodes: &[Node], deps: impl Fn(&Node) -> Vec<u32>) -> DecodeResult<()> {
+    let n = nodes.len();
+    let mut waiting = vec![0u32; n];
+    // Who waits on each node, as one flat list indexed by `start`.
+    let mut start = vec![0usize; n + 1];
+    let all: Vec<Vec<u32>> = nodes.iter().map(&deps).collect();
+    for (i, list) in all.iter().enumerate() {
+        for &dep in list.iter().filter(|&&d| (d as usize) < n) {
+            waiting[i] += 1;
+            start[dep as usize + 1] += 1;
         }
     }
-    Ok(())
-}
-
-/// Whether node `index` is still pending; an index past the list never is,
-/// as in vanilla's set.
-fn pending(set: &[bool], index: u32) -> bool {
-    set.get(index as usize).copied().unwrap_or(false)
+    for i in 0..n {
+        start[i + 1] += start[i];
+    }
+    let mut next = start.clone();
+    let mut dependents = vec![0u32; start[n]];
+    for (i, list) in all.iter().enumerate() {
+        for &dep in list.iter().filter(|&&d| (d as usize) < n) {
+            dependents[next[dep as usize]] = i as u32;
+            next[dep as usize] += 1;
+        }
+    }
+    let mut ready: Vec<usize> = (0..n).filter(|&i| waiting[i] == 0).collect();
+    let mut built = 0;
+    while let Some(i) = ready.pop() {
+        built += 1;
+        for &j in &dependents[start[i]..start[i + 1]] {
+            waiting[j as usize] -= 1;
+            if waiting[j as usize] == 0 {
+                ready.push(j as usize);
+            }
+        }
+    }
+    if built == n {
+        Ok(())
+    } else {
+        Err(r.error("impossible command tree"))
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +506,34 @@ mod tests {
         }
         bytes.push(0);
         assert!(decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_long_chain_decodes_in_one_pass() {
+        fn varint(out: &mut Vec<u8>, mut v: u32) {
+            while v >= 0x80 {
+                out.push((v as u8 & 0x7f) | 0x80);
+                v >>= 7;
+            }
+            out.push(v as u8);
+        }
+        // Each node's only child is the next: one per sweep before.
+        let n = 200_000u32;
+        let mut bytes = Vec::new();
+        varint(&mut bytes, n);
+        for i in 0..n {
+            if i + 1 < n {
+                bytes.extend_from_slice(&[TYPE_LITERAL, 1]);
+                varint(&mut bytes, i + 1);
+            } else {
+                bytes.extend_from_slice(&[TYPE_LITERAL, 0]);
+            }
+            bytes.extend_from_slice(&[1, b'a']);
+        }
+        bytes.push(0);
+        let started = std::time::Instant::now();
+        assert!(decode(&bytes).is_ok());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

@@ -224,6 +224,11 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
+            // Eternal: packets decode here, and items, components and NBT
+            // nest up to 2048 deep (past vanilla's 512, for modded
+            // servers); the 2 MiB default left that recursion close to
+            // the edge in debug builds. Address space, not memory.
+            .thread_stack_size(8 << 20)
             .enable_all()
             .build()
             .expect("Failed to create tokio runtime"),

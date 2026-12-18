@@ -169,9 +169,17 @@ fn block_entity(
     be: &BlockEntityInfo,
 ) -> Option<(BlockPos, BlockEntityKind, NbtCompound)> {
     let pos = BlockPos {
-        x: chunk.x * 16 + i32::from(be.packed_xz >> 4),
+        // Eternal: wrapping, as Java's int does; a server's chunk x of
+        // i32::MAX panicked a debug build.
+        x: chunk
+            .x
+            .wrapping_mul(16)
+            .wrapping_add(i32::from(be.packed_xz >> 4)),
         y: i32::from(be.y),
-        z: chunk.z * 16 + i32::from(be.packed_xz & 0x0F),
+        z: chunk
+            .z
+            .wrapping_mul(16)
+            .wrapping_add(i32::from(be.packed_xz & 0x0F)),
     };
     let nbt = match &be.tag {
         Some(tag) => block_entity_nbt(tag)?,

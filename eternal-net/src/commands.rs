@@ -17,7 +17,15 @@ pub type SharedCommandTree = Arc<Mutex<Option<Arc<CommandTree>>>>;
 pub struct CommandTree {
     nodes: Vec<Node>,
     root_index: u32,
+    /// Eternal: what's left of the current parse's [`MAX_PARSE_VISITS`].
+    parse_budget: std::sync::atomic::AtomicU32,
 }
+
+/// Eternal: node visits one parse may make; vanilla's tree takes a few
+/// hundred for the longest command.
+const MAX_PARSE_VISITS: u32 = 20_000;
+/// Eternal: how deep a usage line follows single children.
+const MAX_USAGE_DEPTH: u32 = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnattendedCommandCheck {
@@ -232,6 +240,7 @@ impl CommandTree {
         Self {
             nodes: packet.nodes,
             root_index: packet.root_index,
+            parse_budget: MAX_PARSE_VISITS.into(),
         }
     }
 
@@ -338,6 +347,8 @@ impl CommandTree {
     /// usable with `allow_restricted`, like the client's two suggestion
     /// providers.
     fn parse(&self, input: &str, allow_restricted: bool) -> TreeParse {
+        self.parse_budget
+            .store(MAX_PARSE_VISITS, std::sync::atomic::Ordering::Relaxed);
         let context = ParseContext::new(self.root_index, 0);
         self.parse_nodes(self.root_index, input, 0, context, allow_restricted)
     }
@@ -376,6 +387,21 @@ impl CommandTree {
         context: ParseContext,
         allow_restricted: bool,
     ) -> TreeParse {
+        // Eternal: every candidate child is tried, so a server's tree where
+        // each node leads to two others doubled the work per word typed
+        // (2^30 at thirty words, at every keystroke). Past the budget a
+        // branch ends where it stands.
+        let left = self.parse_budget.load(std::sync::atomic::Ordering::Relaxed);
+        if left == 0 {
+            return TreeParse {
+                contexts: vec![context],
+                cursor,
+                errors: Vec::new(),
+                uncertain: Vec::new(),
+            };
+        }
+        self.parse_budget
+            .store(left - 1, std::sync::atomic::Ordering::Relaxed);
         let candidates: Vec<(u32, &Node)> = self
             .node(node)
             .map(|n| self.relevant_nodes(n, input, cursor))
@@ -551,7 +577,7 @@ impl CommandTree {
                         .children
                         .iter()
                         .filter(|&&child| self.is_argument(child))
-                        .filter_map(|&child| self.smart_usage(child, parent.executable, false))
+                        .filter_map(|&child| self.smart_usage(child, parent.executable, false, 0))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -564,7 +590,12 @@ impl CommandTree {
     }
 
     /// Brigadier's private `CommandDispatcher.getSmartUsage`.
-    fn smart_usage(&self, node_id: u32, optional: bool, deep: bool) -> Option<String> {
+    fn smart_usage(&self, node_id: u32, optional: bool, deep: bool, depth: u32) -> Option<String> {
+        // Eternal: a server's chain of single-child nodes recursed once per
+        // node, overflowing the stack (an abort) when `/` was typed.
+        if depth > MAX_USAGE_DEPTH {
+            return None;
+        }
         let node = self.node(node_id)?;
         let usage = usage_text(node);
         let this = if optional {
@@ -587,7 +618,9 @@ impl CommandTree {
         let child_optional = node.executable;
         match node.children.as_slice() {
             &[child] => {
-                if let Some(usage) = self.smart_usage(child, child_optional, child_optional) {
+                if let Some(usage) =
+                    self.smart_usage(child, child_optional, child_optional, depth + 1)
+                {
                     return Some(format!("{this} {usage}"));
                 }
             }
@@ -595,7 +628,7 @@ impl CommandTree {
                 let mut child_usage: Vec<String> = Vec::new();
                 for usage in children
                     .iter()
-                    .filter_map(|&child| self.smart_usage(child, child_optional, true))
+                    .filter_map(|&child| self.smart_usage(child, child_optional, true, depth + 1))
                 {
                     if !child_usage.contains(&usage) {
                         child_usage.push(usage);
@@ -1157,6 +1190,7 @@ pub mod tests {
         CommandTree {
             nodes,
             root_index: 0,
+            parse_budget: MAX_PARSE_VISITS.into(),
         }
     }
 
@@ -1455,6 +1489,20 @@ pub mod tests {
 
     fn complete(t: &CommandTree, command: &str, cursor: usize) -> Suggestions {
         t.completions(&parsed(t, command), cursor)
+    }
+
+    #[test]
+    fn a_long_single_child_chain_stops_at_the_usage_depth() {
+        // root -> a -> n1 -> n2 -> ... none executable: one level each.
+        let n = 50_000u32;
+        let mut nodes = vec![root(vec![1]), literal("a", vec![2], false)];
+        for i in 2..n {
+            let next = if i + 1 < n { vec![i + 1] } else { Vec::new() };
+            nodes.push(literal("x", next, false));
+        }
+        let t = tree(nodes);
+        let lines = usage(&t, "", false).lines;
+        assert!(lines.len() <= 1);
     }
 
     fn usage(t: &CommandTree, command: &str, no_completions: bool) -> CommandUsage {

@@ -285,9 +285,10 @@ fn dimension_info(
     // Vanilla `Level.canHaveWeather`, which names the end.
     let has_weather =
         has_skylight && !flag("has_ceiling").unwrap_or(false) && dimension != "minecraft:the_end";
+    let (height, min_y) = dimension_bounds(dim.int("height"), dim.int("min_y"));
     NetworkEvent::DimensionInfo(DimensionInfo {
-        height: dim.int("height").unwrap_or_default() as u32,
-        min_y: dim.int("min_y").unwrap_or_default(),
+        height,
+        min_y,
         has_skylight,
         cardinal_light: match string("cardinal_light").as_deref() {
             Some("nether") => CardinalLightType::Nether,
@@ -474,5 +475,47 @@ mod tests {
             .expect("the network thread never blocks on the game thread");
         assert_eq!(answered, [250, 750, 1250, 1750]);
         assert_eq!(queued, (0..2000).collect::<Vec<u32>>());
+    }
+}
+
+/// Eternal: vanilla `DimensionType`'s checks (height 16 to 4064 and min_y
+/// -2032 to 2031, both multiples of 16, top at most 2032); anything else is
+/// the overworld's 384 from -64. A negative height read as a u32 made one
+/// light packet collect 268 million section entries (gigabytes).
+fn dimension_bounds(height: Option<i32>, min_y: Option<i32>) -> (u32, i32) {
+    match (height, min_y) {
+        (Some(height), Some(min_y))
+            if (16..=4064).contains(&height)
+                && height % 16 == 0
+                && (-2032..=2031).contains(&min_y)
+                && min_y % 16 == 0
+                && min_y + height <= 2032 =>
+        {
+            (height as u32, min_y)
+        }
+        _ => {
+            if height.is_some() || min_y.is_some() {
+                tracing::warn!(
+                    "Dimension height {height:?} from {min_y:?} is out of range; using 384 from -64"
+                );
+            }
+            (384, -64)
+        }
+    }
+}
+
+#[cfg(test)]
+mod dimension_bounds_tests {
+    use super::dimension_bounds;
+
+    #[test]
+    fn out_of_range_dimensions_fall_back_to_the_overworld() {
+        assert_eq!(dimension_bounds(Some(384), Some(-64)), (384, -64));
+        assert_eq!(dimension_bounds(Some(256), Some(0)), (256, 0));
+        assert_eq!(dimension_bounds(Some(-16), Some(0)), (384, -64));
+        assert_eq!(dimension_bounds(Some(4080), Some(0)), (384, -64));
+        assert_eq!(dimension_bounds(Some(4064), Some(-2032)), (4064, -2032));
+        assert_eq!(dimension_bounds(Some(24), Some(0)), (384, -64));
+        assert_eq!(dimension_bounds(None, None), (384, -64));
     }
 }

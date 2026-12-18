@@ -331,6 +331,13 @@ impl<'a> Reader<'a> {
             9 => {
                 let elem = self.u8()?;
                 let n = self.i32()?;
+                // Eternal: an element of tag 0 takes no bytes, so a list of
+                // them with a large count looped for billions of turns on
+                // the network task (vanilla `ListTag`: "Missing type on
+                // ListTag"); every other element takes at least a byte.
+                if n > 0 && (elem == 0 || n as usize > self.remaining()) {
+                    return Err(self.error("NBT list longer than its data"));
+                }
                 for _ in 0..n.max(0) {
                     self.skip_nbt_payload(elem, depth + 1)?;
                 }
@@ -362,6 +369,18 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_nbt_list_longer_than_its_data_is_refused() {
+        // A list of lists, each claiming 2^31 empty-type elements.
+        let mut bytes = vec![9, 9, 0, 0, 0, 2];
+        for _ in 0..2 {
+            bytes.extend_from_slice(&[0, 0x7f, 0xff, 0xff, 0xff]);
+        }
+        assert!(super::Reader::new(&bytes).nbt().is_err());
+        // An empty list of type 0, as vanilla writes them, still reads.
+        assert!(super::Reader::new(&[9, 0, 0, 0, 0, 0]).nbt().is_ok());
+    }
+
     use super::*;
 
     #[test]

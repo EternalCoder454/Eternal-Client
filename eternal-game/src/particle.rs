@@ -1346,7 +1346,10 @@ impl ParticleStore {
             self.add_server_particle(kind, override_limiter, pos, dist * max_speed, camera_pos);
             return;
         }
-        for _ in 0..count {
+        // Eternal: never more than the store holds; a server's count of
+        // four billion kept the frame drawing gaussians for minutes after
+        // the store was full.
+        for _ in 0..count.min(MAX_PARTICLES as u32) {
             let scatter = dvec3(
                 next_gaussian() * dist.x,
                 next_gaussian() * dist.y,

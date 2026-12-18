@@ -277,16 +277,20 @@ impl Component {
         resolver: &impl Resolver,
         visitor: &mut impl FnMut(&str, &ResolvedStyle),
     ) {
-        self.visit(parent, false, resolver, visitor);
+        self.visit(parent, false, resolver, visitor, &mut Budget::default());
     }
 
     /// Vanilla `getString`: like the styled visit, but an object contributes
     /// its description instead of a placeholder.
     pub fn plain_text_with(&self, resolver: &impl Resolver) -> String {
         let mut out = String::new();
-        self.visit(&ResolvedStyle::default(), true, resolver, &mut |text, _| {
-            out.push_str(text)
-        });
+        self.visit(
+            &ResolvedStyle::default(),
+            true,
+            resolver,
+            &mut |text, _| out.push_str(text),
+            &mut Budget::default(),
+        );
         out
     }
 
@@ -296,10 +300,14 @@ impl Component {
         plain: bool,
         resolver: &impl Resolver,
         visitor: &mut impl FnMut(&str, &ResolvedStyle),
+        budget: &mut Budget,
     ) {
+        if !budget.node() {
+            return;
+        }
         let style = parent.merged(&self.style);
         match &self.content {
-            Content::Text(text) => emit(text, &style, visitor),
+            Content::Text(text) => emit(text, &style, visitor, budget),
             Content::Translate {
                 key,
                 fallback,
@@ -309,25 +317,30 @@ impl Component {
                     .translate(key)
                     .or(fallback.as_deref())
                     .unwrap_or(key.as_str());
-                visit_translation(template, args, &style, plain, resolver, visitor);
+                visit_translation(template, args, &style, plain, resolver, visitor, budget);
             }
-            Content::Keybind(key) => emit(&resolver.keybind(key), &style, visitor),
+            Content::Keybind(key) => emit(&resolver.keybind(key), &style, visitor, budget),
             // Unresolved score/NBT contents render nothing; an unresolved
             // selector renders its source, as in vanilla.
             Content::Score { .. } | Content::Nbt(_) => {}
-            Content::Selector { pattern, .. } => emit(pattern, &style, visitor),
+            Content::Selector { pattern, .. } => emit(pattern, &style, visitor, budget),
             Content::Object { fallback, .. } if plain => match fallback {
-                Some(fallback) => fallback.visit(&style, plain, resolver, visitor),
-                None => emit(&default_object_fallback(&self.content), &style, visitor),
+                Some(fallback) => fallback.visit(&style, plain, resolver, visitor, budget),
+                None => emit(
+                    &default_object_fallback(&self.content),
+                    &style,
+                    visitor,
+                    budget,
+                ),
             },
             Content::Object { value, .. } => {
                 let mut object_style = style.clone();
                 object_style.inline_object = Some(value.clone());
-                emit("\u{fffc}", &object_style, visitor);
+                emit("\u{fffc}", &object_style, visitor, budget);
             }
         }
         for sibling in &self.siblings {
-            sibling.visit(&style, plain, resolver, visitor);
+            sibling.visit(&style, plain, resolver, visitor, budget);
         }
     }
 }
@@ -640,26 +653,68 @@ fn visit_translation(
     plain: bool,
     resolver: &impl Resolver,
     visitor: &mut impl FnMut(&str, &ResolvedStyle),
+    budget: &mut Budget,
 ) {
     let Ok(tokens) = parse_translation_template(template, args.len()) else {
-        emit(template, style, visitor);
+        emit(template, style, visitor, budget);
         return;
     };
     for token in tokens {
+        if budget.nodes == 0 {
+            return;
+        }
         match token {
-            TranslationToken::Text(text) => emit(text, style, visitor),
-            TranslationToken::Percent => emit("%", style, visitor),
+            TranslationToken::Text(text) => emit(text, style, visitor, budget),
+            TranslationToken::Percent => emit("%", style, visitor, budget),
             TranslationToken::Argument(index) => match &args[index] {
-                Argument::Bool(v) => emit(if *v { "true" } else { "false" }, style, visitor),
-                Argument::Number(v) | Argument::String(v) => emit(v, style, visitor),
-                Argument::Component(v) => v.visit(style, plain, resolver, visitor),
+                Argument::Bool(v) => {
+                    emit(if *v { "true" } else { "false" }, style, visitor, budget)
+                }
+                Argument::Number(v) | Argument::String(v) => emit(v, style, visitor, budget),
+                Argument::Component(v) => v.visit(style, plain, resolver, visitor, budget),
             },
         }
     }
 }
 
-fn emit(text: &str, style: &ResolvedStyle, visitor: &mut impl FnMut(&str, &ResolvedStyle)) {
-    if !text.is_empty() {
+/// Eternal: how much one visit may produce. A translation argument is
+/// visited again at each `%1$s` in the template, so nested ones from a
+/// server multiply (1000 uses, 4 deep: 10^12 runs) and froze or exhausted
+/// memory; far past any real message, a visit stops here.
+struct Budget {
+    nodes: u32,
+    bytes: usize,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            nodes: 65_536,
+            bytes: 1 << 20,
+        }
+    }
+}
+
+impl Budget {
+    fn node(&mut self) -> bool {
+        self.nodes = self.nodes.saturating_sub(1);
+        self.nodes > 0 && self.bytes > 0
+    }
+
+    fn take(&mut self, len: usize) -> bool {
+        let fits = self.nodes > 0 && self.bytes >= len;
+        self.bytes = self.bytes.saturating_sub(len);
+        fits
+    }
+}
+
+fn emit(
+    text: &str,
+    style: &ResolvedStyle,
+    visitor: &mut impl FnMut(&str, &ResolvedStyle),
+    budget: &mut Budget,
+) {
+    if !text.is_empty() && budget.take(text.len()) {
         visitor(text, style);
     }
 }
@@ -1101,6 +1156,23 @@ mod tests {
             },
         );
         runs
+    }
+
+    #[test]
+    fn nested_translation_arguments_stop_at_the_budget() {
+        let mut inner = serde_json::json!({"text": "x"});
+        for _ in 0..4 {
+            inner = serde_json::json!({
+                "translate": "unknown.key",
+                "fallback": "%1$s".repeat(1000),
+                "with": [inner],
+            });
+        }
+        let component = Component::from_value(&inner).unwrap();
+        let started = std::time::Instant::now();
+        let text = component.plain_text_with(&Unresolved);
+        assert!(text.len() <= 1 << 20);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]
