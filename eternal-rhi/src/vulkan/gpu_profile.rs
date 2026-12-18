@@ -65,7 +65,11 @@ pub enum LowLatencyMode {
 #[derive(Clone, Debug)]
 pub struct GpuProfile {
     pub vendor: Vendor,
+    /// Memory shared with the CPU: an integrated GPU, or a CPU driver.
     pub integrated: bool,
+    /// Eternal: drawing on the CPU (lavapipe, or WARP through Dozen
+    /// reports a GPU): named in the summary, which bug reports carry.
+    pub cpu: bool,
     /// The heap behind the first device-local, host-visible memory type:
     /// the CPU-visible VRAM window (all of VRAM with Resizable BAR or SAM).
     pub bar_bytes: u64,
@@ -87,7 +91,8 @@ impl GpuProfile {
     pub fn detect(device: &vk::PhysicalDevice, extensions: &[&CStr], present_wait: bool) -> Self {
         let props = device.get_properties();
         let vendor = Vendor::from_id(props.vendor_id);
-        let integrated = props.device_type == vk::PhysicalDeviceType::IntegratedGpu;
+        let cpu = props.device_type == vk::PhysicalDeviceType::Cpu;
+        let integrated = cpu || props.device_type == vk::PhysicalDeviceType::IntegratedGpu;
         let memory = device.get_memory_properties();
         let bar_bytes = memory.memory_types[..memory.memory_type_count as usize]
             .iter()
@@ -131,6 +136,7 @@ impl GpuProfile {
         Self {
             vendor,
             integrated,
+            cpu,
             bar_bytes,
             transfer_queue,
             small_bar,
@@ -146,11 +152,15 @@ impl GpuProfile {
             Vendor::Amd => "AMD".to_string(),
             Vendor::Nvidia => "NVIDIA".to_string(),
             Vendor::Intel => "Intel".to_string(),
+            // `VK_VENDOR_ID_MESA`: lavapipe and other Mesa software drivers.
+            Vendor::Other(0x10005) => "Mesa".to_string(),
             Vendor::Other(id) => format!("vendor {id:#06x}"),
         };
         let mut parts = vec![
             vendor,
-            if self.integrated {
+            if self.cpu {
+                "CPU"
+            } else if self.integrated {
                 "integrated"
             } else {
                 "discrete"
@@ -477,6 +487,7 @@ mod tests {
         let profile = GpuProfile {
             vendor: Vendor::Nvidia,
             integrated: false,
+            cpu: false,
             bar_bytes: 256 * 1024 * 1024,
             transfer_queue: true,
             small_bar: true,

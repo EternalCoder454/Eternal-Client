@@ -139,9 +139,14 @@ impl Context {
         let error = match checked {
             Err(None) => ContextError::CpuOnly,
             Err(Some(why)) => ContextError::SystemDriver(why),
-            Ok(()) => {
+            Ok(()) => 'system: {
+                // Eternal: no Vulkan loader at all (a minimal Linux install
+                // without `libvulkan1`) leaves the drivers below, which
+                // load with no loader, instead of ending here.
                 #[cfg(vulkan_loaded)]
-                pyronyx::load()?;
+                if let Err(error) = pyronyx::load() {
+                    break 'system ContextError::from(error);
+                }
                 super::cpu_fallback::starting_on_gpu(true);
                 // Eternal: any failure of the system's driver falls back, not
                 // only a missing one: in Windows Sandbox with a virtual GPU,
