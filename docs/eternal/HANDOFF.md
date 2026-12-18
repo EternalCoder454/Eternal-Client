@@ -276,7 +276,8 @@ Done, each with its test or switch:
   changes. Left from that audit: the Windows probe child tests the first
   eligible card, not the one picked; no retry with implicit layers off;
   built-in pipeline/framebuffer/descriptor creation panics on failure
-  (vulkan/mod.rs); GpuOnly allocations don't fall back to host memory.
+  (vulkan/mod.rs). GpuOnly allocations that hit OutOfMemory now try
+  another heap the resource allows (pomme-gpu-allocator).
   Environments (audit 2026-12-18): Java short path / does-not-run marker,
   _JAVA_OPTIONS kept from servers, Latin-1 server.properties, read-only
   fails fast, launcher opens detached, Windows locale for Japanese glyphs,

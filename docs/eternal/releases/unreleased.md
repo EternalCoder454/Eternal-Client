@@ -10,3 +10,4 @@
 - **Japanese Windows:** Japanese glyph shapes are on by default when Windows is set to Japanese, as vanilla does (only Linux's language setting was read).
 - **Crash reports and telemetry** take your user name out of paths in any letter case, and out of Windows' short form of your user folder.
 - **Linux home folders whose names aren't UTF-8** no longer crash the game at start.
+- **Graphics cards with 1-2 GB of memory:** when video memory is full, textures and buffers go in system memory (slower) instead of the game crashing.

@@ -923,6 +923,34 @@ impl Allocator {
             } else {
                 allocation
             }
+        } else if desc.location == MemoryLocation::GpuOnly
+            && matches!(allocation, Err(AllocationError::OutOfMemory))
+        {
+            // Eternal: a full video-memory heap (1-2 GB cards) takes the
+            // resource in another heap it allows, usually system memory:
+            // slower, where failing ended in a crash.
+            let failed_heap = self.memory_types[memory_type_index].heap_index;
+            let fallback = (0..self.memory_types.len()).find(|&i| {
+                desc.requirements.memory_type_bits & (1 << i) != 0
+                    && self.memory_types[i].heap_index != failed_heap
+                    && size <= self.memory_heaps[self.memory_types[i].heap_index].size
+            });
+            match fallback {
+                Some(index) => {
+                    tracing::warn!(
+                        "Video memory full: {} ({size} bytes) goes in system memory",
+                        desc.name
+                    );
+                    self.memory_types[index].allocate(
+                        &self.device,
+                        desc,
+                        self.buffer_image_granularity,
+                        backtrace,
+                        &self.allocation_sizes,
+                    )
+                }
+                None => allocation,
+            }
         } else {
             allocation
         }
