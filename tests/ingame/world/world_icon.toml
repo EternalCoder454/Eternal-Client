@@ -1,0 +1,122 @@
+# Eternal: a world's first join takes its icon (vanilla
+# `GameRenderer.tryTakeScreenshotIfNeeded`), and the world list shows it.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " Icon"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+# The icon is taken a few seconds into the first join (vanilla waits for
+# the terrain around the player); this waits past that on purpose.
+[[step]]
+wait_ms = 6000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Save and Quit to Title"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+# The local server saves and stops its JVM first.
+expect = { screen = "title" }
+timeout_ms = 30000
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "list_with_icon"

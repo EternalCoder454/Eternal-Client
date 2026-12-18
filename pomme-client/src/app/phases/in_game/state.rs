@@ -239,6 +239,7 @@ impl GameState {
             show_chunk_borders: false,
             show_hitboxes: false,
             hide_gui: false,
+            world_icon: Default::default(),
             f3_chord_consumed: false,
             debug_overlay_pending: false,
             pending_chunk_reload: false,

@@ -454,6 +454,8 @@ pub struct GameState {
     pub show_hitboxes: bool,
     /// F1 (vanilla `hideGui`): the HUD, chat, and overlays don't render.
     pub hide_gui: bool,
+    /// Eternal: taking the singleplayer world's icon (`world_icon`).
+    pub world_icon: crate::app::world_icon::IconState,
     /// A chord fired while F3 was held, so releasing F3 must not toggle the
     /// overlay (vanilla `usedDebugKeyAsModifier`).
     pub f3_chord_consumed: bool,

@@ -466,10 +466,10 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   Doing it everywhere needs text width without a closure: publish the
   menu pipeline's `GlyphMap` (Arc) and measure in `push_widget_label`.
   Matters most for long translations.
-- Friends: keyboard/controller reach for row actions (arrow-key selection,
-  double-click to DM), click-to-resend a
-  failed message.
-- VSync draws as a checkbox for ON/OFF and as text for Mailbox; a
-  three-way setting should always draw as a cycler.
-- The voice level meter is ASCII (`|||....`); a drawn bar would fit better.
+- Friends: keyboard/controller reach for row actions (arrow-key
+  selection), click-to-resend a failed message.
+- Singleplayer (review 2026-12-18, not done): Re-Create / Make Backup / Open Backups
+  Folder / Data Packs still greyed out, Bonus Chest has no effect on
+  downloaded servers and World Type lacks Amplified and Large Biomes,
+  server crash text on the disconnect screen still carries log lines.
 

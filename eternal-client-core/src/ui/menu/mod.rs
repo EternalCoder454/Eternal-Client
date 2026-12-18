@@ -1222,6 +1222,12 @@ pub struct MainMenu {
     // is the one the Singleplayer button opened (an empty result then goes
     // to Create New World).
     world_scan: Option<(bg_load::BgLoad<crate::ui::world_list::WorldList>, bool)>,
+    /// Eternal: the worlds' `icon.png`s, read after a scan: loading, then
+    /// the pictures (atlas key `world/<folder>`), and whether this visit
+    /// has put them in the menu's picture atlas.
+    world_icon_load: Option<bg_load::BgLoad<Vec<(String, Vec<u8>, u32)>>>,
+    world_icons: Vec<(String, Vec<u8>, u32)>,
+    world_icons_uploaded: bool,
     /// Keyed by folder name, not row index: filtering rebuilds the rows every
     /// frame, so an index would follow the filter rather than the world.
     selected_world: Option<String>,
@@ -1596,6 +1602,9 @@ impl MainMenu {
             // Eternal: scanned when the list opens, off the main thread.
             world_list: crate::ui::world_list::WorldList::empty(&saves_dir),
             world_scan: None,
+            world_icon_load: None,
+            world_icons: Vec::new(),
+            world_icons_uploaded: false,
             selected_world: None,
             world_search: TextFieldState::new(MAX_SEARCH),
             server_search: TextFieldState::new(MAX_SEARCH), // Eternal
@@ -1939,6 +1948,7 @@ impl MainMenu {
         self.favicon_dirty_since = None;
         self.last_face_count = usize::MAX;
         self.face_dirty_since = None;
+        self.world_icons_uploaded = false;
     }
 
     /// FOV-effect scale used by the camera: the stored slider fraction squared
@@ -2482,6 +2492,10 @@ impl MainMenu {
             Screen::ModrinthBrowse | Screen::ModrinthProject
         ) {
             return self.modrinth_atlas_images();
+        }
+        // Eternal: the world list's icons.
+        if matches!(self.screen, Screen::WorldList) {
+            return self.world_icon_images();
         }
         let favicons = bedrock_main || self.is_server_list_screen();
         let faces = bedrock_main || self.is_friends_screen();

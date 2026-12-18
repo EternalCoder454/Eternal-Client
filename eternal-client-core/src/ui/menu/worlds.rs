@@ -73,6 +73,17 @@ impl MainMenu {
         };
         self.world_scan = None;
         self.world_list = list;
+        // Eternal: their icons next, off the main thread too.
+        let dir = self.saves_dir.clone();
+        let folders: Vec<String> = self
+            .world_list
+            .worlds
+            .iter()
+            .map(|w| w.folder.clone())
+            .collect();
+        self.world_icon_load = Some(super::bg_load::BgLoad::spawn(move || {
+            load_world_icons(&dir, &folders)
+        }));
         if self
             .selected_world
             .as_deref()
@@ -258,7 +269,18 @@ impl MainMenu {
             let text_x = icon_x + 35.0 * gs;
 
             let icon = [icon_x, icon_y, icon_size, icon_size];
-            push_icon(&mut elements, icon, SpriteId::UnknownServer);
+            // Eternal: the world's own icon once it has one (taken on its
+            // first join, as vanilla does).
+            if self.world_has_icon(&world.folder) {
+                elements.push(MenuElement::Favicon {
+                    x: icon_x,
+                    y: icon_y,
+                    size: icon_size,
+                    address: format!("world/{}", world.folder),
+                });
+            } else {
+                push_icon(&mut elements, icon, SpriteId::UnknownServer);
+            }
 
             let on_icon = hovered && common::hit_test(cursor, icon);
 
@@ -1371,10 +1393,10 @@ impl MainMenu {
         );
         y += spacing;
 
-        // Vanilla enables Reset Icon only while an icon file exists, and none
-        // can until worlds are playable.
+        // Vanilla `EditWorldScreen`: Reset Icon deletes the icon, and is
+        // enabled only while there is one. The next join takes a new one.
         let icon = self.saves_dir.join(&folder).join("icon.png");
-        button(
+        if button(
             &mut elements,
             &mut any_hovered,
             form_x,
@@ -1382,7 +1404,16 @@ impl MainMenu {
             form_w,
             "Reset Icon",
             icon.is_file(),
-        );
+        ) && clicked
+        {
+            if let Err(e) = std::fs::remove_file(&icon) {
+                tracing::warn!("Resetting the world's icon: {e}");
+                self.world_list_error = Some(("Failed to access world".into(), Instant::now()));
+            }
+            let key = format!("world/{folder}");
+            self.world_icons.retain(|(k, ..)| *k != key);
+            self.world_icons_uploaded = false;
+        }
         y += btn_h + spacing;
 
         if button(
@@ -1542,5 +1573,52 @@ impl MainMenu {
             Screen::EditWorld(f) | Screen::ConfirmDeleteWorld(f) => Some(f.clone()),
             _ => None,
         }
+    }
+}
+
+/// Eternal: each world's `icon.png` (vanilla `WorldSelectionList` reads it
+/// as the row's picture), as RGBA for the menu's picture atlas. A missing,
+/// unreadable or non-square icon is left out and the row keeps the
+/// placeholder.
+fn load_world_icons(saves: &std::path::Path, folders: &[String]) -> Vec<(String, Vec<u8>, u32)> {
+    folders
+        .iter()
+        .filter_map(|folder| {
+            let bytes = std::fs::read(saves.join(folder).join("icon.png")).ok()?;
+            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .ok()?
+                .into_rgba8();
+            let (w, h) = img.dimensions();
+            // Vanilla takes only 64x64 icons.
+            (w == 64 && h == 64).then(|| (format!("world/{folder}"), img.into_raw(), 64))
+        })
+        .collect()
+}
+
+impl MainMenu {
+    /// The world icons for the picture atlas, once per visit to the list
+    /// and again when a scan finds new ones.
+    pub(super) fn world_icon_images(&mut self) -> Option<Vec<(String, Vec<u8>, u32)>> {
+        if let Some(load) = &self.world_icon_load
+            && let Some(icons) = load.poll()
+        {
+            self.world_icon_load = None;
+            self.world_icons = icons;
+            self.world_icons_uploaded = false;
+        }
+        if self.world_icons_uploaded || self.world_icons.is_empty() {
+            return None;
+        }
+        self.world_icons_uploaded = true;
+        Some(self.world_icons.clone())
+    }
+
+    /// The world has an icon in the picture atlas.
+    fn world_has_icon(&self, folder: &str) -> bool {
+        self.world_icons_uploaded
+            && self
+                .world_icons
+                .iter()
+                .any(|(key, ..)| key.strip_prefix("world/") == Some(folder))
     }
 }

@@ -15,6 +15,8 @@ struct PendingCapture {
     height: u32,
     bgra: bool,
     target: Option<PathBuf>,
+    /// Eternal: a world's 64x64 `icon.png`, not a screenshot.
+    icon: bool,
 }
 
 /// Vanilla F2 (`Screenshot.grab`): copies the presented swapchain image into a
@@ -23,6 +25,8 @@ pub struct ScreenshotCapture {
     armed: bool,
     /// Where the armed capture goes instead of `screenshots/<timestamp>.png`.
     target: Option<PathBuf>,
+    /// Eternal: the armed capture is a world icon.
+    icon: bool,
     pending: Vec<PendingCapture>,
     /// Encodes spawned but not yet drained from `result_rx`.
     in_flight: u32,
@@ -37,6 +41,7 @@ impl ScreenshotCapture {
         Self {
             armed: false,
             target: None,
+            icon: false,
             pending: Vec::new(),
             in_flight: 0,
             game_dir,
@@ -57,6 +62,15 @@ impl ScreenshotCapture {
         self.target = Some(path);
     }
 
+    /// Eternal: vanilla `GameRenderer.takeAutoScreenshot`: the next frame's
+    /// middle, square, shrunk to 64x64 and written to `path` as a world's
+    /// icon. Nothing is said in chat.
+    pub fn arm_icon(&mut self, path: PathBuf) {
+        self.armed = true;
+        self.target = Some(path);
+        self.icon = true;
+    }
+
     /// Eternal: a capture waits for the next presented frame.
     pub fn armed(&self) -> bool {
         self.armed
@@ -69,10 +83,14 @@ impl ScreenshotCapture {
     }
 
     /// Drain completed captures: `Ok(bare filename)` or `Err(message)`.
+    /// World icons count as done here but say nothing.
     pub fn drain_results(&mut self) -> Vec<Result<String, String>> {
         let results: Vec<_> = self.result_rx.try_iter().collect();
         self.in_flight = self.in_flight.saturating_sub(results.len() as u32);
         results
+            .into_iter()
+            .filter(|r| !matches!(r, Ok(name) if name.is_empty()))
+            .collect()
     }
 
     /// If armed, record the image->buffer copy into `encoder` after the final
@@ -95,8 +113,13 @@ impl ScreenshotCapture {
             return;
         }
         self.armed = false;
+        let icon = std::mem::take(&mut self.icon);
         // Eternal: a driver whose window images can't be copied from.
         if !copyable {
+            if icon {
+                self.target = None;
+                return;
+            }
             self.in_flight += 1;
             let _ = self.result_tx.send(Err(
                 "This graphics driver can't copy the screen for a screenshot".into(),
@@ -140,6 +163,7 @@ impl ScreenshotCapture {
             height: extent.height,
             bgra,
             target: self.target.take(),
+            icon,
         });
     }
 
@@ -176,6 +200,17 @@ impl ScreenshotCapture {
         let (w, h, bgra) = (cap.width, cap.height, cap.bgra);
         let dir = self.game_dir.join("screenshots");
         let target = cap.target;
+        if cap.icon {
+            std::thread::spawn(move || {
+                if let Some(path) = target
+                    && let Err(e) = write_icon(&pixels, w, h, bgra, &path)
+                {
+                    tracing::warn!("Couldn't save the world's icon: {e}");
+                }
+                let _ = tx.send(Ok(String::new()));
+            });
+            return;
+        }
         std::thread::spawn(move || {
             // Eternal: "Saved screenshot" as soon as the file is written; the
             // clipboard copy (a second PNG encode on Linux) comes after.
@@ -200,6 +235,55 @@ impl ScreenshotCapture {
             cap.buffer.destroy(device);
         }
     }
+}
+
+/// Vanilla `GameRenderer.takeAutoScreenshot`: the frame's centred square,
+/// averaged down to 64x64.
+fn write_icon(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    bgra: bool,
+    path: &Path,
+) -> Result<(), String> {
+    const SIZE: usize = 64;
+    let (w, h) = (width as usize, height as usize);
+    let side = w.min(h);
+    if side < SIZE {
+        return Err("the frame is too small".into());
+    }
+    let (x0, y0) = ((w - side) / 2, (h - side) / 2);
+    let mut rgb = vec![0u8; SIZE * SIZE * 3];
+    for oy in 0..SIZE {
+        let (sy0, sy1) = (y0 + oy * side / SIZE, y0 + (oy + 1) * side / SIZE);
+        for ox in 0..SIZE {
+            let (sx0, sx1) = (x0 + ox * side / SIZE, x0 + (ox + 1) * side / SIZE);
+            let mut sum = [0u32; 3];
+            for sy in sy0..sy1 {
+                for sx in sx0..sx1 {
+                    let i = (sy * w + sx) * 4;
+                    let px = &pixels[i..i + 4];
+                    let (r, g, b) = if bgra {
+                        (px[2], px[1], px[0])
+                    } else {
+                        (px[0], px[1], px[2])
+                    };
+                    sum[0] += u32::from(r);
+                    sum[1] += u32::from(g);
+                    sum[2] += u32::from(b);
+                }
+            }
+            let n = ((sy1 - sy0) * (sx1 - sx0)).max(1) as u32;
+            let o = (oy * SIZE + ox) * 3;
+            for c in 0..3 {
+                rgb[o + c] = (sum[c] / n) as u8;
+            }
+        }
+    }
+    // Written beside, then moved in, so the world list never reads half.
+    let temp = path.with_extension("png.tmp");
+    write_png(&temp, &rgb, SIZE as u32, SIZE as u32)?;
+    std::fs::rename(&temp, path).map_err(|e| e.to_string())
 }
 
 fn encode_and_write(

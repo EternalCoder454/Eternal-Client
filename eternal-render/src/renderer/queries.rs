@@ -224,6 +224,12 @@ impl Renderer {
         );
     }
 
+    /// Eternal: a world's `icon.png` from the next frame (vanilla
+    /// `GameRenderer.tryTakeScreenshotIfNeeded`), at the window's size.
+    pub fn request_world_icon(&mut self, path: std::path::PathBuf) {
+        self.screenshot.arm_icon(path);
+    }
+
     /// [`Renderer::request_screenshot`], saved to `path`.
     #[cfg(feature = "test-harness")]
     pub fn request_screenshot_to(&mut self, path: std::path::PathBuf) {

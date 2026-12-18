@@ -28,6 +28,7 @@ mod sniffer;
 pub mod state_slot;
 mod telemetry_hooks; // Eternal: opt-in telemetry's feeds
 mod warden;
+pub mod world_icon; // Eternal: a singleplayer world's icon.png
 
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
@@ -1870,6 +1871,7 @@ impl ApplicationHandler for App {
                         }
                         // Eternal: Open to LAN and what friends see of it.
                         crate::app::online_host::tick(core, &mut game, world.as_ref());
+                        crate::app::world_icon::tick(&mut gfx, &mut game, world.as_ref());
                         // Eternal: land past the server's chunks, generated
                         // from the world's seed.
                         game.distant.set_generator(

@@ -8,3 +8,4 @@
   - Create World says "Allow Commands", as vanilla does, and a world made with a blank name is called "New World" in the list instead of showing no name.
   - Enter plays the selected world, as in vanilla. The list says "Loading World List" while it loads.
   - Failing to create, rename or save a world's settings says "Failed to access world" instead of failing silently.
+- **World icons:** a singleplayer world's first join takes its picture for the world list, as vanilla does: a few seconds in, without the HUD. Reset Icon in Edit World now deletes it, and the next join takes a new one.
