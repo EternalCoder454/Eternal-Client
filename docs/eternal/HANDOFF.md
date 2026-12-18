@@ -260,6 +260,14 @@ Done, each with its test or switch:
   5 tries then a message), Fullscreen takes the native resolution and
   is borderless on Wayland, refused cursor grabs retry each second, the
   splash rebuilds on out-of-date, window failures show a message box.
+  After 0.1.18: VSync paces limits down to 0.65 x refresh (120 on 165/180
+  Hz) and the setting's limit when the refresh rate is unknown; exclusive
+  Fullscreen uses the desktop's current mode and is left on quit (X11
+  restore); F11 toggles Windowed and the last full-screen mode; the
+  cursor lock is redone after a mode switch; focus loss minimises
+  exclusive fullscreen (GLFW auto-iconify). Not done from that audit:
+  Wayland detected by `WAYLAND_DISPLAY` rather than winit's backend;
+  `--width`/`--height` are logical pixels (vanilla's are physical).
   Open: on Wayland winit reports neither minimised nor occluded, so a
   hidden window keeps rendering (VSync Off) or may block in present
   (FIFO). `window.pre_present_notify()` before present would let winit
@@ -279,8 +287,8 @@ Done, each with its test or switch:
   cached Java re-checked, `JAVA_TOOL_OPTIONS` parse, antivirus-safe
   renames for downloads, unwritable game folder says so, local time via
   `eternal_world::local_time`, Modrinth names Windows refuses made safe.
-  Open: a symlinked world folder resolves `../..` through the link (the
-  server opens the link target's sibling); Temurin's tar on exFAT/FAT.
+  A symlinked world folder is launched by its real path on Unix (`..`
+  went through the link). Open: Temurin's tar on exFAT/FAT.
 - Audio (after 0.1.16): no device at start retried every 5 s; decoder
   panics contained per file; sample rates outside 1-384 kHz refused;
   unstreamed sounds past 120 s streamed; failed decodes remembered;
@@ -302,16 +310,18 @@ Done, each with its test or switch:
   scheme stripped, punycode; sign-in statuses checked (429, HTML,
   clock); expired tokens refreshed in the background; Friends websocket
   timeout, visible failure, 401 backoff, keepalive; relay races IPv4
-  first. Open: self-update has no Skip on a crawling download; the
-  Friends websocket ignores HTTPS_PROXY.
+  first. The startup update can be skipped
+  after 15 s (`install.rs` `skippable`); the Friends websocket tunnels
+  through an `HTTPS_PROXY`/`ALL_PROXY` HTTP proxy (`friends/eternal.rs`
+  `connect_ws`), as sign-in already did through reqwest.
 - Resource packs (after 0.1.16): atlas past 8192 sprites (block sprites
   numbered first; later ones missing in terrain only); startup marker
   turns saved packs off after a load crash; BOMs skipped; repaired zip
   copies hidden; server pack cache pruned to 20. Open: a runtime reload
   panic leaves resources and renderer on different packs; an atlas past
   the GPU's size limit drops small sprites rather than shrinking large
-  ones; lang `%d` isn't normalised to `%s`; Windows junctions count as
-  symlinks.
+  ones; Windows junctions count as symlinks. (Lang `%d`/`%f` become
+  `%s` as vanilla does: `lang.rs` `normalize_specifiers`.)
 
 - Long sessions, data folders and the local server (after 0.1.16, for
   0.1.17): GPU resources freed while minimised; voice decoders of idle

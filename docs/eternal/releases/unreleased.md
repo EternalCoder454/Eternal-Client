@@ -1,0 +1,6 @@
+- **Smoother on 165 and 180 Hz monitors:** with VSync on, the default 120 fps limit no longer fights the monitor (frames alternated between one and two refreshes, which looks like stutter); VSync paces it, as it already did on 144 Hz.
+- **Fullscreen keeps your desktop's resolution and refresh rate**, as vanilla does, so the screen no longer goes blank while the monitor switches modes; quitting from Fullscreen puts the desktop's mode back on Linux.
+- **F11 toggles**, as in vanilla: windowed and back to the last full-screen mode (Borderless at first). The Display Mode button in Settings still offers all three.
+- **Alt-tab from Fullscreen** minimises the game, as vanilla does; and after switching display modes the mouse stays inside the game window on Windows.
+- **Friends through a proxy:** Eternal Friends now connects on networks that only allow an HTTPS proxy (school and office networks), using the same `HTTPS_PROXY` setting sign-in already used.
+- **Worlds in a linked folder:** a singleplayer world whose folder is a symbolic link (or whose saves folder is) now opens itself instead of a fresh world next to the link's target (Linux, macOS).
