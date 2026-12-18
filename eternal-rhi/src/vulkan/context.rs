@@ -977,6 +977,7 @@ fn pick_physical_device(
         }
     })?;
 
+    let mut skipped = Vec::new();
     let mut candidates: Vec<_> = devices
         .into_iter()
         .filter_map(|pd| {
@@ -994,6 +995,7 @@ fn pick_physical_device(
             };
             if let Some(missing) = missing {
                 tracing::info!("Skipping {}: no {missing}", device_name(&props));
+                skipped.push(format!("{} (no {missing})", device_name(&props)));
                 return None;
             }
             let score = match props.device_type {
@@ -1010,9 +1012,21 @@ fn pick_physical_device(
 
     candidates.sort_by_key(|c| std::cmp::Reverse(c.3));
 
-    candidates
-        .into_iter()
-        .next()
+    let chosen = candidates.into_iter().next();
+    // Eternal: a graphics card passed over for the CPU driver is said
+    // plainly, so a report of slow frames shows why (usually an old
+    // graphics driver).
+    if !skipped.is_empty()
+        && chosen
+            .as_ref()
+            .is_none_or(|(pd, ..)| pd.get_properties().device_type == vk::PhysicalDeviceType::Cpu)
+    {
+        tracing::warn!(
+            "Not drawing on {}; updating the graphics driver usually fixes this",
+            skipped.join(", ")
+        );
+    }
+    chosen
         .map(|(pd, gf, pf, _)| (pd, gf, pf))
         .ok_or(ContextError::NoSuitableGpu)
 }

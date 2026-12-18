@@ -76,10 +76,32 @@ pub fn safe_file_name_with(name: &str, extension: &str) -> Result<String> {
         || name.chars().any(char::is_control)
         || !name.to_ascii_lowercase().ends_with(extension);
     if bad {
-        Err(format!("refusing the file name {name:?}"))
-    } else {
-        Ok(name.to_owned())
+        return Err(format!("refusing the file name {name:?}"));
     }
+    // Eternal: what else Windows refuses in a file name is replaced, so a
+    // project named with `?` or `|`, or one called `con.jar`, still
+    // installs there ("The filename syntax is incorrect").
+    let mut name: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let reserved = ["CON", "PRN", "AUX", "NUL", "CLOCK$"]
+        .iter()
+        .any(|r| stem.eq_ignore_ascii_case(r))
+        || (stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'1'..=b'9')
+            && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT")));
+    if reserved {
+        name.insert(0, '_');
+    }
+    Ok(name)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -359,6 +381,20 @@ mod tests {
         ] {
             assert!(safe_file_name(bad).is_err(), "{bad:?}");
         }
+        // What only Windows refuses is made safe rather than refused.
+        assert_eq!(
+            safe_file_name("Why? |Pack|.zip").unwrap(),
+            "Why_ _Pack_.zip"
+        );
+        assert_eq!(safe_file_name_with("con.jar", ".jar").unwrap(), "_con.jar");
+        assert_eq!(
+            safe_file_name_with("LPT1.v2.jar", ".jar").unwrap(),
+            "_LPT1.v2.jar"
+        );
+        assert_eq!(
+            safe_file_name_with("console.jar", ".jar").unwrap(),
+            "console.jar"
+        );
         // A server's mods: `+` in a version is fine, a zip isn't.
         assert_eq!(
             safe_file_name_with("fabric-api-0.169.4+26.4.1.jar", ".jar").unwrap(),
