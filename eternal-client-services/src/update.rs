@@ -155,10 +155,10 @@ fn move_into_place(staging: &Path, dir: &Path, moved: &mut Vec<PathBuf>) -> Resu
             // One the last update couldn't remove, its process still running.
             let replaced = replaced(&target);
             let _ = std::fs::remove_file(&replaced);
-            std::fs::rename(&target, &replaced).map_err(failed)?;
+            eternal_core::util::rename_retrying(&target, &replaced).map_err(failed)?;
         }
         moved.push(target.clone());
-        std::fs::rename(&source, &target).map_err(failed)?;
+        eternal_core::util::rename_retrying(&source, &target).map_err(failed)?;
     }
     Ok(())
 }

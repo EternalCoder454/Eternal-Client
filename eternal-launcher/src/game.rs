@@ -84,7 +84,7 @@ async fn stage_release(
     let _ = std::fs::remove_dir_all(&temp);
     pomme_install::client::extract_flat(&zip, &temp)?;
     let failed = |e: std::io::Error| format!("Couldn't stage the download: {e}");
-    std::fs::rename(temp.join(zip_binary()), temp.join(GAME_BINARY)).map_err(failed)?;
+    rename_retrying(&temp.join(zip_binary()), &temp.join(GAME_BINARY)).map_err(failed)?;
     let id = release.id();
     let version =
         pomme_install::client::Build::parse(id).map_or_else(|| id.to_owned(), |b| b.to_string());
@@ -98,7 +98,7 @@ async fn stage_release(
     )
     .map_err(failed)?;
     let _ = std::fs::remove_dir_all(staged_dir());
-    std::fs::rename(&temp, staged_dir()).map_err(failed)?;
+    rename_retrying(&temp, &staged_dir()).map_err(failed)?;
     Ok(())
 }
 
@@ -271,7 +271,7 @@ fn copy_build(from: &Path, to: &Path) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))?;
     }
-    std::fs::rename(&temp, to.join(GAME_BINARY))?;
+    rename_retrying(&temp, &to.join(GAME_BINARY))?;
     std::fs::copy(from.join("build.json"), to.join("build.json"))?;
     Ok(())
 }
@@ -299,4 +299,27 @@ pub fn launch(args: &[String]) -> std::io::Result<Child> {
 /// into `latest.log`, and to the launcher's log view.
 pub fn launch_captured(args: &[String]) -> std::io::Result<crate::capture::Capture> {
     crate::capture::spawn(command(args), &log_path())
+}
+
+/// `fs::rename`, retried on Windows while another program holds the file
+/// open for a moment: Windows Defender scans a program just downloaded,
+/// and renaming it meanwhile fails with access denied or a sharing
+/// violation. About half a second in all, then the error. (The game's
+/// own copy is `eternal_core::util::rename_retrying`.)
+fn rename_retrying(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut wait = std::time::Duration::from_millis(10);
+        for _ in 0..6 {
+            match std::fs::rename(from, to) {
+                // Access denied, sharing violation, lock violation.
+                Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+                    std::thread::sleep(wait);
+                    wait *= 2;
+                }
+                result => return result,
+            }
+        }
+    }
+    std::fs::rename(from, to)
 }
