@@ -111,55 +111,31 @@ impl GlyphUpload {
     }
 }
 
-/// A Unifont glyph's rows, cut to its visible columns and shifted to the
-/// high bit. Nearly every glyph is 16 pixels wide or less, so it fits in
-/// half the space of the full 32-bit rows.
-#[derive(Clone)]
-enum UnihexRows {
-    Narrow([u16; 16]),
-    Wide(Box<[u32; 16]>),
-}
-
-#[derive(Clone)]
-struct UnihexGlyph {
-    ch: char,
+/// A Unifont glyph's visible columns (vanilla `UnihexProvider.Dimensions`),
+/// counted from the bitmap's first column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct UnihexBounds {
     left: u8,
     right: u8,
-    rows: UnihexRows,
 }
 
-impl UnihexGlyph {
-    /// `rows` as parsed: bit 31 is the bitmap's first column.
-    fn new(ch: char, rows: [u32; 16], left: u8, right: u8) -> Self {
-        let width = u32::from(right.saturating_sub(left)) + 1;
-        let trimmed = rows.map(|row| row.checked_shl(u32::from(left)).unwrap_or(0));
-        let rows = if width <= 16 {
-            UnihexRows::Narrow(trimmed.map(|row| (row >> 16) as u16))
-        } else {
-            UnihexRows::Wide(Box::new(trimmed))
-        };
-        Self {
-            ch,
-            left,
-            right,
-            rows,
-        }
+impl UnihexBounds {
+    fn pixel_width(self) -> u32 {
+        u32::from(self.right).saturating_sub(u32::from(self.left)) + 1
     }
 
-    /// Row `index` with the glyph's first visible column at bit 31.
-    fn row(&self, index: usize) -> u32 {
-        match &self.rows {
-            UnihexRows::Narrow(rows) => u32::from(rows[index]) << 16,
-            UnihexRows::Wide(rows) => rows[index],
-        }
+    /// Bytes per row once packed: one bit a visible column, whole bytes.
+    fn row_bytes(self) -> usize {
+        (self.pixel_width() as usize).div_ceil(8)
     }
 
-    fn pixel_width(&self) -> u32 {
-        u32::from(self.right - self.left + 1)
+    /// Its packed bitmap's size: sixteen rows.
+    fn packed_len(self) -> usize {
+        self.row_bytes() * 16
     }
 
     /// Its entry as a provider glyph, baked on first use.
-    fn provider_glyph(&self, index: usize) -> ProviderGlyph {
+    fn provider_glyph(self, index: usize) -> ProviderGlyph {
         ProviderGlyph {
             metrics: self.metrics(),
             source: ProviderGlyphSource::Lazy(LazyGlyph::Unihex(index)),
@@ -168,12 +144,102 @@ impl UnihexGlyph {
 
     /// Vanilla `UnihexProvider.Glyph.info`: half-size pixels, the advance's
     /// half rounded down.
-    fn metrics(&self) -> GlyphMetrics {
+    fn metrics(self) -> GlyphMetrics {
         GlyphMetrics {
             advance: (self.pixel_width() / 2 + 1) as f32,
             bold_offset: 0.5,
         }
     }
+}
+
+/// Eternal: a Unihex archive's glyphs without their bitmaps, sorted by
+/// codepoint: what font sets are built from. Bitmaps are read again from
+/// the archive when a glyph is first drawn ([`UnihexBacking::bitmap`]), as
+/// most of Unifont's ~60k glyphs never are, and keeping them all cost 6 MB.
+struct UnihexIndex {
+    /// Codepoints in the Basic Multilingual Plane, which nearly all are.
+    bmp: Box<[u16]>,
+    /// The rest, after them.
+    upper: Box<[u32]>,
+    /// Each glyph's columns, in the order above.
+    bounds: Box<[UnihexBounds]>,
+}
+
+impl UnihexIndex {
+    /// From `(codepoint, bounds)` pairs sorted by codepoint without repeats,
+    /// each a `char`.
+    fn new(glyphs: &[(u32, UnihexBounds)]) -> Self {
+        let split = glyphs.partition_point(|&(codepoint, _)| codepoint <= 0xFFFF);
+        Self {
+            bmp: glyphs[..split].iter().map(|&(cp, _)| cp as u16).collect(),
+            upper: glyphs[split..].iter().map(|&(cp, _)| cp).collect(),
+            bounds: glyphs.iter().map(|&(_, bounds)| bounds).collect(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.bounds.len()
+    }
+
+    fn codepoint(&self, index: usize) -> u32 {
+        match self.bmp.get(index) {
+            Some(&codepoint) => u32::from(codepoint),
+            None => self.upper[index - self.bmp.len()],
+        }
+    }
+
+    fn char_at(&self, index: usize) -> char {
+        char::from_u32(self.codepoint(index)).expect("only chars are indexed")
+    }
+
+    /// The first glyph at or past `codepoint`.
+    fn lower_bound(&self, codepoint: u32) -> usize {
+        if codepoint <= 0xFFFF {
+            self.bmp.partition_point(|&cp| u32::from(cp) < codepoint)
+        } else {
+            self.bmp.len() + self.upper.partition_point(|&cp| cp < codepoint)
+        }
+    }
+
+    fn find(&self, ch: char) -> Option<usize> {
+        let index = self.lower_bound(ch as u32);
+        (index < self.len() && self.codepoint(index) == ch as u32).then_some(index)
+    }
+}
+
+/// Eternal: codepoints share a page of loaded bitmaps by `codepoint >>
+/// UNIHEX_PAGE_SHIFT`, so text in one script reads the archive once.
+const UNIHEX_PAGE_SHIFT: u32 = 8;
+/// Eternal: the archive read that loads every page instead of one, so a
+/// player writing CJK (which spans ~80 pages) waits on few reads.
+const UNIHEX_LOAD_ALL_ON_READ: u32 = 3;
+
+/// The bitmaps loaded so far, by page: each page's glyphs packed
+/// ([`pack_unihex_rows`]) one after another in index order.
+#[derive(Default)]
+struct UnihexBitmaps {
+    pages: HashMap<u32, Box<[u8]>>,
+    reads: u32,
+}
+
+/// Eternal: a parsed Unihex archive, shared by every load of the same bytes
+/// and overrides through [`unihex_cache`], bitmaps included, so a resource
+/// reload neither parses it nor reads a page again.
+struct UnihexArchive {
+    index: UnihexIndex,
+    /// [`content_hash`] of the archive's bytes, to tell a changed file
+    /// when the bitmaps are read again.
+    bytes_hash: u64,
+    bitmaps: std::sync::Mutex<UnihexBitmaps>,
+}
+
+/// A loaded Unihex provider: its archive and the handle to read it through.
+struct UnihexBacking {
+    archive: std::sync::Arc<UnihexArchive>,
+    content: ResourceContent,
+    /// Set once the archive couldn't be read again, which was warned; its
+    /// glyphs not yet loaded then render MISSING without trying again.
+    failed: std::cell::Cell<bool>,
 }
 
 /// Vanilla `FontTexture.SIZE`: glyphs are stitched lazily into 256px pages, and
@@ -480,19 +546,113 @@ struct BitmapSheet {
     top: f32,
 }
 
-/// Eternal: a bitmap provider's pixels. A big sheet keeps only its file
-/// once its glyphs are measured, and is decoded again when a glyph is first
-/// drawn: server packs ship dozens of HUD sheets (MineTanki: 86, 97 MiB
-/// decoded) whose pixels were all kept for glyphs that mostly never show.
+/// Eternal: a bitmap provider's pixels. A small sheet stays in memory,
+/// packed to palette indices when it has few colours (vanilla's are white
+/// on clear). A big one keeps only the handle to its file once its glyphs
+/// are measured, and is read and decoded again when a glyph is first drawn:
+/// server packs ship dozens of HUD sheets (MineTanki: 86, 97 MiB decoded)
+/// whose pixels, or even files (7 MB), were kept for glyphs that mostly
+/// never show.
 enum SheetImage {
+    Packed(PackedSheet),
     Decoded(image::RgbaImage),
     File {
         id: u64,
-        bytes: std::sync::Arc<[u8]>,
+        content: ResourceContent,
+        /// [`content_hash`] of the file measured, so a changed file isn't
+        /// drawn with the old file's advances.
+        hash: u64,
+        /// Set once it couldn't be read again, which was warned.
+        failed: std::cell::Cell<bool>,
     },
 }
 
-/// Sheets decoded at or under this stay decoded (vanilla's are 64 KiB).
+/// Eternal: a sheet's pixels as indices into its palette, `1 << bits_log2`
+/// bits each, rows packed to whole bytes with the first pixel in the high
+/// bits. Lossless: every pixel is its palette colour, alpha and the colour
+/// of clear pixels included.
+struct PackedSheet {
+    width: u32,
+    bits_log2: u8,
+    palette: Box<[[u8; 4]]>,
+    indices: Box<[u8]>,
+}
+
+impl PackedSheet {
+    /// `None` when the sheet has more than 256 colours.
+    fn new(image: &image::RgbaImage) -> Option<Self> {
+        let mut palette: Vec<[u8; 4]> = Vec::new();
+        let mut lookup: HashMap<[u8; 4], u8> = HashMap::new();
+        let mut pixel_indices = Vec::with_capacity(image.as_raw().len() / 4);
+        let mut last: Option<([u8; 4], u8)> = None;
+        for pixel in image.pixels() {
+            let color = pixel.0;
+            let index = match last {
+                Some((last_color, index)) if last_color == color => index,
+                _ => match lookup.entry(color) {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => {
+                        let index = u8::try_from(palette.len()).ok()?;
+                        palette.push(color);
+                        *entry.insert(index)
+                    }
+                },
+            };
+            last = Some((color, index));
+            pixel_indices.push(index);
+        }
+        let bits_log2 = match palette.len() {
+            0..=2 => 0,
+            3..=4 => 1,
+            5..=16 => 2,
+            _ => 3,
+        };
+        let bits = 1usize << bits_log2;
+        let width = image.width();
+        let row_bytes = (width as usize * bits).div_ceil(8);
+        let mut indices = vec![0u8; row_bytes * image.height() as usize];
+        for (pixel, &index) in pixel_indices.iter().enumerate() {
+            let (x, y) = (pixel % width as usize, pixel / width as usize);
+            let bit = x * bits;
+            indices[y * row_bytes + bit / 8] |= index << (8 - bits - bit % 8);
+        }
+        Some(Self {
+            width,
+            bits_log2,
+            palette: palette.into(),
+            indices: indices.into(),
+        })
+    }
+
+    fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        let bits = 1usize << self.bits_log2;
+        let row_bytes = (self.width as usize * bits).div_ceil(8);
+        let bit = x as usize * bits;
+        let byte = self.indices[y as usize * row_bytes + bit / 8];
+        let mask = ((1u16 << bits) - 1) as u8;
+        let index = (byte >> (8 - bits - bit % 8)) & mask;
+        self.palette[usize::from(index)]
+    }
+}
+
+/// A sheet's pixels, ready to cut glyphs from.
+enum SheetPixels<'a> {
+    Packed(&'a PackedSheet),
+    Rgba(&'a image::RgbaImage),
+    Shared(std::sync::Arc<image::RgbaImage>),
+}
+
+impl SheetPixels<'_> {
+    fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        match self {
+            Self::Packed(sheet) => sheet.pixel(x, y),
+            Self::Rgba(image) => image.get_pixel(x, y).0,
+            Self::Shared(image) => image.get_pixel(x, y).0,
+        }
+    }
+}
+
+/// Sheets decoded at or under this stay in memory (vanilla's are 64 KiB).
 const SHEET_KEEP_DECODED: usize = 256 * 1024;
 /// Recently decoded big sheets, kept while they fit this together, so a
 /// line of new text decodes its sheet once.
@@ -508,25 +668,33 @@ fn sheet_cache() -> std::sync::MutexGuard<'static, SheetCache> {
 }
 
 impl SheetImage {
-    fn new(bytes: Vec<u8>, image: image::RgbaImage) -> Self {
+    /// `image`, decoded from `bytes`, the file `content` was read as.
+    fn new(content: &ResourceContent, bytes: &[u8], image: image::RgbaImage) -> Self {
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         if image.as_raw().len() <= SHEET_KEEP_DECODED {
-            Self::Decoded(image)
+            PackedSheet::new(&image).map_or(Self::Decoded(image), Self::Packed)
         } else {
-            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Self::File {
-                id,
-                bytes: bytes.into(),
+                id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                content: content.clone(),
+                hash: content_hash(bytes),
+                failed: std::cell::Cell::new(false),
             }
         }
     }
 
-    /// Runs `f` over the decoded pixels; `None` if the file no longer
-    /// decodes.
-    fn with<R>(&self, f: impl FnOnce(&image::RgbaImage) -> R) -> Option<R> {
-        let (id, bytes) = match self {
-            Self::Decoded(image) => return Some(f(image)),
-            Self::File { id, bytes } => (*id, bytes),
+    /// The sheet's pixels, read again if they were let go. `None`, warned
+    /// once, if the file no longer reads as it did.
+    fn pixels(&self) -> Option<SheetPixels<'_>> {
+        let (id, content, hash, failed) = match self {
+            Self::Packed(sheet) => return Some(SheetPixels::Packed(sheet)),
+            Self::Decoded(image) => return Some(SheetPixels::Rgba(image)),
+            Self::File {
+                id,
+                content,
+                hash,
+                failed,
+            } => (*id, content, *hash, failed),
         };
         let cached = {
             let mut cache = sheet_cache();
@@ -537,25 +705,52 @@ impl SheetImage {
                 entry.1
             })
         };
-        let image = match cached {
-            Some(image) => image,
-            None => {
-                let image = std::sync::Arc::new(
-                    eternal_resources::assets::load_image_bytes(bytes)
-                        .ok()?
-                        .to_rgba8(),
+        if let Some(image) = cached {
+            return Some(SheetPixels::Shared(image));
+        }
+        if failed.get() {
+            return None;
+        }
+        let image = match read_sheet_again(content, hash) {
+            Ok(image) => std::sync::Arc::new(image),
+            Err(error) => {
+                tracing::warn!(
+                    "bitmap font {} can't be read again, its glyphs render as missing: {error}",
+                    content.id()
                 );
-                let mut cache = sheet_cache();
-                cache.push((id, image.clone()));
-                let mut total: usize = cache.iter().map(|(_, i)| i.as_raw().len()).sum();
-                while total > SHEET_CACHE_BYTES && cache.len() > 1 {
-                    total -= cache.remove(0).1.as_raw().len();
-                }
-                image
+                failed.set(true);
+                return None;
             }
         };
-        Some(f(&image))
+        let mut cache = sheet_cache();
+        cache.push((id, image.clone()));
+        let mut total: usize = cache.iter().map(|(_, i)| i.as_raw().len()).sum();
+        while total > SHEET_CACHE_BYTES && cache.len() > 1 {
+            total -= cache.remove(0).1.as_raw().len();
+        }
+        Some(SheetPixels::Shared(image))
     }
+}
+
+/// A big sheet's file read and decoded again, if it's still the file whose
+/// [`content_hash`] is `hash`.
+fn read_sheet_again(content: &ResourceContent, hash: u64) -> Result<image::RgbaImage, String> {
+    let bytes = read_file_bounded(content, MAX_BITMAP_FILE_BYTES, "bitmap font texture")?;
+    if content_hash(&bytes) != hash {
+        return Err("the file changed since it was loaded".into());
+    }
+    eternal_resources::assets::load_image_bytes(&bytes)
+        .map(image::DynamicImage::into_rgba8)
+        .map_err(|error| error.to_string())
+}
+
+/// Eternal: identifies a file's bytes, to tell when a file read again isn't
+/// the one loaded.
+fn content_hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// A pack TrueType font, rasterized in pure Rust with `ab_glyph` (the `ttf`
@@ -572,8 +767,9 @@ struct TtfFont {
 enum ProviderBacking {
     None,
     Bitmap(BitmapSheet),
-    /// Eternal: shared with [`unihex_cache`], so a reload reuses it.
-    Unihex(std::sync::Arc<[UnihexGlyph]>),
+    /// Eternal: its archive is shared with [`unihex_cache`], so a reload
+    /// reuses it.
+    Unihex(UnihexBacking),
     Ttf(TtfFont),
 }
 
@@ -616,7 +812,7 @@ impl ProviderGlyph {
 
 struct LoadedProvider {
     /// Every glyph, except a Unihex provider's: those are looked up in its
-    /// sorted backing instead, saving a ~60k-entry map.
+    /// sorted index instead, saving a ~60k-entry map.
     glyphs: HashMap<char, ProviderGlyph>,
     backing: ProviderBacking,
 }
@@ -627,10 +823,10 @@ impl LoadedProvider {
             return Some(glyph);
         }
         match &self.backing {
-            ProviderBacking::Unihex(glyphs) => glyphs
-                .binary_search_by_key(&ch, |glyph| glyph.ch)
-                .ok()
-                .map(|index| glyphs[index].provider_glyph(index)),
+            ProviderBacking::Unihex(unihex) => {
+                let index = &unihex.archive.index;
+                index.find(ch).map(|at| index.bounds[at].provider_glyph(at))
+            }
             _ => None,
         }
     }
@@ -639,9 +835,10 @@ impl LoadedProvider {
         for (&ch, &glyph) in &self.glyphs {
             f(ch, glyph);
         }
-        if let ProviderBacking::Unihex(glyphs) = &self.backing {
-            for (index, glyph) in glyphs.iter().enumerate() {
-                f(glyph.ch, glyph.provider_glyph(index));
+        if let ProviderBacking::Unihex(unihex) = &self.backing {
+            let index = &unihex.archive.index;
+            for at in 0..index.len() {
+                f(index.char_at(at), index.bounds[at].provider_glyph(at));
             }
         }
     }
@@ -665,17 +862,117 @@ struct ResolvedProvider {
     filter: FontFilter,
 }
 
+/// Eternal: which provider has each codepoint's first glyph, as runs of
+/// consecutive codepoints from one provider. Unifont covers whole blocks,
+/// so a font set holding all of it is a few thousand runs, where a map of
+/// every codepoint was most of a megabyte.
+#[derive(Default)]
+struct ProviderRuns {
+    /// Each run's first codepoint, ascending.
+    starts: Box<[u32]>,
+    /// Each run's end, past its last codepoint.
+    ends: Box<[u32]>,
+    providers: Box<[u32]>,
+}
+
+impl ProviderRuns {
+    /// From `(codepoint, provider)` pairs in ascending codepoint order.
+    fn new(glyphs: impl IntoIterator<Item = (char, u32)>) -> Self {
+        let (mut starts, mut ends, mut providers) = (Vec::new(), Vec::new(), Vec::new());
+        for (ch, provider) in glyphs {
+            let codepoint = ch as u32;
+            if ends.last() == Some(&codepoint) && providers.last() == Some(&provider) {
+                *ends.last_mut().unwrap() += 1;
+            } else {
+                starts.push(codepoint);
+                ends.push(codepoint + 1);
+                providers.push(provider);
+            }
+        }
+        Self {
+            starts: starts.into(),
+            ends: ends.into(),
+            providers: providers.into(),
+        }
+    }
+
+    fn get(&self, ch: char) -> Option<u32> {
+        let codepoint = ch as u32;
+        let run = self.starts.partition_point(|&start| start <= codepoint);
+        let run = run.checked_sub(1)?;
+        (codepoint < self.ends[run]).then(|| self.providers[run])
+    }
+
+    /// How many codepoints have a glyph.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.starts
+            .iter()
+            .zip(&self.ends)
+            .map(|(start, end)| (end - start) as usize)
+            .sum()
+    }
+}
+
+/// Eternal: one width's codepoints for obfuscation, sorted, in two bytes
+/// each when they fit, which nearly all do, and no spare capacity.
+#[derive(Default)]
+struct CharList {
+    bmp: Box<[u16]>,
+    upper: Box<[u32]>,
+}
+
+impl CharList {
+    fn len(&self) -> usize {
+        self.bmp.len() + self.upper.len()
+    }
+
+    fn get(&self, index: usize) -> char {
+        let codepoint = match self.bmp.get(index) {
+            Some(&codepoint) => u32::from(codepoint),
+            None => self.upper[index - self.bmp.len()],
+        };
+        char::from_u32(codepoint).expect("only chars are listed")
+    }
+
+    #[cfg(test)]
+    fn to_vec(&self) -> Vec<char> {
+        (0..self.len()).map(|index| self.get(index)).collect()
+    }
+}
+
+/// [`CharList`] while it's filled, in ascending order.
+#[derive(Default)]
+struct CharListBuilder {
+    bmp: Vec<u16>,
+    upper: Vec<u32>,
+}
+
+impl CharListBuilder {
+    fn push(&mut self, ch: char) {
+        match u16::try_from(ch as u32) {
+            Ok(codepoint) => self.bmp.push(codepoint),
+            Err(_) => self.upper.push(ch as u32),
+        }
+    }
+
+    fn build(self) -> CharList {
+        CharList {
+            bmp: self.bmp.into(),
+            upper: self.upper.into(),
+        }
+    }
+}
+
 pub struct FontSetData {
-    /// The provider of each codepoint's first glyph. A `u32` index, not a
-    /// `usize`: the map holds every codepoint Unifont covers, and the narrower
-    /// entry halves it.
-    glyphs: HashMap<char, u32>,
+    /// The provider of each codepoint's first glyph.
+    glyphs: ProviderRuns,
     /// Vanilla `SelectedGlyphs.nonFishy` for codepoints whose first glyph has
     /// a fishy advance: the provider of the first later non-fishy glyph, or
     /// MISSING (`None`).
     non_fishy: HashMap<char, Option<u32>>,
     /// Vanilla `FontSet.glyphsByWidth`.
-    obfuscation_glyphs: HashMap<i32, Vec<char>>,
+    obfuscation_glyphs: HashMap<i32, CharList>,
     /// Vanilla `FontSet.glyphCache`: the glyphs drawn or measured so far.
     cache: RefCell<eternal_world::light::fast_hash::Map<char, GlyphInfo>>,
     /// Eternal: ASCII glyphs by codepoint, in front of `cache`, so a plain
@@ -742,10 +1039,9 @@ impl GlyphStore {
             (LazyGlyph::Bitmap { col, row }, ProviderBacking::Bitmap(sheet)) => {
                 let (width, height) = (sheet.pixel_w, sheet.pixel_h);
                 let source = (col * width, row * height, width, height);
+                let pixels = sheet.image.pixels()?;
                 let (atlas_layer, atlas_x, atlas_y) = self.stitch(true, width, height, |dst| {
-                    sheet
-                        .image
-                        .with(|image| blit_bitmap_cell_rgba(dst, image, source));
+                    blit_bitmap_cell_rgba(dst, &pixels, source);
                 })?;
                 Some(GlyphInfo {
                     atlas_layer,
@@ -763,12 +1059,13 @@ impl GlyphStore {
                     shadow_offset: 1.0,
                 })
             }
-            (LazyGlyph::Unihex(index), ProviderBacking::Unihex(glyphs)) => {
-                let glyph = &glyphs[index];
-                let placement = self.stitch(false, glyph.pixel_width(), 16, |dst| {
-                    blit_unihex_glyph(dst, glyph);
+            (LazyGlyph::Unihex(index), ProviderBacking::Unihex(unihex)) => {
+                let bounds = unihex.archive.index.bounds[index];
+                let packed = unihex.bitmap(index)?;
+                let placement = self.stitch(false, bounds.pixel_width(), 16, |dst| {
+                    blit_unihex_glyph(dst, bounds, &packed);
                 })?;
-                Some(unihex_glyph_info(placement, glyph))
+                Some(unihex_glyph_info(placement, bounds))
             }
             (
                 LazyGlyph::Ttf {
@@ -929,7 +1226,7 @@ impl GlyphMap {
         } else if let Some(&glyph) = set.cache.borrow().get(&ch) {
             return glyph;
         }
-        let glyph = set.glyphs.get(&ch).map_or(self.missing_glyph, |&provider| {
+        let glyph = set.glyphs.get(ch).map_or(self.missing_glyph, |provider| {
             self.provider_glyph(provider as usize, ch)
         });
         if (ch as u32) < 128 {
@@ -959,7 +1256,7 @@ impl GlyphMap {
         else {
             return self.missing_glyph;
         };
-        let ch = bucket[pick(bucket.len())];
+        let ch = bucket.get(pick(bucket.len()));
         match set.non_fishy.get(&ch) {
             Some(&provider) => provider.map_or(self.missing_glyph, |provider| {
                 self.provider_glyph(provider as usize, ch)
@@ -1479,34 +1776,45 @@ fn resolve_font_providers(
 }
 
 fn build_font_set(loaded: &[LoadedProvider], providers: &[ResolvedProvider]) -> FontSetData {
-    let mut glyphs: HashMap<char, u32> = HashMap::new();
-    let mut non_fishy: HashMap<char, Option<u32>> = HashMap::new();
-    for resolved in providers {
-        let provider = resolved.provider_id as u32;
-        loaded[resolved.provider_id].for_each_glyph(|ch, glyph| match glyphs.entry(ch) {
-            Entry::Vacant(entry) => {
-                if glyph.metrics.fishy() {
-                    non_fishy.insert(ch, None);
-                }
-                entry.insert(provider);
-            }
-            Entry::Occupied(_) => {
-                if let Some(slot @ None) = non_fishy.get_mut(&ch)
-                    && !glyph.metrics.fishy()
-                {
-                    *slot = Some(provider);
-                }
-            }
+    // Every glyph of every provider as `codepoint << 33 | priority << 1 |
+    // fishy`, so sorting puts each codepoint's glyphs together, the one
+    // drawn first. Eternal: sorted, not a map, so the set keeps only runs.
+    let rank = |candidate: u64| ((candidate >> 1) & u64::from(u32::MAX)) as usize;
+    let fishy = |candidate: u64| candidate & 1 != 0;
+    let mut candidates: Vec<u64> = Vec::new();
+    for (priority, resolved) in providers.iter().enumerate() {
+        loaded[resolved.provider_id].for_each_glyph(|ch, glyph| {
+            candidates.push(
+                (u64::from(ch as u32) << 33)
+                    | ((priority as u64) << 1)
+                    | u64::from(glyph.metrics.fishy()),
+            );
         });
     }
+    candidates.sort_unstable();
 
+    let mut glyphs: Vec<(char, u32)> = Vec::new();
+    let mut non_fishy: HashMap<char, Option<u32>> = HashMap::new();
     // The bucket order is unobservable: vanilla picks from it with a randomly
     // seeded `RandomSource`.
-    let mut supported: Vec<char> = glyphs.keys().copied().collect();
-    supported.sort_unstable();
-    let mut obfuscation_glyphs: HashMap<i32, Vec<char>> = HashMap::new();
-    for ch in supported {
-        let advance = loaded[glyphs[&ch] as usize]
+    let mut obfuscation_glyphs: HashMap<i32, CharListBuilder> = HashMap::new();
+    let mut at = 0;
+    while at < candidates.len() {
+        let codepoint = candidates[at] >> 33;
+        let mut end = at + 1;
+        while end < candidates.len() && candidates[end] >> 33 == codepoint {
+            end += 1;
+        }
+        let ch = char::from_u32(codepoint as u32).expect("providers only have chars");
+        let provider = providers[rank(candidates[at])].provider_id as u32;
+        if fishy(candidates[at]) {
+            let later = candidates[at + 1..end]
+                .iter()
+                .find(|&&candidate| !fishy(candidate))
+                .map(|&candidate| providers[rank(candidate)].provider_id as u32);
+            non_fishy.insert(ch, later);
+        }
+        let advance = loaded[provider as usize]
             .get(ch)
             .expect("the provider that supplied it")
             .metrics
@@ -1515,12 +1823,18 @@ fn build_font_set(loaded: &[LoadedProvider], providers: &[ResolvedProvider]) -> 
             .entry(advance.ceil() as i32)
             .or_default()
             .push(ch);
+        glyphs.push((ch, provider));
+        at = end;
     }
+    drop(candidates);
 
     FontSetData {
-        glyphs,
+        glyphs: ProviderRuns::new(glyphs),
         non_fishy,
-        obfuscation_glyphs,
+        obfuscation_glyphs: obfuscation_glyphs
+            .into_iter()
+            .map(|(width, list)| (width, list.build()))
+            .collect(),
         cache: RefCell::default(),
         ascii: RefCell::new([None; 128]),
     }
@@ -1536,7 +1850,7 @@ fn load_bitmap_provider(
         .sources
         .resolve(&resource_id(&definition.file, "textures/")?)?;
     let (bytes, image) = load_bitmap_image_bounded(&path)?;
-    let image = image.to_rgba8();
+    let image = image.into_rgba8();
     // Vanilla `BitmapProvider.Definition.load` floors the cell size.
     let pixel_w = image.width() / cols;
     let pixel_h = image.height() / rows;
@@ -1582,7 +1896,7 @@ fn load_bitmap_provider(
         ProviderBacking::None
     } else {
         ProviderBacking::Bitmap(BitmapSheet {
-            image: SheetImage::new(bytes, image),
+            image: SheetImage::new(&path, &bytes, image),
             pixel_w,
             pixel_h,
             draw_w: pixel_w as f32 * pixel_scale,
@@ -1593,11 +1907,11 @@ fn load_bitmap_provider(
     Ok(LoadedProvider { glyphs, backing })
 }
 
-fn blit_bitmap_cell_rgba(dst: &mut [u8], image: &image::RgbaImage, source: (u32, u32, u32, u32)) {
+fn blit_bitmap_cell_rgba(dst: &mut [u8], pixels: &SheetPixels<'_>, source: (u32, u32, u32, u32)) {
     let (src_x, src_y, width, height) = source;
     for row in 0..height {
         for col in 0..width {
-            let pixel = image.get_pixel(src_x + col, src_y + row).0;
+            let pixel = pixels.pixel(src_x + col, src_y + row);
             let offset = (row * width + col) as usize * 4;
             dst[offset..offset + 4].copy_from_slice(&pixel);
         }
@@ -1610,11 +1924,15 @@ fn load_unihex_provider(
     ctx: &LoadContext<'_>,
 ) -> Result<LoadedProvider, String> {
     let path = ctx.sources.resolve(&resource_id(hex_file, "")?)?;
-    let unihex = load_unihex_zip(&path, overrides)?;
-    // No map: `LoadedProvider::get` searches the sorted glyphs.
+    let archive = load_unihex_zip(&path, overrides)?;
+    // No map: `LoadedProvider::get` searches the sorted index.
     Ok(LoadedProvider {
         glyphs: HashMap::new(),
-        backing: ProviderBacking::Unihex(unihex),
+        backing: ProviderBacking::Unihex(UnihexBacking {
+            archive,
+            content: path,
+            failed: std::cell::Cell::new(false),
+        }),
     })
 }
 
@@ -1733,7 +2051,7 @@ fn json_codepoint(value: &serde_json::Value) -> Option<u32> {
 /// Eternal: the Unihex archives last parsed (vanilla has three), by a hash
 /// of their bytes and overrides: unifont takes 34 ms to parse, on every
 /// resource reload, though packs almost never change it.
-type UnihexCache = Vec<(u64, std::sync::Arc<[UnihexGlyph]>)>;
+type UnihexCache = Vec<(u64, std::sync::Arc<UnihexArchive>)>;
 const UNIHEX_CACHED: usize = 4;
 
 fn unihex_cache() -> std::sync::MutexGuard<'static, UnihexCache> {
@@ -1743,40 +2061,82 @@ fn unihex_cache() -> std::sync::MutexGuard<'static, UnihexCache> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The archive's index, parsed or shared from [`unihex_cache`]. Its bitmaps
+/// are left in the file until drawn.
 fn load_unihex_zip(
     content: &ResourceContent,
     overrides: &[UnihexOverride],
-) -> Result<std::sync::Arc<[UnihexGlyph]>, String> {
+) -> Result<std::sync::Arc<UnihexArchive>, String> {
     use std::hash::{Hash, Hasher};
     let bytes = read_file_bounded(content, MAX_UNIHEX_ZIP_BYTES as usize, "Unihex archive")?;
+    let bytes_hash = content_hash(&bytes);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
+    bytes_hash.hash(&mut hasher);
     for o in overrides {
         (o.from, o.to, o.left, o.right).hash(&mut hasher);
     }
     let key = hasher.finish();
-    if let Some((_, glyphs)) = unihex_cache().iter().find(|(cached, _)| *cached == key) {
-        return Ok(glyphs.clone());
+    if let Some((_, archive)) = unihex_cache().iter().find(|(cached, _)| *cached == key) {
+        return Ok(archive.clone());
     }
-    let glyphs: std::sync::Arc<[UnihexGlyph]> = parse_unihex_zip(bytes, overrides)?.into();
+    let archive = std::sync::Arc::new(UnihexArchive {
+        index: parse_unihex_index(&bytes, overrides)?,
+        bytes_hash,
+        bitmaps: std::sync::Mutex::default(),
+    });
+    drop(bytes);
+    // Eternal: every page packed now, while resources load, not on first
+    // draw: obfuscated text picks Unifont glyphs at random, and reading
+    // the archive then was a 30-40 ms hitch mid-game. Packed it is about
+    // 1.5 MB, where 32-bit rows were 6.
+    {
+        let mut bitmaps = archive.bitmaps.lock().unwrap_or_else(|e| e.into_inner());
+        bitmaps.reads = UNIHEX_LOAD_ALL_ON_READ.saturating_sub(1);
+        archive.read_pages(content, 0, &mut bitmaps)?;
+    }
     let mut cache = unihex_cache();
     if cache.len() == UNIHEX_CACHED {
         cache.remove(0);
     }
-    cache.push((key, glyphs.clone()));
-    Ok(glyphs)
+    cache.push((key, archive.clone()));
+    Ok(archive)
 }
 
-fn parse_unihex_zip(
-    bytes: Vec<u8>,
-    overrides: &[UnihexOverride],
-) -> Result<Vec<UnihexGlyph>, String> {
+/// Every glyph's codepoint and columns, without its bitmap.
+fn parse_unihex_index(bytes: &[u8], overrides: &[UnihexOverride]) -> Result<UnihexIndex, String> {
+    let mut glyphs: Vec<(u32, UnihexBounds)> = Vec::new();
+    read_unihex_zip(bytes, |codepoint, rows, bit_width| {
+        if char::from_u32(codepoint).is_none() {
+            return;
+        }
+        let (left, right) = overrides
+            .iter()
+            .find(|range| (range.from..=range.to).contains(&codepoint))
+            .map(|range| (range.left, range.right))
+            .unwrap_or_else(|| calculate_unihex_bounds(&rows, bit_width));
+        glyphs.push((codepoint, UnihexBounds { left, right }));
+    })?;
+    // A codepoint listed again takes its last bitmap, as vanilla's map
+    // does: the sort is stable, so the last of each is the one kept.
+    glyphs.sort_by_key(|&(codepoint, _)| codepoint);
+    let mut unique: Vec<(u32, UnihexBounds)> = Vec::with_capacity(glyphs.len());
+    for glyph in glyphs {
+        match unique.last_mut() {
+            Some(last) if last.0 == glyph.0 => *last = glyph,
+            _ => unique.push(glyph),
+        }
+    }
+    Ok(UnihexIndex::new(&unique))
+}
+
+/// Calls `glyph` with every record of the archive's `.hex` members in file
+/// order: its codepoint, its rows (bit 31 the first column) and its width.
+fn read_unihex_zip(bytes: &[u8], mut glyph: impl FnMut(u32, [u32; 16], u8)) -> Result<(), String> {
     let zip_bytes = bytes.len() as u64;
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| error.to_string())?;
     validate_unihex_archive_header(zip_bytes, archive.len())?;
 
-    let mut raw: HashMap<u32, ([u32; 16], u8)> = HashMap::new();
     let mut actual_uncompressed = 0u64;
     let mut parsed_records = 0usize;
 
@@ -1810,44 +2170,29 @@ fn parse_unihex_zip(
             let line = std::str::from_utf8(&line).map_err(|error| {
                 format!("invalid UTF-8 in Unihex member {entry_name} line {line_number}: {error}")
             })?;
-            if parse_unihex_line(line, line_number, &mut raw)? {
+            if let Some((codepoint, rows, bit_width)) = parse_unihex_line(line, line_number)? {
                 parsed_records += 1;
                 if parsed_records > MAX_PROVIDER_GLYPHS {
                     return Err(format!(
                         "Unihex provider contains more than {MAX_PROVIDER_GLYPHS} glyph records"
                     ));
                 }
+                glyph(codepoint, rows, bit_width);
             }
         }
     }
-
-    let mut glyphs: Vec<_> = raw
-        .into_iter()
-        .filter_map(|(codepoint, (rows, bit_width))| {
-            let ch = char::from_u32(codepoint)?;
-            let (left, right) = overrides
-                .iter()
-                .find(|range| (range.from..=range.to).contains(&codepoint))
-                .map(|range| (range.left, range.right))
-                .unwrap_or_else(|| calculate_unihex_bounds(&rows, bit_width));
-            Some(UnihexGlyph::new(ch, rows, left, right))
-        })
-        .collect();
-    glyphs.sort_unstable_by_key(|glyph| glyph.ch);
-    // Collected from a filter, the Vec grew by doubling: up to twice the
-    // glyphs' size, held for the whole session.
-    glyphs.shrink_to_fit();
-    Ok(glyphs)
+    Ok(())
 }
 
+/// One record: its codepoint, rows (bit 31 the first column) and width, or
+/// `None` for a blank line.
 fn parse_unihex_line(
     line: &str,
     line_number: usize,
-    out: &mut HashMap<u32, ([u32; 16], u8)>,
-) -> Result<bool, String> {
+) -> Result<Option<(u32, [u32; 16], u8)>, String> {
     let line = line.trim_end_matches(['\r', '\n']);
     if line.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let Some((codepoint_text, bitmap)) = line.split_once(':') else {
         return Err(format!("invalid Unihex line {line_number}: missing colon"));
@@ -1879,14 +2224,118 @@ fn parse_unihex_line(
             value << (32 - bit_width)
         };
     }
-    out.insert(codepoint, (rows, bit_width));
-    Ok(true)
+    Ok(Some((codepoint, rows, bit_width)))
+}
+
+impl UnihexBacking {
+    /// Glyph `index`'s packed bitmap ([`pack_unihex_rows`]), its page read
+    /// from the archive if it's the first drawn there. `None`, warned once,
+    /// if the archive can't be read again or changed since it was loaded.
+    fn bitmap(&self, index: usize) -> Option<Vec<u8>> {
+        let archive = &*self.archive;
+        let page = archive.index.codepoint(index) >> UNIHEX_PAGE_SHIFT;
+        let mut bitmaps = archive
+            .bitmaps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !bitmaps.pages.contains_key(&page) {
+            if self.failed.get() {
+                return None;
+            }
+            if let Err(error) = archive.read_pages(&self.content, page, &mut bitmaps) {
+                tracing::warn!(
+                    "Unihex archive {} can't be read again, its glyphs not yet drawn render as missing: {error}",
+                    self.content.id()
+                );
+                self.failed.set(true);
+                return None;
+            }
+        }
+        let bytes = bitmaps.pages.get(&page)?;
+        let first = archive.index.lower_bound(page << UNIHEX_PAGE_SHIFT);
+        let offset: usize = (first..index)
+            .map(|at| archive.index.bounds[at].packed_len())
+            .sum();
+        let len = archive.index.bounds[index].packed_len();
+        bytes.get(offset..offset + len).map(<[u8]>::to_vec)
+    }
+}
+
+impl UnihexArchive {
+    /// Reads the archive again through `content` and keeps the bitmaps of
+    /// `page`, or of every page from the [`UNIHEX_LOAD_ALL_ON_READ`]th read.
+    fn read_pages(
+        &self,
+        content: &ResourceContent,
+        page: u32,
+        bitmaps: &mut UnihexBitmaps,
+    ) -> Result<(), String> {
+        let bytes = read_file_bounded(content, MAX_UNIHEX_ZIP_BYTES as usize, "Unihex archive")?;
+        if content_hash(&bytes) != self.bytes_hash {
+            return Err("the file changed since it was loaded".into());
+        }
+        let all = bitmaps.reads + 1 >= UNIHEX_LOAD_ALL_ON_READ;
+        let wanted = |codepoint: u32| {
+            let at = codepoint >> UNIHEX_PAGE_SHIFT;
+            (all || at == page) && !bitmaps.pages.contains_key(&at)
+        };
+        // The last record of a codepoint wins, as in the index.
+        let mut rows: HashMap<u32, [u32; 16]> = HashMap::new();
+        read_unihex_zip(&bytes, |codepoint, glyph_rows, _| {
+            if wanted(codepoint) {
+                rows.insert(codepoint, glyph_rows);
+            }
+        })?;
+        drop(bytes);
+        let mut pages: HashMap<u32, Vec<u8>> = HashMap::new();
+        for at in 0..self.index.len() {
+            let codepoint = self.index.codepoint(at);
+            if !wanted(codepoint) {
+                continue;
+            }
+            let glyph_rows = rows
+                .get(&codepoint)
+                .ok_or_else(|| format!("U+{codepoint:04X} is no longer in the archive"))?;
+            let page_bytes = pages.entry(codepoint >> UNIHEX_PAGE_SHIFT).or_default();
+            pack_unihex_rows(glyph_rows, self.index.bounds[at], page_bytes);
+        }
+        bitmaps.reads += 1;
+        // A page with no glyphs is loaded too, so it's never read for again.
+        bitmaps.pages.entry(page).or_default();
+        for (at, page_bytes) in pages {
+            bitmaps.pages.insert(at, page_bytes.into());
+        }
+        Ok(())
+    }
+}
+
+/// Appends `rows` (bit 31 the bitmap's first column) cut to `bounds`'
+/// columns: per row, one bit a column, first column in the high bit,
+/// padded to whole bytes. Vanilla reads columns past the 32nd as clear.
+fn pack_unihex_rows(rows: &[u32; 16], bounds: UnihexBounds, out: &mut Vec<u8>) {
+    let width = bounds.pixel_width();
+    let row_bytes = bounds.row_bytes();
+    // The first visible column at bit 31; columns past the glyph cleared.
+    let keep = if width >= 32 {
+        u32::MAX
+    } else {
+        !(u32::MAX >> width)
+    };
+    for &row in rows {
+        let trimmed = row.checked_shl(u32::from(bounds.left)).unwrap_or(0) & keep;
+        let bytes = trimmed.to_be_bytes();
+        out.extend_from_slice(&bytes[..row_bytes.min(4)]);
+        // A 33-column glyph (an empty 32-column one) has a fifth, clear byte.
+        out.resize(out.len() + row_bytes.saturating_sub(4), 0);
+    }
 }
 
 #[cfg(test)]
 fn parse_unihex_text(text: &str, out: &mut HashMap<u32, ([u32; 16], u8)>) -> Result<(), String> {
     for (line_number, line) in text.lines().enumerate() {
-        parse_unihex_line(line, line_number + 1, out)?;
+        if let Some((codepoint, rows, bit_width)) = parse_unihex_line(line, line_number + 1)? {
+            out.insert(codepoint, (rows, bit_width));
+        }
     }
     Ok(())
 }
@@ -1902,20 +2351,20 @@ fn calculate_unihex_bounds(rows: &[u32; 16], bit_width: u8) -> (u8, u8) {
     )
 }
 
-fn unihex_glyph_info(placement: (u32, u32, u32), glyph: &UnihexGlyph) -> GlyphInfo {
+fn unihex_glyph_info(placement: (u32, u32, u32), bounds: UnihexBounds) -> GlyphInfo {
     let (atlas_layer, atlas_x, atlas_y) = placement;
     let GlyphMetrics {
         advance,
         bold_offset,
-    } = glyph.metrics();
+    } = bounds.metrics();
     GlyphInfo {
         atlas_layer,
         colored: false,
         atlas_x,
         atlas_y,
-        pixel_w: glyph.pixel_width(),
+        pixel_w: bounds.pixel_width(),
         pixel_h: 16,
-        draw_w: glyph.pixel_width() as f32 / 2.0,
+        draw_w: bounds.pixel_width() as f32 / 2.0,
         draw_h: 8.0,
         left: 0.0,
         top: 0.0,
@@ -1925,13 +2374,14 @@ fn unihex_glyph_info(placement: (u32, u32, u32), glyph: &UnihexGlyph) -> GlyphIn
     }
 }
 
-fn blit_unihex_glyph(dst: &mut [u8], glyph: &UnihexGlyph) {
-    let width = glyph.pixel_width();
-    for row_index in 0..16 {
-        let row = glyph.row(row_index);
+/// Draws a packed bitmap ([`pack_unihex_rows`]) one byte a texel.
+fn blit_unihex_glyph(dst: &mut [u8], bounds: UnihexBounds, packed: &[u8]) {
+    let width = bounds.pixel_width() as usize;
+    let row_bytes = bounds.row_bytes();
+    for (row_index, row) in packed.chunks_exact(row_bytes).take(16).enumerate() {
         for column in 0..width {
-            let on = column < 32 && (row & (1u32 << (31 - column))) != 0;
-            dst[row_index * width as usize + column as usize] = if on { 255 } else { 0 };
+            let on = row[column / 8] & (0x80 >> (column % 8)) != 0;
+            dst[row_index * width + column] = if on { 255 } else { 0 };
         }
     }
 }
@@ -2208,8 +2658,7 @@ mod tests {
         let (left, right) = calculate_unihex_bounds(&rows, bit_width);
         assert_eq!((left, right), (4, 11));
 
-        let glyph = UnihexGlyph::new('☃', rows, left, right);
-        let info = unihex_glyph_info((2, 13, 29), &glyph);
+        let info = unihex_glyph_info((2, 13, 29), UnihexBounds { left, right });
         assert_eq!((info.pixel_w, info.pixel_h), (8, 16));
         assert_eq!((info.draw_w, info.draw_h), (4.0, 8.0));
         assert_eq!(info.advance, 5.0);
@@ -2217,33 +2666,56 @@ mod tests {
         assert_eq!(info.shadow_offset, 0.5);
     }
 
-    /// Packing a glyph's rows to its visible columns draws the same pixels,
-    /// narrow (16 bits a row) or wide.
+    /// What the old path drew: one byte a column of the 32-bit rows, cut to
+    /// `bounds`, columns past the 32nd clear.
+    fn unihex_reference_pixels(rows: &[u32; 16], bounds: UnihexBounds) -> Vec<u8> {
+        let width = bounds.pixel_width() as usize;
+        let mut pixels = Vec::with_capacity(width * 16);
+        for row in rows {
+            for column in 0..width {
+                let bit = usize::from(bounds.left) + column;
+                let on = bit < 32 && row & (1 << (31 - bit)) != 0;
+                pixels.push(if on { 255 } else { 0 });
+            }
+        }
+        pixels
+    }
+
+    /// Packing a glyph's rows to whole bytes of its visible columns draws
+    /// the same pixels as the 32-bit rows did, at every width.
     #[test]
     fn unihex_rows_keep_their_pixels_once_packed() {
         let mut rows = [0u32; 16];
+        rows[0] = u32::MAX;
         rows[3] = 0b1010_1100 << 20;
         rows[9] = 0x8000_0001;
-        for (left, right) in [(4u8, 11u8), (0, 15), (0, 31), (2, 29)] {
-            let glyph = UnihexGlyph::new('x', rows, left, right);
+        rows[15] = 0x5555_AAAA;
+        for (left, right) in [
+            (4u8, 11u8),
+            (0, 15),
+            (0, 31),
+            (2, 29),
+            (0, 7),
+            (3, 3),
+            (31, 31),
+            (0, 32),
+            (7, 23),
+        ] {
+            let bounds = UnihexBounds { left, right };
+            let mut packed = Vec::new();
+            pack_unihex_rows(&rows, bounds, &mut packed);
+            assert_eq!(packed.len(), bounds.packed_len());
             assert_eq!(
-                matches!(glyph.rows, UnihexRows::Narrow(_)),
-                right - left < 16
+                bounds.row_bytes(),
+                (bounds.pixel_width() as usize).div_ceil(8)
             );
-            let width = glyph.pixel_width() as usize;
-            let mut dst = vec![0u8; width * 16];
-            blit_unihex_glyph(&mut dst, &glyph);
-            for (r, row) in rows.iter().enumerate() {
-                for c in 0..width {
-                    let bit = usize::from(left) + c;
-                    let want = row & (1 << (31 - bit)) != 0;
-                    assert_eq!(
-                        dst[r * width + c] == 255,
-                        want,
-                        "{left}..{right} row {r} col {c}"
-                    );
-                }
-            }
+            let mut dst = vec![7u8; bounds.pixel_width() as usize * 16];
+            blit_unihex_glyph(&mut dst, bounds, &packed);
+            assert_eq!(
+                dst,
+                unihex_reference_pixels(&rows, bounds),
+                "{left}..{right}"
+            );
         }
     }
 
@@ -2251,8 +2723,8 @@ mod tests {
     /// swap never moves the pen.
     #[test]
     fn unihex_advance_rounds_an_odd_width_down() {
-        let glyph = UnihexGlyph::new('a', [0; 16], 0, 6);
-        assert_eq!(glyph.metrics().advance, 4.0);
+        let bounds = UnihexBounds { left: 0, right: 6 };
+        assert_eq!(bounds.metrics().advance, 4.0);
     }
 
     #[test]
@@ -2589,28 +3061,395 @@ mod tests {
         assert_eq!(glyph.advance, 6.0);
     }
 
-    /// Eternal: a big sheet is kept as its file and decodes back to the
-    /// same pixels; a small one stays decoded.
+    /// Eternal: a big sheet keeps only its file's handle and reads back the
+    /// same pixels; one whose file changed renders MISSING. A small one is
+    /// packed, or kept decoded past 256 colours.
     #[test]
-    fn a_big_bitmap_sheet_keeps_its_file_and_decodes_the_same() {
+    fn a_big_bitmap_sheet_reads_its_file_again_and_decodes_the_same() {
+        let fixture = Fixture::new();
         let mut image = image::RgbaImage::new(512, 512);
         for (x, y, pixel) in image.enumerate_pixels_mut() {
             *pixel = image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255]);
         }
-        let mut png = Vec::new();
-        image
-            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        fixture.write_png("assets/minecraft/textures/font/big.png", &image);
+        let content = fixture
+            .context()
+            .sources
+            .resolve(&ResourceId::new("minecraft:textures/font/big.png").unwrap())
             .unwrap();
-        let sheet = SheetImage::new(png.clone(), image.clone());
+        let bytes = read_file_bounded(&content, MAX_BITMAP_FILE_BYTES, "test").unwrap();
+        let same = |sheet: &SheetImage| {
+            sheet.pixels().map(|pixels| {
+                image
+                    .enumerate_pixels()
+                    .all(|(x, y, pixel)| pixels.pixel(x, y) == pixel.0)
+            })
+        };
+        let sheet = SheetImage::new(&content, &bytes, image.clone());
         assert!(matches!(sheet, SheetImage::File { .. }));
         for _ in 0..2 {
-            assert_eq!(sheet.with(|decoded| decoded == &image), Some(true));
+            assert_eq!(same(&sheet), Some(true));
         }
+
+        // Another sheet of the file, not yet read, finds it changed.
+        let changed = SheetImage::new(&content, &bytes, image.clone());
+        fixture.write_png(
+            "assets/minecraft/textures/font/big.png",
+            &image::RgbaImage::new(512, 512),
+        );
+        assert!(changed.pixels().is_none());
+        assert!(changed.pixels().is_none());
+
         let small = image::RgbaImage::new(128, 128);
         assert!(matches!(
-            SheetImage::new(png, small),
+            SheetImage::new(&content, &bytes, small),
+            SheetImage::Packed(_)
+        ));
+        let colourful =
+            image::RgbaImage::from_fn(128, 128, |x, y| image::Rgba([x as u8, y as u8, 0, 255]));
+        assert!(matches!(
+            SheetImage::new(&content, &bytes, colourful),
             SheetImage::Decoded(_)
         ));
+    }
+
+    /// Eternal: a sheet packed to palette indices keeps every pixel, at each
+    /// index width.
+    #[test]
+    fn packed_sheets_keep_every_pixel() {
+        let colour = |i: u32| {
+            image::Rgba([
+                (i & 255) as u8,
+                (i >> 8) as u8,
+                (i * 7) as u8,
+                if i % 3 == 0 { 0 } else { (i * 5) as u8 },
+            ])
+        };
+        for (colours, bits_log2) in [
+            (1u32, 0u8),
+            (2, 0),
+            (3, 1),
+            (4, 1),
+            (5, 2),
+            (16, 2),
+            (17, 3),
+            (256, 3),
+        ] {
+            let image = image::RgbaImage::from_fn(37, 29, |x, y| colour((x + y * 37) % colours));
+            let packed = PackedSheet::new(&image).unwrap();
+            assert_eq!(packed.bits_log2, bits_log2, "{colours} colours");
+            assert_eq!(packed.palette.len(), colours as usize);
+            for (x, y, pixel) in image.enumerate_pixels() {
+                assert_eq!(packed.pixel(x, y), pixel.0, "{colours} colours at {x},{y}");
+            }
+        }
+        let image = image::RgbaImage::from_fn(37, 29, |x, y| colour((x + y * 37) % 257));
+        assert!(PackedSheet::new(&image).is_none());
+    }
+
+    /// All of a stitched glyph's queued pixels.
+    fn uploaded_pixels(map: &mut GlyphMap, glyph: GlyphInfo) -> Vec<u8> {
+        let (bytes, uploads) = map.pending_uploads();
+        let upload = uploads
+            .iter()
+            .find(|upload| {
+                (upload.colored, upload.layer, upload.x, upload.y)
+                    == (
+                        glyph.colored,
+                        glyph.atlas_layer,
+                        glyph.atlas_x,
+                        glyph.atlas_y,
+                    )
+            })
+            .unwrap();
+        bytes[upload.offset..upload.offset + upload.len()].to_vec()
+    }
+
+    /// Every glyph of a packed sheet uploads the pixels of its cell in the
+    /// decoded sheet, as when the decoded sheet was kept.
+    #[test]
+    fn bitmap_glyphs_upload_their_cells_pixels() {
+        let fixture = Fixture::new();
+        let image = image::RgbaImage::from_fn(32, 16, |x, y| {
+            let alpha = ((x * 31 + y * 17) % 5) as u8 * 60;
+            if alpha == 0 {
+                image::Rgba([0, 0, 0, 0])
+            } else {
+                image::Rgba([255, 255, 255, alpha])
+            }
+        });
+        let path = "example/textures/font/gradient.png";
+        fixture.write_png(path, &image);
+        let decoded = eternal_resources::assets::load_image_bytes(
+            &std::fs::read(fixture.path(Path::new(path))).unwrap(),
+        )
+        .unwrap()
+        .into_rgba8();
+        let loaded = load_bitmap_provider(
+            &bitmap("example:font/gradient.png", &["ABCD", "EFGH"], 8, 7),
+            &fixture.context(),
+        )
+        .unwrap();
+        assert!(matches!(
+            &loaded.backing,
+            ProviderBacking::Bitmap(sheet) if matches!(sheet.image, SheetImage::Packed(_))
+        ));
+        let mut map = map_with(vec![loaded], &[(DEFAULT_FONT, &[0])]);
+        for (index, ch) in "ABCDEFGH".chars().enumerate() {
+            let glyph = map.glyph(ch, None);
+            let (col, row) = (index as u32 % 4, index as u32 / 4);
+            let mut want = Vec::new();
+            for y in 0..8 {
+                for x in 0..8 {
+                    want.extend_from_slice(&decoded.get_pixel(col * 8 + x, row * 8 + y).0);
+                }
+            }
+            assert_eq!(uploaded_pixels(&mut map, glyph), want, "{ch}");
+        }
+    }
+
+    /// A Unihex record's rows (bit 31 the first column), made up from its
+    /// codepoint.
+    fn unihex_rows(codepoint: u32, bit_width: u8) -> [u32; 16] {
+        std::array::from_fn(|row| {
+            let value = codepoint
+                .wrapping_mul(2_654_435_761)
+                .rotate_left(row as u32 * 3)
+                ^ (row as u32).wrapping_mul(40_503);
+            if bit_width == 32 {
+                value
+            } else {
+                value << (32 - u32::from(bit_width))
+            }
+        })
+    }
+
+    /// `rows` as a `.hex` line.
+    fn unihex_line(codepoint: u32, rows: &[u32; 16], bit_width: u8) -> String {
+        let digits = usize::from(bit_width / 4);
+        let mut line = format!("{codepoint:04X}:");
+        for &row in rows {
+            let value = if bit_width == 32 {
+                row
+            } else {
+                row >> (32 - u32::from(bit_width))
+            };
+            line.push_str(&format!("{value:0digits$X}"));
+        }
+        line.push('\n');
+        line
+    }
+
+    /// A Unihex zip of one `.hex` member, at `path` in the fixture.
+    fn write_unihex_zip(fixture: &Fixture, path: &str, hex: &str) {
+        use std::io::Write;
+        let mut bytes = Vec::new();
+        {
+            let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("glyphs.hex", options).unwrap();
+            zip.write_all(hex.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        fixture.write(path, bytes);
+    }
+
+    /// Eternal: Unifont keeps only its index; a glyph's bitmap is read from
+    /// every page of the archive at load,
+    /// with the pixels and advances the parsed bitmaps had.
+    #[test]
+    fn unihex_bitmaps_load_on_first_draw_with_the_same_pixels() {
+        let fixture = Fixture::new();
+        // (codepoint, bit width), across pages, planes and widths; U+0020 is
+        // blank, U+0042 is listed twice and its last record wins.
+        let glyphs: [(u32, u8); 9] = [
+            (0x0020, 8),
+            (0x0041, 8),
+            (0x0042, 16),
+            (0x0042, 8),
+            (0x0100, 24),
+            (0x2603, 32),
+            (0x4E00, 16),
+            (0x4E05, 16),
+            (0x1F600, 16),
+        ];
+        let rows_of = |codepoint: u32, bit_width: u8| {
+            if codepoint == 0x20 {
+                [0; 16]
+            } else {
+                unihex_rows(codepoint, bit_width)
+            }
+        };
+        let hex: String = glyphs
+            .iter()
+            .map(|&(codepoint, bit_width)| {
+                unihex_line(codepoint, &rows_of(codepoint, bit_width), bit_width)
+            })
+            .collect();
+        let path = "assets/minecraft/font/lazy_unifont.zip";
+        write_unihex_zip(&fixture, path, &hex);
+        let overrides = [UnihexOverride {
+            from: 0x4E00,
+            to: 0x4E03,
+            left: 0,
+            right: 15,
+        }];
+        let load = || {
+            load_unihex_provider(
+                "minecraft:font/lazy_unifont.zip",
+                &overrides,
+                &fixture.context(),
+            )
+            .unwrap()
+        };
+        let archive = |provider: &LoadedProvider| match &provider.backing {
+            ProviderBacking::Unihex(unihex) => unihex.archive.clone(),
+            _ => panic!("a Unihex provider"),
+        };
+        let loaded = load();
+        let shared = archive(&loaded);
+        assert!(
+            std::sync::Arc::ptr_eq(&shared, &archive(&load())),
+            "a reload shares the parsed archive"
+        );
+        assert_eq!(shared.index.len(), 8);
+        assert_eq!(
+            shared.bitmaps.lock().unwrap().reads,
+            UNIHEX_LOAD_ALL_ON_READ
+        );
+        // Every page was packed at load: drawing never reads the archive.
+        std::fs::remove_file(fixture.path(Path::new(path))).unwrap();
+
+        // What the parsed rows drew, last record first.
+        let expect = |ch: char| {
+            let &(codepoint, bit_width) = glyphs
+                .iter()
+                .rev()
+                .find(|&&(codepoint, _)| codepoint == ch as u32)
+                .unwrap();
+            let rows = rows_of(codepoint, bit_width);
+            let (left, right) = overrides
+                .iter()
+                .find(|range| (range.from..=range.to).contains(&codepoint))
+                .map(|range| (range.left, range.right))
+                .unwrap_or_else(|| calculate_unihex_bounds(&rows, bit_width));
+            let bounds = UnihexBounds { left, right };
+            (bounds, unihex_reference_pixels(&rows, bounds))
+        };
+        for ch in ['A', 'B', ' ', '\u{4E00}', '\u{1F600}'] {
+            let (bounds, _) = expect(ch);
+            assert_eq!(
+                loaded.get(ch).unwrap().metrics.advance,
+                bounds.metrics().advance,
+                "{ch:?} measures before it's drawn"
+            );
+        }
+
+        let mut map = map_with(vec![loaded], &[(DEFAULT_FONT, &[0])]);
+        let check = |map: &mut GlyphMap, ch: char| {
+            let glyph = map.glyph(ch, None);
+            let (bounds, pixels) = expect(ch);
+            assert_eq!(glyph.pixel_w, bounds.pixel_width(), "{ch:?}");
+            assert_eq!(glyph.advance, bounds.metrics().advance, "{ch:?}");
+            assert_eq!(uploaded_pixels(map, glyph), pixels, "{ch:?}");
+        };
+        for ch in [
+            'A',
+            'B',
+            ' ',
+            '\u{100}',
+            '\u{2603}',
+            '\u{4E00}',
+            '\u{4E05}',
+            '\u{1F600}',
+        ] {
+            check(&mut map, ch);
+        }
+        assert_eq!(
+            shared.bitmaps.lock().unwrap().reads,
+            UNIHEX_LOAD_ALL_ON_READ
+        );
+    }
+
+    /// Eternal: an archive that changes after loading draws the glyphs
+    /// packed at load, not MISSING.
+    #[test]
+    fn a_changed_unihex_archive_keeps_the_loaded_glyphs() {
+        let fixture = Fixture::new();
+        let line = |codepoint: u32| unihex_line(codepoint, &unihex_rows(codepoint, 16), 16);
+        let path = "assets/minecraft/font/changed_unifont.zip";
+        write_unihex_zip(&fixture, path, &(line(0x3041) + &line(0x5000)));
+        let loaded = load_unihex_provider(
+            "minecraft:font/changed_unifont.zip",
+            &[],
+            &fixture.context(),
+        )
+        .unwrap();
+        let map = map_with(vec![loaded], &[(DEFAULT_FONT, &[0])]);
+        write_unihex_zip(&fixture, path, &(line(0x3041) + &line(0x5001)));
+        for ch in ['\u{3041}', '\u{5000}'] {
+            let glyph = map.glyph(ch, None);
+            assert_ne!(
+                (glyph.pixel_w, glyph.advance),
+                (5, 6.0),
+                "{ch:?} is MISSING"
+            );
+        }
+    }
+
+    /// Eternal: a font set's runs and width lists answer as the map of each
+    /// codepoint's first glyph did.
+    #[test]
+    fn font_set_runs_match_a_first_glyph_map() {
+        fn glyphs(
+            codepoints: impl Iterator<Item = u32>,
+            advance: impl Fn(u32) -> f32,
+        ) -> Vec<(char, f32)> {
+            codepoints
+                .map(|codepoint| (char::from_u32(codepoint).unwrap(), advance(codepoint)))
+                .collect()
+        }
+        let a = glyphs((0x20u32..0x80).filter(|c| c % 3 != 0), |c| (c % 7) as f32);
+        let b = glyphs((0x40u32..0x200).filter(|c| c % 5 != 1), |c| {
+            if c % 11 == 0 { 40.0 } else { (c % 4) as f32 }
+        });
+        let c = glyphs([0x51u32, 0x1F600, 0x1F601, 0x1F603].into_iter(), |_| 9.0);
+        let lists = [&a, &b, &c];
+        let map = map_with(
+            lists.iter().map(|glyphs| space_provider(glyphs)).collect(),
+            &[(DEFAULT_FONT, &[0, 1, 2])],
+        );
+        let set = &map.font_sets[DEFAULT_FONT];
+
+        let mut first: std::collections::BTreeMap<char, (u32, f32)> = Default::default();
+        for (provider, glyphs) in lists.iter().enumerate() {
+            for &(ch, advance) in glyphs.iter() {
+                first.entry(ch).or_insert((provider as u32, advance));
+            }
+        }
+        for codepoint in 0..0x1F700 {
+            if let Some(ch) = char::from_u32(codepoint) {
+                assert_eq!(
+                    set.glyphs.get(ch),
+                    first.get(&ch).map(|&(p, _)| p),
+                    "{ch:?}"
+                );
+            }
+        }
+        assert_eq!(set.glyphs.len(), first.len());
+        let mut by_width: HashMap<i32, Vec<char>> = HashMap::new();
+        for (&ch, &(_, advance)) in &first {
+            by_width.entry(advance.ceil() as i32).or_default().push(ch);
+        }
+        assert_eq!(set.obfuscation_glyphs.len(), by_width.len());
+        for (width, chars) in by_width {
+            assert_eq!(
+                set.obfuscation_glyphs[&width].to_vec(),
+                chars,
+                "width {width}"
+            );
+        }
     }
 
     #[test]
@@ -2757,8 +3596,8 @@ mod tests {
             &[(DEFAULT_FONT, &[0, 1])],
         );
         let set = &map.font_sets[DEFAULT_FONT];
-        assert_eq!(set.obfuscation_glyphs[&-1], ['n']);
-        assert_eq!(set.obfuscation_glyphs[&40], ['f', 'g']);
+        assert_eq!(set.obfuscation_glyphs[&-1].to_vec(), ['n']);
+        assert_eq!(set.obfuscation_glyphs[&40].to_vec(), ['f', 'g']);
 
         map.missing_glyph = space_glyph(123.0);
         // A fishy first glyph picks the next non-fishy one, or MISSING.
@@ -2841,7 +3680,7 @@ mod tests {
         );
         let map = fixture.load().unwrap();
         let set = map.font_sets.get("example:custom").unwrap();
-        assert!(!set.glyphs.contains_key(&'A'), "list-form skip must apply");
+        assert!(set.glyphs.get('A').is_none(), "list-form skip must apply");
         let b = map.glyph('B', Some("example:custom"));
         assert!(b.advance > 0.0 && b.pixel_w > 0 && b.pixel_h > 0 && !b.colored);
         assert!(
