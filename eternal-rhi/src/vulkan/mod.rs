@@ -92,6 +92,37 @@ pub struct Device {
     pipeline_cache: vk::PipelineCache,
 }
 
+/// Eternal: commands [`Device::try_submit_unwaited`] queued and the CPU did
+/// not wait for. Poll [`Self::is_done`], then [`Self::destroy`].
+#[must_use = "a submission's command buffer and fence are freed with `destroy`"]
+pub struct Submission {
+    cmd: vk::CommandBuffer,
+    fence: vk::Fence,
+}
+
+impl Submission {
+    /// Whether the GPU has run the commands. A lost device never finishes
+    /// them; [`Self::destroy`] still frees them.
+    pub fn is_done(&self, device: &Device) -> bool {
+        device.raw.get_fence_status(self.fence).is_ok()
+    }
+
+    /// Frees the command buffer and fence, waiting for the GPU first if it
+    /// hasn't finished (only at teardown, after [`Self::is_done`] otherwise).
+    pub fn destroy(self, device: &Device) {
+        let _ = device.raw.wait_for_fences(&[self.fence], true, u64::MAX);
+        self.free(device);
+    }
+
+    /// Frees without waiting: the commands have run or were never queued.
+    fn free(self, device: &Device) {
+        device.raw.destroy_fence(self.fence, None);
+        device
+            .raw
+            .free_command_buffers(device.command_pool, &[self.cmd.handle()]);
+    }
+}
+
 /// Memory heaps' budget for this process and what it uses of them, in bytes.
 #[derive(Clone, Copy, Debug)]
 pub struct MemoryBudget {
@@ -258,6 +289,24 @@ impl Device {
     }
 
     pub fn try_submit(&self, record: impl FnOnce(&CommandEncoder)) -> Result<(), String> {
+        let submission = self.try_submit_unwaited(record)?;
+        let result = self
+            .raw
+            .wait_for_fences(&[submission.fence], true, u64::MAX)
+            .map_err(|error| format!("failed to run a command buffer: {error}"));
+        submission.free(self);
+        result
+    }
+
+    /// Eternal: [`Self::submit`] without the wait. The commands run after all
+    /// earlier work and before any later submit, but only the commands
+    /// themselves order their writes for later ones (a barrier at their end):
+    /// the CPU must not rewrite or destroy what they use until
+    /// [`Submission::is_done`].
+    pub fn try_submit_unwaited(
+        &self,
+        record: impl FnOnce(&CommandEncoder),
+    ) -> Result<Submission, String> {
         let alloc_info = vk::CommandBufferAllocateInfo {
             command_pool: self.command_pool,
             level: vk::CommandBufferLevel::Primary,
@@ -278,6 +327,7 @@ impl Device {
                 return Err(format!("failed to create a fence: {error}"));
             }
         };
+        let submission = Submission { cmd, fence };
         let result = cmd
             .begin(&vk::CommandBufferBeginInfo {
                 flags: vk::CommandBufferUsageFlags::OneTimeSubmit,
@@ -294,13 +344,15 @@ impl Device {
                     ..Default::default()
                 };
                 self.queue.submit(&[submit_info], fence)
-            })
-            .and_then(|()| self.raw.wait_for_fences(&[fence], true, u64::MAX))
-            .map_err(|error| format!("failed to run a command buffer: {error}"));
-        self.raw.destroy_fence(fence, None);
-        self.raw
-            .free_command_buffers(self.command_pool, &[cmd.handle()]);
-        result
+            });
+        match result {
+            Ok(()) => Ok(submission),
+            Err(error) => {
+                // Never queued, so nothing will signal the fence: free now.
+                submission.free(self);
+                Err(format!("failed to run a command buffer: {error}"))
+            }
+        }
     }
 
     /// A bind group of `layout` holding `bindings`.
@@ -1158,6 +1210,16 @@ macro_rules! pipeline_type {
 pipeline_type!(RenderPipeline);
 pipeline_type!(ComputePipeline);
 
+/// Eternal: pipelines built since start. The slow-frame log
+/// (`ETERNAL_SLOW_FRAMES`) reads how many a frame built: a driver compiling
+/// one mid-game is a likely hitch.
+static PIPELINES_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Eternal: the render and compute pipelines built since start.
+pub fn pipelines_created() -> u32 {
+    PIPELINES_CREATED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn create_compute_pipeline(
     device: &Device,
     layout: PipelineLayout,
@@ -1186,6 +1248,7 @@ pub fn create_compute_pipeline(
         )
         .unwrap_or_else(|e| panic!("failed to create {label} pipeline: {e:?}"));
     device.raw.destroy_shader_module(module, None);
+    PIPELINES_CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     ComputePipeline { raw, layout }
 }
 
@@ -1391,6 +1454,7 @@ pub fn try_create_render_pipeline(
     device.raw.destroy_shader_module(vert_module, None);
     device.raw.destroy_shader_module(frag_module, None);
     created.map_err(|e| format!("{e:?}"))?;
+    PIPELINES_CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(RenderPipeline {
         raw: pipeline,
         layout,

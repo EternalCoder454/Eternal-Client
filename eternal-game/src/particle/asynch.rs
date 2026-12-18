@@ -11,6 +11,11 @@
 //!   shared column handles, never the main thread's store.
 //! * Spawns still land in `pending` on the main thread and join the next job,
 //!   after the tick, as vanilla's `particlesToAdd` do.
+//! * A tick never waits for the job before it. If that job still runs, the
+//!   tick's spawns are kept as `owed` and its job starts the moment the running
+//!   one lands (checked every frame and every tick), so no tick is lost, only
+//!   drawn late. Only a worker a whole tick further behind than that is waited
+//!   for, which bounds the lag at one tick.
 
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
@@ -49,6 +54,8 @@ pub struct AsyncState {
     on: bool,
     shown: Arc<Vec<Particle>>,
     job: Option<Receiver<Done>>,
+    /// The spawns of a tick whose job waits for the running one to land.
+    owed: Option<Vec<Particle>>,
     mirror: Option<ChunkMirror>,
     wanted: Vec<ChunkPos>,
     wanted_known: bool,
@@ -87,6 +94,87 @@ impl AsyncState {
             }
             // The worker died with the job; keep the last good tick.
             None => self.wanted_known = false,
+        }
+    }
+
+    /// Starts the job for one tick: `shown` ticked, then `pending` added.
+    /// The job before it must have landed.
+    fn launch(
+        &mut self,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+        sprites: ParticleSprites,
+        pending: Vec<Particle>,
+    ) {
+        debug_assert!(self.job.is_none());
+        if !self.wanted_known {
+            self.wanted = columns_near(&self.shown);
+            self.wanted_known = true;
+        }
+        let mut wanted = self.wanted.clone();
+        wanted.extend(columns_near(&pending));
+        let mut mirror = self
+            .mirror
+            .take()
+            .unwrap_or_else(|| ChunkMirror::new(chunks));
+        mirror.sync(chunks, &wanted);
+        let old = self.shown.clone();
+        let (tx, rx) = channel();
+        self.job = Some(rx);
+        rayon::spawn(move || {
+            let _ = tx.send(run(&old, pending, mirror, block_state_table, &sprites));
+        });
+    }
+
+    /// Takes a finished job without waiting and starts the owed tick's job
+    /// if there is one.
+    fn catch_up(
+        &mut self,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+        sprites: ParticleSprites,
+    ) {
+        self.finish(false);
+        if self.job.is_none()
+            && let Some(owed) = self.owed.take()
+        {
+            self.launch(chunks, block_state_table, sprites, owed);
+        }
+    }
+
+    /// One tick's job, or its spawns owed while the job before still runs.
+    fn submit(
+        &mut self,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+        sprites: ParticleSprites,
+        pending: Vec<Particle>,
+    ) {
+        self.catch_up(chunks, block_state_table, sprites);
+        if self.owed.is_some() {
+            // Two ticks behind: only here does the main thread wait, so the
+            // drawn state never lags more than a tick.
+            self.finish(true);
+            self.catch_up(chunks, block_state_table, sprites);
+        }
+        if self.job.is_none() {
+            self.launch(chunks, block_state_table, sprites, pending);
+        } else {
+            self.owed = Some(pending);
+        }
+    }
+
+    /// Waits for every started and owed tick, for leaving Async Particles.
+    fn drain(
+        &mut self,
+        chunks: &ChunkStore,
+        block_state_table: BlockStateTable,
+        sprites: ParticleSprites,
+    ) {
+        self.finish(true);
+        if let Some(owed) = self.owed.take() {
+            self.launch(chunks, block_state_table, sprites, owed);
+            self.finish(true);
         }
     }
 }
@@ -161,22 +249,24 @@ fn run(
 }
 
 impl ParticleStore {
-    /// How many particles are live, wherever they are kept.
+    /// How many particles are live, wherever they are kept, counting the
+    /// spawns a late job still owes.
     pub fn live_len(&self) -> usize {
         if self.asynch.on {
-            self.asynch.shown.len()
+            self.asynch.shown.len() + self.asynch.owed.as_ref().map_or(0, Vec::len)
         } else {
             self.particles.len()
         }
     }
 
     /// Brings the particles back from the worker, for Async Particles
-    /// switched off.
-    pub fn leave_async(&mut self) {
+    /// switched off. The one place that waits for every job: a settings
+    /// change, not a frame.
+    pub fn leave_async(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable) {
         if !self.asynch.on {
             return;
         }
-        self.asynch.finish(true);
+        self.asynch.drain(chunks, block_state_table, self.sprites);
         let shown = std::mem::take(&mut self.asynch.shown);
         self.particles = Arc::try_unwrap(shown).unwrap_or_else(|shared| (*shared).clone());
         self.asynch.reset();
@@ -189,29 +279,11 @@ impl ParticleStore {
             state.shown = Arc::new(std::mem::take(&mut self.particles));
             state.wanted_known = false;
         }
-        state.finish(true);
         self.tick_emitters();
         self.tick_tracking(None); // Eternal: crit emitters
-        let state = &mut self.asynch;
         let pending = std::mem::take(&mut self.pending);
-        if !state.wanted_known {
-            state.wanted = columns_near(&state.shown);
-            state.wanted_known = true;
-        }
-        let mut wanted = state.wanted.clone();
-        wanted.extend(columns_near(&pending));
-        let mut mirror = state
-            .mirror
-            .take()
-            .unwrap_or_else(|| ChunkMirror::new(chunks));
-        mirror.sync(chunks, &wanted);
-        let old = state.shown.clone();
-        let sprites = self.sprites;
-        let (tx, rx) = channel();
-        state.job = Some(rx);
-        rayon::spawn(move || {
-            let _ = tx.send(run(&old, pending, mirror, block_state_table, &sprites));
-        });
+        self.asynch
+            .submit(chunks, block_state_table, self.sprites, pending);
         self.emitters.append(&mut self.pending_emitters);
     }
 
@@ -219,9 +291,11 @@ impl ParticleStore {
         &mut self,
         partial_tick: f32,
         anchor: DVec3,
+        world: &WorldLight,
         cull: Option<&ViewCull>,
     ) -> Vec<ParticleQuad> {
-        self.asynch.finish(false);
+        self.asynch
+            .catch_up(world.chunks, world.table, self.sprites);
         // A job in flight means `shown` is the tick before: hold it at its end.
         let partial_tick = if self.asynch.job.is_some() {
             1.0
@@ -336,6 +410,52 @@ mod tests {
             for (a, b) in shown.iter().zip(&serial) {
                 assert_eq!(state(a), state(b), "tick {tick}");
             }
+        }
+    }
+
+    /// Eternal: a tick that finds the job before it still running is owed,
+    /// not waited for, and lands in order once that job does.
+    #[test]
+    fn a_tick_behind_a_running_job_is_owed_not_waited_for() {
+        let sprites = sprites();
+        let table = BlockStateTable::native();
+        let chunks = ChunkStore::new(8);
+        let mut serial = mixed(&sprites);
+        let mut worker = AsyncState {
+            on: true,
+            shown: Arc::new(serial.clone()),
+            ..AsyncState::default()
+        };
+
+        worker.submit(&chunks, table, sprites, Vec::new());
+        serial.retain_mut(|p| p.tick(&chunks, table, &sprites));
+        // Hold the first job's result back, as a busy pool would.
+        let first = worker.job.take().unwrap();
+        let (tx, rx) = channel();
+        worker.job = Some(rx);
+
+        let extra = vec![Particle::flame(
+            DVec3::new(0.5, 64.0, 0.5),
+            DVec3::ZERO,
+            &sprites.flame,
+        )];
+        worker.submit(&chunks, table, sprites, extra.clone());
+        serial.retain_mut(|p| p.tick(&chunks, table, &sprites));
+        serial.extend(extra);
+        assert!(worker.owed.is_some());
+        worker.catch_up(&chunks, table, sprites);
+        assert!(worker.owed.is_some(), "nothing landed yet");
+
+        tx.send(first.recv().unwrap()).unwrap();
+        worker.catch_up(&chunks, table, sprites);
+        assert!(
+            worker.owed.is_none(),
+            "the owed tick starts once its input lands"
+        );
+        worker.finish(true);
+        assert_eq!(worker.shown.len(), serial.len());
+        for (a, b) in worker.shown.iter().zip(&serial) {
+            assert_eq!(state(a), state(b));
         }
     }
 

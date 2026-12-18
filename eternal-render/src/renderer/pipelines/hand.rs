@@ -174,15 +174,19 @@ impl HandPipeline {
         self.skin_sampler
     }
 
-    /// Eternal: the old skin, group and arm mesh are retired, not waited out.
+    /// Eternal: the old skin, group and arm mesh are retired, not waited out,
+    /// and the new skin goes up with the next frame's `uploads` rather than
+    /// through a copy the CPU waits on: a profile skin can land mid-game.
     pub fn reload_skin(
         &mut self,
         device: &rhi::backend::Device,
         skin: &SkinData,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         self.custom_skin = true;
-        let texture = upload_skin_to_gpu(device, &skin.pixels, skin.width, skin.height);
+        let texture =
+            uploads.create_sampled_texture(device, "skin", &skin.pixels, skin.width, skin.height);
 
         let old_skin = std::mem::replace(&mut self.skin, texture);
         let skin_set = util::create_texture_group(
@@ -220,6 +224,7 @@ impl HandPipeline {
         resources: &dyn ResourceManager,
         index: usize,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) -> bool {
         let (pixels, width, height) =
             util::load_asset_png(resources, &default_skin::TEXTURES[index][0])
@@ -236,6 +241,7 @@ impl HandPipeline {
                 elytra: None,
             },
             retired,
+            uploads,
         );
         self.custom_skin = false;
         slim

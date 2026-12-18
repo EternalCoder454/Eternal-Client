@@ -1509,7 +1509,7 @@ impl ParticleStore {
         if asynch::enabled() {
             return self.tick_async(chunks, block_state_table);
         }
-        self.leave_async();
+        self.leave_async(chunks, block_state_table);
         let sprites = &self.sprites;
         let mut spawned = Vec::new();
         self.particles
@@ -1579,7 +1579,7 @@ impl ParticleStore {
         cull: Option<&ViewCull>,
     ) -> Vec<ParticleQuad> {
         if self.asynch.active() {
-            return self.extract_async(partial_tick, anchor, cull);
+            return self.extract_async(partial_tick, anchor, world, cull);
         }
         self.particles
             .iter()

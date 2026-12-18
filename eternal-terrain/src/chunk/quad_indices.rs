@@ -28,33 +28,50 @@ pub struct QuadIndices {
     buffer: Option<rhi::backend::Buffer>,
     quads: u32,
     device_local: bool,
+    /// Eternal: copies filling device-local buffers that the GPU may still
+    /// be running, each with its staging buffer, freed once it has.
+    uploads: Vec<Upload>,
+}
+
+/// A fill the CPU didn't wait for.
+struct Upload {
+    staging: rhi::backend::Buffer,
+    submission: rhi::backend::Submission,
 }
 
 impl QuadIndices {
     /// In device memory, filled through a staging copy, where the arenas are
     /// (`device_local`); else host memory, written directly.
     pub fn new(device: &rhi::backend::Device, device_local: bool) -> Self {
+        let mut uploads = Vec::new();
+        let buffer = make(device, device_local, INITIAL_QUADS, &mut uploads);
         Self {
-            buffer: Some(make(device, device_local, INITIAL_QUADS)),
+            buffer: Some(buffer),
             quads: INITIAL_QUADS,
             device_local,
+            uploads,
         }
     }
 
     /// Grows to reach `quads`. Returns the buffer it replaced, which a frame
     /// in flight may still bind: the caller frees it once none do.
+    ///
+    /// Eternal: growing never waits for the GPU. The new buffer's fill is
+    /// queued ahead of every later frame, which its closing barrier orders
+    /// before their index reads, so it is drawn from at once.
     #[must_use]
     pub fn ensure(
         &mut self,
         device: &rhi::backend::Device,
         quads: u32,
     ) -> Option<rhi::backend::Buffer> {
+        self.free_finished(device);
         if quads <= self.quads {
             return None;
         }
         let quads = quads.next_power_of_two();
         tracing::debug!("Growing the shared quad index buffer to {quads} quads");
-        let grown = make(device, self.device_local, quads);
+        let grown = make(device, self.device_local, quads, &mut self.uploads);
         self.quads = quads;
         self.buffer.replace(grown)
     }
@@ -67,13 +84,40 @@ impl QuadIndices {
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
+        for upload in self.uploads.drain(..) {
+            upload.submission.destroy(device);
+            upload.staging.destroy(device);
+        }
         if let Some(buffer) = self.buffer.take() {
             buffer.destroy(device);
         }
     }
+
+    /// Frees the staging of every fill the GPU has run.
+    fn free_finished(&mut self, device: &rhi::backend::Device) {
+        if self.uploads.is_empty() {
+            return;
+        }
+        let (done, running): (Vec<_>, Vec<_>) = self
+            .uploads
+            .drain(..)
+            .partition(|upload| upload.submission.is_done(device));
+        self.uploads = running;
+        for upload in done {
+            upload.submission.destroy(device);
+            upload.staging.destroy(device);
+        }
+    }
 }
 
-fn make(device: &rhi::backend::Device, device_local: bool, quads: u32) -> rhi::backend::Buffer {
+/// A buffer holding the indices of `quads` quads. A device-local one is
+/// filled by a copy queued now and left in `uploads`.
+fn make(
+    device: &rhi::backend::Device,
+    device_local: bool,
+    quads: u32,
+    uploads: &mut Vec<Upload>,
+) -> rhi::backend::Buffer {
     let indices = pattern(quads);
     let bytes: &[u8] = bytemuck::cast_slice(&indices);
     let size = u64::from(quads) * PATTERN.len() as u64 * INDEX_SIZE;
@@ -95,26 +139,34 @@ fn make(device: &rhi::backend::Device, device_local: bool, quads: u32) -> rhi::b
         rhi::BufferUsages::INDEX | rhi::BufferUsages::COPY_DST,
         rhi::MemoryLocation::Device,
     );
-    let mut upload = rhi::backend::Buffer::new(
+    let mut staging = rhi::backend::Buffer::new(
         device,
         "quad_indices_upload",
         size,
         rhi::BufferUsages::COPY_SRC,
         rhi::MemoryLocation::Host,
     );
-    upload.write(bytes);
-    device.submit(|encoder| {
-        encoder.copy_buffer(
-            upload.handle(),
-            buffer.handle(),
-            &[rhi::BufferCopy {
-                src_offset: 0,
-                dst_offset: 0,
-                size,
-            }],
-        );
+    staging.write(bytes);
+    let submission = device
+        .try_submit_unwaited(|encoder| {
+            encoder.copy_buffer(
+                staging.handle(),
+                buffer.handle(),
+                &[rhi::BufferCopy {
+                    src_offset: 0,
+                    dst_offset: 0,
+                    size,
+                }],
+            );
+            // Later frames are later in submission order, so this barrier
+            // covers their index reads without a semaphore.
+            encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::DrawInput);
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    uploads.push(Upload {
+        staging,
+        submission,
     });
-    upload.destroy(device);
     buffer
 }
 

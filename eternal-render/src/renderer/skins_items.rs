@@ -53,6 +53,7 @@ impl Renderer {
             resources,
             self.default_skin,
             &mut self.retired,
+            &mut self.texture_uploads,
         );
         self.rebuild_skin_preview(slim);
     }
@@ -88,8 +89,12 @@ impl Renderer {
             Ok(skin) => {
                 // Eternal: in-flight frames may still read the old skin, hand
                 // mesh and preview; they are retired, not waited out.
-                self.hand_pipeline
-                    .reload_skin(&self.ctx.device, &skin, &mut self.retired);
+                self.hand_pipeline.reload_skin(
+                    &self.ctx.device,
+                    &skin,
+                    &mut self.retired,
+                    &mut self.texture_uploads,
+                );
                 self.rebuild_skin_preview(skin.slim);
                 self.update_player_entity_skin(&uuid, &skin);
             }
