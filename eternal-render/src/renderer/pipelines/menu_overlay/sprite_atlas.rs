@@ -1980,9 +1980,20 @@ pub(super) fn build_sprite_atlas(
         debug_assert!(all_fit, "sprite atlas dropped {dropped:?}");
     }
 
-    let mut pixels = vec![0u8; util::rgba_len(atlas_size, atlas_size)];
+    // Eternal: the shelves fill the square from the top, so the rows below
+    // the last one hold nothing; the texture stops at the last sprite's
+    // gutter (about a fifth of a 2048 square, 3 MiB, with vanilla's GUI).
+    let atlas_height = images
+        .iter()
+        .zip(&placements)
+        .filter_map(|(sprite, &placement)| placement.map(|(_, y)| y + sprite.3 + SPRITE_PAD))
+        .max()
+        .unwrap_or(1)
+        .clamp(1, atlas_size);
+    let mut pixels = vec![0u8; util::rgba_len(atlas_size, atlas_height)];
     let mut regions = HashMap::new();
-    let inv = 1.0 / atlas_size as f32;
+    let inv_w = 1.0 / atlas_size as f32;
+    let inv_h = 1.0 / atlas_height as f32;
 
     for ((id, data, w, h, border), placement) in images.iter().zip(&placements) {
         let Some((x, y)) = *placement else { continue };
@@ -1992,10 +2003,10 @@ pub(super) fn build_sprite_atlas(
         regions.insert(
             *id,
             SpriteRegion {
-                u0: x as f32 * inv,
-                v0: y as f32 * inv,
-                u1: (x + w) as f32 * inv,
-                v1: (y + h) as f32 * inv,
+                u0: x as f32 * inv_w,
+                v0: y as f32 * inv_h,
+                u1: (x + w) as f32 * inv_w,
+                v1: (y + h) as f32 * inv_h,
                 src_w: *w as f32,
                 src_h: *h as f32,
                 nine_slice_border: *border,
@@ -2004,20 +2015,20 @@ pub(super) fn build_sprite_atlas(
     }
 
     tracing::debug!(
-        "Sprite atlas: {atlas_size}x{atlas_size} for {} sprites",
+        "Sprite atlas: {atlas_size}x{atlas_height} for {} sprites",
         regions.len()
     );
 
-    // `upload_image` copies `atlas_size * atlas_size * 4` bytes regardless of
-    // the staging buffer's length, so `pixels` has to stay sized off the packed
-    // `atlas_size` above; feeding the upload a size of its own would read past
-    // it.
+    // `upload_image` copies `width * height * 4` bytes regardless of the
+    // staging buffer's length, so `pixels` has to stay sized off the packed
+    // `atlas_size` and `atlas_height` above; feeding the upload a size of its
+    // own would read past it.
     (
         SpriteAtlas { regions },
         AtlasImage {
             pixels,
             width: atlas_size,
-            height: atlas_size,
+            height: atlas_height,
         },
     )
 }

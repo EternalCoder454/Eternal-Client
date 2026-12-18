@@ -62,21 +62,15 @@ impl EntityRenderer {
                 .collect::<Vec<_>>()
         };
         let instance_buffers = instances("entity_instances");
-        let shadow_instance_buffers = instances("entity_shadow_instances");
         let gui_instance_buffers = instances("entity_gui_instances");
-        let indirect = (0..3 * crate::renderer::MAX_FRAMES_IN_FLIGHT)
-            .map(|_| {
-                std::sync::Mutex::new(IndirectCommands {
-                    buffer: rhi::backend::Buffer::new(
-                        device,
-                        "entity_indirect",
-                        (MAX_INDIRECT * 16) as u64,
-                        rhi::BufferUsages::INDIRECT,
-                        rhi::MemoryLocation::Host,
-                    ),
-                    used: 0,
-                    stamp: (usize::MAX, 0),
-                })
+        // Eternal: by target (camera, shadow, GUI), then frame in flight.
+        // The shadow target's are placeholders until a shader pack's first
+        // shadow pass makes them (`ensure_shadow_buffers`).
+        let indirect = [MAX_INDIRECT, 0, GUI_INDIRECT]
+            .into_iter()
+            .flat_map(|capacity| {
+                (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+                    .map(move |_| std::sync::Mutex::new(indirect_commands(device, capacity)))
             })
             .collect();
 
@@ -170,7 +164,7 @@ impl EntityRenderer {
             pack_binding: None,
             pack_pbr_sets: Vec::new(),
             instance_buffers,
-            shadow_instance_buffers,
+            shadow_instance_buffers: Vec::new(),
             gui_camera_sets,
             gui_camera_buffers,
             gui_instance_buffers,
@@ -243,6 +237,35 @@ impl EntityRenderer {
             }
         }
         self.load_entity_features(device, resources);
+    }
+
+    /// Eternal: makes the shadow target's instance and indirect buffers,
+    /// which only a shader pack's shadow pass draws with, before its first
+    /// one: 5.25 MiB of instances and 0.75 MiB of commands vanilla never used.
+    /// Kept once made, as a pack stays on for the session.
+    pub fn ensure_shadow_buffers(&mut self, device: &rhi::backend::Device) {
+        if !self.shadow_instance_buffers.is_empty() {
+            return;
+        }
+        self.shadow_instance_buffers = (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
+            .map(|_| {
+                rhi::backend::Buffer::new(
+                    device,
+                    "entity_shadow_instances",
+                    (MAX_INSTANCES * size_of::<EntityInstance>()) as u64,
+                    rhi::BufferUsages::VERTEX,
+                    stream_location(),
+                )
+            })
+            .collect();
+        let frames = crate::renderer::MAX_FRAMES_IN_FLIGHT;
+        for slot in &self.indirect[SHADOW_TARGET * frames..(SHADOW_TARGET + 1) * frames] {
+            let mut commands = slot.lock().unwrap_or_else(|e| e.into_inner());
+            // The placeholder held no commands, so no frame drew from it.
+            let placeholder =
+                std::mem::replace(&mut *commands, indirect_commands(device, MAX_INDIRECT));
+            placeholder.buffer.destroy(device);
+        }
     }
 
     pub fn update_camera(&mut self, frame: usize, uniform: &CameraUniform) {
@@ -379,6 +402,23 @@ fn retire_skin(skin: PlayerSkinTexture, retired: &mut util::Retired) {
     retired.retire(skin.texture, skin.set);
     for (texture, set) in skin.cape.into_iter().chain(skin.elytra) {
         retired.retire(texture, set);
+    }
+}
+
+/// Eternal: one target's indirect commands for one frame in flight, room for
+/// `capacity` (a 4-byte placeholder for none).
+fn indirect_commands(device: &rhi::backend::Device, capacity: usize) -> IndirectCommands {
+    IndirectCommands {
+        buffer: rhi::backend::Buffer::new(
+            device,
+            "entity_indirect",
+            (capacity * 16) as u64,
+            rhi::BufferUsages::INDIRECT,
+            rhi::MemoryLocation::Host,
+        ),
+        capacity,
+        used: 0,
+        stamp: (usize::MAX, 0),
     }
 }
 

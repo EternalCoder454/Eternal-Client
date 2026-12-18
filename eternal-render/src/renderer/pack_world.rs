@@ -315,6 +315,11 @@ impl Renderer {
         let entity_renderer = &mut self.entity_renderer;
         let mut draw_entities =
             |pack: &mut PackRenderer, geometry, frustum: &[[f32; 4]; 6], shadow: DrawTarget| {
+                // Eternal: the shadow target's buffers wait for the first
+                // shadow pass.
+                if matches!(shadow, DrawTarget::Shadow(_)) {
+                    entity_renderer.ensure_shadow_buffers(device);
+                }
                 if let Some((mut pass, binding)) =
                     pack.begin_geometry(device, encoder, frame, geometry)
                 {

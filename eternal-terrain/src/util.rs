@@ -767,6 +767,10 @@ pub struct TextureUploads {
     /// frame's buffer is free again once its fence has signalled, as the
     /// atlas's animation staging is.
     staging: Vec<Option<rhi::backend::Buffer>>,
+    /// Eternal: when a frame last staged anything, so the buffers, sized to
+    /// the biggest burst (a server's skins on joining, a wall of maps), go
+    /// back once uploads go quiet instead of staying at that size.
+    last_staged: std::time::Instant,
 }
 
 /// A whole base level of an RGBA8 texture, waiting for the next frame.
@@ -784,12 +788,18 @@ struct QueuedUpload {
 /// a few skins' or maps' worth, so the first ones don't grow it one by one.
 const MIN_UPLOAD_STAGING: u64 = 256 << 10;
 
+/// Eternal: how long uploads must be quiet before the staging buffers are
+/// freed (made again by the next upload), as the chunk and distant terrain
+/// staging buffers shrink.
+const UPLOAD_STAGING_IDLE: std::time::Duration = std::time::Duration::from_secs(8);
+
 impl Default for TextureUploads {
     fn default() -> Self {
         Self {
             pending: Vec::new(),
             recorded: Vec::new(),
             staging: (0..MAX_FRAMES_IN_FLIGHT).map(|_| None).collect(),
+            last_staged: std::time::Instant::now(),
         }
     }
 }
@@ -878,12 +888,19 @@ impl TextureUploads {
         frame: usize,
     ) {
         self.requeue_recorded();
-        if self.pending.is_empty() {
-            return;
-        }
-        let bytes: u64 = self.pending.iter().map(|u| u.pixels.len() as u64).sum();
         let frames = self.staging.len();
         let slot = &mut self.staging[frame % frames];
+        if self.pending.is_empty() {
+            // This frame's fence has signalled, so its buffer is idle.
+            if self.last_staged.elapsed() >= UPLOAD_STAGING_IDLE
+                && let Some(old) = slot.take()
+            {
+                old.destroy(device);
+            }
+            return;
+        }
+        self.last_staged = std::time::Instant::now();
+        let bytes: u64 = self.pending.iter().map(|u| u.pixels.len() as u64).sum();
         if slot.as_ref().is_none_or(|buffer| buffer.size() < bytes) {
             // This frame's fence has signalled, so its buffer is idle.
             if let Some(old) = slot.take() {

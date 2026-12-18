@@ -23,7 +23,11 @@ impl EntityRenderer {
             self.outline_records = Default::default();
             self.pack_layers = Default::default();
         }
-        if entities.is_empty() {
+        // Eternal: the shadow buffers are made by `ensure_shadow_buffers`
+        // before a pack's first shadow pass.
+        if entities.is_empty()
+            || (matches!(target, DrawTarget::Shadow(_)) && self.shadow_instance_buffers.is_empty())
+        {
             return;
         }
         // Eternal: Settings' Custom Entity Models.
@@ -241,7 +245,7 @@ impl EntityRenderer {
 
         let indirect_target = match target {
             DrawTarget::Camera => 0,
-            DrawTarget::Shadow(_) => 1,
+            DrawTarget::Shadow(_) => SHADOW_TARGET,
             DrawTarget::Gui => 2,
         };
         let pack_pipeline = self.pack_binding.map(|pack| pack.pipeline);
@@ -429,7 +433,7 @@ impl EntityRenderer {
             let used = commands.used;
             if self.multi_draw
                 && run.len() > 1
-                && used + run.len() <= MAX_INDIRECT
+                && used + run.len() <= commands.capacity
                 && !rhi::perf_off("indirect")
             {
                 // `VkDrawIndirectCommand`: vertex count, instance count,

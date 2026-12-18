@@ -82,11 +82,21 @@ const MAX_INSTANCES: usize = 16384;
 /// Eternal: indirect draw commands per target and frame in flight; past it,
 /// a frame's remaining parts are drawn one by one.
 const MAX_INDIRECT: usize = 16384;
+/// Eternal: the same for the GUI target, which draws one entity a frame (an
+/// inventory's player, a preview box): its 256 KiB per frame of host memory
+/// held a few dozen commands at most.
+const GUI_INDIRECT: usize = 1024;
+/// Eternal: where the camera, shadow and GUI targets' commands start in
+/// [`EntityRenderer::indirect`], a frame in flight each.
+const SHADOW_TARGET: usize = 1;
 
 /// Eternal: one target's indirect draw commands for one frame in flight,
 /// filled as its passes are recorded.
 pub(super) struct IndirectCommands {
     pub(super) buffer: rhi::backend::Buffer,
+    /// Eternal: the commands `buffer` holds; 0 for the shadow target's
+    /// placeholders until [`EntityRenderer::ensure_shadow_buffers`].
+    pub(super) capacity: usize,
     pub(super) used: usize,
     /// The frame (in flight, and [`EntityRenderer::begin_frame`]'s count)
     /// `used` counts for.
@@ -628,6 +638,8 @@ pub struct EntityRenderer {
     /// flight.
     instance_buffers: Vec<rhi::backend::Buffer>,
     /// The same for a shader pack's shadow pass, which draws first.
+    /// Eternal: empty until a pack's first shadow pass
+    /// ([`Self::ensure_shadow_buffers`]); vanilla never draws one.
     shadow_instance_buffers: Vec<rhi::backend::Buffer>,
     /// The camera and instances for an entity drawn in a GUI box
     /// ([`Self::draw_in_gui`]).
