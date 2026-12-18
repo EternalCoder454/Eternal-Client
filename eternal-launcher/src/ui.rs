@@ -645,7 +645,7 @@ impl Launcher {
                 menu_item("open-folder", "Open the game folder", false).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.menu = Menu::None;
-                        let _ = open::that(pomme_dirs::layout().default_profile());
+                        let _ = open::that_detached(pomme_dirs::layout().default_profile());
                         cx.notify();
                     },
                 )),
@@ -657,7 +657,7 @@ impl Launcher {
                         // The game loads native plugins from here at start.
                         let plugins = pomme_dirs::layout().default_profile().join("plugins");
                         let _ = std::fs::create_dir_all(&plugins);
-                        let _ = open::that(plugins);
+                        let _ = open::that_detached(plugins);
                         cx.notify();
                     },
                 )),
@@ -666,7 +666,7 @@ impl Launcher {
                 menu_item("open-log", "Open the game log file", false).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.menu = Menu::None;
-                        let _ = open::that(game::log_path());
+                        let _ = open::that_detached(game::log_path());
                         cx.notify();
                     },
                 )),
@@ -851,7 +851,7 @@ impl Launcher {
                             .gap_2()
                             .child(pill("open-page", "Open the page", true).on_click(
                                 move |_, _, _| {
-                                    let _ = open::that(&open_url);
+                                    let _ = open::that_detached(&open_url);
                                 },
                             ))
                             .child(pill("copy-code", "Copy the code", false).on_click(

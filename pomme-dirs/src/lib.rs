@@ -231,6 +231,17 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
                         Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
                     ) =>
                 {
+                    // Eternal: a file marked read-only (some players do it to
+                    // keep their settings) refuses the same way, for good:
+                    // no point waiting 5 s on it.
+                    if error.raw_os_error() == Some(ACCESS_DENIED)
+                        && std::fs::metadata(to).is_ok_and(|m| m.permissions().readonly())
+                    {
+                        return Err(io::Error::new(
+                            error.kind(),
+                            format!("{} is read-only ({error})", to.display()),
+                        ));
+                    }
                     std::thread::sleep(wait);
                     wait *= 2;
                 }

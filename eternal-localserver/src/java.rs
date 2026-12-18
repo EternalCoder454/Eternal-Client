@@ -85,18 +85,26 @@ pub fn find_or_download(
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let dir = cache.java_dir(major);
+    let marker = dir.join(DOES_NOT_RUN);
+    let mut kept_broken = false;
     if let Some(java) = find_in(&dir) {
-        // Eternal: one that no longer runs (an antivirus quarantined a
-        // library, a cleaner took part of the folder) is downloaded again
-        // instead of failing every start.
-        if version_of(&java).is_some() {
+        if let Some(java) = runnable(&java) {
+            let _ = std::fs::remove_file(&marker);
             return Ok(java);
         }
-        tracing::warn!(
-            "The downloaded Java at {} doesn't run; downloading it again",
-            dir.display()
-        );
-        let _ = std::fs::remove_dir_all(&dir);
+        // Eternal: one that no longer runs (an antivirus quarantined a
+        // library, a cleaner took part of the folder) is downloaded again
+        // instead of failing every start; but one that never ran after its
+        // download is kept, not downloaded again at every world opened.
+        if marker.exists() {
+            kept_broken = true;
+        } else {
+            tracing::warn!(
+                "The downloaded Java at {} doesn't run; downloading it again",
+                dir.display()
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
     let candidates = std::env::var_os("JAVA_HOME")
         .map(|home| Path::new(&home).join("bin").join(JAVA_EXE))
@@ -107,8 +115,66 @@ pub fn find_or_download(
             return Ok(java);
         }
     }
+    if kept_broken {
+        return Err(does_not_run(&dir, major));
+    }
     download_temurin(&dir, major, progress)?;
-    find_in(&dir).ok_or_else(|| format!("The Java {major} download has no {JAVA_EXE}"))
+    let java =
+        find_in(&dir).ok_or_else(|| format!("The Java {major} download has no {JAVA_EXE}"))?;
+    runnable(&java).ok_or_else(|| {
+        let _ = std::fs::write(&marker, "");
+        does_not_run(&dir, major)
+    })
+}
+
+/// Eternal: beside a downloaded Java that never ran.
+const DOES_NOT_RUN: &str = ".does-not-run";
+
+/// Eternal: why a downloaded Java may not run, for the player.
+fn does_not_run(dir: &Path, major: u32) -> String {
+    format!(
+        "The downloaded Java {major} at {} won't run. On Windows this happens when the \
+         folder's path has letters outside Windows' language setting (often the user \
+         name), or when a school or work PC blocks programs there. Installing Java \
+         {major} yourself (and setting JAVA_HOME to it) works around it.",
+        dir.display()
+    )
+}
+
+/// Eternal: `java`, or on Windows its short (8.3) path, whichever runs:
+/// Java's launcher finds its own files through the code page, so a user
+/// name outside it (张伟 on an English Windows) became `?`s.
+fn runnable(java: &Path) -> Option<PathBuf> {
+    if version_of(java).is_some() {
+        return Some(java.to_owned());
+    }
+    #[cfg(windows)]
+    if let Some(short) = short_path(java)
+        && short != java
+        && version_of(&short).is_some()
+    {
+        tracing::info!("Running Java by its short path {}", short.display());
+        return Some(short);
+    }
+    None
+}
+
+/// Eternal: Windows' short (8.3) form of `path`, where the volume keeps one.
+#[cfg(windows)]
+fn short_path(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: `wide` is NUL-terminated and `buffer` holds `len` units.
+    let len = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+            wide.as_ptr(),
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+        )
+    } as usize;
+    (len > 0 && len < buffer.len())
+        .then(|| PathBuf::from(std::ffi::OsString::from_wide(&buffer[..len])))
 }
 
 #[cfg(windows)]

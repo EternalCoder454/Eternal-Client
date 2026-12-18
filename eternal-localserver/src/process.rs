@@ -421,6 +421,15 @@ fn command(spec: &LaunchSpec, dir: &Path) -> Result<Command, String> {
                 universe
             };
             let mut cmd = Command::new(java);
+            // Eternal: user-wide Java options (the old "fix Minecraft
+            // memory" advice sets `_JAVA_OPTIONS=-Xmx512M`) override the
+            // memory chosen here; the server runs out or never starts.
+            for var in ["_JAVA_OPTIONS", "JDK_JAVA_OPTIONS"] {
+                if let Some(value) = std::env::var_os(var) {
+                    tracing::info!("Not passing {var}={value:?} to the world's server");
+                    cmd.env_remove(var);
+                }
+            }
             cmd.args(fit_memory(&spec.java_args, total_memory_mb()))
                 .arg("-jar")
                 .arg("server.jar")
@@ -539,11 +548,13 @@ fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
 /// Eternal: a settings file the player may have edited: empty only when it
 /// doesn't exist. Unreadable stops the start rather than rewriting it with
 /// the client's keys alone (the player's motd, spawn protection, ... lost);
-/// bytes that aren't UTF-8 are kept as near as can be.
+/// bytes that aren't UTF-8 are read as ISO-8859-1, as vanilla
+/// `Settings.loadFromFile` falls back to (an older Notepad saves `motd=Café`
+/// in the code page; read lossily, the é was replaced for good).
 fn read_kept(path: &Path) -> Result<String, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(String::from_utf8(bytes)
-            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())),
+            .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| char::from(b)).collect())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
     }

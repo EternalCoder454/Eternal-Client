@@ -2,3 +2,8 @@
 - **Choosing the graphics card:** set `ETERNAL_GPU` to `integrated`, `discrete`, the card's number from the log, or part of its name.
 - **A driver that fails on its first frames** now counts as a failed start (restarting on the CPU or the next card) instead of failing the same way at every launch.
 - The "couldn't start its renderer" message now names the version the game really needs, Vulkan 1.1.
+- **Singleplayer on Windows with a non-English user name:** if the downloaded Java can't start from your user folder (Windows can't run programs from paths outside its language setting, such as 张伟 on an English Windows), the game now tries the folder's short name, and otherwise says why and how to work around it, instead of downloading Java again at every world you open.
+- **`_JAVA_OPTIONS` no longer shrinks your world's server:** the old "fix Minecraft memory" advice (`_JAVA_OPTIONS=-Xmx512M`) overrode the memory the game gives it, so worlds failed to start.
+- **`server.properties` edited in an old Notepad** keeps its accented letters (read as Windows' Latin-1, as vanilla does) instead of having them replaced for good.
+- **Read-only settings files** (some players mark `options` read-only to keep them) no longer freeze the game for 5 seconds on every save.
+- **The launcher** no longer freezes while its log or folders are open in an editor on Linux desktops without GNOME or KDE.
