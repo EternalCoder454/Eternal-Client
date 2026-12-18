@@ -255,28 +255,55 @@ pub async fn install(
     .await
 }
 
-/// Puts `from`'s build in `to`, the binary through a temporary file so a
-/// running game keeps its own.
+/// Puts `from`'s build in `to`. Eternal: every file through a temporary
+/// copy and a rename, the one it replaces moved aside first, so a running
+/// game keeps what it loaded: copying over its OpenAL or Mesa library
+/// truncated it in place on Linux (crashing the game) and failed on
+/// Windows, which renames a loaded file but won't overwrite it. What an
+/// earlier install moved aside goes first, now that nothing may hold it.
 fn copy_build(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    // Eternal: the files a release zip carries beside the binary (the
-    // OpenAL library on Linux).
-    for entry in std::fs::read_dir(from)?.flatten() {
-        let name = entry.file_name();
-        if name != GAME_BINARY && name != "build.json" && entry.path().is_file() {
-            std::fs::copy(entry.path(), to.join(&name))?;
+    for entry in std::fs::read_dir(to)?.flatten() {
+        if entry.path().extension().is_some_and(|ext| ext == "old") {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
-    let temp = to.join(format!("{GAME_BINARY}.new"));
-    std::fs::copy(from.join(GAME_BINARY), &temp)?;
+    // The files a release zip carries beside the binary (the OpenAL
+    // library on Linux), then the binary, then what names the build.
+    let mut names: Vec<_> = std::fs::read_dir(from)?
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| entry.file_name())
+        .filter(|name| name != GAME_BINARY && name != "build.json")
+        .collect();
+    names.push(GAME_BINARY.into());
+    names.push("build.json".into());
+    for name in names {
+        swap_in(&from.join(&name), &to.join(&name))?;
+    }
+    Ok(())
+}
+
+/// `source` copied to `target` through `<target>.new`, the old `target`
+/// renamed to `<target>.old` first.
+fn swap_in(source: &Path, target: &Path) -> std::io::Result<()> {
+    let with = |suffix: &str| {
+        let mut name = target.as_os_str().to_owned();
+        name.push(suffix);
+        std::path::PathBuf::from(name)
+    };
+    let (temp, old) = (with(".new"), with(".old"));
+    std::fs::copy(source, &temp)?;
     #[cfg(unix)]
-    {
+    if target.file_name().is_some_and(|n| n == GAME_BINARY) {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))?;
     }
-    pomme_dirs::rename_retrying(&temp, &to.join(GAME_BINARY))?;
-    std::fs::copy(from.join("build.json"), to.join("build.json"))?;
-    Ok(())
+    if target.exists() {
+        let _ = std::fs::remove_file(&old);
+        pomme_dirs::rename_retrying(target, &old)?;
+    }
+    pomme_dirs::rename_retrying(&temp, target)
 }
 
 /// The installed game, with `args`.
@@ -302,4 +329,38 @@ pub fn launch(args: &[String]) -> std::io::Result<Child> {
 /// into `latest.log`, and to the launcher's log view.
 pub fn launch_captured(args: &[String]) -> std::io::Result<crate::capture::Capture> {
     crate::capture::spawn(command(args), &log_path())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GAME_BINARY, copy_build};
+
+    #[test]
+    fn a_build_replaces_each_file_and_keeps_the_old_aside_once() {
+        let root = std::env::temp_dir().join(format!("launcher-copy-{}", std::process::id()));
+        let (from, to) = (root.join("staged"), root.join("installed"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        for (name, text) in [
+            (GAME_BINARY, "new"),
+            ("libopenal.so", "new"),
+            ("build.json", "{}"),
+        ] {
+            std::fs::write(from.join(name), text).unwrap();
+        }
+        std::fs::write(to.join(GAME_BINARY), "old").unwrap();
+        std::fs::write(to.join("libopenal.so"), "old").unwrap();
+        copy_build(&from, &to).unwrap();
+        let read = |name: &str| std::fs::read_to_string(to.join(name)).unwrap();
+        assert_eq!(read(GAME_BINARY), "new");
+        assert_eq!(read("libopenal.so"), "new");
+        assert_eq!(read("libopenal.so.old"), "old");
+        assert!(!to.join("libopenal.so.new").exists());
+        // The next install clears what this one moved aside.
+        copy_build(&from, &to).unwrap();
+        assert_eq!(read("libopenal.so.old"), "new");
+        std::fs::remove_file(to.join("libopenal.so.old")).unwrap();
+        copy_build(&from, &to).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
