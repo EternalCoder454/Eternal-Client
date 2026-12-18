@@ -72,12 +72,16 @@ impl AppCore {
         renderer.clear_player_entity_skins();
     }
 
+    /// Eternal: the packs left behind rebuild on the reload worker, as a
+    /// pushed pack's do; leaving a server with a large pack froze the game
+    /// for seconds while the models and atlas built on the frame thread.
+    /// The title screen polls it in (`poll_reload`).
     pub fn clear_server_resource_packs(&mut self, renderer: &mut Renderer) {
         self.finish_pending_reload(renderer, None);
-        match self.remove_server_resource_packs(None, Renderer::prepare_resources) {
-            Ok(Some(prepared)) => {
+        match self.remove_server_resource_packs(None, Renderer::prepare_resource_inputs) {
+            Ok(Some(inputs)) => {
                 renderer.clear_chunk_meshes();
-                self.reload_pack_assets(renderer, prepared);
+                self.spawn_reload(inputs, ReloadFollowUp::Selection);
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "Failed to clear server resource assets"),
@@ -332,8 +336,10 @@ impl AppCore {
         renderer: &mut Renderer,
     ) {
         self.finish_pending_reload(renderer, Some(&mut *game));
-        match self.remove_server_resource_packs(uuid, Renderer::prepare_resources) {
-            Ok(Some(prepared)) => self.reload_live_resource_assets(game, renderer, prepared),
+        // Eternal: built on the reload worker and swapped in by
+        // `poll_reload`, as a pushed pack is.
+        match self.remove_server_resource_packs(uuid, Renderer::prepare_resource_inputs) {
+            Ok(Some(inputs)) => self.spawn_reload(inputs, ReloadFollowUp::Selection),
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "Failed to pop server resource assets"),
         }

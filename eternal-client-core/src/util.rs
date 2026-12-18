@@ -14,7 +14,10 @@ pub fn open_url(url: &str) {
     #[cfg(target_os = "ios")]
     let opened = open_url_ios(url);
     #[cfg(not(mobile))]
-    let opened = open::that(url).map_err(|e| e.to_string());
+    // Detached: `that` waits for `xdg-open` or `cmd /c start` to exit,
+    // which can be seconds (or the browser's whole life) on the frame
+    // thread.
+    let opened = open::that_detached(url).map_err(|e| e.to_string());
     if let Err(e) = opened {
         tracing::warn!("Could not open {url:?}: {e}");
     }

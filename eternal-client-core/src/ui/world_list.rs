@@ -180,6 +180,22 @@ pub struct WorldList {
 
 /// The summary of the save at `dir` (named `folder`), or `None` without a
 /// readable sidecar.
+/// Eternal: a deleted world's folder until its files are gone.
+const DELETING_PREFIX: &str = ".deleting-";
+
+fn remove_in_background(dir: std::path::PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("world-delete".into())
+        .spawn(move || {
+            if let Err(error) = std::fs::remove_dir_all(&dir) {
+                tracing::error!("Failed to delete {}: {error}", dir.display());
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::error!("Failed to start deleting a world: {error}");
+    }
+}
+
 fn read_summary(dir: &Path, folder: &str) -> Option<WorldSummary> {
     let json = std::fs::read_to_string(dir.join(SIDECAR)).ok()?;
     let mut summary: WorldSummary = serde_json::from_str(&json)
@@ -206,7 +222,16 @@ impl WorldList {
             .into_iter()
             .flatten() // a missing saves directory is simply no worlds
             .filter_map(Result::ok)
-            .filter_map(|entry| read_summary(&entry.path(), entry.file_name().to_str()?))
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let name = name.to_str()?;
+                // One a game closed while deleting: finished now.
+                if name.starts_with(DELETING_PREFIX) {
+                    remove_in_background(entry.path());
+                    return None;
+                }
+                read_summary(&entry.path(), name)
+            })
             .collect();
         let mut list = Self {
             worlds,
@@ -306,9 +331,20 @@ impl WorldList {
         self.update(folder, |w| w.last_played = now)
     }
 
+    /// Eternal: the folder is renamed out of the list at once and removed on
+    /// a thread of its own: a played world's region files took seconds to
+    /// delete on the frame thread (more with antivirus or a synced folder).
     pub fn delete(&mut self, folder: &str) -> std::io::Result<()> {
-        std::fs::remove_dir_all(self.saves_dir.join(folder))?;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let doomed = self
+            .saves_dir
+            .join(format!("{DELETING_PREFIX}{folder}-{nanos}"));
+        eternal_core::util::rename_retrying(&self.saves_dir.join(folder), &doomed)?;
         self.worlds.retain(|w| w.folder != folder);
+        remove_in_background(doomed);
         Ok(())
     }
 
@@ -573,5 +609,11 @@ mod tests {
 
         assert!(!dir.join("Doomed").exists());
         assert!(WorldList::scan(&dir).worlds.is_empty());
+        // The files go on a thread of their own.
+        let gone = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::fs::read_dir(&*dir).unwrap().next().is_none()
+        });
+        assert!(gone, "the renamed folder was removed");
     }
 }

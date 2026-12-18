@@ -1481,9 +1481,6 @@ impl MainMenu {
             "Delete",
         );
         if choice == Some(true) {
-            // TODO: blocking. Fine while a world is one small file; the layer
-            // that fills them with terrain should move this off the frame
-            // thread.
             if let Err(e) = self.world_list.delete(&folder) {
                 tracing::error!("Failed to delete world: {e}");
             }
