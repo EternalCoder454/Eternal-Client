@@ -74,13 +74,33 @@ pub fn flush() {
     }
 }
 
-fn write_now(path: &std::path::Path, bytes: &[u8], what: &str) {
+fn write_now(path: &std::path::Path, bytes: &[u8], what: &'static str) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     if let Err(error) = eternal_core::util::write_atomic(path, bytes) {
         tracing::warn!("Failed to save {what} to {}: {error}", path.display());
+        let mut failed = FAILED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !failed.contains(&what) {
+            failed.push(what);
+        }
     }
+}
+
+/// Eternal: what failed to save since the last [`take_failures`], so the
+/// game can say so on screen (a full disk or a read-only folder used to
+/// show only in the log).
+static FAILED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// The names of the files that failed to save since the last call.
+pub fn take_failures() -> Vec<&'static str> {
+    std::mem::take(
+        &mut *FAILED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 fn run(rx: &Receiver<Job>) {
@@ -121,6 +141,21 @@ mod tests {
         }
         flush();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "49");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_write_is_reported_once() {
+        let dir = std::env::temp_dir().join(format!("eternal-writer-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A folder where the file should be: the rename can't replace it.
+        let path = dir.join("taken");
+        std::fs::create_dir_all(path.join("inside")).unwrap();
+        write(path.clone(), b"a".to_vec(), "the test file");
+        write(path, b"b".to_vec(), "the test file");
+        let failed = take_failures();
+        assert_eq!(failed.iter().filter(|w| **w == "the test file").count(), 1);
+        assert!(!take_failures().contains(&"the test file"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

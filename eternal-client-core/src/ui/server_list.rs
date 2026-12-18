@@ -207,10 +207,43 @@ fn read_entries(path: &Path) -> (Vec<ServerEntry>, Vec<serde_json::Value>) {
     (servers, unreadable)
 }
 
-fn keep_unreadable(path: &Path) {
+pub(crate) fn keep_unreadable(path: &Path) {
     let mut copy = path.as_os_str().to_owned();
     copy.push(".unreadable");
     let _ = std::fs::copy(path, copy);
+}
+
+/// Eternal: a small JSON file read as `T`; missing or empty gives `None`,
+/// and one that can't be read or parsed is copied to `<file>.unreadable`
+/// (with a warning naming `what`) before the caller saves over it.
+pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    what: &str,
+) -> Option<T> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            tracing::warn!("Couldn't read {what} ({}): {e}", path.display());
+            keep_unreadable(path);
+            return None;
+        }
+    };
+    let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    if json.iter().all(u8::is_ascii_whitespace) {
+        return None;
+    }
+    match serde_json::from_slice(json) {
+        Ok(value) => Some(value),
+        Err(e) => {
+            tracing::warn!(
+                "{what} ({}) isn't readable, keeping a copy: {e}",
+                path.display()
+            );
+            keep_unreadable(path);
+            None
+        }
+    }
 }
 
 pub type PingResults = Arc<RwLock<HashMap<String, PingState>>>;

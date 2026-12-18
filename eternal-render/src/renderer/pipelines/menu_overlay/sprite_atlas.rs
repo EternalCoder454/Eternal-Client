@@ -1324,6 +1324,11 @@ pub(super) fn build_sprite_atlas(
             0.0,
         ),
         (
+            SpriteId::ToastSystem,
+            resource_id!("minecraft:textures/gui/sprites/toast/system.png"),
+            4.0,
+        ),
+        (
             SpriteId::ToastTutorial,
             resource_id!("minecraft:textures/gui/sprites/toast/tutorial.png"),
             3.0,

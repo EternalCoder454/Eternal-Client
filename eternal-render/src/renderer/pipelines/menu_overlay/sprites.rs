@@ -60,6 +60,7 @@ pub enum SpriteId {
     Statistics(u8),
     ToastAdvancement,
     ToastRecipe,
+    ToastSystem,
     ToastTutorial,
     ToastMovementKeys,
     ToastMouse,

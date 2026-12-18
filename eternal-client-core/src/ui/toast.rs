@@ -26,6 +26,7 @@ const DISPLAY_TIME_MS: f64 = 5000.0;
 
 const PURPLE_TEXT: [f32; 4] = rgb(0x500050); // vanilla -11534256
 const BLACK_TEXT: [f32; 4] = rgb(0x000000); // vanilla -16777216
+const YELLOW_TEXT: [f32; 4] = rgb(0xFFFF00); // SystemToast's title, vanilla -256
 
 /// The advancement definitions received so far (vanilla `ClientAdvancements`,
 /// toast-relevant parts only). Progress is not stored: each packet carries the
@@ -151,12 +152,22 @@ struct RecipeToast {
 enum ToastKind {
     Advancement(AdvancementToast),
     Recipe(RecipeToast),
+    System(SystemToast),
+}
+
+/// Vanilla `SystemToast`: a yellow title and white lines on the system
+/// background, as wide as its text.
+struct SystemToast {
+    title: String,
+    lines: Vec<String>,
 }
 
 impl ToastKind {
     fn height(&self) -> i32 {
         match self {
             Self::Advancement(_) | Self::Recipe(_) => SLOT_HEIGHT,
+            // SystemToast: 20 + 12 per message line (at least one).
+            Self::System(t) => 20 + t.lines.len().max(1) as i32 * LINE_HEIGHT,
         }
     }
 
@@ -187,6 +198,13 @@ impl ToastKind {
                 r.displayed_index =
                     (fully_visible_for_ms as f64 / per_entry) as usize % r.entries.len();
                 if (fully_visible_for_ms - r.last_changed) as f64 >= DISPLAY_TIME_MS {
+                    Visibility::Hide
+                } else {
+                    Visibility::Show
+                }
+            }
+            Self::System(_) => {
+                if fully_visible_for_ms as f64 >= DISPLAY_TIME_MS {
                     Visibility::Hide
                 } else {
                     Visibility::Show
@@ -351,6 +369,21 @@ impl ToastState {
         }
     }
 
+    /// Vanilla `SystemToast.addOrUpdate`: a toast with the same title still
+    /// showing or waiting is replaced instead of stacked.
+    pub fn add_system(&mut self, title: String, lines: Vec<String>) {
+        let same = |k: &ToastKind| matches!(k, ToastKind::System(t) if t.title == title);
+        self.queued.retain(|k| !same(k));
+        if let Some(inst) = self.visible.iter_mut().find(|i| same(&i.kind))
+            && inst.kind.height() == 20 + lines.len().max(1) as i32 * LINE_HEIGHT
+        {
+            inst.kind = ToastKind::System(SystemToast { title, lines });
+            return;
+        }
+        self.queued
+            .push(ToastKind::System(SystemToast { title, lines }));
+    }
+
     pub fn clear(&mut self) {
         // Vanilla ToastManager.clear, plus the advancement store (vanilla
         // recreates ClientAdvancements per connection).
@@ -441,6 +474,15 @@ impl ToastState {
                     spans_width_fn,
                 ),
                 ToastKind::Recipe(r) => build_recipe(r, elements, ox, oy, gs),
+                ToastKind::System(t) => build_system(
+                    t,
+                    inst.visible_portion,
+                    elements,
+                    screen_w,
+                    oy,
+                    gs,
+                    spans_width_fn,
+                ),
             }
         }
     }
@@ -622,6 +664,67 @@ fn build_advancement(
         oy + 8.0 * gs,
         16.0 * gs,
     );
+}
+
+/// Vanilla `SystemToast.extractRenderState`: width is the longer of the
+/// title and lines plus 30, at least 160; the background is nine-sliced.
+fn build_system(
+    toast: &SystemToast,
+    visible_portion: f32,
+    elements: &mut Vec<MenuElement>,
+    screen_w: f32,
+    oy: f32,
+    gs: f32,
+    spans_width_fn: crate::ui::common::SpansWidthFn<'_>,
+) {
+    let width_of =
+        |text: &str| spans_width_fn(&[TextSpan::new(text.to_owned(), [1.0; 4])], FONT_SIZE);
+    let text_w = toast
+        .lines
+        .iter()
+        .map(|l| width_of(l))
+        .fold(width_of(&toast.title), f32::max);
+    let width = (30.0 + text_w).max(TOAST_WIDTH as f32).ceil();
+    let height = 20 + toast.lines.len().max(1) as i32 * LINE_HEIGHT;
+    let ox = (screen_w - width * visible_portion * gs).round();
+    elements.push(MenuElement::NineSlice {
+        x: ox,
+        y: oy,
+        w: width * gs,
+        h: height as f32 * gs,
+        sprite: SpriteId::ToastSystem,
+        border: 4.0 * gs,
+        tint: [1.0; 4],
+    });
+    if toast.lines.is_empty() {
+        push_text(
+            elements,
+            ox + 18.0 * gs,
+            oy + 12.0 * gs,
+            &toast.title,
+            YELLOW_TEXT,
+            gs,
+        );
+        return;
+    }
+    push_text(
+        elements,
+        ox + 18.0 * gs,
+        oy + 7.0 * gs,
+        &toast.title,
+        YELLOW_TEXT,
+        gs,
+    );
+    for (i, line) in toast.lines.iter().enumerate() {
+        push_text(
+            elements,
+            ox + 18.0 * gs,
+            oy + (18 + i as i32 * LINE_HEIGHT) as f32 * gs,
+            line,
+            [1.0; 4],
+            gs,
+        );
+    }
 }
 
 /// Vanilla `RecipeToast.extractRenderState`.

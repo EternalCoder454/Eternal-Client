@@ -1031,6 +1031,19 @@ pub fn update_game(
         );
     }
 
+    // Eternal: a settings file that failed to save (a full disk, a folder
+    // made read-only) says so, as vanilla's SystemToast does for worlds.
+    for what in eternal_client_services::disk_writer::take_failures() {
+        let mut first = what.chars();
+        let what = first
+            .next()
+            .map(|c| c.to_uppercase().chain(first).collect::<String>())
+            .unwrap_or_default();
+        game.toasts.add_system(
+            "Couldn't save".to_owned(),
+            vec![what, "Is the disk full or read-only?".to_owned()],
+        );
+    }
     // Vanilla Gui.update() runs the toast manager every frame regardless of
     // screens or F1; only rendering is gated (ToastManager.extractRenderState).
     for event in game.toasts.update() {

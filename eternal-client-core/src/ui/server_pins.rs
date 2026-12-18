@@ -42,9 +42,7 @@ impl ServerPins {
     pub fn load(game_dir: &Path) -> Self {
         eternal_client_services::disk_writer::flush();
         let path = game_dir.join(FILE);
-        let pins = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
+        let pins = crate::ui::server_list::read_json_or_keep(&path, "The pinned servers")
             .unwrap_or_default();
         Self { pins, path }
     }
@@ -157,6 +155,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pomme-pins-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_damaged_pins_file_is_kept_before_it_is_saved_over() {
+        let dir = scratch("damaged");
+        let file = dir.join(FILE);
+        std::fs::write(&file, b"[{\"name\": \"Alpha\", \"addr").unwrap();
+        let pins = ServerPins::load(&dir);
+        assert!(pins.pins.is_empty());
+        let kept = dir.join(format!("{FILE}.unreadable"));
+        assert_eq!(
+            std::fs::read(&kept).unwrap(),
+            b"[{\"name\": \"Alpha\", \"addr"
+        );
+        // A BOM is not damage.
+        std::fs::remove_file(&kept).unwrap();
+        std::fs::write(&file, b"\xef\xbb\xbf[]").unwrap();
+        ServerPins::load(&dir);
+        assert!(!kept.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

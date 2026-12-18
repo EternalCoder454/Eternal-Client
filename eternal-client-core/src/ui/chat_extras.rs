@@ -181,8 +181,7 @@ pub fn restore() -> (Vec<KeptLine>, VecDeque<String>) {
     // Eternal: line by line, keeping the newest the chat keeps: one bad
     // entry lost the whole history, and an edited file grew it unbounded.
     let lines: Vec<serde_json::Value> = history_path()
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|path| super::server_list::read_json_or_keep(&path, "The sent-chat history"))
         .unwrap_or_default();
     let skip = lines.len().saturating_sub(super::chat::MAX_MESSAGES);
     let sent = lines
