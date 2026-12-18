@@ -877,11 +877,17 @@ fn set_player_inputs(
     info: &EntityRenderInfo,
     p: &eternal_models::optifine_entity::anim::PlayerLive,
 ) {
+    // Eternal: each hand's item named once, not once per test (six names a
+    // player a pose).
+    let names = info.held_items.each_ref().map(|held| {
+        held.as_ref()
+            .map(|s| format!("{:?}", s.kind).to_lowercase())
+    });
     let kind_has = |slot: usize, name: &str| {
-        info.held_items
+        names
             .get(slot)
             .and_then(Option::as_ref)
-            .is_some_and(|s| format!("{:?}", s.kind).to_lowercase().contains(name))
+            .is_some_and(|held| held.contains(name))
     };
     i.set(Param::Age, p.age);
     i.set(Param::SwingProgress, p.swing);

@@ -236,10 +236,12 @@ pub struct EntityRenderInfo {
     /// Indexed like [`ARMOR_SLOTS`].
     pub armor: [Option<ArmorRenderInfo>; 4],
     /// Vanilla `ArmedEntityRenderState`'s right then left hand items.
-    pub held_items: [Option<pomme_item::ItemStackData>; 2],
+    /// Eternal: shared with the entity's equipment, so a frame copies a
+    /// pointer, not each stack's components.
+    pub held_items: [Option<Arc<pomme_item::ItemStackData>>; 2],
     /// Eternal: `LivingEntityRenderState.headItem` or its worn skull, which
     /// `CustomHeadLayer` draws: a head slot item no armor layer draws.
-    pub head_item: Option<pomme_item::ItemStackData>,
+    pub head_item: Option<Arc<pomme_item::ItemStackData>>,
     /// Eternal: the arm (0 right, 1 left) holding the rod it fishes with.
     pub fishing_arm: Option<usize>,
     /// The block its block layer draws.

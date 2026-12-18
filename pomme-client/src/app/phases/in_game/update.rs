@@ -1131,11 +1131,17 @@ pub fn update_game(
         appears_glowing(glowing, is_player, spectator_outlines)
             .then(|| outline_color(&game.scoreboard, &name()))
     };
+    // Eternal: off a team that sees its invisible members, no invisible
+    // entity is seen, and its name (an entity's formatted uuid; a hub's
+    // invisible armor stands each frame) isn't needed to say so.
+    let sees_invisible_teammates = game.scoreboard.sees_any_friendly_invisible(&viewer);
     // Vanilla `Entity.isInvisibleTo`, against the local player.
     let visibility = |invisible: bool, name: &dyn Fn() -> String| {
         if !invisible {
             Visibility::Visible
-        } else if spectating || game.scoreboard.sees_friendly_invisible(&viewer, &name()) {
+        } else if spectating
+            || sees_invisible_teammates && game.scoreboard.sees_friendly_invisible(&viewer, &name())
+        {
             Visibility::Seen
         } else {
             Visibility::Hidden
@@ -1182,9 +1188,12 @@ pub fn update_game(
     };
 
     eternal_core::slow_frames::lap("hand_outline");
-    let mut entity_renders: Vec<EntityRenderInfo> = if benchmark_running {
-        Vec::new()
-    } else {
+    // Eternal: last frame's list, emptied and filled again: the info is
+    // large, and a new list each frame was an allocation the size of all of
+    // them.
+    let mut entity_renders = std::mem::take(&mut game.entity_render_scratch);
+    entity_renders.clear();
+    if !benchmark_running {
         // Vanilla `LevelExtractor` skips the camera entity unless the camera
         // is detached.
         let first_person = gfx.renderer.is_first_person();
@@ -1211,8 +1220,8 @@ pub fn update_game(
         );
         // Eternal: sized up front; the info is large, and growing the list
         // by doubling copied every one already made, every frame.
-        let mut renders = Vec::with_capacity(game.entity_store.living.len() + 1);
-        renders.extend(
+        entity_renders.reserve(game.entity_store.living.len() + 1);
+        entity_renders.extend(
             game.entity_store
                 .living
                 .iter()
@@ -1236,6 +1245,12 @@ pub fn update_game(
                         .prev_look_dir
                         .x_rot_deg()
                         .lerp(e.look_dir.x_rot_deg(), partial_tick);
+                    // Eternal: found once; the rod test read a second copy.
+                    let held = held_items(e);
+                    let fishing = fishers
+                        .contains(&entity_id)
+                        .then(|| fishing_arm(&held, true))
+                        .flatten();
                     let info = EntityRenderInfo {
                         position: interp_pos + extras.render_offset,
                         occluded: false,
@@ -1363,12 +1378,9 @@ pub fn update_game(
                             || e.is_zombifying(game.environment.piglins_zombify),
                         main_hand: main_hand_kind(e),
                         writing_book: false,
-                        held_items: held_items(e),
+                        held_items: held,
                         head_item: worn_head_item(e),
-                        fishing_arm: fishers
-                            .contains(&entity_id)
-                            .then(|| fishing_arm(&held_items(e), true))
-                            .flatten(),
+                        fishing_arm: fishing,
                         nose_wobble_speed: extras.nose_wobble_speed,
                         is_sitting: e.is_sitting,
                         is_passenger: passengers.contains(&entity_id),
@@ -1458,9 +1470,8 @@ pub fn update_game(
                     info
                 }),
         );
-        renders.extend(images);
-        renders
-    };
+        entity_renders.extend(images);
+    }
 
     // Vanilla only extracts the local player while it's the camera entity;
     // Iris's shadow pass draws it in first person too.
@@ -1543,7 +1554,8 @@ pub fn update_game(
                 game,
                 core.input.selected_slot(),
                 core.menu.main_hand_right(),
-            ),
+            )
+            .map(|held| held.map(Arc::new)),
             fishing_arm: game
                 .non_living_store
                 .fishing_owners()
@@ -2493,6 +2505,8 @@ pub fn update_game(
     ) {
         tracing::error!("Render error: {e}");
     }
+    // Eternal: kept for the next frame's list (see where it's taken).
+    game.entity_render_scratch = entity_renders;
     // Whole-frame wall time (incl. render), read next frame to align with
     // `raw_dt`.
     game.last_update_phases.update_ms = frame_start.elapsed().as_secs_f32() * 1000.0;

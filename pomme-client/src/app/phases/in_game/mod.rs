@@ -553,6 +553,9 @@ pub struct GameState {
     /// Eternal: the block entities to draw, kept per column.
     pub block_entity_renders:
         eternal_client_core::world::block_entity_render::BlockEntityRenderCache,
+    /// Eternal: the last frame's entity render list, which the next frame
+    /// empties and fills again rather than allocating its own.
+    pub entity_render_scratch: Vec<EntityRenderInfo>,
     pub benchmark: Option<Benchmark>,
     pub benchmark_result: Option<BenchmarkResult>,
     /// In-flight/finished upload of the FPS result, while its overlay is shown.

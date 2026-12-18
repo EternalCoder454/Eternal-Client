@@ -341,6 +341,15 @@ impl Scoreboard {
         })
     }
 
+    /// Eternal: whether [`Self::sees_friendly_invisible`] can hold for
+    /// `viewer` and anyone: `viewer` is on a team that sees its invisible
+    /// members (a name is on one roster at most). When not, a frame needn't
+    /// name each invisible entity to ask.
+    pub fn sees_any_friendly_invisible(&self, viewer: &str) -> bool {
+        self.team_of(viewer)
+            .is_some_and(|(_, team)| team.options.see_friendly_invisibles)
+    }
+
     /// `LivingEntityRenderer.shouldShowName`'s team rule for `target`'s name
     /// tag as `viewer` sees it, `visible` being whether `viewer` can see
     /// `target` at all; `None` when `target` is on no team.
@@ -548,6 +557,8 @@ mod tests {
         assert!(scoreboard.sees_friendly_invisible("viewer", "mate"));
         assert!(!scoreboard.sees_friendly_invisible("viewer", "stranger"));
         assert!(!scoreboard.sees_friendly_invisible("loner", "mate"));
+        assert!(scoreboard.sees_any_friendly_invisible("viewer"));
+        assert!(!scoreboard.sees_any_friendly_invisible("loner"));
 
         scoreboard.set_team(
             "a".into(),
@@ -565,6 +576,7 @@ mod tests {
             None,
         );
         assert!(!scoreboard.sees_friendly_invisible("viewer", "mate"));
+        assert!(!scoreboard.sees_any_friendly_invisible("viewer"));
     }
 
     #[test]

@@ -73,19 +73,19 @@ pub(super) const SLOT0_TINTS: [Option<[f32; 4]>; MAX_OVERLAYS] = {
 };
 
 /// An `AbstractSkullBlock` item, which `LivingEntityRenderer` wears as a head.
+/// Eternal: matched by kind, where it built the item's name twice per test,
+/// a helmeted mob a frame.
 pub(super) fn is_skull(item: &pomme_item::ItemStack) -> bool {
-    item.as_present().is_some_and(|d| {
-        matches!(
-            eternal_game::player::inventory::item_resource_name(d.kind).as_str(),
-            "skeleton_skull"
-                | "wither_skeleton_skull"
-                | "zombie_head"
-                | "player_head"
-                | "creeper_head"
-                | "dragon_head"
-                | "piglin_head"
-        )
-    })
+    matches!(
+        item.kind(),
+        ItemKind::SkeletonSkull
+            | ItemKind::WitherSkeletonSkull
+            | ItemKind::ZombieHead
+            | ItemKind::PlayerHead
+            | ItemKind::CreeperHead
+            | ItemKind::DragonHead
+            | ItemKind::PiglinHead
+    )
 }
 
 /// The first overlay slot, untinted, when `shown`; no overlays otherwise.
@@ -537,29 +537,41 @@ pub(super) fn rod_side(main_right: bool, main: ItemKind) -> f32 {
 
 /// Eternal: the arm (0 right, 1 left) whose rod `FishingRodCast` reads true
 /// for, while its holder fishes: the first holding a rod.
-pub(super) fn fishing_arm(held: &[Option<ItemStackData>; 2], fishing: bool) -> Option<usize> {
+pub(super) fn fishing_arm(
+    held: &[Option<impl std::borrow::Borrow<ItemStackData>>; 2],
+    fishing: bool,
+) -> Option<usize> {
     held.iter()
         .position(|stack| {
-            stack
-                .as_ref()
-                .is_some_and(|s| s.kind == ItemKind::FishingRod)
+            stack.as_ref().is_some_and(|s| {
+                std::borrow::Borrow::<ItemStackData>::borrow(s).kind == ItemKind::FishingRod
+            })
         })
         .filter(|_| fishing)
 }
 
 /// Eternal: what `CustomHeadLayer` draws on the head: a skull, or an item
 /// with no armor model (`HumanoidArmorLayer.shouldRender` false), as the
-/// heads Hypixel's minions and pets wear on armor stands.
-pub(super) fn worn_head_item(entity: &LivingEntity) -> Option<ItemStackData> {
+/// heads Hypixel's minions and pets wear on armor stands. Shared with the
+/// entity's equipment, not cloned each frame.
+pub(super) fn worn_head_item(entity: &LivingEntity) -> Option<std::sync::Arc<ItemStackData>> {
     let item = entity.equipment(EquipmentSlot::Head)?;
     if entity.armor[0].is_some() && !is_skull(item) {
         return None;
     }
-    item.as_present().cloned()
+    entity.equipment.shared(&EquipmentSlot::Head).cloned()
 }
 
-pub(super) fn held_items(entity: &LivingEntity) -> [Option<ItemStackData>; 2] {
-    [true, false].map(|right| entity.item_held_by_arm(right).and_then(held_stack))
+/// `ArmedEntityRenderState`'s right then left hand items, non-empty
+/// (`held_stack`). Eternal: shared with the entity's equipment, so a frame
+/// copies a pointer, not each stack's components.
+pub(super) fn held_items(entity: &LivingEntity) -> [Option<std::sync::Arc<ItemStackData>>; 2] {
+    [true, false].map(|right| {
+        entity
+            .shared_item_held_by_arm(right)
+            .filter(|stack| !stack.is_empty())
+            .cloned()
+    })
 }
 
 pub(super) fn tick_spawners(game: &mut GameState, camera_pos: DVec3) {

@@ -600,6 +600,19 @@ impl EntityRenderer {
     }
 }
 
+/// Eternal: whether the camera's pass keeps `info` by the occlusion,
+/// distance and frustum tests (vanilla `EntityRenderer.shouldRender`), which
+/// cull its layers with it: what it holds and wears on its head. Unlike
+/// [`drawn_in`], an invisible mob passes: its items still draw.
+pub fn camera_may_draw(
+    info: &EntityRenderInfo,
+    frustum: &[[f32; 4]; 6],
+    eye: glam::DVec3,
+    cull_dist: f32,
+) -> bool {
+    !info.occluded && (info.skip_cull || entity_visible(info, frustum, eye, cull_dist))
+}
+
 /// Whether `info` is drawn into `target` this frame: by the target, the
 /// occlusion and frustum tests, and whether it has anything to draw.
 pub(super) fn drawn_in(

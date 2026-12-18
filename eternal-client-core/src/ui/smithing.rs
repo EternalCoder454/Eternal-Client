@@ -277,7 +277,10 @@ fn armor_stand_preview(panel: &Panel, result: &ItemStack) -> EntityPreview {
     let mut held_items = [None, None];
     match ARMOR_SLOTS.iter().position(|&slot| Some(slot) == equipped) {
         Some(i) => armor[i] = armor_render_info(Some(result), ARMOR_SLOTS[i]),
-        None => held_items[1] = eternal_game::player::inventory::held_stack(result),
+        None => {
+            held_items[1] =
+                eternal_game::player::inventory::held_stack(result).map(std::sync::Arc::new);
+        }
     }
 
     let [x0, y0, x1, y1] = ARMOR_STAND_BOX;

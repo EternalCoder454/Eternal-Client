@@ -64,22 +64,31 @@ impl Renderer {
         stack: &ItemStackData,
         context: &ItemContext,
     ) -> Option<Held> {
-        let known = memo
+        // Eternal: a known stack is hashed once, not twice: hashing reads all
+        // its components' bytes (a player head's whole profile).
+        if let Some(entry) = memo
             .entries
-            .get(context)
-            .is_some_and(|stacks| stacks.contains_key(stack));
-        if !known {
-            if memo.len >= MAX_ENTRIES {
-                memo.clear();
-            }
-            let entry = self.resolve_entry(stack, context);
-            memo.entries
-                .entry(*context)
-                .or_default()
-                .insert(stack.clone(), entry);
-            memo.len += 1;
+            .get_mut(context)
+            .and_then(|stacks| stacks.get_mut(stack))
+        {
+            return self.held_from(entry.as_mut()?);
         }
-        let entry = memo.entries.get_mut(context)?.get_mut(stack)?.as_mut()?;
+        if memo.len >= MAX_ENTRIES {
+            memo.clear();
+        }
+        let entry = self.resolve_entry(stack, context);
+        let entry = memo
+            .entries
+            .entry(*context)
+            .or_default()
+            .entry(stack.clone())
+            .or_insert(entry);
+        memo.len += 1;
+        self.held_from(entry.as_mut()?)
+    }
+
+    /// `entry` with the head skin found so far.
+    fn held_from(&self, entry: &mut Entry) -> Option<Held> {
         let pipeline = &self.item_entity_pipeline;
         let found = entry
             .skin_keys

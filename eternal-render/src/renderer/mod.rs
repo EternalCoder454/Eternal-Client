@@ -661,15 +661,17 @@ fn warm_item_meshes(
 /// Eternal: the items `CustomHeadLayer` draws as skulls (`AbstractSkullBlock`
 /// items).
 fn is_skull(kind: pomme_registry::builtin::ItemKind) -> bool {
+    use pomme_registry::builtin::ItemKind;
+    // By kind, not by a name built for each test.
     matches!(
-        eternal_game::player::inventory::item_resource_name(kind).as_str(),
-        "skeleton_skull"
-            | "wither_skeleton_skull"
-            | "zombie_head"
-            | "player_head"
-            | "creeper_head"
-            | "dragon_head"
-            | "piglin_head"
+        kind,
+        ItemKind::SkeletonSkull
+            | ItemKind::WitherSkeletonSkull
+            | ItemKind::ZombieHead
+            | ItemKind::PlayerHead
+            | ItemKind::CreeperHead
+            | ItemKind::DragonHead
+            | ItemKind::PiglinHead
     )
 }
 

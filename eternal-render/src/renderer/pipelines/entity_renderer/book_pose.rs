@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn only_a_held_book_in_the_main_hand_poses_an_arm() {
-        let stack = |kind| pomme_item::ItemStackData::new(kind, 1);
+        let stack = |kind| std::sync::Arc::new(pomme_item::ItemStackData::new(kind, 1));
         let mut info = EntityRenderInfo {
             entity_kind: pomme_registry::builtin::EntityKind::Player,
             main_hand: Some(ItemKind::WrittenBook),

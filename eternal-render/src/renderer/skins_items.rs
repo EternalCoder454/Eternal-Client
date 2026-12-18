@@ -244,14 +244,23 @@ impl Renderer {
         block_render: BlockRenderView<'_>,
         item_entities: &'a [pipelines::item_entity::ItemRenderInfo],
         entities: &[EntityRenderInfo],
+        render_distance: u32,
     ) -> std::borrow::Cow<'a, [pipelines::item_entity::ItemRenderInfo]> {
         let anchor = self.camera_anchor();
         let mut items = std::borrow::Cow::Borrowed(item_entities);
+        // Eternal: culled with the mob, as vanilla culls a mob's layers with
+        // it: posing a hand or head is a whole pose of the mob, which an
+        // off-screen holder spent every frame. Items draw only from the
+        // camera, never into a shader pack's shadow.
+        let frustum = self.camera.frustum_planes();
+        let eye = self.camera_render_position();
+        let cull_dist = super::entity_cull_distance(render_distance);
         // Eternal: the player seen from their own eyes is passed for a shader
         // pack's shadow only; their body isn't drawn, so neither is what
         // they hold (the first-person hand draws that).
-        let entities = entities.iter().filter(|info| {
+        let entities = entities.iter().filter(move |info| {
             info.pack_shadow != pipelines::entity_renderer::PackShadow::FirstPersonPlayer
+                && pipelines::entity_renderer::camera_may_draw(info, &frustum, eye, cull_dist)
         });
         for info in entities.clone() {
             let Some(block) = info

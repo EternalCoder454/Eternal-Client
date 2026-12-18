@@ -72,7 +72,16 @@ shared_defaults!(SnifferSim);
 /// mobs wear nothing, so the eight slots are boxed on the first item.
 #[derive(Default)]
 pub struct Equipment {
-    slots: Option<Box<[Option<pomme_item::ItemStack>; SLOTS]>>,
+    slots: Option<Box<Slots>>,
+}
+
+#[derive(Default)]
+struct Slots {
+    stacks: [Option<pomme_item::ItemStack>; SLOTS],
+    /// Eternal: each present stack again, shared: the frame's render info
+    /// copies a pointer to what a mob holds or wears on its head, where it
+    /// cloned the stack's components for every mob every frame.
+    shared: [Option<std::sync::Arc<pomme_item::ItemStackData>>; SLOTS],
 }
 
 const SLOTS: usize = 8;
@@ -110,7 +119,15 @@ impl Equipment {
         &self,
         slot: &pomme_item::components::EquipmentSlot,
     ) -> Option<&pomme_item::ItemStack> {
-        self.slots.as_ref()?[slot_index(*slot)].as_ref()
+        self.slots.as_ref()?.stacks[slot_index(*slot)].as_ref()
+    }
+
+    /// Eternal: [`Self::get`]'s stack when present, shared.
+    pub fn shared(
+        &self,
+        slot: &pomme_item::components::EquipmentSlot,
+    ) -> Option<&std::sync::Arc<pomme_item::ItemStackData>> {
+        self.slots.as_ref()?.shared[slot_index(*slot)].as_ref()
     }
 
     pub fn insert(
@@ -118,13 +135,18 @@ impl Equipment {
         slot: pomme_item::components::EquipmentSlot,
         item: pomme_item::ItemStack,
     ) {
-        self.slots.get_or_insert_with(Default::default)[slot_index(slot)] = Some(item);
+        let slots = self.slots.get_or_insert_with(Default::default);
+        let i = slot_index(slot);
+        slots.shared[i] = item.as_present().cloned().map(std::sync::Arc::new);
+        slots.stacks[i] = Some(item);
     }
 
     pub fn remove(&mut self, slot: &pomme_item::components::EquipmentSlot) {
         if let Some(slots) = &mut self.slots {
-            slots[slot_index(*slot)] = None;
-            if slots.iter().all(Option::is_none) {
+            let i = slot_index(*slot);
+            slots.stacks[i] = None;
+            slots.shared[i] = None;
+            if slots.stacks.iter().all(Option::is_none) {
                 self.slots = None;
             }
         }
@@ -176,6 +198,8 @@ mod tests {
         equipment.insert(EquipmentSlot::Saddle, stack.clone());
         assert!(!equipment.is_empty());
         assert_eq!(equipment.get(&EquipmentSlot::Saddle), Some(&stack));
+        // An empty stack has nothing to share.
+        assert!(equipment.shared(&EquipmentSlot::Saddle).is_none());
         assert!(equipment.get(&EquipmentSlot::Body).is_none());
         assert_eq!(equipment.iter().count(), 1);
         equipment.remove(&EquipmentSlot::Saddle);

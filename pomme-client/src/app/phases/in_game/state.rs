@@ -145,6 +145,7 @@ impl GameState {
             },
             block_entity_anim: BlockEntityAnimStore::default(),
             block_entity_renders: Default::default(),
+            entity_render_scratch: Vec::new(),
             level_runtime: eternal_game::world::level::LevelRuntime::new(),
             player: LocalPlayer::new(),
             last_bubble_pop_sound_played: 0,

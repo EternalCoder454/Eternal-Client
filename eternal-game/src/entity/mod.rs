@@ -1663,12 +1663,27 @@ impl LivingEntity {
     }
 
     pub fn item_held_by_arm(&self, right_arm: bool) -> Option<&ItemStack> {
+        self.equipment(self.arm_slot(right_arm))
+    }
+
+    /// Eternal: [`Self::item_held_by_arm`]'s stack when present, shared, for
+    /// the frame's render info to copy as a pointer.
+    pub fn shared_item_held_by_arm(
+        &self,
+        right_arm: bool,
+    ) -> Option<&std::sync::Arc<pomme_item::ItemStackData>> {
+        self.equipment.shared(&self.arm_slot(right_arm))
+    }
+
+    /// The hand slot whose item `right_arm` holds: the main hand in the main
+    /// arm.
+    fn arm_slot(&self, right_arm: bool) -> EquipmentSlot {
         let main_arm_right = !self.left_handed;
-        self.equipment(if right_arm == main_arm_right {
+        if right_arm == main_arm_right {
             EquipmentSlot::Mainhand
         } else {
             EquipmentSlot::Offhand
-        })
+        }
     }
 
     /// Vanilla `getViewYRot` / `getViewXRot`: the rotation between ticks.
