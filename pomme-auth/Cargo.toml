@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # The OS credential store, on desktop.
-keyring = ["dep:keyring"]
+keyring = ["dep:keyring", "dep:pomme-dirs"]
 
 [dependencies]
 base64 = { workspace = true }
@@ -19,9 +19,11 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "time"] }
 tracing = { workspace = true }
+pomme-dirs = { path = "../pomme-dirs", optional = true }
 keyring = { version = "3", features = ["apple-native", "sync-secret-service", "windows-native"], optional = true }
 
 [dev-dependencies]
+pomme-dirs = { path = "../pomme-dirs" }
 tokio = { workspace = true, features = ["rt", "macros", "net", "io-util"] }
 
 [lints]

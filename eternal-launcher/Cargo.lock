@@ -4385,6 +4385,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "keyring",
+ "pomme-dirs",
  "rand 0.10.5",
  "reqwest",
  "serde",
