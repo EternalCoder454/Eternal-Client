@@ -923,8 +923,19 @@ pub fn client_information(
         main_hand: u32::from(skin.main_hand_right),
         text_filtering_enabled: false,
         allows_listing: true,
-        particle_status: 0,
+        particle_status: u32::from(PARTICLE_STATUS.load(std::sync::atomic::Ordering::Relaxed)),
     }
+}
+
+/// Eternal: the particles option (vanilla `ParticleStatus`: 0 All,
+/// 1 Decreased, 2 Minimal), sent in [`client_information`] as vanilla's
+/// `Options.buildPlayerInformation` does.
+static PARTICLE_STATUS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets the particles option; true when it changed, so the client
+/// information goes out again.
+pub fn set_particle_status(status: u8) -> bool {
+    PARTICLE_STATUS.swap(status.min(2), std::sync::atomic::Ordering::Relaxed) != status.min(2)
 }
 
 /// The `minecraft:brand` payload pomme announces itself with. Sent from the

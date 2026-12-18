@@ -113,6 +113,8 @@ pub fn quick_play(core: &mut AppCore, play: QuickPlay) -> MenuUpdateResult {
 }
 
 pub fn connect_args(core: &AppCore, transport: Transport, username: String) -> ConnectArgs {
+    // Eternal: the configuration phase's client information carries it.
+    eternal_net_client::net::set_particle_status(core.menu.particles);
     ConnectArgs {
         transport,
         username,

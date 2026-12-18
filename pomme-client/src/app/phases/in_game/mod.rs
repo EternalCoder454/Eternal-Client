@@ -540,6 +540,9 @@ pub struct GameState {
     /// Whether this connection has sent `ClientInformation` in the game
     /// phase: vanilla's `remoteClientInformation`, null until it has.
     client_information_sent: bool,
+    /// Eternal: the particles option changed since the last client
+    /// information.
+    pub(crate) particles_unsent: bool,
     /// Eternal: when options changed in an open options screen were last
     /// sent, so a dragged slider tells the server a few times a second.
     client_information_live_at: Option<std::time::Instant>,

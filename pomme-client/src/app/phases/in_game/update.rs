@@ -2638,6 +2638,9 @@ pub fn update_game(
 
     // Vanilla `Options.broadcastOptions`.
     let (chat_options, skin_options) = (core.menu.chat_options, core.menu.skin_options());
+    if eternal_net_client::net::set_particle_status(core.menu.particles) {
+        game.particles_unsent = true;
+    }
     // Eternal: also while an options screen is open, so the server sees a
     // change at once, not when the screen closes.
     let live = core.menu.is_options_screen()

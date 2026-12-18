@@ -128,6 +128,7 @@ impl GameState {
             last_chat_colors: chat_options.colors,
             last_skin_options: skin_options,
             client_information_sent: false,
+            particles_unsent: false,
             client_information_live_at: None,
             server_render_distance: 0,
             server_simulation_distance: 0,
@@ -1388,6 +1389,7 @@ impl GameState {
         !self.client_information_sent
             // Eternal: a new language.
             || eternal_text::lang::take_unsent()
+            || self.particles_unsent
             || self.last_render_distance != render_distance
             || self.client_options_changed(chat_options, skin_options)
     }
@@ -1421,6 +1423,7 @@ impl GameState {
         self.last_chat_colors = chat_options.colors;
         self.last_skin_options = skin_options;
         self.client_information_sent = true;
+        self.particles_unsent = false;
         if render_changed {
             tracing::info!("Render distance changed to {render_distance}");
         }
