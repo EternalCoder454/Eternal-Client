@@ -19,7 +19,7 @@ pub fn init(log_dir: &Path, instance: Option<&str>) -> Option<WorkerGuard> {
         Some(name) => format!("latest-{name}.log"),
         None if claim_primary(log_dir) => {
             if let Err(e) = rotate(log_dir) {
-                eprintln!("Failed to rotate logs: {e}. latest.log will probably be overwritten.");
+                eprintln!("Failed to compress the last log ({e}); kept as previous.log.");
             }
             LATEST_LOG.to_owned()
         }
@@ -180,12 +180,22 @@ fn rotate(log_dir: &Path) -> std::io::Result<()> {
         .unwrap();
     let dest = log_dir.join(format!("{date}-{index}.log.gz"));
 
-    let input = std::fs::read(&latest)?;
-    let output_file = std::fs::File::create(&dest)?;
-    let mut encoder = flate2::write::GzEncoder::new(output_file, flate2::Compression::default());
-
-    std::io::Write::write_all(&mut encoder, &input)?;
-    encoder.finish().map_err(std::io::Error::other)?;
+    let compress = || -> std::io::Result<()> {
+        let input = std::fs::read(&latest)?;
+        let output_file = std::fs::File::create(&dest)?;
+        let mut encoder =
+            flate2::write::GzEncoder::new(output_file, flate2::Compression::default());
+        std::io::Write::write_all(&mut encoder, &input)?;
+        encoder.finish().map_err(std::io::Error::other)?.sync_all()
+    };
+    if let Err(e) = compress() {
+        // Eternal: a full disk left half an archive; the last session's log
+        // (the one that explains a crash) is kept whole under another name
+        // instead, a rename needing no space.
+        let _ = std::fs::remove_file(&dest);
+        std::fs::rename(&latest, log_dir.join("previous.log"))?;
+        return Err(e);
+    }
     std::fs::remove_file(&latest)?;
 
     cleanup_old_logs(log_dir);
