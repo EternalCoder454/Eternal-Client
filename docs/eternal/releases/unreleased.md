@@ -11,3 +11,13 @@
 - **Crash reports and telemetry** take your user name out of paths in any letter case, and out of Windows' short form of your user folder.
 - **Linux home folders whose names aren't UTF-8** no longer crash the game at start.
 - **Graphics cards with 1-2 GB of memory:** when video memory is full, textures and buffers go in system memory (slower) instead of the game crashing.
+- **Friends screen polish:**
+  - Successes show in green, not red as if they had failed; every world-sharing notice is kept, and in-game sharing problems show in red.
+  - Esc backs out of a chat or the friend picker instead of closing the whole screen.
+  - The chat list matches the Friends tab: faces, roomier rows, the unread count at the right edge.
+  - A long group name is shortened instead of running under the buttons; hovering it lists the members.
+  - Leaving a group asks first. The Add button greys out with a reason when a group is full, and the friend picker says why it is empty or why Create Group is greyed out.
+  - Wrapped chat messages line up under the message instead of under the name, and new messages no longer move the view while you read older ones.
+  - Add Friend keeps the name you typed until the request goes through, and an error names the player it was for.
+  - Connection problems are said plainly ("Can't reach Eternal Friends. Check your connection.") instead of raw network errors.
+  - Removing a friend, inviting, joining and creating a group now say they worked.

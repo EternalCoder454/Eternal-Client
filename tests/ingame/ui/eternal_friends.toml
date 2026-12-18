@@ -263,6 +263,80 @@ wait_ms = 300
 [[step]]
 screenshot = "friends_gui1"
 
+# Eternal: the Chats tab, a direct chat, a group chat and its roster
+# tooltip, and Esc backing out of a chat rather than leaving the screen.
+[[step]]
+cursor_to_button = "Chats (2)"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "chats"
+
+[[step]]
+cursor_to_button = "Chat Alex_Builds"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "chat_direct"
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+expect = { screen = "friends" }
+
+[[step]]
+cursor_to_button = "Chat Weekend Megabase Builders"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "chat_group"
+
+[[step]]
+cursor_to_button = "Leave"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "leave_confirm"
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+screenshot = "leave_cancelled"
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
 [[step]]
 option = { fake_friends = "failed" }
 

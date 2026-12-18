@@ -376,6 +376,30 @@ fn apply(shared: &FriendsShared, rt: &tokio::runtime::Runtime, msg: ServerMessag
 }
 
 /// Signs in: challenge, Mojang join, verify. Returns the session token.
+/// Eternal: a failed sign-in or connection, said plainly for the Friends
+/// screen; the raw error goes to the log.
+fn plain_failure(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("sign-in refused") || lower.contains("401") || lower.contains("403") {
+        "Eternal Friends refused the sign-in. Try again in a minute.".into()
+    } else if lower.contains("timed out") || lower.contains("timeout") {
+        "Eternal Friends took too long to answer. Check your connection.".into()
+    } else if lower.contains("session") || lower.contains("multiplayer") || lower.contains("mojang")
+    {
+        "Couldn't confirm your account with Mojang. Try signing in again.".into()
+    } else if lower.contains("dns") || lower.contains("resolve") || lower.contains("lookup") {
+        "Can't find the Eternal Friends server. Check your connection.".into()
+    } else if lower.contains("unreachable")
+        || lower.contains("refused")
+        || lower.contains("connect")
+        || lower.contains("io error")
+    {
+        "Can't reach Eternal Friends. Check your connection.".into()
+    } else {
+        "Eternal Friends isn't working right now. Try again later.".into()
+    }
+}
+
 async fn sign_in(http: &reqwest::Client, url: &str, account: &Account) -> Result<String, String> {
     let challenge: ChallengeResponse = http
         .post(format!("{url}/v1/auth/challenge"))
@@ -599,8 +623,8 @@ async fn run(
             match sign_in(&http, &url, &account).await {
                 Ok(t) => token = Some(t),
                 Err(e) => {
-                    tracing::debug!("Eternal Friends sign-in failed: {e}");
-                    *shared.data.write() = FriendsState::Failed(e);
+                    tracing::info!("Eternal Friends sign-in failed: {e}");
+                    *shared.data.write() = FriendsState::Failed(plain_failure(&e));
                 }
             }
         }
@@ -683,16 +707,17 @@ async fn run(
                             // (a list already showing stays while retrying).
                             let mut data = shared.data.write();
                             if !matches!(*data, FriendsState::Loaded(_)) {
-                                *data = FriendsState::Failed(format!(
-                                    "Couldn't reach Eternal Friends ({e})"
-                                ));
+                                *data = FriendsState::Failed(plain_failure(&e.to_string()));
                             }
                         }
                     }
                 }
                 Err(e) => {
-                    *shared.data.write() =
-                        FriendsState::Failed(format!("bad friends server URL: {e}"));
+                    tracing::warn!("Eternal Friends server address {url} is not usable: {e}");
+                    *shared.data.write() = FriendsState::Failed(
+                        "The Eternal Friends server address is not valid. Check it in Settings."
+                            .into(),
+                    );
                     return;
                 }
             }
@@ -706,6 +731,20 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn friends_failures_are_said_plainly() {
+        let said = |raw: &str| plain_failure(raw);
+        assert!(said("IO error: Connection refused (os error 111)").starts_with("Can't reach"));
+        assert!(
+            said("friends sign-in refused: HTTP status client error (401)").contains("refused")
+        );
+        assert!(said("the connection timed out").contains("too long"));
+        assert!(said("failed to lookup address information").starts_with("Can't find"));
+        for raw in ["a", "friends server: error decoding response body"] {
+            assert!(!said(raw).contains("error"), "{raw}");
+        }
+    }
 
     #[tokio::test]
     async fn the_websocket_goes_through_the_proxy_tunnel() {

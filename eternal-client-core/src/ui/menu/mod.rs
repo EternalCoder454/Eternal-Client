@@ -2866,7 +2866,8 @@ impl MainMenu {
             Screen::DirectConnect => "direct_connect",
             Screen::WorldList => "world_list",
             Screen::CreateWorld => "create_world",
-            Screen::Social => "social", // Eternal
+            Screen::Social => "social",   // Eternal
+            Screen::Friends => "friends", // Eternal
             _ => "other",
         }
     }

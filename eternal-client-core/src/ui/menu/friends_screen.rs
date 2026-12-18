@@ -30,7 +30,6 @@ const LIST_PAD: f32 = 4.0;
 /// A Requests section's header line.
 const SECTION_H: f32 = 16.0;
 const MESSAGE_BTN_W: f32 = 120.0;
-const MANAGE_ACCOUNT: &str = "Manage your account at minecraft.net";
 
 /// Eternal: the Friends screen's own state, beside the menu's.
 mod chats;
@@ -42,6 +41,12 @@ pub struct FriendsUi {
     pub chats: chats::ChatsUi,
     /// Who the Add Friend tab last sent a request to, to say how it went.
     sent_to: Option<String>,
+    /// Eternal: the last action's outcome when it went well (shown green
+    /// where an error shows red).
+    note: Option<String>,
+    /// Eternal: a group the player asked to leave, waiting on the confirm
+    /// screen: its id and name.
+    pending_leave: Option<(String, String)>,
 }
 
 impl FriendsUi {
@@ -50,6 +55,8 @@ impl FriendsUi {
             search: TextFieldState::new(max_search),
             chats: chats::ChatsUi::new(),
             sent_to: None,
+            note: None,
+            pending_leave: None,
         }
     }
 
@@ -57,6 +64,8 @@ impl FriendsUi {
     pub fn reset(&mut self) {
         self.search.clear();
         self.sent_to = None;
+        self.note = None;
+        self.pending_leave = None;
         self.chats.reset();
     }
 }
@@ -190,6 +199,30 @@ impl MainMenu {
         text_width_fn: &dyn Fn(&str, f32) -> f32,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
+        // Eternal: leaving a group asks first too.
+        if let Some((id, name)) = self.friends_ui.pending_leave.clone() {
+            let (result, choice) = self.build_confirm(
+                screen_w,
+                screen_h,
+                input,
+                text_width_fn,
+                &format!("Leave the group \"{name}\"?"),
+                "You'll need an invite from a member to join it again.",
+                "Leave Group",
+            );
+            if let Some(leave) = choice {
+                self.friends_ui.pending_leave = None;
+                self.focus = None;
+                if leave {
+                    match crate::friends::chat::leave_group(&id) {
+                        Ok(()) => self.friends_note(format!("You left \"{name}\"")),
+                        Err(e) => self.friends_error(e),
+                    }
+                    self.friends_ui.chats.reset();
+                }
+            }
+            return result;
+        }
         // Removing a friend asks first, on vanilla's confirm screen.
         if let Some((uuid, name)) = self.pending_remove.clone() {
             let (result, choice) = self.build_confirm(
@@ -207,6 +240,7 @@ impl MainMenu {
                 self.focus = None;
                 if remove {
                     self.friend_mutate(FriendOp::Remove(uuid));
+                    self.friends_note(format!("Removed {name} from your friends"));
                 }
             }
             return result;
@@ -214,8 +248,12 @@ impl MainMenu {
 
         // Eternal: how sharing and joining went, and invites
         // (`friends::sharing`), on the screen's message line.
-        if let Some(line) = crate::friends::sharing::take_notices().pop() {
-            *self.action_error.write() = Some(line);
+        for line in crate::friends::sharing::take_notices() {
+            if crate::friends::sharing::is_problem(&line) {
+                self.friends_error(line);
+            } else {
+                self.friends_note(line);
+            }
         }
 
         let gs = self.gui_scale(screen_w, screen_h);
@@ -230,11 +268,14 @@ impl MainMenu {
             content_bottom: (gui_h - layout::FOOTER_H) * gs,
         };
 
-        // Esc lets go of a focused field first, then leaves.
+        // Esc lets go of a focused field first, then backs out of the
+        // friend picker or an open chat, then leaves.
         if input.escape {
             if self.focused_field.is_some() {
                 self.unfocus_current_field();
                 self.focused_field = None;
+            } else if self.friend_tab == FriendTab::Chats && self.friends_ui.chats.is_inside() {
+                self.friends_ui.chats.back();
             } else {
                 self.set_screen(Screen::Main, key_bindings);
                 return empty_result();
@@ -541,6 +582,7 @@ impl MainMenu {
         // Each tab has its own buttons, and the last error was another tab's.
         self.focus = None;
         *self.action_error.write() = None;
+        self.friends_ui.note = None;
         self.unfocus_current_field();
         self.focused_field = None;
         // The name field takes the keyboard as the tab opens.
@@ -640,7 +682,7 @@ impl MainMenu {
             f,
             top,
             &items,
-            Some(MANAGE_ACCOUNT),
+            None,
             text_width_fn,
         );
     }
@@ -839,18 +881,15 @@ impl MainMenu {
                         Some(room) => crate::friends::sharing::join(room.room_id.clone()),
                         None => Err("They stopped sharing their world".to_owned()),
                     };
-                    *self.action_error.write() = Some(match result {
-                        Ok(()) => format!("Joining {}'s world...", person.name),
-                        Err(e) => e,
-                    });
+                    match result {
+                        Ok(()) => self.friends_note(format!("Joining {}'s world...", person.name)),
+                        Err(e) => self.friends_error(e),
+                    }
                 }
-                RowAction::Invite => {
-                    *self.action_error.write() =
-                        Some(match crate::friends::sharing::invite(&uuid) {
-                            Ok(()) => format!("Invited {}", person.name),
-                            Err(e) => e,
-                        });
-                }
+                RowAction::Invite => match crate::friends::sharing::invite(&uuid) {
+                    Ok(()) => self.friends_note(format!("Invited {} to your world", person.name)),
+                    Err(e) => self.friends_error(e),
+                },
                 RowAction::Accept => self.friend_mutate(FriendOp::Accept(uuid)),
                 RowAction::Decline => self.friend_mutate(FriendOp::Decline(uuid)),
                 RowAction::Cancel => self.friend_mutate(FriendOp::Cancel(uuid)),
@@ -932,8 +971,9 @@ impl MainMenu {
             "Send Friend Request",
             !name.is_empty(),
         );
+        // Eternal: the name stays in the field until the request is sent,
+        // so a typo can be fixed rather than typed again.
         if (send || (self.focused_field == Some(0) && input.enter)) && !name.is_empty() {
-            self.add_friend_name.clear();
             self.friends_ui.sent_to = Some(name.clone());
             self.friend_mutate(FriendOp::Request(name));
         }
@@ -941,8 +981,15 @@ impl MainMenu {
 
         let error = self.action_error.read().clone();
         let note = match (error, &self.friends_ui.sent_to) {
-            (Some(error), _) => Some((error, COL_ERROR)),
-            (None, Some(sent)) => Some(sent_note(sent, lists)),
+            (Some(error), Some(sent)) => Some((format!("{error} ({sent})"), COL_ERROR)),
+            (Some(error), None) => Some((error, COL_ERROR)),
+            (None, Some(sent)) => {
+                let (text, color) = sent_note(sent, lists);
+                if color == COL_ONLINE && self.add_friend_name.value().eq_ignore_ascii_case(sent) {
+                    self.add_friend_name.clear();
+                }
+                Some((text, color))
+            }
             (None, None) => None,
         };
         if let Some((text, color)) = note {
@@ -1004,7 +1051,7 @@ impl MainMenu {
             }
         }
         y += line;
-        for text in ["Share it so friends can add you.", MANAGE_ACCOUNT] {
+        for text in ["Share it so friends can add you."] {
             if y + f.fs > f.content_bottom - f.px(2.0) {
                 break;
             }
@@ -1020,18 +1067,33 @@ impl MainMenu {
         }
     }
 
-    /// The last friend action's error, in red over the list; returns where
-    /// the list starts under it.
+    /// Eternal: a friend action went well: said in green on the message
+    /// line, in place of any error.
+    pub(super) fn friends_note(&mut self, text: String) {
+        *self.action_error.write() = None;
+        self.friends_ui.note = Some(text);
+    }
+
+    /// Eternal: a friend action failed: said in red on the message line.
+    pub(super) fn friends_error(&mut self, text: String) {
+        self.friends_ui.note = None;
+        *self.action_error.write() = Some(text);
+    }
+
+    /// The last friend action's outcome, an error in red or a note in green,
+    /// over the list; returns where the list starts under it.
     fn push_action_error(&self, elements: &mut Vec<MenuElement>, f: &Frame, top: f32) -> f32 {
-        let Some(error) = self.action_error.read().clone() else {
-            return top;
+        let (text, color) = match (self.action_error.read().clone(), &self.friends_ui.note) {
+            (Some(error), _) => (error, COL_ERROR),
+            (None, Some(note)) => (note.clone(), COL_ONLINE),
+            (None, None) => return top,
         };
         elements.push(MenuElement::Text {
             x: common::gui_half_width(f.screen_w, f.gs),
             y: top,
-            text: error,
+            text,
             scale: f.fs,
-            color: COL_ERROR,
+            color,
             centered: true,
         });
         top + f.fs + f.px(4.0)
@@ -1124,6 +1186,9 @@ impl MainMenu {
             return;
         };
         *self.action_error.write() = None;
+        if !matches!(op, FriendOp::Remove(_)) {
+            self.friends_ui.note = None;
+        }
         match op {
             FriendOp::Request(name) => friends.send_request(name),
             FriendOp::Accept(uuid) => friends.accept_request(uuid),
@@ -1176,6 +1241,9 @@ impl MainMenu {
     pub fn set_fake_friends(&mut self, kind: &str) -> Result<(), String> {
         self.access_token = Some(crate::friends::fake_lists::token(kind)?);
         *self.friends_data.write() = crate::friends::fake_lists::state(kind);
+        if kind == "populated" {
+            crate::friends::chat::seed_fake(&crate::friends::fake_lists::uuid_for);
+        }
         Ok(())
     }
 }

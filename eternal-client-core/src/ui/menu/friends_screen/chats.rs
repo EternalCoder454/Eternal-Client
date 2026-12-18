@@ -26,8 +26,8 @@ pub struct ChatsUi {
     pub picker: Option<Picker>,
     /// How far the messages are scrolled up from the newest, in px.
     scroll: f32,
-    /// Wrapped rows for (generation, chat, width).
-    rows: Option<(u64, ChatKey, u32, Vec<(String, [f32; 4])>, bool)>,
+    /// Wrapped rows for (generation, chat, width): text, colour and indent.
+    rows: Option<(u64, ChatKey, u32, Vec<(String, [f32; 4], f32)>, bool)>,
     /// The generation an older page was last asked at.
     older_asked: u64,
 }
@@ -61,6 +61,23 @@ impl ChatsUi {
         self.scroll = 0.0;
         self.rows = None;
         chat::close();
+    }
+
+    /// Eternal: a conversation or the friend picker is up (Esc backs out
+    /// of it rather than leaving the Friends screen).
+    pub fn is_inside(&self) -> bool {
+        self.open.is_some() || self.picker.is_some()
+    }
+
+    /// Back one level: the picker closes to what was under it, a
+    /// conversation to the list.
+    pub fn back(&mut self) {
+        if self.picker.is_some() {
+            self.picker = None;
+            self.group_name.clear();
+        } else {
+            self.reset();
+        }
     }
 }
 
@@ -197,7 +214,7 @@ impl MainMenu {
         }
         let top = self.push_action_error(elements, f, top_y + btn_h + f.px(FIELD_GAP));
         let bottom = f.content_bottom;
-        let row_h = f.px(ROW_H - 6.0);
+        let row_h = f.px(ROW_H);
         let total = row_h * list.len() as f32;
         let in_list = common::hit_test(input.cursor, [0.0, top, f.screen_w, bottom - top]);
         self.glide_list(
@@ -239,19 +256,37 @@ impl MainMenu {
                     ChatKey::Group(_) => format!("{} ({})", s.name, s.members),
                     ChatKey::Direct(_) => s.name.clone(),
                 };
+                // Eternal: laid out as the Friends tab's rows: a face for
+                // a friend (a group's members' first faces would crowd it),
+                // the unread count at the right edge.
+                let face = f.px(FACE);
+                if let ChatKey::Direct(uuid) = &s.key {
+                    elements.push(MenuElement::SkinFace {
+                        x: row_x + f.px(layout::PAD),
+                        y: y + (row_h - face) / 2.0,
+                        size: face,
+                        uuid: uuid.clone(),
+                        tint: WHITE,
+                    });
+                }
+                let text_x = row_x + f.px(layout::PAD) * 2.0 + face;
+                let unread = (s.unread > 0).then(|| format!("{} new", s.unread));
+                let unread_w = unread.as_deref().map_or(0.0, |u| wf(u) + f.px(8.0));
+                let text_w = row_x + row_w - text_x - f.px(layout::PAD);
+                let line_y = y + (row_h - f.fs * 2.0 - f.px(2.0)) / 2.0;
                 elements.push(MenuElement::Text {
-                    x: row_x + f.px(6.0),
-                    y: y + f.px(3.0),
-                    text: title.clone(),
+                    x: text_x,
+                    y: line_y,
+                    text: layout::ellipsize(&title, text_w - unread_w, &wf),
                     scale: f.fs,
                     color: WHITE,
                     centered: false,
                 });
-                if s.unread > 0 {
+                if let Some(unread) = unread {
                     elements.push(MenuElement::Text {
-                        x: row_x + f.px(10.0) + wf(&title),
-                        y: y + f.px(3.0),
-                        text: format!("{} new", s.unread),
+                        x: row_x + row_w - f.px(layout::PAD) - wf(&unread),
+                        y: line_y,
+                        text: unread,
                         scale: f.fs,
                         color: COL_UNREAD,
                         centered: false,
@@ -259,9 +294,9 @@ impl MainMenu {
                 }
                 if let Some(last) = &s.last {
                     elements.push(MenuElement::Text {
-                        x: row_x + f.px(6.0),
-                        y: y + f.px(4.0) + f.fs,
-                        text: layout::ellipsize(last, row_w - f.px(12.0), &wf),
+                        x: text_x,
+                        y: line_y + f.fs + f.px(2.0),
+                        text: layout::ellipsize(last, text_w, &wf),
                         scale: f.fs,
                         color: COL_NOTE,
                         centered: false,
@@ -303,7 +338,7 @@ impl MainMenu {
             f.px(BACK_W),
             btn_h,
             gs,
-            "< Back",
+            "Back",
             true,
         ) {
             self.friends_ui.chats.reset();
@@ -315,21 +350,50 @@ impl MainMenu {
             ChatKey::Group(id) => Some(id.clone()),
             ChatKey::Direct(_) => None,
         };
+        let members = group.as_deref().and_then(chat::group_members);
+        let count = members.as_ref().map_or(0, |(m, _)| m.len());
         let title = match &group {
-            Some(id) => {
-                let n = chat::group_members(id).map_or(0, |(m, _)| m.len());
-                format!("{name} ({n}/{MAX_GROUP_MEMBERS})")
-            }
+            Some(_) => format!("{name} ({count}/{MAX_GROUP_MEMBERS})"),
             None => name.to_owned(),
         };
+        // Eternal: the title sits between Back and the group's buttons,
+        // shortened to fit rather than running under them.
+        let gap_left = list_x + BACK_W + 4.0;
+        let gap_right = list_x + list_w
+            - if group.is_some() {
+                BACK_W * 2.0 + 8.0
+            } else {
+                0.0
+            };
+        let gap_w = (gap_right - gap_left).max(8.0);
+        let title = layout::ellipsize(&title, f.px(gap_w - 4.0), &|s| text_width_fn(s, f.fs));
+        let title_w = text_width_fn(&title, f.fs);
+        let title_x = f.px(gap_left + gap_w / 2.0);
         elements.push(MenuElement::Text {
-            x: common::gui_half_width(f.screen_w, gs),
+            x: title_x,
             y: head_y + (btn_h - f.fs) / 2.0,
             text: title,
             scale: f.fs,
             color: WHITE,
             centered: true,
         });
+        // Hovering a group's title lists who is in it.
+        if let Some((list, _)) = &members
+            && common::hit_test(
+                input.cursor,
+                [title_x - title_w / 2.0, head_y, title_w, btn_h],
+            )
+        {
+            let names: Vec<String> = list.iter().map(|(_, n)| n.clone()).collect();
+            common::push_tooltip(
+                elements,
+                input.cursor,
+                f.screen_w,
+                f.screen_h,
+                gs,
+                &names.join(", "),
+            );
+        }
         if let Some(id) = &group {
             let right = list_x + list_w;
             if push_button_f(
@@ -346,9 +410,8 @@ impl MainMenu {
                 "Leave",
                 true,
             ) {
-                let result = chat::leave_group(id);
-                *self.action_error.write() = result.err();
-                self.friends_ui.chats.reset();
+                // Asked first, on vanilla's confirm screen.
+                self.friends_ui.pending_leave = Some((id.clone(), name.to_owned()));
                 return;
             }
             if push_button_f(
@@ -363,10 +426,28 @@ impl MainMenu {
                 btn_h,
                 gs,
                 "Add",
-                true,
+                count < MAX_GROUP_MEMBERS,
             ) {
                 self.open_picker(Some(id.clone()));
                 return;
+            }
+            if count >= MAX_GROUP_MEMBERS {
+                let add = [
+                    f.px(right - BACK_W * 2.0 - 4.0),
+                    head_y,
+                    f.px(BACK_W),
+                    btn_h,
+                ];
+                if common::hit_test(input.cursor, add) {
+                    common::push_tooltip(
+                        elements,
+                        input.cursor,
+                        f.screen_w,
+                        f.screen_h,
+                        gs,
+                        &format!("The group is full ({MAX_GROUP_MEMBERS} players)"),
+                    );
+                }
             }
         }
 
@@ -397,14 +478,44 @@ impl MainMenu {
                         LineState::Sending => (COL_NOTE, ""),
                         LineState::Failed => (COL_ERROR, " (not sent)"),
                     };
-                    let text = format!("{}: {}{suffix}", l.from_name, l.text);
-                    for row in wrap(&text, area_w - f.px(8.0), &wf) {
-                        rows.push((row, color));
+                    // Eternal: lines after the first sit under the message,
+                    // not under the name, as a chat app's do.
+                    let prefix = format!("{}: ", l.from_name);
+                    let indent = wf(&prefix).min(area_w / 3.0);
+                    let text = format!("{prefix}{}{suffix}", l.text);
+                    let full = area_w - f.px(8.0);
+                    let first = wrap(&text, full, &wf);
+                    let Some((head, _)) = first.split_first() else {
+                        continue;
+                    };
+                    // `wrap` may fold runs of spaces; then no indent.
+                    if !text.starts_with(head.as_str()) {
+                        rows.extend(first.into_iter().map(|r| (r, color, 0.0)));
+                        continue;
+                    }
+                    rows.push((head.clone(), color, 0.0));
+                    let rest = text[head.len()..].trim_start();
+                    if !rest.is_empty() {
+                        for row in wrap(rest, full - indent, &wf) {
+                            rows.push((row, color, indent));
+                        }
                     }
                 }
                 (rows, more)
             });
-            self.friends_ui.chats.rows = Some((generation, key.clone(), width_key, rows, more));
+            // Eternal: scrolled up reading, new messages at the bottom
+            // don't move what's on screen.
+            let ui = &mut self.friends_ui.chats;
+            if ui.scroll > 0.0
+                && let Some((_, old_key, old_w, old_rows, _)) = &ui.rows
+                && old_key == key
+                && *old_w == width_key
+                && let Some(last) = old_rows.last()
+                && let Some(at) = rows.iter().rposition(|r| r == last)
+            {
+                ui.scroll += (rows.len() - 1 - at) as f32 * line_h;
+            }
+            ui.rows = Some((generation, key.clone(), width_key, rows, more));
         }
         let ui = &mut self.friends_ui.chats;
         let Some((_, _, _, rows, more)) = &ui.rows else {
@@ -442,10 +553,10 @@ impl MainMenu {
         });
         // Newest at the bottom; scrolling up moves the rows down.
         let mut y = bottom - total + scroll;
-        for (row, color) in rows {
+        for (row, color, indent) in rows {
             if y + line_h > top && y < bottom {
                 elements.push(MenuElement::Text {
-                    x: area_x + f.px(4.0),
+                    x: area_x + f.px(4.0) + indent,
                     y,
                     text: row.clone(),
                     scale: f.fs,
@@ -676,6 +787,20 @@ impl MainMenu {
             ry += row_h;
         }
         elements.push(MenuElement::ScissorPop);
+        if choices.is_empty() {
+            elements.push(MenuElement::Text {
+                x: common::gui_half_width(f.screen_w, gs),
+                y: top + f.px(8.0),
+                text: if adding.is_some() {
+                    "All your friends are already in this group".into()
+                } else {
+                    "Add friends first to start a group".into()
+                },
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: true,
+            });
+        }
         if let Some(uuid) = toggle
             && let Some(pk) = self.friends_ui.chats.picker.as_mut()
         {
@@ -684,11 +809,27 @@ impl MainMenu {
             } else if pk.picked.len() < room {
                 pk.picked.push(uuid);
             } else {
-                *self.action_error.write() =
-                    Some(format!("A group takes {MAX_GROUP_MEMBERS} players at most"));
+                self.friends_error(format!("A group takes {MAX_GROUP_MEMBERS} players at most"));
             }
         }
 
+        if !(picked > 0
+            && (adding.is_some() || !self.friends_ui.chats.group_name.value().trim().is_empty()))
+            && !choices.is_empty()
+        {
+            elements.push(MenuElement::Text {
+                x: common::gui_half_width(f.screen_w, gs),
+                y: buttons_y - f.fs - f.px(4.0),
+                text: if adding.is_some() {
+                    "Pick at least one friend".into()
+                } else {
+                    "Name the group and pick at least one friend".into()
+                },
+                scale: f.fs,
+                color: COL_NOTE,
+                centered: true,
+            });
+        }
         let half = (list_w - 4.0) / 2.0;
         let label = if adding.is_some() {
             "Add"
@@ -727,13 +868,18 @@ impl MainMenu {
                     self.friends_ui.chats.picker = None;
                     self.unfocus_current_field();
                     self.focused_field = None;
-                    *self.action_error.write() = Some(if adding.is_some() {
-                        "Added to the group".into()
-                    } else {
-                        "Group created".into()
+                    let n = picked.len();
+                    self.friends_note(match &adding {
+                        Some(_) if n == 1 => "Added 1 friend to the group".into(),
+                        Some(_) => format!("Added {n} friends to the group"),
+                        None => format!(
+                            "Created \"{}\"",
+                            self.friends_ui.chats.group_name.value().trim()
+                        ),
                     });
+                    self.friends_ui.chats.group_name.clear();
                 }
-                Err(e) => *self.action_error.write() = Some(e),
+                Err(e) => self.friends_error(e),
             }
         }
         if push_button_f(

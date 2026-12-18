@@ -120,7 +120,7 @@ fn request(name: &str) -> FriendView {
 
 /// A steady made-up undashed UUID per name, so each gets the same default
 /// skin's face every run.
-fn uuid_for(name: &str) -> String {
+pub(crate) fn uuid_for(name: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut out = String::with_capacity(32);
     for round in 0u8..2 {

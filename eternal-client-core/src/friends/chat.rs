@@ -694,6 +694,73 @@ pub fn unread(key: &ChatKey) -> u32 {
     STATE.lock().chats.get(key).map_or(0, |c| c.unread)
 }
 
+/// Test harness: sample conversations for `fake_friends = "populated"`,
+/// so the Chats tab has something to show: a direct chat with unread
+/// messages, a long group name, and a failed send.
+#[cfg(feature = "test-harness")]
+pub fn seed_fake(friend_uuid: &dyn Fn(&str) -> String) {
+    let mut s = STATE.lock();
+    s.chats.clear();
+    let now = now_ms();
+    let line = |id: u64, mine: bool, from: &str, text: &str, state: LineState| Line {
+        id: Some(id),
+        mine,
+        from_name: from.into(),
+        text: text.into(),
+        sent_at: now - (20 - id) * 60_000,
+        state,
+    };
+    let alex = ChatKey::Direct(friend_uuid("Alex_Builds"));
+    let chat = s.chats.entry(alex).or_default();
+    chat.name = "Alex_Builds".into();
+    chat.insert(line(
+        1,
+        false,
+        "Alex_Builds",
+        "are you on tonight?",
+        LineState::Sent,
+    ));
+    chat.insert(line(2, true, "You", "yeah, after dinner", LineState::Sent));
+    chat.insert(line(
+        3,
+        false,
+        "Alex_Builds",
+        "cool, I finished the big bridge over the ravine near spawn, come look at it when you join",
+        LineState::Sent,
+    ));
+    chat.unread = 2;
+    let members: Vec<eternal_friends_proto::Player> =
+        ["Alex_Builds", "CopperGolem", "redstone_rae"]
+            .iter()
+            .map(|n| eternal_friends_proto::Player {
+                uuid: friend_uuid(n),
+                username: (*n).into(),
+            })
+            .collect();
+    let group = ChatKey::Group("g1".into());
+    let chat = s.chats.entry(group).or_default();
+    chat.name = "Weekend Megabase Builders".into();
+    chat.group = Some(GroupInfo {
+        id: "g1".into(),
+        name: chat.name.clone(),
+        owner_uuid: friend_uuid("Alex_Builds"),
+        members,
+        created_at: now,
+    });
+    chat.insert(line(
+        4,
+        false,
+        "CopperGolem",
+        "who has spare copper?",
+        LineState::Sent,
+    ));
+    chat.insert(line(5, true, "You", "I do, a stack", LineState::Sent));
+    let mut failed = line(6, true, "You", "bringing it now", LineState::Failed);
+    failed.id = None;
+    chat.insert(failed);
+    s.generation += 1;
+}
+
 /// A group's roster: (undashed UUID, name) pairs and the owner's UUID.
 pub fn group_members(id: &str) -> Option<(Vec<(String, String)>, String)> {
     let s = STATE.lock();

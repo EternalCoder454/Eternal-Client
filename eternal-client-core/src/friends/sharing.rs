@@ -225,6 +225,12 @@ pub fn take_notices() -> Vec<String> {
     std::mem::take(&mut STATE.lock().notices)
 }
 
+/// Eternal: a notice saying something went wrong (shown red), rather
+/// than news (shown green).
+pub fn is_problem(line: &str) -> bool {
+    line.starts_with("Couldn't") || line.starts_with("Your world is no longer shared")
+}
+
 /// Invites received and not yet expired.
 pub fn invites() -> Vec<Invite> {
     let now = std::time::SystemTime::now()
@@ -288,7 +294,7 @@ pub(crate) fn on_message(msg: &ServerMessage) {
             let line = match target {
                 InviteTarget::RelayRoom { world_name, .. } => format!(
                     "{from_name} invited you to their world \"{world_name}\". \
-                     Open Friends to join."
+                     Join it from the Friends screen."
                 ),
                 InviteTarget::Server { addr, name } => {
                     format!("{from_name} invited you to {name} ({addr}).")

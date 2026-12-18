@@ -87,8 +87,14 @@ pub fn tick(core: &mut AppCore, game: &mut GameState, world: Option<&World>) {
         game.chat
             .push_message(vec![TextSpan::new(line, LIGHT_PURPLE)]);
     }
+    // Eternal: problems in red, news in green.
     for line in sharing::take_notices() {
-        game.chat.push_message(vec![TextSpan::new(line, GREEN)]);
+        let color = if sharing::is_problem(&line) {
+            RED
+        } else {
+            GREEN
+        };
+        game.chat.push_message(vec![TextSpan::new(line, color)]);
     }
     // The Friends key: pause, then the screen over it.
     if online::take_friends_request() && !game.options_from_game && !game.paused {
