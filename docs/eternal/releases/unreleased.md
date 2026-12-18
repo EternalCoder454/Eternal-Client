@@ -14,3 +14,4 @@
 - **The HUD isn't rebuilt when nothing on it changed**, and less work is spent placing held items: the slowest 1% of singleplayer frames are about 10% faster.
 - **Each mob's per-frame record is four times smaller**, and armour and held items are cheaper to place: busy lobbies run about 8% faster.
 - **About 65 MB less video memory:** memory blocks are smaller, and upload buffers sit in system memory instead of on the graphics card.
+- **Name tags, signs and holograms are built and uploaded in half the bytes**, and mob drawing is prepared on several cores: in busy lobbies the slowest 1% of frames are about 18% faster.
