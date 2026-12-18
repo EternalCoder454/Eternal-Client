@@ -17,3 +17,4 @@
 - **Name tags, signs and holograms are built and uploaded in half the bytes**, and mob drawing is prepared on several cores: in busy lobbies the slowest 1% of frames are about 18% faster.
 - **Shadows, entity culling and a dozen per-frame lookups made cheaper:** busy lobbies about 14% faster again, singleplayer about 5%.
 - **Armour, held items, name tags and mob records prepared faster:** busy lobbies about 13% faster again with steadier frames, singleplayer about 6%.
+- **About 90 MB less video memory:** the title screen's panorama no longer keeps a 64 MB block after you join a world, and empty memory blocks are given back.
