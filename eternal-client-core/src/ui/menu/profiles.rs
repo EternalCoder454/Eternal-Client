@@ -115,6 +115,36 @@ fn default_index(settings_dir: &Path) -> Index {
     }
 }
 
+/// Eternal: the built-in list plus every other profile file in the folder,
+/// by its file name, for an index that can't be read.
+fn found_index(settings_dir: &Path) -> Index {
+    let mut index = default_index(settings_dir);
+    let mut files: Vec<String> = std::fs::read_dir(dir(settings_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.extension()? == "json").then_some(())?;
+            Some(path.file_stem()?.to_string_lossy().into_owned())
+        })
+        .filter(|stem| stem != "index" && !index.profiles.iter().any(|e| &e.file == stem))
+        .collect();
+    files.sort();
+    for file in files {
+        let mut name: String = file.chars().take(MAX_NAME).collect();
+        while index.taken(&name) {
+            name.push('_');
+        }
+        index.profiles.push(Entry {
+            name,
+            file,
+            preset: None,
+        });
+    }
+    index
+}
+
 static INDEX: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Index>>> =
     std::sync::LazyLock::new(Default::default);
 
@@ -143,7 +173,74 @@ fn file_stem(name: &str) -> String {
 #[derive(Clone)]
 struct Saved {
     exists: bool,
-    profile: Option<Profile>,
+    /// Eternal: the file's settings by name, put over the profile's base
+    /// in [`overlay`], so a setting added in a later version (missing
+    /// from older files) doesn't make the whole profile unreadable.
+    fields: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[cfg(test)]
+mod damage_tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_missing_a_setting_keeps_the_rest() {
+        let base = Profile {
+            fov: 70,
+            render_distance: 12,
+            sensitivity: 0.5,
+            brightness: 0.5,
+            view_bobbing: true,
+            fov_effect_scale: 1.0,
+            damage_tilt_strength: 1.0,
+            particles: 0,
+            max_framerate: 260,
+            cloud_mode: 2,
+            smooth_lighting: true,
+            fast_leaves: false,
+            biome_blend: 2,
+            entity_distance: 1.0,
+            vignette: true,
+        };
+        let fields = serde_json::json!({"fov": 95, "particles": "lots", "unknown": 1});
+        let profile = overlay(base.clone(), fields.as_object().unwrap());
+        assert_eq!(profile.fov, 95);
+        assert_eq!(profile.particles, 0);
+        assert_eq!(profile.render_distance, 12);
+    }
+
+    #[test]
+    fn a_damaged_index_finds_the_players_profiles() {
+        let root = std::env::temp_dir().join(format!("profiles-{}", std::process::id()));
+        std::fs::create_dir_all(dir(&root)).unwrap();
+        std::fs::write(path(&root, "mine"), "{}").unwrap();
+        let index = found_index(&root);
+        assert!(
+            index
+                .profiles
+                .iter()
+                .any(|e| e.file == "mine" && e.preset.is_none())
+        );
+        assert_eq!(index.profiles.len(), BUILT_IN.len() + 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Eternal: `fields` over `base`, each one this build can't read skipped.
+fn overlay(base: Profile, fields: &serde_json::Map<String, serde_json::Value>) -> Profile {
+    let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(&base) else {
+        return base;
+    };
+    for (key, value) in fields {
+        let Some(previous) = merged.insert(key.clone(), value.clone()) else {
+            merged.remove(key);
+            continue;
+        };
+        if serde_json::from_value::<Profile>(serde_json::Value::Object(merged.clone())).is_err() {
+            merged.insert(key.clone(), previous);
+        }
+    }
+    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or(base)
 }
 
 static SAVED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Saved>>> =
@@ -158,7 +255,10 @@ fn saved(path: &Path) -> Saved {
             let text = std::fs::read_to_string(path);
             Saved {
                 exists: text.is_ok() || path.exists(),
-                profile: text.ok().and_then(|s| serde_json::from_str(&s).ok()),
+                fields: text.ok().and_then(|s| match serde_json::from_str(&s) {
+                    Ok(serde_json::Value::Object(fields)) => Some(fields),
+                    _ => None,
+                }),
             }
         })
         .clone()
@@ -251,10 +351,18 @@ impl MainMenu {
         cache
             .entry(self.settings_dir.clone())
             .or_insert_with(|| {
-                std::fs::read_to_string(index_path(&self.settings_dir))
-                    .ok()
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_else(|| default_index(&self.settings_dir))
+                let read = std::fs::read_to_string(index_path(&self.settings_dir));
+                match read.as_deref().map(serde_json::from_str::<Index>) {
+                    Ok(Ok(index)) => index,
+                    // Eternal: the list is damaged, not gone: the player's
+                    // own profiles are found from their files, so the next
+                    // save doesn't write a list without them.
+                    Ok(Err(_)) => found_index(&self.settings_dir),
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        found_index(&self.settings_dir)
+                    }
+                    Err(_) => default_index(&self.settings_dir),
+                }
             })
             .clone()
     }
@@ -297,9 +405,14 @@ impl MainMenu {
     fn profile(&self, name: &str) -> Option<Profile> {
         let index = self.profile_index();
         let entry = index.entry(name)?;
-        saved(&path(&self.settings_dir, &entry.file))
-            .profile
-            .or_else(|| self.preset(entry.preset.as_deref()?))
+        let preset = entry.preset.as_deref().and_then(|name| self.preset(name));
+        match saved(&path(&self.settings_dir, &entry.file)).fields {
+            Some(fields) => Some(overlay(
+                preset.unwrap_or_else(|| self.current_profile()),
+                &fields,
+            )),
+            None => preset,
+        }
     }
 
     /// Saves the current settings as `name`, which becomes the active one.
@@ -316,7 +429,10 @@ impl MainMenu {
                     path,
                     Saved {
                         exists: true,
-                        profile: Some(profile),
+                        fields: match serde_json::to_value(&profile) {
+                            Ok(serde_json::Value::Object(fields)) => Some(fields),
+                            _ => None,
+                        },
                     },
                 );
                 self.set_active(name);
