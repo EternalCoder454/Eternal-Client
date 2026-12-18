@@ -230,6 +230,17 @@ pub struct TextureAtlas {
     animated: Vec<AnimatedSprite>,
     /// A tick ran since the last upload; vanilla only draws after a tick.
     animation_ticked: bool,
+    /// Eternal: frames since the last tick's upload, and how many the one
+    /// before took, to spread the next tick's mixing over.
+    frames_since_tick: u32,
+    frames_per_tick: u32,
+    /// Eternal: the interpolated sprite [`Self::premix_step`] works on next.
+    premix_at: usize,
+    /// Eternal: sprites a tick left to upload, and how many levels go up
+    /// per frame. Each level is a copy region, and recording a few hundred
+    /// cost RADV 0.2-0.3 ms: a tick's frame was among the slowest 1%.
+    upload_queue: std::collections::VecDeque<usize>,
+    uploads_per_frame: usize,
     /// Per frame in flight, room for every animated sprite's levels at once;
     /// empty when nothing animates.
     animation_staging: Vec<rhi::backend::Buffer>,
@@ -414,6 +425,14 @@ struct AnimatedSprite {
     /// The shown frame changed since the last upload. Vanilla's flag only
     /// covers the last tick; several ticks can pass between two frames here.
     dirty: bool,
+    /// Eternal: an interpolated sprite's levels mixed ahead for the state
+    /// `premix_for` names, filled a level at a time between ticks; the
+    /// first `premix_done` are mixed. The buffers are reused tick to tick.
+    premix: Vec<Vec<u8>>,
+    premix_for: Option<(usize, u32)>,
+    premix_done: usize,
+    /// Eternal: waiting in the atlas's upload queue.
+    queued: bool,
 }
 
 impl AnimatedSprite {
@@ -441,17 +460,59 @@ impl AnimatedSprite {
     /// mixed toward the next one by the frame's progress.
     fn level_pixels<'a>(&'a self, level: usize, scratch: &'a mut Vec<u8>) -> &'a [u8] {
         let frames = &self.animation.frames;
-        let (slot, time) = frames[self.frame];
-        let current = &self.animation.pixels[slot][level];
+        let current = &self.animation.pixels[frames[self.frame].0][level];
         if !self.animation.interpolate {
             return current;
         }
-        let next = &self.animation.pixels[frames[(self.frame + 1) % frames.len()].0][level];
+        if self.premix_for == Some((self.frame, self.sub_frame)) && level < self.premix_done {
+            return &self.premix[level];
+        }
+        self.mix_level(self.frame, self.sub_frame, level, scratch);
+        scratch
+    }
+
+    /// `level` of frame `frame` mixed toward the next by `sub_frame`.
+    fn mix_level(&self, frame: usize, sub_frame: u32, level: usize, out: &mut Vec<u8>) {
+        let frames = &self.animation.frames;
+        let (slot, time) = frames[frame];
+        let current = &self.animation.pixels[slot][level];
+        let next = &self.animation.pixels[frames[(frame + 1) % frames.len()].0][level];
         // Vanilla packs the progress into the vertex index as an int of
         // thousandths.
-        let thousandths = ((self.sub_frame as f32 / time as f32) * 1000.0) as i32;
-        mix_rgba8(current, next, thousandths.clamp(0, 1000) as u32, scratch);
-        scratch
+        let thousandths = ((sub_frame as f32 / time as f32) * 1000.0) as i32;
+        mix_rgba8(current, next, thousandths.clamp(0, 1000) as u32, out);
+    }
+
+    /// Eternal: the frame and sub-frame [`Self::tick`] moves on to.
+    fn next_state(&self) -> (usize, u32) {
+        let sub_frame = self.sub_frame + 1;
+        if sub_frame >= self.animation.frames[self.frame].1 {
+            ((self.frame + 1) % self.animation.frames.len(), 0)
+        } else {
+            (self.frame, sub_frame)
+        }
+    }
+
+    /// Eternal: mixes the next level the coming tick will show, unless all
+    /// are mixed; returns the bytes written.
+    fn premix_step(&mut self) -> usize {
+        let next = self.next_state();
+        if self.premix_for != Some(next) {
+            self.premix_for = Some(next);
+            self.premix_done = 0;
+        }
+        let level = self.premix_done;
+        let levels = self.animation.pixels[0].len();
+        if level >= levels {
+            return 0;
+        }
+        self.premix.resize_with(levels, Vec::new);
+        let mut out = std::mem::take(&mut self.premix[level]);
+        self.mix_level(next.0, next.1, level, &mut out);
+        let bytes = out.len();
+        self.premix[level] = out;
+        self.premix_done += 1;
+        bytes
     }
 }
 
@@ -497,6 +558,9 @@ mod mix_tests {
         }
     }
 }
+
+/// Eternal: the fewest sprite levels uploaded in a frame while some wait.
+const MIN_SPRITE_UPLOADS_PER_FRAME: usize = 8;
 
 /// Eternal: the name suffix of a leaves sprite's opaque copy.
 const SOLID_SUFFIX: &str = "#solid";
@@ -1077,6 +1141,10 @@ impl TextureAtlas {
                     frame: 0,
                     sub_frame: 0,
                     dirty: false,
+                    premix: Vec::new(),
+                    premix_for: None,
+                    premix_done: 0,
+                    queued: false,
                 })
             })
             .collect();
@@ -1115,6 +1183,11 @@ impl TextureAtlas {
             mip_levels,
             animated,
             animation_ticked: false,
+            frames_since_tick: 0,
+            frames_per_tick: 1,
+            premix_at: 0,
+            upload_queue: std::collections::VecDeque::new(),
+            uploads_per_frame: usize::MAX,
             animation_staging,
             custom_anim,
             pbr,
@@ -1140,6 +1213,55 @@ impl TextureAtlas {
         self.animation_ticked = true;
     }
 
+    /// Eternal: the frames a tick's uploads are spread over: half of those a
+    /// tick takes, so every sprite shows its new state well before the next
+    /// tick; one (all at once, as vanilla) at a low frame rate.
+    fn upload_frames(&self) -> u32 {
+        (self.frames_per_tick / 2).max(1)
+    }
+
+    /// Eternal: mixes some of what the next tick's interpolated sprites show,
+    /// so that tick's upload only copies it. Mixing every level at the tick
+    /// was a third of a millisecond, much of the slowest 1% of frames; spread
+    /// over the frames between ticks it is a few microseconds each. A share
+    /// of the bytes per frame, so a tick at a low frame rate finds most of
+    /// it done; what isn't is mixed then as before.
+    fn premix_step(&mut self) {
+        let total: usize = self
+            .animated
+            .iter()
+            .filter(|s| s.animation.interpolate)
+            .flat_map(|s| &s.animation.pixels[0])
+            .map(Vec::len)
+            .sum();
+        if total == 0 {
+            return;
+        }
+        let spread = self
+            .frames_per_tick
+            .saturating_sub(self.upload_frames())
+            .max(1) as usize;
+        let budget = total.div_ceil(spread);
+        let mut done = 0;
+        let mut idle = 0;
+        while done < budget && idle < self.animated.len() {
+            let at = self.premix_at % self.animated.len();
+            let sprite = &mut self.animated[at];
+            let wrote = if sprite.animation.interpolate {
+                sprite.premix_step()
+            } else {
+                0
+            };
+            if wrote == 0 {
+                self.premix_at = at + 1;
+                idle += 1;
+            } else {
+                done += wrote;
+                idle = 0;
+            }
+        }
+    }
+
     /// Vanilla `uploadAnimationFrames`: writes every sprite that needs it
     /// into its rectangle at each of its levels.
     pub fn record_animation_upload(
@@ -1155,8 +1277,30 @@ impl TextureAtlas {
             self.texture.handle(),
             self.mip_levels,
         );
-        if !std::mem::take(&mut self.animation_ticked) {
-            return;
+        if std::mem::take(&mut self.animation_ticked) {
+            // Eternal: the frames the last tick took, which the next tick's
+            // mixing and this one's uploads are spread over.
+            self.frames_per_tick = std::mem::take(&mut self.frames_since_tick).max(1);
+            for (i, sprite) in self.animated.iter_mut().enumerate() {
+                if sprite.needs_upload() && !sprite.queued {
+                    sprite.queued = true;
+                    self.upload_queue.push_back(i);
+                }
+            }
+            let regions: usize = self
+                .upload_queue
+                .iter()
+                .map(|&i| self.animated[i].levels() as usize)
+                .sum();
+            self.uploads_per_frame = regions
+                .div_ceil(self.upload_frames() as usize)
+                .max(MIN_SPRITE_UPLOADS_PER_FRAME);
+        } else {
+            self.frames_since_tick += 1;
+            if self.upload_queue.is_empty() {
+                self.premix_step();
+                return;
+            }
         }
         let Some(staging) = self.animation_staging.get_mut(frame) else {
             return;
@@ -1164,11 +1308,11 @@ impl TextureAtlas {
         let mut copies = Vec::new();
         let mut offset = 0;
         let mut scratch = Vec::new();
-        for sprite in self
-            .animated
-            .iter_mut()
-            .filter(|sprite| sprite.needs_upload())
+        while copies.len() < self.uploads_per_frame
+            && let Some(i) = self.upload_queue.pop_front()
         {
+            let sprite = &mut self.animated[i];
+            sprite.queued = false;
             sprite.dirty = false;
             for level in 0..sprite.levels() {
                 let pixels = sprite.level_pixels(level as usize, &mut scratch);
@@ -2491,6 +2635,31 @@ mod tests {
             .collect()
     }
 
+    /// Eternal: what was mixed ahead is what mixing at the tick gives.
+    #[test]
+    fn premixed_levels_match_mixing_at_the_tick() {
+        let mut sprite = animated_sprite(vec![(0, 3), (1, 2)], true);
+        sprite.animation.pixels = vec![
+            vec![vec![10, 20, 30, 255, 0, 0, 0, 0], vec![1, 2, 3, 4]],
+            vec![vec![200, 100, 50, 0, 9, 9, 9, 9], vec![250, 250, 250, 250]],
+        ];
+        let mut scratch = Vec::new();
+        for _ in 0..12 {
+            while sprite.premix_step() > 0 {}
+            sprite.tick();
+            for level in 0..2 {
+                let ahead = sprite.level_pixels(level, &mut scratch).to_vec();
+                let mut fresh = Vec::new();
+                sprite.mix_level(sprite.frame, sprite.sub_frame, level, &mut fresh);
+                assert_eq!(ahead, fresh);
+                assert!(std::ptr::eq(
+                    sprite.level_pixels(level, &mut scratch).as_ptr(),
+                    sprite.premix[level].as_ptr()
+                ));
+            }
+        }
+    }
+
     fn animated_sprite(frames: Vec<(usize, u32)>, interpolate: bool) -> AnimatedSprite {
         AnimatedSprite {
             x: 0,
@@ -2505,6 +2674,10 @@ mod tests {
             frame: 0,
             sub_frame: 0,
             dirty: false,
+            premix: Vec::new(),
+            premix_for: None,
+            premix_done: 0,
+            queued: false,
         }
     }
 
