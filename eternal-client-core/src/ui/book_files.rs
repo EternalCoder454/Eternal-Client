@@ -128,11 +128,13 @@ pub fn split_into_pages(text: &str, limits: Limits, width: &dyn Fn(&str) -> f32)
     let mut current = String::new();
     let mut lines_in_current = 0;
     for line in text.split('\n') {
-        let is_marker = line.starts_with(MARKER_PREFIX)
-            && line.ends_with(MARKER_SUFFIX)
-            && line[MARKER_PREFIX.len()..line.len() - MARKER_SUFFIX.len()]
-                .chars()
-                .all(|c| c.is_ascii_digit());
+        // Stripped in turn: `=== Page ===` ends with the suffix and starts
+        // with the prefix through the same space, and slicing between them
+        // panicked.
+        let is_marker = line
+            .strip_prefix(MARKER_PREFIX)
+            .and_then(|rest| rest.strip_suffix(MARKER_SUFFIX))
+            .is_some_and(|digits| digits.chars().all(|c| c.is_ascii_digit()));
         if is_marker {
             if marked {
                 sources.push(std::mem::take(&mut current));
@@ -288,6 +290,12 @@ mod tests {
         assert_eq!(back[1], "\u{a7}lthree");
         let plain = export_text(&pages, false);
         assert!(!plain.contains('\u{a7}'));
+    }
+
+    #[test]
+    fn a_marker_with_no_number_is_text() {
+        let pages = split_into_pages("=== Page ===\nhello", limits(), &width);
+        assert_eq!(pages, vec!["=== Page ===\nhello".to_owned()]);
     }
 
     #[test]

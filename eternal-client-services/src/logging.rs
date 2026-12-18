@@ -163,7 +163,14 @@ fn rotate(log_dir: &Path) -> std::io::Result<()> {
     }
     let modified = latest.metadata()?.modified()?;
 
-    let datetime = time::OffsetDateTime::from(modified);
+    // Checked: `From<SystemTime>` panics past year 9999, and a log file
+    // can carry any time stamp; one out of range is named for today.
+    let datetime = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_secs()).ok())
+        .and_then(|secs| time::OffsetDateTime::from_unix_timestamp(secs).ok())
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
     let date = datetime
         .format(time::macros::format_description!("[year]-[month]-[day]"))
         .map_err(std::io::Error::other)?;

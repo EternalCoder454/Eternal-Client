@@ -1,0 +1,2 @@
+- **Singleplayer servers on Windows with non-English system languages:** a Fabric or Paper server printing an accented character no longer leaves the world stuck on "Starting"; its output is read leniently.
+- **Fewer crashes from odd files and windows:** importing a book whose text has a line reading `=== Page ===`, opening Video Settings in a very short window, a log or save with a far-future date, and a malformed Unihex font no longer crash the game.

@@ -125,7 +125,20 @@ impl ServerProcess {
             std::thread::Builder::new()
                 .name("local-server-log".into())
                 .spawn(move || {
-                    for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    // Bytes, read leniently: a JVM on Windows writes in the
+                    // system code page, and `lines()` stopped at the first
+                    // line that wasn't UTF-8, so the pipe filled, the server
+                    // blocked, and its "Done" never arrived.
+                    let mut out = BufReader::new(out);
+                    let mut bytes = Vec::new();
+                    loop {
+                        bytes.clear();
+                        match out.read_until(b'\n', &mut bytes) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {}
+                        }
+                        let line = String::from_utf8_lossy(&bytes);
+                        let line = line.trim_end_matches(['\n', '\r']).to_owned();
                         tracing::info!(target: "local_server", "{line}");
                         if is_done_line(&line) {
                             done.store(true, Ordering::Relaxed);

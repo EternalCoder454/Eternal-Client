@@ -534,8 +534,10 @@ pub fn format_last_played(millis: u64) -> String {
 
     let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
     time::OffsetDateTime::from_unix_timestamp((millis / 1000) as i64)
-        .map(|t| t.to_offset(offset))
         .ok()
+        // Checked: a save's last-played time near the year 9999 passed it
+        // in a time zone ahead of UTC, and `to_offset` panicked.
+        .and_then(|t| t.checked_to_offset(offset))
         .and_then(|t| t.format(&FORMAT).ok())
         .unwrap_or_else(|| "unknown".into())
 }

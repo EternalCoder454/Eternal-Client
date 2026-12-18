@@ -980,7 +980,10 @@ impl MainMenu {
         }
         if max_scroll > 0.0 {
             let h = bottom - top;
-            let thumb_h = (h * h / content_h).clamp(px(16.0), h);
+            // A window under ~86 px tall leaves `h` below 16, and `clamp`
+            // panics when its minimum passes its maximum.
+            let h = h.max(0.0);
+            let thumb_h = (h * h / content_h).clamp(px(16.0).min(h), h);
             let thumb_y = top + (self.scroll_offset / max_scroll) * (h - thumb_h);
             rect(&mut elements, [scroll_x, top, px(SCROLL_W), h], ROW);
             rect(

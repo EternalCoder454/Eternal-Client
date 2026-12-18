@@ -2212,6 +2212,11 @@ fn parse_unihex_line(
             return Err(format!("invalid Unihex bitmap width at line {line_number}"));
         }
     };
+    // Rows are cut by bytes, so a non-ASCII character (valid UTF-8 of the
+    // right byte length) split one and panicked.
+    if !bitmap.is_ascii() {
+        return Err(format!("invalid Unihex bitmap at line {line_number}"));
+    }
     let digits_per_row = bitmap.len() / 16;
     let mut rows = [0u32; 16];
     for (row, slot) in rows.iter_mut().enumerate() {
@@ -2722,6 +2727,13 @@ mod tests {
 
     /// An odd-width glyph's advance stays whole, so obfuscation's same-width
     /// swap never moves the pen.
+    #[test]
+    fn unihex_bitmap_with_non_ascii_is_refused() {
+        // 32 bytes, as a 16-wide glyph's: `é` takes two.
+        let line = format!("0041:\u{e9}{}", "0".repeat(30));
+        assert!(parse_unihex_line(&line, 1).is_err());
+    }
+
     #[test]
     fn unihex_advance_rounds_an_odd_width_down() {
         let bounds = UnihexBounds { left: 0, right: 6 };
