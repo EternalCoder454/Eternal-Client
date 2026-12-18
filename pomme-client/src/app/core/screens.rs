@@ -83,7 +83,7 @@ impl AppCore {
     /// has focus; the refocus grab takes it back. winit doesn't, so the Start
     /// menu or an alt-tabbed window would find the cursor still hidden and
     /// clipped to this one.
-    pub fn suspend_cursor_grab(&self, window: &Window) {
+    pub fn suspend_cursor_grab(&mut self, window: &Window) {
         if self.mouse_grabbed {
             self.free_os_cursor(window);
         }
@@ -199,16 +199,42 @@ impl AppCore {
         }
     }
 
-    pub(super) fn lock_os_cursor(&self, window: &Window) {
+    pub(super) fn lock_os_cursor(&mut self, window: &Window) {
         if !self.test_window {
-            let _ = window
+            let grabbed = window
                 .set_cursor_grab(CursorGrabMode::Locked)
                 .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
-            window.set_cursor_visible(false);
+            // Eternal: a refused grab left an invisible, free cursor whose
+            // clicks landed in other windows; it stays visible until a
+            // retry takes.
+            match grabbed {
+                Ok(()) => {
+                    self.grab_refused_at = None;
+                    window.set_cursor_visible(false);
+                }
+                Err(e) => {
+                    if self.grab_refused_at.is_none() {
+                        tracing::warn!("The system refused to capture the mouse ({e}); retrying");
+                    }
+                    self.grab_refused_at = Some(std::time::Instant::now());
+                }
+            }
         }
     }
 
-    pub(super) fn free_os_cursor(&self, window: &Window) {
+    /// Eternal: tries a refused grab again about once a second while the
+    /// game still wants the mouse and has focus.
+    pub fn retry_cursor_grab(&mut self, window: &Window) {
+        let due = self
+            .grab_refused_at
+            .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(1));
+        if due && self.mouse_grabbed && self.unfocused_since.is_none() {
+            self.lock_os_cursor(window);
+        }
+    }
+
+    pub(super) fn free_os_cursor(&mut self, window: &Window) {
+        self.grab_refused_at = None;
         if !self.test_window {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
             window.set_cursor_visible(true);

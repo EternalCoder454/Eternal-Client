@@ -60,7 +60,7 @@ impl BootScreen {
     pub fn draw(&mut self, progress: f32, status: &str) -> Result<(), RendererError> {
         let parts = self.parts();
         let extent = parts.swapchain.extent;
-        super::Renderer::render_splash(
+        let current = super::Renderer::render_splash(
             &parts.ctx,
             &parts.swapchain,
             &mut parts.frames,
@@ -69,7 +69,13 @@ impl BootScreen {
             extent.height as f32,
             progress,
             status,
-        )
+        )?;
+        // Eternal: rebuilt at the surface's size (the old one where the
+        // window decides), not while minimised.
+        if !current && !parts.swapchain.surface_is_empty(&parts.ctx) {
+            self.resize(extent.width, extent.height)?;
+        }
+        Ok(())
     }
 
     pub fn vsync(&self) -> eternal_rhi::vsync_mode::VsyncMode {

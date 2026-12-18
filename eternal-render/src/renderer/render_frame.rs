@@ -33,6 +33,12 @@ impl Renderer {
         eternal_core::slow_frames::lap_render("prepare");
         self.apply_fetched_skin();
         if self.swapchain_dirty {
+            // Eternal: minimised on Windows (drivers report out of date
+            // there); rebuilt once it has a size again, not at 1x1, which
+            // the surface's 0x0 limit forbids.
+            if self.swapchain.surface_is_empty(&self.ctx) {
+                return Ok(());
+            }
             self.recreate_swapchain()?;
         }
         eternal_core::slow_frames::lap_render("skin_swapchain");

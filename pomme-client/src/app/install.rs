@@ -142,7 +142,7 @@ impl Install {
             None => match super::create_window(event_loop, core) {
                 Ok(window) => window,
                 Err(e) => {
-                    tracing::error!("Failed to create window: {e}");
+                    super::report_window_failure(&e);
                     event_loop.exit();
                     return;
                 }

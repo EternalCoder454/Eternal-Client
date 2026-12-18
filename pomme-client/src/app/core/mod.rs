@@ -291,6 +291,10 @@ pub struct AppCore {
     /// The OS grab may no longer match `mouse_grabbed` (the window manager
     /// can drop a lock on focus change), so the next apply re-issues it.
     os_grab_stale: bool,
+    /// Eternal: when the OS refused the last grab (X11 just after alt-tab,
+    /// another program holding the pointer, a compositor without pointer
+    /// constraints); [`Core::retry_cursor_grab`] tries again.
+    grab_refused_at: Option<std::time::Instant>,
     player_skin_tx: crossbeam_channel::Sender<PlayerSkinResult>,
     player_skin_rx: crossbeam_channel::Receiver<PlayerSkinResult>,
     requested_player_skins: HashMap<uuid::Uuid, PlayerSkinSource>,
@@ -480,6 +484,7 @@ impl AppCore {
             test_window: false,
             mouse_grabbed: false,
             os_grab_stale: false,
+            grab_refused_at: None,
             player_skin_tx,
             player_skin_rx,
             requested_player_skins: HashMap::new(),

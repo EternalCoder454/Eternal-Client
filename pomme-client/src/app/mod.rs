@@ -873,6 +873,9 @@ fn create_window(
 /// Eternal: set once the GPU device is lost; [`App::about_to_wait`] then
 /// closes the game, saving the world on the way.
 static DEVICE_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Eternal: set when a frame finds the window's surface lost;
+/// [`App::about_to_wait`] makes a new one.
+static SURFACE_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Eternal: the close [`DEVICE_LOST`] asks for, taken once.
 static CLOSE_FOR_LOST_DEVICE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -885,6 +888,15 @@ static CLOSE_FOR_LOST_DEVICE: std::sync::atomic::AtomicBool =
 pub(crate) fn note_render_error(error: &eternal_render::renderer::RendererError) {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
+    // Eternal: the window's surface went (a driver update or reset, a
+    // Remote Desktop switch, a monitor unplugged): rebuilt between frames
+    // instead of failing every frame with the picture frozen.
+    if let eternal_render::renderer::RendererError::Gpu(
+        eternal_rhi::vulkan::Error::SurfaceLostKHR,
+    ) = error
+    {
+        SURFACE_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if let eternal_render::renderer::RendererError::Gpu(eternal_rhi::vulkan::Error::DeviceLost) =
         error
     {
@@ -930,8 +942,19 @@ pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     ));
 }
 
+/// Eternal: the window couldn't be made, so the player is told in a
+/// message box instead of the game vanishing with only a log line.
+pub(crate) fn report_window_failure(error: &dyn std::fmt::Display) {
+    tracing::error!("Failed to create window: {error}");
+    show_error_dialog(&format!(
+        "Eternal Client couldn't open its window, so it has to close.\n\n{error}\n\n\
+         Updating the graphics driver usually helps. The log in the game folder's \
+         logs directory has the details."
+    ));
+}
+
 #[cfg(windows)]
-fn show_error_dialog(text: &str) {
+pub(crate) fn show_error_dialog(text: &str) {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn MessageBoxW(
@@ -957,7 +980,52 @@ fn show_error_dialog(text: &str) {
 
 /// Elsewhere the log, also on stderr, carries it.
 #[cfg(not(windows))]
-fn show_error_dialog(_text: &str) {}
+pub(crate) fn show_error_dialog(_text: &str) {}
+
+impl App {
+    /// Eternal: a new surface and swapchain for the same window, as after
+    /// a suspend. Tried at most every 2 s; after 5 failures in a row the
+    /// game says so and closes rather than running blind.
+    fn recover_surface(&mut self, event_loop: &ActiveEventLoop) {
+        use std::time::{Duration, Instant};
+        static TRIES: std::sync::Mutex<(Option<Instant>, u32)> = std::sync::Mutex::new((None, 0));
+        let mut tries = TRIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if tries
+            .0
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+        {
+            SURFACE_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        let Some(gfx) = self.phase.gfx_mut() else {
+            return;
+        };
+        tracing::warn!("The window's drawing surface was lost; making a new one");
+        gfx.renderer.suspend();
+        match gfx.renderer.resume(&gfx.window) {
+            Ok(()) => *tries = (Some(Instant::now()), 0),
+            Err(e) => {
+                tries.0 = Some(Instant::now());
+                tries.1 += 1;
+                tracing::error!("Couldn't make a new drawing surface: {e}");
+                if tries.1 >= 5 {
+                    drop(tries);
+                    show_error_dialog(
+                        "Eternal Client lost its window's connection to the graphics driver \
+                         and couldn't get it back, so it has to close. A singleplayer world \
+                         is saved first.\n\nThis can happen after a driver update or when \
+                         a monitor is unplugged; starting the game again usually fixes it.",
+                    );
+                    self.quit(event_loop);
+                } else {
+                    SURFACE_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
@@ -1026,7 +1094,7 @@ impl ApplicationHandler for App {
                 {
                     Ok(w) => w,
                     Err(e) => {
-                        tracing::error!("Failed to create window: {e}");
+                        report_window_failure(&e);
                         event_loop.exit();
                         return AppPhase::Setup {
                             quick_play,
@@ -1894,6 +1962,9 @@ impl ApplicationHandler for App {
                  shader pack's settings, may help.",
             );
             self.quit(event_loop);
+        }
+        if SURFACE_LOST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.recover_surface(event_loop);
         }
         self.core.tick_discord();
         // Vanilla `FramerateLimitTracker` holds its loading screen to 60 fps

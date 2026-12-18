@@ -40,16 +40,17 @@ impl Renderer {
         sh: f32,
         progress: f32,
         status: &str,
-    ) -> Result<(), RendererError> {
+    ) -> Result<bool, RendererError> {
         let elements = splash_elements(sw, sh, progress, status);
         let mesh = menu.prepare_mesh(&elements, &HashMap::new());
 
         frames.wait(&ctx.device)?;
-        let Ok(rhi::Acquired::Image {
-            index: image_index, ..
-        }) = frames.acquire(&ctx.device, swapchain)
-        else {
-            return Ok(());
+        // Eternal: an out-of-date swapchain is the caller's to rebuild
+        // (`Ok(false)`); it only was on a resize, so a monitor or mode
+        // change froze the splash.
+        let image_index = match frames.acquire(&ctx.device, swapchain)? {
+            rhi::Acquired::Image { index, .. } => index,
+            rhi::Acquired::OutOfDate => return Ok(false),
         };
         let encoder = frames.begin(&ctx.device)?;
         let frame = frames.index();
@@ -65,11 +66,11 @@ impl Renderer {
         menu.draw_prepared(&ctx.device, &mut pass, frame, sw, sh, mesh, 0);
         pass.end();
         swapchain.ready_to_present(&encoder, image_index);
-        frames.submit_and_present(encoder, ctx, swapchain, image_index)?;
+        let presented = frames.submit_and_present(encoder, ctx, swapchain, image_index)?;
         ctx.device.wait_idle();
         retired.destroy_all(&ctx.device);
 
-        Ok(())
+        Ok(!matches!(presented, rhi::Presented::OutOfDate))
     }
 
     pub fn resize(&mut self, new_size: PhysicalSize<u32>) {

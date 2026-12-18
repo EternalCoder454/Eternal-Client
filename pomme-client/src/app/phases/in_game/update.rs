@@ -105,6 +105,8 @@ pub fn update_game(
         }
     }
 
+    core.retry_cursor_grab(&gfx.window);
+
     // Vanilla pauseIfInactive: losing OS focus for more than half a second
     // with no screen open pauses the game, which also releases the cursor
     // (otherwise a system overlay like Win-key search opens over a still

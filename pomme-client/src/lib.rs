@@ -318,6 +318,10 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         .and_then(|event_loop| app.run(event_loop))
     {
         tracing::error!("Fatal: {e}");
+        // Eternal: a Windows build has no console to show the log line.
+        app::show_error_dialog(&format!(
+            "Eternal Client couldn't start its window system, so it has to close.\n\n{e}"
+        ));
         std::process::exit(1);
     }
     let code = app.chunk_bench_exit_code();

@@ -30,7 +30,17 @@ fn choose_composite_alpha(supported: vk::CompositeAlphaFlagsKHR) -> vk::Composit
     ]
     .into_iter()
     .find(|&alpha| supported.contains(alpha))
-    .unwrap_or(vk::CompositeAlphaFlagsKHR::Opaque)
+    // Eternal: else whichever the surface does offer (one is always set);
+    // asking for one it doesn't is invalid.
+    .unwrap_or_else(|| {
+        [
+            vk::CompositeAlphaFlagsKHR::PreMultiplied,
+            vk::CompositeAlphaFlagsKHR::PostMultiplied,
+        ]
+        .into_iter()
+        .find(|&alpha| supported.contains(alpha))
+        .unwrap_or(vk::CompositeAlphaFlagsKHR::Opaque)
+    })
 }
 
 /// Identity, so the compositor rotates for a phone held sideways from its
@@ -538,6 +548,21 @@ impl Swapchain {
     /// Whether a suboptimal swapchain needs rebuilding: only once the surface's
     /// size changed. A phone held sideways is suboptimal on every frame (see
     /// `choose_pre_transform`), and a same-size rebuild each frame stalls it.
+    /// Eternal: whether the surface has no area now (a minimised window on
+    /// Windows): a swapchain can't be made for it (its largest allowed size
+    /// is 0x0), so frames wait until it's restored.
+    pub fn surface_is_empty(&self, ctx: &Context) -> bool {
+        if self.is_offscreen() {
+            return false;
+        }
+        ctx.physical_device
+            .get_surface_capabilities(ctx.surface)
+            .is_ok_and(|caps| {
+                let extent = caps.current_extent;
+                extent.width != u32::MAX && (extent.width == 0 || extent.height == 0)
+            })
+    }
+
     pub fn surface_resized(&self, ctx: &Context) -> bool {
         ctx.physical_device
             .get_surface_capabilities(ctx.surface)

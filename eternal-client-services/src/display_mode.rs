@@ -41,10 +41,22 @@ impl DisplayMode {
         match self {
             Self::Windowed => None,
             Self::Borderless => Some(Fullscreen::Borderless(None)),
+            // Eternal: Wayland has no exclusive fullscreen (winit ignores
+            // it, leaving the window as it was): borderless is the nearest.
+            Self::Fullscreen if on_wayland() => Some(Fullscreen::Borderless(None)),
             Self::Fullscreen => {
+                // Eternal: the monitor's own resolution at its highest
+                // refresh rate; the highest refresh at any size put a 4K60
+                // TV into 1080p for its 120 Hz mode.
                 let video_mode = monitor.and_then(|m| {
+                    let native = m.size();
                     m.video_modes().max_by_key(|v| {
-                        (v.refresh_rate_millihertz(), v.size().width, v.size().height)
+                        (
+                            v.size() == native,
+                            v.refresh_rate_millihertz(),
+                            u64::from(v.size().width) * u64::from(v.size().height),
+                            v.bit_depth(),
+                        )
                     })
                 });
                 Some(match video_mode {
@@ -54,4 +66,11 @@ impl DisplayMode {
             }
         }
     }
+}
+
+/// Eternal: whether winit drives this window through Wayland, which it
+/// does whenever a Wayland display is named (it isn't forced to X11 here).
+fn on_wayland() -> bool {
+    cfg!(any(target_os = "linux", target_os = "freebsd"))
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
