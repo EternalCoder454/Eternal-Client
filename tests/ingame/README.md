@@ -127,6 +127,9 @@ rendering:
   as a lost GPU device would (a driver crash or reset); the game saves a
   singleplayer world and closes, logging it once. The script fails, as the
   client is gone.
+- `ETERNAL_TEST_NO_COPY_OUT=1`: the window's images can't be copied from,
+  as on some drivers; menus draw without blur and post effects are
+  skipped. Screenshots fail with it, so a script's screenshot steps do too.
 
 ```bash
 ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers
