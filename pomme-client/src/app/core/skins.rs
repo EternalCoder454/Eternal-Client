@@ -3,6 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Eternal: the most downloaded skins [`AppCore::drain_player_skin_results`]
+/// applies in one frame, and the time after which it leaves the rest.
+const SKINS_PER_FRAME: usize = 4;
+const SKIN_FRAME_BUDGET: std::time::Duration = std::time::Duration::from_micros(500);
+
 impl AppCore {
     /// Queues a tab-list player's entity skin: the textures the server sent,
     /// else a session-server lookup by id.
@@ -61,11 +66,20 @@ impl AppCore {
         });
     }
 
+    /// Eternal: applies the skins that finished downloading, a few a frame:
+    /// joining a full server finishes dozens at once, and each makes up to
+    /// three textures. The rest stay in the channel for the next frames.
     pub(super) fn drain_player_skin_results(&mut self, renderer: &mut Renderer) {
-        while let Ok(skin) = self.player_skin_rx.try_recv() {
+        let started = Instant::now();
+        let mut applied = 0;
+        while applied < SKINS_PER_FRAME
+            && started.elapsed() < SKIN_FRAME_BUDGET
+            && let Ok(skin) = self.player_skin_rx.try_recv()
+        {
             if self.requested_player_skins.get(&skin.uuid) != Some(&skin.source) {
                 continue;
             }
+            applied += 1;
             match skin.result {
                 Ok(data) => {
                     if let Some(face) =

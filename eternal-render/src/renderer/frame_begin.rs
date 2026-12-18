@@ -343,6 +343,7 @@ impl Renderer {
             default_skin: eternal_game::player::default_skin::STEVE,
             pending_skin: None,
             retired: util::Retired::default(),
+            texture_uploads: util::TextureUploads::default(),
             glint_texture: None,
             local_fishing_hand: None,
         })

@@ -544,6 +544,10 @@ pub struct Renderer {
     /// Eternal: skins and heads no longer drawn, freed once no frame in
     /// flight reads them.
     retired: util::Retired,
+    /// Eternal: skins, heads, maps and the face atlas made during play,
+    /// uploaded on the next frame's command buffer instead of a submit that
+    /// waits for the GPU.
+    texture_uploads: util::TextureUploads,
 }
 
 /// The bar's share for the loading thread; `finish`'s steps fill the rest.
@@ -677,6 +681,7 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         self.ctx.device.wait_idle();
         self.retired.destroy_all(&self.ctx.device);
+        self.texture_uploads.destroy(&self.ctx.device);
 
         self.screenshot.destroy(&self.ctx.device);
         if let Some((_, Some(mut pack))) = self.shader_pack.take() {

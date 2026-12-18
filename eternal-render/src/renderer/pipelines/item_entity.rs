@@ -1210,6 +1210,7 @@ impl ItemEntityPipeline {
         device: &rhi::backend::Device,
         heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         let mut wanted = std::collections::HashSet::new();
         for (key, pixels) in heads {
@@ -1217,7 +1218,8 @@ impl ItemEntityPipeline {
             if !self.head_skins.contains_key(key) {
                 // Eternal: a head with this skin now draws it.
                 self.draw_memo.clear_items();
-                let texture = util::create_sampled_texture(device, "head_skin", pixels, 64, 64);
+                // Eternal: filled on the next frame, without a GPU wait.
+                let texture = uploads.create_sampled_texture(device, "head_skin", pixels, 64, 64);
                 let group = self.shared.texture_group(device, texture.handle());
                 self.head_skins
                     .insert(key.to_owned(), HeadSkin { texture, group });

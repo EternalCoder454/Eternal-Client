@@ -1,6 +1,7 @@
 //! Eternal: filled maps' pictures (vanilla `MapRenderer`, `MapTextureManager`
 //! and the first-person map's background). Each map's 128x128 colours are a
-//! texture of their own, made again when the server changes them. Framed
+//! texture of their own, rewritten in place when the server changes them.
+//! Framed
 //! maps draw in the world pass; the held map in the hand pass, through the
 //! hand's projection.
 
@@ -226,13 +227,14 @@ impl MapPipeline {
         }
     }
 
-    /// Makes a texture for each map the store holds that's new or changed,
-    /// and lets go of the ones it no longer holds.
+    /// Makes a texture for each map the store holds that's new, rewrites the
+    /// changed ones', and lets go of the ones it no longer holds.
     pub fn sync(
         &mut self,
         device: &rhi::backend::Device,
         maps: &MapStore,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         let gone: Vec<i32> = self
             .pictures
@@ -247,10 +249,11 @@ impl MapPipeline {
         }
         self.decorations.retain(|id, _| maps.get(*id).is_some());
         self.framed.retain(|id, _| maps.get(*id).is_some());
-        // Every changed map's picture goes up in one submission: a wall of
-        // maps a server animates changes dozens a second.
-        let mut uploads = Vec::new();
-        let mut staging = Vec::new();
+        // Eternal: every changed map's picture goes up on the next frame's
+        // command buffer, into the texture it already has: a wall of maps a
+        // server animates changes dozens a second, and each change used to
+        // make a new texture and wait for the GPU to finish every frame
+        // queued.
         for (id, data) in maps.iter() {
             if self.decorations.get(&id) != Some(&data.decorations) {
                 self.decorations.insert(id, data.decorations.clone());
@@ -267,36 +270,25 @@ impl MapPipeline {
             }
             let size = MAP_SIZE as u32;
             let pixels = data.rgba();
+            if let Some(picture) = self.pictures.get_mut(&id) {
+                // Frames still in flight finish with the old picture first:
+                // the copy waits on them in queue order.
+                uploads.queue_rewrite(picture.loaded.texture.handle(), pixels, size, size);
+                picture.version = data.version;
+                continue;
+            }
             let texture =
                 rhi::backend::Texture::new(device, &util::sampled_texture_desc("map", size, size));
-            let buffer = rhi::backend::Buffer::with_data(
-                device,
-                "map_staging",
-                &pixels,
-                rhi::BufferUsages::COPY_SRC,
-            );
-            uploads.push(util::PendingImageUpload {
-                staging_buffer: buffer.handle(),
-                staging_size: pixels.len() as u64,
-                image: texture.handle(),
-                width: size,
-                height: size,
-                mip_levels: 1,
-            });
-            staging.push(buffer);
+            uploads.queue_new(texture.handle(), pixels, size, size);
             let set =
                 util::create_texture_group(device, self.tex_layout, texture.handle(), self.sampler);
-            let fresh = Picture {
-                loaded: Loaded { texture, set },
-                version: data.version,
-            };
-            if let Some(old) = self.pictures.insert(id, fresh) {
-                retired.retire(old.loaded.texture, old.loaded.set);
-            }
-        }
-        util::upload_images_batched(device, &uploads);
-        for buffer in staging {
-            buffer.destroy(device);
+            self.pictures.insert(
+                id,
+                Picture {
+                    loaded: Loaded { texture, set },
+                    version: data.version,
+                },
+            );
         }
     }
 

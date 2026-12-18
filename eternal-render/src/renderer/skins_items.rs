@@ -98,8 +98,13 @@ impl Renderer {
     }
 
     pub fn update_player_entity_skin(&mut self, uuid: &uuid::Uuid, skin: &SkinData) {
-        self.entity_renderer
-            .update_player_skin(&self.ctx.device, uuid, skin, &mut self.retired);
+        self.entity_renderer.update_player_skin(
+            &self.ctx.device,
+            uuid,
+            skin,
+            &mut self.retired,
+            &mut self.texture_uploads,
+        );
     }
 
     pub fn remove_player_entity_skin(&mut self, uuid: &uuid::Uuid) {
@@ -113,8 +118,12 @@ impl Renderer {
 
     pub fn update_favicon_atlas(&mut self, favicons: &[(String, Vec<u8>, u32)]) {
         // Eternal: the old atlas is retired, not waited out.
-        self.menu_pipeline
-            .update_favicon_atlas(&self.ctx.device, favicons, &mut self.retired);
+        self.menu_pipeline.update_favicon_atlas(
+            &self.ctx.device,
+            favicons,
+            &mut self.retired,
+            &mut self.texture_uploads,
+        );
     }
 
     /// Holds the skins player head items are drawn with, by head key.
@@ -129,15 +138,21 @@ impl Renderer {
             &self.ctx.device,
             heads.iter().copied(),
             &mut self.retired,
+            &mut self.texture_uploads,
         );
         // Eternal: and so do the heads placed as blocks.
         self.block_entity_pipeline.sync_head_skins(
             &self.ctx.device,
             heads.iter().copied(),
             &mut self.retired,
+            &mut self.texture_uploads,
         );
-        self.gui_item_pipeline
-            .sync_head_skins(&self.ctx.device, heads, &mut self.retired);
+        self.gui_item_pipeline.sync_head_skins(
+            &self.ctx.device,
+            heads,
+            &mut self.retired,
+            &mut self.texture_uploads,
+        );
         if invalidate_cached_items {
             self.gui_item_atlas.invalidate_all();
         }
@@ -344,8 +359,12 @@ impl Renderer {
 
     /// Eternal: uploads the maps that are new or changed.
     pub fn sync_maps(&mut self, maps: &eternal_game::world::map::MapStore) {
-        self.map_pipeline
-            .sync(&self.ctx.device, maps, &mut self.retired);
+        self.map_pipeline.sync(
+            &self.ctx.device,
+            maps,
+            &mut self.retired,
+            &mut self.texture_uploads,
+        );
     }
 
     /// Eternal: whether map `id`'s picture is loaded.

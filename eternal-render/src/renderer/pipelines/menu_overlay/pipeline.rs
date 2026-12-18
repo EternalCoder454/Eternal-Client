@@ -838,6 +838,7 @@ impl MenuOverlayPipeline {
         device: &rhi::backend::Device,
         favicons: &[(String, Vec<u8>, u32)],
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         if favicons.is_empty() {
             return;
@@ -885,11 +886,15 @@ impl MenuOverlayPipeline {
 
         // Eternal: a new atlas and texture set, the old pair freed once no
         // frame in flight reads them, in place of `wait_idle` (which stalled
-        // the frame every time a face or favicon arrived).
-        let old_texture = std::mem::replace(
-            &mut self.favicon.texture,
-            util::create_sampled_texture(device, "favicon_atlas", &pixels, atlas_w, atlas_h),
+        // the frame every time a face or favicon arrived). The pixels go up
+        // on the next frame's command buffer, not by a submit that waits for
+        // the GPU (a skin arriving with the tab list open rebuilds it).
+        let texture = rhi::backend::Texture::new(
+            device,
+            &util::sampled_texture_desc("favicon_atlas", atlas_w, atlas_h),
         );
+        uploads.queue_new(texture.handle(), pixels, atlas_w, atlas_h);
+        let old_texture = std::mem::replace(&mut self.favicon.texture, texture);
         self.geometry.favicon_regions = regions;
         self.favicon_atlas_size = atlas_w;
 

@@ -606,3 +606,288 @@ mod retired_tests {
         assert!(free_at(&retired) - MAX_FRAMES_IN_FLIGHT as u64 > 5);
     }
 }
+
+/// Eternal: texture uploads recorded on the frame's own command buffer, for
+/// textures made or changed during play (skins, heads, maps, the face
+/// atlas). [`upload_image`] submits on its own and waits on a fence, which
+/// holds the CPU until the GPU has finished every frame queued before it:
+/// about a millisecond in a light scene, 5-15 with a shader pack, each time
+/// one arrived.
+///
+/// [`Self::queue_new`] and [`Self::queue_rewrite`] keep the pixels;
+/// [`Self::record`] writes them into this frame's staging buffer and records
+/// the copies before any pass, so a texture made since the last frame is
+/// ready to sample before anything draws with it. Load-time paths keep the
+/// blocking upload, which leaves the texture ready at once.
+///
+/// What a caller owes: a queued texture isn't drawn with outside the frame
+/// that records it (the frame's passes come after the copies), and it is
+/// freed through [`Retired`], which outlasts the next frame, never at once.
+pub struct TextureUploads {
+    pending: Vec<QueuedUpload>,
+    /// Recorded on a frame that hasn't gone to the GPU yet; queued again if
+    /// it never does.
+    recorded: Vec<QueuedUpload>,
+    /// One per frame in flight, grown to the most a frame has staged. A
+    /// frame's buffer is free again once its fence has signalled, as the
+    /// atlas's animation staging is.
+    staging: Vec<Option<rhi::backend::Buffer>>,
+}
+
+/// A whole base level of an RGBA8 texture, waiting for the next frame.
+struct QueuedUpload {
+    image: rhi::backend::TextureHandle,
+    /// The texture's first upload: it holds nothing yet, so its contents may
+    /// be discarded and nothing has sampled it.
+    fresh: bool,
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+/// Eternal: the smallest staging buffer a frame of texture uploads makes:
+/// a few skins' or maps' worth, so the first ones don't grow it one by one.
+const MIN_UPLOAD_STAGING: u64 = 256 << 10;
+
+impl Default for TextureUploads {
+    fn default() -> Self {
+        Self {
+            pending: Vec::new(),
+            recorded: Vec::new(),
+            staging: (0..MAX_FRAMES_IN_FLIGHT).map(|_| None).collect(),
+        }
+    }
+}
+
+impl TextureUploads {
+    /// [`create_sampled_texture`] without the wait: the texture is made now
+    /// and filled by the next frame's [`Self::record`].
+    pub fn create_sampled_texture(
+        &mut self,
+        device: &rhi::backend::Device,
+        label: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> rhi::backend::Texture {
+        let texture =
+            rhi::backend::Texture::new(device, &sampled_texture_desc(label, width, height));
+        self.queue_new(texture.handle(), pixels.to_vec(), width, height);
+        texture
+    }
+
+    /// The first contents of `image`, made with [`sampled_texture_desc`] and
+    /// never uploaded to.
+    pub fn queue_new(
+        &mut self,
+        image: rhi::backend::TextureHandle,
+        pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) {
+        self.push(QueuedUpload {
+            image,
+            fresh: true,
+            pixels,
+            width,
+            height,
+        });
+    }
+
+    /// New contents for the whole of `image`, which earlier frames may be
+    /// sampling: they finish with the old ones first, as the queue runs in
+    /// order.
+    pub fn queue_rewrite(
+        &mut self,
+        image: rhi::backend::TextureHandle,
+        pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) {
+        self.push(QueuedUpload {
+            image,
+            fresh: false,
+            pixels,
+            width,
+            height,
+        });
+    }
+
+    /// Queues `upload`, in place of one still waiting for the same image:
+    /// only the last contents need copying, and one image may not be in two
+    /// layouts in one barrier. A first upload stays first.
+    fn push(&mut self, upload: QueuedUpload) {
+        debug_assert_eq!(upload.pixels.len(), rgba_len(upload.width, upload.height));
+        match self.pending.iter_mut().find(|u| u.image == upload.image) {
+            Some(queued) => {
+                let fresh = queued.fresh || upload.fresh;
+                *queued = upload;
+                queued.fresh = fresh;
+            }
+            None => self.pending.push(upload),
+        }
+    }
+
+    /// Whether anything waits for the next frame.
+    pub fn is_empty(&self) -> bool {
+        self.pending.is_empty() && self.recorded.is_empty()
+    }
+
+    /// Records every queued upload on `encoder`, frame `frame`'s, whose fence
+    /// has been waited on. Runs before the frame's first pass, so whatever
+    /// it draws samples the new contents.
+    pub fn record(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+    ) {
+        self.requeue_recorded();
+        if self.pending.is_empty() {
+            return;
+        }
+        let bytes: u64 = self.pending.iter().map(|u| u.pixels.len() as u64).sum();
+        let frames = self.staging.len();
+        let slot = &mut self.staging[frame % frames];
+        if slot.as_ref().is_none_or(|buffer| buffer.size() < bytes) {
+            // This frame's fence has signalled, so its buffer is idle.
+            if let Some(old) = slot.take() {
+                old.destroy(device);
+            }
+            match rhi::backend::Buffer::try_new(
+                device,
+                "texture_upload_staging",
+                bytes.next_power_of_two().max(MIN_UPLOAD_STAGING),
+                rhi::BufferUsages::COPY_SRC,
+                rhi::MemoryLocation::Host,
+            ) {
+                Ok(buffer) => *slot = Some(buffer),
+                Err(error) => {
+                    // Kept for the next frame; what it fills draws blank
+                    // until then rather than crashing the game.
+                    tracing::warn!("texture uploads wait a frame: {error}");
+                    return;
+                }
+            }
+        }
+        let Some(staging) = slot.as_mut() else {
+            return;
+        };
+        let transition = |upload: &QueuedUpload, from, to| rhi::backend::TextureTransition {
+            texture: upload.image,
+            range: rhi::TextureRange::BASE,
+            from,
+            to,
+        };
+        let to_copy: Vec<_> = self
+            .pending
+            .iter()
+            .map(|upload| {
+                let from = if upload.fresh {
+                    rhi::TextureUse::Undefined
+                } else {
+                    rhi::TextureUse::ShaderRead
+                };
+                transition(upload, from, rhi::TextureUse::CopyDst)
+            })
+            .collect();
+        encoder.transition_textures(&to_copy);
+        let mut offset = 0usize;
+        for upload in &self.pending {
+            staging.write_at(offset, &upload.pixels);
+            encoder.copy_buffer_to_texture(
+                staging.handle(),
+                upload.image,
+                &[rhi::TexelCopy {
+                    buffer_offset: offset as u64,
+                    mip_level: 0,
+                    layer: 0,
+                    origin: [0, 0],
+                    width: upload.width,
+                    height: upload.height,
+                }],
+            );
+            // RGBA8 rows: every offset stays a multiple of the texel size.
+            offset += upload.pixels.len();
+        }
+        let to_read: Vec<_> = self
+            .pending
+            .iter()
+            .map(|upload| {
+                transition(
+                    upload,
+                    rhi::TextureUse::CopyDst,
+                    rhi::TextureUse::ShaderRead,
+                )
+            })
+            .collect();
+        encoder.transition_textures(&to_read);
+        self.recorded = std::mem::take(&mut self.pending);
+    }
+
+    /// A frame that recorded copies and never went out: they go again,
+    /// before what was queued since.
+    fn requeue_recorded(&mut self) {
+        if self.recorded.is_empty() {
+            return;
+        }
+        let newer = std::mem::replace(&mut self.pending, std::mem::take(&mut self.recorded));
+        for upload in newer {
+            self.push(upload);
+        }
+    }
+
+    /// The frame that recorded the copies went to the GPU.
+    pub fn submitted(&mut self) {
+        self.recorded.clear();
+    }
+
+    /// Frees the staging buffers, once the GPU is idle. What was still
+    /// queued is dropped with them.
+    pub fn destroy(&mut self, device: &rhi::backend::Device) {
+        self.pending.clear();
+        self.recorded.clear();
+        for buffer in self.staging.iter_mut().filter_map(Option::take) {
+            buffer.destroy(device);
+        }
+    }
+}
+
+#[cfg(test)]
+mod texture_upload_tests {
+    use super::*;
+
+    /// A texture rewritten before its first upload was recorded uploads once,
+    /// with the last pixels, still from nothing.
+    #[test]
+    fn a_rewrite_joins_the_upload_waiting() {
+        let mut uploads = TextureUploads::default();
+        let image = rhi::backend::TextureHandle::default();
+        uploads.queue_new(image, vec![1; rgba_len(2, 2)], 2, 2);
+        uploads.queue_rewrite(image, vec![2; rgba_len(2, 2)], 2, 2);
+        assert_eq!(uploads.pending.len(), 1);
+        assert!(uploads.pending[0].fresh);
+        assert_eq!(uploads.pending[0].pixels[0], 2);
+    }
+
+    /// Copies a frame recorded but never submitted go again, merged with what
+    /// was queued since.
+    #[test]
+    fn unsubmitted_copies_are_queued_again() {
+        let mut uploads = TextureUploads::default();
+        let image = rhi::backend::TextureHandle::default();
+        uploads.recorded.push(QueuedUpload {
+            image,
+            fresh: true,
+            pixels: vec![1; 4],
+            width: 1,
+            height: 1,
+        });
+        uploads.queue_rewrite(image, vec![3; 4], 1, 1);
+        uploads.requeue_recorded();
+        assert_eq!(uploads.pending.len(), 1);
+        assert!(uploads.pending[0].fresh);
+        assert_eq!(uploads.pending[0].pixels[0], 3);
+        assert!(!uploads.is_empty());
+    }
+}

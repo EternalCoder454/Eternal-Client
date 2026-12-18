@@ -122,6 +122,10 @@ impl Renderer {
         if let Some(timer) = &mut self.gpu_timer {
             timer.begin_frame(&encoder, frame);
         }
+        // Eternal: skins, heads, maps and faces queued since the last frame,
+        // before any pass that samples them.
+        self.texture_uploads
+            .record(&self.ctx.device, &encoder, frame);
         self.atlas.record_animation_upload(&encoder, frame);
         // Eternal: custom animations of entity and other standalone textures.
         custom_anim::record_standalone(&encoder, frame);
@@ -1302,6 +1306,7 @@ impl Renderer {
             self.frames
                 .submit_and_present(encoder, &self.ctx, &self.swapchain, image_index)?;
         self.retired.submitted();
+        self.texture_uploads.submitted();
         if let Some(timer) = &mut self.gpu_timer {
             timer.submitted(frame);
         }

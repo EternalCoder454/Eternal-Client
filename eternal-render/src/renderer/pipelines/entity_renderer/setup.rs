@@ -277,13 +277,16 @@ impl EntityRenderer {
         uuid: &uuid::Uuid,
         skin: &eternal_game::player::skin::SkinData,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         if !self.player_skins.contains_key(uuid) && self.player_skins.len() >= MAX_PLAYER_SKINS {
             tracing::warn!("Player skin cache full; keeping fallback texture for {uuid}");
             return;
         }
 
-        let texture = util::create_sampled_texture(
+        // Eternal: filled on the next frame's command buffer, not by a
+        // submit that waits for the GPU; up to three textures a skin.
+        let texture = uploads.create_sampled_texture(
             device,
             "player_skin_texture",
             &skin.pixels,
@@ -297,9 +300,9 @@ impl EntityRenderer {
             self.texture_sampler,
         );
 
-        let extra = |image: &Option<eternal_game::player::skin::CapeImage>, label| {
+        let mut extra = |image: &Option<eternal_game::player::skin::CapeImage>, label| {
             image.as_ref().map(|image| {
-                let texture = util::create_sampled_texture(
+                let texture = uploads.create_sampled_texture(
                     device,
                     label,
                     &image.pixels,

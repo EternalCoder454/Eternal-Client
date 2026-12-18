@@ -997,12 +997,14 @@ impl BlockEntityPipeline {
         device: &rhi::backend::Device,
         heads: impl IntoIterator<Item = (&'a str, &'a [u8])>,
         retired: &mut util::Retired,
+        uploads: &mut util::TextureUploads,
     ) {
         let mut wanted = std::collections::HashSet::new();
         for (key, pixels) in heads {
             wanted.insert(key);
             if !self.head_skins.contains_key(key) {
-                let texture = util::create_sampled_texture(device, "head_skin", pixels, 64, 64);
+                // Eternal: filled on the next frame, without a GPU wait.
+                let texture = uploads.create_sampled_texture(device, "head_skin", pixels, 64, 64);
                 let set = util::create_texture_group(
                     device,
                     self.texture_layout,
