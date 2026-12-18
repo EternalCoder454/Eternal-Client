@@ -247,6 +247,8 @@ pub struct TextureAtlas {
     /// Per frame in flight, room for every animated sprite's levels at once;
     /// empty when nothing animates.
     animation_staging: Vec<rhi::backend::Buffer>,
+    /// Eternal: the frames of sprites shown without mixing, in video memory.
+    frame_bank: Option<FrameBank>,
     /// Eternal: resource packs' custom animations of block-atlas sprites.
     custom_anim: Vec<crate::custom_anim::Target>,
     /// Eternal: LabPBR normal (`_n`) and specular (`_s`) atlases with the
@@ -533,6 +535,158 @@ struct AnimatedSprite {
     premix_done: usize,
     /// Eternal: waiting in the atlas's upload queue.
     queued: bool,
+    /// Eternal: where its frames are in the atlas's [`FrameBank`]; its
+    /// `animation.pixels` are empty then.
+    bank: Option<BankSlot>,
+}
+
+/// Eternal: a sprite's frames in the [`FrameBank`]: every unique frame in
+/// `animation.pixels` order from `offset`, each frame's levels one after
+/// another, padded as they are uploaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BankSlot {
+    offset: u64,
+    levels: u32,
+}
+
+/// Eternal: the most a frame's padding may grow it, as a fraction, for the
+/// sprite to go in the [`FrameBank`]. A mipped 16x16 sprite's 16 texel
+/// border makes it 9 times its size and a 32x32 one's 4: those keep their
+/// frames in RAM and are padded as they're uploaded. Unmipped sprites (a
+/// one texel border) and mipped ones of 64x64 and up fit.
+const BANK_MAX_PADDED: (u64, u64) = (9, 4);
+
+/// Eternal: the frames of the non-interpolated animated sprites, padded, in
+/// one device-local buffer that a frame change copies from into the atlas.
+/// They were kept in RAM for the whole session (34 MB of a server pack's)
+/// and padded and staged on the CPU at each change. Vanilla keeps animated
+/// sprites' frames on the GPU too and draws them into the atlas
+/// (`animate_sprite.vsh`).
+struct FrameBank {
+    buffer: rhi::backend::Buffer,
+    bytes: u64,
+    /// The frames, until a frame that copied them into `buffer` has gone to
+    /// the GPU and every frame in flight with it has finished.
+    staging: Option<rhi::backend::Buffer>,
+    /// The copy into `buffer` went out with a submitted frame.
+    filled: bool,
+    /// The frame being recorded copies `staging` into `buffer`.
+    fill_recorded: bool,
+    /// Submitted frames left before `staging` is freed.
+    staging_frames_left: u32,
+}
+
+impl FrameBank {
+    /// Moves the frames of every sprite of `animated` that
+    /// [`AnimatedSprite::bankable`] into a bank. `None`, leaving every sprite
+    /// on the CPU path, when none qualifies or the memory can't be had.
+    fn new(device: &rhi::backend::Device, animated: &mut [AnimatedSprite]) -> Option<Self> {
+        let mut bytes = 0u64;
+        let mut slots = Vec::new();
+        for (i, sprite) in animated.iter().enumerate() {
+            if sprite.bankable() {
+                slots.push((i, bytes));
+                bytes += sprite.frame_bytes() * sprite.animation.pixels.len() as u64;
+            }
+        }
+        if bytes == 0 {
+            return None;
+        }
+        // Their own memory, which goes back to the driver when freed.
+        let buffer = match rhi::backend::Buffer::try_dedicated(
+            device,
+            "atlas_frame_bank",
+            bytes,
+            rhi::BufferUsages::COPY_SRC | rhi::BufferUsages::COPY_DST,
+            rhi::MemoryLocation::Device,
+        ) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                tracing::warn!("Atlas: animation frames stay in RAM: {error}");
+                return None;
+            }
+        };
+        let mut staging = match rhi::backend::Buffer::try_dedicated(
+            device,
+            "atlas_frame_bank_staging",
+            bytes,
+            rhi::BufferUsages::COPY_SRC,
+            rhi::MemoryLocation::Host,
+        ) {
+            Ok(staging) => staging,
+            Err(error) => {
+                buffer.destroy(device);
+                tracing::warn!("Atlas: animation frames stay in RAM: {error}");
+                return None;
+            }
+        };
+        for (i, offset) in slots {
+            let sprite = &mut animated[i];
+            let mut at = offset as usize;
+            sprite.write_frames(|pixels| {
+                staging.write_at(at, pixels);
+                at += pixels.len();
+            });
+            let levels = sprite.levels();
+            sprite.bank = Some(BankSlot { offset, levels });
+            sprite.animation.pixels = Vec::new();
+        }
+        Some(Self {
+            buffer,
+            bytes,
+            staging: Some(staging),
+            filled: false,
+            fill_recorded: false,
+            staging_frames_left: 0,
+        })
+    }
+
+    /// Copies the frames into the bank, before any copy reads them, until a
+    /// frame that did so has been submitted: a frame given up after
+    /// recording leaves the bank unfilled.
+    fn record_fill(&mut self, encoder: &rhi::backend::CommandEncoder) {
+        if self.filled {
+            return;
+        }
+        let Some(staging) = &self.staging else {
+            return;
+        };
+        encoder.copy_buffer(
+            staging.handle(),
+            self.buffer.handle(),
+            &[rhi::BufferCopy::from_start(self.bytes)],
+        );
+        encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::CopySrc);
+        self.fill_recorded = true;
+    }
+
+    /// A frame went to the GPU: the fill it held is done once
+    /// `MAX_FRAMES_IN_FLIGHT` more have (one to spare), as
+    /// [`util::Retired`] waits.
+    fn submitted(&mut self, device: &rhi::backend::Device) {
+        if std::mem::take(&mut self.fill_recorded) {
+            self.filled = true;
+            self.staging_frames_left = crate::MAX_FRAMES_IN_FLIGHT as u32 + 1;
+            return;
+        }
+        if !self.filled || self.staging.is_none() {
+            return;
+        }
+        self.staging_frames_left = self.staging_frames_left.saturating_sub(1);
+        if self.staging_frames_left == 0
+            && let Some(staging) = self.staging.take()
+        {
+            staging.destroy(device);
+        }
+    }
+
+    /// Frees the bank, once the GPU is idle.
+    fn destroy(self, device: &rhi::backend::Device) {
+        if let Some(staging) = self.staging {
+            staging.destroy(device);
+        }
+        self.buffer.destroy(device);
+    }
 }
 
 impl AnimatedSprite {
@@ -553,26 +707,84 @@ impl AnimatedSprite {
     }
 
     fn levels(&self) -> u32 {
-        self.animation.pixels[0].len() as u32
+        match self.bank {
+            Some(bank) => bank.levels,
+            None => self.animation.pixels[0].len() as u32,
+        }
     }
 
     /// Level `level` as vanilla's `drawToAtlas` writes it: the shown frame, or
-    /// mixed toward the next one by the frame's progress.
+    /// mixed toward the next one by the frame's progress. Not for a sprite in
+    /// the [`FrameBank`], whose frames left RAM.
     fn level_pixels<'a>(&'a self, level: usize, scratch: &'a mut Vec<u8>) -> &'a [u8] {
         let frames = &self.animation.frames;
         let current = &self.animation.pixels[frames[self.frame].0][level];
         if !self.animation.interpolate {
-            if self.pad == 0 {
-                return current;
-            }
-            self.pad_level(current, level, scratch);
-            return scratch;
+            return self.padded_level(current, level, scratch);
         }
         if self.premix_for == Some((self.frame, self.sub_frame)) && level < self.premix_done {
             return &self.premix[level];
         }
         self.mix_level(self.frame, self.sub_frame, level, scratch);
         scratch
+    }
+
+    /// Eternal: `pixels`, level `level` of a frame, as it is uploaded.
+    fn padded_level<'a>(
+        &self,
+        pixels: &'a [u8],
+        level: usize,
+        scratch: &'a mut Vec<u8>,
+    ) -> &'a [u8] {
+        if self.pad == 0 {
+            return pixels;
+        }
+        self.pad_level(pixels, level, scratch);
+        scratch
+    }
+
+    /// Eternal: whether its frames go in the [`FrameBank`]: shown as they
+    /// are rather than mixed on the CPU, and grown by their padding no more
+    /// than [`BANK_MAX_PADDED`].
+    fn bankable(&self) -> bool {
+        let unpadded = u64::from(self.width - 2 * self.pad) * u64::from(self.height - 2 * self.pad);
+        let padded = u64::from(self.width) * u64::from(self.height);
+        let (most, per) = BANK_MAX_PADDED;
+        !self.animation.interpolate && padded * per <= unpadded * most
+    }
+
+    /// Eternal: the bytes of one frame's levels, padded.
+    fn frame_bytes(&self) -> u64 {
+        self.level_offset(self.levels())
+    }
+
+    /// Eternal: where level `level` starts in a padded frame's levels.
+    fn level_offset(&self, level: u32) -> u64 {
+        (0..level)
+            .map(|level| util::rgba_len(self.width >> level, self.height >> level) as u64)
+            .sum()
+    }
+
+    /// Eternal: where level `level` of the shown frame is in the bank.
+    fn bank_offset(&self, bank: BankSlot, level: u32) -> u64 {
+        let slot = self.animation.frames[self.frame].0 as u64;
+        bank.offset + slot * self.frame_bytes() + self.level_offset(level)
+    }
+
+    /// Eternal: every unique frame's levels in [`BankSlot`] order, padded as
+    /// [`Self::level_pixels`] uploads them.
+    fn write_frames(&self, mut write: impl FnMut(&[u8])) {
+        let mut scratch = Vec::new();
+        for frame in &self.animation.pixels {
+            for (level, pixels) in frame.iter().enumerate() {
+                let padded = self.padded_level(pixels, level, &mut scratch);
+                debug_assert_eq!(
+                    padded.len(),
+                    util::rgba_len(self.width >> level, self.height >> level)
+                );
+                write(padded);
+            }
+        }
     }
 
     /// Eternal: `pixels`, level `level` of a frame, with its padding.
@@ -1259,7 +1471,7 @@ impl TextureAtlas {
             },
         )?;
 
-        let animated: Vec<AnimatedSprite> = sources
+        let mut animated: Vec<AnimatedSprite> = sources
             .into_iter()
             .filter_map(|source| {
                 let (x, y) = (*placements.get(source.name.as_str())?)?;
@@ -1286,12 +1498,17 @@ impl TextureAtlas {
                     premix_for: None,
                     premix_done: 0,
                     queued: false,
+                    bank: None,
                 })
             })
             .collect();
-        // Every level of every sprite, padded as uploaded.
+        // Eternal: the frames shown unmixed go to video memory, filled by the
+        // first frame recorded, as the other animations' uploads are.
+        let frame_bank = FrameBank::new(device, &mut animated);
+        // Every level of every sprite left on the CPU, padded as uploaded.
         let staging_bytes: usize = animated
             .iter()
+            .filter(|sprite| sprite.bank.is_none())
             .flat_map(|sprite| {
                 (0..sprite.levels())
                     .map(|level| util::rgba_len(sprite.width >> level, sprite.height >> level))
@@ -1301,7 +1518,7 @@ impl TextureAtlas {
             target.init_gpu(device);
         }
         crate::custom_anim::install(custom_anim_defs);
-        let animation_staging = if animated.is_empty() {
+        let animation_staging = if staging_bytes == 0 {
             Vec::new()
         } else {
             util::create_per_frame_host_buffers(
@@ -1313,9 +1530,14 @@ impl TextureAtlas {
         };
 
         tracing::info!(
-            "Atlas built: {atlas_size}x{atlas_height}, mip level {mip_level}, {} regions, {} animated",
+            "Atlas built: {atlas_size}x{atlas_height}, mip level {mip_level}, {} regions, {} animated ({} with frames in video memory, {:.1} MB)",
             uv_map.regions.len(),
-            animated.len()
+            animated.len(),
+            animated
+                .iter()
+                .filter(|sprite| sprite.bank.is_some())
+                .count(),
+            frame_bank.as_ref().map_or(0, |bank| bank.bytes) as f64 / (1 << 20) as f64,
         );
 
         Ok(Self {
@@ -1334,6 +1556,7 @@ impl TextureAtlas {
             upload_queue: std::collections::VecDeque::new(),
             uploads_per_frame: usize::MAX,
             animation_staging,
+            frame_bank,
             custom_anim,
             pbr,
             pbr_plan,
@@ -1415,6 +1638,10 @@ impl TextureAtlas {
         encoder: &rhi::backend::CommandEncoder,
         frame: usize,
     ) {
+        // Eternal: the frame bank filled before any copy below reads it.
+        if let Some(bank) = &mut self.frame_bank {
+            bank.record_fill(encoder);
+        }
         // Eternal: custom animations.
         crate::custom_anim::record_atlas(
             &mut self.custom_anim,
@@ -1448,33 +1675,40 @@ impl TextureAtlas {
                 return;
             }
         }
-        let Some(staging) = self.animation_staging.get_mut(frame) else {
-            return;
-        };
+        // Eternal: a sprite in the frame bank copies from it; the others are
+        // staged.
+        let mut staging = self.animation_staging.get_mut(frame);
         let mut copies = Vec::new();
+        let mut bank_copies = Vec::new();
         let mut offset = 0;
         let mut scratch = Vec::new();
-        while copies.len() < self.uploads_per_frame
+        while copies.len() + bank_copies.len() < self.uploads_per_frame
             && let Some(i) = self.upload_queue.pop_front()
         {
             let sprite = &mut self.animated[i];
             sprite.queued = false;
             sprite.dirty = false;
+            let sprite = &*sprite;
             for level in 0..sprite.levels() {
-                let pixels = sprite.level_pixels(level as usize, &mut scratch);
-                staging.write_at(offset, pixels);
-                copies.push(rhi::TexelCopy {
-                    buffer_offset: offset as u64,
+                let region = |buffer_offset| rhi::TexelCopy {
+                    buffer_offset,
                     mip_level: level,
                     layer: 0,
                     origin: [sprite.x >> level, sprite.y >> level],
                     width: sprite.width >> level,
                     height: sprite.height >> level,
-                });
-                offset += pixels.len();
+                };
+                if let Some(bank) = sprite.bank {
+                    bank_copies.push(region(sprite.bank_offset(bank, level)));
+                } else if let Some(staging) = staging.as_deref_mut() {
+                    let pixels = sprite.level_pixels(level as usize, &mut scratch);
+                    staging.write_at(offset, pixels);
+                    copies.push(region(offset as u64));
+                    offset += pixels.len();
+                }
             }
         }
-        if copies.is_empty() {
+        if copies.is_empty() && bank_copies.is_empty() {
             return;
         }
         let transition = |from, to| rhi::backend::TextureTransition {
@@ -1490,11 +1724,32 @@ impl TextureAtlas {
             rhi::TextureUse::ShaderRead,
             rhi::TextureUse::CopyDst,
         )]);
-        encoder.copy_buffer_to_texture(staging.handle(), self.texture.handle(), &copies);
+        if let Some(staging) = staging
+            && !copies.is_empty()
+        {
+            encoder.copy_buffer_to_texture(staging.handle(), self.texture.handle(), &copies);
+        }
+        if let Some(bank) = &self.frame_bank
+            && !bank_copies.is_empty()
+        {
+            encoder.copy_buffer_to_texture(
+                bank.buffer.handle(),
+                self.texture.handle(),
+                &bank_copies,
+            );
+        }
         encoder.transition_textures(&[transition(
             rhi::TextureUse::CopyDst,
             rhi::TextureUse::ShaderRead,
         )]);
+    }
+
+    /// Eternal: the frame that ran the last [`Self::record_animation_upload`]
+    /// went to the GPU. Frees the frame bank's staging once it is done with.
+    pub fn submitted(&mut self, device: &rhi::backend::Device) {
+        if let Some(bank) = &mut self.frame_bank {
+            bank.submitted(device);
+        }
     }
 
     /// The CPU half of [`Self::build`]: loads and packs every sprite into the
@@ -1726,6 +1981,9 @@ impl TextureAtlas {
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.animation_staging);
+        if let Some(bank) = self.frame_bank.take() {
+            bank.destroy(device);
+        }
         for target in &mut self.custom_anim {
             target.destroy(device);
         }
@@ -2977,7 +3235,64 @@ mod tests {
             premix_for: None,
             premix_done: 0,
             queued: false,
+            bank: None,
         }
+    }
+
+    /// Eternal: what the frame bank holds for a frame is what the CPU path
+    /// uploads for it, at every level.
+    #[test]
+    fn banked_frames_are_the_uploaded_levels() {
+        // A 4x4 sprite with a 2 texel border, two levels, three frames.
+        let frame = |n: u8| -> Vec<Vec<u8>> {
+            vec![
+                (0..util::rgba_len(4, 4) as u8)
+                    .map(|i| n * 80 + i)
+                    .collect(),
+                (0..util::rgba_len(2, 2) as u8)
+                    .map(|i| n * 80 + 64 + i)
+                    .collect(),
+            ]
+        };
+        let mut sprite = animated_sprite(vec![(0, 1), (2, 2), (1, 1), (2, 1)], false);
+        (sprite.width, sprite.height, sprite.pad) = (8, 8, 2);
+        sprite.animation.pixels = vec![frame(0), frame(1), frame(2)];
+        let mut bank = vec![0xAB; 7];
+        sprite.write_frames(|pixels| bank.extend_from_slice(pixels));
+        let slot = BankSlot {
+            offset: 7,
+            levels: sprite.levels(),
+        };
+        assert_eq!(slot.levels, 2);
+        assert_eq!(bank.len() as u64, 7 + 3 * sprite.frame_bytes());
+        let mut scratch = Vec::new();
+        for _ in 0..10 {
+            for level in 0..slot.levels {
+                let at = sprite.bank_offset(slot, level) as usize;
+                let uploaded = sprite.level_pixels(level as usize, &mut scratch).to_vec();
+                assert_eq!(&bank[at..at + uploaded.len()], &uploaded[..]);
+            }
+            sprite.tick();
+        }
+    }
+
+    /// Eternal: only unmixed sprites whose padding grows them at most 9/4
+    /// go in the frame bank.
+    #[test]
+    fn bankable_sprites_are_unmixed_and_lightly_padded() {
+        let bankable = |(width, height, pad): (u32, u32, u32), interpolate: bool| {
+            let mut sprite = animated_sprite(vec![(0, 1), (1, 1)], interpolate);
+            (sprite.width, sprite.height, sprite.pad) = (width, height, pad);
+            sprite.bankable()
+        };
+        // Unmipped 16x16, one texel border.
+        assert!(bankable((18, 18, 1), false));
+        assert!(!bankable((18, 18, 1), true));
+        // Mipped 16x16 and 32x32 with a 16 texel border: 9 and 4 times.
+        assert!(!bankable((48, 48, 16), false));
+        assert!(!bankable((64, 64, 16), false));
+        // Mipped 64x64: 9/4.
+        assert!(bankable((96, 96, 16), false));
     }
 
     #[test]

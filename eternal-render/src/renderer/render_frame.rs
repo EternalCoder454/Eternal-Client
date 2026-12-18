@@ -1320,6 +1320,7 @@ impl Renderer {
                 .submit_and_present(encoder, &self.ctx, &self.swapchain, image_index)?;
         self.retired.submitted();
         self.texture_uploads.submitted();
+        self.atlas.submitted(&self.ctx.device);
         if let Some(timer) = &mut self.gpu_timer {
             timer.submitted(frame);
         }
