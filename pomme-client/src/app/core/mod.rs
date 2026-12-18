@@ -77,7 +77,7 @@ pub use skins::*;
 mod entities;
 #[allow(unused_imports)]
 pub use entities::*;
-mod server_packs;
+pub(crate) mod server_packs;
 #[allow(unused_imports)]
 pub use server_packs::*;
 mod network;

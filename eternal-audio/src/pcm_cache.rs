@@ -10,8 +10,11 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// Decoded PCM kept, in bytes, before the least recently used goes.
-pub const BUDGET_BYTES: usize = 48 << 20;
+/// Decoded PCM kept, in bytes, before the least recently used goes. Eternal:
+/// 16 MB holds every effect a normal scene plays (a second of 16-bit mono
+/// is 88 KB); a sound evicted and played again is decoded on the sound
+/// thread, never the frame's.
+pub const BUDGET_BYTES: usize = 16 << 20;
 
 struct Entry<V> {
     value: Rc<V>,

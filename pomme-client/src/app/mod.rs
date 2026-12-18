@@ -253,6 +253,9 @@ fn leave_world(
     core.audio.stop_all_sounds();
     core.return_to_menu(&mut gfx);
     core.carried_ticks = 0;
+    // Eternal: the world's driver and sound memory is freed over the next
+    // frames; hand glibc's share back once it has been.
+    core::server_packs::trim_c_heap(std::time::Duration::from_secs(5));
 
     match world {
         Some(world) => {

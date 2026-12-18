@@ -43,6 +43,7 @@ impl AppCore {
             "Resource swap: {:.0} ms on the main thread ({assets_ms:.0} ms assets)",
             started.elapsed().as_secs_f32() * 1000.0
         );
+        trim_c_heap(std::time::Duration::ZERO);
     }
 
     pub(super) fn clear_server_ui(&mut self, game: &mut GameState, renderer: &mut Renderer) {
@@ -452,5 +453,30 @@ impl AppCore {
         if std::mem::take(&mut self.menu.reload_fonts) {
             renderer.reload_fonts(self.font_sources());
         }
+    }
+}
+
+/// Eternal: hands the free memory glibc's malloc holds back to the system,
+/// on a thread of its own. The game's own allocations go through mimalloc,
+/// which returns freed memory by itself; the graphics driver and OpenAL
+/// allocate through glibc, which keeps what a resource reload freed until
+/// told. Linux with glibc only; elsewhere the C heap returns memory itself
+/// or the call doesn't exist. `after`: how long to wait first, for frees
+/// that land after the caller returns.
+pub(crate) fn trim_c_heap(after: std::time::Duration) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        let _ = std::thread::Builder::new()
+            .name("malloc-trim".to_owned())
+            // SAFETY (below): glibc's malloc_trim takes no pointers and is
+            // safe to call from any thread at any time.
+            .spawn(move || {
+                std::thread::sleep(after);
+                // SAFETY: as above.
+                unsafe { malloc_trim(0) };
+            });
     }
 }
