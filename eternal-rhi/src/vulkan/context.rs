@@ -85,6 +85,11 @@ const VK_ENGINE_VERSION: u32 = vk::make_api_version(0, 0, 1, 0);
 // 1.2 is the highest feature set used; requesting higher makes injected layers
 // (e.g. VK_LAYER_OBS_HOOK, capped at 1.3) warn about a version mismatch.
 const VK_API_VERSION: u32 = vk::API_VERSION_1_2;
+/// Eternal: the oldest device taken. Everything 1.2 adds is optional here
+/// (indirect count, timeline semaphores, pack SPIR-V 1.5), so 1.1 drivers
+/// (pre-2020 Intel laptop drivers, NVIDIA before 450, old Mesa) draw on the
+/// GPU instead of falling to the CPU driver.
+const VK_MIN_DEVICE_VERSION: u32 = vk::API_VERSION_1_1;
 
 #[cfg(debug_assertions)]
 const VALIDATION_LAYERS: &[&CStr] = &[c"VK_LAYER_KHRONOS_validation"];
@@ -117,6 +122,9 @@ pub struct Context {
 
     pub gpu_name: String,
     pub api_version: String,
+    /// Eternal: whether the device has Vulkan 1.2 (packs compile for 1.1
+    /// otherwise).
+    pub vulkan_1_2: bool,
     /// Eternal: the vendor paths this GPU takes ([`super::gpu_profile`]).
     pub gpu_profile: super::gpu_profile::GpuProfile,
     /// Eternal: F3's vendor row: the vendor and the profile's paths.
@@ -613,6 +621,9 @@ impl Context {
             ),
             gpu_profile,
             api_version,
+            // `ETERNAL_TEST_VULKAN_1_1` (tests): as on a 1.1 device.
+            vulkan_1_2: physical_device.get_properties().api_version >= vk::API_VERSION_1_2
+                && std::env::var_os("ETERNAL_TEST_VULKAN_1_1").is_none(),
         })
     }
 
@@ -915,7 +926,7 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
             .into_iter()
             .find_map(|pd| {
                 let properties = pd.get_properties();
-                if properties.api_version < VK_API_VERSION
+                if properties.api_version < VK_MIN_DEVICE_VERSION
                     || !supports_extensions(&pd, DEVICE_EXTENSIONS)
                     // Dozen on Windows' software Direct3D 12 adapter
                     // (Microsoft's vendor id) fails later, on a shader;
@@ -930,7 +941,7 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
                 })?;
                 Some((pd, family as u32))
             })
-            .ok_or("no GPU with Vulkan 1.2 and a swapchain (Dozen: on a real GPU)")?;
+            .ok_or("no GPU with Vulkan 1.1 and a swapchain (Dozen: on a real GPU)")?;
         let priority = 1.0f32;
         let queue = vk::DeviceQueueCreateInfo {
             queue_family_index: family,
@@ -972,8 +983,8 @@ fn pick_physical_device(
             let (gf, pf) = find_queue_families(&pd, surface)?;
             let props = pd.get_properties();
             // The chunk pass indexes each section's meta by `firstInstance`.
-            let missing = if props.api_version < VK_API_VERSION {
-                Some("Vulkan 1.2")
+            let missing = if props.api_version < VK_MIN_DEVICE_VERSION {
+                Some("Vulkan 1.1")
             } else if !supports_extensions(&pd, DEVICE_EXTENSIONS) {
                 Some("a required extension")
             } else if pd.get_features().draw_indirect_first_instance != vk::TRUE {

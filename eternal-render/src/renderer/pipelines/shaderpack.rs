@@ -772,7 +772,14 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
         "RG16" if narrow(F::Rg16Unorm) => F::Rg16Unorm,
         "R8_SNORM" if narrow(F::R8Snorm) => F::R8Snorm,
         "RG8_SNORM" if narrow(F::Rg8Snorm) => F::Rg8Snorm,
-        "RGBA16" | "RGB16" | "RGBA12" | "RGB12" | "RG16" | "R16" => F::Rgba16Unorm,
+        "RGBA16" | "RGB16" | "RGBA12" | "RGB12" | "RG16" | "R16"
+            if rhi::backend::color_renderable(F::Rgba16Unorm) =>
+        {
+            F::Rgba16Unorm
+        }
+        // Eternal: where the device can't draw into unorm16, half floats
+        // hold the same 0..1 range (slightly coarser near 1).
+        "RGBA16" | "RGB16" | "RGBA12" | "RGB12" | "RG16" | "R16" => F::Rgba16Float,
         "RGB10_A2" => F::Rgb10a2Unorm,
         "R16F" | "R8_SNORM" | "R16_SNORM" => F::R16Float,
         "RG16F" | "RG8_SNORM" | "RG16_SNORM" => F::Rg16Float,
@@ -785,7 +792,8 @@ fn buffer_format(name: Option<&str>) -> rhi::TextureFormat {
         "R32F" => F::R32Float,
         "RG32F" => F::Rg32Float,
         "RGBA32F" | "RGB32F" => F::Rgba32Float,
-        "R11F_G11F_B10F" => F::Rg11b10Float,
+        "R11F_G11F_B10F" if rhi::backend::color_renderable(F::Rg11b10Float) => F::Rg11b10Float,
+        "R11F_G11F_B10F" => F::Rgba16Float,
         // Eternal: integer buffers; the narrower signed ones widen.
         "R8UI" => F::R8Uint,
         "RG8UI" => F::Rg8Uint,

@@ -46,8 +46,21 @@ pub fn compile(stage: ShaderStage, source: &str) -> Result<Vec<u32>, CompileErro
 /// The macro the polyfills that only naga needs are hidden behind.
 pub const GLSLANG_MACRO: &str = "POMME_GLSLANG";
 
-/// Compiles with glslang (Vulkan 1.2, SPIR-V 1.5). Packs draw in OpenGL's
-/// orientation, which glslang leaves as written, as naga is told to.
+/// Eternal: set when the device has only Vulkan 1.1, which can't load
+/// SPIR-V 1.5; packs then compile for 1.1 (SPIR-V 1.3).
+static VULKAN_1_1_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: the device's Vulkan version, set once it's chosen.
+pub fn set_device_vulkan_1_2(has_1_2: bool) {
+    if !has_1_2 {
+        tracing::info!("Vulkan 1.1 device: shader packs compile for SPIR-V 1.3");
+    }
+    VULKAN_1_1_ONLY.store(!has_1_2, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Compiles with glslang (Vulkan 1.2, SPIR-V 1.5; 1.1 and 1.3 on an older
+/// device). Packs draw in OpenGL's orientation, which glslang leaves as
+/// written, as naga is told to.
 pub fn compile_glslang(stage: ShaderStage, source: &str) -> Result<Vec<u32>, String> {
     use glslang::{
         Compiler, CompilerOptions, ShaderInput, ShaderSource, SpirvVersion, Target, VulkanVersion,
@@ -59,9 +72,16 @@ pub fn compile_glslang(stage: ShaderStage, source: &str) -> Result<Vec<u32>, Str
         ShaderStage::Compute => glslang::ShaderStage::Compute,
     };
     let options = CompilerOptions {
-        target: Target::Vulkan {
-            version: VulkanVersion::Vulkan1_2,
-            spirv_version: SpirvVersion::SPIRV1_5,
+        target: if VULKAN_1_1_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+            Target::Vulkan {
+                version: VulkanVersion::Vulkan1_1,
+                spirv_version: SpirvVersion::SPIRV1_3,
+            }
+        } else {
+            Target::Vulkan {
+                version: VulkanVersion::Vulkan1_2,
+                spirv_version: SpirvVersion::SPIRV1_5,
+            }
         },
         ..CompilerOptions::default()
     };

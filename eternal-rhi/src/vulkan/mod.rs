@@ -1066,12 +1066,16 @@ static RENDERABLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 /// Eternal: the colour formats Vulkan doesn't promise to render to, which
 /// shader packs may still ask for.
-pub(crate) const OPTIONAL_COLOR_FORMATS: [TextureFormat; 5] = [
+pub(crate) const OPTIONAL_COLOR_FORMATS: [TextureFormat; 7] = [
     TextureFormat::Rgba8Snorm,
     TextureFormat::R8Snorm,
     TextureFormat::Rg8Snorm,
     TextureFormat::R16Unorm,
     TextureFormat::Rg16Unorm,
+    // Eternal: nor these two (sampling is promised, blending into them
+    // isn't).
+    TextureFormat::Rgba16Unorm,
+    TextureFormat::Rg11b10Float,
 ];
 
 pub(crate) fn set_renderable(mask: u32) {

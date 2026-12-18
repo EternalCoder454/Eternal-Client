@@ -31,6 +31,7 @@ impl BootScreen {
         vsync: eternal_rhi::vsync_mode::VsyncMode,
     ) -> Result<Self, RendererError> {
         let (ctx, swapchain, frames, menu) = bring_up(window, resources, font_sources, vsync)?;
+        eternal_shaderpack::glsl::compile::set_device_vulkan_1_2(ctx.vulkan_1_2);
         Ok(Self {
             parts: Some(BootParts {
                 ctx,
