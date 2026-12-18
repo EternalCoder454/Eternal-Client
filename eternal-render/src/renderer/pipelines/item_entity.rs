@@ -263,28 +263,50 @@ fn item_mesh<'a>(
     }
 }
 
-/// Eternal: the order `draw` uploads `items`' copies in
-/// ([`order_by_mesh`]).
-fn draw_order(
+/// Eternal: what [`item_mesh`] found for an item, copied out of the mesh so
+/// a frame's passes read it from a list rather than hashing the name again.
+#[derive(Clone, Copy)]
+struct ResolvedMesh {
+    /// The mesh's identity, its address in the map.
+    mesh: usize,
+    buffer: rhi::backend::BufferHandle,
+    vertex_count: u32,
+    translucent: bool,
+    skin: Option<rhi::backend::BindGroup>,
+}
+
+/// Eternal: [`item_mesh`] for each of `items`, into `out` by item index.
+/// The lookups go by the name's `Arc` address in `by_name`, emptied first:
+/// the copies of a stack, a wall of frames and a crowd holding one item
+/// share a name, and an address hashes for less than the string it points
+/// to. While `items` lives no two names can share an address.
+fn resolve_meshes(
     items: &[ItemRenderInfo],
     meshes: &HashMap<String, MeshEntry>,
     skins: &HashMap<String, HeadSkin>,
-    order: &mut Vec<u32>,
+    by_name: &mut HashMap<usize, Option<ResolvedMesh>>,
+    out: &mut Vec<Option<ResolvedMesh>>,
 ) {
-    let meshes = items.iter().map(|item| {
-        item_mesh(item, meshes, skins).map(|(mesh, skin)| MeshKey {
-            mesh: std::ptr::from_ref(mesh) as usize,
-            translucent: mesh.translucent,
-            skinned: skin.is_some(),
+    by_name.clear();
+    out.clear();
+    out.extend(items.iter().map(|item| {
+        let address = Arc::as_ptr(&item.item_name).cast::<u8>() as usize;
+        *by_name.entry(address).or_insert_with(|| {
+            item_mesh(item, meshes, skins).map(|(mesh, skin)| ResolvedMesh {
+                mesh: std::ptr::from_ref(mesh) as usize,
+                buffer: mesh.buffer.handle(),
+                vertex_count: mesh.vertex_count,
+                translucent: mesh.translucent,
+                skin,
+            })
         })
-    });
-    order_by_mesh(meshes, order);
+    }));
 }
 
 /// Eternal: whether a shader pack's item program draws `item`: a mesh on the
 /// cutout sheet with the atlas (a head's skin is a texture of its own).
-fn pack_draws(item: &ItemRenderInfo, mesh: &MeshEntry) -> bool {
-    !mesh.translucent && !item.item_name.starts_with(HEAD_SKIN_ITEM_PREFIX)
+fn pack_draws(item: &ItemRenderInfo, translucent: bool) -> bool {
+    !translucent && !item.item_name.starts_with(HEAD_SKIN_ITEM_PREFIX)
 }
 
 /// What [`order_by_mesh`] groups an item's copy by.
@@ -297,64 +319,102 @@ struct MeshKey {
     skinned: bool,
 }
 
+/// [`order_by_mesh`]'s sort key: sheet, mesh, a skinned head's own slot,
+/// then the item's index, which makes every key unique.
+type SortKey = (u8, usize, u32, u32);
+
 /// The cut-out copies first, grouped by mesh so each mesh is one instanced
 /// draw however its copies were interleaved (a wall of frames alternates
 /// frame and item), in their given order within a mesh: depth testing makes
 /// their order otherwise invisible. A skinned head stays apart, its skin
 /// bound for it alone. The translucent copies after, in the order given, as
 /// they blend; those that draw nothing last.
-fn order_by_mesh(meshes: impl Iterator<Item = Option<MeshKey>>, order: &mut Vec<u32>) {
-    let mut keyed: Vec<(u8, usize, u32, u32)> = (0..)
-        .zip(meshes)
-        .map(|(index, key)| match key {
-            Some(key) if !key.translucent => {
-                (0, key.mesh, if key.skinned { index + 1 } else { 0 }, index)
-            }
-            Some(_) => (1, 0, 0, index),
-            None => (2, 0, 0, index),
-        })
-        .collect();
+///
+/// Eternal: `order` comes in as the last frame's order and `keyed` as any
+/// list, kept only for its allocation. Most frames draw the same copies as
+/// the last, and as the keys are unique, an order along which they rise is
+/// the sort's one answer: checked in a pass, it spares the sort.
+fn order_by_mesh(
+    meshes: impl Iterator<Item = Option<MeshKey>>,
+    keyed: &mut Vec<SortKey>,
+    order: &mut Vec<u32>,
+) {
+    keyed.clear();
+    keyed.extend((0..).zip(meshes).map(|(index, key)| match key {
+        Some(key) if !key.translucent => {
+            (0, key.mesh, if key.skinned { index + 1 } else { 0 }, index)
+        }
+        Some(_) => (1, 0, 0, index),
+        None => (2, 0, 0, index),
+    }));
+    if rises_along(keyed, order) {
+        return;
+    }
     keyed.sort_unstable();
     order.clear();
-    order.extend(keyed.into_iter().map(|(.., index)| index));
+    order.extend(keyed.iter().map(|&(.., index)| index));
+}
+
+/// Eternal: whether `order` holds every index of `keyed` once and their keys
+/// strictly rise along it. Strictly rising, `order.len()` indices that are
+/// all in range are all different, so `order` is a permutation.
+fn rises_along(keyed: &[SortKey], order: &[u32]) -> bool {
+    if order.len() != keyed.len() {
+        return false;
+    }
+    let mut last: Option<&SortKey> = None;
+    for &index in order {
+        let Some(key) = keyed.get(index as usize) else {
+            return false;
+        };
+        if last.is_some_and(|last| last >= key) {
+            return false;
+        }
+        last = Some(key);
+    }
+    true
 }
 
 /// Groups the `items` that `keep` picks into runs of adjacent copies sharing
-/// a mesh; instance `i` is item `order[i]`.
-fn runs<'a>(
+/// a mesh; instance `i` is item `order[i]`, whose mesh is
+/// `resolved[order[i]]`.
+fn runs(
     items: &[ItemRenderInfo],
     order: &[u32],
-    meshes: &'a HashMap<String, MeshEntry>,
-    skins: &HashMap<String, HeadSkin>,
-    keep: impl Fn(&ItemRenderInfo, &MeshEntry) -> bool,
+    resolved: &[Option<ResolvedMesh>],
+    keep: impl Fn(&ItemRenderInfo, &ResolvedMesh) -> bool,
 ) -> Vec<Run> {
-    let mut runs: Vec<(&'a MeshEntry, Option<rhi::backend::BindGroup>, u32, u32)> = Vec::new();
+    let mut runs: Vec<Run> = Vec::new();
+    // Eternal: the mesh of `runs.last()`.
+    let mut last_mesh = 0;
     for (index, &item) in (0..).zip(order) {
-        let item = &items[item as usize];
-        let Some((mesh, skin)) = item_mesh(item, meshes, skins) else {
+        let Some(mesh) = &resolved[item as usize] else {
             continue;
         };
-        if !keep(item, mesh) {
+        if !keep(&items[item as usize], mesh) {
             continue;
         }
         match runs.last_mut() {
-            Some((last, last_skin, first, count))
-                if std::ptr::eq(*last, mesh) && *last_skin == skin && *first + *count == index =>
+            Some(last)
+                if last_mesh == mesh.mesh
+                    && last.skin == mesh.skin
+                    && last.first + last.count == index =>
             {
-                *count += 1;
+                last.count += 1;
             }
-            _ => runs.push((mesh, skin, index, 1)),
+            _ => {
+                last_mesh = mesh.mesh;
+                runs.push(Run {
+                    buffer: mesh.buffer,
+                    vertex_count: mesh.vertex_count,
+                    first: index,
+                    count: 1,
+                    skin: mesh.skin,
+                });
+            }
         }
     }
-    runs.into_iter()
-        .map(|(mesh, skin, first, count)| Run {
-            buffer: mesh.buffer.handle(),
-            vertex_count: mesh.vertex_count,
-            first,
-            count,
-            skin,
-        })
-        .collect()
+    runs
 }
 
 /// Eternal: a skin uploaded for the player heads drawn in the world.
@@ -427,6 +487,24 @@ impl<T: bytemuck::Pod> FrameArena<T> {
             .write_at(base * size_of::<T>(), bytemuck::cast_slice(elements));
         self.cursors[frame] = end;
         base as u32
+    }
+
+    /// Eternal: [`Self::push`] of `count` elements written in place: the
+    /// bytes of their slots and the index of the first. One claim for a
+    /// frame's copies spares a write, and its checks, per copy.
+    pub fn claim(&mut self, frame: usize, count: usize) -> (u32, &mut [u8]) {
+        let base = self.cursors[frame];
+        let end = base + count;
+        debug_assert!(end <= self.capacities[frame]);
+        self.cursors[frame] = end;
+        let bytes = self.buffers[frame]
+            .as_mut()
+            .expect("allocated in new")
+            .mapped_bytes_mut();
+        (
+            base as u32,
+            &mut bytes[base * size_of::<T>()..end * size_of::<T>()],
+        )
     }
 
     pub fn buffer(&self, frame: usize) -> &rhi::backend::Buffer {
@@ -644,6 +722,39 @@ impl ItemPipelineShared {
         self.instances.push(frame, &[instance])
     }
 
+    /// Eternal: [`Self::push_item`] for each of `items` in `order`, with no
+    /// normal basis, its copy's light, tints and marks: the same instances
+    /// and tint slices in the same places, written straight into the frame's
+    /// buffers in one pass rather than two small writes a copy.
+    fn push_items(&mut self, frame: usize, items: &[ItemRenderInfo], order: &[u32]) {
+        let colors = order
+            .iter()
+            .map(|&index| items[index as usize].tints.len())
+            .sum();
+        let (mut tint_base, mut tint_bytes) = self.tints.claim(frame, colors);
+        let (_, instance_bytes) = self.instances.claim(frame, order.len());
+        let instance_slots = instance_bytes.chunks_exact_mut(size_of::<ItemInstance>());
+        for (slot, &index) in instance_slots.zip(order) {
+            let item = &items[index as usize];
+            let tints = &item.tints[..];
+            let (head, rest) = std::mem::take(&mut tint_bytes).split_at_mut(size_of_val(tints));
+            head.copy_from_slice(bytemuck::cast_slice(tints));
+            tint_bytes = rest;
+            let instance = ItemInstance::new(
+                &item.model_matrix,
+                Mat3::IDENTITY,
+                item.light.lane(),
+                [tint_base, tints.len() as u32],
+                ItemMarks {
+                    outline_color: item.outline_color.unwrap_or(0),
+                    overlay: item.overlay,
+                },
+            );
+            slot.copy_from_slice(bytemuck::bytes_of(&instance));
+            tint_base += tints.len() as u32;
+        }
+    }
+
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
         util::destroy_buffers(device, &mut self.camera_buffers);
 
@@ -684,8 +795,15 @@ pub struct ItemEntityPipeline {
     /// Eternal: what stacks and block states resolved to, while these meshes
     /// and head skins last.
     draw_memo: draw_memo::ItemDrawMemo,
-    /// Eternal: the last `draw`'s upload order, kept for its allocation.
+    /// Eternal: the last `draw`'s upload order, which the next keeps when
+    /// it still holds ([`order_by_mesh`]).
     order: Vec<u32>,
+    /// Eternal: `draw`'s sort keys, kept for their allocation.
+    keyed: Vec<SortKey>,
+    /// Eternal: `draw`'s meshes by item ([`resolve_meshes`]), and by name
+    /// address, kept for their allocations.
+    resolved: Vec<Option<ResolvedMesh>>,
+    resolved_by_name: HashMap<usize, Option<ResolvedMesh>>,
     /// Eternal: counts `draw`s, to tell which meshes were drawn lately.
     clock: u64,
     /// Eternal: how many meshes are of on-demand combinations.
@@ -737,6 +855,9 @@ impl ItemEntityPipeline {
             glint,
             draw_memo: draw_memo::ItemDrawMemo::default(),
             order: Vec::new(),
+            keyed: Vec::new(),
+            resolved: Vec::new(),
+            resolved_by_name: HashMap::new(),
             clock: 0,
             combination_meshes: 0,
             pack_drew: false,
@@ -998,7 +1119,7 @@ impl ItemEntityPipeline {
                 || self
                     .meshes
                     .get(&*item.item_name)
-                    .is_none_or(|mesh| !pack_draws(item, mesh))
+                    .is_none_or(|mesh| !pack_draws(item, mesh.translucent))
         })
     }
 
@@ -1026,22 +1147,27 @@ impl ItemEntityPipeline {
         };
         self.shared
             .begin_frame(device, frame, items.len() + glints, colors);
-        // Eternal: uploaded grouped by mesh (`draw_order`).
+        // Eternal: each item's mesh looked up once, for the order and every
+        // pass's runs.
+        let mut resolved = std::mem::take(&mut self.resolved);
+        resolve_meshes(
+            items,
+            &self.meshes,
+            &self.head_skins,
+            &mut self.resolved_by_name,
+            &mut resolved,
+        );
+        // Eternal: uploaded grouped by mesh (`order_by_mesh`).
         let mut order = std::mem::take(&mut self.order);
-        draw_order(items, &self.meshes, &self.head_skins, &mut order);
-        for item in order.iter().map(|&index| &items[index as usize]) {
-            self.shared.push_item(
-                frame,
-                &item.model_matrix,
-                Mat3::IDENTITY,
-                item.light.lane(),
-                &item.tints,
-                ItemMarks {
-                    outline_color: item.outline_color.unwrap_or(0),
-                    overlay: item.overlay,
-                },
-            );
-        }
+        let keys = resolved.iter().map(|mesh| {
+            mesh.map(|mesh| MeshKey {
+                mesh: mesh.mesh,
+                translucent: mesh.translucent,
+                skinned: mesh.skin.is_some(),
+            })
+        });
+        order_by_mesh(keys, &mut self.keyed, &mut order);
+        self.shared.push_items(frame, items, &order);
 
         let mut glint_draws = Vec::with_capacity(glints);
         for item in items.iter().filter(|item| glints > 0 && item.glint) {
@@ -1066,15 +1192,10 @@ impl ItemEntityPipeline {
         };
         let pack_drew = pack_drew && !core;
         for (pipeline, translucent) in [(self.cutout, false), (self.translucent, true)] {
-            let runs = runs(
-                items,
-                &order,
-                &self.meshes,
-                &self.head_skins,
-                |item, mesh| {
-                    mesh.translucent == translucent && !(pack_drew && pack_draws(item, mesh))
-                },
-            );
+            let runs = runs(items, &order, &resolved, |item, mesh| {
+                mesh.translucent == translucent
+                    && !(pack_drew && pack_draws(item, mesh.translucent))
+            });
             if core {
                 self.draw_runs_core(pass, frame, pipeline, translucent, &runs);
             } else {
@@ -1089,10 +1210,11 @@ impl ItemEntityPipeline {
             }
             self.shared.bind_texture(pass, None);
         }
-        self.outline_runs = runs(items, &order, &self.meshes, &self.head_skins, |item, _| {
+        self.outline_runs = runs(items, &order, &resolved, |item, _| {
             item.outline_color.is_some()
         });
         self.order = order;
+        self.resolved = resolved;
     }
 
     /// Eternal: the cutout, unskinned copies through a shader pack's item
@@ -1115,7 +1237,7 @@ impl ItemEntityPipeline {
             let Some(mesh) = self.meshes.get(&*item.item_name) else {
                 continue;
             };
-            if !pack_draws(item, mesh) {
+            if !pack_draws(item, mesh.translucent) {
                 continue;
             }
             mesh.last_used.set(self.clock);
@@ -1746,8 +1868,64 @@ mod tests {
             cut(1),
         ];
         let mut order = vec![42];
-        order_by_mesh(keys.into_iter(), &mut order);
+        let mut keyed = Vec::new();
+        order_by_mesh(keys.into_iter(), &mut keyed, &mut order);
         assert_eq!(order, [0, 3, 8, 7, 1, 5, 2, 6, 4]);
+        // Eternal: the next frame's same copies keep the order unsorted.
+        order_by_mesh(keys.into_iter(), &mut keyed, &mut order);
+        assert_eq!(order, [0, 3, 8, 7, 1, 5, 2, 6, 4]);
+    }
+
+    /// Eternal: a kept order is used only while the keys rise along it;
+    /// otherwise the copies sort afresh, as with no order kept.
+    #[test]
+    fn a_kept_order_is_used_only_while_it_still_sorts() {
+        let cut = |mesh| {
+            Some(MeshKey {
+                mesh,
+                translucent: false,
+                skinned: false,
+            })
+        };
+        let sorted = |keys: &[Option<MeshKey>]| {
+            let mut order = Vec::new();
+            order_by_mesh(keys.iter().copied(), &mut Vec::new(), &mut order);
+            order
+        };
+        let mut keyed = Vec::new();
+        let mut order = Vec::new();
+        let first = [cut(1), cut(2), cut(1)];
+        order_by_mesh(first.into_iter(), &mut keyed, &mut order);
+        assert_eq!(order, [0, 2, 1]);
+        // The meshes swapped places: the kept order no longer sorts.
+        let swapped = [cut(2), cut(1), cut(2)];
+        order_by_mesh(swapped.into_iter(), &mut keyed, &mut order);
+        assert_eq!(order, sorted(&swapped));
+        assert_eq!(order, [1, 0, 2]);
+        // One copy more or fewer is another list.
+        let more = [cut(2), cut(1), cut(2), cut(1)];
+        order_by_mesh(more.into_iter(), &mut keyed, &mut order);
+        assert_eq!(order, [1, 3, 0, 2]);
+        // An order with an index out of range or twice is never kept.
+        let one = [cut(1)];
+        let mut stale = vec![7];
+        order_by_mesh(one.into_iter(), &mut keyed, &mut stale);
+        assert_eq!(stale, [0]);
+        let two = [cut(1), cut(1)];
+        let mut twice = vec![0, 0];
+        order_by_mesh(two.into_iter(), &mut keyed, &mut twice);
+        assert_eq!(twice, [0, 1]);
+    }
+
+    #[test]
+    fn rising_keys_are_checked_along_the_order() {
+        let keyed: [SortKey; 3] = [(0, 5, 0, 0), (0, 1, 0, 1), (1, 0, 0, 2)];
+        assert!(rises_along(&keyed, &[1, 0, 2]));
+        assert!(!rises_along(&keyed, &[0, 1, 2]));
+        assert!(!rises_along(&keyed, &[1, 0]));
+        assert!(!rises_along(&keyed, &[1, 1, 2]));
+        assert!(!rises_along(&keyed, &[1, 0, 3]));
+        assert!(rises_along(&[], &[]));
     }
 
     #[test]

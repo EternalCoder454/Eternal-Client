@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use pomme_block::BlockState;
@@ -158,8 +158,24 @@ impl ComposedItems {
     }
 }
 
+/// Eternal: which loaded set of assets this is, for caches kept outside
+/// them. Their address can't tell: a set freed by a reload leaves its address
+/// free for a later one.
+#[derive(Debug)]
+struct AssetsId(u64);
+
+impl Default for AssetsId {
+    /// A new id for every set.
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 #[derive(Default)]
 pub struct BlockRenderAssets {
+    /// Eternal: [`Self::id`].
+    id: AssetsId,
     textures: HashMap<String, FaceTextures>,
     baked: model::BakedModelMap,
     /// Per block-state table slot, every state's resolved model lookups,
@@ -349,6 +365,7 @@ impl BlockRenderAssets {
         let item_lazy_parts = baked_items.lazy_parts;
 
         Self {
+            id: AssetsId::default(),
             textures,
             baked,
             state_render: [const { OnceLock::new() }; eternal_world::block::TABLE_SLOTS],
@@ -365,6 +382,12 @@ impl BlockRenderAssets {
             item_composed: Default::default(),
             cit: inputs.cit.clone(),
         }
+    }
+
+    /// Eternal: this set's own id, never another's: caches of what it
+    /// resolved compare it to tell a reload.
+    pub fn id(&self) -> u64 {
+        self.id.0
     }
 
     pub fn for_version(&self, block_state_table: BlockStateTable) -> BlockRenderView<'_> {
@@ -487,10 +510,15 @@ impl BlockRenderAssets {
         stack: Option<&ItemStackData>,
         context: &ItemContext,
     ) -> Option<String> {
-        match (stack, name.parse::<ItemKind>()) {
-            (Some(stack), _) => self.stack_model_key(stack, context),
-            (None, Ok(kind)) => self.stack_model_key(&ItemStackData::new(kind, 1), context),
-            (None, Err(())) => Some(name.to_owned()),
+        // Eternal: `name` is parsed only with no stack; parsing builds an
+        // identifier and matches it against every item, once per dropped
+        // item per frame when it was done up front.
+        match stack {
+            Some(stack) => self.stack_model_key(stack, context),
+            None => match name.parse::<ItemKind>() {
+                Ok(kind) => self.stack_model_key(&ItemStackData::new(kind, 1), context),
+                Err(()) => Some(name.to_owned()),
+            },
         }
     }
 
@@ -1105,6 +1133,29 @@ mod tint_tests {
         );
     }
 
+    /// Eternal: every set of assets has an id of its own, so a cache can
+    /// tell a reload even at a reused address.
+    #[test]
+    fn each_set_of_assets_has_its_own_id() {
+        let first = BlockRenderAssets::default();
+        let second = BlockRenderAssets::default();
+        assert_ne!(first.id(), second.id());
+        assert_eq!(first.id(), first.id());
+    }
+
+    /// With no stack, a name naming no item is a mesh key already.
+    #[test]
+    fn a_name_naming_no_item_is_its_own_model_key() {
+        let assets = BlockRenderAssets::default();
+        let context = ItemContext::default();
+        assert_eq!(
+            assets
+                .model_key("block_state/26.4/1", None, &context)
+                .as_deref(),
+            Some("block_state/26.4/1")
+        );
+    }
+
     /// A stack draws with the definition its `item_model` names, its item's
     /// own by default.
     #[test]
@@ -1132,6 +1183,7 @@ mod tint_tests {
         use crate::item_model::DisplayContext;
         let special = |base| json!({"model": {"type": "special", "base": base, "model": {"type": "minecraft:shield"}}});
         let mut assets = BlockRenderAssets {
+            id: AssetsId::default(),
             textures: HashMap::new(),
             baked: HashMap::new(),
             state_render: std::array::from_fn(|_| OnceLock::new()),

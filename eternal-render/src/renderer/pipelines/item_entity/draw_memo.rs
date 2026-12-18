@@ -106,7 +106,8 @@ fn frame_slot(glow: bool, map: bool) -> usize {
 }
 
 /// The kinds whose vanilla models animate on their own (`compass`, `time`).
-fn memoizable(kind: ItemKind) -> bool {
+/// Eternal: public for the client's own memo of dropped stacks.
+pub fn memoizable(kind: ItemKind) -> bool {
     !matches!(
         kind,
         ItemKind::Compass | ItemKind::RecoveryCompass | ItemKind::Clock

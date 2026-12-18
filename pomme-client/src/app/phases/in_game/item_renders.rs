@@ -204,6 +204,67 @@ mod dropped_item_tests {
         assert_eq!(standing_eye_height(EntityKind::Villager, true), 0.63);
     }
 
+    /// Eternal: what a dropped stack draws as is kept for one set of render
+    /// assets only, its geometry filled in once final.
+    #[test]
+    fn dropped_stacks_are_kept_per_set_of_render_assets() {
+        use eternal_bake::render_assets::BlockRenderAssets;
+        use pomme_item::ItemStackData;
+        use pomme_registry::builtin::ItemKind;
+
+        use super::{DroppedDraw, with_item_model_cache};
+
+        let first = BlockRenderAssets::default();
+        let second = BlockRenderAssets::default();
+        let stone = ItemStackData::new(ItemKind::Stone, 1);
+        let draw = Some(DroppedDraw {
+            model: "stone".into(),
+            tints: std::sync::Arc::from([]),
+            glint: false,
+            geometry: None,
+        });
+        let kept = |assets: &BlockRenderAssets, stack: &ItemStackData| {
+            with_item_model_cache(assets, |cache| cache.dropped("stone", Some(stack)))
+        };
+        with_item_model_cache(&first, |cache| {
+            cache.remember_dropped("stone", Some(&stone), &draw);
+            cache.remember_geometry("stone", Some(&stone), (glam::Mat4::IDENTITY, 0.25, 0.5));
+        });
+        let found = kept(&first, &stone).expect("kept").expect("draws");
+        assert_eq!(&*found.model, "stone");
+        assert_eq!(found.geometry.map(|(_, min_y, _)| min_y), Some(0.25));
+        // Another count is another stack.
+        assert!(kept(&first, &ItemStackData::new(ItemKind::Stone, 2)).is_none());
+        // A reload's assets start empty, and the old ones aren't back.
+        assert!(kept(&second, &stone).is_none());
+        assert!(kept(&first, &stone).is_none());
+        // A stack that draws nothing is remembered too, and without a stack
+        // the item's name is the key.
+        with_item_model_cache(&first, |cache| {
+            cache.remember_dropped("barrier", None, &None);
+            assert!(matches!(cache.dropped("barrier", None), Some(None)));
+            assert!(cache.dropped("stone", None).is_none());
+        });
+    }
+
+    #[test]
+    fn the_dropped_stack_cache_starts_over_when_full() {
+        use eternal_bake::render_assets::BlockRenderAssets;
+        use pomme_item::ItemStackData;
+        use pomme_registry::builtin::ItemKind;
+
+        use super::{MAX_DROPPED_STACKS, with_item_model_cache};
+
+        let assets = BlockRenderAssets::default();
+        with_item_model_cache(&assets, |cache| {
+            for count in 0..MAX_DROPPED_STACKS as i32 + 1 {
+                let stack = ItemStackData::new(ItemKind::Stone, count + 1);
+                cache.remember_dropped("stone", Some(&stack), &None);
+            }
+            assert_eq!(cache.stacks.len(), 1);
+        });
+    }
+
     #[test]
     fn transformed_bounds_follow_ground_display_transform() {
         let transform = glam::Mat4::from_translation(glam::Vec3::new(0.0, 3.0 / 16.0, 0.0))
@@ -224,31 +285,110 @@ pub(super) const DROPPED_ITEM: ItemContext = ItemContext::new(DisplayContext::Gr
 
 /// A stack's item name and data, for drawing it in a hand; `None` when empty.
 /// Eternal: per item model, what [`dropped_item_geometry`] works out and the
-/// shared name every copy's draw carries, kept while the render assets are
-/// the same ones (a resource pack change replaces them), so a field of
-/// dropped items doesn't redo the lookups and allocations every frame.
+/// shared name every copy's draw carries, and per dropped stack what it draws
+/// as ([`DroppedDraw`]), kept while the render assets are the same ones (a
+/// resource pack change replaces them) and custom item textures stay on or
+/// off, so a field of dropped items doesn't redo the lookups and allocations
+/// every frame.
 #[derive(Default)]
 pub(super) struct ItemModelCache {
-    /// The render assets' address, which a reload changes.
-    pub(super) assets: usize,
+    /// The render assets' id ([`BlockRenderAssets::id`]), which a reload
+    /// changes, and whether custom item textures were on, which changes what
+    /// a stack resolves to.
+    ///
+    /// [`BlockRenderAssets::id`]: eternal_bake::render_assets::BlockRenderAssets::id
+    pub(super) key: (u64, bool),
     pub(super) geometry: HashMap<String, (glam::Mat4, f32, f32)>,
     pub(super) names: HashMap<String, std::sync::Arc<str>>,
+    /// What each dropped stack draws as; `None` for nothing.
+    stacks: foldhash::HashMap<pomme_item::ItemStackData, Option<DroppedDraw>>,
+    /// The same for an item entity without its stack, by item name.
+    unstacked: foldhash::HashMap<String, Option<DroppedDraw>>,
+}
+
+/// Eternal: past this many dropped stacks the cache starts over, so a server
+/// sending endless unique stacks can't grow it without bound (as
+/// `ItemDrawMemo`'s `MAX_STACKS`).
+const MAX_DROPPED_STACKS: usize = 4096;
+
+impl ItemModelCache {
+    fn dropped(
+        &self,
+        name: &str,
+        stack: Option<&pomme_item::ItemStackData>,
+    ) -> Option<Option<DroppedDraw>> {
+        match stack {
+            Some(stack) => self.stacks.get(stack).cloned(),
+            None => self.unstacked.get(name).cloned(),
+        }
+    }
+
+    fn remember_dropped(
+        &mut self,
+        name: &str,
+        stack: Option<&pomme_item::ItemStackData>,
+        draw: &Option<DroppedDraw>,
+    ) {
+        if self.stacks.len() + self.unstacked.len() >= MAX_DROPPED_STACKS {
+            self.stacks.clear();
+            self.unstacked.clear();
+        }
+        match stack {
+            Some(stack) => {
+                self.stacks.insert(stack.clone(), draw.clone());
+            }
+            None => {
+                self.unstacked.insert(name.to_owned(), draw.clone());
+            }
+        }
+    }
+
+    /// Fills in the geometry of a remembered stack once its mesh is built.
+    fn remember_geometry(
+        &mut self,
+        name: &str,
+        stack: Option<&pomme_item::ItemStackData>,
+        geometry: (glam::Mat4, f32, f32),
+    ) {
+        let entry = match stack {
+            Some(stack) => self.stacks.get_mut(stack),
+            None => self.unstacked.get_mut(name),
+        };
+        if let Some(Some(draw)) = entry {
+            draw.geometry = Some(geometry);
+        }
+    }
+}
+
+/// Eternal: what a dropped stack draws as: its mesh key, shared, with
+/// [`emit_item_cluster`]'s tint palette and foil. All three read nothing but
+/// the stack, the render assets and the custom item textures setting
+/// (`ItemDrawMemo` rests on the same), so they're worked out once per stack
+/// rather than once per item per frame.
+#[derive(Clone)]
+pub(super) struct DroppedDraw {
+    pub(super) model: std::sync::Arc<str>,
+    pub(super) tints: std::sync::Arc<[u32]>,
+    pub(super) glint: bool,
+    /// [`dropped_item_geometry`]'s answer, once it is final.
+    geometry: Option<(glam::Mat4, f32, f32)>,
 }
 
 thread_local! {
     static ITEM_MODEL_CACHE: std::cell::RefCell<ItemModelCache> = Default::default();
 }
 
-/// Runs `f` on the cache for `assets`, emptied first if they were replaced.
+/// Runs `f` on the cache for `assets`, emptied first if they were replaced
+/// or custom item textures were switched.
 pub(super) fn with_item_model_cache<T>(
     assets: &eternal_bake::render_assets::BlockRenderAssets,
     f: impl FnOnce(&mut ItemModelCache) -> T,
 ) -> T {
-    let address = std::ptr::from_ref(assets) as usize;
+    let key = (assets.id(), eternal_bake::cit::enabled());
     ITEM_MODEL_CACHE.with_borrow_mut(|cache| {
-        if cache.assets != address {
+        if cache.key != key {
             *cache = ItemModelCache {
-                assets: address,
+                key,
                 ..Default::default()
             };
         }
@@ -277,20 +417,27 @@ pub(crate) fn dropped_item_geometry(
     renderer: &Renderer,
     item_name: &str,
 ) -> (glam::Mat4, f32, f32) {
+    item_geometry(renderer, item_name).0
+}
+
+/// [`dropped_item_geometry`], and whether it is final: worked out from a
+/// built mesh, and so kept.
+fn item_geometry(renderer: &Renderer, item_name: &str) -> ((glam::Mat4, f32, f32), bool) {
     // Eternal: worked out once per model; only a baked mesh's is final.
     let cached = with_item_model_cache(renderer.render_assets(), |cache| {
         cache.geometry.get(item_name).copied()
     });
     if let Some(geometry) = cached {
-        return geometry;
+        return (geometry, true);
     }
     let geometry = item_geometry_uncached(renderer, item_name);
-    if renderer.item_mesh_info(item_name).is_some() {
+    let built = renderer.item_mesh_info(item_name).is_some();
+    if built {
         with_item_model_cache(renderer.render_assets(), |cache| {
             cache.geometry.insert(item_name.to_owned(), geometry);
         });
     }
-    geometry
+    (geometry, built)
 }
 
 pub(super) fn item_geometry_uncached(
@@ -333,12 +480,10 @@ pub(super) fn item_geometry_uncached(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_item_copies(
     infos: &mut Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo>,
-    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
-    item_name: &str,
+    draw: &DroppedDraw,
     item_id: u32,
     damage: i32,
     count: i32,
-    item_stack: Option<&pomme_item::ItemStackData>,
     anchor_rel_pos: glam::Vec3,
     age_f: f32,
     bob_offset: f32,
@@ -356,13 +501,11 @@ pub(super) fn emit_item_copies(
         * glam::Mat4::from_rotation_y(spin);
     emit_item_cluster(
         infos,
-        render_assets,
         ClusterItem {
-            name: item_name,
+            draw,
             id: item_id,
             damage,
             count,
-            stack: item_stack,
         },
         base,
         ground_transform,
@@ -374,11 +517,11 @@ pub(super) fn emit_item_copies(
 
 /// The stack a cluster draws.
 pub(super) struct ClusterItem<'a> {
-    pub(super) name: &'a str,
+    /// Its model, tints and foil.
+    pub(super) draw: &'a DroppedDraw,
     pub(super) id: u32,
     pub(super) damage: i32,
     pub(super) count: i32,
-    pub(super) stack: Option<&'a pomme_item::ItemStackData>,
 }
 
 /// `ItemEntityRenderer.renderMultipleFromCount`: the copies of a stack under
@@ -386,7 +529,6 @@ pub(super) struct ClusterItem<'a> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_item_cluster(
     infos: &mut Vec<eternal_render::renderer::pipelines::item_entity::ItemRenderInfo>,
-    render_assets: &eternal_bake::render_assets::BlockRenderAssets,
     item: ClusterItem,
     base: glam::Mat4,
     ground_transform: glam::Mat4,
@@ -398,26 +540,16 @@ pub(super) fn emit_item_cluster(
     use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
 
     let copies = stack_render_count(item.count);
-    // Dropped item entities are not LivingEntity owners in vanilla, so a
-    // `team` tint source falls back to the JSON default here.
-    let tints: std::sync::Arc<[u32]> = render_assets
-        .item_tint_palette(item.name, item.stack, None)
-        .into();
-    // Eternal: one shared name per model, not one per item per frame.
-    let name = interned_item_name(render_assets, item.name);
-    // Eternal: a foil stack's copies glint.
-    let glint = item
-        .stack
-        .is_some_and(eternal_render::renderer::pipelines::item_glint::has_foil);
+    let draw = item.draw;
     let mut push = |copy_offset: glam::Mat4| {
         infos.push(ItemRenderInfo {
-            item_name: name.clone(),
+            item_name: draw.model.clone(),
             outline_color,
-            tints: tints.clone(),
+            tints: draw.tints.clone(),
             model_matrix: base * copy_offset * ground_transform,
             light,
             overlay: NO_OVERLAY,
-            glint,
+            glint: draw.glint,
         });
     };
 
@@ -562,10 +694,11 @@ pub(super) fn vault_item_render_infos(
             continue;
         }
         let name = eternal_game::player::inventory::item_resource_name(stack.kind);
-        let Some(model) = dropped_item_model(renderer, &name, Some(stack)) else {
+        let Some((draw, (ground_transform, _, z_size))) =
+            dropped_draw(renderer, &name, Some(stack))
+        else {
             continue;
         };
-        let (ground_transform, _, z_size) = dropped_item_geometry(renderer, &model);
         let damage = stack
             .component::<pomme_item::components::Damage>()
             .map_or(0, |component| component.amount);
@@ -574,13 +707,11 @@ pub(super) fn vault_item_render_infos(
             * glam::Mat4::from_rotation_y(vault.spin(partial_tick).to_radians());
         emit_item_cluster(
             &mut infos,
-            renderer.render_assets(),
             ClusterItem {
-                name: &model,
+                draw: &draw,
                 id: stack.kind.to_u32(),
                 damage,
                 count: stack.count,
-                stack: Some(stack),
             },
             base,
             ground_transform,
@@ -592,17 +723,69 @@ pub(super) fn vault_item_render_infos(
     infos
 }
 
-/// A dropped stack's mesh key, its mesh built; none when it draws nothing.
-pub(super) fn dropped_item_model(
+/// A dropped stack's draw, its mesh built, and its model's
+/// [`dropped_item_geometry`]; none when it draws nothing. With no `stack`,
+/// the item `name`'s default stack.
+/// Eternal: resolved once per stack ([`DroppedDraw`]); the mesh is still
+/// ensured every frame, which keeps it from being evicted (and rebuilds it if
+/// it was).
+pub(super) fn dropped_draw(
     renderer: &mut Renderer,
     name: &str,
     stack: Option<&pomme_item::ItemStackData>,
-) -> Option<String> {
-    let model = renderer
-        .render_assets()
-        .model_key(name, stack, &DROPPED_ITEM)?;
-    renderer.ensure_item_mesh(&model);
-    Some(model)
+) -> Option<(DroppedDraw, (glam::Mat4, f32, f32))> {
+    let assets = renderer.render_assets();
+    let cached = with_item_model_cache(assets, |cache| cache.dropped(name, stack));
+    let draw = match cached {
+        Some(draw) => draw?,
+        None => {
+            let draw = resolve_dropped_draw(assets, name, stack);
+            // Eternal: compasses and clocks animate on their own.
+            let kind = stack.map(|stack| stack.kind).or_else(|| name.parse().ok());
+            if kind
+                .is_none_or(eternal_render::renderer::pipelines::item_entity::draw_memo::memoizable)
+            {
+                with_item_model_cache(assets, |cache| {
+                    cache.remember_dropped(name, stack, &draw);
+                });
+            }
+            draw?
+        }
+    };
+    renderer.ensure_item_mesh(&draw.model);
+    let geometry = match draw.geometry {
+        Some(geometry) => geometry,
+        None => {
+            let (geometry, built) = item_geometry(renderer, &draw.model);
+            if built {
+                with_item_model_cache(renderer.render_assets(), |cache| {
+                    cache.remember_geometry(name, stack, geometry);
+                });
+            }
+            geometry
+        }
+    };
+    Some((draw, geometry))
+}
+
+/// [`DroppedDraw`] worked out afresh.
+fn resolve_dropped_draw(
+    assets: &eternal_bake::render_assets::BlockRenderAssets,
+    name: &str,
+    stack: Option<&pomme_item::ItemStackData>,
+) -> Option<DroppedDraw> {
+    let model = assets.model_key(name, stack, &DROPPED_ITEM)?;
+    // Dropped item entities are not LivingEntity owners in vanilla, so a
+    // `team` tint source falls back to the JSON default here.
+    let tints = assets.item_tint_palette(&model, stack, None).into();
+    Some(DroppedDraw {
+        // Eternal: one shared name per model, not one per stack.
+        model: interned_item_name(assets, &model),
+        tints,
+        // Eternal: a foil stack's copies glint.
+        glint: stack.is_some_and(eternal_render::renderer::pipelines::item_glint::has_foil),
+        geometry: None,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -644,18 +827,17 @@ pub(super) fn build_item_render_infos(
         if !in_view(*lerped) {
             continue;
         }
-        let Some(model) = dropped_item_model(renderer, &item.item_name, item.stack.as_ref()) else {
+        let Some((draw, (ground_transform, min_y, z_size))) =
+            dropped_draw(renderer, &item.item_name, item.stack.as_ref())
+        else {
             continue;
         };
-        let (ground_transform, min_y, z_size) = dropped_item_geometry(renderer, &model);
         emit_item_copies(
             &mut infos,
-            renderer.render_assets(),
-            &model,
+            &draw,
             item.item_id,
             item.damage,
             item.count,
-            item.stack.as_ref(),
             (*lerped - anchor).as_vec3(),
             age_f,
             item.bob_offset,
@@ -671,19 +853,17 @@ pub(super) fn build_item_render_infos(
     // pickup.
     for pickup in entity_store.active_pickups(partial_tick) {
         let age_f = pickup.age as f32 + partial_tick;
-        let Some(model) = dropped_item_model(renderer, &pickup.item_name, pickup.stack.as_ref())
+        let Some((draw, (ground_transform, min_y, z_size))) =
+            dropped_draw(renderer, &pickup.item_name, pickup.stack.as_ref())
         else {
             continue;
         };
-        let (ground_transform, min_y, z_size) = dropped_item_geometry(renderer, &model);
         emit_item_copies(
             &mut infos,
-            renderer.render_assets(),
-            &model,
+            &draw,
             pickup.item_id,
             pickup.damage,
             pickup.count,
-            pickup.stack.as_ref(),
             (*pickup.position - anchor).as_vec3(),
             age_f,
             pickup.bob_offset,
