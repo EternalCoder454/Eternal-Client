@@ -1017,9 +1017,13 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
     let result = (|| {
         let devices = unsafe { instance.enumerate_physical_devices() }
             .map_err(|e| format!("devices: {e}"))?;
-        let (device, family) = devices
+        let wanted = std::env::var("ETERNAL_GPU")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+        let (device, family, _) = devices
             .into_iter()
-            .find_map(|pd| {
+            .enumerate()
+            .filter_map(|(index, pd)| {
                 let properties = pd.get_properties();
                 if properties.api_version < VK_MIN_DEVICE_VERSION
                     || !supports_extensions(&pd, DEVICE_EXTENSIONS)
@@ -1034,8 +1038,12 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
                     f.queue_flags
                         .contains(vk::QueueFlags::Graphics | vk::QueueFlags::Compute)
                 })?;
-                Some((pd, family as u32))
+                let score = card_score(&properties, index, wanted.as_deref());
+                Some((pd, family as u32, score))
             })
+            // The first of the best, as `pick_physical_device`'s stable sort.
+            .rev()
+            .max_by_key(|c| c.2)
             .ok_or("no GPU with Vulkan 1.1 and a swapchain (Dozen: on a real GPU)")?;
         let priority = 1.0f32;
         let queue = vk::DeviceQueueCreateInfo {
@@ -1059,6 +1067,33 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
     })();
     instance.destroy(None);
     result
+}
+
+/// Eternal: how much a card is preferred: discrete, then integrated, then
+/// others, a software driver (lavapipe) only when nothing else draws; and
+/// `ETERNAL_GPU` (`integrated`, `discrete`, `cpu`, its number in the log's
+/// list, or part of its name) above all. The Windows check child scores the
+/// same, so it tests the card the game will use.
+fn card_score(props: &vk::PhysicalDeviceProperties, index: usize, wanted: Option<&str>) -> u32 {
+    let score = match props.device_type {
+        vk::PhysicalDeviceType::DiscreteGpu => 100,
+        vk::PhysicalDeviceType::IntegratedGpu => 50,
+        vk::PhysicalDeviceType::Cpu => 1,
+        _ => 10,
+    };
+    let chosen = wanted.is_some_and(|want| {
+        let want = want.trim().to_lowercase();
+        match want.as_str() {
+            "integrated" => props.device_type == vk::PhysicalDeviceType::IntegratedGpu,
+            "discrete" => props.device_type == vk::PhysicalDeviceType::DiscreteGpu,
+            "cpu" => props.device_type == vk::PhysicalDeviceType::Cpu,
+            _ => want.parse::<usize>().map_or_else(
+                |_| device_name(props).to_lowercase().contains(&want),
+                |n| n == index,
+            ),
+        }
+    });
+    score + if chosen { 1000 } else { 0 }
 }
 
 fn pick_physical_device(
@@ -1115,29 +1150,8 @@ fn pick_physical_device(
                 skipped.push(format!("{} (no {missing})", device_name(&props)));
                 return None;
             }
-            let score = match props.device_type {
-                vk::PhysicalDeviceType::DiscreteGpu => 100,
-                vk::PhysicalDeviceType::IntegratedGpu => 50,
-                // Eternal: a software driver (lavapipe) only when nothing
-                // else draws.
-                vk::PhysicalDeviceType::Cpu => 1,
-                _ => 10,
-            };
-            // Eternal: `ETERNAL_GPU` picks the card: `integrated`,
-            // `discrete`, its number in the log's list, or part of its name.
-            let chosen = wanted.as_deref().is_some_and(|want| {
-                let want = want.trim().to_lowercase();
-                match want.as_str() {
-                    "integrated" => props.device_type == vk::PhysicalDeviceType::IntegratedGpu,
-                    "discrete" => props.device_type == vk::PhysicalDeviceType::DiscreteGpu,
-                    "cpu" => props.device_type == vk::PhysicalDeviceType::Cpu,
-                    _ => want
-                        .parse::<usize>()
-                        .map_or_else(|_| name.to_lowercase().contains(&want), |n| n == index),
-                }
-            });
             tracing::info!("Graphics card {index}: {name}");
-            Some((pd, gf, pf, score + if chosen { 1000 } else { 0 }))
+            Some((pd, gf, pf, card_score(&props, index, wanted.as_deref())))
         })
         .collect();
 

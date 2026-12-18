@@ -273,8 +273,8 @@ Done, each with its test or switch:
   a per-card marker (`note_starting`, in ~/.cache/eternal-client or temp)
   counts starts that never reached `renderer_ready`, which now runs after
   the 4th submit; two in a row skip the card until its driver version
-  changes. Left from that audit: the Windows probe child tests the first
-  eligible card, not the one picked; no retry with implicit layers off;
+  changes. The Windows probe child scores cards as the game does
+  (`card_score`). Left from that audit: no retry with implicit layers off;
   built-in pipeline/framebuffer/descriptor creation panics on failure
   (vulkan/mod.rs). GpuOnly allocations that hit OutOfMemory now try
   another heap the resource allows (pomme-gpu-allocator).
