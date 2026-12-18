@@ -12,3 +12,6 @@
 - **Steadier streaming:** chunk uploads no longer wait for the graphics card to grow their staging buffer, and distant terrain at 32 chunks or more starts with the arena it would grow into instead of copying it mid-frame.
 - **Less memory:** chunk grids are sized to your render distance instead of the 128-chunk maximum (about 5 MB), animated textures keep their frames in video memory instead of RAM (34 MB on MineTanki), and item models share their parts' geometry (about 24 MB on MineTanki).
 - **Fewer hitches:** the menu blur, glowing outlines, spectator effects and distant terrain no longer wait for the graphics card when they first appear; skins arriving with the tab list open no longer rebuild the whole face atlas.
+- **Lower memory peak when a big server pack loads:** the block atlas is built and uploaded in bands instead of as one huge image (MineTanki's loading peak went from about 1.5 GB to 1.07 GB).
+- **Less video memory:** terrain arenas are 28 MB and no longer get made and freed every few seconds at render distance 12; mob texture variants share their model's vertices; particle and far-terrain draw buffers are only made as big as needed.
+- **Busy servers:** finding each entity's draw group no longer slows down with every extra player skin.
