@@ -466,6 +466,16 @@ pub(super) struct WornPoses<'m> {
     )>,
 }
 
+/// Eternal: where [`WornPoses::fit`] found a piece's part transforms.
+enum Fit {
+    /// The wearer's own, [`VisEntity::part_transforms`].
+    Wearer,
+    /// The wearer's, picked part by part by `maps[i]`'s map.
+    Mapped(usize),
+    /// Posed into `sets[i]`.
+    Set(usize),
+}
+
 impl<'m> WornPoses<'m> {
     pub(super) fn next_wearer(&mut self) {
         self.used = 0;
@@ -488,31 +498,82 @@ impl<'m> WornPoses<'m> {
         answer
     }
 
+    /// The next of `sets` for this wearer, kept from an earlier one for its
+    /// allocation.
+    fn next_set(&mut self) -> usize {
+        if self.used == self.sets.len() {
+            self.sets.push((None, Vec::new()));
+        }
+        self.used += 1;
+        self.used - 1
+    }
+
     pub(super) fn pose<'v>(
         &'v mut self,
         v: &'v VisEntity<'_>,
         model: &'m BakedEntityModel,
         anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
     ) -> &'v [glam::Mat4] {
+        match self.fit(v, model, anim) {
+            Fit::Wearer => &v.part_transforms,
+            Fit::Mapped(mi) => {
+                let i = self.next_set();
+                let (posed, transforms) = &mut self.sets[i];
+                *posed = None;
+                transforms.clear();
+                let map = self.maps[mi].2.as_deref().unwrap_or_default();
+                transforms.extend(map.iter().map(|&w| v.part_transforms[w]));
+                &self.sets[i].1
+            }
+            Fit::Set(i) => &self.sets[i].1,
+        }
+    }
+
+    /// Eternal: [`Self::pose`]'s transforms, each after the wearer's
+    /// `entity_mat`, added to `out`. A piece that takes its wearer's parts
+    /// reads them in place, where they were copied out and then copied again
+    /// multiplied (a crowd in armour spent a tenth of its frame here).
+    pub(super) fn pose_into(
+        &mut self,
+        v: &VisEntity<'_>,
+        model: &'m BakedEntityModel,
+        anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
+        out: &mut Vec<glam::Mat4>,
+    ) {
+        let entity = v.entity_mat;
+        match self.fit(v, model, anim) {
+            Fit::Wearer => out.extend(v.part_transforms.iter().map(|part| entity * *part)),
+            Fit::Mapped(mi) => {
+                let map = self.maps[mi].2.as_deref().unwrap_or_default();
+                out.extend(map.iter().map(|&w| entity * v.part_transforms[w]));
+            }
+            Fit::Set(i) => out.extend(self.sets[i].1.iter().map(|part| entity * *part)),
+        }
+    }
+
+    /// Where `model`'s part transforms on `v` come from, posing them into a
+    /// set when they're the piece's own.
+    fn fit(
+        &mut self,
+        v: &VisEntity<'_>,
+        model: &'m BakedEntityModel,
+        anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
+    ) -> Fit {
         if Self::same(&mut self.same, model, v.model) {
-            return &v.part_transforms;
+            return Fit::Wearer;
         }
         // Eternal: on a resource pack's model, the piece takes its animated
         // parts' transforms; `anim` poses only the parts the pack's model
         // doesn't have (a helmet's hat layer).
         if v.follows_pack {
             let rest = anim(model);
-            if self.used == self.sets.len() {
-                self.sets.push((None, Vec::new()));
-            }
-            let i = self.used;
-            self.used += 1;
+            let i = self.next_set();
             let (posed, transforms) = &mut self.sets[i];
             *posed = None;
             if !model.follow_transforms_into(v.model, &v.part_transforms, &rest, transforms) {
                 model.compute_part_transforms_into(&rest, transforms);
             }
-            return &self.sets[i].1;
+            return Fit::Set(i);
         }
         // Eternal: a piece whose parts are a same-posed subset of the
         // wearer's (armour on a player, whose skeleton adds the outer
@@ -531,15 +592,6 @@ impl<'m> WornPoses<'m> {
         if let Some(map) = &self.maps[mi].2
             && map.iter().all(|&i| i < v.part_transforms.len())
         {
-            if self.used == self.sets.len() {
-                self.sets.push((None, Vec::new()));
-            }
-            let i = self.used;
-            self.used += 1;
-            let (posed, transforms) = &mut self.sets[i];
-            *posed = None;
-            transforms.clear();
-            transforms.extend(map.iter().map(|&w| v.part_transforms[w]));
             // Debug builds (the in-game tests) check the shortcut against
             // posing the piece itself.
             #[cfg(debug_assertions)]
@@ -547,9 +599,9 @@ impl<'m> WornPoses<'m> {
                 let fresh = model.compute_part_transforms(&anim(model));
                 let off = fresh
                     .iter()
-                    .zip(transforms.iter())
+                    .zip(map.iter().map(|&w| v.part_transforms[w]))
                     .map(|(a, b)| {
-                        (*a - *b)
+                        (*a - b)
                             .to_cols_array()
                             .iter()
                             .map(|x| x.abs())
@@ -560,27 +612,22 @@ impl<'m> WornPoses<'m> {
                     tracing::warn!(off, "worn piece posed unlike its wearer's parts");
                 }
             }
-            return &self.sets[i].1;
+            return Fit::Mapped(mi);
         }
         let (sets, same) = (&mut self.sets, &mut self.same);
         let found = sets[..self.used]
             .iter()
             .position(|(posed, _)| posed.is_some_and(|posed| Self::same(same, posed, model)));
-        let i = match found {
-            Some(i) => i,
+        match found {
+            Some(i) => Fit::Set(i),
             None => {
-                if self.used == sets.len() {
-                    sets.push((None, Vec::new()));
-                }
-                let i = self.used;
-                self.used += 1;
-                let (posed, transforms) = &mut sets[i];
+                let i = self.next_set();
+                let (posed, transforms) = &mut self.sets[i];
                 *posed = Some(model);
                 model.compute_part_transforms_into(&anim(model), transforms);
-                i
+                Fit::Set(i)
             }
-        };
-        &self.sets[i].1
+        }
     }
 }
 

@@ -310,11 +310,11 @@ impl EntityRenderer {
     ) -> Option<[glam::Mat4; 2]> {
         // The vindicator's, evoker's and illusioner's `ItemInHandLayer`s
         // draw only while fighting or casting.
-        let casting = info.illager().arm_pose == entity_model::IllagerArmPose::Spellcasting;
+        let casting = || info.illager().arm_pose == entity_model::IllagerArmPose::Spellcasting;
         let shown = match info.entity_kind {
             EntityKind::Vindicator => info.aggressive,
-            EntityKind::Evoker => casting,
-            EntityKind::Illusioner => casting || info.aggressive,
+            EntityKind::Evoker => casting(),
+            EntityKind::Illusioner => info.aggressive || casting(),
             _ => true,
         };
         if !shown {
@@ -347,10 +347,8 @@ impl EntityRenderer {
         let [right, left] = self.part_frames(info, anchor, ["right_arm", "left_arm"])?;
         // `ItemInHandLayer.useBabyOffset`: never for an armor stand.
         let baby_offset = info.is_baby && info.entity_kind != EntityKind::ArmorStand;
-        Some([
-            right * held_item::arm_to_item(true, baby_offset),
-            left * held_item::arm_to_item(false, baby_offset),
-        ])
+        let [right_item, left_item] = arm_to_item(baby_offset);
+        Some([right * right_item, left * left_item])
     }
 
     /// Eternal: vanilla `CustomHeadLayer.submit` up to the item: where a
@@ -629,7 +627,10 @@ impl EntityRenderer {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             // A cached index is checked against the name: a model swapped
             // in place or freed and its address reused is searched again.
-            names.map(|name| {
+            // Eternal: `from_fn`, not `names.map`, whose by-value walk of the
+            // names was a measurable part of each holder's frame.
+            std::array::from_fn::<_, N, _>(|k| {
+                let name = names[k];
                 let slot = cache
                     .entry((std::ptr::from_ref(model) as usize, name))
                     .or_insert(None);
@@ -660,7 +661,18 @@ impl EntityRenderer {
         let armor_stand = info.entity_kind == EntityKind::ArmorStand;
         let skeleton = matches!(entry.anim, AnimationType::Skeleton);
         self.with_memo_pose(entry.anim, variant, info, |memo, posed| {
-            if !armor_stand && !skeleton {
+            // Eternal: an armour stand whose asked-for parts no zero scale
+            // hides takes its posed transforms as they are: the shown arm's
+            // pose below differs from the memo's only in those scales.
+            // Stands in a lobby hold items with their arms shown, and each
+            // copied its pose and posed its arms again every frame.
+            let hidden = || {
+                let model = &variant.mesh.model;
+                parts.iter().flatten().any(|&part| {
+                    chain_scaled_to_zero(part, |i| model.parts.get(i)?.parent, &memo.scale)
+                })
+            };
+            if !skeleton && (!armor_stand || !hidden()) {
                 return frames(memo, posed);
             }
             let mut anim = memo.clone();
@@ -798,8 +810,55 @@ struct PoseJob<'a> {
 /// Eternal: the least work, in vanilla rig poses, worth handing to
 /// [`pose_pool`]; below it the threads' start costs more than they save.
 /// 16 pack-animated mobs, as before vanilla poses were handed over too.
+/// Also the fewest wearers whose equipment is posed there
+/// ([`EntityRenderer::collect_armor_draws`]).
 // TODO: re-measure with a crowd of vanilla mobs only.
-const PARALLEL_POSES: usize = 32;
+pub(super) const PARALLEL_POSES: usize = 32;
+
+/// Eternal: [`held_item::arm_to_item`] for the right then left arm, without
+/// and with the baby offset, worked out once: each holder's frame took four
+/// sines and cosines of constant angles.
+fn arm_to_item(baby: bool) -> [glam::Mat4; 2] {
+    static TABLE: std::sync::LazyLock<[[glam::Mat4; 2]; 2]> = std::sync::LazyLock::new(|| {
+        [false, true].map(|baby| {
+            [
+                held_item::arm_to_item(true, baby),
+                held_item::arm_to_item(false, baby),
+            ]
+        })
+    });
+    TABLE[usize::from(baby)]
+}
+
+/// Eternal: whether `scale` sets part `part` or one of its ancestors
+/// (`parent` gives each part's) to a zero scale, the way an armour stand's
+/// pose hides an arm.
+fn chain_scaled_to_zero(
+    part: usize,
+    parent: impl Fn(usize) -> Option<usize>,
+    scale: &[(usize, glam::Vec3)],
+) -> bool {
+    let zeroed = |i: usize| scale.iter().any(|&(j, s)| j == i && s == glam::Vec3::ZERO);
+    if !scale.iter().any(|&(_, s)| s == glam::Vec3::ZERO) {
+        return false;
+    }
+    let mut at = Some(part);
+    // Bounded, should a pack's model ever chain back on itself.
+    for _ in 0..=MAX_PART_DEPTH {
+        let Some(i) = at else {
+            return false;
+        };
+        if zeroed(i) {
+            return true;
+        }
+        at = parent(i);
+    }
+    true
+}
+
+/// Eternal: [`chain_scaled_to_zero`]'s longest walk up a model's parts; past
+/// it the chain counts as hidden, the safe answer (posed again).
+const MAX_PART_DEPTH: usize = 256;
 
 /// Eternal: a pack-animated mob's pose against a vanilla one: its rig
 /// runs, then the pack's expressions on top.
@@ -819,4 +878,87 @@ pub(super) fn pose_pool() -> &'static rayon::ThreadPool {
             .build()
             .expect("posing threads")
     })
+}
+
+#[cfg(test)]
+mod hand_tests {
+    use entity_model::{EntityPart, PartAnim};
+    use glam::Vec3;
+
+    use super::*;
+
+    fn bits(m: glam::Mat4) -> [u32; 16] {
+        m.to_cols_array().map(f32::to_bits)
+    }
+
+    /// The table holds exactly what `arm_to_item` gives.
+    #[test]
+    fn the_arm_to_item_table_matches_the_direct_matrices() {
+        for baby in [false, true] {
+            let [right, left] = arm_to_item(baby);
+            assert_eq!(bits(right), bits(held_item::arm_to_item(true, baby)));
+            assert_eq!(bits(left), bits(held_item::arm_to_item(false, baby)));
+        }
+    }
+
+    /// A zero scale hides its part and the parts under it, nothing else.
+    #[test]
+    fn a_zero_scale_hides_only_its_own_chain() {
+        // body <- right_arm, body <- left_arm; base_plate alone.
+        let parents = [None, Some(0), Some(0), None];
+        let parent = |i: usize| parents.get(i).copied().flatten();
+        let plate_hidden = [(3, Vec3::ZERO), (1, Vec3::ONE)];
+        assert!(!chain_scaled_to_zero(1, parent, &plate_hidden));
+        assert!(!chain_scaled_to_zero(2, parent, &plate_hidden));
+        assert!(chain_scaled_to_zero(3, parent, &plate_hidden));
+        assert!(chain_scaled_to_zero(2, parent, &[(0, Vec3::ZERO)]));
+        assert!(chain_scaled_to_zero(1, parent, &[(1, Vec3::ZERO)]));
+        assert!(!chain_scaled_to_zero(2, parent, &[]));
+        // A chain that loops counts as hidden.
+        let looped = |i: usize| Some(i ^ 1);
+        assert!(chain_scaled_to_zero(0, looped, &[(5, Vec3::ZERO)]));
+    }
+
+    /// The shortcut `part_frames` takes for an armour stand: with no zero
+    /// scale on an arm's chain, the posed transform is the one the stand's
+    /// shown-arm pose would give, bit for bit.
+    #[test]
+    fn an_unrelated_zero_scale_leaves_the_arms_alone() {
+        let part = |name: &str, parent| EntityPart {
+            name: name.into(),
+            offset: Vec3::new(1.0, 2.0, 3.0),
+            default_rotation: Vec3::new(0.1, 0.2, 0.3),
+            cubes: Vec::new(),
+            parent,
+        };
+        let model = BakedEntityModel::new(
+            vec![
+                part("body", None),
+                part("right_arm", Some(0)),
+                part("left_arm", Some(0)),
+                part("base_plate", None),
+            ],
+            Vec::new(),
+            vec![(0, 0); 4],
+        );
+        let anim = PartAnim {
+            rotation: vec![(1, Vec3::new(0.5, 0.0, 0.0))],
+            translation: vec![(2, Vec3::X)],
+            scale: vec![(3, Vec3::ZERO), (2, Vec3::splat(2.0))],
+        };
+        let mut shown = anim.clone();
+        shown.scale.retain(|&(_, scale)| scale != Vec3::ZERO);
+        let posed = model.compute_part_transforms(&anim);
+        for arm in [1, 2] {
+            assert!(!chain_scaled_to_zero(
+                arm,
+                |i| model.parts.get(i)?.parent,
+                &anim.scale
+            ));
+            assert_eq!(
+                bits(model.compute_part_transform(&shown, arm)),
+                bits(posed[arm])
+            );
+        }
+    }
 }

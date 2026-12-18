@@ -50,9 +50,6 @@ impl EntityRenderer {
         instances: &mut Instances,
     ) -> Vec<DrawRecord> {
         let mut records = Vec::new();
-        // Eternal: equipment posed once per wearer and skeleton, where it was
-        // posed per piece (helmet, chestplate, ...) with fresh allocations.
-        let mut poses = WornPoses::default();
         // Eternal: each equipment layer drawn once per part for every wearer,
         // where it was one draw per part per wearer (a crowd in armour was
         // thousands of one-instance draws).
@@ -60,8 +57,71 @@ impl EntityRenderer {
         let hint = self
             .equipment_mats_hint
             .load(std::sync::atomic::Ordering::Relaxed);
-        batch.mats.reserve(hint);
+        // Eternal: every wearer's pieces posed and their layers resolved
+        // first, a crowd's across [`pose_pool`]'s threads in runs of
+        // wearers, then grouped in wearer order: the same matrices, groups
+        // and draws as one wearer after another.
+        let wearers = vis.iter().filter(|v| wears_equipment(v.info)).count();
+        if wearers < PARALLEL_POSES {
+            let mut run = WornRun {
+                mats: Vec::with_capacity(hint),
+                ..WornRun::default()
+            };
+            self.wear_run(vis, 0..vis.len(), &mut run);
+            run.add_to(vis, 0, &mut batch);
+            batch.mats = run.mats;
+        } else {
+            use rayon::prelude::*;
+            let chunk = wear_chunk(vis.len(), pose_pool().current_num_threads());
+            let runs: Vec<WornRun<'_>> = pose_pool().install(|| {
+                (0..vis.len().div_ceil(chunk))
+                    .into_par_iter()
+                    .map(|c| {
+                        let mut run = WornRun::default();
+                        self.wear_run(vis, c * chunk..vis.len().min((c + 1) * chunk), &mut run);
+                        run
+                    })
+                    .collect()
+            });
+            batch.mats.reserve(hint);
+            for run in &runs {
+                let base = batch.mats.len() as u32;
+                batch.mats.extend_from_slice(&run.mats);
+                run.add_to(vis, base, &mut batch);
+            }
+        }
+        // Eternal: one list for every cape, for its answers about the cape's
+        // skeleton against each wearer's, where each cape made its own.
+        let mut cape_poses = WornPoses::default();
         for (vi, v) in vis.iter().enumerate() {
+            self.push_cape_draw(vi, v, &mut cape_poses, instances, &mut records);
+            self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
+        }
+        self.equipment_mats_hint
+            .store(batch.mats.len(), std::sync::atomic::Ordering::Relaxed);
+        batch.emit(instances, &mut records);
+        records
+    }
+
+    /// Eternal: the equipment of `vis[range]`, posed and with its layers,
+    /// into `run`, wearer by wearer in vanilla's layer order.
+    fn wear_run<'m>(
+        &'m self,
+        vis: &[VisEntity<'_>],
+        range: std::ops::Range<usize>,
+        run: &mut WornRun<'m>,
+    ) {
+        // Eternal: equipment posed once per wearer and skeleton, where it was
+        // posed per piece (helmet, chestplate, ...) with fresh allocations.
+        let mut poses = WornPoses::default();
+        // Eternal: the elytra's, kept between wearers for its answers about
+        // the elytra's skeleton; each wearer's pose is still its own.
+        let mut wing_poses = WornPoses::default();
+        for vi in range {
+            let v = &vis[vi];
+            if !wears_equipment(v.info) {
+                continue;
+            }
             poses.next_wearer();
             // Equipment moves with the wearer's own animation.
             let inputs = features::PoseInputs::new(v.info);
@@ -74,12 +134,12 @@ impl EntityRenderer {
                     &self.armor_meshes.llama_decor[decor.has_chest as usize]
                 };
                 let layers = self.equipment_layers(&decor.equipment, |asset| &asset.llama_body);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
+                run.wear(vi, v, mesh, layers, worn, &mut poses);
             }
             if let Some(harness) = v.info.happy_ghast_harness() {
                 let mesh = &self.armor_meshes.happy_ghast_harness[v.info.is_baby as usize];
                 let layers = self.equipment_layers(harness, |asset| &asset.happy_ghast_body);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
+                run.wear(vi, v, mesh, layers, worn, &mut poses);
             }
             if let Some(saddle) = v.info.saddle().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) = self
@@ -93,7 +153,7 @@ impl EntityRenderer {
                         asset.extra_layers(layer_type)
                     }
                 });
-                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
+                run.wear(vi, v, mesh, layers, worn, &mut poses);
             }
             if let Some(body) = v.info.body_armor().filter(|_| !v.info.is_baby)
                 && let Some((mesh, layer_type)) =
@@ -101,7 +161,7 @@ impl EntityRenderer {
             {
                 let layers =
                     self.equipment_layers(body, move |asset| asset.extra_layers(layer_type));
-                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
+                run.wear(vi, v, mesh, layers, worn, &mut poses);
             }
             for slot in ARMOR_SUBMIT_ORDER {
                 let Some(armor) = &v.info.armor()[slot] else {
@@ -114,7 +174,7 @@ impl EntityRenderer {
                     continue;
                 };
                 let layers = self.armor_layers(armor, slot);
-                self.push_equipment_draws(vi, v, mesh, layers, worn, &mut poses, &mut batch);
+                run.wear(vi, v, mesh, layers, worn, &mut poses);
             }
             // Vanilla `WingsLayer`: the chest item's `wings` layers.
             if wears_wings(v.info.entity_kind)
@@ -158,25 +218,20 @@ impl EntityRenderer {
                     eternal_models::rig::pose("elytra", model, &inputs)
                 };
                 // Its own anim, not the wearer's: posed alone.
-                let mut own = WornPoses::default();
-                self.push_equipment_draws(vi, v, mesh, layers, anim, &mut own, &mut batch);
+                wing_poses.next_wearer();
+                run.wear(vi, v, mesh, layers, anim, &mut wing_poses);
             }
-            self.push_cape_draw(vi, v, instances, &mut records);
-            self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
         }
-        self.equipment_mats_hint
-            .store(batch.mats.len(), std::sync::atomic::Ordering::Relaxed);
-        batch.emit(instances, &mut records);
-        records
     }
 
     /// Vanilla `CapeLayer`: a shown cape on a visible player, unless the
     /// chest item has wings (an elytra draws the cape instead). Nudged out
     /// over a chestplate.
-    pub(super) fn push_cape_draw(
-        &self,
+    pub(super) fn push_cape_draw<'m>(
+        &'m self,
         vi: usize,
         v: &VisEntity<'_>,
+        poses: &mut WornPoses<'m>,
         instances: &mut Instances,
         records: &mut Vec<DrawRecord>,
     ) {
@@ -214,8 +269,9 @@ impl EntityRenderer {
             }
             anim
         };
-        let mut own = WornPoses::default();
-        let part_transforms = own.pose(v, &mesh.model, anim);
+        // Each cape is posed alone: its anim is its wearer's.
+        poses.next_wearer();
+        let part_transforms = poses.pose(v, &mesh.model, anim);
         let base = v.entity_mat * glam::Mat4::from_translation(offset);
         for (part, (start, part_count)) in mesh.model.part_ranges.iter().enumerate() {
             if *part_count == 0 {
@@ -306,33 +362,93 @@ impl EntityRenderer {
             }
         }
     }
+}
 
-    /// Each equipment layer's parts, posed by `anim`, added to `batch`.
+/// Eternal: whether `info` wears anything [`EntityRenderer::wear_run`]
+/// draws: armour (an elytra is a chest item), a saddle, body armour, a
+/// llama's carpet or a happy ghast's harness. Wearers of none are skipped,
+/// and counted against [`PARALLEL_POSES`].
+fn wears_equipment(info: &EntityRenderInfo) -> bool {
+    info.armor().iter().any(Option::is_some)
+        || info.saddle().is_some()
+        || info.body_armor().is_some()
+        || info.llama_decor().is_some()
+        || info.happy_ghast_harness().is_some()
+}
+
+/// Eternal: how many visible entities each of `threads` posing threads
+/// takes at a time: a few runs per thread, so one with many wearers in
+/// armour stands doesn't hold up the rest, and not so short that each
+/// run's start costs more than its work.
+fn wear_chunk(entities: usize, threads: usize) -> usize {
+    entities.div_ceil(threads.max(1) * 4).max(8)
+}
+
+/// Eternal: one piece of equipment in a [`WornRun`].
+struct WornPiece<'m> {
+    /// Its wearer's index in the frame's visible entities.
+    vi: usize,
+    mesh: &'m ArmorMesh,
+    /// Its first part matrix in [`WornRun::mats`].
+    mats: u32,
+    /// Its layers in [`WornRun::layers`], base layer first.
+    layers: std::ops::Range<u32>,
+}
+
+/// Eternal: a run of wearers' equipment, posed, ahead of
+/// [`EquipmentBatch`]'s grouping.
+#[derive(Default)]
+struct WornRun<'m> {
+    /// Every piece's part matrices, entity transform applied.
+    mats: Vec<glam::Mat4>,
+    pieces: Vec<WornPiece<'m>>,
+    /// Every piece's (texture, tint) layers.
+    layers: Vec<(rhi::backend::BindGroup, [f32; 4])>,
+}
+
+impl<'m> WornRun<'m> {
+    /// One equipment piece, posed by `anim`, with its layers; none if it
+    /// has no layer to draw.
     // TODO: armor trims and foil (`EquipmentLayerRenderer`) need a trim atlas
     // and an entity glint pass.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn push_equipment_draws<'m>(
-        &self,
+    fn wear(
+        &mut self,
         vi: usize,
         v: &VisEntity<'_>,
         mesh: &'m ArmorMesh,
         layers: impl Iterator<Item = (rhi::backend::BindGroup, [f32; 4])>,
         anim: impl FnOnce(&BakedEntityModel) -> entity_model::PartAnim,
         poses: &mut WornPoses<'m>,
-        batch: &mut EquipmentBatch<'m>,
     ) {
-        let mut layers = layers.peekable();
-        if layers.peek().is_none() {
+        let first_layer = self.layers.len() as u32;
+        self.layers.extend(layers);
+        if self.layers.len() as u32 == first_layer {
             return;
         }
-        let part_transforms = poses.pose(v, &mesh.model, anim);
-        let mats = batch.mats.len() as u32;
-        batch
-            .mats
-            .extend(part_transforms.iter().map(|part| v.entity_mat * *part));
-        let light = v.info.light.lane();
-        for (rank, (texture_set, tint)) in layers.enumerate() {
-            batch.add(mesh, texture_set, rank as u32, (vi, tint, light, mats));
+        let mats = self.mats.len() as u32;
+        poses.pose_into(v, &mesh.model, anim, &mut self.mats);
+        self.pieces.push(WornPiece {
+            vi,
+            mesh,
+            mats,
+            layers: first_layer..self.layers.len() as u32,
+        });
+    }
+
+    /// The run's pieces into `batch`, whose part matrices start at `base`
+    /// in [`EquipmentBatch::mats`].
+    fn add_to(&self, vis: &[VisEntity<'_>], base: u32, batch: &mut EquipmentBatch<'m>) {
+        for piece in &self.pieces {
+            let light = vis[piece.vi].info.light.lane();
+            let layers = &self.layers[piece.layers.start as usize..piece.layers.end as usize];
+            for (rank, &(texture_set, tint)) in layers.iter().enumerate() {
+                batch.add(
+                    piece.mesh,
+                    texture_set,
+                    rank as u32,
+                    (piece.vi, tint, light, base + piece.mats),
+                );
+            }
         }
     }
 }
@@ -419,5 +535,36 @@ impl<'m> EquipmentBatch<'m> {
                 },
             )
         });
+    }
+}
+
+#[cfg(test)]
+mod wear_tests {
+    use super::*;
+
+    /// Runs cover every entity, at least eight at a time, a few per thread.
+    #[test]
+    fn wear_chunks_cover_every_entity_in_a_few_runs_a_thread() {
+        for (entities, threads) in [
+            (0, 4),
+            (1, 4),
+            (31, 2),
+            (321, 4),
+            (321, 8),
+            (5000, 8),
+            (100, 0),
+        ] {
+            let chunk = wear_chunk(entities, threads);
+            assert!(chunk >= 8, "{entities} {threads}");
+            let runs = entities.div_ceil(chunk);
+            assert!(runs * chunk >= entities, "{entities} {threads}");
+            assert!(runs <= threads.max(1) * 4, "{entities} {threads}");
+        }
+    }
+
+    /// An entity wearing nothing is skipped.
+    #[test]
+    fn a_bare_entity_wears_no_equipment() {
+        assert!(!wears_equipment(&EntityRenderInfo::default()));
     }
 }
