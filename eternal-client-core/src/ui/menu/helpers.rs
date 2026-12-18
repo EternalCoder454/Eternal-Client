@@ -584,7 +584,8 @@ pub fn push_bottom_text(
         centered: false,
     });
 
-    let name = "Pomme";
+    // Eternal: the corner names this client, as vanilla's names Minecraft.
+    let name = crate::APP_NAME;
     let tag = eternal_client_services::update::version();
     let tag_size = fs * 0.65;
     let gap = 2.0 * gs;
