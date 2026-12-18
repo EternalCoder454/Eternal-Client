@@ -176,7 +176,10 @@ impl Device {
             max_texture_array_layers: properties.limits.max_image_array_layers,
             max_texture_size: properties.limits.max_image_dimension2_d,
             max_memory_allocation_size,
-            depth_clamp: physical_device.get_features().depth_clamp == vk::TRUE,
+            // Eternal: as `context.rs` enabled it, `ETERNAL_VK_MINIMAL`
+            // included.
+            depth_clamp: physical_device.get_features().depth_clamp == vk::TRUE
+                && std::env::var_os("ETERNAL_VK_MINIMAL").is_none_or(|v| v != "1"),
             physical_device: *physical_device,
             memory_budget,
             memory_types,

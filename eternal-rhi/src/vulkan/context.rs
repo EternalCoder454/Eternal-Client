@@ -366,18 +366,26 @@ impl Context {
             ]
         };
 
+        // Eternal: `ETERNAL_VK_MINIMAL=1` acts as a GPU with none of the
+        // optional features, so their fallbacks are tested on any machine.
+        let full = std::env::var_os("ETERNAL_VK_MINIMAL").is_none_or(|v| v != "1");
+        if !full {
+            tracing::warn!("ETERNAL_VK_MINIMAL: every optional Vulkan feature treated as missing");
+        }
         let indirect_draw = IndirectDrawFeatures {
-            count: supports_draw_indirect_count(&physical_device),
-            multi_draw: physical_device.get_features().multi_draw_indirect == vk::TRUE,
-            fragment_stores: physical_device.get_features().fragment_stores_and_atomics == vk::TRUE,
-            vertex_stores: physical_device
-                .get_features()
-                .vertex_pipeline_stores_and_atomics
-                == vk::TRUE,
+            count: full && supports_draw_indirect_count(&physical_device),
+            multi_draw: full && physical_device.get_features().multi_draw_indirect == vk::TRUE,
+            fragment_stores: full
+                && physical_device.get_features().fragment_stores_and_atomics == vk::TRUE,
+            vertex_stores: full
+                && physical_device
+                    .get_features()
+                    .vertex_pipeline_stores_and_atomics
+                    == vk::TRUE,
         };
         tracing::info!("Indirect draws: {indirect_draw:?}");
         // Eternal: anisotropic filtering, for Video Settings.
-        let anisotropy = physical_device.get_features().sampler_anisotropy == vk::TRUE;
+        let anisotropy = full && physical_device.get_features().sampler_anisotropy == vk::TRUE;
         let max_anisotropy = if anisotropy {
             physical_device
                 .get_properties()
@@ -395,7 +403,7 @@ impl Context {
             let features = physical_device
                 .get_format_properties(vk::Format::D32Sfloat)
                 .optimal_tiling_features;
-            features.contains(vk::FormatFeatureFlags::BlitSrc)
+            full && features.contains(vk::FormatFeatureFlags::BlitSrc)
                 && features.contains(vk::FormatFeatureFlags::BlitDst)
         };
         super::DEPTH_BLIT.store(depth_blit, std::sync::atomic::Ordering::Relaxed);
@@ -403,7 +411,7 @@ impl Context {
             .iter()
             .enumerate()
             .filter(|(_, format)| {
-                physical_device
+                full && physical_device
                     .get_format_properties(super::texture_format(**format))
                     .optimal_tiling_features
                     .contains(
@@ -419,7 +427,7 @@ impl Context {
             sampler_anisotropy: anisotropy.into(),
             multi_draw_indirect: indirect_draw.multi_draw.into(),
             draw_indirect_first_instance: vk::TRUE,
-            depth_clamp: physical_device.get_features().depth_clamp,
+            depth_clamp: (full && physical_device.get_features().depth_clamp == vk::TRUE).into(),
             fragment_stores_and_atomics: indirect_draw.fragment_stores.into(),
             // Eternal: a shader pack's shadow vertex shader writes its
             // voxel image (Solas, Rethinking Voxels).
@@ -431,7 +439,7 @@ impl Context {
             ..Default::default()
         };
 
-        let present_wait = supports_present_wait(&physical_device);
+        let present_wait = full && supports_present_wait(&physical_device);
         tracing::info!("VK_KHR_present_wait: {present_wait}");
 
         let optional_extensions = if present_wait {
@@ -441,7 +449,8 @@ impl Context {
         };
         // Its struct chains on `vkGetPhysicalDeviceMemoryProperties2`, core in
         // 1.1.
-        let memory_budget = physical_device.get_properties().api_version >= vk::API_VERSION_1_1
+        let memory_budget = full
+            && physical_device.get_properties().api_version >= vk::API_VERSION_1_1
             && supports_extensions(&physical_device, &[pyronyx::ext::memory_budget::NAME]);
         tracing::info!("VK_EXT_memory_budget: {memory_budget}");
         // Eternal: the GPU's profile picks the vendor paths.

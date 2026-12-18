@@ -103,6 +103,22 @@ prompt comes up while the client is still connecting, so such a script sets
 first one that needs the world waits for the join to finish. `expect = {
 button = "Proceed" }` waits for a button to be drawn, in a world or not.
 
+## Weak and old GPUs
+
+Two ways to run any scripts as a GPU unlike this one, for changes that touch
+rendering:
+
+- `ETERNAL_VK_MINIMAL=1`: the GPU acts as if it had none of the optional
+  Vulkan features (indirect draw count, multi-draw, shader stores,
+  anisotropy, depth clamp, depth blits, optional color formats, present
+  wait, memory budget), so their fallbacks run.
+- `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`: Mesa's CPU
+  renderer (lavapipe), the driver the game falls back to with no GPU.
+
+```bash
+ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers
+```
+
 ## Wire fixtures
 
 `just wire-fixtures <version>...` runs `world/join` on each version with
