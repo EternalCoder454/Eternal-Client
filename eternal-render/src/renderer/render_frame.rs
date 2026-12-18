@@ -167,11 +167,13 @@ impl Renderer {
                 .as_ref()
                 .and_then(|(_, pack)| pack.as_ref())
                 .is_some_and(|pack| pack.terrain_fades());
-            self.chunk_buffers.set_split_distance(if fades {
+            let split = if fades {
                 eternal_shaderpack::early_z::fade_split(*render_distance as f32 * 16.0)
             } else {
                 0.0
-            });
+            };
+            self.chunk_buffers
+                .set_split_distance(&self.ctx.device, split);
             let frustum = self.camera.frustum_planes();
             // The eye (including the third-person offset) is the origin the
             // chunk vertex shader renders relative to, so the cull must use it
@@ -474,7 +476,7 @@ impl Renderer {
         {
             crate::particle_probe::time(crate::particle_probe::Phase::Prepare, || {
                 self.particle_pipeline
-                    .prepare(frame, &self.camera, particles)
+                    .prepare(&self.ctx.device, frame, &self.camera, particles)
             });
             // Eternal: framed maps, and a held one's arms, background and
             // picture.

@@ -12,16 +12,19 @@ use super::mesher::{ChunkAABB, ChunkMeshData, PackedQuad, SectionMesh};
 use super::tlsf::Tlsf;
 use crate::{MAX_FRAMES_IN_FLIGHT, shader, util};
 
-/// An arena: half of vanilla's 128 MiB vertex heap (`UberGpuBuffer`) at the
-/// vanilla format's 16-byte vertex. Eternal: the arenas fill one at a time and
-/// the last is part empty, so a smaller one wastes less VRAM (a render
-/// distance of 12 needs ~165 MB: three of these where two of vanilla's
-/// still left a third of them idle).
 /// Vanilla's default `chunkSectionFadeInTime` (15 twentieths of a second), in
 /// milliseconds; the options menu's own default is checked against it.
 pub const DEFAULT_CHUNK_FADE_MS: u32 = 750;
 
-const ARENA_SIZE: ArenaSize = ArenaSize::new(4 << 20);
+/// An arena: 2M vertices, 28 MiB at the 14-byte vertex (vanilla's vertex heap,
+/// `UberGpuBuffer`, is 128 MiB). Eternal: the arenas fill one at a time and
+/// the last is part empty, so a smaller one wastes less VRAM. Render
+/// distance 12 now holds 46-55 MiB of vertices (logs of 2026-12-17), right at
+/// the old 56 MiB arena's edge: it went back and forth between one and two
+/// arenas (56 and 112 MiB) every few seconds as compaction freed the second
+/// and the next column brought it back. At this size it holds two or three
+/// (56 or 84 MiB), and each round trip allocates and copies half as much.
+const ARENA_SIZE: ArenaSize = ArenaSize::new(2 << 20);
 const INDEX_SIZE: u64 = size_of::<u32>() as u64;
 /// Discrete GPUs batch a frame's uploads through the staging buffer in one
 /// transfer, so it holds several columns to keep sub-flushes rare. Sized for
@@ -39,7 +42,16 @@ const BUDGET_FRACTION: f64 = 0.25;
 const MIN_BUDGET_HEADROOM: u64 = 512 << 20;
 /// Compaction starts once the arenas' contents would fit one fewer arena
 /// filled this far.
-const COMPACT_FILL: f64 = 0.9;
+///
+/// Eternal: at 0.9 the arenas went back and forth: compaction freed one
+/// with a tenth of the room left, the next columns needed it again and a
+/// new arena was made, each round allocating and copying an arena's worth
+/// mid-play. A quarter of an arena left over keeps the count steady.
+const COMPACT_FILL: f64 = 0.75;
+/// Eternal: the least time before compaction tries again after backing
+/// off. [`BACKOFF_FRAMES`] alone was a fraction of a second at high frame
+/// rates.
+const BACKOFF_TIME: std::time::Duration = std::time::Duration::from_secs(10);
 /// Vertices compaction moves per frame.
 const COMPACT_VERTICES_PER_FRAME: u32 = 1 << 18;
 /// Past the eviction frontier, starved columns come back only while this
@@ -1637,6 +1649,8 @@ pub struct ChunkBufferStore {
     defragmenting: bool,
     /// The `frame_seq` before which compaction doesn't start.
     compact_after: u64,
+    /// Eternal: with `compact_after`, the earliest time compaction resumes.
+    compact_not_before: std::time::Instant,
     /// The frame before which no arena is added, after the driver had no
     /// memory for one.
     add_arena_after: u64,
@@ -1800,6 +1814,7 @@ impl ChunkBufferStore {
             draining: None,
             defragmenting: false,
             compact_after: 0,
+            compact_not_before: std::time::Instant::now(),
             add_arena_after: 0,
             add_arena_failures: 0,
             lists: Lists::default(),
@@ -2828,6 +2843,7 @@ impl ChunkBufferStore {
     fn back_off_compaction(&mut self) {
         self.stop_draining();
         self.compact_after = self.frame_seq + BACKOFF_FRAMES;
+        self.compact_not_before = std::time::Instant::now() + BACKOFF_TIME;
     }
 
     /// Once the arenas' contents would fit one fewer, drains the emptiest
@@ -2848,7 +2864,9 @@ impl ChunkBufferStore {
                 self.stop_draining();
             }
         }
-        if self.frame_seq < self.compact_after {
+        if self.frame_seq < self.compact_after
+            || std::time::Instant::now() < self.compact_not_before
+        {
             return;
         }
         let from = match self.draining {
@@ -3428,8 +3446,27 @@ impl ChunkBufferStore {
     /// Eternal: from the next [`Self::dispatch_cull`], the camera's opaque
     /// sections reaching `distance` blocks from the eye (0 for none) draw in
     /// [`Band::Far`], the rest in [`Band::Near`].
-    pub fn set_split_distance(&mut self, distance: f32) {
+    ///
+    /// Eternal: the first split makes the camera's far band
+    /// (`DrawList::far_band`), before the cull that writes it.
+    pub fn set_split_distance(&mut self, device: &rhi::backend::Device, distance: f32) {
         self.split_distance = distance.max(0.0);
+        if self.split() && !self.camera.far_band {
+            // Frames in flight still read the old buffers through the old
+            // groups; both go to the garbage, as when the lists grow.
+            let mut garbage = Garbage::default();
+            self.camera.far_band = true;
+            self.camera.regrow(device, self.max_meta, &mut garbage);
+            self.camera.bind(
+                device,
+                self.cull_layout,
+                &self.meta_buffers,
+                &self.visibility_buffers,
+                &self.order_buffers,
+                &mut garbage,
+            );
+            self.retire_garbage(garbage);
+        }
     }
 
     /// [`Self::draw_indirect_with`] for one [`Band`] of an opaque layer's
@@ -3475,6 +3512,11 @@ impl ChunkBufferStore {
             (View::Shadow, Some(shadow)) => shadow,
             (View::Shadow, None) => return,
         };
+        // Eternal: a list without the far band culled everything into the
+        // near one.
+        if far && !list.far_band {
+            return;
+        }
         let indirect = list.draws[layer as usize][frame].handle();
         let count = list.counts[layer as usize][frame].handle();
         // Binding 1: the meta buffer, read per instance for the section
@@ -4073,6 +4115,13 @@ struct DrawList {
     /// Eternal: the sections the draws hold; the opaque layers' far band
     /// starts after that many ([`Band::Far`]).
     capacity: usize,
+    /// Eternal: whether the opaque layers' draws have room for the far band.
+    /// Only a shader pack that fades terrain by distance splits the camera's
+    /// draws, so the band is made the first time one does
+    /// ([`ChunkBufferStore::set_split_distance`]): without it the camera's
+    /// opaque indirect buffers are half the size (7.5 MiB less at 16k meta
+    /// slots, three frames).
+    far_band: bool,
 }
 
 impl DrawList {
@@ -4104,6 +4153,7 @@ impl DrawList {
             ),
             draws: Default::default(),
             capacity: 0,
+            far_band: false,
             counts: [
                 count("draw_count"),
                 count("draw_count_cutout"),
@@ -4121,6 +4171,13 @@ impl DrawList {
     /// binds after.
     fn regrow(&mut self, device: &rhi::backend::Device, draws: usize, garbage: &mut Garbage) {
         self.capacity = draws;
+        // Eternal: the opaque layers hold a near band, and a far one once
+        // the view splits ([`Self::far_band`]).
+        let opaque_runs = if self.far_band {
+            2 * FACE_RUNS
+        } else {
+            FACE_RUNS
+        };
         for ((buffers, name), runs) in self
             .draws
             .iter_mut()
@@ -4129,8 +4186,7 @@ impl DrawList {
                 "indirect_cmds_cutout",
                 "indirect_cmds_water",
             ])
-            // Eternal: the opaque layers hold a near and a far band.
-            .zip([2 * FACE_RUNS, 2 * FACE_RUNS, 1])
+            .zip([opaque_runs, opaque_runs, 1])
         {
             let size = (draws * runs * size_of::<DrawCommand>()) as u64;
             garbage.buffers.append(buffers);
@@ -4208,6 +4264,13 @@ impl DrawList {
     ) {
         let data = &FrustumData {
             far_offset: (self.capacity * FACE_RUNS) as u32,
+            // Eternal: without room for the far band nothing may be written
+            // there; every section then goes to the near one.
+            split_distance: if self.far_band {
+                data.split_distance
+            } else {
+                0.0
+            },
             ..*data
         };
         self.frustum_buffers[frame].write(bytemuck::bytes_of(data));

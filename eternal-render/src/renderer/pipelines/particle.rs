@@ -10,6 +10,11 @@ use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{rhi, shader, util};
 
 const MAX_VERTS: usize = MAX_PARTICLE_QUADS * 6;
+/// Eternal: the quads each frame's vertex buffer starts with room for. Play
+/// shows a few hundred particles at a time, so the buffers start at 168 KiB
+/// and double as a frame needs more, up to [`MAX_PARTICLE_QUADS`], instead of
+/// holding three 2.6 MiB buffers in (CPU-visible) video memory from the start.
+const INITIAL_QUADS: usize = 1024;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -74,7 +79,7 @@ impl ParticlePipeline {
 
         let vertex_buffers = util::create_per_frame_host_buffers(
             device,
-            (MAX_VERTS * std::mem::size_of::<ParticleVertex>()) as u64,
+            (INITIAL_QUADS * 6 * std::mem::size_of::<ParticleVertex>()) as u64,
             rhi::BufferUsages::VERTEX,
             "particle_vertices",
         );
@@ -112,7 +117,13 @@ impl ParticlePipeline {
     }
 
     /// Builds this frame's billboards facing `camera`.
-    pub fn prepare(&mut self, frame: usize, camera: &Camera, quads: &[ParticleQuad]) {
+    pub fn prepare(
+        &mut self,
+        device: &rhi::backend::Device,
+        frame: usize,
+        camera: &Camera,
+        quads: &[ParticleQuad],
+    ) {
         self.layers = [0..0, 0..0];
         if quads.is_empty() {
             return;
@@ -121,7 +132,7 @@ impl ParticlePipeline {
         let (right, up) = camera.billboard_axes();
         // Eternal: Async Particles builds big stores' vertices across threads.
         if quads.len() >= PARALLEL_FROM && eternal_game::particle::async_enabled() {
-            self.prepare_parallel(frame, right, up, quads);
+            self.prepare_parallel(device, frame, right, up, quads);
             return;
         }
         let mut verts: Vec<ParticleVertex> =
@@ -156,6 +167,7 @@ impl ParticlePipeline {
         let opaque_verts = verts.len();
         emit(&mut verts, true);
 
+        self.reserve(device, frame, verts.len());
         let bytes = bytemuck::cast_slice::<ParticleVertex, u8>(&verts);
         self.vertex_buffers[frame].write(bytes);
         let opaque_verts = opaque_verts as u32;
@@ -164,7 +176,14 @@ impl ParticlePipeline {
 
     /// [`Self::prepare`] with each layer's vertices written in parallel
     /// slices of one buffer: the same vertices in the same order.
-    fn prepare_parallel(&mut self, frame: usize, right: Vec3, up: Vec3, quads: &[ParticleQuad]) {
+    fn prepare_parallel(
+        &mut self,
+        device: &rhi::backend::Device,
+        frame: usize,
+        right: Vec3,
+        up: Vec3,
+        quads: &[ParticleQuad],
+    ) {
         use rayon::prelude::*;
         let opaque: Vec<&ParticleQuad> = quads.iter().filter(|q| !q.translucent).collect();
         let translucent: Vec<&ParticleQuad> = quads.iter().filter(|q| q.translucent).collect();
@@ -173,6 +192,7 @@ impl ParticlePipeline {
         let layer_split = opaque.len();
         let mut all = opaque.to_vec();
         all.extend_from_slice(translucent);
+        self.reserve(device, frame, all.len() * 6);
         let verts = &mut self.scratch;
         verts.resize(all.len() * 6, bytemuck::Zeroable::zeroed());
         verts
@@ -186,6 +206,28 @@ impl ParticlePipeline {
         self.vertex_buffers[frame].write(bytemuck::cast_slice::<ParticleVertex, u8>(verts));
         let opaque_verts = (layer_split * 6) as u32;
         self.layers = [0..opaque_verts, opaque_verts..verts.len() as u32];
+    }
+
+    /// Eternal: grows `frame`'s vertex buffer to hold `verts` vertices, by
+    /// doubling. Only this frame slot draws from it and its fence was waited
+    /// before [`Self::prepare`], so the old buffer goes at once.
+    fn reserve(&mut self, device: &rhi::backend::Device, frame: usize, verts: usize) {
+        let vertex = std::mem::size_of::<ParticleVertex>();
+        if self.vertex_buffers[frame].size() >= (verts * vertex) as u64 {
+            return;
+        }
+        let quads = verts
+            .div_ceil(6)
+            .next_power_of_two()
+            .clamp(INITIAL_QUADS, MAX_PARTICLE_QUADS);
+        let grown = rhi::backend::Buffer::new(
+            device,
+            "particle_vertices",
+            (quads * 6 * vertex) as u64,
+            rhi::BufferUsages::VERTEX,
+            rhi::MemoryLocation::Host,
+        );
+        std::mem::replace(&mut self.vertex_buffers[frame], grown).destroy(device);
     }
 
     /// Draws [`Self::prepare`]'s billboards.
