@@ -153,9 +153,16 @@ impl Out {
     /// `writeUTF`, cut to the 65535-byte limit at a character boundary.
     pub fn utf(&mut self, v: &str) -> &mut Self {
         let mut enc = encode_modified_utf8(v);
-        enc.truncate(usize::from(u16::MAX));
-        while !enc.is_empty() && decode_modified_utf8(&enc).ends_with('\u{fffd}') {
-            enc.pop();
+        if enc.len() > usize::from(u16::MAX) {
+            enc.truncate(usize::from(u16::MAX));
+            // Cut back to a character boundary: continuation bytes are
+            // 10xxxxxx; a lead byte whose sequence was cut goes too.
+            while enc.last().is_some_and(|b| b & 0xC0 == 0x80) {
+                enc.pop();
+            }
+            if enc.last().is_some_and(|b| b & 0x80 != 0) {
+                enc.pop();
+            }
         }
         self.0.extend((enc.len() as u16).to_be_bytes());
         self.0.extend(enc);

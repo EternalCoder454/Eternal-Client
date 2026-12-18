@@ -6,6 +6,7 @@
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
@@ -29,13 +30,23 @@ pub struct Params {
     /// The address as the client names it, sent in its registration pings.
     pub host: String,
     pub secret: Uuid,
+    /// Set once the server's Config arrives. Plasmo sends Config only after
+    /// the first ping registers the client, so the session starts without
+    /// it; until then microphone frames are dropped and sources wait.
+    pub talk: Arc<Mutex<Option<Talk>>>,
+}
+
+/// How the microphone talks, from the server's Config.
+#[derive(Clone, Debug)]
+pub struct Talk {
     /// Absent: the server sent no encryption, so audio goes in the clear.
     pub key: Option<AudioKey>,
     /// The activation the microphone talks through (proximity).
     pub activation: Uuid,
     /// The distance sent with each frame, in blocks.
     pub distance: i16,
-    /// The distance whispering carries, when the server has one.
+    /// The activation's nearest listed distance below `distance`, for
+    /// whispering; `None` whispers at the normal distance.
     pub whisper_distance: Option<i16>,
 }
 
@@ -176,32 +187,51 @@ fn run(params: &Params, socket: &UdpSocket, cmds: &Receiver<Cmd>, events: &Sende
     let send = |d: &Datagram| {
         let _ = socket.send(&encode(params.secret, d));
     };
+    let talk = || {
+        params
+            .talk
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    };
     let started = Instant::now();
     let mut connected = false;
+    // Plasmo's sequence numbers start at 1 and only go up for an
+    // activation; the capture's own count restarts with the microphone.
+    let mut seq = 0i64;
+    let mut last_distance = 0i16;
     let mut last_ping = None::<Instant>;
     let mut last_heard = Instant::now();
     let mut buf = vec![0u8; 4096];
     loop {
         loop {
             match cmds.try_recv() {
-                Ok(Cmd::Send(Packet::Mic { data, seq, whisper })) if connected => {
+                Ok(Cmd::Send(Packet::Mic { data, whisper, .. })) if connected => {
+                    let Some(talk) = talk() else { continue };
                     if data.is_empty() {
-                        let _ = events.send(Event::SpeechEnded { seq });
+                        if seq > 0 {
+                            let _ = events.send(Event::SpeechEnded {
+                                seq,
+                                distance: last_distance,
+                            });
+                        }
                         continue;
                     }
-                    let data = match &params.key {
+                    let data = match &talk.key {
                         Some(key) => key.encrypt(&data),
                         None => data,
                     };
                     let distance = if whisper {
-                        params.whisper_distance.unwrap_or(params.distance / 2)
+                        talk.whisper_distance.unwrap_or(talk.distance)
                     } else {
-                        params.distance
+                        talk.distance
                     };
+                    seq += 1;
+                    last_distance = distance;
                     send(&Datagram::PlayerAudio {
                         seq,
                         data,
-                        activation: params.activation,
+                        activation: talk.activation,
                         distance,
                         stereo: false,
                     });
@@ -248,10 +278,11 @@ fn run(params: &Params, socket: &UdpSocket, cmds: &Receiver<Cmd>, events: &Sende
                 seq,
                 data,
                 source,
+                state,
                 distance,
-                ..
             } => {
-                let data = match &params.key {
+                let Some(talk) = talk() else { continue };
+                let data = match &talk.key {
                     Some(key) => match key.decrypt(&data) {
                         Some(d) => d,
                         None => continue,
@@ -267,6 +298,7 @@ fn run(params: &Params, socket: &UdpSocket, cmds: &Receiver<Cmd>, events: &Sende
                     whisper: false,
                     group: false,
                     location: None,
+                    state: Some(state),
                 }));
             }
             _ => {}
@@ -309,14 +341,12 @@ mod tests {
             .unwrap();
         let secret = Uuid::from_u128(42);
         let key = AudioKey([9; 16]);
+        let talk = Arc::new(Mutex::new(None));
         let client = connect(Params {
             addr: server.local_addr().unwrap(),
             host: "127.0.0.1".into(),
             secret,
-            key: Some(key),
-            activation: Uuid::from_u128(1),
-            distance: 16,
-            whisper_distance: None,
+            talk: talk.clone(),
         })
         .unwrap();
         let mut buf = [0u8; 2048];
@@ -324,6 +354,14 @@ mod tests {
         let (got, ping) = decode(&buf[..n]).unwrap();
         assert_eq!(got, secret);
         assert!(matches!(ping, Datagram::Ping { .. }));
+        // The registration ping comes before any Config: the server sends
+        // Config only once the ping has registered the client.
+        *talk.lock().unwrap() = Some(Talk {
+            key: Some(key),
+            activation: Uuid::from_u128(1),
+            distance: 16,
+            whisper_distance: None,
+        });
         let source = Uuid::from_u128(99);
         let frame = Datagram::SourceAudio {
             seq: 3,
@@ -355,11 +393,15 @@ mod tests {
             if let Ok((
                 _,
                 Datagram::PlayerAudio {
-                    data, activation, ..
+                    data,
+                    activation,
+                    seq,
+                    ..
                 },
             )) = decode(&buf[..n])
             {
                 assert_eq!(activation, Uuid::from_u128(1));
+                assert_eq!(seq, 1, "Plasmo counts from 1");
                 assert_eq!(key.decrypt(&data), Some(vec![7, 7]));
                 break;
             }

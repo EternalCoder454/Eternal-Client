@@ -5,9 +5,10 @@
 //! proximity activation; sources the server announces are played where
 //! they are (a player, an entity, a fixed point, or at the listener).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use pomme_voice::client::Sound;
 use pomme_voice::plasmo::crypto::{AudioKey, KeyPair};
@@ -22,14 +23,18 @@ pub(super) struct Plasmo {
     /// The server asked for the player's info; answered once the key is.
     asked: bool,
     answered: bool,
-    keys: Option<Arc<KeyPair>>,
+    /// Kept across server switches: making one takes a moment.
+    pub(super) keys: Option<Arc<KeyPair>>,
     keys_pending: Option<crossbeam_channel::Receiver<Option<KeyPair>>>,
-    connection: Option<(Uuid, String, i32)>,
+    /// The UDP secret of the running (or starting) session.
+    secret: Option<Uuid>,
+    /// Shared with the UDP session: Config fills it in.
+    talk: Arc<Mutex<Option<udp::Talk>>>,
     activation: Option<Activation>,
     pub(super) codec: Option<pomme_voice::opus::Codec>,
     sources: HashMap<Uuid, SourceInfo>,
-    /// Sources asked about, so each is asked once.
-    requested: HashSet<Uuid>,
+    /// Sources asked about and when, so a lost answer is asked again.
+    requested: HashMap<Uuid, Instant>,
     sent_state: Option<(bool, bool)>,
 }
 
@@ -37,10 +42,23 @@ impl Plasmo {
     pub(super) fn active(&self) -> bool {
         self.asked
     }
+
+    /// A fresh state for a new server, keeping the key pair.
+    pub(super) fn renewed(&self) -> Self {
+        Self {
+            keys: self.keys.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 /// The channels a Plasmo server sends on, for `minecraft:register`.
 pub(super) const REGISTER: &[&str] = &[tcp::CHANNEL, tcp::INSTALLED_CHANNEL];
+
+/// Sources remembered at once; a server announcing more is misbehaving.
+const MAX_SOURCES: usize = 1024;
+/// How long a source info request waits before it's asked again.
+const REQUEST_AGAIN: Duration = Duration::from_secs(5);
 
 fn send(ctx: &FrameCtx, data: Vec<u8>) {
     ctx.sender
@@ -66,6 +84,12 @@ impl Voice {
         match packet {
             FromServer::PlayerInfoRequest => {
                 self.plasmo.asked = true;
+                // The server asks again at 1, 3, 5, 10 and 15 s until a
+                // UDP ping arrives; answering each would restart the
+                // handshake, so only the first is answered.
+                if self.plasmo.answered {
+                    return;
+                }
                 if self.plasmo.keys.is_some() {
                     self.plasmo_answer(ctx);
                 } else if self.plasmo.keys_pending.is_none() {
@@ -79,12 +103,16 @@ impl Voice {
                 }
             }
             FromServer::Connection { secret, ip, port } => {
-                tracing::info!("voice chat: Plasmo Voice");
-                self.plasmo.connection = Some((secret, ip, port));
+                self.plasmo_connect(secret, ip, port);
             }
             FromServer::Config(config) => self.plasmo_config(config),
             FromServer::SourceInfo(info) => {
                 self.plasmo.requested.remove(&info.id);
+                if self.plasmo.sources.len() >= MAX_SOURCES
+                    && !self.plasmo.sources.contains_key(&info.id)
+                {
+                    return;
+                }
                 self.plasmo.sources.insert(info.id, info);
             }
             FromServer::SourceAudioEnd { source, .. } => {
@@ -101,6 +129,9 @@ impl Voice {
             }
             FromServer::PlayerDisconnect(id) => {
                 self.speaking.remove(&id);
+                self.plasmo
+                    .sources
+                    .retain(|_, s| !matches!(&s.kind, SourceKind::Player(p) if p.id == id));
             }
             _ => {}
         }
@@ -110,8 +141,6 @@ impl Voice {
         let Some(keys) = &self.plasmo.keys else {
             return;
         };
-        // Plasmo's server repeats its request until answered; each answer
-        // is a fresh handshake, so a lost one is simply sent again.
         send(
             ctx,
             tcp::player_info(
@@ -124,47 +153,19 @@ impl Voice {
         self.plasmo.answered = true;
     }
 
-    fn plasmo_config(&mut self, config: tcp::Config) {
-        let Some((secret, ip, port)) = self.plasmo.connection.clone() else {
+    /// Connection: open UDP now. Plasmo registers the client by its first
+    /// ping and only then sends Config, which [`Self::plasmo_config`] hands
+    /// to the running session.
+    fn plasmo_connect(&mut self, secret: Uuid, ip: String, port: i32) {
+        if self.plasmo.secret == Some(secret) && (self.session.is_some() || self.pending.is_some())
+        {
             return;
-        };
-        let key = match (&config.wrapped_key, &self.plasmo.keys) {
-            (Some(wrapped), Some(keys)) => match keys.unwrap_key(wrapped) {
-                Some(k) => Some(AudioKey(k)),
-                None => {
-                    self.status =
-                        Status::Failed("Plasmo Voice: the audio key didn't decrypt".into());
-                    return;
-                }
-            },
-            _ => None,
-        };
-        let activation = config
-            .activations
-            .iter()
-            .find(|a| a.name == "proximity")
-            .or_else(|| config.activations.iter().find(|a| a.proximity))
-            .cloned();
-        let Some(activation) = activation.or_else(|| self.plasmo.activation.clone()) else {
-            self.status = Status::Failed("Plasmo Voice: the server has no proximity chat".into());
-            return;
-        };
-        self.plasmo.codec = Some(
-            match config
-                .encoder
-                .as_ref()
-                .or(activation.encoder.as_ref())
-                .and_then(|e| e.param("mode"))
-            {
-                Some("AUDIO") => pomme_voice::opus::Codec::Audio,
-                Some("RESTRICTED_LOWDELAY") => pomme_voice::opus::Codec::RestrictedLowDelay,
-                _ => pomme_voice::opus::Codec::Voip,
-            },
-        );
-        let distance = activation.default_distance.clamp(1, i32::from(i16::MAX)) as i16;
-        // The proximity distance the voice carries, for playback range.
-        self.plasmo_range = f32::from(distance);
-        self.plasmo.activation = Some(activation.clone());
+        }
+        tracing::info!("voice chat: Plasmo Voice");
+        self.plasmo.secret = Some(secret);
+        self.plasmo.talk = Arc::new(Mutex::new(None));
+        let talk = self.plasmo.talk.clone();
+        self.session = None;
         let target = self.target.clone();
         let host = if ip.is_empty() || ip == "0.0.0.0" {
             None
@@ -196,10 +197,7 @@ impl Voice {
                         addr,
                         host: host.unwrap_or_else(|| super::split_host(&target.host).0),
                         secret,
-                        key,
-                        activation: activation.id,
-                        distance,
-                        whisper_distance: None,
+                        talk,
                     })
                     .map_err(|e| e.to_string()),
                     None => Err("the voice server's address did not resolve".to_owned()),
@@ -211,9 +209,83 @@ impl Voice {
         }
     }
 
+    fn plasmo_config(&mut self, config: tcp::Config) {
+        if self.plasmo.secret.is_none() {
+            return;
+        }
+        let key = match (&config.wrapped_key, &self.plasmo.keys) {
+            (Some(wrapped), Some(keys)) => match keys.unwrap_key(wrapped) {
+                Some(k) => Some(AudioKey(k)),
+                None => {
+                    self.status =
+                        Status::Failed("Plasmo Voice: the audio key didn't decrypt".into());
+                    return;
+                }
+            },
+            // Encrypted, but this client sent no key: audio in the clear
+            // would be unreadable to everyone.
+            (Some(_), None) => {
+                self.status = Status::Failed("Plasmo Voice: no key for the audio".into());
+                return;
+            }
+            (None, _) => None,
+        };
+        let activation = config
+            .activations
+            .iter()
+            .find(|a| a.name == "proximity")
+            .or_else(|| config.activations.iter().find(|a| a.proximity))
+            .cloned();
+        let Some(activation) = activation.or_else(|| self.plasmo.activation.clone()) else {
+            self.status = Status::Failed("Plasmo Voice: the server has no proximity chat".into());
+            return;
+        };
+        let codec = match config
+            .encoder
+            .as_ref()
+            .or(activation.encoder.as_ref())
+            .and_then(|e| e.param("mode"))
+        {
+            Some("AUDIO") => pomme_voice::opus::Codec::Audio,
+            Some("RESTRICTED_LOWDELAY") => pomme_voice::opus::Codec::RestrictedLowDelay,
+            _ => pomme_voice::opus::Codec::Voip,
+        };
+        if self.plasmo.codec != Some(codec) {
+            // The capture's encoder follows the codec; restart it.
+            self.plasmo.codec = Some(codec);
+            self.capture_kind = None;
+        }
+        let distance = activation.default_distance.clamp(1, i32::from(i16::MAX)) as i16;
+        // Whispering uses the nearest distance the server lists below the
+        // normal one: it may refuse distances it doesn't list.
+        let whisper_distance = activation
+            .distances
+            .iter()
+            .copied()
+            .filter(|d| (1..i32::from(distance)).contains(d))
+            .max()
+            .map(|d| d as i16);
+        self.plasmo_range = f32::from(distance);
+        *self
+            .plasmo
+            .talk
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(udp::Talk {
+            key,
+            activation: activation.id,
+            distance,
+            whisper_distance,
+        });
+        self.plasmo.activation = Some(activation);
+    }
+
     /// Once a frame: the key pair, once made, answers the waiting request;
     /// mute and deafen changes go to the server.
     pub(super) fn plasmo_frame(&mut self, ctx: &FrameCtx) {
+        if self.secret.is_some() {
+            // Simple Voice Chat won on this server.
+            return;
+        }
         if let Some(rx) = &self.plasmo.keys_pending
             && let Ok(keys) = rx.try_recv()
         {
@@ -237,23 +309,35 @@ impl Voice {
         }
     }
 
-    pub(super) fn plasmo_speech_ended(&mut self, ctx: &FrameCtx, seq: i64) {
+    pub(super) fn plasmo_speech_ended(&mut self, ctx: &FrameCtx, seq: i64, distance: i16) {
         if let Some(a) = &self.plasmo.activation {
-            let distance = a.default_distance.clamp(1, i32::from(i16::MAX)) as i16;
             send(ctx, tcp::player_audio_end(seq, a.id, distance));
         }
     }
 
     /// A Plasmo source frame as the shared playback path wants it: the
     /// speaking player's id, or the position it plays at. `None` while the
-    /// source is unknown (it's asked about once).
+    /// source is unknown or its info is out of date (asked for again).
     pub(super) fn plasmo_place(&mut self, ctx: &FrameCtx, mut sound: Sound) -> Option<Sound> {
-        let Some(info) = self.plasmo.sources.get(&sound.channel) else {
-            if self.plasmo.requested.len() < 1024 && self.plasmo.requested.insert(sound.channel) {
+        let known = self.plasmo.sources.get(&sound.channel);
+        // A different state byte means the source changed (moved, new
+        // decoder): Plasmo's own client asks for its info again.
+        let stale = known.is_some_and(|i| sound.state.is_some_and(|s| s != i.state));
+        if known.is_none() || stale {
+            let due = self
+                .plasmo
+                .requested
+                .get(&sound.channel)
+                .is_none_or(|t| t.elapsed() >= REQUEST_AGAIN);
+            if due && self.plasmo.requested.len() < MAX_SOURCES {
+                self.plasmo.requested.insert(sound.channel, Instant::now());
                 send(ctx, tcp::source_info_request(sound.channel));
             }
-            return None;
-        };
+            if known.is_none() {
+                return None;
+            }
+        }
+        let info = known?;
         match &info.kind {
             SourceKind::Player(p) => sound.sender = p.id,
             SourceKind::Entity(id) => {
@@ -280,7 +364,6 @@ impl Voice {
 #[cfg(test)]
 mod tests {
     use std::net::UdpSocket;
-    use std::time::{Duration, Instant};
 
     use eternal_game::net::sender::{Outbound, PacketSender};
     use pomme_protocol::serverbound::GamePacket;
@@ -448,6 +531,7 @@ mod tests {
             whisper: false,
             group: false,
             location: None,
+            state: Some(0),
         };
         assert!(v.plasmo_place(&ctx, unknown.clone()).is_none());
         assert!(v.plasmo_place(&ctx, unknown).is_none());

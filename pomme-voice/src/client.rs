@@ -28,9 +28,11 @@ pub enum Event {
     /// The session ended: no answer, or the server went quiet.
     Lost(String),
     /// Eternal: Plasmo ends a stretch of speech over the game connection,
-    /// not UDP; the session asks the game to send it.
+    /// not UDP; the session asks the game to send it, with the last frame's
+    /// sequence number and distance.
     SpeechEnded {
         seq: i64,
+        distance: i16,
     },
 }
 
@@ -48,6 +50,9 @@ pub struct Sound {
     pub whisper: bool,
     pub group: bool,
     pub location: Option<[f64; 3]>,
+    /// Eternal: Plasmo's source state; a change means the source's info
+    /// changed and is asked for again. `None` for Simple Voice Chat.
+    pub state: Option<u8>,
 }
 
 pub(crate) enum Cmd {
@@ -246,6 +251,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                     whisper,
                     group: false,
                     location: None,
+                    state: None,
                 }));
             }
             Packet::GroupSound {
@@ -264,6 +270,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                     whisper: false,
                     group: true,
                     location: None,
+                    state: None,
                 }));
             }
             Packet::LocationSound {
@@ -284,6 +291,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                     whisper: false,
                     group: false,
                     location: Some(location),
+                    state: None,
                 }));
             }
             Packet::Ping { id, timestamp } => {

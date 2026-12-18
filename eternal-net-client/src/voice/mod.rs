@@ -64,6 +64,10 @@ pub struct Voice {
     /// Eternal: Plasmo Voice, for servers running it instead of SVC.
     plasmo: plasmo::Plasmo,
     plasmo_range: f32,
+    /// Eternal: Plasmo's channels registered with this server.
+    plasmo_registered: bool,
+    /// When this server's play phase started, for [`ANNOUNCE_WAIT`].
+    joined_at: Option<Instant>,
     session: Option<VoiceClient>,
     /// A session being resolved and connected on a thread.
     pending: Option<crossbeam_channel::Receiver<Result<VoiceClient, String>>>,
@@ -101,6 +105,8 @@ impl Default for Voice {
             sent_muted: false,
             plasmo: plasmo::Plasmo::default(),
             plasmo_range: 16.0,
+            plasmo_registered: false,
+            joined_at: None,
             session: None,
             pending: None,
             bank: SpeakerBank::default(),
@@ -137,6 +143,10 @@ pub fn with<R>(f: impl FnOnce(&mut Voice) -> R) -> R {
 
 /// The network thread's hand-off for a `voicechat:*` plugin message.
 pub fn push_message(channel: &str, data: &[u8]) {
+    if channel == "minecraft:register" {
+        note_announced(data);
+        return;
+    }
     if channel.starts_with("voicechat:") || channel == pomme_voice::plasmo::tcp::CHANNEL {
         let mut inbox = INBOX
             .lock()
@@ -146,6 +156,52 @@ pub fn push_message(channel: &str, data: &[u8]) {
         }
     }
 }
+
+/// Eternal: what the current server said it listens on
+/// (`minecraft:register`): whether any announcement came, and whether it
+/// named Simple Voice Chat's or Plasmo's channels.
+#[derive(Clone, Copy, Default)]
+struct Announced {
+    any: bool,
+    svc: bool,
+    plasmo: bool,
+}
+
+static ANNOUNCED: Mutex<Announced> = Mutex::new(Announced {
+    any: false,
+    svc: false,
+    plasmo: false,
+});
+
+/// A `minecraft:register` payload: channel names separated by NUL.
+pub fn note_announced(data: &[u8]) {
+    let mut a = ANNOUNCED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    a.any = true;
+    for name in data.split(|b| *b == 0) {
+        a.svc |= name.starts_with(b"voicechat:");
+        a.plasmo |= name == pomme_voice::plasmo::tcp::CHANNEL.as_bytes();
+    }
+}
+
+/// A new server (a connection, or a proxy's next backend) is configuring.
+pub fn forget_announced() {
+    *ANNOUNCED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Announced::default();
+}
+
+fn announced() -> Announced {
+    *ANNOUNCED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// How long a server that announces no channels at all is given before
+/// voice chat asks anyway (vanilla servers, and some proxies, announce
+/// none).
+const ANNOUNCE_WAIT: Duration = Duration::from_secs(3);
 
 /// A game connection is starting: forget the last session.
 pub fn on_connect(transport: &crate::net::connection::Transport) {
@@ -164,6 +220,7 @@ pub fn on_connect(transport: &crate::net::connection::Transport) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
+    forget_announced();
     with(|v| v.reset(target));
 }
 
@@ -231,7 +288,9 @@ impl Voice {
         self.group = None;
         self.categories.clear();
         self.sent_muted = false;
-        self.plasmo = plasmo::Plasmo::default();
+        self.plasmo = self.plasmo.renewed();
+        self.plasmo_registered = false;
+        self.joined_at = None;
         self.secret = None;
         self.session = None;
         self.pending = None;
@@ -452,23 +511,34 @@ impl Voice {
             }
         }
         self.plasmo_frame(ctx);
-        if !self.requested {
-            self.requested = true;
-            if self.settings.enabled {
+        // Eternal: a vanilla client registers no channels, so voice chat's
+        // are registered only with a server that says it has them (Paper,
+        // Fabric and Velocity announce theirs on join). A server that
+        // announces nothing at all gets the old probe after a moment.
+        if self.settings.enabled && (!self.requested || !self.plasmo_registered) {
+            let joined = *self.joined_at.get_or_insert_with(Instant::now);
+            let heard = announced();
+            let probe = !heard.any && joined.elapsed() >= ANNOUNCE_WAIT;
+            let mut register: Vec<&str> = Vec::new();
+            let ask_svc = !self.requested && (heard.svc || probe);
+            if ask_svc {
+                register.extend(channel::REGISTER);
+            }
+            if !self.plasmo_registered && (heard.plasmo || probe) {
+                self.plasmo_registered = true;
+                register.extend(plasmo::REGISTER);
+            }
+            if !register.is_empty() {
                 // Bukkit-style servers deliver plugin messages only on
                 // channels the client registered.
-                let register = channel::REGISTER
-                    .iter()
-                    .chain(plasmo::REGISTER)
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join("\0")
-                    .into_bytes();
                 ctx.sender
                     .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
                         id: "minecraft:register".into(),
-                        data: register,
+                        data: register.join("\0").into_bytes(),
                     });
+            }
+            if ask_svc {
+                self.requested = true;
                 ctx.sender
                     .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
                         id: channel::REQUEST_SECRET.into(),
@@ -514,12 +584,12 @@ impl Voice {
                     Event::Connected => self.status = Status::Connected,
                     Event::Sound(s) => sounds.push(s),
                     Event::Lost(why) => lost = Some(why),
-                    Event::SpeechEnded { seq } => ended = Some(seq),
+                    Event::SpeechEnded { seq, distance } => ended = Some((seq, distance)),
                 }
             }
         }
         if let Some(seq) = ended {
-            self.plasmo_speech_ended(ctx, seq);
+            self.plasmo_speech_ended(ctx, seq.0, seq.1);
         }
         for s in sounds {
             let s = if self.plasmo.active() && self.secret.is_none() {
@@ -543,7 +613,8 @@ impl Voice {
     }
 
     fn sync_deafen(&mut self, ctx: &FrameCtx) {
-        let connected = self.status == Status::Connected;
+        // Eternal: Plasmo sends its own player state (`plasmo_frame`).
+        let connected = self.status == Status::Connected && self.secret.is_some();
         let on = connected && self.settings.deafened;
         let muted = connected && self.settings.muted;
         if connected && (on != self.sent_disabled || muted != self.sent_muted) {
@@ -638,7 +709,14 @@ impl Voice {
         let sh = &c.shared;
         sh.ptt.store(ctx.ptt_held, Relaxed);
         sh.whisper.store(ctx.whisper, Relaxed);
-        sh.muted.store(self.settings.muted, Relaxed);
+        // Eternal: on Plasmo, deafened is "voice disabled" to the server and
+        // to the other players, so the microphone stops too, as in Plasmo's
+        // own client.
+        let plasmo = self.secret.is_none() && self.plasmo.active();
+        sh.muted.store(
+            self.settings.muted || (plasmo && self.settings.deafened),
+            Relaxed,
+        );
         sh.voice_activation
             .store(self.settings.mode == Mode::Voice, Relaxed);
         sh.loopback.store(self.test_mic, Relaxed);
