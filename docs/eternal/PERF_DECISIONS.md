@@ -920,6 +920,22 @@ in cost (pack-animated mobs take about twice as long), and single-mob
 splitting keeps the threads evenly loaded; the yielding is idle threads
 waiting, not lost work. Diff: `reverted/pose-split-min-len.diff`.
 
+## A reload's reading half moved off the frame thread (not done, 2026-12-18)
+
+A pack reload reads the new resource view on the frame thread (fonts,
+model files, every texture's `.mcmeta`), then bakes and stitches on a
+worker. Logged as "Resource reload read in": 145 ms for MineTanki's server
+pack (its build then takes 1.8 s on the worker), 28-30 ms for Minehut's
+pack and the test pack. Moving it means making the resource manager
+usable from other threads, which it isn't (zip readers and caches are
+thread-local), for a one-off pause behind the pack's loading screen. Left;
+the log line stays, to see packs where it grows.
+
+Also not done: a pack whose vertex or gbuffer stage writes images on a GPU
+without `vertexPipelineStoresAndAtomics` / `fragmentStoresAndAtomics`
+(phones; every desktop GPU has both) would need the translator to stub
+images per stage, where it now declares them once for both.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

@@ -24,11 +24,17 @@ pub struct ResourceInputs {
 }
 
 pub fn inputs(resources: &dyn ResourceManager) -> std::io::Result<ResourceInputs> {
+    // Eternal: the half that holds the frame up, logged to see how long.
+    let started = std::time::Instant::now();
     let menu_fonts = PreparedFontAtlas::prepare(resources).map_err(std::io::Error::other)?;
     let model_inputs = ModelInputs::prepare(resources)
         .map_err(|error| std::io::Error::other(format!("prepare model resources: {error}")))?;
     let atlas_inputs = chunk::atlas::AtlasInputs::prepare(resources)
         .map_err(|error| std::io::Error::other(format!("prepare texture resources: {error}")))?;
+    tracing::info!(
+        "Resource reload read in {:.0} ms on the frame thread",
+        started.elapsed().as_secs_f32() * 1000.0
+    );
     Ok(ResourceInputs {
         menu_fonts,
         model_inputs,
