@@ -48,6 +48,10 @@ const MAX_ARENA_BYTES: u64 = 512 << 20;
 const MIN_ARENA_BYTES: u64 = 64 << 20;
 /// Eternal: the arena as first made.
 const START_ARENA_BYTES: u64 = MIN_ARENA_BYTES;
+/// Eternal: the distant distance, in blocks, from which the arena starts at
+/// twice [`START_ARENA_BYTES`]: `world/distant_crossfade` (48 chunks) settles
+/// at 128 MiB, so starting there skips a doubling and its copy.
+const LARGE_START_RADIUS: f64 = 32.0 * 16.0;
 /// Sections the metadata buffer holds.
 const MAX_SECTIONS: u32 = 1 << 20;
 /// Quads a frame's staging holds for the arena.
@@ -243,6 +247,10 @@ pub struct DistantBuffers {
     pending: VecDeque<Pending>,
     /// Results held until the arena has room for their quads.
     waiting: HashMap<SectionKey, BuiltSection>,
+    /// Eternal: quads were freed or the arena grew since `waiting` was last
+    /// walked, so a result that didn't fit then may now. Without it every
+    /// frame walked them all while any waited at a full arena.
+    room_changed: bool,
     graph: NodeGraph,
     /// Per frame in flight: the arena's staging, the scatter list, the
     /// top-level node ids, the queue metadata's staging, the visibility
@@ -540,6 +548,7 @@ impl DistantBuffers {
             ),
             pending: VecDeque::new(),
             waiting: HashMap::new(),
+            room_changed: false,
             graph: NodeGraph::new(),
             quad_staging: per_frame(
                 STAGING_BYTES,
@@ -984,7 +993,12 @@ impl DistantBuffers {
 
     /// Eternal: doubles the arena (to its cap) when it is half full or a
     /// section waits for room, copying what it holds across on `encoder`.
-    /// The old arena and its group retire; the waiting sections are placed.
+    /// Half full is ahead of need: the doubling and its copy land on a frame
+    /// with room still to spare, not on the one a section first waits in.
+    /// While the arena is still empty it takes the size
+    /// [`start_arena_bytes`] gives the view's distance instead, with nothing
+    /// to copy, so a long distance skips the first doubling. The old arena
+    /// and its group retire; the waiting sections are placed.
     fn grow_arena(
         &mut self,
         device: &rhi::backend::Device,
@@ -993,12 +1007,21 @@ impl DistantBuffers {
         if self.arena_bytes >= self.max_arena_bytes {
             return;
         }
-        let capacity = self.quads.capacity();
-        let half_full = self.quads.used() >= capacity / 2;
-        if !half_full && self.waiting.is_empty() {
-            return;
-        }
-        let bytes = (self.arena_bytes * 2).min(self.max_arena_bytes);
+        let start = start_arena_bytes(
+            self.view.as_ref().map(|view| view.radius),
+            self.max_arena_bytes,
+        );
+        let empty = self.quads.used() == 0;
+        let bytes = if empty && self.arena_bytes < start {
+            start
+        } else {
+            let capacity = self.quads.capacity();
+            let half_full = self.quads.used() >= capacity / 2;
+            if !half_full && self.waiting.is_empty() {
+                return;
+            }
+            (self.arena_bytes * 2).max(start).min(self.max_arena_bytes)
+        };
         let grown = rhi::backend::Buffer::new(
             device,
             "distant_quads",
@@ -1007,15 +1030,17 @@ impl DistantBuffers {
             rhi::MemoryLocation::Device,
         );
         encoder.transition_buffers(rhi::BufferUse::ShaderRead, rhi::BufferUse::CopySrc);
-        encoder.copy_buffer(
-            self.arena.handle(),
-            grown.handle(),
-            &[rhi::BufferCopy {
-                src_offset: 0,
-                dst_offset: 0,
-                size: self.arena_bytes,
-            }],
-        );
+        if !empty {
+            encoder.copy_buffer(
+                self.arena.handle(),
+                grown.handle(),
+                &[rhi::BufferCopy {
+                    src_offset: 0,
+                    dst_offset: 0,
+                    size: self.arena_bytes,
+                }],
+            );
+        }
         // The uploads after it write into the copied range too.
         encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::CopyDst);
         let group = make_group(
@@ -1039,6 +1064,7 @@ impl DistantBuffers {
         self.arena_bytes = bytes;
         self.arena_generation += 1;
         self.quads.grow((bytes / 8) as u32);
+        self.room_changed = true;
         self.place_waiting();
     }
 
@@ -1145,6 +1171,7 @@ impl DistantBuffers {
             self.pending_free.pop_front();
             self.ids.free(section.id);
             self.quads.free(section.ptr);
+            self.room_changed = true;
         }
         self.place_waiting();
         if std::mem::take(&mut self.request_pending[frame]) {
@@ -1266,6 +1293,7 @@ impl DistantBuffers {
     /// Takes the worker's updates: the models and tints up, the sections
     /// into the graph and the arena as room allows.
     pub fn upload(&mut self, updates: impl IntoIterator<Item = DistantUpdate>) {
+        let mut arrived = Vec::new();
         for update in updates {
             if self
                 .view
@@ -1288,20 +1316,41 @@ impl DistantBuffers {
                 self.pending_tiles.push_back(tile);
             }
             for section in update.sections {
+                arrived.push(section.key);
                 self.waiting.insert(section.key, section);
             }
+        }
+        if !self.room_changed && !arrived.is_empty() {
+            // Eternal: what waited before didn't fit, and nothing since
+            // made room; only the new results may.
+            self.place_keys(arrived);
+            self.free_released();
         }
         self.place_waiting();
     }
 
     /// Takes the waiting results whose quads fit the arena into the graph.
+    /// Eternal: only once something made room since the last walk; until
+    /// then none of them fits.
     fn place_waiting(&mut self) {
         if self.waiting.is_empty() {
             return;
         }
-        let keys: Vec<SectionKey> = self.waiting.keys().copied().collect();
+        if std::mem::take(&mut self.room_changed) {
+            let keys: Vec<SectionKey> = self.waiting.keys().copied().collect();
+            self.place_keys(keys);
+        }
+        self.free_released();
+    }
+
+    /// Takes those of `keys` still waiting whose quads fit the arena into
+    /// the graph.
+    fn place_keys(&mut self, keys: Vec<SectionKey>) {
         for key in keys {
-            let quads = self.waiting[&key].quads.len() as u32;
+            let Some(waiting) = self.waiting.get(&key) else {
+                continue;
+            };
+            let quads = waiting.quads.len() as u32;
             if quads > 0 && !self.quads.fits(quads) {
                 continue;
             }
@@ -1311,7 +1360,6 @@ impl DistantBuffers {
                 place(quads, ids, pending, section)
             });
         }
-        self.free_released();
     }
 
     /// The sections the graph asked the worker for since last time, and
@@ -1535,6 +1583,17 @@ fn packed_keys(words: &[u32]) -> impl Iterator<Item = u64> + '_ {
 /// A section key the GPU wrote as its high word, then its low.
 fn packed_key(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
+}
+
+/// Eternal: the arena to start from for a distant distance of `radius`
+/// blocks (none before the view is set), within `max`.
+fn start_arena_bytes(radius: Option<f64>, max: u64) -> u64 {
+    let bytes = if radius.is_some_and(|radius| radius >= LARGE_START_RADIUS) {
+        START_ARENA_BYTES * 2
+    } else {
+        START_ARENA_BYTES
+    };
+    bytes.min(max)
 }
 
 /// Places `section`'s quads in the arena and queues their upload; its id, or
@@ -1928,6 +1987,23 @@ fn atlas_transition(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_distances_start_with_a_larger_arena_within_the_cap() {
+        assert_eq!(start_arena_bytes(None, MAX_ARENA_BYTES), START_ARENA_BYTES);
+        assert_eq!(
+            start_arena_bytes(Some(16.0 * 16.0), MAX_ARENA_BYTES),
+            START_ARENA_BYTES
+        );
+        assert_eq!(
+            start_arena_bytes(Some(48.0 * 16.0), MAX_ARENA_BYTES),
+            START_ARENA_BYTES * 2
+        );
+        assert_eq!(
+            start_arena_bytes(Some(48.0 * 16.0), MIN_ARENA_BYTES),
+            MIN_ARENA_BYTES
+        );
+    }
 
     #[test]
     fn runs_split_a_mask_at_its_gaps() {

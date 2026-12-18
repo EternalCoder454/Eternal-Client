@@ -1595,6 +1595,9 @@ pub struct ChunkBufferStore {
     /// Eternal: when a batch last staged vertices, for shrinking the staging
     /// buffers once uploads go quiet.
     last_staged: Instant,
+    /// Eternal: a batch wanted more than a shrunk staging buffer holds since
+    /// they last shrank, so `begin_frame` grows the coming frame's one.
+    staging_wanted: bool,
     /// When the frame began, and the [`upload_budget`] its batches have.
     frame_began: Instant,
     upload_budget: Duration,
@@ -1778,6 +1781,7 @@ impl ChunkBufferStore {
             staging_used: [(0, 0); STAGING_SLOTS],
             staging_busy: [0; STAGING_SLOTS],
             last_staged: Instant::now(),
+            staging_wanted: false,
             frame_began: Instant::now(),
             upload_budget: Duration::ZERO,
             pending_copies: Vec::new(),
@@ -2676,6 +2680,7 @@ impl ChunkBufferStore {
         self.refresh_alloc_order();
         self.compact(device);
         self.shrink_idle_staging(device);
+        self.grow_staging_ahead(device);
     }
 
     /// Eternal: half a slot's staging buffer, the most one chunk may stage.
@@ -2685,7 +2690,11 @@ impl ChunkBufferStore {
 
     /// Eternal: gives `slot` a full-size staging buffer when `meshes` hold
     /// more than half of its shrunk one (so none is dropped as too large).
-    /// What it staged this frame is flushed first.
+    /// A slot already holding this frame's earlier uploads stays small
+    /// rather than flushing them, which waited on the GPU: the batch ends
+    /// where it fills, the rest go next frame, and [`Self::begin_frame`]
+    /// grows that frame's slot first. Only a first mesh too large for the
+    /// shrunk half, which no frame could stage, still flushes.
     fn regrow_staging(
         &mut self,
         device: &rhi::backend::Device,
@@ -2695,17 +2704,30 @@ impl ChunkBufferStore {
         if !self.use_staging || self.staging[slot].size() >= STAGING_SIZE {
             return;
         }
-        let bytes: usize = meshes
-            .iter()
-            .flat_map(|mesh| &mesh.sections)
-            .map(|section| section.vertices.bytes().len())
-            .sum();
-        if bytes <= self.staging_half(slot) {
+        let bytes_of = |mesh: &ChunkMeshData| -> usize {
+            mesh.sections
+                .iter()
+                .map(|section| section.vertices.bytes().len())
+                .sum()
+        };
+        let half = self.staging_half(slot);
+        if meshes.iter().map(bytes_of).sum::<usize>() <= half {
             return;
         }
+        self.staging_wanted = true;
         if self.staging_used[slot] != (0, 0) {
+            if meshes.first().is_some_and(|mesh| bytes_of(mesh) <= half) {
+                return;
+            }
             self.flush_now(device);
         }
+        // Nothing reads the old one: its copies were flushed or never recorded.
+        self.grow_staging(device, slot);
+    }
+
+    /// Eternal: swaps `slot`'s staging buffer, which no frame reads, for a
+    /// full-size one.
+    fn grow_staging(&mut self, device: &rhi::backend::Device, slot: usize) {
         let grown = rhi::backend::Buffer::new(
             device,
             "staging",
@@ -2713,8 +2735,23 @@ impl ChunkBufferStore {
             rhi::BufferUsages::COPY_SRC,
             rhi::MemoryLocation::Host,
         );
-        // Nothing reads the old one: its copies were flushed or never recorded.
         std::mem::replace(&mut self.staging[slot], grown).destroy(device);
+    }
+
+    /// Eternal: once a batch wanted a full-size staging buffer, grows the
+    /// one the coming frame uploads into while it is empty and no frame
+    /// reads it, ahead of the batch.
+    fn grow_staging_ahead(&mut self, device: &rhi::backend::Device) {
+        let slot = self.upload_slot();
+        if !self.use_staging
+            || !self.staging_wanted
+            || self.staging[slot].size() >= STAGING_SIZE
+            || self.staging_used[slot] != (0, 0)
+            || self.staging_busy[slot] > self.frame_seq
+        {
+            return;
+        }
+        self.grow_staging(device, slot);
     }
 
     /// Eternal: after [`STAGING_IDLE`] without an upload, swaps each idle
@@ -2723,6 +2760,7 @@ impl ChunkBufferStore {
         if !self.use_staging || self.last_staged.elapsed() < STAGING_IDLE {
             return;
         }
+        self.staging_wanted = false;
         for slot in 0..STAGING_SLOTS {
             if self.staging[slot].size() <= STAGING_IDLE_SIZE
                 || self.staging_used[slot] != (0, 0)
@@ -2911,8 +2949,11 @@ impl ChunkBufferStore {
     }
 
     fn arena_to_drain(&self) -> Option<u16> {
+        // Eternal: an empty arena (the one kept back from dooming) has
+        // nothing to drain.
         arena_to_drain(
-            self.live_use(),
+            self.live_use()
+                .filter(|&(_, vertices, indices)| vertices > 0 || indices > 0),
             self.arena_size,
             self.waiting.is_fragmented(),
         )
