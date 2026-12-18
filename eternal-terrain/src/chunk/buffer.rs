@@ -4093,12 +4093,21 @@ impl DrawList {
         {
             let size = (draws * runs * size_of::<DrawCommand>()) as u64;
             garbage.buffers.append(buffers);
-            *buffers = util::create_per_frame_host_buffers(
-                device,
-                size,
-                rhi::BufferUsages::STORAGE | rhi::BufferUsages::INDIRECT,
-                name,
-            );
+            // Eternal: the cull shader writes them and the draws read them;
+            // the CPU never does, so they live in video memory, not host.
+            *buffers = (0..MAX_FRAMES_IN_FLIGHT)
+                .map(|_| {
+                    rhi::backend::Buffer::new(
+                        device,
+                        name,
+                        size,
+                        rhi::BufferUsages::STORAGE
+                            | rhi::BufferUsages::INDIRECT
+                            | rhi::BufferUsages::COPY_DST,
+                        rhi::MemoryLocation::Device,
+                    )
+                })
+                .collect();
         }
     }
 
@@ -4165,9 +4174,11 @@ impl DrawList {
             counts[frame].zero();
         }
         if zero_indirect {
-            for draws in &mut self.draws {
-                draws[frame].zero();
+            for draws in &self.draws {
+                let buffer = &draws[frame];
+                encoder.fill_buffer(buffer.handle(), 0, buffer.size(), 0);
             }
+            encoder.transition_buffers(rhi::BufferUse::CopyDst, rhi::BufferUse::StorageWrite);
         }
         encoder.dispatch(
             pipeline,
