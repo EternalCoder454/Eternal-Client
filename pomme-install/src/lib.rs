@@ -114,7 +114,23 @@ fn is_extracted(versions_dir: &Path, version: &str) -> bool {
 /// marker; older launchers extracted in place and wrote the marker last, so
 /// one without it may be half done.
 pub fn is_installed(assets_dir: &Path, versions_dir: &Path, version: &str) -> bool {
-    index_path(assets_dir, version).exists() && is_extracted(versions_dir, version)
+    index_is_whole(&index_path(assets_dir, version)) && is_extracted(versions_dir, version)
+}
+
+/// Eternal: the index is there and not cut short. A power cut could leave
+/// it empty or truncated, and the install then counted as done for good:
+/// no sounds or languages on every start until the folder was deleted. A
+/// damaged one is removed, so the install runs again.
+fn index_is_whole(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let whole = bytes.iter().rev().find(|b| !b.is_ascii_whitespace()) == Some(&b'}')
+        && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_ok();
+    if !whole {
+        let _ = std::fs::remove_file(path);
+    }
+    whole
 }
 
 /// Downloads whatever of `version` is missing or damaged, reporting through
@@ -349,11 +365,23 @@ pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .await
             .map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    // Eternal: a name per process (two first starts at once renamed each
+    // other's file away), flushed to disk before the rename so a power cut
+    // can't leave a renamed but empty file.
     let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    tokio::fs::write(&part, bytes)
+    part.push(format!(".{}.part", std::process::id()));
+    {
+        let (part, bytes) = (std::path::PathBuf::from(&part), bytes.to_vec());
+        tokio::task::spawn_blocking(move || {
+            use std::io::Write as _;
+            let mut file = std::fs::File::create(&part)?;
+            file.write_all(&bytes)?;
+            file.sync_all()
+        })
         .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     // Eternal: retried past an antivirus scan, off the async workers as
     // the waits block.
     let (part, target) = (std::path::PathBuf::from(part), path.to_path_buf());
