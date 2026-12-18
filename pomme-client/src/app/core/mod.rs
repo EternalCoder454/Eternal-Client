@@ -120,6 +120,8 @@ struct PendingPackDownload {
 struct PendingReload {
     handle: std::thread::JoinHandle<eternal_render::renderer::PreparedResources>,
     follow: ReloadFollowUp,
+    /// Eternal: the packs enabled before it, gone back to if it panics.
+    previous: Vec<eternal_resources::packs::PackId>,
 }
 
 enum ReloadFollowUp {

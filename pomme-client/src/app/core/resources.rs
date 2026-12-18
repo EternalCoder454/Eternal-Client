@@ -274,9 +274,13 @@ impl AppCore {
         // (`reload_in_flight`) rather than block on it; this finishes one
         // only if they didn't.
         self.finish_pending_reload(renderer, game);
+        let previous = self.active_resource_ids.clone();
         let inputs =
             self.activate_resource_toggles(toggles, false, Renderer::prepare_resource_inputs)?;
         self.spawn_reload(inputs, ReloadFollowUp::Selection);
+        if let Some(pending) = &mut self.pending_reload {
+            pending.previous = previous;
+        }
         Ok(())
     }
 
@@ -303,7 +307,11 @@ impl AppCore {
                 built
             })
             .expect("spawn resource reload thread");
-        self.pending_reload = Some(PendingReload { handle, follow });
+        self.pending_reload = Some(PendingReload {
+            handle,
+            follow,
+            previous: Vec::new(),
+        });
     }
 
     /// Eternal: whether a server pack's reload is still building. Packets wait
@@ -367,12 +375,43 @@ impl AppCore {
         renderer: &mut Renderer,
         mut game: Option<&mut GameState>,
     ) {
-        let PendingReload { handle, follow } = pending;
+        let PendingReload {
+            handle,
+            follow,
+            previous,
+        } = pending;
         let prepared = handle.join();
         let loaded = prepared.is_ok();
         match prepared {
             Ok(prepared) => self.apply_prepared(renderer, game.as_deref_mut(), prepared),
             Err(_) => tracing::error!("Resource reload thread panicked"),
+        }
+        // Eternal: a pack toggle whose reload panicked goes back to the packs
+        // before it. The resources had switched already and the renderer
+        // hadn't, so blocks and the interface drew from different packs.
+        if !loaded && matches!(follow, ReloadFollowUp::Selection) {
+            self.active_resource_ids = previous;
+            match self.activate_resource_toggles(&[], false, Renderer::prepare_resources) {
+                Ok(prepared) => {
+                    self.apply_prepared(renderer, game.as_deref_mut(), prepared);
+                    self.complete_resource_selection();
+                    self.remember_resource_packs();
+                    tracing::warn!(
+                        "Loading the chosen resource packs failed; went back to the packs before"
+                    );
+                    if let Some(game) = game.as_deref_mut() {
+                        let red = [1.0, 85.0 / 255.0, 85.0 / 255.0, 1.0];
+                        game.chat
+                            .push_message(vec![eternal_text::text_span::TextSpan::new(
+                            "Those resource packs failed to load; went back to the ones before."
+                                .to_owned(),
+                            red,
+                        )]);
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "Couldn't go back to the previous packs"),
+            }
+            return;
         }
         let ReloadFollowUp::ServerPack(id) = follow else {
             return;
