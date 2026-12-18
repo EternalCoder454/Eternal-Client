@@ -30,7 +30,10 @@ impl Default for TitleState {
 
 impl TitleState {
     fn total_time(&self) -> i32 {
-        self.fade_in + self.stay + self.fade_out
+        // Java's int addition wraps; three huge server times did.
+        self.fade_in
+            .wrapping_add(self.stay)
+            .wrapping_add(self.fade_out)
     }
 
     pub fn set_title(&mut self, spans: Vec<TextSpan>) {
@@ -102,7 +105,7 @@ impl TitleState {
 
         let t = self.title_time as f32 - partial_tick;
         let mut alpha = 255;
-        if self.title_time > self.fade_out + self.stay {
+        if self.title_time > self.fade_out.wrapping_add(self.stay) {
             alpha = if self.fade_in > 0 {
                 ((self.total_time() as f32 - t) * 255.0 / self.fade_in as f32) as i32
             } else {

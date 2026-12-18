@@ -37,7 +37,7 @@ pub(super) fn entity_extras(
             let stand = &e.armor_stand;
             // `ArmorStandRenderer.setupRotations`: a hit wobbles it for five
             // ticks.
-            let wiggle = (game_time - stand.last_hit) as f32 + alpha;
+            let wiggle = game_time.wrapping_sub(stand.last_hit) as f32 + alpha;
             EntityExtras {
                 kind_data: KindData::ArmorStand(eternal_models::entity_model::ArmorStandPose {
                     poses: stand.poses,

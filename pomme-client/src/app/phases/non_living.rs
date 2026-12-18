@@ -1052,7 +1052,9 @@ fn painting(
         outward_positive,
         plane,
     };
-    let (width, height) = (shape.width.max(1), shape.height.max(1));
+    // Vanilla `PaintingVariant`'s codec takes 1 to 16 (`intRange(1, 16)`);
+    // a server's 65536 would build four billion quads.
+    let (width, height) = (shape.width.clamp(1, 16), shape.height.clamp(1, 16));
     let rotation = rotation_of(e);
     let pose = Mat4::from_translation(relative) * Mat4::from_mat3(rotation);
     let along = e.direction.counter_clockwise().step();

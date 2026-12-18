@@ -67,7 +67,9 @@ fn event(packet: PlayerPacket) -> Option<NetworkEvent> {
             entity_id: entity,
             effect: eternal_core::mob_effect::MobEffectInstance {
                 effect_id: effect,
-                amplifier,
+                // Vanilla `MobEffectInstance` clamps it to 0..=255; the
+                // effects add one to it (i32::MAX overflowed).
+                amplifier: amplifier.clamp(0, 255),
                 duration,
                 ambient: flags & player::EFFECT_AMBIENT != 0,
                 show_icon: flags & player::EFFECT_SHOW_ICON != 0,

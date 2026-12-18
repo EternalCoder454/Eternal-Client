@@ -483,7 +483,26 @@ pub fn build_hud(
     let vehicle_rows = (vehicle_hearts + 9) / 10;
     let is_survival = eternal_game::player::is_survival(game_mode);
     if is_survival {
-        let absorption_halves = absorption.ceil().max(0.0) as i32;
+        // Vanilla keeps these in range: `LivingEntity.setHealth` clamps to
+        // the max health, which the attribute caps at 1024, and the
+        // absorption attribute caps at 2048. A server's raw values (3e9
+        // health) would loop over a billion hearts a frame.
+        let max_health = if max_health.is_finite() {
+            max_health.clamp(1.0, 1024.0)
+        } else {
+            20.0
+        };
+        let health = if health.is_finite() {
+            health.clamp(0.0, max_health)
+        } else {
+            max_health
+        };
+        let absorption = if absorption.is_finite() {
+            absorption.clamp(0.0, 2048.0)
+        } else {
+            0.0
+        };
+        let absorption_halves = absorption.ceil() as i32;
         let layout = heart_layout(max_health, health, absorption_halves);
         eternal_gui::group(elements, "hearts");
         build_hearts(

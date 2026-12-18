@@ -338,7 +338,8 @@ pub(super) fn bee_extras(
     game_time: i64,
 ) -> EntityExtras {
     // `NeutralMob.isAngry`.
-    let is_angry = e.anger_end_time > 0 && e.anger_end_time - game_time > 0;
+    // Java's long subtraction wraps; a server's game time of -1 did.
+    let is_angry = e.anger_end_time > 0 && e.anger_end_time.wrapping_sub(game_time) > 0;
     let has_nectar = e.bee.has_nectar();
     EntityExtras {
         variant_index: u32::from(is_angry) * 2 + u32::from(has_nectar),

@@ -142,8 +142,8 @@ impl PotWobble {
     /// `submit`'s turn about the block's vertical axis. The render state
     /// never gets the wobble style, so both styles turn this way.
     pub fn angle(self, game_time: i64, partial_tick: f32) -> Option<f32> {
-        let progress =
-            ((game_time - self.started_at) as f32 + partial_tick) / f32::from(self.duration);
+        let progress = (game_time.wrapping_sub(self.started_at) as f32 + partial_tick)
+            / f32::from(self.duration);
         (0.0..=1.0).contains(&progress).then(|| {
             let turn = mth_sin(-progress * 3.0 * std::f32::consts::PI) * 0.125;
             turn * (1.0 - progress)

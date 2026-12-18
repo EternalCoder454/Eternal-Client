@@ -21,7 +21,8 @@ impl ClientClocks {
             let ticks = f64::from(clock.partial_tick) + delta as f64 * f64::from(clock.rate);
             let full = ticks.floor();
             clock.partial_tick = (ticks - full) as f32;
-            clock.total_ticks += full as i64;
+            // Java's long addition wraps; a server's huge rate or total did.
+            clock.total_ticks = clock.total_ticks.wrapping_add(full as i64);
         }
     }
 

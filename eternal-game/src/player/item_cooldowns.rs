@@ -53,7 +53,8 @@ impl ItemCooldowns {
             return 0.0;
         };
         let remaining = end as f32 - (self.tick_count as f32 + partial_tick);
-        (remaining / (end - start) as f32).clamp(0.0, 1.0)
+        // Java's int subtraction wraps; a huge server duration did too.
+        (remaining / end.wrapping_sub(start) as f32).clamp(0.0, 1.0)
     }
 
     pub fn tick(&mut self) {
