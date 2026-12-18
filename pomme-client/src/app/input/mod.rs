@@ -74,6 +74,9 @@ pub struct InputState {
     cursor_captured: bool,
     touch: TouchControls,
     selected_slot: u8,
+    /// Vanilla `ScrollWheelHandler.accumulatedScrollY`: a touchpad's or
+    /// smooth wheel's fractions add up to whole steps.
+    scroll_accumulated: f32,
     left_click: ClickState,
     right_click: ClickState,
     cursor_pos: (f32, f32),
@@ -111,6 +114,15 @@ pub struct InputState {
     /// `keyPressed` + `charTyped` callback pair. Drained once per frame by
     /// whichever screen owns the focused field.
     text_events: Vec<eternal_client_core::ui::text_edit::TextInputEvent>,
+    /// Eternal: an input method is composing (Chinese, Japanese, Korean):
+    /// the keys belong to it, and the text comes as its commit.
+    ime_composing: bool,
+    /// Eternal: see [`Self::on_raw_motion`]; each one's last position.
+    absolute_devices: HashMap<winit::event::DeviceId, Option<(f64, f64)>>,
+    /// Eternal: the last text typed, where it came from (`true` an IME
+    /// commit) and when, so a platform reporting the same text both ways
+    /// doesn't type it twice.
+    last_text: Option<(String, bool, std::time::Instant)>,
     binding_capture: bool,
     binding_presses: Vec<InputKey>,
     // Keep captured keys/buttons suppressed until release, even if capture
@@ -129,6 +141,8 @@ pub struct InputState {
     weak_rumble_effect: Option<Effect>,
     strong_rumble_effect: Option<Effect>,
     active_gamepad_id: Option<GamepadId>,
+    /// Eternal: see [`Self::get_active_gamepad`].
+    window_focused: bool,
     gamepad_used_at: std::time::Instant,
     recent_actions: HashMap<Action, bool>,
     touch_actions_down: HashSet<Action>,
@@ -221,6 +235,7 @@ impl InputState {
             cursor_captured: true,
             touch: TouchControls::default(),
             selected_slot: 0,
+            scroll_accumulated: 0.0,
             left_click: ClickState::default(),
             right_click: ClickState::default(),
             cursor_pos: (0.0, 0.0),
@@ -239,6 +254,9 @@ impl InputState {
             gamepad_buttons_just_pressed: HashSet::new(),
             click_counts: HashMap::new(),
             text_events: Vec::new(),
+            ime_composing: false,
+            absolute_devices: HashMap::new(),
+            last_text: None,
             binding_capture: false,
             binding_presses: Vec::new(),
             binding_keys_down: HashSet::new(),
@@ -255,6 +273,7 @@ impl InputState {
             weak_rumble_effect: weak_effect,
             strong_rumble_effect: strong_effect,
             active_gamepad_id: None,
+            window_focused: true,
             gamepad_used_at: std::time::Instant::now(),
             recent_actions: HashMap::new(),
             touch_actions_down: HashSet::new(),
@@ -468,9 +487,22 @@ impl InputState {
         should_apply_cursor_grab
     }
 
+    /// Eternal: none while the window is in the background (SDL drops
+    /// background pad input under vanilla; gilrs keeps it, so a held
+    /// trigger kept attacking), or once the pad is gone (gilrs keeps its
+    /// last state, so a pad whose battery died mid-walk kept walking).
     pub fn get_active_gamepad(&self) -> Option<gilrs::Gamepad<'_>> {
+        if !self.window_focused {
+            return None;
+        }
         let manager = self.gamepad_manager.as_ref()?;
-        self.active_gamepad_id.map(|id| manager.gamepad(id))
+        let gamepad = manager.gamepad(self.active_gamepad_id?);
+        gamepad.is_connected().then_some(gamepad)
+    }
+
+    /// Eternal: see [`Self::get_active_gamepad`].
+    pub fn set_window_focused(&mut self, focused: bool) {
+        self.window_focused = focused;
     }
 
     pub fn gamepad_button_down(&self, button: Button) -> bool {
@@ -498,13 +530,28 @@ impl InputState {
     }
 
     pub fn on_gamepad_event(&mut self, event: &gilrs::Event) {
-        self.active_gamepad_id = Some(event.id);
-        if match event.event {
+        if !self.window_focused {
+            return;
+        }
+        // Eternal: only a press or a stick pushed past half way picks the
+        // pad. Any event did, so a device the system lists as a joystick
+        // (some keyboards, mice, wheels, pedals, Steam's duplicate pads)
+        // took over from the real pad with its resting axis noise.
+        let used = match event.event {
             gilrs::EventType::ButtonPressed(..) => true,
             gilrs::EventType::AxisChanged(_, value, _) => value.abs() > 0.5,
             _ => false,
-        } {
+        };
+        if used {
+            self.active_gamepad_id = Some(event.id);
             self.gamepad_used_at = std::time::Instant::now();
+        }
+        if matches!(event.event, gilrs::EventType::Disconnected) {
+            self.binding_gamepad_buttons_down
+                .retain(|(id, _)| *id != event.id);
+            if self.active_gamepad_id == Some(event.id) {
+                self.active_gamepad_id = None;
+            }
         }
 
         if let gilrs::EventType::ButtonReleased(button, _) = event.event {
@@ -1005,8 +1052,7 @@ impl InputState {
     /// Lets go of every held key and mouse button, as SDL does under vanilla
     /// on losing focus; winit sends those releases only on Windows and X11.
     /// Returns the keys let go, for the game's own release handling.
-    // TODO: held gamepad buttons stay down; SDL drops background gamepad
-    // events by default, gilrs keeps delivering them.
+    // Held gamepad buttons read as up while unfocused (`get_active_gamepad`).
     pub fn release_all(&mut self) -> Vec<KeyCode> {
         let keys: Vec<KeyCode> = self
             .pressed
@@ -1069,8 +1115,12 @@ impl InputState {
                 Action::Close if self.menu_capture => {
                     self.recent_actions.insert(Action::OpenMenu, true);
                 }
-                Action::ChangePerspective
-                | Action::OpenChat
+                // Vanilla runs key mappings only with no screen open: F5 (or a
+                // letter bound to it) changed the camera while typing.
+                Action::ChangePerspective if gameplay => {
+                    self.recent_actions.insert(action, true);
+                }
+                Action::OpenChat
                 | Action::OpenCommands
                 | Action::Friends
                 | Action::SocialInteractions => {
@@ -1141,6 +1191,38 @@ impl InputState {
         std::mem::take(&mut self.binding_presses)
     }
 
+    /// Eternal: text an input method committed, typed as keys' text is.
+    pub fn on_ime_commit(&mut self, text: &str) {
+        self.ime_composing = false;
+        if !self.fresh_text(text, true) {
+            return;
+        }
+        for ch in text.chars().filter(|ch| !ch.is_control()) {
+            self.text_events
+                .push(eternal_client_core::ui::text_edit::TextInputEvent::Char(ch));
+        }
+    }
+
+    /// Eternal: an input method's composition started or ended.
+    pub fn set_ime_composing(&mut self, composing: bool) {
+        self.ime_composing = composing;
+    }
+
+    /// False for text the other source (keys or IME) just delivered.
+    fn fresh_text(&mut self, text: &str, from_ime: bool) -> bool {
+        let now = std::time::Instant::now();
+        if let Some((last, last_ime, at)) = &self.last_text
+            && *last_ime != from_ime
+            && last == text
+            && now.duration_since(*at) < std::time::Duration::from_millis(50)
+        {
+            self.last_text = None;
+            return false;
+        }
+        self.last_text = Some((text.to_owned(), from_ime, now));
+        true
+    }
+
     pub fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
@@ -1170,6 +1252,8 @@ impl InputState {
         if let Some(text) = text
             && !state.control_key()
             && !state.super_key()
+            && !self.ime_composing
+            && self.fresh_text(text, false)
         {
             for ch in text.chars() {
                 if !ch.is_control() {
@@ -1298,15 +1382,30 @@ impl InputState {
         self.selected_slot = slot;
     }
 
-    pub fn on_scroll(&mut self, delta: f32) {
+    /// Vanilla `ScrollWheelHandler.onMouseScroll`: whole steps from the
+    /// wheel, the remainder kept for the next event (dropped when the
+    /// direction turns). Each small touchpad delta moved a whole slot.
+    pub fn scroll_steps(&mut self, delta: f32) -> i32 {
+        if !delta.is_finite() {
+            return 0;
+        }
+        if delta.signum() != self.scroll_accumulated.signum() {
+            self.scroll_accumulated = 0.0;
+        }
+        self.scroll_accumulated += delta;
+        let steps = self.scroll_accumulated.trunc();
+        self.scroll_accumulated -= steps;
+        steps.clamp(-100.0, 100.0) as i32
+    }
+
+    /// `steps` whole wheel steps ([`Self::scroll_steps`]); vanilla
+    /// `ScrollWheelHandler.getNextScrollWheelSelection`.
+    pub fn on_scroll(&mut self, steps: f32) {
         if self.menu_capture {
             return;
         }
-        if delta > 0.0 {
-            self.selected_slot = (self.selected_slot + 8) % 9;
-        } else if delta < 0.0 {
-            self.selected_slot = (self.selected_slot + 1) % 9;
-        }
+        let steps = steps as i32;
+        self.selected_slot = (i32::from(self.selected_slot) - steps).rem_euclid(9) as u8;
     }
 
     /// `gameplay`: the world has the input (no screen, chat or pause menu).
@@ -1369,6 +1468,28 @@ impl InputState {
                 TouchOutput::Hotbar(slot) => self.select_hotbar(slot),
                 TouchOutput::PointerMove(p) => self.on_cursor_moved(p.x, p.y),
             }
+        }
+    }
+
+    /// Eternal: raw motion from `device`. A pen tablet, Remote Desktop's or
+    /// a virtual machine's mouse reports its position (0 to 65535 across
+    /// the screen) where a mouse reports movement, which spun the camera;
+    /// such a device is recognised by an impossible jump and its positions
+    /// are turned back into movement (`width`: the window's, in pixels).
+    pub fn on_raw_motion(&mut self, device: winit::event::DeviceId, delta: (f64, f64), width: f64) {
+        const ABSOLUTE_JUMP: f64 = 4000.0;
+        if let Some(last) = self.absolute_devices.get_mut(&device) {
+            let scale = width.max(1.0) / 65536.0;
+            let moved = last.map_or((0.0, 0.0), |(x, y)| {
+                ((delta.0 - x) * scale, (delta.1 - y) * scale)
+            });
+            *last = Some(delta);
+            self.on_mouse_motion(moved);
+        } else if delta.0.abs() > ABSOLUTE_JUMP || delta.1.abs() > ABSOLUTE_JUMP {
+            tracing::info!("A pointing device reports positions; reading its moves from them");
+            self.absolute_devices.insert(device, Some(delta));
+        } else {
+            self.on_mouse_motion(delta);
         }
     }
 

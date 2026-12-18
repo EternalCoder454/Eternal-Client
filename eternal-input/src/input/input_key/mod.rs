@@ -106,7 +106,116 @@ impl InputKey {
     }
 
     /// Translated physical-input label, or its English fallback.
+    /// Vanilla `InputConstants.Key.getDisplayName`: a printable key shows the
+    /// layout's character (Z where AZERTY prints it, not W), once a key
+    /// event has told us what it is ([`note_layout_key`]).
     pub fn display_name(&self) -> Cow<'static, str> {
+        if let InputKey::Keyboard(code) = self
+            && let Some(name) = layout_name(*code)
+        {
+            return Cow::Owned(name);
+        }
         self.display_text().resolve()
+    }
+}
+
+static LAYOUT_NAMES: std::sync::LazyLock<
+    std::sync::RwLock<std::collections::HashMap<KeyCode, String>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Eternal: what the active layout prints for a printable key, learned from
+/// key events (`text`: the key's text without modifiers). Vanilla asks GLFW
+/// (`glfwGetKeyName`); winit has no such query.
+pub fn note_layout_key(code: KeyCode, text: &str) {
+    if !layout_printable(code) {
+        return;
+    }
+    let mut chars = text.chars();
+    let (Some(ch), None) = (chars.next(), chars.next()) else {
+        return;
+    };
+    if ch.is_control() || ch.is_whitespace() {
+        return;
+    }
+    let name: String = ch.to_uppercase().collect();
+    let Ok(mut names) = LAYOUT_NAMES.write() else {
+        return;
+    };
+    if names.get(&code) != Some(&name) {
+        names.insert(code, name);
+    }
+}
+
+fn layout_name(code: KeyCode) -> Option<String> {
+    LAYOUT_NAMES.read().ok()?.get(&code).cloned()
+}
+
+/// The keys GLFW names by layout: letters, digits and punctuation.
+fn layout_printable(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        KeyA | KeyB
+            | KeyC
+            | KeyD
+            | KeyE
+            | KeyF
+            | KeyG
+            | KeyH
+            | KeyI
+            | KeyJ
+            | KeyK
+            | KeyL
+            | KeyM
+            | KeyN
+            | KeyO
+            | KeyP
+            | KeyQ
+            | KeyR
+            | KeyS
+            | KeyT
+            | KeyU
+            | KeyV
+            | KeyW
+            | KeyX
+            | KeyY
+            | KeyZ
+            | Digit0
+            | Digit1
+            | Digit2
+            | Digit3
+            | Digit4
+            | Digit5
+            | Digit6
+            | Digit7
+            | Digit8
+            | Digit9
+            | Minus
+            | Equal
+            | BracketLeft
+            | BracketRight
+            | Backslash
+            | Semicolon
+            | Quote
+            | Backquote
+            | Comma
+            | Period
+            | Slash
+            | IntlBackslash
+    )
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn a_printable_key_shows_the_layouts_character() {
+        note_layout_key(KeyCode::KeyW, "z");
+        assert_eq!(InputKey::Keyboard(KeyCode::KeyW).display_name(), "Z");
+        note_layout_key(KeyCode::F5, "x");
+        assert_ne!(InputKey::Keyboard(KeyCode::F5).display_name(), "X");
+        note_layout_key(KeyCode::KeyQ, "\u{7f}");
+        assert_ne!(InputKey::Keyboard(KeyCode::KeyQ).display_name(), "\u{7f}");
     }
 }

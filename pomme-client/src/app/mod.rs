@@ -90,8 +90,8 @@ pub struct App {
     install: Option<install::Install>,
     /// The download screen's window, for the normal startup to keep.
     installed_window: Option<Arc<Window>>,
-    /// Whether the phone's soft keyboard was last asked for.
-    #[cfg(mobile)]
+    /// Whether the phone's soft keyboard (Eternal: on desktop, the input
+    /// method) was last asked for.
     soft_keyboard: bool,
     #[cfg(feature = "test-harness")]
     harness: Option<crate::harness::Harness>,
@@ -371,7 +371,6 @@ impl App {
             occluded: false,
             last_input: Instant::now(),
             suspended: true,
-            #[cfg(mobile)]
             soft_keyboard: false,
             fps_limiter: FramerateLimiter::new(),
             #[cfg(feature = "test-harness")]
@@ -648,7 +647,6 @@ impl App {
 
     /// A text field has keyboard focus: chat and the in-game fields, or a
     /// menu form's.
-    #[cfg(mobile)]
     fn wants_text_input(&self) -> bool {
         match self.phase.get() {
             AppPhase::InGame { game, .. } if !game.paused => self.core.input.text_capture,
@@ -763,6 +761,7 @@ pub(crate) fn focus_changed(core: &mut AppCore, phase: &mut AppPhase, focused: b
         released = core.input.release_all();
     }
     core.unfocused_since = (!focused).then(Instant::now);
+    core.input.set_window_focused(focused);
     // The window manager may silently drop a cursor lock on focus change, so
     // a quick refocus (under the pause-on-lost-focus delay) re-issues the
     // grab.
@@ -1221,9 +1220,29 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(mods) => {
                 self.core.input.set_modifiers(mods);
             }
+            // Eternal: Chinese, Japanese and Korean input methods.
+            WindowEvent::Ime(ime) => match ime {
+                winit::event::Ime::Commit(text) => self.core.input.on_ime_commit(&text),
+                winit::event::Ime::Preedit(text, _) => {
+                    self.core.input.set_ime_composing(!text.is_empty())
+                }
+                winit::event::Ime::Disabled => self.core.input.set_ime_composing(false),
+                winit::event::Ime::Enabled => {}
+            },
             // TODO: Migrate _fully_ to Action system
             WindowEvent::KeyboardInput { event, .. } => {
                 let key = input::key_code(&event);
+                // Eternal: the layout's character, for key names.
+                #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+                if event.state.is_pressed()
+                    && let Some(code) = key
+                    && let winit::keyboard::Key::Character(text) = {
+                        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+                        event.key_without_modifiers()
+                    }
+                {
+                    eternal_input::input::input_key::note_layout_key(code, &text);
+                }
                 self.phase.transition(|mut app| {
                     if self.core.input.captures_key_event(&event) {
                         self.core.input.on_key_event(&event);
@@ -1333,6 +1352,12 @@ impl ApplicationHandler for App {
                             mut game,
                             world,
                         } => {
+                            // Eternal: a key the platform can't name (an
+                            // on-screen keyboard's or emoji picker's text)
+                            // still types, as it does in menus.
+                            if event.state.is_pressed() && key.is_none() {
+                                self.core.input.on_menu_key_event(&event);
+                            }
                             // No repeat filter: vanilla dispatches GLFW repeats
                             // to screens and debug chords alike.
                             if event.state.is_pressed()
@@ -1558,10 +1583,10 @@ impl ApplicationHandler for App {
                         && eternal_game::player::is_spectator(game.player.game_mode) =>
                     {
                         if game.spectator.is_menu_active() {
-                            // f32::signum maps 0.0 to 1.0; skip empty deltas.
-                            if scroll != 0.0 {
+                            let steps = self.core.input.scroll_steps(scroll);
+                            if steps != 0 {
                                 game.spectator.on_mouse_scrolled(
-                                    -(scroll.signum() as i32),
+                                    -steps,
                                     &game.tab_list,
                                     &connection.packet_tx,
                                 );
@@ -1572,7 +1597,10 @@ impl ApplicationHandler for App {
                         }
                     }
                     AppPhase::InGame { game, .. } if game.input_live() => {
-                        scroll_world(&mut self.core, scroll)
+                        let steps = self.core.input.scroll_steps(scroll);
+                        if steps != 0 {
+                            scroll_world(&mut self.core, steps as f32);
+                        }
                     }
                     _ => {}
                 }
@@ -1901,15 +1929,30 @@ impl ApplicationHandler for App {
                 core.input.end_frame();
                 self.tick_chunk_bench(event_loop);
 
-                // Desktop is left alone: allowing IME there moves typing from
-                // key events to IME events.
-                #[cfg(mobile)]
+                // The soft keyboard on mobile; on desktop, the input method
+                // (Eternal: Chinese, Japanese and Korean typing needs it
+                // allowed; Latin keys still arrive as key events, and text
+                // a platform reports both ways is typed once).
                 {
                     let wanted = self.wants_text_input();
                     if wanted != self.soft_keyboard
                         && let Some(gfx) = self.phase.gfx_mut()
                     {
                         gfx.window.set_ime_allowed(wanted);
+                        if wanted {
+                            // The candidate list near the bottom-left, where
+                            // chat and most fields type.
+                            let size = gfx.window.inner_size();
+                            gfx.window.set_ime_cursor_area(
+                                winit::dpi::PhysicalPosition::new(
+                                    8,
+                                    size.height.saturating_sub(60),
+                                ),
+                                winit::dpi::PhysicalSize::new(200, 24),
+                            );
+                        } else {
+                            self.core.input.set_ime_composing(false);
+                        }
                         self.soft_keyboard = wanted;
                     }
                 }
@@ -1939,7 +1982,7 @@ impl ApplicationHandler for App {
     fn device_event(
         &mut self,
         _event_loop: &ActiveEventLoop,
-        _device_id: DeviceId,
+        device_id: DeviceId,
         event: DeviceEvent,
     ) {
         if let DeviceEvent::MouseMotion { delta } = event
@@ -1947,7 +1990,11 @@ impl ApplicationHandler for App {
             && self.core.input.is_cursor_captured()
             && self.world_has_pointer()
         {
-            self.core.input.on_mouse_motion(delta);
+            let width = self
+                .phase
+                .gfx_mut()
+                .map_or(1920.0, |gfx| f64::from(gfx.window.inner_size().width));
+            self.core.input.on_raw_motion(device_id, delta, width);
             self.last_input = Instant::now();
         }
     }

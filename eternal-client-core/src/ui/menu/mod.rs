@@ -1952,7 +1952,6 @@ impl MainMenu {
     }
 
     /// A form's text field has keyboard focus.
-    #[cfg(mobile)]
     pub fn text_field_focused(&self) -> bool {
         self.focused_field.is_some()
     }
