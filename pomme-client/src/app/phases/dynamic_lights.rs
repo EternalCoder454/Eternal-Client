@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use eternal_game::entity::non_living::{NonLivingEntity, NonLivingStore};
 use eternal_render::renderer::dynamic_lights::{DynamicLightMode, Source};
 use glam::DVec3;
 use pomme_item::ItemStackData;
@@ -17,6 +18,9 @@ use super::in_game::GameState;
 
 /// How often Fast mode refreshes other sources.
 const FAST_INTERVAL: Duration = Duration::from_millis(500);
+/// How often every non-living entity is looked over for light, one game
+/// tick: between, only those found able to give any are.
+const EMITTER_RESCAN: Duration = Duration::from_millis(50);
 
 /// A burning entity.
 const FIRE_LEVEL: f32 = 15.0;
@@ -29,6 +33,59 @@ thread_local! {
     /// The frame's sources, kept between frames so none allocate.
     static SCRATCH: RefCell<Vec<Source>> = const { RefCell::new(Vec::new()) };
     static FAST: RefCell<Option<(Instant, Vec<Source>)>> = const { RefCell::new(None) };
+    static EMITTERS: RefCell<Emitters> = const { RefCell::new(Emitters::new()) };
+}
+
+/// The non-living entities that give light or may start to at any moment,
+/// found by a scan of them all every [`EMITTER_RESCAN`] or when their count
+/// changes. A wall of item frames and paintings gives none, yet was looked
+/// over every frame. One that catches fire between scans lights up at most
+/// a tick late.
+struct Emitters {
+    ids: Vec<i32>,
+    scanned: Option<(Instant, usize)>,
+}
+
+impl Emitters {
+    const fn new() -> Self {
+        Self {
+            ids: Vec::new(),
+            scanned: None,
+        }
+    }
+
+    /// Whether every entity must be looked over again: `count` of them now,
+    /// at `now`.
+    fn stale(&self, now: Instant, count: usize) -> bool {
+        self.scanned.is_none_or(|(at, scanned)| {
+            scanned != count || now.saturating_duration_since(at) >= EMITTER_RESCAN
+        })
+    }
+}
+
+/// The light a non-living entity gives: by nature, fire, a primed TNT's
+/// fuse or a fuelled furnace minecart.
+fn non_living_level(entity: &NonLivingEntity) -> f32 {
+    let mut level = natural_level(entity.kind);
+    if eternal_game::entity::shared_flags_on_fire(entity.shared_flags) {
+        level = level.max(FIRE_LEVEL);
+    }
+    match entity.kind {
+        // A primed TNT brightens as its fuse burns down.
+        EntityKind::Tnt if entity.fuse >= 0 => {
+            level = level.max(((80 - entity.fuse.min(80)) as f32 / 80.0 * 15.0).max(6.0));
+        }
+        EntityKind::FurnaceMinecart if entity.minecart.has_fuel => level = level.max(8.0),
+        _ => {}
+    }
+    level
+}
+
+/// Whether a non-living entity gives light, or may without catching fire:
+/// a TNT's fuse may be lit, a furnace minecart fed.
+fn may_emit(entity: &NonLivingEntity) -> bool {
+    matches!(entity.kind, EntityKind::Tnt | EntityKind::FurnaceMinecart)
+        || non_living_level(entity) >= 1.0
 }
 
 /// The light an item gives off held or dropped: its block's light emission,
@@ -226,19 +283,32 @@ fn gather_entities(
             push(out, *at + DVec3::Y * 0.25, level);
         }
     }
-    for (_, entity) in game.non_living_store.entities() {
-        let mut level = natural_level(entity.kind);
-        if eternal_game::entity::shared_flags_on_fire(entity.shared_flags) {
-            level = level.max(FIRE_LEVEL);
-        }
-        match entity.kind {
-            // A primed TNT brightens as its fuse burns down.
-            EntityKind::Tnt if entity.fuse >= 0 => {
-                level = level.max(((80 - entity.fuse.min(80)) as f32 / 80.0 * 15.0).max(6.0));
-            }
-            EntityKind::FurnaceMinecart if entity.minecart.has_fuel => level = level.max(8.0),
-            _ => {}
-        }
+    EMITTERS.with_borrow_mut(|emitters| {
+        gather_non_living(out, &game.non_living_store, emitters, Instant::now(), t);
+    });
+}
+
+/// The non-living entities' sources, looking over only [`Emitters`]'
+/// between scans.
+fn gather_non_living(
+    out: &mut Vec<Source>,
+    store: &NonLivingStore,
+    emitters: &mut Emitters,
+    now: Instant,
+    t: f64,
+) {
+    if emitters.stale(now, store.len()) {
+        emitters.ids.clear();
+        emitters.ids.extend(
+            store
+                .entities()
+                .filter(|(_, entity)| may_emit(entity))
+                .map(|(id, _)| id),
+        );
+        emitters.scanned = Some((now, store.len()));
+    }
+    for entity in emitters.ids.iter().filter_map(|&id| store.get(id)) {
+        let level = non_living_level(entity);
         if level >= 1.0 {
             let at = entity.prev_position.lerp(entity.position, t);
             push(out, *at + DVec3::Y * 0.5, level);
@@ -254,6 +324,82 @@ mod tests {
     fn mobs_light_by_nature() {
         assert_eq!(natural_level(EntityKind::Blaze), 10.0);
         assert_eq!(natural_level(EntityKind::Cow), 0.0);
+    }
+
+    fn spawn(store: &mut NonLivingStore, id: i32, kind: EntityKind) {
+        store.spawn(
+            id,
+            kind,
+            uuid::Uuid::from_u128(id as u128),
+            eternal_core::components::Position::new(f64::from(id), 64.0, 0.0),
+            DVec3::ZERO,
+            0.0,
+            0.0,
+            0,
+        );
+    }
+
+    /// Shared flag 0 bit 0: on fire.
+    fn set_on_fire(store: &mut NonLivingStore, id: i32) {
+        store.apply_entity_data(id, 0, eternal_game::entity::MetaValue::Byte(1));
+    }
+
+    #[test]
+    fn only_possible_emitters_are_kept_between_scans() {
+        let mut store = NonLivingStore::new();
+        spawn(&mut store, 1, EntityKind::ItemFrame);
+        spawn(&mut store, 2, EntityKind::Painting);
+        spawn(&mut store, 3, EntityKind::Fireball);
+        spawn(&mut store, 4, EntityKind::FurnaceMinecart);
+        spawn(&mut store, 5, EntityKind::Tnt);
+        let mut emitters = Emitters::new();
+        let now = Instant::now();
+        let mut out = Vec::new();
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        let mut ids = emitters.ids.clone();
+        ids.sort_unstable();
+        // The frame and painting give nothing and can't, short of fire; the
+        // unfed cart may start.
+        assert_eq!(ids, [3, 4, 5]);
+        let mut levels: Vec<f32> = out.iter().map(|source| source.level).collect();
+        levels.sort_by(f32::total_cmp);
+        // The TNT, primed at its 80-tick fuse, and the fireball.
+        assert_eq!(levels, [6.0, natural_level(EntityKind::Fireball)]);
+    }
+
+    #[test]
+    fn an_entity_catching_fire_lights_by_the_next_scan() {
+        let mut store = NonLivingStore::new();
+        spawn(&mut store, 1, EntityKind::Arrow);
+        let mut emitters = Emitters::new();
+        let now = Instant::now();
+        let mut out = Vec::new();
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        assert!(out.is_empty());
+        set_on_fire(&mut store, 1);
+        // Within the tick: not yet looked at.
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        assert!(out.is_empty());
+        gather_non_living(&mut out, &store, &mut emitters, now + EMITTER_RESCAN, 1.0);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].level, FIRE_LEVEL);
+    }
+
+    #[test]
+    fn a_new_entity_is_found_at_once() {
+        let mut store = NonLivingStore::new();
+        let mut emitters = Emitters::new();
+        let now = Instant::now();
+        let mut out = Vec::new();
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        spawn(&mut store, 7, EntityKind::SmallFireball);
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        assert_eq!(out.len(), 1);
+        // And one removed is dropped, its id no longer found.
+        out.clear();
+        store.remove(&[7]);
+        gather_non_living(&mut out, &store, &mut emitters, now, 1.0);
+        assert!(out.is_empty());
     }
 
     #[test]

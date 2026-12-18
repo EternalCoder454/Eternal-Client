@@ -5,11 +5,15 @@
 //! TNT through the item one, falling blocks as moving blocks, paintings and
 //! orbs as custom geometry.
 
+mod records;
+
+use std::cell::RefCell;
+
 use eternal_bake::item_model::DisplayContext;
 use eternal_bake::render_assets::BlockRenderView;
 use eternal_core::components::Position;
 use eternal_game::entity::dimensions::EntityDimensions;
-use eternal_game::entity::light::entity_light;
+use eternal_game::entity::light::{ProbeLight, entity_light};
 use eternal_game::entity::minecart::{is_minecart, rail_points};
 use eternal_game::entity::non_living::{
     self, NonLivingEntity, PaintingShape, is_arrow, is_item_frame,
@@ -24,12 +28,17 @@ use eternal_render::renderer::pipelines::entity_renderer::{
 };
 use eternal_render::renderer::pipelines::entity_shadow::ShadowCaster;
 use eternal_render::renderer::pipelines::item_entity::ItemRenderInfo;
+use eternal_render::renderer::pipelines::item_entity::draw_memo::memoizable;
 use eternal_terrain::chunk::block_lighter::{self, LightLevels};
 use eternal_terrain::chunk::mesher::MeshDispatcher;
 use eternal_terrain::chunk::moving_blocks::MovingBlockRender;
 use eternal_world::position::BlockPos;
 use glam::{DVec3, Mat3, Mat4, Vec3};
-use pomme_registry::builtin::EntityKind;
+use pomme_registry::builtin::{DataComponentKind, EntityKind};
+use records::{
+    Face, FrameContent, FrameKey, FrameRecord, LightKey, PaintingKey, PaintingRecord, Record,
+    Records, Shared, Sizes, face_seen, light_window,
+};
 
 /// The draws one frame's non-living entities add.
 #[derive(Default)]
@@ -83,47 +92,71 @@ pub struct Frame<'a> {
     pub rod_tip: &'a dyn Fn(i32) -> Option<DVec3>,
 }
 
+thread_local! {
+    /// Eternal: the draws kept between frames ([`records`]).
+    static RECORDS: RefCell<Records> = RefCell::new(Records::default());
+}
+
 pub fn build(
     store: &non_living::NonLivingStore,
     renderer: &mut Renderer,
     frame: &Frame<'_>,
 ) -> NonLivingRenders {
-    let mut out = NonLivingRenders {
-        // Eternal: last frame's room (see `take_map_quads_scratch`).
-        maps: renderer.take_map_quads_scratch(),
-        ..Default::default()
-    };
-    for (_, e) in store.entities() {
-        let position = e.lerped_position(frame.partial);
-        push_entity(&mut out, renderer, frame, e, position, frame.partial, true);
-    }
-    // `ItemPickupParticle`: the state extracted at the pickup, partial 1.
-    for pickup in store.pickups() {
-        let position = pickup.position(frame.partial);
-        push_entity(
-            &mut out,
-            renderer,
-            frame,
-            &pickup.entity,
-            position,
-            1.0,
-            false,
-        );
-    }
-    out
+    RECORDS.with_borrow_mut(|records| {
+        records.begin_frame();
+        // Eternal: made at last frame's lengths, not grown by doubling.
+        let sizes = records.sizes;
+        let mut out = NonLivingRenders {
+            entities: Vec::with_capacity(sizes.entities),
+            items: Vec::with_capacity(sizes.items),
+            quads: Vec::with_capacity(sizes.quads),
+            shadows: Vec::with_capacity(sizes.shadows),
+            // Eternal: last frame's room (see `take_map_quads_scratch`).
+            maps: renderer.take_map_quads_scratch(),
+            ..Default::default()
+        };
+        for (_, e) in store.entities() {
+            let position = e.lerped_position(frame.partial);
+            let kept = Some(&mut *records);
+            push_entity(&mut out, kept, renderer, frame, e, position, frame.partial);
+        }
+        // `ItemPickupParticle`: the state extracted at the pickup, partial 1.
+        for pickup in store.pickups() {
+            let position = pickup.position(frame.partial);
+            push_entity(
+                &mut out,
+                None,
+                renderer,
+                frame,
+                &pickup.entity,
+                position,
+                1.0,
+            );
+        }
+        records.sizes = Sizes {
+            entities: out.entities.len(),
+            items: out.items.len(),
+            quads: out.quads.len(),
+            shadows: out.shadows.len(),
+        };
+        records.end_frame(store.len(), |id| store.contains(id));
+        out
+    })
 }
 
-/// `live` is false for a pickup's frozen copy, which isn't culled, has no
-/// outline, and keeps the light it had where it was picked up.
+/// `records` is none for a pickup's frozen copy, which isn't culled, has
+/// no outline, keeps the light it had where it was picked up, and keeps no
+/// draws.
 fn push_entity(
     out: &mut NonLivingRenders,
+    records: Option<&mut Records>,
     renderer: &mut Renderer,
     frame: &Frame<'_>,
     e: &NonLivingEntity,
     position: Position,
     partial: f32,
-    live: bool,
 ) {
+    let live = records.is_some();
     // Arrows and tridents cull with the entity models; a crystal with a beam
     // always draws (`EndCrystalRenderer.shouldRender`); a display culls by
     // its own box.
@@ -140,10 +173,34 @@ fn push_entity(
     } else {
         None
     };
-    let light = || {
+    // Eternal: what this entity drew last frame.
+    let mut kept = records.map(|records| records.entry(e.id, e.uuid, e.kind));
+    let light = {
         let lit_at = if live { position } else { e.position };
         let eye = lit_at + DVec3::Y * f64::from(EntityDimensions::eye_height(e.kind));
-        entity_light(frame.world_light, e.kind, eye, e.is_on_fire(), 0)
+        // Eternal: both levels from one column lookup.
+        let sample = || {
+            entity_light(
+                &ProbeLight(frame.world_light),
+                e.kind,
+                eye,
+                e.is_on_fire(),
+                0,
+            )
+        };
+        match &mut kept {
+            // Eternal: kept for up to a tick while the probe stays in its
+            // block (`records::LIGHT_TICK_MS`).
+            Some((record, shared)) => record.light(
+                LightKey {
+                    cell: eye.floor().as_ivec3().to_array(),
+                    on_fire: e.is_on_fire(),
+                    window: light_window(shared.now_ms(), e.id),
+                },
+                sample,
+            ),
+            None => sample(),
+        }
     };
     // `EntityRenderDispatcher.submit` draws the model and its flame at the
     // renderer's `getRenderOffset`, which only a minecart moves here.
@@ -162,7 +219,7 @@ fn push_entity(
                 &mut out.quads,
                 relative,
                 EntityDimensions::of(e.kind),
-                light(),
+                light,
             );
         }
     };
@@ -176,7 +233,7 @@ fn push_entity(
             let pose = Mat4::from_translation(relative)
                 * Mat4::from_scale(Vec3::splat(style.scale))
                 * Mat4::from_mat3(frame.orientation);
-            push_ground_item(out, renderer, e, pose, light(), outline);
+            push_ground_item(out, renderer, e, pose, light, outline);
             flames(out);
         }
         return;
@@ -185,7 +242,7 @@ fn push_entity(
     match e.kind {
         kind if is_arrow(kind) => out
             .entities
-            .push(arrow(e, position, partial, outline, light())),
+            .push(arrow(e, position, partial, outline, light)),
         EntityKind::FireworkRocket => {
             // `FireworkRocketEntity.shouldRender`: never while boosting a
             // flyer.
@@ -198,25 +255,16 @@ fn push_entity(
                     * Mat4::from_rotation_y(std::f32::consts::PI)
                     * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
             }
-            push_ground_item(out, renderer, e, pose, light(), outline);
+            push_ground_item(out, renderer, e, pose, light, outline);
         }
         kind if is_item_frame(kind) => {
-            // Eternal: More Culling: a frame the terrain hides shows no
-            // map or item.
-            let hidden = eternal_render::renderer::cull_options::frames()
-                && frame.world_light.chunks.min_y() != i32::MIN
-                && renderer.box_occluded(
-                    *e.position - DVec3::splat(0.75),
-                    *e.position + DVec3::splat(0.75),
-                    frame.world_light.chunks.min_y() >> 4,
-                );
-            item_frame(out, renderer, e, relative, light(), outline, hidden)
+            item_frame(out, kept, renderer, frame, e, relative, light, outline)
         }
         _ if e.display.is_some() => {
-            super::display::push(out, renderer, frame, e, position, partial, light(), outline);
+            super::display::push(out, renderer, frame, e, position, partial, light, outline);
         }
         EntityKind::Tnt => {
-            tnt(out, renderer, frame, e, relative, partial, light(), outline);
+            tnt(out, renderer, frame, e, relative, partial, light, outline);
             push_shadow(out, e, position, BLOCK_SHADOW);
         }
         kind if is_minecart(kind) => {
@@ -227,7 +275,7 @@ fn push_entity(
                 e,
                 render_position,
                 partial,
-                light(),
+                light,
                 outline,
             );
             push_shadow(out, e, position, MINECART_SHADOW);
@@ -251,13 +299,13 @@ fn push_entity(
             .boxed(),
             variant_index: e.color.into(),
             outline_color: outline,
-            light: light(),
+            light,
             ..Default::default()
         }),
         EntityKind::EndCrystal => {
             out.entities.push(EntityRenderInfo {
                 outline_color: outline,
-                light: light(),
+                light,
                 ..super::end_crystal::render_info(e, *position, partial)
             });
             push_shadow(out, e, position, BLOCK_SHADOW);
@@ -286,7 +334,7 @@ fn push_entity(
                 .boxed(),
                 age_in_ticks,
                 outline_color: outline,
-                light: light(),
+                light,
                 ..Default::default()
             });
         }
@@ -294,35 +342,51 @@ fn push_entity(
         // only a player's.
         EntityKind::FishingBobber => {
             if let Some(tip) = e.owner().and_then(frame.rod_tip) {
-                super::fishing_hook::push(&mut out.quads, frame, relative, tip, light());
+                super::fishing_hook::push(&mut out.quads, frame, relative, tip, light);
             }
         }
         EntityKind::ExperienceOrb => {
             out.quads
-                .push(orb(e, relative, frame.orientation, partial, light()));
+                .push(orb(e, relative, frame.orientation, partial, light));
             push_shadow(out, e, position, ORB_SHADOW);
         }
         EntityKind::Painting => {
             if let Some(shape) = &e.painting {
-                let front = CustomTexture::Painting(shape.asset_id.as_str().into());
-                let front = if renderer.has_custom_texture(&front) {
-                    front
-                } else {
-                    CustomTexture::Missing
-                };
                 // Eternal: where the camera is in the painting's frame, for
                 // More Culling's unseen faces.
                 let camera = eternal_render::renderer::cull_options::frames()
                     .then(|| (frame.camera - frame.anchor).as_vec3());
-                painting(
-                    &mut out.quads,
-                    frame.world_light,
-                    e,
-                    shape,
-                    front,
-                    relative,
-                    camera,
-                );
+                match kept {
+                    Some((record, shared)) => {
+                        let window = light_window(shared.now_ms(), e.id);
+                        let painting =
+                            kept_painting(record, renderer, frame, e, shape, relative, window);
+                        let local = camera.map(|camera| painting.inverse * (camera - relative));
+                        out.quads.extend(
+                            painting
+                                .quads
+                                .iter()
+                                .filter(|(_, face)| face_seen(local, *face))
+                                .map(|(quad, _)| quad.clone()),
+                        );
+                    }
+                    None => {
+                        let front = CustomTexture::Painting(shape.asset_id.as_str().into());
+                        let front = if renderer.has_custom_texture(&front) {
+                            front
+                        } else {
+                            CustomTexture::Missing
+                        };
+                        let local =
+                            camera.map(|camera| rotation_of(e).inverse() * (camera - relative));
+                        out.quads.extend(
+                            painting(frame.world_light, e, shape, front, relative)
+                                .into_iter()
+                                .filter(|(_, face)| face_seen(local, *face))
+                                .map(|(quad, _)| quad),
+                        );
+                    }
+                }
             }
         }
         _ => {}
@@ -708,81 +772,175 @@ fn tnt_overlay(fuse: f32) -> [f32; 4] {
 /// `ItemFrameRenderer.submit`: the frame model against the wall, then the
 /// item, or a map whose data has come (Eternal), its picture in the frame's
 /// `map=true` model.
+#[allow(clippy::too_many_arguments)]
 fn item_frame(
     out: &mut NonLivingRenders,
+    kept: Option<(&mut Record, &mut Shared)>,
     renderer: &mut Renderer,
+    frame: &Frame<'_>,
     e: &NonLivingEntity,
     relative: Vec3,
     light: LightLevels,
     outline_color: Option<u32>,
-    content_hidden: bool,
 ) {
+    let glow = e.kind == EntityKind::GlowItemFrame;
+    let key = FrameKey {
+        position: *e.position,
+        relative,
+        x_rot: e.x_rot,
+        y_rot: e.y_rot,
+        direction: e.direction,
+        frame_rotation: e.frame_rotation,
+        invisible: e.is_invisible(),
+    };
+    // Eternal: More Culling: a frame the terrain hides shows no map or item.
+    // Every frame in a section range gets the same answer, asked once.
+    let min_y = frame.world_light.chunks.min_y();
+    let culls = eternal_render::renderer::cull_options::frames() && min_y != i32::MIN;
+    let (lo, hi) = (
+        *e.position - DVec3::splat(0.75),
+        *e.position + DVec3::splat(0.75),
+    );
+    // Eternal: the draws are kept between frames ([`records`]), but for a
+    // stack whose draw can change while it doesn't: a compass's or clock's,
+    // or a profiled head's once its skin loads.
+    let keepable = e.item.as_ref().is_none_or(|stack| {
+        memoizable(stack.kind) && stack.component_bytes(DataComponentKind::Profile).is_none()
+    });
+    let fresh;
+    let (record, hidden) = match kept.filter(|_| keepable) {
+        Some((record, shared)) => {
+            let generation =
+                shared.memo_generation(|| renderer.item_frame_model(false, false).mesh);
+            let stands = record.frame.as_ref().is_some_and(|built| {
+                built.built_from(generation, &key, e.item.as_ref())
+                    && built.map_id.filter(|&id| renderer.has_map(id)) == built.shown_map
+            });
+            if !stands {
+                record.frame = Some(FrameRecord {
+                    item: e.item.clone(),
+                    ..frame_record(renderer, e, key, generation, false)
+                });
+            }
+            let hidden = e.item.is_some()
+                && culls
+                && shared
+                    .occlusion
+                    .get_or(lo, hi, || renderer.box_occluded(lo, hi, min_y >> 4));
+            (record.frame.as_ref().expect("just built"), hidden)
+        }
+        None => {
+            let hidden = e.item.is_some() && culls && renderer.box_occluded(lo, hi, min_y >> 4);
+            fresh = frame_record(renderer, e, key, 0, hidden);
+            (&fresh, hidden)
+        }
+    };
+    if let Some((model, emitted)) = &record.model {
+        out.items.push(ItemRenderInfo {
+            light: light.max(*emitted),
+            outline_color,
+            ..model.clone()
+        });
+    }
+    if e.item.is_none() || hidden {
+        return;
+    }
+    match &record.content {
+        FrameContent::None => {}
+        FrameContent::Map { pose, id } => {
+            // `getLightCoords(glow, 15728850, light)`: block 13, sky 15.
+            let light = if glow {
+                LightLevels::new(15, 13)
+            } else {
+                light
+            };
+            renderer.push_map(&mut out.maps, *pose, *id, light);
+        }
+        FrameContent::Item(item) => out.items.push(ItemRenderInfo {
+            outline_color,
+            light: if glow {
+                LightLevels::FULL_BRIGHT
+            } else {
+                light
+            },
+            ..item.clone()
+        }),
+    }
+}
+
+/// [`item_frame`]'s draws but light and outline, made for `key`, its stack
+/// left for the caller to keep. The item isn't resolved when
+/// `content_hidden`.
+fn frame_record(
+    renderer: &mut Renderer,
+    e: &NonLivingEntity,
+    key: FrameKey,
+    generation: u32,
+    content_hidden: bool,
+) -> FrameRecord {
     let glow = e.kind == EntityKind::GlowItemFrame;
     // The render offset `getRenderOffset` adds is cancelled before the frame.
     // Its turns are the frame's own rotation (`ItemFrame.setDirection`).
-    let pose = Mat4::from_translation(relative + e.direction.step().as_vec3() * 0.46875)
+    let pose = Mat4::from_translation(key.relative + e.direction.step().as_vec3() * 0.46875)
         * Mat4::from_rotation_x(e.x_rot.to_radians())
         * Mat4::from_rotation_y((180.0 - e.y_rot).to_radians());
     // Eternal: `extractRenderState`'s `mapId`, set only for a map whose data
     // the client holds.
-    let map = e
-        .item
-        .as_ref()
-        .and_then(eternal_game::world::map::map_id)
-        .filter(|&id| renderer.has_map(id));
-    if !e.is_invisible() {
+    let map_id = e.item.as_ref().and_then(eternal_game::world::map::map_id);
+    let map = map_id.filter(|&id| renderer.has_map(id));
+    let model = (!e.is_invisible()).then(|| {
         let frame = renderer.item_frame_model(glow, map.is_some());
         let corner = Mat4::from_translation(Vec3::splat(-0.5));
-        out.items
-            .push(frame.submit(pose * corner, light, NO_OVERLAY, outline_color));
-    }
-    let Some(stack) = &e.item else {
-        return;
-    };
-    if content_hidden {
-        return;
-    }
-    let depth = if e.is_invisible() { 0.5 } else { 0.4375 };
-    if let Some(id) = map {
-        let pose = pose
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
-            * Mat4::from_rotation_z(
-                (e.frame_rotation.rem_euclid(4) as f32 * 2.0 * 45.0).to_radians(),
-            )
-            * Mat4::from_rotation_z(180f32.to_radians())
-            * Mat4::from_scale(Vec3::splat(0.0078125))
-            * Mat4::from_translation(Vec3::new(-64.0, -64.0, 0.0))
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, -1.0));
-        // `getLightCoords(glow, 15728850, light)`: block 13, sky 15.
-        let light = if glow {
-            LightLevels::new(15, 13)
-        } else {
-            light
-        };
-        renderer.push_map(&mut out.maps, pose, id, light);
-        return;
-    }
-    let Some((model, tints, fixed)) = renderer.item_context_draw(stack, DisplayContext::Fixed)
-    else {
-        return;
-    };
-    out.items.push(ItemRenderInfo {
-        item_name: model,
-        outline_color,
-        tints,
-        model_matrix: pose
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
-            * Mat4::from_rotation_z((e.frame_rotation as f32 * 45.0).to_radians())
-            * Mat4::from_scale(Vec3::splat(0.5))
-            * fixed,
-        light: if glow {
-            LightLevels::FULL_BRIGHT
-        } else {
-            light
-        },
-        overlay: NO_OVERLAY,
-        glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
+        // Lit as it's drawn: `light.max(frame.emitted)`, as `submit` lights.
+        let model = frame.submit(pose * corner, LightLevels::new(0, 0), NO_OVERLAY, None);
+        (model, frame.emitted)
     });
+    let content = match &e.item {
+        Some(_) if content_hidden => FrameContent::None,
+        None => FrameContent::None,
+        Some(stack) => {
+            let depth = if e.is_invisible() { 0.5 } else { 0.4375 };
+            if let Some(id) = map {
+                let pose = pose
+                    * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
+                    * Mat4::from_rotation_z(
+                        (e.frame_rotation.rem_euclid(4) as f32 * 2.0 * 45.0).to_radians(),
+                    )
+                    * Mat4::from_rotation_z(180f32.to_radians())
+                    * Mat4::from_scale(Vec3::splat(0.0078125))
+                    * Mat4::from_translation(Vec3::new(-64.0, -64.0, 0.0))
+                    * Mat4::from_translation(Vec3::new(0.0, 0.0, -1.0));
+                FrameContent::Map { pose, id }
+            } else {
+                match renderer.item_context_draw(stack, DisplayContext::Fixed) {
+                    None => FrameContent::None,
+                    Some((model, tints, fixed)) => FrameContent::Item(ItemRenderInfo {
+                        item_name: model,
+                        outline_color: None,
+                        tints,
+                        model_matrix: pose
+                            * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
+                            * Mat4::from_rotation_z((e.frame_rotation as f32 * 45.0).to_radians())
+                            * Mat4::from_scale(Vec3::splat(0.5))
+                            * fixed,
+                        // Lit as it's drawn.
+                        light: LightLevels::FULL_BRIGHT,
+                        overlay: NO_OVERLAY,
+                        glint: eternal_render::renderer::pipelines::item_glint::has_foil(stack),
+                    }),
+                }
+            }
+        }
+    };
+    FrameRecord {
+        generation,
+        key,
+        item: None,
+        map_id,
+        shown_map: map,
+        model,
+        content,
+    }
 }
 
 /// `ExperienceOrbRenderer.submit`: one camera-facing quad from the 4x4 icon
@@ -831,29 +989,68 @@ fn rotation_of(e: &NonLivingEntity) -> Mat3 {
     Mat3::from_rotation_y((180.0 - e.y_rot).to_radians())
 }
 
+/// Eternal: [`painting`]'s quads for `e`, kept in `record` while it, the
+/// camera's block, its sprite's loading and its light window are the same.
+fn kept_painting<'r>(
+    record: &'r mut Record,
+    renderer: &Renderer,
+    frame: &Frame<'_>,
+    e: &NonLivingEntity,
+    shape: &PaintingShape,
+    relative: Vec3,
+    light_window: u32,
+) -> &'r PaintingRecord {
+    // The sprite's name, made once rather than each frame.
+    let front = match &record.painting {
+        Some(kept) if kept.shape.asset_id == shape.asset_id => kept.front.clone(),
+        _ => CustomTexture::Painting(shape.asset_id.as_str().into()),
+    };
+    let has_front = renderer.has_custom_texture(&front);
+    let key = PaintingKey {
+        position: *e.position,
+        relative,
+        y_rot: e.y_rot,
+        direction: e.direction,
+        light_window,
+        has_front,
+    };
+    let stands = record
+        .painting
+        .as_ref()
+        .is_some_and(|kept| kept.key == key && kept.shape == *shape);
+    if !stands {
+        let texture = if has_front {
+            front.clone()
+        } else {
+            CustomTexture::Missing
+        };
+        record.painting = Some(PaintingRecord {
+            key,
+            shape: shape.clone(),
+            front,
+            inverse: rotation_of(e).inverse(),
+            quads: painting(frame.world_light, e, shape, texture, relative),
+        });
+    }
+    record.painting.as_ref().expect("just built")
+}
+
 /// `PaintingRenderer`: per block of the painting, its front and back, and
-/// the edge strips on the outer blocks, each lit from the block it covers.
+/// the edge strips on the outer blocks, each lit from the block it covers;
+/// each with the face it's on (Eternal), for More Culling to drop the
+/// unseen ones ([`face_seen`]).
 fn painting(
-    quads: &mut Vec<CustomQuad>,
     world_light: &WorldLight<'_>,
     e: &NonLivingEntity,
     shape: &PaintingShape,
     front: CustomTexture,
     relative: Vec3,
-    camera: Option<Vec3>,
-) {
-    // Eternal: the camera in the painting's own axes: the slab is convex, so
-    // a face whose outward side the camera isn't on can't be seen.
-    let local = camera.map(|camera| rotation_of(e).inverse() * (camera - relative));
-    let seen = |axis: usize, outward_positive: bool, plane: f32| {
-        local.is_none_or(|at| {
-            const SLACK: f32 = 0.01;
-            if outward_positive {
-                at[axis] > plane - SLACK
-            } else {
-                at[axis] < plane + SLACK
-            }
-        })
+) -> Vec<(CustomQuad, Face)> {
+    let mut quads = Vec::new();
+    let face = |axis: usize, outward_positive: bool, plane: f32| Face {
+        axis,
+        outward_positive,
+        plane,
     };
     let (width, height) = (shape.width.max(1), shape.height.max(1));
     let rotation = rotation_of(e);
@@ -865,7 +1062,9 @@ fn painting(
         let offset_x = segment_x as f64 - width as f64 / 2.0 + 0.5;
         let offset_y = segment_y as f64 - height as f64 / 2.0 + 0.5;
         let at = *e.position - along * offset_x + DVec3::Y * offset_y;
-        block_lighter::light_coords(world_light, at.floor().as_ivec3().to_array()).lane()
+        // Eternal: both levels from one column lookup.
+        block_lighter::light_coords(&ProbeLight(world_light), at.floor().as_ivec3().to_array())
+            .lane()
     };
     const EDGE: f32 = 0.03125;
     // The edges take a one-texel strip of the back sprite.
@@ -897,7 +1096,7 @@ fn painting(
             let front_u1 = (du * (width - (segment_x + 1)) as f64) as f32;
             let front_v0 = (dv * (height - segment_y) as f64) as f32;
             let front_v1 = (dv * (height - (segment_y + 1)) as f64) as f32;
-            quads.extend(seen(2, false, -EDGE).then(|| {
+            quads.push((
                 quad(
                     &front,
                     [
@@ -906,9 +1105,10 @@ fn painting(
                         vertex(x1, y0, front_u0, front_v1, -EDGE, Vec3::NEG_Z),
                         vertex(x0, y0, front_u1, front_v1, -EDGE, Vec3::NEG_Z),
                     ],
-                )
-            }));
-            quads.extend(seen(2, true, EDGE).then(|| {
+                ),
+                face(2, false, -EDGE),
+            ));
+            quads.push((
                 quad(
                     &back,
                     [
@@ -917,10 +1117,11 @@ fn painting(
                         vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::Z),
                         vertex(x0, y1, 1.0, 1.0, EDGE, Vec3::Z),
                     ],
-                )
-            }));
+                ),
+                face(2, true, EDGE),
+            ));
             if segment_y == height - 1 {
-                quads.extend(seen(1, true, y0).then(|| {
+                quads.push((
                     quad(
                         &back,
                         [
@@ -929,11 +1130,12 @@ fn painting(
                             vertex(x1, y0, 1.0, STRIP, EDGE, Vec3::Y),
                             vertex(x0, y0, 0.0, STRIP, EDGE, Vec3::Y),
                         ],
-                    )
-                }));
+                    ),
+                    face(1, true, y0),
+                ));
             }
             if segment_y == 0 {
-                quads.extend(seen(1, false, y1).then(|| {
+                quads.push((
                     quad(
                         &back,
                         [
@@ -942,11 +1144,12 @@ fn painting(
                             vertex(x1, y1, 1.0, STRIP, -EDGE, Vec3::NEG_Y),
                             vertex(x0, y1, 0.0, STRIP, -EDGE, Vec3::NEG_Y),
                         ],
-                    )
-                }));
+                    ),
+                    face(1, false, y1),
+                ));
             }
             if segment_x == width - 1 {
-                quads.extend(seen(0, true, x0).then(|| {
+                quads.push((
                     quad(
                         &back,
                         [
@@ -955,11 +1158,12 @@ fn painting(
                             vertex(x0, y1, 0.0, 1.0, -EDGE, Vec3::NEG_X),
                             vertex(x0, y0, 0.0, 0.0, -EDGE, Vec3::NEG_X),
                         ],
-                    )
-                }));
+                    ),
+                    face(0, true, x0),
+                ));
             }
             if segment_x == 0 {
-                quads.extend(seen(0, false, x1).then(|| {
+                quads.push((
                     quad(
                         &back,
                         [
@@ -968,11 +1172,13 @@ fn painting(
                             vertex(x1, y1, 0.0, 1.0, EDGE, Vec3::X),
                             vertex(x1, y0, 0.0, 0.0, EDGE, Vec3::X),
                         ],
-                    )
-                }));
+                    ),
+                    face(0, false, x1),
+                ));
             }
         }
     }
+    quads
 }
 
 #[cfg(test)]
