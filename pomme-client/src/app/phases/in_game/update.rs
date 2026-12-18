@@ -1233,6 +1233,16 @@ pub fn update_game(
         let state_table = game.block_registry.block_state_table();
         let piglins_zombify = game.environment.piglins_zombify;
         let etf_on = etf_rules.is_some();
+        // Eternal: the tab list's spectators, found once: asking the tab
+        // list per entity (`TabList::is_spectator`) hashed each player's
+        // uuid with SipHash, every frame, where a lobby rarely has one.
+        let spectators: foldhash::HashSet<_> = game
+            .tab_list
+            .players
+            .iter()
+            .filter(|(_, player)| eternal_game::player::is_spectator(player.game_mode))
+            .map(|(uuid, _)| *uuid)
+            .collect();
         // Eternal: a plain loop pushing each record, where an iterator
         // handed each through `Option`s and `extend` before it was stored:
         // a record is several hundred bytes, and every copy showed.
@@ -1247,7 +1257,8 @@ pub fn update_game(
             // Eternal: found once; the body yaw and the cape both
             // read it.
             let body_y_rot_lerp = lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick);
-            let spectator = game.tab_list.is_spectator(e);
+            let spectator = !spectators.is_empty()
+                && e.player_uuid.is_some_and(|uuid| spectators.contains(&uuid));
 
             let name = || e.scoreboard_name(&game.tab_list);
             let head_y_rot_deg = lerp_angle(e.prev_head_y_rot_deg, e.head_y_rot_deg, partial_tick);
@@ -1255,6 +1266,11 @@ pub fn update_game(
                 .prev_look_dir
                 .x_rot_deg()
                 .lerp(e.look_dir.x_rot_deg(), partial_tick);
+            // Eternal: each found once; the custom model inputs read them
+            // as well as the pose.
+            let walk_speed = e.walk_speed(partial_tick);
+            let swing_progress = e.swing_progress(partial_tick);
+            let on_fire_flag = e.on_fire_flag();
             // Eternal: found once; the rod test read a second copy.
             let held = held_items(e);
             let fishing = (!fishers.is_empty() && fishers.contains(&entity_id))
@@ -1298,7 +1314,7 @@ pub fn update_game(
                     on_ground: e.on_ground,
                     // Eternal: Fresh Animations' player reads these.
                     player: (e.entity_type == EntityKind::Player).then(|| {
-                        let moving = e.walk_speed(partial_tick) > 0.02;
+                        let moving = walk_speed > 0.02;
                         eternal_models::optifine_entity::anim::PlayerLive {
                             age: e.age_in_ticks as f32 + partial_tick,
                             sprinting: e.is_sprinting,
@@ -1306,7 +1322,7 @@ pub fn update_game(
                             jumping: !e.on_ground && e.velocity.y > 0.0,
                             move_forward: f32::from(u8::from(moving)),
                             swing: if e.swing_time > 0 {
-                                e.swing_progress(partial_tick)
+                                swing_progress
                             } else {
                                 0.0
                             },
@@ -1328,7 +1344,7 @@ pub fn update_game(
                     &probe_light,
                     e.entity_type,
                     e.eye_position(partial_tick),
-                    e.on_fire_flag(),
+                    on_fire_flag,
                     e.dark_ticks,
                 ),
                 skin_parts: e.skin_parts,
@@ -1340,7 +1356,7 @@ pub fn update_game(
                 sleeping_eye_height: standing_eye_height(e.entity_type, e.is_baby),
                 is_baby: e.is_baby,
                 is_crouching: e.is_crouching,
-                flame: (crate::app::phases::flame::displays_fire(e.entity_type, e.on_fire_flag())
+                flame: (crate::app::phases::flame::displays_fire(e.entity_type, on_fire_flag)
                     && !spectator)
                     .then(|| eternal_game::entity::living_entity_dimensions(e)),
                 elytra_rot: e.elytra.rot(partial_tick),
@@ -1371,14 +1387,18 @@ pub fn update_game(
                     )
                 }),
                 walk_anim_pos: e.walk_pos(partial_tick),
-                walk_anim_speed: e.walk_speed(partial_tick),
+                walk_anim_speed: walk_speed,
                 // Eternal: a mannequin draws as a player, with its
                 // profile's skin (`entity::mannequin`).
                 entity_kind: eternal_game::entity::mannequin::render_kind(e.entity_type),
                 player_uuid: e
                     .player_uuid
                     .or_else(|| e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())),
-                armor: Some(e.armor.clone()),
+                // Eternal: `None` reads as no armour (`EntityRenderInfo::
+                // armor`); sharing an unarmoured mob's empty set was an
+                // atomic count up and down on its own cache line, per mob
+                // per frame.
+                armor: e.armor.iter().any(Option::is_some).then(|| e.armor.clone()),
                 variant_index: extras.variant_index,
                 body,
                 is_unhappy: e.unhappy_counter > 0,
@@ -1405,7 +1425,7 @@ pub fn update_game(
                 head_item: worn_head_item(e),
                 fishing_arm: fishing,
                 is_sitting: e.is_sitting,
-                is_passenger: passengers.contains(&entity_id),
+                is_passenger: !passengers.is_empty() && passengers.contains(&entity_id),
                 is_sprinting: e.is_sprinting,
                 is_in_water: e.is_in_water,
                 bat_resting: e.bat_resting,
@@ -1415,7 +1435,7 @@ pub fn update_game(
                 white_overlay_progress: extras.white_overlay_progress,
                 layer_block: layer_block(e, state_table),
                 age_in_ticks: e.age_in_ticks as f32 + partial_tick,
-                attack_time: e.swing_progress(partial_tick),
+                attack_time: swing_progress,
                 // `EnderDragonRenderer.affectedByCulling`, and a
                 // guardian's beam drawing off screen
                 // (`GuardianRenderer.shouldRender`).

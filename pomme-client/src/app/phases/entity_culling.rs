@@ -5,6 +5,14 @@
 //! corners and centre of each entity's box through solid full blocks. One clear
 //! ray keeps the entity. Results are cached per entity and rechecked on a
 //! budget, so a crowd costs a few traces a frame rather than hundreds.
+//!
+//! A hidden answer holds only while neither the eye nor the entity has
+//! changed block: the moment either moves it is traced again, so nothing
+//! stays hidden that came into view. A visible answer holds until its
+//! recheck even as they move: drawing an entity the terrain covers changes
+//! no pixel (the depth test still hides it), and retracing every visible
+//! entity each time the eye crossed a block was a burst of a full budget of
+//! traces for several frames, which showed in the 1% low.
 
 // Eternal: foldhash, not SipHash; these maps are looked up per entity per
 // frame.
@@ -31,7 +39,25 @@ struct Cached {
     hidden: bool,
     /// When it was traced, in [`EntityCuller::now_ms`]'s clock.
     at_ms: u32,
+    /// The block holding the entity's box centre when it was traced.
     cell: [i32; 3],
+    /// The block holding the eye when it was traced.
+    eye_cell: [i32; 3],
+}
+
+impl Cached {
+    /// Whether this answer stands without a new trace, for an entity now
+    /// centred in `cell` seen from `eye_cell`; `over_budget` when no traces
+    /// are left this frame.
+    fn holds(&self, cell: [i32; 3], eye_cell: [i32; 3], now_ms: u32, over_budget: bool) -> bool {
+        let fresh = now_ms.wrapping_sub(self.at_ms) < RECHECK_MS || over_budget;
+        if self.hidden {
+            // Moved, it is traced again, or drawn while over budget.
+            fresh && self.cell == cell && self.eye_cell == eye_cell
+        } else {
+            fresh
+        }
+    }
 }
 
 /// The cache, kept on the game state.
@@ -46,16 +72,13 @@ pub struct EntityCuller {
 }
 
 impl EntityCuller {
-    /// Starts a frame: forgets everything when the eye changes block.
+    /// Starts a frame. The eye's block is kept with each answer
+    /// ([`Cached::holds`]) rather than the cache forgotten when it changes.
     pub fn begin_frame(&mut self, eye: DVec3) {
         self.frame = self.frame.wrapping_add(1);
         let epoch = *self.epoch.get_or_insert_with(std::time::Instant::now);
         self.now_ms = epoch.elapsed().as_millis() as u32;
-        let cell = cell_of(eye);
-        if cell != self.eye_cell {
-            self.eye_cell = cell;
-            self.cache.clear();
-        }
+        self.eye_cell = cell_of(eye);
         // Drop entries for entities gone a while.
         if self.frame % 256 == 0 {
             let now = self.now_ms;
@@ -84,8 +107,7 @@ impl EntityCuller {
         }
         let cell = cell_of(centre);
         if let Some(c) = self.cache.get(&id)
-            && c.cell == cell
-            && (self.now_ms.wrapping_sub(c.at_ms) < RECHECK_MS || *budget == 0)
+            && c.holds(cell, self.eye_cell, self.now_ms, *budget == 0)
         {
             return c.hidden;
         }
@@ -101,6 +123,7 @@ impl EntityCuller {
                 hidden,
                 at_ms: self.now_ms,
                 cell,
+                eye_cell: self.eye_cell,
             },
         );
         hidden
@@ -307,6 +330,99 @@ mod tests {
         let mut budget = frame_budget();
         let (lo, hi) = zombie_at(3.5, 2.0, 1.5);
         assert!(!culler.hidden(1, lo, hi, eye, &mut budget, &world));
+    }
+
+    /// Eternal: a hidden answer is traced again as soon as the eye changes
+    /// block, so an entity the eye moves into view of draws that frame.
+    #[test]
+    fn a_hidden_answer_is_retraced_when_the_eye_moves() {
+        let world = slab(10);
+        let mut culler = EntityCuller::default();
+        let (lo, hi) = zombie_at(3.5, 2.0, 1.5);
+        let above = DVec3::new(0.5, 30.0, 0.5);
+        culler.begin_frame(above);
+        let mut budget = frame_budget();
+        assert!(culler.hidden(1, lo, hi, above, &mut budget, &world));
+        // Under the floor now: seen at once, not after a recheck.
+        let below = DVec3::new(-6.5, 5.0, 0.5);
+        culler.begin_frame(below);
+        let mut budget = frame_budget();
+        assert!(!culler.hidden(1, lo, hi, below, &mut budget, &world));
+        assert_eq!(budget, frame_budget() - 1);
+    }
+
+    /// Eternal: a hidden answer is traced again as soon as the entity
+    /// changes block.
+    #[test]
+    fn a_hidden_answer_is_retraced_when_the_entity_moves() {
+        let world = slab(10);
+        let mut culler = EntityCuller::default();
+        let eye = DVec3::new(0.5, 30.0, 0.5);
+        culler.begin_frame(eye);
+        let mut budget = frame_budget();
+        let (lo, hi) = zombie_at(3.5, 2.0, 1.5);
+        assert!(culler.hidden(1, lo, hi, eye, &mut budget, &world));
+        // Climbed above the floor.
+        let (lo, hi) = zombie_at(3.5, 15.0, 1.5);
+        culler.begin_frame(eye);
+        let mut budget = frame_budget();
+        assert!(!culler.hidden(1, lo, hi, eye, &mut budget, &world));
+        assert_eq!(budget, frame_budget() - 1);
+    }
+
+    /// Eternal: a visible answer stands as the eye moves, without a trace,
+    /// until its recheck.
+    #[test]
+    fn a_visible_answer_holds_as_the_eye_moves() {
+        let world = slab(10);
+        let mut culler = EntityCuller::default();
+        let (lo, hi) = zombie_at(3.5, 15.0, 1.5);
+        let eye = DVec3::new(0.5, 30.0, 0.5);
+        culler.begin_frame(eye);
+        let mut budget = frame_budget();
+        assert!(!culler.hidden(1, lo, hi, eye, &mut budget, &world));
+        let traced_ms = culler.now_ms;
+        let eye = DVec3::new(1.5, 30.0, 0.5);
+        culler.begin_frame(eye);
+        // Still within the recheck, however slow the test runs.
+        culler.now_ms = traced_ms;
+        let mut budget = frame_budget();
+        assert!(!culler.hidden(1, lo, hi, eye, &mut budget, &world));
+        assert_eq!(budget, frame_budget());
+    }
+
+    #[test]
+    fn when_an_answer_holds() {
+        let at = |hidden| Cached {
+            hidden,
+            at_ms: 1000,
+            cell: [1, 2, 3],
+            eye_cell: [0, 30, 0],
+        };
+        let (cell, eye) = ([1, 2, 3], [0, 30, 0]);
+        let fresh = 1000 + RECHECK_MS - 1;
+        let stale = 1000 + RECHECK_MS;
+        for hidden in [false, true] {
+            assert!(at(hidden).holds(cell, eye, fresh, false));
+            assert!(!at(hidden).holds(cell, eye, stale, false));
+            // Over budget, an unmoved answer waits another frame.
+            assert!(at(hidden).holds(cell, eye, stale, true));
+        }
+        // Moved: hidden is traced again (or drawn over budget); visible
+        // stands.
+        for (cell, eye) in [([1, 3, 3], eye), (cell, [0, 31, 0])] {
+            assert!(!at(true).holds(cell, eye, fresh, false));
+            assert!(!at(true).holds(cell, eye, fresh, true));
+            assert!(at(false).holds(cell, eye, fresh, false));
+            assert!(!at(false).holds(cell, eye, stale, false));
+        }
+        // The clock wrapping round doesn't make an answer fresh for ever.
+        let wrapped = Cached {
+            at_ms: u32::MAX - 10,
+            ..at(false)
+        };
+        assert!(wrapped.holds(cell, eye, 5, false));
+        assert!(!wrapped.holds(cell, eye, RECHECK_MS, false));
     }
 
     #[test]
