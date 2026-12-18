@@ -4,3 +4,4 @@
 - **Less video memory for menus and shaders off:** the GUI's texture sheet is only as tall as it needs to be, temporary upload space is freed when nothing is loading, and entity shadow buffers are only made when a shader pack uses them.
 - **Less work per frame on busy servers:** weather, the scoreboard sidebar and name tags no longer redo work every frame that only changes now and then.
 - **About 10 MB less memory for block data:** block states share their block's list of properties instead of each keeping its own.
+- **Name tags, holograms and signs cost less per frame:** their letters are laid out once and only moved each frame.
