@@ -15,8 +15,18 @@ chat = "/tp @s 4040 -50 4000"
 expect = { terrain = "settled" }
 timeout_ms = 30000
 
+# The server must have the chunks loaded before the fill, or it refuses
+# ("That position is not loaded") and the screenshots show no leaves.
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
 [[step]]
 chat = "/fill 4030 -60 4010 4040 -53 4020 minecraft:oak_leaves[persistent=true]"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
 
 [[step]]
 chat = "/tp @s 4036 -57 4004 0 0"
