@@ -141,34 +141,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Eternal: `fs::rename`, retried on Windows while another program holds
-/// the target open for a moment: antivirus scanners and the search indexer
-/// open files just written, and replacing one then fails with access denied
-/// or a sharing violation. About half a second in all, then the error.
-pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        const ACCESS_DENIED: i32 = 5;
-        const SHARING_VIOLATION: i32 = 32;
-        const LOCK_VIOLATION: i32 = 33;
-        let mut wait = std::time::Duration::from_millis(10);
-        for _ in 0..6 {
-            match fs::rename(from, to) {
-                Err(error)
-                    if matches!(
-                        error.raw_os_error(),
-                        Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
-                    ) =>
-                {
-                    std::thread::sleep(wait);
-                    wait *= 2;
-                }
-                result => return result,
-            }
-        }
-    }
-    fs::rename(from, to)
-}
+/// Eternal: `fs::rename` retried past a Windows antivirus scan; see
+/// [`pomme_dirs::rename_retrying`].
+pub use pomme_dirs::rename_retrying;
 
 /// `rx`'s next message from a worker thread, `None` while none waits. The
 /// thread only ends early by panicking, so this panics with `gone` then and

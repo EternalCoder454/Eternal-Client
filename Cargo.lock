@@ -1900,6 +1900,7 @@ dependencies = [
  "crossbeam-channel",
  "foldhash 0.2.0",
  "glam",
+ "pomme-dirs",
  "pomme-protocol",
  "pomme-registry",
 ]
@@ -5074,6 +5075,7 @@ dependencies = [
 name = "pomme-install"
 version = "0.1.0"
 dependencies = [
+ "pomme-dirs",
  "reqwest",
  "serde",
  "serde_json",

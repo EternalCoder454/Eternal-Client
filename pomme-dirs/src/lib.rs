@@ -191,6 +191,37 @@ pub fn create_profile(dir: &Path) -> io::Result<()> {
 /// volumes. The copy goes through [`PART_SUFFIX`], so `to` only ever appears
 /// complete and the partial copy never outlives the call; if deleting `from`
 /// then fails, `from` is left alongside `to`.
+/// `fs::rename`, retried on Windows while another program holds the file
+/// open for a moment: an antivirus (Defender) scanning a file just written
+/// or downloaded, or the search indexer, makes renaming it fail with access
+/// denied or a sharing or lock violation. A large unsigned program can take
+/// seconds to scan, so the waits double from 10 ms to about 5 s in all,
+/// then the error. Elsewhere one plain rename.
+pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        const ACCESS_DENIED: i32 = 5;
+        const SHARING_VIOLATION: i32 = 32;
+        const LOCK_VIOLATION: i32 = 33;
+        let mut wait = std::time::Duration::from_millis(10);
+        for _ in 0..9 {
+            match std::fs::rename(from, to) {
+                Err(error)
+                    if matches!(
+                        error.raw_os_error(),
+                        Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
+                    ) =>
+                {
+                    std::thread::sleep(wait);
+                    wait *= 2;
+                }
+                result => return result,
+            }
+        }
+    }
+    std::fs::rename(from, to)
+}
+
 pub fn move_path(from: &Path, to: &Path) -> io::Result<()> {
     let mut part = to.as_os_str().to_owned();
     part.push(PART_SUFFIX);

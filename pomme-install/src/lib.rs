@@ -184,7 +184,8 @@ pub async fn install(
             std::fs::write(part.join(EXTRACTED_MARKER), version)
                 .map_err(|e| format!("{}: {e}", part.display()))?;
             let _ = std::fs::remove_dir_all(&out);
-            std::fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))
+            // Eternal: retried, as an antivirus scans the files just written.
+            pomme_dirs::rename_retrying(&part, &out).map_err(|e| format!("{}: {e}", out.display()))
         })?;
     }
     Ok(())
@@ -353,8 +354,12 @@ pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     tokio::fs::write(&part, bytes)
         .await
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    tokio::fs::rename(&part, path)
+    // Eternal: retried past an antivirus scan, off the async workers as
+    // the waits block.
+    let (part, target) = (std::path::PathBuf::from(part), path.to_path_buf());
+    tokio::task::spawn_blocking(move || pomme_dirs::rename_retrying(&part, &target))
         .await
+        .map_err(|e| e.to_string())?
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 

@@ -4406,6 +4406,7 @@ dependencies = [
 name = "pomme-install"
 version = "0.1.0"
 dependencies = [
+ "pomme-dirs",
  "reqwest",
  "serde",
  "serde_json",
