@@ -223,7 +223,7 @@ pub fn update_menu(
         core.input.cursor_pos(),
         core.menu.skin_preview(),
     ) {
-        tracing::error!("Render error: {e}");
+        crate::app::note_render_error(&e);
     }
 
     core.input.clear_just_pressed_actions();

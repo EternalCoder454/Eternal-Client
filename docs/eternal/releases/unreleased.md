@@ -2,3 +2,4 @@
 - **A damaged or mismatched settings file keeps what it can:** one unreadable setting (after going back to an older version, say) no longer resets them all; the rest load, and the file as it was is kept beside it as `options.json.unreadable`.
 - **Servers can't crash the client with images:** an icon or skin claiming enormous dimensions is refused instead of exhausting memory, and server list icons must be 64×64, as in vanilla.
 - **A crash in one part of the game no longer takes down others:** shared data held by a thread that crashed stays usable (local servers, voice chat, the launcher, connected textures).
+- **A graphics driver crash or reset closes the game cleanly:** it saves a singleplayer world, explains what happened, and closes, instead of freezing while writing an error to the log every frame. Other drawing errors are logged at most once every five seconds.

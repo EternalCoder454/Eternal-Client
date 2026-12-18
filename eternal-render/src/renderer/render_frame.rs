@@ -11,6 +11,20 @@ impl Renderer {
         clear_color: [f32; 4],
         mut mode: RenderMode<'_>,
     ) -> Result<(), RendererError> {
+        // Eternal: `ETERNAL_TEST_DEVICE_LOST_SECS=<n>`: every frame from n
+        // seconds after the first fails as a lost device would, to test the
+        // game closing cleanly (`app::note_render_error`).
+        static LOSE_AT: std::sync::LazyLock<Option<std::time::Instant>> =
+            std::sync::LazyLock::new(|| {
+                let secs: u64 = std::env::var("ETERNAL_TEST_DEVICE_LOST_SECS")
+                    .ok()?
+                    .parse()
+                    .ok()?;
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(secs))
+            });
+        if LOSE_AT.is_some_and(|at| std::time::Instant::now() >= at) {
+            return Err(RendererError::Gpu(rhi::backend::Error::DeviceLost));
+        }
         if self.suspended {
             return Ok(());
         }

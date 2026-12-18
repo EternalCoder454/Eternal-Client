@@ -123,6 +123,10 @@ rendering:
   one of the comma-separated prefixes fail, to test one path:
   `pack_colortex,pack_depth` turns a shader pack off with its
   out-of-memory message.
+- `ETERNAL_TEST_DEVICE_LOST_SECS=<n>`: every frame from n seconds in fails
+  as a lost GPU device would (a driver crash or reset); the game saves a
+  singleplayer world and closes, logging it once. The script fails, as the
+  client is gone.
 
 ```bash
 ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers

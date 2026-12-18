@@ -2498,7 +2498,7 @@ pub fn update_game(
         }),
         game.player.eyes_in_water,
     ) {
-        tracing::error!("Render error: {e}");
+        crate::app::note_render_error(&e);
     }
     // Eternal: kept for the next frame's list (see where it's taken).
     game.entity_render_scratch = entity_renders;

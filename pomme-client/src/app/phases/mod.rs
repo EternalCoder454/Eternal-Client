@@ -332,7 +332,7 @@ pub fn draw_status(
         .renderer
         .render_menu(&gfx.window, panorama.scroll(), elements, cursor, None)
     {
-        tracing::error!("Render error: {e}");
+        crate::app::note_render_error(&e);
     }
 
     clicked

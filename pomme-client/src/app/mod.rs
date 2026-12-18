@@ -863,6 +863,48 @@ fn create_window(
 
 /// Logs a renderer that couldn't start and tells the player why: without a
 /// renderer there's no window to say it in.
+/// Eternal: set once the GPU device is lost; [`App::about_to_wait`] then
+/// closes the game, saving the world on the way.
+static DEVICE_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Eternal: the close [`DEVICE_LOST`] asks for, taken once.
+static CLOSE_FOR_LOST_DEVICE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: a frame that failed. The window can't draw again after the
+/// device is lost (a driver crash or reset, Windows' timeout recovery), so
+/// the game closes with a message, as vanilla does when it loses its
+/// context, instead of freezing while logging every frame. Other errors
+/// are logged at most once every five seconds.
+pub(crate) fn note_render_error(error: &eternal_render::renderer::RendererError) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    if let eternal_render::renderer::RendererError::Gpu(eternal_rhi::vulkan::Error::DeviceLost) =
+        error
+    {
+        if !DEVICE_LOST.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            tracing::error!("The GPU device was lost (driver crash or reset); closing");
+            CLOSE_FOR_LOST_DEVICE.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        return;
+    }
+    static LAST: Mutex<(Option<Instant>, u32)> = Mutex::new((None, 0));
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let now = Instant::now();
+    if last.0.is_some_and(|at| now - at < Duration::from_secs(5)) {
+        last.1 += 1;
+        return;
+    }
+    let repeats = std::mem::take(&mut last.1);
+    last.0 = Some(now);
+    if repeats > 0 {
+        tracing::error!("Render error: {error} (and {repeats} more since the last)");
+    } else {
+        tracing::error!("Render error: {error}");
+    }
+}
+
 pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     tracing::error!("Failed to create renderer: {error}");
     // Eternal: a GPU driver that got a device but not a renderer: the game
@@ -1836,6 +1878,16 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if CLOSE_FOR_LOST_DEVICE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            eternal_rhi::vulkan::cpu_fallback::note_failure();
+            show_error_dialog(
+                "The graphics driver stopped responding, so Eternal Client has to close. \
+                 A singleplayer world is saved first.\n\nThis is usually a driver crash or reset. \
+                 Updating the graphics driver, or lowering the render distance or the \
+                 shader pack's settings, may help.",
+            );
+            self.quit(event_loop);
+        }
         self.core.tick_discord();
         // Vanilla `FramerateLimitTracker` holds its loading screen to 60 fps
         // (`OUT_OF_LEVEL_MENU_LIMIT`).
