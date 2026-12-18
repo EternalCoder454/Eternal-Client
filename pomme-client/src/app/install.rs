@@ -66,9 +66,17 @@ impl Install {
     }
 
     fn start(&self, core: &AppCore) {
-        *self.state.lock().unwrap() = State::Running(Default::default());
+        *self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            State::Running(Default::default());
         let state = Arc::clone(&self.state);
-        let report = move |progress| *state.lock().unwrap() = State::Running(progress);
+        let report = move |progress| {
+            *state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Running(progress)
+        };
         let job: Pin<Box<dyn Future<Output = State> + Send>> = match self.job {
             Job::Update => {
                 let channel = core.menu.update_channel();
@@ -108,13 +116,17 @@ impl Install {
         let state = Arc::clone(&self.state);
         let task = core.tokio_rt.spawn(async move {
             let next = job.await;
-            *state.lock().unwrap() = next;
+            *state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
         });
         // A panic would otherwise leave the screen waiting forever.
         let state = Arc::clone(&self.state);
         core.tokio_rt.spawn(async move {
             if task.await.is_err() {
-                *state.lock().unwrap() = State::Failed;
+                *state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Failed;
             }
         });
     }
@@ -171,13 +183,23 @@ impl Install {
 
     /// A click or tap retries a failed download.
     pub fn retry(&self, core: &AppCore) {
-        if matches!(*self.state.lock().unwrap(), State::Waiting | State::Failed) {
+        if matches!(
+            *self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            State::Waiting | State::Failed
+        ) {
             self.start(core);
         }
     }
 
     pub fn frame(&mut self, core: &AppCore) -> Step {
-        let state = self.state.lock().unwrap().clone();
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let (progress, status) = match state {
             State::Waiting => (0.0, String::new()),
             State::Running(p) => (
@@ -197,7 +219,10 @@ impl Install {
                     // This build still runs fine from memory, so it carries
                     // on as if there were no update.
                     tracing::error!("Couldn't start the updated client: {e}");
-                    *self.state.lock().unwrap() = State::Done;
+                    *self
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Done;
                     (0.0, String::new())
                 }
             },

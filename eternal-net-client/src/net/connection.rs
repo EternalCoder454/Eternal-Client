@@ -481,7 +481,7 @@ fn remembered_protocol(server: &ServerAddr) -> Option<i32> {
 fn remember_protocol(server: &ServerAddr, protocol: i32) {
     PROBED
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(protocol_key(server), protocol);
 }
 

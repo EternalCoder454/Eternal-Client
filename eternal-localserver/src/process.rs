@@ -130,7 +130,9 @@ impl ServerProcess {
                         if is_done_line(&line) {
                             done.store(true, Ordering::Relaxed);
                         }
-                        let mut log = log.lock().unwrap();
+                        let mut log = log
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         if log.len() == LOG_LINES {
                             log.pop_front();
                         }
@@ -153,7 +155,10 @@ impl ServerProcess {
     /// Checks on the start without blocking.
     pub fn poll(&mut self) -> Status {
         if let Ok(Some(status)) = self.child.try_wait() {
-            let log = self.log.lock().unwrap();
+            let log = self
+                .log
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let tail: Vec<_> = log.iter().rev().take(12).rev().cloned().collect();
             return Status::Exited(format!(
                 "The server stopped ({status}).\n{}",
@@ -167,7 +172,10 @@ impl ServerProcess {
         if self.ready {
             Status::Ready(self.port)
         } else {
-            let log = self.log.lock().unwrap();
+            let log = self
+                .log
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             Status::Starting(
                 log.iter()
                     .rev()

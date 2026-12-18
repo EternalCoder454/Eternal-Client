@@ -1549,10 +1549,11 @@ pub(super) fn chunk_load_results(
             lines.push("Debug build - frame times are not representative".to_string());
         }
         let json = serde_json::to_string_pretty(result).unwrap_or_default();
-        let status = game
-            .chunk_load_upload
-            .as_ref()
-            .map(|h| h.lock().unwrap().clone());
+        let status = game.chunk_load_upload.as_ref().map(|h| {
+            h.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        });
         let action = common::push_results_overlay(
             elements,
             sw,

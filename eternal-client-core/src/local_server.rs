@@ -87,12 +87,17 @@ impl LocalWorld {
             .name("local-server".into())
             .spawn(move || {
                 let result = start(&spec, &cache, &worker);
-                let mut s = worker.lock().unwrap();
+                let mut s = worker
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 match result {
                     Ok((mut process, _)) if s.closing => {
                         drop(s);
                         process.stop(Duration::from_secs(60));
-                        worker.lock().unwrap().closed = true;
+                        worker
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .closed = true;
                     }
                     Ok((process, port)) => {
                         s.process = Some(process);
@@ -120,7 +125,10 @@ impl LocalWorld {
 
     /// The reason the server is gone, if it is.
     pub fn poll(&mut self) -> Result<(), String> {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(e) = &s.error {
             return Err(e.clone());
         }
@@ -136,7 +144,11 @@ impl LocalWorld {
 
     /// What the start is doing.
     pub fn status(&self) -> String {
-        self.shared.lock().unwrap().status.clone()
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .status
+            .clone()
     }
 
     /// Saves and stops in the background.
@@ -144,30 +156,48 @@ impl LocalWorld {
         let shared = self.shared.clone();
         std::thread::spawn(move || {
             let process = {
-                let mut s = shared.lock().unwrap();
+                let mut s = shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 s.closing = true;
                 s.process.take()
             };
             match process {
                 Some(mut p) => {
                     p.stop(Duration::from_secs(60));
-                    shared.lock().unwrap().closed = true;
+                    shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .closed = true;
                 }
                 // Still starting: nothing is saved yet, and the worker stops
                 // the server itself if it comes up after all.
-                None => shared.lock().unwrap().closed = true,
+                None => {
+                    shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .closed = true
+                }
             }
         });
     }
 
     pub fn is_closed(&self) -> bool {
-        let s = self.shared.lock().unwrap();
+        let s = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         s.closed || (s.process.is_none() && s.error.is_some())
     }
 
     /// Runs a server console command (`/` commands go through chat).
     pub fn console(&self, line: &str) {
-        if let Some(p) = &mut self.shared.lock().unwrap().process {
+        if let Some(p) = &mut self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .process
+        {
             p.command(line);
         }
     }
@@ -178,7 +208,10 @@ impl LocalWorld {
 
     /// The loopback port the server listens on, once it does.
     pub fn port(&self) -> Option<u16> {
-        let s = self.shared.lock().unwrap();
+        let s = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         s.process.as_ref().and(s.port)
     }
 }
@@ -199,7 +232,10 @@ struct Spec {
 }
 
 fn set_status(shared: &Mutex<Shared>, text: String) {
-    shared.lock().unwrap().status = text;
+    shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .status = text;
 }
 
 fn megabytes(done: u64, total: Option<u64>) -> String {
@@ -308,7 +344,11 @@ fn start(
             }
             Status::Starting(_) => {}
         }
-        if shared.lock().unwrap().closing {
+        if shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .closing
+        {
             process.stop(Duration::from_secs(30));
             return Err("Left before the server started".into());
         }

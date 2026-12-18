@@ -383,7 +383,9 @@ impl Launcher {
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
         self.sign_in_task = Some(runtime().spawn(async move {
             let result = crate::accounts::sign_in(move |code, url| {
-                *sink.lock().unwrap() = Some((code, url));
+                *sink
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((code, url));
             })
             .await;
             let _ = done_tx.send(result);
@@ -394,7 +396,11 @@ impl Launcher {
                 cx.background_executor()
                     .timer(Duration::from_millis(150))
                     .await;
-                if let Some((c, url)) = code.lock().unwrap().take() {
+                if let Some((c, url)) = code
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
                     let _ = this.update(cx, |this, cx| {
                         if matches!(this.sign_in, SignIn::Waiting) {
                             this.sign_in = SignIn::Code { code: c, url };
@@ -670,7 +676,10 @@ impl Launcher {
     fn play_area(&self, cx: &mut Context<Self>) -> Div {
         let (label, enabled) = match (&self.busy, &self.state) {
             (Busy::Installing(p), _) => {
-                let p = p.lock().unwrap().clone();
+                let p = p
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 (format!("INSTALLING  {:.0}%", p.fraction() * 100.), false)
             }
             (Busy::Launching, _) => ("STARTING…".into(), false),
@@ -730,7 +739,10 @@ impl Launcher {
 
         let below: Div = match &self.busy {
             Busy::Installing(p) => {
-                let p = p.lock().unwrap().clone();
+                let p = p
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 div()
                     .flex()
                     .flex_col()

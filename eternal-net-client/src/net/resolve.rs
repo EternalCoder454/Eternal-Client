@@ -119,7 +119,7 @@ pub async fn resolve_candidates(server: &ServerAddr) -> Result<Vec<SocketAddr>, 
     let candidates = resolve_uncached(server).await?;
     RESOLVED
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(key, (std::time::Instant::now(), candidates.clone()));
     Ok(candidates)
 }
@@ -128,7 +128,7 @@ pub async fn resolve_candidates(server: &ServerAddr) -> Result<Vec<SocketAddr>, 
 fn forget_resolved(server: &ServerAddr) {
     RESOLVED
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&(server.host.to_ascii_lowercase(), server.port));
 }
 

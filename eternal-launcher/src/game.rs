@@ -73,7 +73,11 @@ async fn stage_release(
         &http()?,
         release,
         pomme_install::client::platform_zip()?,
-        &move |p| *sink.lock().unwrap() = p,
+        &move |p| {
+            *sink
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = p
+        },
     )
     .await?;
     let temp = root().join("dist.download");
@@ -208,7 +212,9 @@ pub async fn install(
     release: Option<Release>,
 ) -> Result<(), String> {
     let report = |done, total, status: &str| {
-        *progress.lock().unwrap() = pomme_install::Progress {
+        *progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = pomme_install::Progress {
             done,
             total,
             status: status.into(),
@@ -237,7 +243,11 @@ pub async fn install(
         &layout.minecraft_assets(),
         &layout.minecraft_versions(),
         asset_version(),
-        &move |p| *sink.lock().unwrap() = p,
+        &move |p| {
+            *sink
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = p
+        },
     )
     .await
 }

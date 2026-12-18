@@ -121,7 +121,9 @@ static OUTPUT_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// The sound thread moves playback to it at once where OpenAL can.
 pub fn set_preferred_output(name: Option<String>) {
     let name = name.filter(|n| !n.is_empty());
-    let mut device = OUTPUT_DEVICE.lock().expect("voice output device");
+    let mut device = OUTPUT_DEVICE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *device != name {
         *device = name;
         OUTPUT_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -136,7 +138,7 @@ pub fn take_output_changed() -> bool {
 pub fn preferred_output() -> Option<CString> {
     OUTPUT_DEVICE
         .lock()
-        .expect("voice output device")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .and_then(|n| CString::new(n).ok())
 }

@@ -73,12 +73,16 @@ pub fn set_biome_names(names: impl Iterator<Item = String>) {
                 .to_ascii_lowercase()
         })
         .collect();
-    *BIOME_NAMES.write().unwrap() = names;
+    *BIOME_NAMES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = names;
 }
 
 /// Whether biome `id` is one of `list`.
 pub fn biome_in(list: &[Box<str>], id: u32) -> bool {
-    let names = BIOME_NAMES.read().unwrap();
+    let names = BIOME_NAMES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     names
         .get(id as usize)
         .is_some_and(|name| list.iter().any(|b| **b == **name))

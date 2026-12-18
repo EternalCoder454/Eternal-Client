@@ -184,7 +184,9 @@ pub fn plan_atlas(
 /// textures made from here on pick theirs up.
 pub fn install(defs: Arc<Defs>) {
     TICK.store(0, Ordering::Relaxed);
-    *DEFS.lock().unwrap() = Some(defs);
+    *DEFS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(defs);
 }
 
 /// A client tick that runs the texture animations.
@@ -215,7 +217,11 @@ pub fn attach(
     width: u32,
     height: u32,
 ) {
-    let Some(defs) = DEFS.lock().unwrap().clone() else {
+    let Some(defs) = DEFS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+    else {
         return;
     };
     let Some(list) = defs.by_target.get(key) else {
@@ -247,5 +253,7 @@ pub fn clear(device: &rhi::backend::Device) {
             target.destroy(device);
         }
     });
-    *DEFS.lock().unwrap() = None;
+    *DEFS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }

@@ -1,0 +1,4 @@
+- **Unplugging headphones no longer silences the game:** like vanilla, it checks each second that the sound device is still there and moves to the system default when it isn't.
+- **A damaged or mismatched settings file keeps what it can:** one unreadable setting (after going back to an older version, say) no longer resets them all; the rest load, and the file as it was is kept beside it as `options.json.unreadable`.
+- **Servers can't crash the client with images:** an icon or skin claiming enormous dimensions is refused instead of exhausting memory, and server list icons must be 64×64, as in vanilla.
+- **A crash in one part of the game no longer takes down others:** shared data held by a thread that crashed stays usable (local servers, voice chat, the launcher, connected textures).

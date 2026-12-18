@@ -165,7 +165,10 @@ impl Voice {
         self.sent_disabled = false;
         self.status = Status::Unavailable;
         if let Some(c) = &self.capture {
-            *c.shared.tx.lock().expect("voice sender") = None;
+            *c.shared
+                .tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
     }
 
@@ -187,9 +190,13 @@ impl Voice {
     }
 
     pub fn mic_error(&self) -> Option<String> {
-        self.capture
-            .as_ref()
-            .and_then(|c| c.shared.error.lock().expect("voice mic error").clone())
+        self.capture.as_ref().and_then(|c| {
+            c.shared
+                .error
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        })
     }
 
     pub fn frames_captured(&self) -> u32 {
@@ -390,7 +397,13 @@ impl Voice {
 
     fn play_loopback(&mut self, ctx: &FrameCtx) {
         let Some(c) = &self.capture else { return };
-        let frames = std::mem::take(&mut *c.shared.loop_frames.lock().expect("voice loopback"));
+        let frames = std::mem::take(
+            &mut *c
+                .shared
+                .loop_frames
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         if !self.test_mic || self.settings.deafened {
             return;
         }
@@ -436,7 +449,10 @@ impl Voice {
         sh.loopback.store(self.test_mic, Relaxed);
         Shared::set_f32(&sh.threshold_bits, self.settings.threshold_db);
         Shared::set_f32(&sh.gain_bits, self.settings.mic_volume);
-        *sh.tx.lock().expect("voice sender") = self.session.as_ref().map(VoiceClient::sender);
+        *sh.tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            self.session.as_ref().map(VoiceClient::sender);
     }
 }
 

@@ -117,11 +117,15 @@ static POSTED: Mutex<&'static str> = Mutex::new("ONLINE");
 /// The status the friends refresh posts alongside its read.
 #[must_use]
 pub fn posted_status() -> &'static str {
-    *POSTED.lock().expect("presence")
+    *POSTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub fn set_posted_status(status: &'static str) {
-    *POSTED.lock().expect("presence") = status;
+    *POSTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = status;
 }
 
 /// Open to LAN, as the pause menu and the app loop share it.

@@ -796,10 +796,11 @@ pub fn update_game(
             ),
         ];
         let json = serde_json::to_string_pretty(result).unwrap_or_default();
-        let status = game
-            .benchmark_upload
-            .as_ref()
-            .map(|h| h.lock().unwrap().clone());
+        let status = game.benchmark_upload.as_ref().map(|h| {
+            h.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        });
         let action = common::push_results_overlay(
             &mut elements,
             sw,

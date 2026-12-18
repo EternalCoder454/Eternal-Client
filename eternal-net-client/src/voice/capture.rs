@@ -103,7 +103,10 @@ fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
         Ok(s) => s,
         Err(e) => {
             tracing::info!("voice chat: no microphone ({e})");
-            *shared.error.lock().expect("voice mic error") = Some(e);
+            *shared
+                .error
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
             return;
         }
     };
@@ -111,7 +114,10 @@ fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
     let mut tx = match Transmitter::new(codec, Gate::new(Activation::PushToTalk, -50.0)) {
         Ok(t) => t,
         Err(e) => {
-            *shared.error.lock().expect("voice mic error") = Some(e.to_string());
+            *shared
+                .error
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
             return;
         }
     };
@@ -145,13 +151,20 @@ fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
         let packet = tx.step(&frame, ptt, muted, whisper);
         shared.talking.store(tx.talking(), Ordering::Relaxed);
         if tx.talking() && shared.loopback.load(Ordering::Relaxed) {
-            let mut q = shared.loop_frames.lock().expect("voice loopback");
+            let mut q = shared
+                .loop_frames
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if q.len() < 10 {
                 q.push(frame.clone());
             }
         }
         if let Some(packet) = packet
-            && let Some(sender) = shared.tx.lock().expect("voice sender").as_ref()
+            && let Some(sender) = shared
+                .tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
         {
             sender.send(packet);
         }

@@ -92,13 +92,16 @@ impl WorldServerUi {
                         sort_versions(&mut v);
                         v
                     });
-                    *out.lock().unwrap() = Some(result);
+                    *out.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
                 });
                 self.versions.push((kind, slot.clone()));
                 slot
             }
         };
-        slot.lock().unwrap().clone()
+        slot.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn set_kind(&mut self, kind: ServerKind) {
@@ -122,7 +125,11 @@ impl WorldServerUi {
     }
 
     fn install_status(&self) -> Option<String> {
-        self.installs.lock().unwrap().last().cloned()
+        self.installs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last()
+            .cloned()
     }
 }
 
@@ -140,7 +147,7 @@ fn install_in_background(
         for (project, title) in addons {
             status
                 .lock()
-                .unwrap()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(format!("Installing {title}..."));
             let mut world = WorldServer::load(&dir);
             let progress = Arc::new(eternal_modrinth::install::Progress::default());
@@ -155,7 +162,10 @@ fn install_in_background(
                     format!("{title}: {e}")
                 }
             };
-            status.lock().unwrap().push(message);
+            status
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(message);
         }
     });
 }
@@ -550,14 +560,21 @@ impl MainMenu {
             let (k, v, q) = (kind, version.clone(), query.clone());
             std::thread::spawn(move || {
                 let result = eternal_localserver::addons::search(k, &v, &q, offset);
-                *out.lock().unwrap() = Some(result);
+                *out.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
             });
             self.world_server.search = Search {
                 key: Some(key),
                 result: slot,
             };
         }
-        let result = self.world_server.search.result.lock().unwrap().clone();
+        let result = self
+            .world_server
+            .search
+            .result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let row_h = btn_h + 2.0 * gs;
         let add_w = 60.0 * gs;
         match result {
@@ -897,7 +914,7 @@ impl MainMenu {
                 self.world_server
                     .installs
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push("That file is too large to edit here.".into());
                 return;
             }
@@ -905,7 +922,7 @@ impl MainMenu {
                 self.world_server
                     .installs
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("{e}"));
                 return;
             }
@@ -1096,7 +1113,11 @@ impl MainMenu {
                 Ok(()) => format!("Saved {name}; it applies the next time the world starts."),
                 Err(e) => format!("Couldn't save {name}: {e}"),
             };
-            self.world_server.installs.lock().unwrap().push(message);
+            self.world_server
+                .installs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(message);
         } else if cancel || escape {
             self.world_server.editing = None;
         }

@@ -58,7 +58,11 @@ pub fn block_sounds_for_id(table: BlockStateTable, id: &str) -> &'static BlockSo
             // Coverage is test-enforced, so a miss means table drift. Once per
             // key: this path runs every hit/break tick.
             static WARNED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
-            if WARNED.lock().unwrap().insert(key.to_string()) {
+            if WARNED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(key.to_string())
+            {
                 tracing::warn!("no sound entry for block '{key}', using stone");
             }
             BLOCK_SOUNDS.blocks["stone"]
