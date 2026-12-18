@@ -405,6 +405,64 @@ pub fn wait_for_stopped(timeout: Duration) {
     }
 }
 
+/// Eternal: keeps the servers' distant terrain under `max_bytes`, oldest
+/// worlds first: each minigame map, seed and block table made a folder of
+/// its own under `root/<server>/`, and none was ever removed. A world's
+/// age is its newest file; `current` (the server being joined) stays.
+/// Walks the disk, so it belongs on a worker thread.
+pub fn prune_cache(root: &Path, current: &Path, max_bytes: u64) {
+    fn walk(dir: &Path, bytes: &mut u64, newest: &mut std::time::SystemTime) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                walk(&entry.path(), bytes, newest);
+            } else {
+                *bytes += meta.len();
+                if let Ok(modified) = meta.modified() {
+                    *newest = (*newest).max(modified);
+                }
+            }
+        }
+    }
+    let mut worlds = Vec::new();
+    let mut total = 0u64;
+    for server in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let server = server.path();
+        if !server.is_dir() {
+            continue;
+        }
+        for world in std::fs::read_dir(&server).into_iter().flatten().flatten() {
+            let world = world.path();
+            if !world.is_dir() {
+                continue;
+            }
+            let (mut bytes, mut newest) = (0, std::time::UNIX_EPOCH);
+            walk(&world, &mut bytes, &mut newest);
+            total += bytes;
+            if !world.starts_with(current) {
+                worlds.push((newest, bytes, world));
+            }
+        }
+    }
+    worlds.sort_by_key(|w| w.0);
+    for (_, bytes, world) in worlds {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_dir_all(&world).is_ok() {
+            total = total.saturating_sub(bytes);
+            tracing::info!(path = %world.display(), "Removed old distant terrain");
+            if let Some(server) = world.parent() {
+                // Only goes if empty.
+                let _ = std::fs::remove_dir(server);
+            }
+        }
+    }
+}
+
 /// `name` as a single folder name: anything but letters, digits, `-`, `_`
 /// and `.` becomes `_`.
 pub fn folder_name(name: &str) -> String {
@@ -1029,5 +1087,45 @@ mod tests {
         assert!(done.load(Ordering::SeqCst));
         assert!(start.elapsed() < Duration::from_secs(5));
         assert!(STOPPING.lock().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::prune_cache;
+
+    #[test]
+    fn old_worlds_go_first_and_the_current_server_stays() {
+        let root =
+            std::env::temp_dir().join(format!("eternal-distant-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = |rel: &str, secs: u64| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, vec![0u8; 100]).unwrap();
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        };
+        file("a/w1/r.bin", 1_000);
+        file("b/w1/r.bin", 2_000);
+        file("b/w2/r.bin", 3_000);
+        file("c/w1/r.bin", 500);
+        prune_cache(&root, &root.join("c"), 250);
+        assert!(
+            !root.join("a").exists(),
+            "the oldest other world goes, and its empty server"
+        );
+        assert!(!root.join("b/w1").exists());
+        assert!(root.join("b/w2").exists());
+        assert!(
+            root.join("c/w1").exists(),
+            "the current server stays however old"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

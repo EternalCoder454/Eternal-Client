@@ -323,6 +323,18 @@ fn start_connecting(
         ),
         (None, Transport::Memory { .. } | Transport::Local { .. }) => None,
     };
+    // Eternal: servers' distant terrain kept under 2 GB, oldest worlds
+    // first, off the main thread.
+    if world.is_none()
+        && let Some(current) = distant_cache.clone()
+    {
+        let root = core.data_dirs.game_dir.join("distant_terrain");
+        let _ = std::thread::Builder::new()
+            .name("distant-prune".to_owned())
+            .spawn(move || {
+                eternal_terrain::distant::worker::prune_cache(&root, &current, 2 << 30);
+            });
+    }
     let connection = spawn_connection(&core.tokio_rt, connect_args);
     // An options save from before the session is no reason to tell this
     // server: the configuration phase sends the options as they stand.
