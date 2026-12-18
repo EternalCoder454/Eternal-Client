@@ -611,7 +611,7 @@ pub fn bake_all_models(
 }
 
 pub struct BakedItemModels {
-    pub models: HashMap<String, BakedModel>,
+    pub models: HashMap<String, ItemMesh>,
     pub generated_textures: HashSet<String>,
     pub flat_texture_keys: HashMap<String, Vec<Option<String>>>,
     pub gui_transforms: HashMap<String, DisplayTransform>,
@@ -771,7 +771,7 @@ pub fn bake_item_models(
     bundle: Option<&JsonBundle>,
     progress: Option<&LoadProgress>,
 ) -> BakedItemModels {
-    let mut item_models: HashMap<String, BakedModel> = HashMap::new();
+    let mut item_models: HashMap<String, ItemMesh> = HashMap::new();
     let mut flat_item_textures: HashSet<String> = HashSet::new();
     let mut flat_keys: HashMap<String, Vec<Option<String>>> = HashMap::new();
     let mut gui_transforms: HashMap<String, DisplayTransform> = HashMap::new();
@@ -811,7 +811,10 @@ pub fn bake_item_models(
             })
             .collect()
     };
-    let mut insert = |name: &str, composed: ComposedItem| {
+    // Eternal: a mesh keeps its parts, not its composed quads (see
+    // `ItemMesh::Parts`); composing here gives the rest of what it draws with.
+    let mut insert = |name: &str, parts: Vec<Arc<PreparedPart>>| {
+        let composed = compose_item(name, &parts);
         if let Some(keys) = composed.flat_keys {
             flat_keys.insert(name.to_string(), keys);
         }
@@ -822,8 +825,8 @@ pub fn bake_item_models(
         if !composed.tints.is_empty() {
             tint_sources.insert(name.to_string(), composed.tints);
         }
-        if let Some(model) = composed.model {
-            item_models.insert(name.to_string(), model);
+        if composed.model.is_some() {
+            item_models.insert(name.to_string(), ItemMesh::Parts(parts.into()));
         }
     };
     // Eternal: definitions past `EAGER_COMBINATIONS` keep their parts and
@@ -876,7 +879,7 @@ pub fn bake_item_models(
         };
         for (key, parts) in tree.meshes() {
             if !parts.is_empty() {
-                insert(&key, compose_item(&key, &prepare(&parts)));
+                insert(&key, prepare(&parts));
             }
         }
         if tree.is_lazy() {
@@ -888,7 +891,7 @@ pub fn bake_item_models(
             for (front, parts) in [false, true].into_iter().zip(&layers) {
                 if !parts.is_empty() {
                     let key = selected_bundle_layer_key(item_name, front);
-                    insert(&key, compose_item(&key, &prepare(parts)));
+                    insert(&key, prepare(parts));
                 }
             }
             bundle_selections.insert(item_name.to_owned());
@@ -899,20 +902,17 @@ pub fn bake_item_models(
 
     insert(
         MISSING_ITEM,
-        compose_item(
-            MISSING_ITEM,
-            &prepare(&[ModelPart {
-                path: MISSING_MODEL.to_owned(),
-                transform: None,
-                tints: Vec::new(),
-            }]),
-        ),
+        prepare(&[ModelPart {
+            path: MISSING_MODEL.to_owned(),
+            transform: None,
+            tints: Vec::new(),
+        }]),
     );
 
     // Special renderers' meshes, with their display transforms from the
     // item's `base` model like any other item's.
     let mut register_special = |name: &str, base: &ResolvedModel, model: BakedModel| {
-        item_models.insert(name.to_string(), model);
+        item_models.insert(name.to_string(), ItemMesh::Baked(model));
         gui_transforms.insert(name.to_string(), base.gui_transform);
         ground_transforms.insert(name.to_string(), base.ground_transform);
         flat_keys.remove(name);
@@ -1006,7 +1006,7 @@ pub fn bake_item_models(
         let key = item_frame_model_key(glow, map);
         let resolved = resolve_model(key.trim_start_matches('#'), inputs, &mut model_cache);
         if let Some(baked) = bake_resolved_model(&resolved, 0, 0, false, Tint::None) {
-            item_models.insert(key.to_string(), baked);
+            item_models.insert(key.to_string(), ItemMesh::Baked(baked));
         }
     }
 
@@ -1040,16 +1040,20 @@ pub fn bake_item_models(
 /// 300 MB of such pages resident. The copies fill pages densely and free the
 /// old ones whole.
 fn compact_item_geometry(
-    models: &mut HashMap<String, BakedModel>,
+    models: &mut HashMap<String, ItemMesh>,
     lazy_parts: &mut HashMap<String, Vec<Arc<PreparedPart>>>,
 ) {
-    for model in models.values_mut() {
-        model.quads = model.quads.to_vec();
+    let mut part_lists: Vec<&mut [Arc<PreparedPart>]> = Vec::new();
+    for mesh in models.values_mut() {
+        match mesh {
+            ItemMesh::Baked(model) => model.quads = model.quads.to_vec(),
+            ItemMesh::Parts(parts) => part_lists.push(&mut **parts),
+        }
     }
-    models.shrink_to_fit();
+    part_lists.extend(lazy_parts.values_mut().map(Vec::as_mut_slice));
     let mut copied: HashMap<*const PreparedPart, Arc<PreparedPart>> = HashMap::new();
     let mut shapes: HashMap<u64, Vec<Arc<BakedModel>>> = HashMap::new();
-    for parts in lazy_parts.values_mut() {
+    for parts in part_lists {
         for part in parts.iter_mut() {
             let copy = copied
                 .entry(Arc::as_ptr(part))
@@ -1064,6 +1068,7 @@ fn compact_item_geometry(
             *part = copy;
         }
     }
+    models.shrink_to_fit();
     lazy_parts.shrink_to_fit();
 }
 
@@ -1102,6 +1107,44 @@ fn share_shape(
     PartGeometry {
         shape: shape.clone(),
         textures: (!same_textures).then(|| model.quads.iter().map(|quad| quad.texture).collect()),
+    }
+}
+
+/// Eternal: an item mesh as kept after loading.
+#[derive(Clone, Debug)]
+pub enum ItemMesh {
+    /// Baked whole: the special renderers' meshes and the item frames.
+    Baked(BakedModel),
+    /// An item definition's combination, composed again (`compose_item`)
+    /// when a mesh is built from it. Keeping its parts rather than their
+    /// quads lets it share their geometry with every other definition and
+    /// combination naming them: a server pack's lazily composed vehicles
+    /// kept each default as a whole copy of parts already kept for their
+    /// other combinations, and its hangar is one model 105 times under
+    /// different tints, 11 MB composed.
+    Parts(Box<[Arc<PreparedPart>]>),
+}
+
+impl ItemMesh {
+    /// The mesh's quads, composed under `name` for `Parts`; none when its
+    /// parts compose no 3D model, which baking leaves out.
+    pub fn model(&self, name: &str) -> Option<std::borrow::Cow<'_, BakedModel>> {
+        match self {
+            Self::Baked(model) => Some(std::borrow::Cow::Borrowed(model)),
+            Self::Parts(parts) => compose_item(name, parts).model.map(std::borrow::Cow::Owned),
+        }
+    }
+
+    /// Every quad's texture, without composing.
+    pub fn textures(&self) -> Vec<TextureId> {
+        match self {
+            Self::Baked(model) => model.quads.iter().map(|quad| quad.texture).collect(),
+            Self::Parts(parts) => parts
+                .iter()
+                .filter_map(|part| part.baked.as_ref())
+                .flat_map(PartGeometry::textures)
+                .collect(),
+        }
     }
 }
 
@@ -1272,7 +1315,8 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
         match ground_transform {
             None => ground_transform = Some(part.ground_transform),
             Some(existing) if existing.abs_diff_eq(part.ground_transform, 1.0e-6) => {}
-            Some(_) => tracing::warn!(
+            // Eternal: debug, as composing runs again for each mesh built.
+            Some(_) => tracing::debug!(
                 "{name}: composite part {} has a different ground transform; using the first part's",
                 part.path
             ),
@@ -1280,7 +1324,8 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
         match gui_transform {
             None => gui_transform = Some(part.gui_transform),
             Some(existing) if existing == part.gui_transform => {}
-            Some(_) => tracing::warn!(
+            // Eternal: debug, as composing runs again for each mesh built.
+            Some(_) => tracing::debug!(
                 "{name}: composite part {} has a different GUI transform; using the first part's",
                 part.path
             ),
@@ -1288,7 +1333,8 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
         match gui_light {
             None => gui_light = Some(part.gui_light),
             Some(existing) if existing == part.gui_light => {}
-            Some(_) => tracing::warn!(
+            // Eternal: debug, as composing runs again for each mesh built.
+            Some(_) => tracing::debug!(
                 "{name}: composite part {} has a different GUI light; using the first part's",
                 part.path
             ),
@@ -3661,6 +3707,64 @@ mod tests {
         let inputs = ModelInputs::prepare(&resources).unwrap();
         let baked = bake_item_models(&inputs, None, None);
         assert!(baked.models.contains_key(MISSING_ITEM));
+    }
+
+    /// Eternal: a composite naming one model under several tints keeps the
+    /// model's quads once, and composes the same mesh it baked.
+    #[test]
+    fn composed_item_meshes_share_their_parts_geometry() {
+        let root = test_temp_dir("item_mesh_parts");
+        let pack = root.join("jar/assets/pack");
+        std::fs::create_dir_all(pack.join("items")).unwrap();
+        std::fs::create_dir_all(pack.join("models/item")).unwrap();
+        std::fs::write(
+            pack.join("models/item/hull.json"),
+            r##"{"textures":{"t":"pack:item/hull"},"elements":[{"from":[0,0,0],"to":[16,8,16],
+                "faces":{"up":{"texture":"#t","tintindex":0},"north":{"texture":"#t"}}}]}"##,
+        )
+        .unwrap();
+        let part = |color: u32| {
+            format!(
+                r#"{{"type":"minecraft:model","model":"pack:item/hull","tints":[{{"type":"minecraft:constant","value":{color}}}]}}"#
+            )
+        };
+        std::fs::write(
+            pack.join("items/hangar.json"),
+            format!(
+                r#"{{"model":{{"type":"minecraft:composite","models":[{},{},{}]}}}}"#,
+                part(1),
+                part(2),
+                part(3)
+            ),
+        )
+        .unwrap();
+
+        let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
+        let inputs = ModelInputs::prepare(&resources).unwrap();
+        let baked = bake_item_models(&inputs, None, None);
+        let mesh = &baked.models["pack:hangar"];
+        let ItemMesh::Parts(parts) = mesh else {
+            panic!("a definition's mesh keeps its parts");
+        };
+        let shapes: Vec<_> = parts
+            .iter()
+            .map(|part| part.baked.as_ref().unwrap().shape.clone())
+            .collect();
+        assert_eq!(shapes.len(), 3);
+        assert!(shapes.iter().all(|shape| Arc::ptr_eq(shape, &shapes[0])));
+        let model = mesh.model("pack:hangar").unwrap();
+        assert_eq!(model.quads.len(), 6);
+        // Each copy's tint index moves past the parts before it.
+        for (copy, quads) in model.quads.chunks(2).enumerate() {
+            let mut tints: Vec<_> = quads.iter().map(|quad| quad.tint_index).collect();
+            tints.sort();
+            assert_eq!(tints, [None, Some(copy as u32)]);
+        }
+        assert_eq!(mesh.textures().len(), 6);
+        assert_eq!(
+            baked.tint_sources["pack:hangar"],
+            [1, 2, 3].map(|color| ItemTintSource::Constant(opaque(color)))
+        );
     }
 
     /// A pack's item definitions load from its own namespace and folders,

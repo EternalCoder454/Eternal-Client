@@ -133,7 +133,7 @@ pub struct BlockRenderAssets {
     /// indexed by state id; built on first use of the slot. The mesher queries
     /// these for every block and neighbour, so they must not hash or parse.
     state_render: [OnceLock<Box<[StateRender]>>; eternal_world::block::TABLE_SLOTS],
-    item_models: HashMap<String, BakedModel>,
+    item_models: HashMap<String, model::ItemMesh>,
     flat_item_textures: std::collections::HashSet<String>,
     flat_item_texture_keys: HashMap<String, Vec<Option<String>>>,
     item_gui_transforms: HashMap<String, model::DisplayTransform>,
@@ -342,20 +342,27 @@ impl BlockRenderAssets {
     }
 
     pub fn get_item_model(&self, name: &str) -> Option<Cow<'_, BakedModel>> {
-        if let Some(model) = self.item_models.get(name) {
-            return Some(Cow::Borrowed(model));
+        if let Some(mesh) = self.item_models.get(name) {
+            return mesh.model(name);
         }
         if let Some(composed) = self.composed(name) {
             return composed.model.clone().map(Cow::Owned);
         }
         let pattern_base = crate::banner_items::variant_base(name);
         if pattern_base != name {
-            let plain = self.item_models.get(pattern_base)?;
+            let plain = self.item_models.get(pattern_base)?.model(pattern_base)?;
             let palette = self.item_tint_palette(pattern_base, None, None).len() as u32;
-            return crate::banner_items::variant_model(plain, name, palette).map(Cow::Owned);
+            return crate::banner_items::variant_model(&plain, name, palette).map(Cow::Owned);
         }
-        let plain = self.item_models.get(model::pot_item_base(name))?;
-        model::pot_item_variant(plain, name).map(Cow::Owned)
+        let base = model::pot_item_base(name);
+        let plain = self.item_models.get(base)?.model(base)?;
+        model::pot_item_variant(&plain, name).map(Cow::Owned)
+    }
+
+    /// Whether [`Self::get_item_model`] finds a model for `name`, without
+    /// composing one.
+    pub fn has_item_model(&self, name: &str) -> bool {
+        self.item_models.contains_key(name) || self.get_item_model(name).is_some()
     }
 
     /// The mesh and display model `stack` draws with in `context`: its item
@@ -631,23 +638,18 @@ impl BlockRenderAssets {
                 .chain(ft.side_overlay.as_deref())
         });
 
-        let models = self
-            .baked
-            .values()
-            .flatten()
-            .flat_map(|layer| {
-                layer
-                    .variants
-                    .values()
-                    .flat_map(|models| models.models())
-                    .chain(
-                        layer
-                            .multipart
-                            .iter()
-                            .flat_map(|entry| entry.models.models()),
-                    )
-            })
-            .chain(self.item_models.values());
+        let models = self.baked.values().flatten().flat_map(|layer| {
+            layer
+                .variants
+                .values()
+                .flat_map(|models| models.models())
+                .chain(
+                    layer
+                        .multipart
+                        .iter()
+                        .flat_map(|entry| entry.models.models()),
+                )
+        });
         // Eternal: every part of a lazily composed definition, as any
         // combination of them may be composed later.
         let part_textures = self
@@ -656,8 +658,13 @@ impl BlockRenderAssets {
             .flatten()
             .filter_map(|part| part.baked.as_ref())
             .flat_map(|geometry| geometry.textures().map(|texture| texture.name()));
+        let item_textures = self
+            .item_models
+            .values()
+            .flat_map(|mesh| mesh.textures().into_iter().map(|texture| texture.name()));
         let quad_textures = models
             .flat_map(|model| model.quads.iter().map(|quad| quad.texture.name()))
+            .chain(item_textures)
             .chain(part_textures);
         let pot_patterns = model::POT_PATTERN_TEXTURES.iter().map(String::as_str);
         let banner_patterns = crate::banner_items::PATTERN_TEXTURES
@@ -1117,10 +1124,10 @@ mod tint_tests {
         }
         assets.item_models.insert(
             "shield".to_owned(),
-            BakedModel {
+            model::ItemMesh::Baked(BakedModel {
                 quads: Vec::new(),
                 is_full_cube: false,
-            },
+            }),
         );
         let context = ItemContext::new(DisplayContext::FirstPersonRightHand, None);
         let display = |kind| {

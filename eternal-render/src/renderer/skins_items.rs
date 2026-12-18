@@ -564,7 +564,7 @@ impl Renderer {
         block: &str,
         y_rot: f32,
     ) -> pipelines::item_entity::BlockModel {
-        let mesh = if self.render_assets.get_item_model(block).is_some() {
+        let mesh = if self.render_assets.has_item_model(block) {
             block
         } else {
             CHEST_MESH

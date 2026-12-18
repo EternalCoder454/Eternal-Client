@@ -246,7 +246,7 @@ pub(super) fn item_geometry_uncached(
     let mesh = renderer.item_mesh_info(item_name);
     let is_block_model = mesh
         .map(|mesh| mesh.is_block_model)
-        .unwrap_or_else(|| renderer.render_assets().get_item_model(item_name).is_some());
+        .unwrap_or_else(|| renderer.render_assets().has_item_model(item_name));
     let fallback_transform = if is_block_model {
         eternal_bake::model::default_block_ground_transform()
     } else {
