@@ -85,6 +85,14 @@ pub struct Device {
     /// (`maxStorageBufferRange`): 128 MiB on some drivers, the spec's
     /// minimum; Vulkan leaves a larger binding undefined.
     pub max_storage_buffer_range: u64,
+    /// Eternal: color targets one pipeline may write (the smaller of
+    /// `maxColorAttachments` and `maxFragmentOutputAttachments`); 4 on some
+    /// mobile drivers, where a pack may want 8.
+    pub max_color_targets: u32,
+    /// Eternal: textures one shader stage may sample (the smaller of the
+    /// per-stage sampler and sampled-image limits); 16 on older Intel
+    /// under Mesa and on D3D12's lowest binding tier.
+    pub max_stage_samplers: u32,
     /// The largest single memory allocation, in bytes.
     max_memory_allocation_size: u64,
     depth_clamp: bool,
@@ -189,6 +197,14 @@ impl Device {
                 u64::from(properties.limits.max_storage_buffer_range)
             },
             max_memory_allocation_size,
+            max_color_targets: properties
+                .limits
+                .max_color_attachments
+                .min(properties.limits.max_fragment_output_attachments),
+            max_stage_samplers: properties
+                .limits
+                .max_per_stage_descriptor_samplers
+                .min(properties.limits.max_per_stage_descriptor_sampled_images),
             // Eternal: as `context.rs` enabled it, `ETERNAL_VK_MINIMAL`
             // included.
             depth_clamp: physical_device.get_features().depth_clamp == vk::TRUE

@@ -731,6 +731,22 @@ pub struct PackRenderer {
     eye_brightness_smooth: Option<[f32; 2]>,
 }
 
+/// Eternal: a program sampling more textures than one stage of this GPU
+/// may (16 on the weakest), refused rather than left undefined.
+fn too_many_samplers(
+    device: &rhi::backend::Device,
+    path: &str,
+    samplers: usize,
+) -> Result<(), String> {
+    if samplers > device.max_stage_samplers as usize {
+        return Err(format!(
+            "{path}: samples {samplers} textures; this GPU allows {}",
+            device.max_stage_samplers
+        ));
+    }
+    Ok(())
+}
+
 /// Which program [`PackRenderer::bind_samplers`] works on.
 #[derive(Clone, Copy)]
 enum ProgramRef {
@@ -1312,6 +1328,7 @@ impl PackRenderer {
         device: &rhi::backend::Device,
         compiled: CompiledCompute,
     ) -> Result<ComputeProgram, String> {
+        too_many_samplers(device, &compiled.path, compiled.interface.samplers.len())?;
         let uniform_layout = rhi::backend::create_bind_group_layout(
             device,
             &[rhi::BindGroupLayoutEntry::uniform(
@@ -1533,6 +1550,16 @@ impl PackRenderer {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // Eternal: past the card's limits a pipeline is undefined, not an
+        // error; refused here as a program that fails to build is.
+        if formats.len() > device.max_color_targets as usize {
+            return Err(format!(
+                "{}: writes {} buffers; this GPU draws to at most {}",
+                compiled.path,
+                formats.len(),
+                device.max_color_targets
+            ));
+        }
         let mut targets = match formats.split_first() {
             Some((&first, _)) => rhi::backend::PipelineTargets::new(first, geometry.is_some()),
             // Iris draws a shadow program that writes no buffers into depth
@@ -1554,6 +1581,7 @@ impl PackRenderer {
         geometry: Option<PackGeometry>,
         draw_buffers: Vec<u8>,
     ) -> Result<Program, String> {
+        too_many_samplers(device, &compiled.path, compiled.interface.samplers.len())?;
         let uniform_layout = rhi::backend::create_bind_group_layout(
             device,
             &[
