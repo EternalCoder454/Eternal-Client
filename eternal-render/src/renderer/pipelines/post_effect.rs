@@ -249,7 +249,16 @@ impl SpiderTargets {
 pub struct PostEffects {
     effect: Option<PostEffect>,
     samplers: Samplers,
-    frame: FrameTargets,
+    /// Eternal: made on the first blur or effect, freed after
+    /// [`post::TARGET_IDLE`] without one (with the spider's, which read them).
+    frame: Option<FrameTargets>,
+    /// The frame's size, which the targets are made at.
+    extent: rhi::Extent,
+    /// When [`Self::ensure_targets`] last ran.
+    last_used: std::time::Instant,
+    /// Eternal: a 1x1 clear texture the menus' blur slot binds while there
+    /// is no `main`, so their group never names a freed image.
+    placeholder: rhi::backend::Texture,
     spider: Option<SpiderTargets>,
     clip_layout: rhi::backend::BindGroupLayout,
     pipeline_layout: rhi::backend::PipelineLayout,
@@ -302,7 +311,16 @@ impl PostEffects {
         };
         Self {
             effect: None,
-            frame: FrameTargets::new(device, &samplers, extent),
+            frame: None,
+            extent,
+            last_used: std::time::Instant::now(),
+            placeholder: util::create_sampled_texture(
+                device,
+                "post_blur_placeholder",
+                &[0; 4],
+                1,
+                1,
+            ),
             spider: None,
             samplers,
             decode: pipeline("post decode", shader::include_shader!("post_flip.frag")),
@@ -349,25 +367,70 @@ impl PostEffects {
         }
     }
 
-    /// Remakes the targets for a new frame size.
+    /// A new frame size. Eternal: targets that exist are dropped, to be made
+    /// at the new size on their next use; missing ones need nothing. The
+    /// caller points the menus' blur slot at [`Self::blurred_texture`] after.
     pub fn resize(&mut self, device: &rhi::backend::Device, extent: rhi::Extent) {
-        if extent == self.frame.extent {
+        if extent == self.extent {
+            return;
+        }
+        self.extent = extent;
+        if self.frame.is_none() && self.spider.is_none() {
             return;
         }
         device.wait_idle();
         if let Some(mut spider) = self.spider.take() {
             spider.destroy(device);
         }
-        let mut stale = std::mem::replace(
-            &mut self.frame,
-            FrameTargets::new(device, &self.samplers, extent),
-        );
-        stale.destroy(device);
+        if let Some(mut stale) = self.frame.take() {
+            stale.destroy(device);
+        }
+    }
+
+    /// Eternal: makes the targets if they were freed or never made, and
+    /// marks them used. True when they are new, so the menus' blur slot must
+    /// be pointed at [`Self::blurred_texture`] again. Call before
+    /// [`Self::blur`] or [`Self::apply`].
+    pub fn ensure_targets(&mut self, device: &rhi::backend::Device) -> bool {
+        self.last_used = std::time::Instant::now();
+        if self.frame.is_some() {
+            return false;
+        }
+        self.frame = Some(FrameTargets::new(device, &self.samplers, self.extent));
+        true
+    }
+
+    /// Eternal: frees the targets once nothing blurred or ran an effect for
+    /// [`post::TARGET_IDLE`], after the frames in flight that may read them.
+    /// True when they went, so the menus' blur slot must be pointed at
+    /// [`Self::blurred_texture`] (the placeholder) again. Call as a frame
+    /// begins, before it records.
+    pub fn trim_idle(&mut self, retired: &mut util::Retired) -> bool {
+        if self.frame.is_none() || self.last_used.elapsed() < post::TARGET_IDLE {
+            return false;
+        }
+        // spiderclip's groups name `main` and `swap`, so they go first.
+        if let Some(mut spider) = self.spider.take() {
+            retired.defer(move |device| spider.destroy(device));
+        }
+        if let Some(mut frame) = self.frame.take() {
+            retired.defer(move |device| frame.destroy(device));
+        }
+        true
     }
 
     /// `main`, gamma-space in bottom-up rows, as the last blur left it.
+    /// Eternal: a clear placeholder while the targets are freed.
     pub fn blurred_texture(&self) -> rhi::backend::TextureHandle {
-        self.handle(Target::Main)
+        if self.frame.is_some() {
+            self.handle(Target::Main)
+        } else {
+            self.placeholder.handle()
+        }
+    }
+
+    fn frame(&self) -> &FrameTargets {
+        self.frame.as_ref().expect("made by ensure_targets")
     }
 
     pub fn blurred_sampler(&self) -> rhi::backend::Sampler {
@@ -376,7 +439,7 @@ impl PostEffects {
 
     fn locate(&self, target: Target) -> (&TargetSet, usize) {
         locate(
-            &self.frame.targets,
+            &self.frame().targets,
             self.spider.as_ref().map(|spider| &spider.targets),
             target,
         )
@@ -398,9 +461,10 @@ impl PostEffects {
     }
 
     fn make_spider_targets(&self, device: &rhi::backend::Device) -> SpiderTargets {
-        let targets = TargetSet::new(device, &self.samplers, self.frame.extent, &SPIDER_TARGETS);
+        let frame = self.frame();
+        let targets = TargetSet::new(device, &self.samplers, frame.extent, &SPIDER_TARGETS);
         let handle = |target| {
-            let (set, i) = locate(&self.frame.targets, Some(&targets), target);
+            let (set, i) = locate(&frame.targets, Some(&targets), target);
             set.textures[i].handle()
         };
         let clip = CLIP_INPUTS.map(|(input, blur)| {
@@ -429,7 +493,7 @@ impl PostEffects {
             device,
             encoder,
             self.handle(target),
-            self.frame.extent,
+            self.frame().extent,
             pipeline,
             inputs,
             uniforms,
@@ -443,19 +507,21 @@ impl PostEffects {
         encoder: &rhi::backend::CommandEncoder,
         frame: rhi::backend::TextureHandle,
     ) {
-        let size = [self.frame.extent.width, self.frame.extent.height];
-        util::copy_frame(encoder, frame, size, self.frame.frame.handle(), size);
+        let targets = self.frame();
+        let size = [targets.extent.width, targets.extent.height];
+        util::copy_frame(encoder, frame, size, targets.frame.handle(), size);
         self.pass(
             device,
             encoder,
             Target::Main,
             &self.decode,
-            self.frame.frame_group,
+            targets.frame_group,
             &[],
         );
     }
 
     /// Runs the effect's chain over `frame`; [`Self::finish`] writes it back.
+    /// Eternal: after [`Self::ensure_targets`].
     pub fn apply(
         &mut self,
         device: &rhi::backend::Device,
@@ -519,7 +585,7 @@ impl PostEffects {
 
     /// Vanilla `processBlurEffect` (`post_effect/blur.json`): three rounds of
     /// box blur at `radius` over `frame`, left in `main`. A radius of 0 only
-    /// captures the frame.
+    /// captures the frame. Eternal: after [`Self::ensure_targets`].
     pub fn blur(
         &self,
         device: &rhi::backend::Device,
@@ -585,7 +651,10 @@ impl PostEffects {
         if let Some(mut spider) = self.spider.take() {
             spider.destroy(device);
         }
-        self.frame.destroy(device);
+        if let Some(mut frame) = self.frame.take() {
+            frame.destroy(device);
+        }
+        std::mem::take(&mut self.placeholder).destroy(device);
         for pipeline in [
             self.decode,
             self.encode,

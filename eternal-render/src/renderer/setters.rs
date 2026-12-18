@@ -248,6 +248,7 @@ impl Renderer {
         // Vanilla `extractBlurredBackground` skips a radius under 1.
         if !in_place || self.menu_blur_radius > 0 {
             pass.end();
+            self.ensure_post_targets();
             self.post_effects.blur(
                 &self.ctx.device,
                 encoder,
@@ -260,6 +261,25 @@ impl Renderer {
             }
         }
         (pass, vbase)
+    }
+
+    /// Eternal: makes the post targets if they were freed, pointing the
+    /// menus' blur slot at the new `main`. Before any blur or post effect.
+    pub(super) fn ensure_post_targets(&mut self) {
+        if self.post_effects.ensure_targets(&self.ctx.device) {
+            self.point_menu_blur_slot();
+        }
+    }
+
+    /// Eternal: the menus' blur slot at the post chains' `main`, or their
+    /// placeholder while it is freed, mid-frame.
+    pub(super) fn point_menu_blur_slot(&mut self) {
+        self.menu_pipeline.set_blur_texture_retiring(
+            &self.ctx.device,
+            self.post_effects.blurred_texture(),
+            self.post_effects.blurred_sampler(),
+            &mut self.retired,
+        );
     }
 
     pub(super) fn resume_frame_pass(

@@ -16,6 +16,11 @@ pub const PUSH_CONSTANTS: rhi::PushConstants = rhi::PushConstants {
     size: 64,
 };
 
+/// Eternal: how long a chain's screen-size targets may go unused before they
+/// are freed (made again on the next use). Most frames run no chain, and at
+/// 4K each target is 33 MB of video memory.
+pub const TARGET_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// What a post pass draws into.
 pub fn targets() -> rhi::backend::PipelineTargets {
     rhi::backend::PipelineTargets::new(rhi::backend::texture_format(FORMAT), false)

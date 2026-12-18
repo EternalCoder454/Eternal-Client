@@ -29,8 +29,12 @@ impl Renderer {
 
         // Eternal: the title panorama only takes video memory in the menus.
         match mode {
-            RenderMode::World { .. } => self.panorama_pipeline.park(&self.ctx.device),
-            RenderMode::MainMenu { .. } => self.panorama_pipeline.unpark(&self.ctx.device),
+            RenderMode::World { .. } => self
+                .panorama_pipeline
+                .park(&self.ctx.device, &mut self.retired),
+            RenderMode::MainMenu { .. } => self
+                .panorama_pipeline
+                .unpark(&self.ctx.device, &mut self.retired),
         }
         self.last_timings.gpu = self
             .gpu_timer
@@ -45,6 +49,12 @@ impl Renderer {
         self.chunk_pipeline.begin_frame(&self.ctx.device);
         // Eternal: likewise the skins and heads no longer drawn.
         self.retired.tick(&self.ctx.device);
+        // Eternal: the glowing outline's and the post chains' screen-size
+        // targets go once unused for a while, before this frame records.
+        self.entity_outline.trim_idle(&mut self.retired);
+        if self.post_effects.trim_idle(&mut self.retired) {
+            self.point_menu_blur_slot();
+        }
         if let Some(distant) = &mut self.distant {
             distant.buffers.begin_frame(&self.ctx.device, frame);
         }
@@ -130,7 +140,9 @@ impl Renderer {
         // Eternal: custom animations of entity and other standalone textures.
         custom_anim::record_standalone(&encoder, frame);
         if let Some(distant) = &mut self.distant {
-            distant.buffers.record_model_upload(&encoder, frame);
+            distant
+                .buffers
+                .record_model_upload(&self.ctx.device, &encoder, frame);
             distant
                 .buffers
                 .record_uploads(&self.ctx.device, &encoder, frame);
@@ -1107,6 +1119,7 @@ impl Renderer {
                 // Vanilla `applyPostEffects`, straight after the outline.
                 if self.post_effects.effect().is_some() {
                     pass.end();
+                    self.ensure_post_targets();
                     self.post_effects.apply(
                         &self.ctx.device,
                         &encoder,

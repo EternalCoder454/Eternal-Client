@@ -11,8 +11,11 @@ use super::post;
 use crate::renderer::{rhi, shader, util};
 
 pub struct EntityOutline {
-    outline: rhi::backend::Texture,
-    swap: rhi::backend::Texture,
+    /// Eternal: made when glowing entities first draw, freed after
+    /// [`post::TARGET_IDLE`] without them.
+    targets: Option<OutlineTargets>,
+    /// When [`Self::begin`] last ran.
+    last_used: std::time::Instant,
     nearest: rhi::backend::Sampler,
     linear: rhi::backend::Sampler,
     texture_layout: rhi::backend::BindGroupLayout,
@@ -21,11 +24,55 @@ pub struct EntityOutline {
     blur: rhi::backend::RenderPipeline,
     blit: rhi::backend::RenderPipeline,
     composite: rhi::backend::RenderPipeline,
+    /// The frame's size, which the targets are made at.
+    extent: rhi::Extent,
+}
+
+/// `outline` and `swap`, screen-size, with their nearest and bilinear groups.
+struct OutlineTargets {
+    outline: rhi::backend::Texture,
+    swap: rhi::backend::Texture,
     outline_nearest: rhi::backend::BindGroup,
     outline_linear: rhi::backend::BindGroup,
     swap_nearest: rhi::backend::BindGroup,
     swap_linear: rhi::backend::BindGroup,
-    extent: rhi::Extent,
+}
+
+impl OutlineTargets {
+    fn new(
+        device: &rhi::backend::Device,
+        layout: rhi::backend::BindGroupLayout,
+        nearest: rhi::backend::Sampler,
+        linear: rhi::backend::Sampler,
+        extent: rhi::Extent,
+    ) -> Self {
+        let outline = post::create_target(device, extent, "entity_outline");
+        let swap = post::create_target(device, extent, "entity_outline_swap");
+        let group = |texture: &rhi::backend::Texture, sampler| {
+            util::create_texture_group(device, layout, texture.handle(), sampler)
+        };
+        Self {
+            outline_nearest: group(&outline, nearest),
+            outline_linear: group(&outline, linear),
+            swap_nearest: group(&swap, nearest),
+            swap_linear: group(&swap, linear),
+            outline,
+            swap,
+        }
+    }
+
+    fn destroy(self, device: &rhi::backend::Device) {
+        self.outline.destroy(device);
+        self.swap.destroy(device);
+        for group in [
+            self.outline_nearest,
+            self.outline_linear,
+            self.swap_nearest,
+            self.swap_linear,
+        ] {
+            group.destroy(device);
+        }
+    }
 }
 
 impl EntityOutline {
@@ -34,8 +81,6 @@ impl EntityOutline {
         frame_targets: rhi::backend::PipelineTargets,
         extent: rhi::Extent,
     ) -> Self {
-        let outline = post::create_target(device, extent, "entity_outline");
-        let swap = post::create_target(device, extent, "entity_outline_swap");
         let nearest = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
         let linear = rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR);
         let texture_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
@@ -55,10 +100,9 @@ impl EntityOutline {
                 None,
             )
         };
-        let group = |texture: &rhi::backend::Texture, sampler| {
-            util::create_texture_group(device, texture_layout, texture.handle(), sampler)
-        };
         Self {
+            targets: None,
+            last_used: std::time::Instant::now(),
             sobel: pipeline("entity sobel", shader::include_shader!("entity_sobel.frag")),
             blur: pipeline(
                 "entity outline blur",
@@ -69,12 +113,6 @@ impl EntityOutline {
                 shader::include_shader!("post_blit.frag"),
             ),
             composite: create_composite_pipeline(device, frame_targets, pipeline_layout),
-            outline_nearest: group(&outline, nearest),
-            outline_linear: group(&outline, linear),
-            swap_nearest: group(&swap, nearest),
-            swap_linear: group(&swap, linear),
-            outline,
-            swap,
             nearest,
             linear,
             texture_layout,
@@ -83,13 +121,24 @@ impl EntityOutline {
         }
     }
 
+    fn targets(&self) -> &OutlineTargets {
+        self.targets.as_ref().expect("made by begin")
+    }
+
     /// Opens the outline geometry's pass, cleared to transparent.
+    /// Eternal: makes the targets first if they were freed or never made.
     pub fn begin(
-        &self,
+        &mut self,
         device: &rhi::backend::Device,
         encoder: &rhi::backend::CommandEncoder,
     ) -> rhi::backend::RenderPassEncoder {
-        post::open_pass(device, encoder, self.outline.handle(), self.extent)
+        self.last_used = std::time::Instant::now();
+        let (layout, nearest, linear, extent) =
+            (self.texture_layout, self.nearest, self.linear, self.extent);
+        let targets = self
+            .targets
+            .get_or_insert_with(|| OutlineTargets::new(device, layout, nearest, linear, extent));
+        post::open_pass(device, encoder, targets.outline.handle(), self.extent)
     }
 
     /// Closes the geometry pass and runs vanilla's chain: sobel into `swap`,
@@ -100,7 +149,8 @@ impl EntityOutline {
         encoder: &rhi::backend::CommandEncoder,
         geometry: rhi::backend::RenderPassEncoder,
     ) {
-        let (outline, swap) = (self.outline.handle(), self.swap.handle());
+        let targets = self.targets();
+        let (outline, swap) = (targets.outline.handle(), targets.swap.handle());
         post::close_pass(encoder, geometry, outline);
         let pass = |target, pipeline, inputs, uniforms: &[f32]| {
             post::run(
@@ -113,40 +163,42 @@ impl EntityOutline {
                 uniforms,
             );
         };
-        pass(swap, &self.sobel, self.outline_nearest, &[]);
-        pass(outline, &self.blur, self.swap_linear, &[1.0, 0.0]);
+        pass(swap, &self.sobel, targets.outline_nearest, &[]);
+        pass(outline, &self.blur, targets.swap_linear, &[1.0, 0.0]);
         // Vanilla's `(0, 1)` steps up its bottom-up GL rows; these run top
         // down. The blur's taps aren't symmetric, so the sign matters.
-        pass(swap, &self.blur, self.outline_linear, &[0.0, -1.0]);
-        pass(outline, &self.blit, self.swap_nearest, &[1.0; 4]);
+        pass(swap, &self.blur, targets.outline_linear, &[0.0, -1.0]);
+        pass(outline, &self.blit, targets.swap_nearest, &[1.0; 4]);
     }
 
     /// Vanilla `blitEntityOutline`: the outlines over the frame.
     pub fn composite(&self, pass: &mut rhi::backend::RenderPassEncoder) {
-        post::draw(pass, &self.composite, self.outline_nearest, &[]);
+        post::draw(pass, &self.composite, self.targets().outline_nearest, &[]);
     }
 
+    /// Eternal: frees the targets once no glowing entity drew for
+    /// [`post::TARGET_IDLE`], after the frames in flight that may read them.
+    /// Call as a frame begins, before it records.
+    pub fn trim_idle(&mut self, retired: &mut util::Retired) {
+        if self.last_used.elapsed() < post::TARGET_IDLE {
+            return;
+        }
+        if let Some(targets) = self.targets.take() {
+            retired.defer(move |device| targets.destroy(device));
+        }
+    }
+
+    /// A new frame size. Eternal: targets that exist are dropped, to be made
+    /// at the new size on their next use; missing ones need nothing.
     pub fn resize(&mut self, device: &rhi::backend::Device, extent: rhi::Extent) {
         if extent == self.extent {
             return;
         }
-        device.wait_idle();
-        self.destroy_targets(device);
-        self.outline = post::create_target(device, extent, "entity_outline");
-        self.swap = post::create_target(device, extent, "entity_outline_swap");
-        for (group, texture, sampler) in [
-            (&mut self.outline_nearest, &self.outline, self.nearest),
-            (&mut self.outline_linear, &self.outline, self.linear),
-            (&mut self.swap_nearest, &self.swap, self.nearest),
-            (&mut self.swap_linear, &self.swap, self.linear),
-        ] {
-            group.replace(
-                device,
-                self.texture_layout,
-                &util::texture_binding(texture.handle(), sampler),
-            );
-        }
         self.extent = extent;
+        if let Some(targets) = self.targets.take() {
+            device.wait_idle();
+            targets.destroy(device);
+        }
     }
 
     /// Rebuilds the composite against a new frame format.
@@ -159,23 +211,12 @@ impl EntityOutline {
         self.composite = create_composite_pipeline(device, frame_targets, self.pipeline_layout);
     }
 
-    fn destroy_targets(&mut self, device: &rhi::backend::Device) {
-        std::mem::take(&mut self.outline).destroy(device);
-        std::mem::take(&mut self.swap).destroy(device);
-    }
-
     pub fn destroy(&mut self, device: &rhi::backend::Device) {
-        self.destroy_targets(device);
+        if let Some(targets) = self.targets.take() {
+            targets.destroy(device);
+        }
         for pipeline in [self.sobel, self.blur, self.blit, self.composite] {
             pipeline.destroy(device);
-        }
-        for group in [
-            self.outline_nearest,
-            self.outline_linear,
-            self.swap_nearest,
-            self.swap_linear,
-        ] {
-            group.destroy(device);
         }
         self.pipeline_layout.destroy(device);
         self.texture_layout.destroy(device);

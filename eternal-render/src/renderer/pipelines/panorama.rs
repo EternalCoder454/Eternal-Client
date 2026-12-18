@@ -29,6 +29,16 @@ pub struct PanoramaPipeline {
     /// [`Self::park`].
     faces: Option<[ResourceContent; 6]>,
     parked: bool,
+    /// Eternal: the faces decoding on a worker after [`Self::unpark`], so
+    /// returning to the title screen doesn't stall on six PNG decodes.
+    decoding: Option<std::thread::JoinHandle<Option<DecodedFaces>>>,
+}
+
+/// The six faces in cube-map layer order, flipped, and one face's size.
+struct DecodedFaces {
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
 }
 
 impl PanoramaPipeline {
@@ -66,31 +76,69 @@ impl PanoramaPipeline {
             has_cubemap,
             faces,
             parked: false,
+            decoding: None,
         }
     }
 
     /// Eternal: frees the cubemap while a world is drawn, which never shows
-    /// it (32 MB of video memory for vanilla's panorama), keeping only where
-    /// its faces come from.
-    pub fn park(&mut self, device: &rhi::backend::Device) {
-        if self.parked || !self.has_cubemap {
+    /// it (33 MB of video memory for vanilla's panorama), keeping only where
+    /// its faces come from. The frames in flight that drew it keep it until
+    /// they finish, rather than the device being waited out.
+    pub fn park(&mut self, device: &rhi::backend::Device, retired: &mut util::Retired) {
+        if self.parked {
+            // A decode the menus started and left is stale by their return.
+            self.decoding = None;
             return;
         }
-        device.wait_idle();
-        self.destroy_cube(device);
+        if !self.has_cubemap {
+            return;
+        }
         let (cube, cube_sampler, _) = create_fallback_cubemap(device);
-        self.install(device, cube, cube_sampler, false);
+        self.install_retiring(device, cube, cube_sampler, false, retired);
         self.parked = true;
     }
 
-    /// Eternal: loads a [`Self::park`]ed cubemap again for the menus.
-    pub fn unpark(&mut self, device: &rhi::backend::Device) {
+    /// Eternal: loads a [`Self::park`]ed cubemap again for the menus. The
+    /// faces decode on a worker; until they are in, the panorama isn't
+    /// drawn. Call each menu frame, before it records.
+    pub fn unpark(&mut self, device: &rhi::backend::Device, retired: &mut util::Retired) {
         if !self.parked {
             return;
         }
+        if self.decoding.is_none() {
+            let Some(faces) = self.faces.clone() else {
+                // Nothing to decode: the fallback stays, as a missing panorama.
+                self.parked = false;
+                return;
+            };
+            self.decoding = std::thread::Builder::new()
+                .name("panorama-decode".to_owned())
+                .spawn(move || decode_faces(&faces))
+                .map_err(|error| tracing::warn!("Panorama decode thread: {error}"))
+                .ok();
+            if self.decoding.is_none() {
+                // No thread to be had: decode here, as before.
+                let faces = self.faces.take();
+                self.reload_cubemap(device, faces);
+            }
+            return;
+        }
+        let Some(decoding) = self.decoding.take_if(|decoding| decoding.is_finished()) else {
+            return;
+        };
+        let decoded = decoding.join().unwrap_or_else(|_| {
+            tracing::warn!("Panorama decode thread panicked");
+            None
+        });
+        let (cube, cube_sampler, has_cubemap) = match decoded {
+            Some(decoded) => upload_decoded(device, &decoded),
+            None => create_fallback_cubemap(device),
+        };
+        self.install_retiring(device, cube, cube_sampler, has_cubemap, retired);
+        if !has_cubemap {
+            self.faces = None;
+        }
         self.parked = false;
-        let faces = self.faces.take();
-        self.reload_cubemap(device, faces);
     }
 
     fn install(
@@ -108,6 +156,26 @@ impl PanoramaPipeline {
             self.cube_layout,
             &util::texture_binding(self.cube.handle(), self.cube_sampler),
         );
+    }
+
+    /// Eternal: [`Self::install`] while frames in flight may still draw the
+    /// old cube map; it, its sampler and its group are retired.
+    fn install_retiring(
+        &mut self,
+        device: &rhi::backend::Device,
+        cube: rhi::backend::Texture,
+        cube_sampler: rhi::backend::Sampler,
+        has_cubemap: bool,
+        retired: &mut util::Retired,
+    ) {
+        let group =
+            util::create_texture_group(device, self.cube_layout, cube.handle(), cube_sampler);
+        let old_cube = std::mem::replace(&mut self.cube, cube);
+        let old_group = std::mem::replace(&mut self.cube_set, group);
+        let old_sampler = std::mem::replace(&mut self.cube_sampler, cube_sampler);
+        self.has_cubemap = has_cubemap;
+        retired.retire(old_cube, old_group);
+        retired.defer(move |device| old_sampler.destroy(device));
     }
 
     pub fn draw(
@@ -137,6 +205,8 @@ impl PanoramaPipeline {
     ) {
         device.wait_idle();
         self.destroy_cube(device);
+        // Eternal: a decode in flight is for faces these replace.
+        self.decoding = None;
 
         let (cube, cube_sampler, has_cubemap) = load_cubemap(device, faces.as_ref());
         self.install(device, cube, cube_sampler, has_cubemap);
@@ -154,6 +224,8 @@ impl PanoramaPipeline {
     ) {
         if self.parked {
             self.faces = faces;
+            // Eternal: a decode in flight is of the old faces.
+            self.decoding = None;
         } else {
             self.reload_cubemap(device, faces);
         }
@@ -228,7 +300,15 @@ fn load_cubemap(
         tracing::info!("Panorama faces not found, skipping cubemap");
         return create_fallback_cubemap(device);
     };
+    match decode_faces(face_paths) {
+        Some(decoded) => upload_decoded(device, &decoded),
+        None => create_fallback_cubemap(device),
+    }
+}
 
+/// The faces decoded and laid out for the upload, on any thread; `None` when
+/// one is a placeholder or unreadable.
+fn decode_faces(face_paths: &[ResourceContent; 6]) -> Option<DecodedFaces> {
     let mut faces: Vec<Vec<u8>> = Vec::new();
     let mut face_w = 0u32;
     let mut face_h = 0u32;
@@ -242,7 +322,7 @@ fn load_cubemap(
             }
             _ => {
                 tracing::info!("Panorama face {i} is a placeholder, skipping cubemap");
-                return create_fallback_cubemap(device);
+                return None;
             }
         }
     }
@@ -255,12 +335,24 @@ fn load_cubemap(
         let flipped = flip_horizontal(face_data, face_w, face_h);
         staging_data[layer * face_bytes..(layer + 1) * face_bytes].copy_from_slice(&flipped);
     }
+    Some(DecodedFaces {
+        pixels: staging_data,
+        width: face_w,
+        height: face_h,
+    })
+}
 
+/// The cube map from [`decode_faces`]' output, its mips made on the GPU.
+fn upload_decoded(
+    device: &rhi::backend::Device,
+    decoded: &DecodedFaces,
+) -> (rhi::backend::Texture, rhi::backend::Sampler, bool) {
+    let (face_w, face_h) = (decoded.width, decoded.height);
     let texture = create_cubemap(device, face_w, face_h);
     let staging_buffer = rhi::backend::Buffer::with_data(
         device,
         "panorama_cubemap_staging",
-        &staging_data,
+        &decoded.pixels,
         rhi::BufferUsages::COPY_SRC,
     );
 

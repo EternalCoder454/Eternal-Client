@@ -682,6 +682,20 @@ impl MenuOverlayPipeline {
         self.set_texture(device, 4, texture, sampler);
     }
 
+    /// Eternal: [`Self::set_blur_texture`] while frames in flight may still
+    /// use the group, as the post targets are made and freed; the old group
+    /// is retired.
+    pub fn set_blur_texture_retiring(
+        &mut self,
+        device: &rhi::backend::Device,
+        texture: rhi::backend::TextureHandle,
+        sampler: rhi::backend::Sampler,
+        retired: &mut util::Retired,
+    ) {
+        self.tex_slots[4] = (texture, sampler);
+        self.rebind_textures_retiring(device, retired);
+    }
+
     pub(super) fn set_texture(
         &mut self,
         device: &rhi::backend::Device,

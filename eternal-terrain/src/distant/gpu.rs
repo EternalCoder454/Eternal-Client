@@ -52,6 +52,11 @@ const START_ARENA_BYTES: u64 = MIN_ARENA_BYTES;
 const MAX_SECTIONS: u32 = 1 << 20;
 /// Quads a frame's staging holds for the arena.
 const STAGING_BYTES: u64 = 16 << 20;
+/// Eternal: what a frame's quad staging shrinks to once distant uploads stop
+/// for [`STAGING_IDLE`], and regrows from (to [`STAGING_BYTES`]) when the
+/// pending quads need more; as the chunk store's staging does.
+const STAGING_IDLE_BYTES: u64 = 1 << 20;
+const STAGING_IDLE: std::time::Duration = std::time::Duration::from_secs(8);
 /// Records a frame's scatter list holds (`distant_scatter.comp`: chunks of
 /// four indices and four records).
 const SCATTER_RECORDS: usize = 16384;
@@ -70,6 +75,8 @@ const TILE_BYTES: usize = {
 };
 /// Model tiles uploaded a frame; more wait for the next.
 const TILES_PER_FRAME: usize = 256;
+/// Eternal: model tiles a frame's shrunk tile staging holds.
+const IDLE_TILES_PER_FRAME: usize = 16;
 /// Biome tints per kind in the colour buffer ([`super::colors`]).
 pub const TINT_BIOMES: usize = 512;
 /// The requests in flight at which the traversal stops asking for more.
@@ -312,6 +319,9 @@ pub struct DistantBuffers {
     /// Tiles waiting for [`Self::record_model_upload`].
     pending_tiles: VecDeque<ModelTile>,
     tile_staging: Vec<rhi::backend::Buffer>,
+    /// Eternal: when quads or model tiles were last staged, for shrinking
+    /// `quad_staging` and `tile_staging` once uploads go quiet.
+    last_staged: std::time::Instant,
 }
 
 /// Set 1: the arena's quads, the models, the biome tints, the model atlas
@@ -591,6 +601,7 @@ impl DistantBuffers {
                 rhi::BufferUsages::COPY_SRC,
                 "distant_model_staging",
             ),
+            last_staged: std::time::Instant::now(),
         }
     }
 
@@ -669,17 +680,35 @@ impl DistantBuffers {
 
     /// Writes the changed models and tints, then the waiting model tiles
     /// into the atlas, as many as fit this frame's staging.
-    pub fn record_model_upload(&mut self, encoder: &rhi::backend::CommandEncoder, frame: usize) {
+    pub fn record_model_upload(
+        &mut self,
+        device: &rhi::backend::Device,
+        encoder: &rhi::backend::CommandEncoder,
+        frame: usize,
+    ) {
         self.record_model_data(encoder, frame);
         if self.pending_tiles.is_empty() {
             return;
         }
+        self.last_staged = std::time::Instant::now();
+        // Eternal: a shrunk tile staging grows back for more tiles than it
+        // holds.
+        let tile_room = self.tile_staging[frame].size() as usize / TILE_BYTES;
+        if self.pending_tiles.len() > tile_room && tile_room < TILES_PER_FRAME {
+            resize_staging(
+                device,
+                &mut self.tile_staging[frame],
+                (TILE_BYTES * TILES_PER_FRAME) as u64,
+                "distant_model_staging",
+            );
+        }
+        let tile_room = self.tile_staging[frame].size() as usize / TILE_BYTES;
         let staging = &mut self.tile_staging[frame];
         let mut copies = Vec::new();
         let mut offset = 0;
         for tile in self
             .pending_tiles
-            .drain(..TILES_PER_FRAME.min(self.pending_tiles.len()))
+            .drain(..tile_room.min(TILES_PER_FRAME).min(self.pending_tiles.len()))
         {
             let (x, y) = (
                 u32::from(tile.id) % ATLAS_COLUMNS * TILE_WIDTH,
@@ -763,12 +792,14 @@ impl DistantBuffers {
     ) {
         self.recorded_frames += 1;
         self.grow_arena(device, encoder);
+        self.fit_staging(device, frame);
+        let staging_bytes = self.quad_staging[frame].size() as usize;
         let mut copies = Vec::new();
         let mut records: Vec<(u32, [u32; 4])> = Vec::new();
         let mut used = 0;
         while let Some(next) = self.pending.front() {
             let bytes = next.quads.len() * 8;
-            if used + bytes > STAGING_BYTES as usize || records.len() + 2 > SCATTER_RECORDS {
+            if used + bytes > staging_bytes || records.len() + 2 > SCATTER_RECORDS {
                 break;
             }
             let Pending {
@@ -789,6 +820,7 @@ impl DistantBuffers {
             self.meshes.insert(uploaded.id, uploaded);
         }
         if !copies.is_empty() {
+            self.last_staged = std::time::Instant::now();
             encoder.copy_buffer(
                 self.quad_staging[frame].handle(),
                 self.arena.handle(),
@@ -841,6 +873,52 @@ impl DistantBuffers {
             (rhi::BufferUse::StorageWrite, rhi::BufferUse::Storage),
             (rhi::BufferUse::StorageWrite, rhi::BufferUse::ShaderRead),
         ]);
+    }
+
+    /// Eternal: sizes `frame`'s staging for this frame: the quad staging
+    /// full size when the pending quads need more than a shrunk one holds,
+    /// and the quad and tile staging small again after [`STAGING_IDLE`]
+    /// without an upload. Only `frame`'s buffers change, while this frame
+    /// records, so its fence has passed and no frame in flight reads them;
+    /// a tile staged this frame kept `last_staged` fresh, so its staging
+    /// stays.
+    fn fit_staging(&mut self, device: &rhi::backend::Device, frame: usize) {
+        let size = self.quad_staging[frame].size();
+        if size < STAGING_BYTES {
+            let mut needed = 0;
+            for pending in &self.pending {
+                needed += pending.quads.len() as u64 * 8;
+                if needed > size {
+                    resize_staging(
+                        device,
+                        &mut self.quad_staging[frame],
+                        STAGING_BYTES,
+                        "distant_quad_staging",
+                    );
+                    break;
+                }
+            }
+        }
+        if self.last_staged.elapsed() < STAGING_IDLE {
+            return;
+        }
+        if self.pending.is_empty() && self.quad_staging[frame].size() > STAGING_IDLE_BYTES {
+            resize_staging(
+                device,
+                &mut self.quad_staging[frame],
+                STAGING_IDLE_BYTES,
+                "distant_quad_staging",
+            );
+        }
+        let idle_tiles = (TILE_BYTES * IDLE_TILES_PER_FRAME) as u64;
+        if self.pending_tiles.is_empty() && self.tile_staging[frame].size() > idle_tiles {
+            resize_staging(
+                device,
+                &mut self.tile_staging[frame],
+                idle_tiles,
+                "distant_model_staging",
+            );
+        }
     }
 
     /// Before the traversal: this frame's top-level ids (those whose records
@@ -1403,6 +1481,24 @@ impl DistantBuffers {
         std::mem::take(&mut self.model_atlas).destroy(device);
         self.layout.destroy(device);
     }
+}
+
+/// Eternal: swaps `buffer`, a frame's host staging that no frame in flight
+/// reads, for one of `bytes`.
+fn resize_staging(
+    device: &rhi::backend::Device,
+    buffer: &mut rhi::backend::Buffer,
+    bytes: u64,
+    name: &str,
+) {
+    let resized = rhi::backend::Buffer::new(
+        device,
+        name,
+        bytes,
+        rhi::BufferUsages::COPY_SRC,
+        rhi::MemoryLocation::Host,
+    );
+    std::mem::replace(buffer, resized).destroy(device);
 }
 
 /// Copies `source` into `readback` for the CPU to read once the frame is
