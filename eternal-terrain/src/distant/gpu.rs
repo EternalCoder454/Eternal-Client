@@ -408,12 +408,30 @@ impl DistantBuffers {
         // Eternal: starts small and grows by doubling toward the old size as
         // sections fill it (`grow_arena`), so a short distance holds no
         // more video memory than it uses.
-        let arena_bytes = START_ARENA_BYTES.min(max_arena_bytes);
-        let arena = device_buffer(
-            "distant_quads",
-            arena_bytes,
-            storage | rhi::BufferUsages::COPY_SRC,
-        );
+        let mut arena_bytes = START_ARENA_BYTES.min(max_arena_bytes);
+        // Eternal: a GPU short of memory starts smaller, halving until one
+        // fits, and grows no further than that.
+        let arena = loop {
+            match rhi::backend::Buffer::try_new(
+                device,
+                "distant_quads",
+                arena_bytes,
+                storage | rhi::BufferUsages::COPY_SRC | rhi::BufferUsages::COPY_DST,
+                rhi::MemoryLocation::Device,
+            ) {
+                Ok(arena) => break arena,
+                Err(error) if arena_bytes > 1 << 20 => {
+                    tracing::warn!("Distant terrain: {error}; trying half");
+                    arena_bytes /= 2;
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let max_arena_bytes = if arena_bytes < START_ARENA_BYTES.min(max_arena_bytes) {
+            arena_bytes
+        } else {
+            max_arena_bytes
+        };
         let sections = device_buffer("distant_sections", SECTIONS_BYTES, storage);
         let nodes = device_buffer("distant_nodes", NODE_BYTES, storage);
         let requests = device_buffer(

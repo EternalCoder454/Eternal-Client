@@ -119,6 +119,10 @@ rendering:
   `n` MB fails, as on a card short of memory. 256 makes a big server pack's
   texture sheet fail; 64 also stops distant terrain growing. Below about 40
   the vanilla sheet itself doesn't fit and the game can't start.
+- `ETERNAL_TEST_FAIL_ALLOC=<prefixes>`: allocations whose names start with
+  one of the comma-separated prefixes fail, to test one path:
+  `pack_colortex,pack_depth` turns a shader pack off with its
+  out-of-memory message.
 
 ```bash
 ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers

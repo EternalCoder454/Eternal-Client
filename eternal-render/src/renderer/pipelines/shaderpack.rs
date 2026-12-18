@@ -2918,6 +2918,17 @@ impl PackRenderer {
     }
 
     /// Rebuilds the screen-size targets for a new swapchain extent.
+    /// Eternal: why the pack's targets, images or buffers didn't fit in
+    /// video memory, if one didn't since the last call; the pack can't draw
+    /// and is to be turned off.
+    pub fn take_alloc_failure(&mut self) -> Option<String> {
+        self.first_use
+            .alloc_failure
+            .take()
+            .or_else(|| self.images.take_alloc_failure())
+            .or_else(|| self.buffer_objects.take_alloc_failure())
+    }
+
     pub fn resize(&mut self, device: &rhi::backend::Device, extent: rhi::Extent) {
         if extent == self.extent {
             return;
@@ -3198,6 +3209,9 @@ struct FirstUse {
     idle: Vec<rhi::backend::Buffer>,
     /// The frame slot [`PackRenderer::prepare`] last began.
     frame: usize,
+    /// Eternal: the first target the GPU had no memory for; a 1x1 stands
+    /// in until [`PackRenderer::take_alloc_failure`] turns the pack off.
+    alloc_failure: Option<String>,
 }
 
 struct StagedUpload {
@@ -3358,22 +3372,34 @@ fn create_target_mips(
     layout: TextureUse,
     mips: u32,
 ) -> rhi::backend::Texture {
-    let texture = rhi::backend::Texture::new(
+    let desc = |label, width, height, mips| rhi::TextureDesc {
+        mip_levels: mips,
+        ..rhi::TextureDesc::new(
+            label,
+            width,
+            height,
+            format,
+            rhi::TextureUsages::RENDER_ATTACHMENT
+                | rhi::TextureUsages::TEXTURE_BINDING
+                | rhi::TextureUsages::COPY_SRC
+                | rhi::TextureUsages::COPY_DST,
+        )
+    };
+    // Eternal: a GPU short of memory gets a 1x1 stand-in and the pack is
+    // turned off, rather than the game ending.
+    let (texture, mips) = match rhi::backend::Texture::try_new(
         device,
-        &rhi::TextureDesc {
-            mip_levels: mips,
-            ..rhi::TextureDesc::new(
-                label,
-                extent.width,
-                extent.height,
-                format,
-                rhi::TextureUsages::RENDER_ATTACHMENT
-                    | rhi::TextureUsages::TEXTURE_BINDING
-                    | rhi::TextureUsages::COPY_SRC
-                    | rhi::TextureUsages::COPY_DST,
+        &desc(label, extent.width, extent.height, mips),
+    ) {
+        Ok(texture) => (texture, mips),
+        Err(error) => {
+            first_use.alloc_failure.get_or_insert(error);
+            (
+                rhi::backend::Texture::new(device, &desc("pack_stand_in", 1, 1, 1)),
+                1,
             )
-        },
-    );
+        }
+    };
     first_use.layouts.push(TextureTransition {
         range: rhi::TextureRange {
             mips,

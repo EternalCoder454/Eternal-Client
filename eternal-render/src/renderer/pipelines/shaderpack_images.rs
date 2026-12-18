@@ -31,6 +31,9 @@ pub struct PackImages {
     /// The images were just made: their contents are undefined until
     /// [`PackImages::begin_frame`] clears them.
     fresh: bool,
+    /// Eternal: the first image the GPU had no memory for (a 1x1 stands
+    /// in); the pack is turned off.
+    alloc_failure: Option<String>,
 }
 
 /// An image's texture format, from its `internalFormat` (`r8ui`, `rgba16f`,
@@ -98,9 +101,15 @@ impl PackImages {
             group: None,
             extent,
             fresh: true,
+            alloc_failure: None,
         };
         images.build(device, decls);
         images
+    }
+
+    /// Eternal: why an image didn't fit in video memory, once.
+    pub fn take_alloc_failure(&mut self) -> Option<String> {
+        self.alloc_failure.take()
     }
 
     fn build(&mut self, device: &rhi::backend::Device, decls: &[ImageDecl]) {
@@ -125,9 +134,23 @@ impl PackImages {
                         rhi::TextureViewDimension::D2
                     },
                 };
+                let texture = match rhi::backend::Texture::try_new(device, &desc) {
+                    Ok(texture) => texture,
+                    Err(error) => {
+                        self.alloc_failure.get_or_insert(error);
+                        let one = rhi::TextureDesc {
+                            label: "pack_stand_in",
+                            width: 1,
+                            height: 1,
+                            layers: 1,
+                            ..desc
+                        };
+                        rhi::backend::Texture::new(device, &one)
+                    }
+                };
                 Image {
                     decl: decl.clone(),
-                    texture: rhi::backend::Texture::new(device, &desc),
+                    texture,
                     format,
                 }
             })
@@ -292,11 +315,19 @@ pub struct PackBuffers {
     group: Option<rhi::backend::BindGroup>,
     /// Zeroed on the next [`PackBuffers::begin_frame`].
     fresh: bool,
+    /// Eternal: the first buffer the GPU had no memory for (16 bytes stand
+    /// in); the pack is turned off.
+    alloc_failure: Option<String>,
 }
 
 pub use eternal_shaderpack::glsl::translate::BUFFER_SET;
 
 impl PackBuffers {
+    /// Eternal: why a buffer didn't fit in video memory, once.
+    pub fn take_alloc_failure(&mut self) -> Option<String> {
+        self.alloc_failure.take()
+    }
+
     /// One buffer per index up to the highest declared, an undeclared one
     /// 16 bytes.
     pub fn new(device: &rhi::backend::Device, sizes: std::collections::BTreeMap<u32, u64>) -> Self {
@@ -308,16 +339,27 @@ impl PackBuffers {
             })
             .collect();
         let layout = rhi::backend::create_bind_group_layout(device, &entries);
+        let mut alloc_failure = None;
         let buffers: Vec<_> = (0..count as u32)
             .map(|i| {
-                rhi::backend::Buffer::new(
-                    device,
-                    "pack_buffer_object",
-                    sizes.get(&i).copied().unwrap_or(16),
-                    rhi::BufferUsages::STORAGE
-                        | rhi::BufferUsages::COPY_DST
-                        | rhi::BufferUsages::INDIRECT,
-                    rhi::MemoryLocation::Device,
+                let make = |label, size| {
+                    rhi::backend::Buffer::try_new(
+                        device,
+                        label,
+                        size,
+                        rhi::BufferUsages::STORAGE
+                            | rhi::BufferUsages::COPY_DST
+                            | rhi::BufferUsages::INDIRECT,
+                        rhi::MemoryLocation::Device,
+                    )
+                };
+                // Eternal: a size the GPU can't hold (a pack may declare
+                // any) turns the pack off rather than ending the game.
+                make("pack_buffer_object", sizes.get(&i).copied().unwrap_or(16)).unwrap_or_else(
+                    |error| {
+                        alloc_failure.get_or_insert(error);
+                        make("pack_stand_in", 16).expect("a 16-byte buffer")
+                    },
                 )
             })
             .collect();
@@ -333,6 +375,7 @@ impl PackBuffers {
             layout,
             group,
             fresh: true,
+            alloc_failure,
         }
     }
 

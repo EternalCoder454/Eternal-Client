@@ -117,6 +117,18 @@ impl Renderer {
         };
         // Eternal: Render Scale draws the pack at the world's image's size.
         pack.resize(&self.ctx.device, self.swapchain.extent);
+        // Eternal: a target, image or buffer that didn't fit in video memory
+        // (built, or resized here or with the window) turns the pack off.
+        if let Some(error) = pack.take_alloc_failure() {
+            tracing::error!("Shader pack turned off: {error}");
+            self.pack_error = Some(format!(
+                "Not enough video memory for this shader pack at this size. \
+                 Try a lower resolution or Render Scale, or a lighter pack. ({error})"
+            ));
+            self.retired.defer(move |device| pack.destroy(device));
+            self.shader_pack = None;
+            return false;
+        }
         pack.gpu_timer = self.gpu_timer.take(); // Eternal: per-stage pack stamps
 
         let device = &self.ctx.device;

@@ -681,6 +681,26 @@ fn allocate(
             requirements.size >> 20
         ));
     }
+    // Eternal: `ETERNAL_TEST_FAIL_ALLOC=pack_,distant_` refuses the
+    // allocations whose names start so, to test one path's handling.
+    static TEST_FAIL: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        std::env::var("ETERNAL_TEST_FAIL_ALLOC")
+            .map(|v| {
+                v.split(',')
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    if TEST_FAIL
+        .iter()
+        .any(|prefix| label.starts_with(prefix.as_str()))
+    {
+        return Err(format!(
+            "failed to allocate memory for {label}: ETERNAL_TEST_FAIL_ALLOC refused it"
+        ));
+    }
     device
         .allocator()
         .allocate(&AllocationCreateDesc {
