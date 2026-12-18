@@ -66,6 +66,22 @@ impl MainMenu {
         self.set_screen(Screen::Account, key_bindings);
     }
 
+    /// Eternal: the stored account `uuid` again, refreshed now that its token
+    /// has expired; the answer arrives on the returned channel (`None` if
+    /// it couldn't be refreshed).
+    pub fn refresh_session(
+        &self,
+        rt: &tokio::runtime::Runtime,
+        uuid: String,
+    ) -> std::sync::mpsc::Receiver<Option<pomme_auth::AuthAccount>> {
+        let store = Arc::clone(&self.account_store);
+        let (tx, rx) = std::sync::mpsc::channel();
+        rt.spawn(async move {
+            let _ = tx.send(eternal_client_services::account::restore(&*store, Some(&uuid)).await);
+        });
+        rx
+    }
+
     /// Eternal: signs in as the stored account `uuid`.
     fn switch_account(&mut self, uuid: String) {
         let store = Arc::clone(&self.account_store);

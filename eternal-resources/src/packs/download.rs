@@ -94,7 +94,12 @@ fn fetch_into(
     headers: &PackHeaders,
     out: &mut File,
 ) -> Result<String, PackDownloadError> {
+    // Eternal: the blocking client's default is 30 s for the whole request,
+    // body included: about 37 MB on a 10 Mbit/s line, where server packs are
+    // often 50-200 MB (and a failed pack gets players kicked).
     let mut response = eternal_http::blocking_builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(30 * 60))
         .build()
         .and_then(|client| {
             let mut request = client.get(url);

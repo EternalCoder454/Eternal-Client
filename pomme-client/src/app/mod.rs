@@ -2014,6 +2014,7 @@ impl ApplicationHandler for App {
             self.recover_surface(event_loop);
         }
         self.core.tick_discord();
+        self.core.tick_session();
         // Vanilla `FramerateLimitTracker` holds its loading screen to 60 fps
         // (`OUT_OF_LEVEL_MENU_LIMIT`).
         if let AppPhase::Setup {

@@ -19,6 +19,12 @@ impl ServerAddr {
     /// `None` where vanilla falls back to its invalid address: an empty host,
     /// a port that isn't a number in range, or misplaced brackets.
     pub fn parse(input: &str) -> Option<Self> {
+        // Eternal: pasted addresses carry spaces, a newline, a scheme or a
+        // trailing slash (`https://play.example.net/`); each failed only at
+        // the connect, with "Malformed label".
+        let input = input.trim();
+        let input = input.split_once("://").map_or(input, |(_, rest)| rest);
+        let input = input.trim_end_matches('/');
         let (host, port) = match input.strip_prefix('[') {
             Some(rest) => {
                 let (host, after) = rest.rsplit_once(']')?;
@@ -46,10 +52,20 @@ impl ServerAddr {
             port if port.starts_with('+') => return None,
             port => u16::try_from(port.parse::<i32>().ok()?).ok()?,
         };
-        (!host.is_empty()).then(|| Self {
-            host: host.to_owned(),
-            port,
-        })
+        if host.is_empty() {
+            return None;
+        }
+        // Vanilla `ServerAddress.parseString` (`IDN.toASCII`): a name in
+        // another script is looked up as punycode.
+        let host = if host.is_ascii() {
+            host.to_owned()
+        } else {
+            let ascii = hickory_resolver::proto::rr::Name::from_utf8(host)
+                .ok()?
+                .to_ascii();
+            ascii.strip_suffix('.').unwrap_or(&ascii).to_owned()
+        };
+        Some(Self { host, port })
     }
 }
 
@@ -69,6 +85,16 @@ mod tests {
 
     fn addr(host: &str, port: u16) -> Option<(String, u16)> {
         Some((host.to_owned(), port))
+    }
+
+    #[test]
+    fn pasted_addresses_are_cleaned_and_other_scripts_become_punycode() {
+        let a = ServerAddr::parse("  https://Play.Example.net/\n").unwrap();
+        assert_eq!((a.host.as_str(), a.port), ("Play.Example.net", 25565));
+        let a = ServerAddr::parse("пример.рф:25570").unwrap();
+        assert_eq!((a.host.as_str(), a.port), ("xn--e1afmkfd.xn--p1ai", 25570));
+        assert!(ServerAddr::parse("host:99999").is_none());
+        assert_eq!(ServerAddr::parse("::1").unwrap().host, "::1");
     }
 
     #[test]

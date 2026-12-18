@@ -279,6 +279,10 @@ pub struct AppCore {
     /// When the window lost OS focus, for pause-on-lost-focus (vanilla
     /// `pauseIfInactive`); `None` while focused.
     pub unfocused_since: Option<Instant>,
+    /// Eternal: a sign-in refresh under way ([`Self::tick_session`]), and
+    /// when one last started.
+    session_refresh: Option<std::sync::mpsc::Receiver<Option<pomme_auth::AuthAccount>>>,
+    session_refresh_at: Option<Instant>,
     /// A quick play held back until the required sign-in is done.
     pub deferred_quick_play: Option<crate::app::QuickPlay>,
     /// Vanilla `options.pauseOnLostFocus`.
@@ -479,6 +483,8 @@ impl AppCore {
             carried_ticks: 0,
             menu_dpad: RepeatStepper::default(),
             unfocused_since: None,
+            session_refresh: None,
+            session_refresh_at: None,
             deferred_quick_play: None,
             pause_on_lost_focus: true,
             test_window: false,

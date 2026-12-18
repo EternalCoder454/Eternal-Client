@@ -105,20 +105,34 @@ pub async fn connect(relay_addr: &str, ticket: &SignedTicket) -> Result<TcpStrea
         return Err("the ticket is too large".into());
     }
     let attempt = async {
-        let mut addrs = tokio::net::lookup_host(relay_addr)
+        let mut addrs: Vec<SocketAddr> = tokio::net::lookup_host(relay_addr)
             .await
-            .map_err(|e| format!("couldn't reach the relay: {e}"))?;
+            .map_err(|e| format!("couldn't reach the relay: {e}"))?
+            .collect();
+        // Eternal: IPv4 first, then each further address 250 ms later while
+        // the earlier ones still try (Happy Eyeballs). One at a time, a
+        // broken IPv6 route (listed first) used the whole timeout.
+        addrs.sort_by_key(SocketAddr::is_ipv6);
+        let mut attempts = tokio::task::JoinSet::new();
+        for (i, addr) in addrs.into_iter().enumerate() {
+            attempts.spawn(async move {
+                tokio::time::sleep(Duration::from_millis(250) * i as u32).await;
+                connect_tuned_addr(addr).await
+            });
+        }
         let mut last_err = None;
         let mut connected = None;
-        for addr in addrs.by_ref() {
-            match connect_tuned_addr(addr).await {
-                Ok(s) => {
+        while let Some(joined) = attempts.join_next().await {
+            match joined {
+                Ok(Ok(s)) => {
                     connected = Some(s);
                     break;
                 }
-                Err(e) => last_err = Some(e),
+                Ok(Err(e)) => last_err = Some(e),
+                Err(_) => {}
             }
         }
+        drop(attempts);
         let mut socket = connected.ok_or_else(|| {
             format!(
                 "couldn't reach the relay: {}",

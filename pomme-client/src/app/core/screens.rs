@@ -136,6 +136,55 @@ impl AppCore {
     /// Eternal: keeps Discord's presence in step with Settings and where
     /// the player is; it starts the first time it is enabled. Called every
     /// frame; nothing is sent unless something changed.
+    /// Eternal: refreshes the signed-in account's token once it has expired
+    /// (it lasts a day), at most every 5 minutes. A game started while
+    /// Microsoft was unreachable (before Wi-Fi or a VPN came up) or left
+    /// running past a day kept the dead token, and every online server
+    /// refused the join with "the session is invalid".
+    pub fn tick_session(&mut self) {
+        if let Some(rx) = &self.session_refresh {
+            match rx.try_recv() {
+                Ok(Some(account))
+                    if account.expires_at > self.user.expires_at
+                        && uuid::Uuid::parse_str(&account.uuid).ok() == Some(self.user.uuid) =>
+                {
+                    tracing::info!("Sign-in refreshed");
+                    self.user.access_token = Some(account.access_token);
+                    self.user.expires_at = account.expires_at;
+                    self.menu.set_account(
+                        self.user.username.clone(),
+                        self.user.access_token.clone(),
+                        &self.input.key_bindings,
+                    );
+                    self.session_refresh = None;
+                }
+                Ok(_) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.session_refresh = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let expired = self.user.access_token.is_some()
+            && self.user.expires_at != 0
+            && now >= self.user.expires_at;
+        if !expired
+            || self
+                .session_refresh_at
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(300))
+        {
+            return;
+        }
+        self.session_refresh_at = Some(Instant::now());
+        self.session_refresh = Some(
+            self.menu
+                .refresh_session(&self.tokio_rt, self.user.uuid.to_string()),
+        );
+    }
+
     pub fn tick_discord(&mut self) {
         // Eternal: one game a computer talks to Discord: not a second window
         // on the same folder, an `--instance` or a `--no-discord` run.

@@ -7,6 +7,9 @@ pub struct UserData {
     /// True when `uuid` is a launcher-supplied profile UUID rather than a
     /// synthesized offline one (which has no Mojang profile to fetch).
     pub has_profile: bool,
+    /// Eternal: when `access_token` stops working (Unix seconds; 0 unknown,
+    /// as for a launcher's token).
+    pub expires_at: u64,
 }
 
 impl UserData {
@@ -26,6 +29,7 @@ impl UserData {
             uuid,
             access_token,
             has_profile,
+            expires_at: 0,
         }
     }
 
@@ -53,11 +57,14 @@ impl UserData {
     }
 
     pub fn from_account(account: &pomme_auth::AuthAccount) -> Self {
-        Self::from_args(
-            Some(account.username.clone()),
-            Some(account.uuid.clone()),
-            Some(account.access_token.clone()),
-        )
+        Self {
+            expires_at: account.expires_at,
+            ..Self::from_args(
+                Some(account.username.clone()),
+                Some(account.uuid.clone()),
+                Some(account.access_token.clone()),
+            )
+        }
     }
 
     /// Vanilla `UUIDUtil.createOfflinePlayerUUID`: a bare MD5 of the prefixed

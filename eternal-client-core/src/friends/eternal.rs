@@ -460,13 +460,33 @@ async fn run(
                     if let Ok(v) = format!("Bearer {t}").parse() {
                         req.headers_mut().insert("authorization", v);
                     }
-                    match tokio_tungstenite::connect_async_tls_with_config(req, None, false, tls())
-                        .await
-                    {
+                    // Eternal: bounded, so a network that swallows the
+                    // connection can't leave Friends on "Loading" forever.
+                    let connected = tokio::time::timeout(
+                        Duration::from_secs(15),
+                        tokio_tungstenite::connect_async_tls_with_config(req, None, false, tls()),
+                    )
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(tokio_tungstenite::tungstenite::Error::Io(
+                            std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "the connection timed out",
+                            ),
+                        ))
+                    });
+                    match connected {
                         Ok((ws, _)) => {
                             backoff = Duration::from_secs(1);
                             super::chat::connection_started();
                             let (mut sink, mut stream) = ws.split();
+                            // Eternal: a ping every 30 s, and a connection
+                            // silent for 90 s is dropped and remade; after a
+                            // router's idle drop it stayed half-open, missing
+                            // messages, until a send failed.
+                            let mut keepalive = tokio::time::interval(Duration::from_secs(30));
+                            keepalive.tick().await;
+                            let mut heard = tokio::time::Instant::now();
                             loop {
                                 tokio::select! {
                                     cmd = commands.recv() => {
@@ -476,27 +496,50 @@ async fn run(
                                             break;
                                         }
                                     }
-                                    frame = stream.next() => match frame {
-                                        Some(Ok(Message::Text(text))) => {
-                                            if let Ok(msg) = serde_json::from_str::<ServerMessage>(&text) {
-                                                apply(&shared, &rt, msg);
-                                            }
+                                    _ = keepalive.tick() => {
+                                        if heard.elapsed() > Duration::from_secs(90) {
+                                            tracing::info!("Eternal Friends: the connection went quiet; reconnecting");
+                                            break;
                                         }
-                                        Some(Ok(_)) => {}
-                                        _ => break,
-                                    },
+                                        if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    frame = stream.next() => {
+                                        heard = tokio::time::Instant::now();
+                                        match frame {
+                                            Some(Ok(Message::Text(text))) => {
+                                                if let Ok(msg) = serde_json::from_str::<ServerMessage>(&text) {
+                                                    apply(&shared, &rt, msg);
+                                                }
+                                            }
+                                            Some(Ok(_)) => {}
+                                            _ => break,
+                                        }
+                                    }
                                 }
                             }
                         }
                         // A refused upgrade most likely means the session
-                        // ended.
+                        // ended: signed in again after the wait (Eternal: it
+                        // retried at once, and each sign-in calls Mojang's
+                        // session server, which then rate-limited joins).
                         Err(tokio_tungstenite::tungstenite::Error::Http(r))
                             if r.status() == 401 =>
                         {
                             token = None;
-                            continue;
                         }
-                        Err(e) => tracing::debug!("Eternal Friends connection failed: {e}"),
+                        Err(e) => {
+                            tracing::info!("Eternal Friends connection failed: {e}");
+                            // Eternal: shown, where nothing has loaded yet
+                            // (a list already showing stays while retrying).
+                            let mut data = shared.data.write();
+                            if !matches!(*data, FriendsState::Loaded(_)) {
+                                *data = FriendsState::Failed(format!(
+                                    "Couldn't reach Eternal Friends ({e})"
+                                ));
+                            }
+                        }
                     }
                 }
                 Err(e) => {

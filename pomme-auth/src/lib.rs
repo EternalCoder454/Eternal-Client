@@ -119,6 +119,48 @@ struct McProfileResponse {
 }
 
 /// Error message including the source chain (`reqwest` hides the detail there).
+/// Eternal: a sign-in step's response, refused with a message a player can
+/// act on where it isn't a JSON success: a rate limit (many sign-ins from
+/// one school or office address), a Wi-Fi login page answering instead, or
+/// another error status. These read as "parse failed: missing field".
+async fn checked(
+    step: &str,
+    sent: Result<reqwest::Response, reqwest::Error>,
+) -> Result<reqwest::Response, String> {
+    let response = sent.map_err(|e| send_failed(step, e))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(format!(
+            "{step}: Microsoft is getting too many sign-ins from this network; wait a few minutes and try again"
+        ));
+    }
+    let json = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_none_or(|v| v.contains("json"));
+    if !json {
+        return Err(format!(
+            "{step}: got a web page instead of an answer (is this network asking you to log in?)"
+        ));
+    }
+    if !status.is_success() {
+        return Err(format!("{step} failed: HTTP {status}"));
+    }
+    Ok(response)
+}
+
+/// Eternal: a request that didn't get through; a certificate "not valid
+/// yet" or "expired" there almost always means the computer's clock is off.
+fn send_failed(step: &str, e: reqwest::Error) -> String {
+    let chain = crate::error_chain(e);
+    if chain.contains("NotValidYet") || chain.contains("Expired") {
+        format!("{step} failed: {chain}. Check that your computer's date and time are right")
+    } else {
+        format!("{step} failed: {chain}")
+    }
+}
+
 pub fn error_chain(e: impl std::error::Error) -> String {
     let mut msg = e.to_string();
     let mut source = e.source();
@@ -284,7 +326,7 @@ async fn exchange_msa_to_minecraft(
     http: &reqwest::Client,
     msa_token: &str,
 ) -> Result<AuthAccount, AuthError> {
-    let xbl: XblResponse = http
+    let xbl = http
         .post("https://user.auth.xboxlive.com/user/authenticate")
         .json(&serde_json::json!({
             "Properties": {
@@ -296,8 +338,9 @@ async fn exchange_msa_to_minecraft(
             "TokenType": "JWT",
         }))
         .send()
-        .await
-        .map_err(|e| format!("Xbox Live auth failed: {}", crate::error_chain(e)))?
+        .await;
+    let xbl: XblResponse = checked("Xbox Live sign-in", xbl)
+        .await?
         .json()
         .await
         .map_err(|e| format!("Xbox Live parse failed: {}", crate::error_chain(e)))?;
@@ -321,7 +364,7 @@ async fn exchange_msa_to_minecraft(
         }))
         .send()
         .await
-        .map_err(|e| format!("XSTS auth failed: {}", crate::error_chain(e)))?;
+        .map_err(|e| send_failed("Xbox Live authorization", e))?;
     let xsts_ok = xsts.status().is_success();
     let xsts_body = xsts
         .text()
@@ -333,14 +376,15 @@ async fn exchange_msa_to_minecraft(
     let xsts: XblResponse = serde_json::from_str(&xsts_body)
         .map_err(|e| format!("XSTS parse failed: {}", crate::error_chain(e)))?;
 
-    let mc: McAuthResponse = http
+    let mc = http
         .post("https://api.minecraftservices.com/authentication/login_with_xbox")
         .json(&serde_json::json!({
             "identityToken": format!("XBL3.0 x={user_hash};{}", xsts.token),
         }))
         .send()
-        .await
-        .map_err(|e| format!("MC auth failed: {}", crate::error_chain(e)))?
+        .await;
+    let mc: McAuthResponse = checked("Minecraft sign-in", mc)
+        .await?
         .json()
         .await
         .map_err(|e| format!("MC auth parse failed: {}", crate::error_chain(e)))?;
@@ -350,7 +394,7 @@ async fn exchange_msa_to_minecraft(
         .bearer_auth(&mc.access_token)
         .send()
         .await
-        .map_err(|e| format!("Profile fetch failed: {}", crate::error_chain(e)))?;
+        .map_err(|e| send_failed("Profile fetch", e))?;
     if profile.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(AuthError::new(
             "not_owned",

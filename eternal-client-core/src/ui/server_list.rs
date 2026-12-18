@@ -328,12 +328,24 @@ const PING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// shows it as is.
 const TIMED_OUT: &str = "Can't connect to server";
 
+/// Eternal: pings at once, as vanilla's pinger pool of 5 threads. All at
+/// once (each several DNS queries) overran cheap routers' resolvers, and
+/// random entries in long lists showed "Can't connect to server".
+static PING_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+
 async fn ping_server(
     address: String,
     results: PingResults,
     generation: PingGeneration,
     spawned_gen: u64,
 ) {
+    // The deadline starts once a slot is free.
+    let Ok(_slot) = PING_SLOTS.acquire().await else {
+        return;
+    };
+    if generation.load(Ordering::Acquire) != spawned_gen {
+        return;
+    }
     ping_server_within(PING_TIMEOUT, address, results, generation, spawned_gen).await;
 }
 
@@ -439,24 +451,13 @@ fn decode_favicon(data: &str) -> Option<Vec<u8>> {
     Some(img.into_raw())
 }
 
-fn with_default_port(address: &str) -> String {
-    if address.contains(':') {
-        address.to_string()
-    } else {
-        format!("{address}:25565")
-    }
-}
-
+/// Eternal: what joining accepts ([`ServerAddr::parse`]); a bare `::1` was
+/// refused here, and `host:99999` or a pasted `https://` accepted, then
+/// failed to connect.
+///
+/// [`ServerAddr::parse`]: eternal_net_client::net::address::ServerAddr::parse
 pub fn is_valid_address(address: &str) -> bool {
-    if address.is_empty() {
-        return false;
-    }
-    let with_port = with_default_port(address);
-    with_port.parse::<std::net::SocketAddr>().is_ok()
-        || with_port
-            .split(':')
-            .next()
-            .is_some_and(|host| !host.is_empty())
+    eternal_net_client::net::address::ServerAddr::parse(address).is_some()
 }
 
 /// Vanilla's MOTD base color, 0x808080.

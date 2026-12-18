@@ -365,6 +365,9 @@ async fn connect_tuned(addr: SocketAddr) -> std::io::Result<TcpStream> {
     socket.connect(addr).await
 }
 
+/// One address's connect attempt.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
 async fn race_connect(candidates: &[SocketAddr]) -> std::io::Result<(TcpStream, SocketAddr)> {
     // Dropped on return, which aborts the attempts still running.
     let mut attempts = tokio::task::JoinSet::new();
@@ -372,7 +375,11 @@ async fn race_connect(candidates: &[SocketAddr]) -> std::io::Result<(TcpStream, 
         attempts.spawn(async move {
             tokio::time::sleep(ATTEMPT_STAGGER * i as u32).await;
             let result =
-                match tokio::time::timeout(Duration::from_secs(5), connect_tuned(addr)).await {
+                // Eternal: vanilla waits 30 s. 5 s gave up before the second
+                // SYN retry on Windows (~3 s, then ~9 s), so lossy Wi-Fi,
+                // hotspots and anti-DDoS front ends that drop the first one
+                // failed where vanilla connects.
+                match tokio::time::timeout(CONNECT_TIMEOUT, connect_tuned(addr)).await {
                     Ok(result) => result,
                     Err(_) => Err(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
