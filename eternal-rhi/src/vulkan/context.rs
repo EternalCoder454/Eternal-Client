@@ -53,6 +53,13 @@ pub enum ContextError {
     )]
     SystemDriver(String),
 
+    /// Eternal: the system's driver failed, then so did each bundled one.
+    #[error("{first}; then the bundled drivers: {tried}")]
+    Bundled {
+        first: Box<ContextError>,
+        tried: String,
+    },
+
     /// Eternal: this run draws on the CPU ([`super::cpu_fallback`]).
     #[error("drawing on the CPU ({}=cpu)", super::cpu_fallback::CPU_DRIVER_ENV)]
     CpuOnly,
@@ -149,26 +156,37 @@ impl Context {
         };
         // Each bundled driver alone, in [`fallback_drivers`]' order: one
         // that can't run the renderer here gives way to the next.
-        let mut last = error;
+        let first = error;
+        // What happened to each bundled driver, for the error if none runs.
+        let mut tried = Vec::new();
         for driver in fallback_drivers() {
             let cpu = is_cpu_driver(&driver);
             if cpu_only && !cpu {
                 continue;
             }
-            tracing::warn!("{last}; trying the bundled {}", driver.display());
-            // A driver can crash the process rather than fail (Dozen does
-            // in Windows Sandbox), and a crash can't be caught: the game
-            // first runs itself with only this driver to see it survive.
-            if untested(&driver).exists() {
+            let name = driver.file_name().map_or_else(
+                || driver.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            tracing::warn!("{first}; trying the bundled {}", driver.display());
+            // A GPU driver that stopped the game last time is skipped. Never
+            // lavapipe: it is the last resort, and the crash may have been
+            // another driver's (NVIDIA's, loaded alongside it before 0.1.6).
+            if !cpu && untested(&driver).exists() {
                 tracing::warn!(
                     "Skipping the bundled {}: the game stopped with it last time \
                      before the renderer was ready",
                     driver.display()
                 );
+                tried.push(format!("{name} skipped (stopped the game last time)"));
                 continue;
             }
+            // A driver can crash the process rather than fail (Dozen does
+            // in Windows Sandbox), and a crash can't be caught: the game
+            // first runs itself with only this driver to see it survive.
             if let Err(why) = probe_in_child(&driver) {
                 tracing::warn!("The bundled {} failed its check: {why}", driver.display());
+                tried.push(format!("{name} failed its check ({why})"));
                 continue;
             }
             // The driver itself, with no loader: the Windows loader ignores
@@ -179,11 +197,14 @@ impl Context {
             #[cfg(vulkan_loaded)]
             if let Err(error) = unsafe { pyronyx::load_icd(&driver) } {
                 tracing::warn!("Loading the bundled {} failed: {error}", driver.display());
+                tried.push(format!("{name} didn't load ({error})"));
                 continue;
             }
             // Until the renderer is built (`fallback_driver_works`): a
             // driver can pass the check and still crash on a shader.
-            let _ = std::fs::write(untested(&driver), "");
+            if !cpu {
+                let _ = std::fs::write(untested(&driver), "");
+            }
             *IN_USE.lock().unwrap_or_else(|e| e.into_inner()) = Some(driver.clone());
             // A GPU driver that stops the game now restarts it on the CPU.
             super::cpu_fallback::starting_on_gpu(!cpu);
@@ -191,11 +212,18 @@ impl Context {
                 Ok(context) => return Ok(context),
                 Err(error) => {
                     let _ = std::fs::remove_file(untested(&driver));
-                    last = error;
+                    tracing::warn!("The bundled {} failed: {error}", driver.display());
+                    tried.push(format!("{name} failed ({error})"));
                 }
             }
         }
-        Err(last)
+        if tried.is_empty() {
+            return Err(first);
+        }
+        Err(ContextError::Bundled {
+            first: Box::new(first),
+            tried: tried.join("; "),
+        })
     }
 
     fn create(window: &Window) -> Result<Self, ContextError> {

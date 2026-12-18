@@ -1,0 +1,107 @@
+# Eternal: a timing run, not a check. The singleplayer benchmark on
+# eterneon.net: a new world from seed 202604 on the built-in server
+# (SteelMC), render distance 16, simulation distance 12, VSync off, no frame
+# limit, standing still at spawn. Run it at 1920x1080 (RES=1920x1080 in
+# perfbench).
+# Under Complementary Reimagined (a pack the user supplies, git-ignored in
+# fixtures/shaderpacks), its default profile.
+pomme_only = true
+save = "bench_202604"
+
+# The runner joins its own flat test server first; the benchmark world is
+# the save, opened from the Singleplayer list as a player would.
+[[step]]
+expect = { synced = true }
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+
+[[step]]
+expect = { screen = "world_list" }
+
+# A click on the row selects it; Play Selected World opens it.
+[[step]]
+cursor = [200, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Play Selected World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Waits out spawn generation and the join.
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 300000
+
+[[step]]
+# Simulation distance is 12 by default, as on the site.
+option = { render_distance = 16, vsync = false, max_framerate = 260 }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+timeout_ms = 120000
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+# Settled terrain can still be finishing light and structure work on the
+# server; let it go quiet so the timing is the steady state.
+wait_ms = 5000
+
+[[step]]
+frame_times = { ms = 10000 }

@@ -33,6 +33,6 @@ fn main() {
     // Eternal: GPUI panics when it can't set up graphics at all; the game
     // can still be installed and started without the launcher's window.
     if std::panic::catch_unwind(ui::run).is_err() {
-        fatal::without_window(&fatal::last_panic());
+        fatal::after_panic();
     }
 }

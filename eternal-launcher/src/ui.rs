@@ -1165,6 +1165,7 @@ fn open_window(launcher: Entity<Launcher>, first: bool, cx: &mut App) {
     );
     cx.spawn(async move |cx| match window.await {
         Ok(handle) => {
+            crate::fatal::WINDOW_OPENED.store(true, std::sync::atomic::Ordering::SeqCst);
             launcher.update(cx, |launcher, cx| {
                 launcher.window = Some(handle.into());
                 cx.notify();

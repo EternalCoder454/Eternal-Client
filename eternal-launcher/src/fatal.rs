@@ -89,6 +89,31 @@ pub fn start_log() {
     ));
 }
 
+/// Set once the launcher's window has opened: a panic after that is the
+/// launcher's own bug, not a missing window, so it doesn't start the game.
+pub static WINDOW_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// After a panic: start the game without a window only if the window never
+/// opened; otherwise say what happened.
+pub fn after_panic() {
+    let why = last_panic();
+    if WINDOW_OPENED.load(std::sync::atomic::Ordering::SeqCst) {
+        note(&format!(
+            "the launcher stopped after its window opened: {why}"
+        ));
+        dialog(
+            &format!(
+                "The Eternal Client launcher stopped unexpectedly:\n{why}\n\n\
+                 Details: {}",
+                log_path().display()
+            ),
+            true,
+        );
+    } else {
+        without_window(&why);
+    }
+}
+
 /// The last panic's message, for [`without_window`] after it unwinds.
 static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
 
@@ -130,16 +155,19 @@ pub fn window_skipped() -> bool {
 /// happening in dialogs. `why` is the reason there's no window.
 pub fn without_window(why: &str) {
     note(&format!("no launcher window: {why}"));
-    // Not waited on: it stays up while the game downloads, and closes with
-    // the launcher once the game starts.
-    let notice = format!(
+    // Asked, not done: a game that crashes at start would otherwise start
+    // (and crash) every time the launcher is opened.
+    let question = format!(
         "The launcher couldn't open its window here:\n{why}\n\n\
-         It will install or update Eternal Client and start it directly; \
-         the first time this downloads a few hundred MB. The game opens when \
-         it's ready.\n\nDetails: {}",
+         Install or update Eternal Client and start it directly? The first \
+         time this downloads a few hundred MB; the game opens when it's \
+         ready.\n\nDetails: {}",
         log_path().display()
     );
-    std::thread::spawn(move || dialog(&notice, false));
+    if !ask(&question) {
+        note("the player chose not to start the game without the window");
+        return;
+    }
 
     match runtime().block_on(install_and_start()) {
         Ok(()) => note("started the game without the launcher window"),
@@ -204,4 +232,31 @@ fn dialog(text: &str, error: bool) {
 #[cfg(not(windows))]
 fn dialog(text: &str, _error: bool) {
     eprintln!("Eternal Client: {text}");
+}
+
+/// A Yes/No question; Yes is true.
+#[cfg(windows)]
+fn ask(text: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Eternal Client"));
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_SETFOREGROUND | MB_ICONWARNING,
+        ) == IDYES
+    }
+}
+
+/// Without a dialog to ask in, the player's choice is the environment
+/// variable they set (or a window that failed): go ahead.
+#[cfg(not(windows))]
+fn ask(text: &str) -> bool {
+    eprintln!("Eternal Client: {text}");
+    true
 }
