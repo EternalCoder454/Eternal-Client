@@ -463,10 +463,16 @@ pub struct WeightedModels {
 }
 
 impl WeightedModels {
-    /// `None` for an empty list, as vanilla's codec refuses one.
+    /// `None` for a list vanilla refuses: an empty one (its codec), one
+    /// whose weights add past `Integer.MAX_VALUE`
+    /// (`WeightedRandom.getTotalWeight` throws), or all zero
+    /// (`getRandomOrThrow` throws). A pack's `0,0` panicked the mesher.
     fn new(entries: Vec<(Arc<BakedModel>, u32)>) -> Option<Self> {
-        let total_weight = entries.iter().map(|(_, weight)| weight).sum();
-        (!entries.is_empty()).then_some(Self {
+        let total: u64 = entries.iter().map(|&(_, weight)| u64::from(weight)).sum();
+        let total_weight = u32::try_from(total)
+            .ok()
+            .filter(|&total| total > 0 && total <= i32::MAX as u32)?;
+        Some(Self {
             entries,
             total_weight,
         })
@@ -2719,6 +2725,27 @@ mod tests {
             })
         };
         WeightedModels::new(weights.iter().map(|&weight| (model(), weight)).collect()).unwrap()
+    }
+
+    #[test]
+    fn weights_vanilla_refuses_make_no_list() {
+        let model = || {
+            Arc::new(BakedModel {
+                quads: Vec::new(),
+                is_full_cube: true,
+            })
+        };
+        let list = |weights: &[u32]| {
+            WeightedModels::new(weights.iter().map(|&weight| (model(), weight)).collect())
+        };
+        assert!(list(&[0, 0]).is_none(), "all zero");
+        assert!(
+            list(&[1 << 31, 1 << 31]).is_none(),
+            "past Integer.MAX_VALUE"
+        );
+        assert!(list(&[i32::MAX as u32, 1]).is_none());
+        assert!(list(&[]).is_none());
+        assert!(list(&[0, 3]).is_some(), "a zero beside others is fine");
     }
 
     fn picked_index(models: &WeightedModels, random: &mut eternal_core::util::JavaRandom) -> usize {

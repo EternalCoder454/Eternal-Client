@@ -1871,7 +1871,8 @@ fn load_bitmap_provider(
             let source = (col as u32 * pixel_w, row as u32 * pixel_h, pixel_w, pixel_h);
             let actual_w = actual_glyph_width(&image, source);
             // Vanilla: (int)(0.5 + actualWidth * pixelScale) + 1.
-            let advance = ((0.5 + actual_w as f32 * pixel_scale) as u32 + 1) as f32;
+            // Saturating: a font's `height` of 2^31 made the cast u32::MAX.
+            let advance = ((0.5 + actual_w as f32 * pixel_scale) as u32).saturating_add(1) as f32;
             // A cell larger than a page fails to stitch when baked.
             let glyph = ProviderGlyph {
                 metrics: GlyphMetrics {

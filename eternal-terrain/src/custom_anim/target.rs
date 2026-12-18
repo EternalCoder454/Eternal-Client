@@ -78,6 +78,12 @@ impl Target {
         }
         let columns = decoded.width / cell[0];
         let tile_count = columns * (decoded.height / cell[1]);
+        // Eternal: `w=1 h=1` on a large image made millions of tiles, each
+        // walked every tick; explicit `tile.N` keys already stop at 4096.
+        if tile_count > 4096 {
+            tracing::warn!("Custom animation has {tile_count} tiles; more than 4096 is ignored");
+            return None;
+        }
         let frames = frame_list(props, tile_count);
         let schedule = Schedule::new(&frames, props)?;
 

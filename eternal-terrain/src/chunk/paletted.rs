@@ -17,6 +17,7 @@ const ATLASES: [&str; 2] = ["minecraft:items", "minecraft:blocks"];
 /// no pack has a texture of its own for, as `textures/<sprite>.png`.
 pub fn sprites(resources: &dyn ResourceManager) -> Vec<(ResourceId, ResourceContent)> {
     let mut out = Vec::new();
+    let mut budget = MAX_GENERATED_PIXELS;
     for atlas in ATLASES {
         let Ok(atlas_id) = AssetId::parse(atlas).resource_id("atlases", ".json") else {
             continue;
@@ -35,7 +36,7 @@ pub fn sprites(resources: &dyn ResourceManager) -> Vec<(ResourceId, ResourceCont
             for source in sources.into_iter().flatten() {
                 let kind = source.get("type").and_then(Value::as_str).unwrap_or("");
                 if kind.trim_start_matches("minecraft:") == "paletted_permutations" {
-                    permutations(resources, source, &mut out);
+                    permutations(resources, source, &mut out, &mut budget);
                 }
             }
         }
@@ -43,10 +44,17 @@ pub fn sprites(resources: &dyn ResourceManager) -> Vec<(ResourceId, ResourceCont
     out
 }
 
+/// Eternal: the most pixels all generated sprites may hold together, about
+/// 256 MB while they're made. Vanilla's trims make a few hundred thousand; a
+/// server pack listing ten thousand textures times ten thousand palettes
+/// asked for a hundred million recolourings.
+const MAX_GENERATED_PIXELS: u64 = 1 << 26;
+
 fn permutations(
     resources: &dyn ResourceManager,
     source: &Value,
     out: &mut Vec<(ResourceId, ResourceContent)>,
+    budget: &mut u64,
 ) {
     let (Some(textures), Some(palette_key), Some(permutations)) = (
         source.get("textures").and_then(Value::as_array),
@@ -63,36 +71,66 @@ fn permutations(
         tracing::warn!("Paletted atlas source: no palette key {palette_key}");
         return;
     };
-    for (suffix, palette) in permutations {
-        let Some(palette) = palette.as_str() else {
-            continue;
+    // Each palette loaded once, not once per texture.
+    let palettes: Vec<(&str, Vec<u8>)> = permutations
+        .iter()
+        .filter_map(|(suffix, palette)| {
+            let palette = palette.as_str()?;
+            let Some((value, w, h)) = load_palette(resources, palette) else {
+                tracing::warn!("Paletted atlas source: no palette {palette}");
+                return None;
+            };
+            if (w, h) != (key_w, key_h) {
+                tracing::warn!(
+                    "Paletted atlas source: {palette} differs in size from {palette_key}"
+                );
+                return None;
+            }
+            Some((suffix.as_str(), value))
+        })
+        .collect();
+    if palettes.is_empty() {
+        return;
+    }
+    for texture in textures.iter().filter_map(Value::as_str) {
+        let texture = AssetId::parse(texture);
+        let sprite_id = |suffix: &str| {
+            let sprite = format!("textures/{}{separator}{suffix}.png", texture.path);
+            ResourceId::from_parts(&texture.namespace, &sprite).ok()
         };
-        let Some((value, w, h)) = load_palette(resources, palette) else {
-            tracing::warn!("Paletted atlas source: no palette {palette}");
-            continue;
-        };
-        if (w, h) != (key_w, key_h) {
-            tracing::warn!("Paletted atlas source: {palette} differs in size from {palette_key}");
+        // The permutations no pack has a texture of its own for.
+        let wanted: Vec<(ResourceId, &[u8])> = palettes
+            .iter()
+            .filter_map(|(suffix, value)| {
+                let id = sprite_id(suffix)?;
+                (!matches!(resources.get_resource(&id), Ok(Some(_))))
+                    .then_some((id, value.as_slice()))
+            })
+            .collect();
+        if wanted.is_empty() {
             continue;
         }
-        for texture in textures.iter().filter_map(Value::as_str) {
-            let texture = AssetId::parse(texture);
-            let sprite = format!("textures/{}{separator}{suffix}.png", texture.path);
-            let Ok(id) = ResourceId::from_parts(&texture.namespace, &sprite) else {
-                continue;
-            };
-            if matches!(resources.get_resource(&id), Ok(Some(_))) {
-                continue;
+        // The base texture decoded once for all its permutations.
+        let Some((base, bw, bh)) = texture
+            .resource_id("textures", ".png")
+            .ok()
+            .and_then(|base| load(resources, &base))
+        else {
+            continue;
+        };
+        for (id, value) in wanted {
+            let pixels = u64::from(bw) * u64::from(bh);
+            if pixels > *budget {
+                tracing::warn!(
+                    "Paletted atlas source: past the limit of {MAX_GENERATED_PIXELS} \
+                     generated pixels; the rest of {palette_key}'s sprites are left out"
+                );
+                *budget = 0;
+                return;
             }
-            let Some((base, bw, bh)) = texture
-                .resource_id("textures", ".png")
-                .ok()
-                .and_then(|base| load(resources, &base))
-            else {
-                continue;
-            };
-            let pixels = apply_palette(base, &key, &value);
-            if let Some(png) = encode_png(&pixels, bw, bh) {
+            *budget -= pixels;
+            let recoloured = apply_palette(base.clone(), &key, value);
+            if let Some(png) = encode_png(&recoloured, bw, bh) {
                 out.push((id.clone(), ResourceContent::from_bytes(id, png)));
             }
         }
@@ -114,7 +152,9 @@ pub fn load_palette(resources: &dyn ResourceManager, palette: &str) -> Option<(V
 
 fn load(resources: &dyn ResourceManager, id: &ResourceId) -> Option<(Vec<u8>, u32, u32)> {
     let resource = resources.get_resource(id).ok()??;
-    eternal_resources::png::load_cpu_resource_png(resource.content())
+    // Checked against the GPU's texture size before decoding, as the
+    // atlas's own sprites are: these join the same atlas.
+    eternal_resources::png::load_resource_png(resource.content())
 }
 
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {

@@ -537,7 +537,9 @@ fn cumulative_weights(weights: &[u32], tiles: usize) -> Box<[u32]> {
     let average = if given.is_empty() {
         1
     } else {
-        (given.iter().sum::<u32>() / given.len() as u32).max(1)
+        // Summed wide: a pack's huge weights overflowed u32.
+        let sum: u64 = given.iter().map(|&w| u64::from(w)).sum();
+        (sum / given.len() as u64).clamp(1, u64::from(u32::MAX)) as u32
     };
     let mut total = 0u32;
     (0..tiles)

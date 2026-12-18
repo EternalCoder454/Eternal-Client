@@ -486,13 +486,15 @@ impl SpriteAnimation {
         if layout.frames.len() <= 1 {
             return None;
         }
-        let slot = |index| {
-            layout
-                .unique_frames
-                .iter()
-                .position(|&frame| frame == index)
-                .expect("unique_frames holds every played frame")
-        };
+        // Each frame's place among the unique ones, found once rather than
+        // searched for every played frame.
+        let slots: std::collections::HashMap<u32, usize> = layout
+            .unique_frames
+            .iter()
+            .enumerate()
+            .map(|(slot, &frame)| (frame, slot))
+            .collect();
+        let slot = |index| slots[&index];
         Some(Self {
             frames: layout
                 .frames
@@ -1053,6 +1055,9 @@ fn read_texture_metadata(resource: &SpriteInput) -> Option<TextureMetadataFile> 
     serde_json::from_reader(metadata.open().ok()?).ok()
 }
 
+/// Eternal: the most frames one animated texture may have.
+const MAX_ANIMATION_FRAMES: u32 = 4096;
+
 fn animation_layout_from_metadata(
     metadata: Option<&AnimationMetadata>,
     width: u32,
@@ -1093,6 +1098,12 @@ fn animation_layout_from_metadata(
 
     let frames_per_row = width / frame_width;
     let total_frames = frames_per_row * (height / frame_height);
+    // Eternal: a server pack's 1x1 frames on a 4096-pixel image made
+    // sixteen million frames, each its own allocation. Long real
+    // animations run to a few hundred.
+    if total_frames > MAX_ANIMATION_FRAMES {
+        return None;
+    }
     let frame_time = metadata.frametime.unwrap_or(1);
     let frames: Vec<AnimationFrame> = match &metadata.frames {
         Some(frames) => frames

@@ -349,13 +349,20 @@ impl SoundsIndex {
             tracing::warn!("cyclic sound event reference involving {event}");
             return None;
         }
+        if stack.len() >= MAX_EVENT_DEPTH {
+            tracing::warn!("sound event references nest deeper than {MAX_EVENT_DEPTH} at {event}");
+            return None;
+        }
         let sound_event = self.events.get(event)?;
         stack.push(event.to_string());
 
+        // Eternal: each event's weight worked out once per pick; a pack's
+        // thirty events each listing the next ten times summed 10^30 paths.
+        let mut known = std::collections::HashMap::new();
         let weights: Vec<u32> = sound_event
             .entries
             .iter()
-            .map(|entry| self.entry_weight(entry, stack))
+            .map(|entry| self.entry_weight(entry, stack, &mut known))
             .collect();
         let total = weights
             .iter()
@@ -394,9 +401,21 @@ impl SoundsIndex {
         result
     }
 
-    fn event_weight(&self, event: &str, stack: &mut Vec<String>) -> u32 {
+    /// Vanilla `WeighedSoundEvents.getWeight`, remembered in `known`.
+    fn event_weight(
+        &self,
+        event: &str,
+        stack: &mut Vec<String>,
+        known: &mut std::collections::HashMap<String, u32>,
+    ) -> u32 {
+        if let Some(&weight) = known.get(event) {
+            return weight;
+        }
         if stack.iter().any(|entry| entry == event) {
             tracing::warn!("cyclic sound event reference involving {event}");
+            return 0;
+        }
+        if stack.len() >= MAX_EVENT_DEPTH {
             return 0;
         }
         let Some(sound_event) = self.events.get(event) else {
@@ -404,19 +423,29 @@ impl SoundsIndex {
         };
         stack.push(event.to_string());
         let total = sound_event.entries.iter().fold(0_u32, |total, entry| {
-            total.saturating_add(self.entry_weight(entry, stack))
+            total.saturating_add(self.entry_weight(entry, stack, known))
         });
         stack.pop();
+        known.insert(event.to_string(), total);
         total
     }
 
-    fn entry_weight(&self, entry: &SoundEntry, stack: &mut Vec<String>) -> u32 {
+    fn entry_weight(
+        &self,
+        entry: &SoundEntry,
+        stack: &mut Vec<String>,
+        known: &mut std::collections::HashMap<String, u32>,
+    ) -> u32 {
         match entry {
             SoundEntry::File(variant) => variant.weight,
-            SoundEntry::Event { name, .. } => self.event_weight(name, stack),
+            SoundEntry::Event { name, .. } => self.event_weight(name, stack, known),
         }
     }
 }
+
+/// Eternal: how deep sound events may refer to one another; a pack's chain
+/// of 100,000 overflowed the stack. Vanilla's own sounds go two deep.
+const MAX_EVENT_DEPTH: usize = 64;
 
 enum SoundRandom {
     Seeded(JavaRandom),

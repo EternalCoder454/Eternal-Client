@@ -309,12 +309,17 @@ pub fn parse(namespace: &str, path: &str, text: &str) -> Option<CtmProperties> {
             .unwrap_or(0u32)
             .min(9),
         symmetry,
+        // Eternal: at most `MAX_TILES` each; a repeat needs width x height
+        // tiles, so a larger one can't be valid, and 65536 overflowed the
+        // tile arithmetic.
         width: get("width")
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0),
+            .unwrap_or(0u32)
+            .min(MAX_TILES as u32),
         height: get("height")
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0),
+            .unwrap_or(0u32)
+            .min(MAX_TILES as u32),
         compact_overrides,
     })
 }
@@ -432,10 +437,18 @@ fn parse_range(token: &str) -> Option<(i32, i32)> {
     Some((low.min(high), low.max(high)))
 }
 
+/// Eternal: the most tiles a `tiles` list keeps. `ctm` needs 47 and
+/// `repeat`/`random` a few hundred at most; a server pack's `0-4294967295`
+/// built four billion names.
+const MAX_TILES: usize = 4096;
+
 /// The `tiles` list, ranges expanded, relative names put in `dir`.
 fn parse_tiles(namespace: &str, dir: &str, value: &str) -> Vec<TileRef> {
     let mut tiles = Vec::new();
     for token in value.split_whitespace() {
+        if tiles.len() >= MAX_TILES {
+            break;
+        }
         match token {
             "<skip>" => tiles.push(TileRef::Skip),
             "<default>" => tiles.push(TileRef::Default),
@@ -443,7 +456,7 @@ fn parse_tiles(namespace: &str, dir: &str, value: &str) -> Vec<TileRef> {
                 if let Some((a, b)) = token.split_once('-')
                     && let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>())
                 {
-                    for n in a..=b {
+                    for n in (a..=b).take(MAX_TILES - tiles.len()) {
                         tiles.push(tile_path(namespace, dir, &n.to_string()));
                     }
                     continue;
