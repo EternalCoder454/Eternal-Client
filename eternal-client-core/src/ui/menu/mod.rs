@@ -1277,6 +1277,12 @@ pub struct MainMenu {
     /// Eternal: a world-list failure (vanilla's delete-failure toast),
     /// shown in red in place of the title for a few seconds.
     world_list_error: Option<(String, Instant)>,
+    /// Eternal: a world screen's good news (a backup made), in green where
+    /// an error shows red.
+    world_list_note: Option<(String, Instant)>,
+    /// Eternal: Edit World's Make Backup, zipping on a worker thread: the
+    /// backup's file name and size, or why it failed.
+    world_backup: Option<bg_load::BgLoad<Result<(String, u64), String>>>,
     account_store: Arc<dyn pomme_auth::SecretStore>,
     /// The stored account `--account` asked to restore.
     pub preferred_account: Option<String>,
@@ -1633,6 +1639,8 @@ impl MainMenu {
             action_error: Default::default(),
             pending_remove: None,
             world_list_error: None,
+            world_list_note: None,
+            world_backup: None,
             account_store: Arc::from(eternal_client_services::account::store(game_dir)),
             preferred_account: None,
             sign_in: Default::default(),

@@ -9,3 +9,4 @@
   - Enter plays the selected world, as in vanilla. The list says "Loading World List" while it loads.
   - Failing to create, rename or save a world's settings says "Failed to access world" instead of failing silently.
 - **World icons:** a singleplayer world's first join takes its picture for the world list, as vanilla does: a few seconds in, without the HUD. Reset Icon in Edit World now deletes it, and the next join takes a new one.
+- **World backups:** Make Backup in Edit World zips the world into the game folder's `backups` (its server's downloadable files left out, so a backup stays small), and Open Backups Folder opens it, as in vanilla.

@@ -120,3 +120,57 @@ wait_ms = 1000
 
 [[step]]
 screenshot = "list_with_icon"
+
+# Edit World's Make Backup zips the world into the game folder's backups,
+# and says so where the title is.
+[[step]]
+cursor = [300, 70]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Edit"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Make Backup"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# Zipping a small world takes well under this.
+[[step]]
+wait_ms = 2000
+
+[[step]]
+screenshot = "backed_up"
+
+[[step]]
+cursor_to_button = "Reset Icon"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+screenshot = "icon_reset"

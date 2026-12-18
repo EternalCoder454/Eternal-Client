@@ -468,8 +468,8 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   Matters most for long translations.
 - Friends: keyboard/controller reach for row actions (arrow-key
   selection), click-to-resend a failed message.
-- Singleplayer (review 2026-12-18, not done): Re-Create / Make Backup / Open Backups
-  Folder / Data Packs still greyed out, Bonus Chest has no effect on
+- Singleplayer (review 2026-12-18, not done): Re-Create /
+  Data Packs still greyed out, Bonus Chest has no effect on
   downloaded servers and World Type lacks Amplified and Large Biomes,
   server crash text on the disconnect screen still carries log lines.
 

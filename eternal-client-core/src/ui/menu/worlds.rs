@@ -136,22 +136,17 @@ impl MainMenu {
         let mut incompatible_tooltip = false;
         let playable = crate::singleplayer::AVAILABLE;
 
-        // Eternal: a failure shows for a few seconds where the title is.
-        let failure = self
-            .world_list_error
-            .as_ref()
-            .filter(|(_, at)| at.elapsed() < std::time::Duration::from_secs(6))
-            .map(|(text, _)| text.clone());
+        // Eternal: an outcome shows for a few seconds where the title is.
+        self.poll_world_backup();
+        let (title, title_color) = self
+            .world_notice()
+            .unwrap_or_else(|| ("Select World".into(), WHITE));
         elements.push(MenuElement::Text {
             x: common::gui_half_width(screen_w, gs),
             y: 8.0 * gs,
-            text: failure.clone().unwrap_or_else(|| "Select World".into()),
+            text: title,
             scale: fs,
-            color: if failure.is_some() {
-                common::rgb(0xFF5555)
-            } else {
-                WHITE
-            },
+            color: title_color,
             centered: true,
         });
 
@@ -1366,12 +1361,18 @@ impl MainMenu {
             )
         };
 
+        // Eternal: a backup's outcome shows where the title is for a few
+        // seconds (vanilla shows it as a toast).
+        self.poll_world_backup();
+        let (title, title_color) = self
+            .world_notice()
+            .unwrap_or_else(|| ("Edit World".into(), WHITE));
         elements.push(MenuElement::Text {
             x: cx,
             y: 15.0 * gs,
-            text: "Edit World".into(),
+            text: title,
             scale: fs,
-            color: WHITE,
+            color: title_color,
             centered: true,
         });
 
@@ -1446,27 +1447,48 @@ impl MainMenu {
         }
         y += btn_h + spacing;
 
-        for label in ["Make Backup", "Open Backups Folder"] {
-            button(
-                &mut elements,
-                &mut any_hovered,
-                form_x,
-                y,
-                form_w,
-                label,
-                false,
-            );
-            push_hover_tooltip(
-                &mut elements,
-                cursor,
-                screen_w,
-                screen_h,
-                gs,
-                [form_x, y, form_w, btn_h],
-                "Not available yet",
-            );
-            y += btn_h + spacing;
+        // Vanilla `EditWorldScreen.makeBackupAndShowToast`: the world zipped
+        // into the game folder's `backups`.
+        let backing_up = self.world_backup.is_some();
+        if button(
+            &mut elements,
+            &mut any_hovered,
+            form_x,
+            y,
+            form_w,
+            if backing_up {
+                "Backing Up..."
+            } else {
+                "Make Backup"
+            },
+            !backing_up,
+        ) && clicked
+        {
+            let world = self.saves_dir.join(&folder);
+            let backups = self.backups_dir();
+            let name = folder.clone();
+            self.world_backup = Some(super::bg_load::BgLoad::spawn(move || {
+                backup_world(&world, &name, &backups)
+            }));
         }
+        y += btn_h + spacing;
+        if button(
+            &mut elements,
+            &mut any_hovered,
+            form_x,
+            y,
+            form_w,
+            "Open Backups Folder",
+            true,
+        ) && clicked
+        {
+            let dir = self.backups_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(e) = open::that_detached(&dir) {
+                tracing::warn!("Opening the backups folder: {e}");
+            }
+        }
+        y += btn_h + spacing;
         y += spacer + spacing;
 
         let gap = BTN_GAP * gs;
@@ -1620,5 +1642,157 @@ impl MainMenu {
                 .world_icons
                 .iter()
                 .any(|(key, ..)| key.strip_prefix("world/") == Some(folder))
+    }
+}
+
+/// Eternal: vanilla `LevelStorageSource.makeWorldBackup`: the world's files
+/// (but its `session.lock`) under its folder name, in
+/// `<backups>/<date>_<folder>.zip`. The file name and size.
+fn backup_world(
+    world: &std::path::Path,
+    folder: &str,
+    backups: &std::path::Path,
+) -> Result<(String, u64), String> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(backups).map_err(|e| e.to_string())?;
+    // A backup cut short (the game closed mid-zip) leaves its part behind.
+    if let Ok(entries) = std::fs::read_dir(backups) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().ends_with(".zip.part") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let stamp = eternal_world::local_time::now();
+    let base = format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_{folder}",
+        stamp.year(),
+        u8::from(stamp.month()),
+        stamp.day(),
+        stamp.hour(),
+        stamp.minute(),
+        stamp.second()
+    );
+    let mut name = format!("{base}.zip");
+    let mut n = 1;
+    while backups.join(&name).exists() {
+        name = format!("{base}_{n}.zip");
+        n += 1;
+    }
+    let path = backups.join(&name);
+    let temp = backups.join(format!("{name}.part"));
+    let result = (|| -> Result<(), String> {
+        let file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
+        let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
+        let options = zip::write::SimpleFileOptions::default();
+        let mut stack = vec![world.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let p = entry.path();
+                let kind = entry.file_type().map_err(|e| e.to_string())?;
+                if skipped_in_backup(world, &p) {
+                    continue;
+                }
+                if kind.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if !kind.is_file() || p.file_name().is_some_and(|n| n == "session.lock") {
+                    continue;
+                }
+                let rel = p.strip_prefix(world).map_err(|e| e.to_string())?;
+                let rel = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                zip.start_file(format!("{folder}/{rel}"), options)
+                    .map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
+        }
+        zip.finish()
+            .map_err(|e| e.to_string())?
+            .flush()
+            .map_err(|e| e.to_string())
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e);
+    }
+    pomme_dirs::rename_retrying(&temp, &path).map_err(|e| e.to_string())?;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    Ok((name, size))
+}
+
+/// Eternal: the world's own server install (`.server`) is backed up for
+/// its settings, mods and configs, not what the game downloads again (the
+/// server jar, its libraries and caches, its logs).
+fn skipped_in_backup(world: &std::path::Path, path: &std::path::Path) -> bool {
+    const SKIPPED: [&str; 6] = [
+        "libraries",
+        "versions",
+        ".fabric",
+        "cache",
+        "logs",
+        "server.jar",
+    ];
+    path.strip_prefix(world.join(".server"))
+        .ok()
+        .and_then(|rel| rel.components().next())
+        .is_some_and(|first| rel_is_one_of(first.as_os_str(), &SKIPPED))
+}
+
+fn rel_is_one_of(name: &std::ffi::OsStr, names: &[&str]) -> bool {
+    names.iter().any(|n| name == *n)
+}
+
+impl MainMenu {
+    /// Vanilla's `backups` beside `saves`.
+    fn backups_dir(&self) -> std::path::PathBuf {
+        self.saves_dir
+            .parent()
+            .unwrap_or(&self.saves_dir)
+            .join("backups")
+    }
+
+    /// Takes a finished backup: vanilla's "Backed up" with its size, or
+    /// "Backup failed".
+    fn poll_world_backup(&mut self) {
+        let Some(result) = self.world_backup.as_ref().and_then(|b| b.poll()) else {
+            return;
+        };
+        self.world_backup = None;
+        match result {
+            Ok((name, size)) => {
+                tracing::info!("World backed up as {name}");
+                // Vanilla `selectWorld.edit.backupCreated` and
+                // `selectWorld.edit.backupSize`.
+                self.world_list_note = Some((
+                    format!("Backed up: {name} ({} MB)", size.div_ceil(1024 * 1024)),
+                    Instant::now(),
+                ));
+            }
+            Err(e) => {
+                tracing::warn!("World backup failed: {e}");
+                // Vanilla `selectWorld.edit.backupFailed`.
+                self.world_list_error = Some(("Backup failed".into(), Instant::now()));
+            }
+        }
+    }
+
+    /// A world screen's recent outcome, for its title: an error in red, else
+    /// good news in green, for 6 seconds.
+    fn world_notice(&self) -> Option<(String, [f32; 4])> {
+        let recent = |n: &Option<(String, Instant)>| {
+            n.as_ref()
+                .filter(|(_, at)| at.elapsed() < std::time::Duration::from_secs(6))
+                .map(|(text, _)| text.clone())
+        };
+        recent(&self.world_list_error)
+            .map(|t| (t, common::rgb(0xFF5555)))
+            .or_else(|| recent(&self.world_list_note).map(|t| (t, common::rgb(0x55FF55))))
     }
 }
