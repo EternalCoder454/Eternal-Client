@@ -9,60 +9,30 @@ pub(super) struct EntityExtras {
     pub(super) variant_index: u32,
     pub(super) overlay_tints: [Option<[f32; 4]>; MAX_OVERLAYS],
     pub(super) overlay_variants: [u32; MAX_OVERLAYS],
-    pub(super) head_y_offset: f32,
-    pub(super) head_x_rot_deg_override: Option<f32>,
-    pub(super) flap: f32,
-    pub(super) flap_speed: f32,
     pub(super) body_transform: Option<glam::Mat4>,
     pub(super) white_overlay_progress: f32,
     pub(super) render_offset: glam::DVec3,
-    pub(super) armor_stand: eternal_models::entity_model::ArmorStandPose,
-    pub(super) nose_wobble_speed: f32,
-    pub(super) is_angry: bool,
-    pub(super) tail_angle: f32,
-    pub(super) head_roll_angle: f32,
-    pub(super) shake_anim: f32,
-    pub(super) lie_down_amount: f32,
-    pub(super) lie_down_amount_tail: f32,
-    pub(super) relax_state_one_amount: f32,
-    pub(super) hop_elapsed_secs: Option<f32>,
     /// Base-model tint (wolf wet shade, glow squid dimming, tropical fish
     /// base dye); `None` = white.
     pub(super) base_tint: Option<[f32; 4]>,
-    pub(super) eat_anim: f32,
-    pub(super) stand_anim: f32,
-    pub(super) feeding_anim: f32,
-    pub(super) animate_tail: bool,
-    pub(super) tentacle_angle: f32,
-    pub(super) squish: f32,
-    pub(super) bat_elapsed_secs: Option<f32>,
-    pub(super) sniffer: eternal_models::entity_model::SnifferAnims,
-    pub(super) allay: eternal_models::entity_model::AllayAnims,
-    pub(super) copper_golem: eternal_models::entity_model::CopperGolemAnims,
-    pub(super) llama_decor:
-        Option<eternal_render::renderer::pipelines::entity_renderer::LlamaDecor>,
-    pub(super) happy_ghast_harness: Option<eternal_game::entity::render_data::ArmorRenderInfo>,
-    pub(super) saddle: Option<eternal_game::entity::render_data::ArmorRenderInfo>,
-    pub(super) happy_ghast: eternal_models::entity_model::HappyGhastAnims,
-    pub(super) bee: eternal_models::entity_model::BeeAnims,
-    pub(super) fox: eternal_models::entity_model::FoxAnims,
-    pub(super) axolotl: eternal_models::entity_model::AxolotlAnims,
-    pub(super) panda: eternal_models::entity_model::PandaAnims,
-    pub(super) armadillo: eternal_models::entity_model::ArmadilloAnims,
-    pub(super) goat: eternal_models::entity_model::GoatAnims,
-    pub(super) ender_dragon: eternal_models::entity_model::EnderDragonAnims,
     /// A renderer's own yaw, in place of the interpolated body yaw.
     pub(super) body_y_rot_deg: Option<f32>,
-    pub(super) wither: eternal_models::entity_model::WitherAnims,
-    pub(super) parrot: eternal_models::entity_model::ParrotAnims,
-    pub(super) dolphin_moving: bool,
-    pub(super) turtle: eternal_models::entity_model::TurtleAnims,
-    pub(super) piglin: eternal_models::entity_model::PiglinAnims,
-    pub(super) illager: eternal_models::entity_model::IllagerAnims,
-    pub(super) creaking: eternal_models::entity_model::CreakingAnims,
-    pub(super) warden: eternal_models::entity_model::WardenAnims,
-    pub(super) golem_attack_ticks: f32,
-    pub(super) golem_offer_flower_ticks: u32,
+    /// What its mob family's renderer adds to the render state.
+    pub(super) kind_data: KindData,
+}
+
+impl EntityExtras {
+    /// The base tint, body transform and overlays an [`EntityRenderInfo`]
+    /// carries, boxed only when any isn't the default.
+    pub(super) fn body_layers(&self) -> Option<Box<BodyLayers>> {
+        BodyLayers {
+            overlay_tints: self.overlay_tints,
+            overlay_variants: self.overlay_variants,
+            base_tint: self.base_tint.unwrap_or(WHITE_TINT),
+            body_transform: self.body_transform,
+        }
+        .boxed()
+    }
 }
 
 /// Only the first overlay slot visible, untinted.
@@ -202,15 +172,18 @@ pub(super) fn spawner_renders(
                 position: (pos.corner() + spawner::ENTITY_OFFSET).into(),
                 entity_kind: kind,
                 is_baby: entity.is_baby,
-                armor: entity.armor.clone(),
+                armor: Some(entity.armor.clone()),
                 main_hand: main_hand_kind(entity),
                 held_items: held_items(entity),
                 body_y_rot_deg: 0.0,
-                body_transform: Some(pose * extras.body_transform.unwrap_or(Mat4::IDENTITY)),
                 variant_index: extras.variant_index,
-                overlay_tints: extras.overlay_tints,
-                overlay_variants: extras.overlay_variants,
-                base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
+                body: BodyLayers {
+                    overlay_tints: extras.overlay_tints,
+                    overlay_variants: extras.overlay_variants,
+                    base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
+                    body_transform: Some(pose * extras.body_transform.unwrap_or(Mat4::IDENTITY)),
+                }
+                .boxed(),
                 light: block_lighter::light_coords(world_light, [pos.x, pos.y, pos.z]),
                 ..Default::default()
             })
@@ -385,7 +358,8 @@ pub(super) fn eternal_debug_overlay<'a>(
         screen: (gfx.renderer.screen_width(), gfx.renderer.screen_height()),
         gpu_passes: averaged_gpu_passes(&gfx.renderer.last_timings().gpu),
         vram_by_name: {
-            type Parts = std::sync::Mutex<Option<(std::time::Instant, Vec<(String, u64)>)>>;
+            type Parts =
+                std::sync::Mutex<Option<(std::time::Instant, std::sync::Arc<[(String, u64)]>)>>;
             static PARTS: Parts = std::sync::Mutex::new(None);
             let mut parts = PARTS
                 .lock()
@@ -395,7 +369,8 @@ pub(super) fn eternal_debug_overlay<'a>(
                     list.clone()
                 }
                 _ => {
-                    let list = gfx.renderer.vram_by_name(usize::MAX);
+                    let list: std::sync::Arc<[(String, u64)]> =
+                        gfx.renderer.vram_by_name(usize::MAX).into();
                     *parts = Some((std::time::Instant::now(), list.clone()));
                     list
                 }
@@ -540,7 +515,7 @@ pub(super) fn rod_side(main_right: bool, main: ItemKind) -> f32 {
 pub(super) fn fishing_arm(
     held: &[Option<impl std::borrow::Borrow<ItemStackData>>; 2],
     fishing: bool,
-) -> Option<usize> {
+) -> Option<u8> {
     held.iter()
         .position(|stack| {
             stack.as_ref().is_some_and(|s| {
@@ -548,6 +523,8 @@ pub(super) fn fishing_arm(
             })
         })
         .filter(|_| fishing)
+        // Two arms: 0 or 1.
+        .map(|arm| arm as u8)
 }
 
 /// Eternal: what `CustomHeadLayer` draws on the head: a skull, or an item

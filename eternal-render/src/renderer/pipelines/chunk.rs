@@ -35,7 +35,10 @@ pub struct ChunkPipeline {
     quads_layout: rhi::backend::BindGroupLayout,
     /// Each quad buffer's set by its id, and the frame it was last bound in.
     /// One unused for [`QUAD_SET_FRAMES`] frames is freed.
-    quad_sets: std::collections::HashMap<u64, (rhi::backend::BindGroup, u64)>,
+    /// Eternal: looked up for every terrain draw, so a fast hasher rather
+    /// than SipHash.
+    quad_sets:
+        std::collections::HashMap<u64, (rhi::backend::BindGroup, u64), foldhash::fast::RandomState>,
     frame_counter: u64,
 }
 
@@ -92,7 +95,7 @@ impl ChunkPipeline {
             lightmap_set: lightmap.group,
             camera_buffers,
             quads_layout,
-            quad_sets: std::collections::HashMap::new(),
+            quad_sets: std::collections::HashMap::default(),
             frame_counter: 0,
         };
         pipeline.rebind_atlas(device, atlas);

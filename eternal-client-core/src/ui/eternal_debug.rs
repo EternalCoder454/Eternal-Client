@@ -134,7 +134,9 @@ pub struct Overlay<'a> {
     /// Eternal: the GPU's time per pass, slowest first, in ms.
     pub gpu_passes: Vec<(&'static str, f32)>,
     /// Eternal: live video memory by what holds it, largest first.
-    pub vram_by_name: Vec<(String, u64)>,
+    /// Eternal: shared, refreshed once a second, so F3 doesn't copy every
+    /// name each frame.
+    pub vram_by_name: std::sync::Arc<[(String, u64)]>,
 }
 
 /// Lays the screen out: the lines, cards and graphs `shows` lets through
