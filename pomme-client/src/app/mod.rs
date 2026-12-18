@@ -853,6 +853,13 @@ fn create_window(
     } else if cfg!(not(mobile)) {
         window_attrs = window_attrs.with_inner_size(core.window_size);
     }
+    // Eternal: no smaller than vanilla's GUI at scale 1 can lay out; a
+    // window dragged a few pixels tall crashed Video Settings' scrollbar,
+    // and other screens assume some room.
+    #[cfg(not(mobile))]
+    {
+        window_attrs = window_attrs.with_min_inner_size(winit::dpi::LogicalSize::new(320, 240));
+    }
     // Eternal: `--window-pos`, for tiling several windows. Wayland lets
     // only the compositor place windows, so there it does nothing.
     if let Some((x, y)) = extras.window_pos {
