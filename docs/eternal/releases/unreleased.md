@@ -15,3 +15,4 @@
 - **Each mob's per-frame record is four times smaller**, and armour and held items are cheaper to place: busy lobbies run about 8% faster.
 - **About 65 MB less video memory:** memory blocks are smaller, and upload buffers sit in system memory instead of on the graphics card.
 - **Name tags, signs and holograms are built and uploaded in half the bytes**, and mob drawing is prepared on several cores: in busy lobbies the slowest 1% of frames are about 18% faster.
+- **Shadows, entity culling and a dozen per-frame lookups made cheaper:** busy lobbies about 14% faster again, singleplayer about 5%.
