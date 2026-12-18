@@ -419,6 +419,11 @@ struct AnimatedSprite {
     y: u32,
     width: u32,
     height: u32,
+    /// Eternal: the level-0 padding around the sprite. Its frames are kept
+    /// without it and padded as they are uploaded: a mipped sprite's 16
+    /// texel border made each 16x16 frame 9 times its size (41 MB of a
+    /// server pack's animations).
+    pad: u32,
     animation: SpriteAnimation,
     frame: usize,
     sub_frame: u32,
@@ -462,7 +467,11 @@ impl AnimatedSprite {
         let frames = &self.animation.frames;
         let current = &self.animation.pixels[frames[self.frame].0][level];
         if !self.animation.interpolate {
-            return current;
+            if self.pad == 0 {
+                return current;
+            }
+            self.pad_level(current, level, scratch);
+            return scratch;
         }
         if self.premix_for == Some((self.frame, self.sub_frame)) && level < self.premix_done {
             return &self.premix[level];
@@ -471,7 +480,20 @@ impl AnimatedSprite {
         scratch
     }
 
-    /// `level` of frame `frame` mixed toward the next by `sub_frame`.
+    /// Eternal: `pixels`, level `level` of a frame, with its padding.
+    fn pad_level(&self, pixels: &[u8], level: usize, out: &mut Vec<u8>) {
+        let pad = self.pad >> level;
+        let (w, h) = (
+            (self.width - 2 * self.pad) >> level,
+            (self.height - 2 * self.pad) >> level,
+        );
+        let padded_width = w + 2 * pad;
+        out.clear();
+        out.resize(util::rgba_len(padded_width, h + 2 * pad), 0);
+        copy_rect_rgba(pixels, w, h, out, padded_width, (pad, pad), pad);
+    }
+
+    /// `level` of frame `frame` mixed toward the next by `sub_frame`, padded.
     fn mix_level(&self, frame: usize, sub_frame: u32, level: usize, out: &mut Vec<u8>) {
         let frames = &self.animation.frames;
         let (slot, time) = frames[frame];
@@ -480,7 +502,19 @@ impl AnimatedSprite {
         // Vanilla packs the progress into the vertex index as an int of
         // thousandths.
         let thousandths = ((sub_frame as f32 / time as f32) * 1000.0) as i32;
-        mix_rgba8(current, next, thousandths.clamp(0, 1000) as u32, out);
+        let thousandths = thousandths.clamp(0, 1000) as u32;
+        if self.pad == 0 {
+            mix_rgba8(current, next, thousandths, out);
+            return;
+        }
+        // Mixed unpadded, a ninth of the texels, then padded.
+        thread_local! {
+            static MIXED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        MIXED.with_borrow_mut(|mixed| {
+            mix_rgba8(current, next, thousandths, mixed);
+            self.pad_level(mixed, level, out);
+        });
     }
 
     /// Eternal: the frame and sub-frame [`Self::tick`] moves on to.
@@ -1124,12 +1158,12 @@ impl TextureAtlas {
             .filter_map(|source| {
                 let (x, y) = (*placements.get(source.name.as_str())?)?;
                 let pad = source.padding(mip_level);
+                // Vanilla redraws the padded cell (`animate_sprite.vsh`);
+                // the padding is added at upload (`AnimatedSprite::pad`).
                 let mut animation = source.animation?;
-                // Vanilla redraws the padded cell (`animate_sprite.vsh`).
                 for levels in &mut animation.pixels {
-                    for (level, pixels) in levels.iter_mut().enumerate() {
-                        *pixels =
-                            padded_rgba(pixels, source.w >> level, source.h >> level, pad >> level);
+                    for pixels in levels.iter_mut() {
+                        pixels.shrink_to_fit();
                     }
                 }
                 Some(AnimatedSprite {
@@ -1137,6 +1171,7 @@ impl TextureAtlas {
                     y: y - pad,
                     width: source.w + 2 * pad,
                     height: source.h + 2 * pad,
+                    pad,
                     animation,
                     frame: 0,
                     sub_frame: 0,
@@ -1148,10 +1183,13 @@ impl TextureAtlas {
                 })
             })
             .collect();
+        // Every level of every sprite, padded as uploaded.
         let staging_bytes: usize = animated
             .iter()
-            .flat_map(|sprite| &sprite.animation.pixels[0])
-            .map(Vec::len)
+            .flat_map(|sprite| {
+                (0..sprite.levels())
+                    .map(|level| util::rgba_len(sprite.width >> level, sprite.height >> level))
+            })
             .sum();
         for target in &mut custom_anim {
             target.init_gpu(device);
@@ -1810,6 +1848,7 @@ fn copy_rect_rgba(
 }
 
 /// `source` with a `pad` texel edge-repeating border, as its own image.
+#[cfg(test)]
 fn padded_rgba(source: &[u8], width: u32, height: u32, pad: u32) -> Vec<u8> {
     let padded_width = width + 2 * pad;
     let mut out = vec![0; util::rgba_len(padded_width, height + 2 * pad)];
@@ -2635,6 +2674,47 @@ mod tests {
             .collect()
     }
 
+    /// Eternal: frames kept unpadded upload as the padded frames did, shown
+    /// as they are or mixed.
+    #[test]
+    fn unpadded_frames_upload_with_their_padding() {
+        let (a, b, c, d) = (
+            [10u8, 20, 30, 255],
+            [40, 50, 60, 255],
+            [70, 80, 90, 255],
+            [1, 2, 3, 4],
+        );
+        let first = [a, b, c, d].concat();
+        let second = [d, c, b, a].concat();
+        for interpolate in [false, true] {
+            let mut sprite = animated_sprite(vec![(0, 2), (1, 2)], interpolate);
+            (sprite.width, sprite.height, sprite.pad) = (4, 4, 1);
+            sprite.animation.pixels = vec![vec![first.clone()], vec![second.clone()]];
+            let mut scratch = Vec::new();
+            assert_eq!(
+                sprite.level_pixels(0, &mut scratch),
+                padded_rgba(&first, 2, 2, 1)
+            );
+            sprite.tick();
+            let mut expected = Vec::new();
+            if interpolate {
+                mix_rgba8(&first, &second, 500, &mut expected);
+            } else {
+                expected = first.clone();
+            }
+            assert_eq!(
+                sprite.level_pixels(0, &mut scratch),
+                padded_rgba(&expected, 2, 2, 1)
+            );
+            while sprite.premix_step() > 0 {}
+            sprite.tick();
+            assert_eq!(
+                sprite.level_pixels(0, &mut scratch),
+                padded_rgba(&second, 2, 2, 1)
+            );
+        }
+    }
+
     /// Eternal: what was mixed ahead is what mixing at the tick gives.
     #[test]
     fn premixed_levels_match_mixing_at_the_tick() {
@@ -2666,6 +2746,7 @@ mod tests {
             y: 0,
             width: 1,
             height: 1,
+            pad: 0,
             animation: SpriteAnimation {
                 frames,
                 interpolate,
