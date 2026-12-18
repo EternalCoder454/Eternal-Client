@@ -293,8 +293,8 @@ impl MainMenu {
             let mut join = row(
                 format!("{JOIN_GROUP} {name}"),
                 if locked {
-                    "This group has a password; join it from its owner's invite or \
-                     with Simple Voice Chat's own screen."
+                    "This group has a password; join it with Simple Voice Chat's \
+                     /voicechat join command in chat, or from an invite."
                 } else {
                     "Joins this group."
                 },
