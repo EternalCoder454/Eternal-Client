@@ -1,0 +1,3 @@
+- **Settings apply everywhere by default.** Per-server settings is now off unless you turn it on, so turning distant terrain off on one server no longer leaves it on everywhere else.
+- **Less memory while travelling with distant terrain on:** its cache of saved terrain is capped at 16 MB instead of growing to about 75 MB.
+- **F3:** GPU passes and video memory share one compact card, and the VRAM line shows your card's full size when other programs are using part of it.
