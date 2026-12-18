@@ -323,6 +323,14 @@ impl PartAnim {
     }
 }
 
+/// Eternal: a rig program cached for this model's address goes with it
+/// (`rig::forget`).
+impl Drop for BakedEntityModel {
+    fn drop(&mut self) {
+        crate::rig::forget(self);
+    }
+}
+
 impl BakedEntityModel {
     /// Assemble baked parts, defaulting every part's scale to 1.0.
     pub fn new(

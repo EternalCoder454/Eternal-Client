@@ -19,6 +19,8 @@
 
 // Eternal: foldhash, not SipHash; these maps are looked up per entity per
 // frame.
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use foldhash::HashMap;
@@ -102,6 +104,75 @@ type Key = (&'static str, usize, usize);
 /// entity's program each frame, and a busy hub's eight spent a tenth of
 /// their time waiting on each other for a plain mutex here.
 static CACHE: RwLock<Option<HashMap<Key, Cached>>> = RwLock::new(None);
+
+/// Eternal: bumped when a model the cache holds a program for is freed, so
+/// each thread's [`LOCAL`] cache starts over.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Eternal: this thread's programs, by [`Key`], as of [`GENERATION`]:
+    /// looked up with no lock and no shared count touched. Even read-locked,
+    /// [`CACHE`] (and the program's own reference count) were counters every
+    /// posing thread bumped for every mob, their cache line bouncing between
+    /// the cores.
+    static LOCAL: RefCell<(u64, HashMap<Key, Option<Arc<Animations>>>)> =
+        RefCell::new((u64::MAX, HashMap::default()));
+}
+
+/// Eternal: `model` is being freed: a program cached for its address must
+/// not be found by a model made there later.
+pub(crate) fn forget(model: &BakedEntityModel) {
+    let at = model.parts.as_ptr() as usize;
+    let held = CACHE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|cache| cache.keys().any(|key| key.1 == at));
+    if held {
+        if let Some(cache) = CACHE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            cache.retain(|key, _| key.1 != at);
+        }
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// Eternal: `f` given the rig `name`'s program for `model` ([`program`]),
+/// lent from this thread's cache.
+fn with_program<R>(
+    name: &'static str,
+    model: &BakedEntityModel,
+    f: impl FnOnce(Option<&Animations>) -> R,
+) -> R {
+    let key = (name, model.parts.as_ptr() as usize, model.parts.len());
+    let generation = GENERATION.load(Ordering::Acquire);
+    let found = LOCAL.with_borrow(|(at, map)| {
+        if *at != generation {
+            return None;
+        }
+        map.get(&key)
+            .map(|program| program.as_ref().map(Arc::as_ptr))
+    });
+    if let Some(found) = found {
+        // SAFETY: the `Arc` behind it stays in this thread's cache until this
+        // thread inserts into it again, which only [`with_program`] does,
+        // and `f` (a rig run) never calls it.
+        return f(found.map(|program| unsafe { &*program }));
+    }
+    let program = self::program(name, model);
+    let result = f(program.as_deref());
+    // A nested call, if there ever were one, just doesn't keep its result.
+    LOCAL.with(|local| {
+        if let Ok(mut local) = local.try_borrow_mut() {
+            let (at, map) = &mut *local;
+            if *at != generation || map.len() > 512 {
+                map.clear();
+                *at = generation;
+            }
+            map.insert(key, program);
+        }
+    });
+    result
+}
 
 /// The rig `name`'s program for `model`, compiled once per model.
 pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Animations>> {
@@ -210,9 +281,11 @@ pub fn dragon_inputs(dragon: &crate::entity_model::EnderDragonAnims) -> Inputs {
 /// `model` posed by the rig `name` with `inputs`.
 pub fn pose(name: &'static str, model: &BakedEntityModel, inputs: &Inputs) -> PartAnim {
     let mut anim = PartAnim::default();
-    if let Some(program) = program(name, model) {
-        program.apply_local(model, &mut anim, inputs);
-    }
+    with_program(name, model, |program| {
+        if let Some(program) = program {
+            program.apply_local(model, &mut anim, inputs);
+        }
+    });
     anim
 }
 

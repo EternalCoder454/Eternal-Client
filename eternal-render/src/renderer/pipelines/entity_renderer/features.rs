@@ -376,7 +376,11 @@ impl EntityRenderer {
     ) -> eternal_models::entity_model::PartAnim {
         // Eternal: one set of inputs for the vanilla rig and the pack's own
         // animations, built only if either runs.
-        let inputs = PoseInputs::new(info);
+        let inputs = if variant.cem_anim.is_some() {
+            PoseInputs::with_rot_y(info)
+        } else {
+            PoseInputs::new(info)
+        };
         let mut anim = match variant.cem.as_deref() {
             // The custom model is drawn, and `cem.mesh` is vanilla's: pose
             // that, and move each part by how far vanilla turned it from its
@@ -633,6 +637,10 @@ fn frame_clock() -> (f32, u32) {
 pub(crate) struct PoseInputs<'a> {
     info: &'a EntityRenderInfo,
     cell: std::cell::OnceCell<Inputs>,
+    /// Eternal: whether `rot_y` is wanted: only a pack's animations read it
+    /// (no vanilla rig does), and keeping it continuous takes a shared map
+    /// the posing threads each looked up for every mob they posed.
+    rot_y: bool,
 }
 
 impl<'a> PoseInputs<'a> {
@@ -640,11 +648,34 @@ impl<'a> PoseInputs<'a> {
         Self {
             info,
             cell: std::cell::OnceCell::new(),
+            rot_y: false,
+        }
+    }
+
+    /// [`Self::new`] for a mob whose pack animations run too.
+    pub(crate) fn with_rot_y(info: &'a EntityRenderInfo) -> Self {
+        Self {
+            rot_y: true,
+            ..Self::new(info)
         }
     }
 
     pub(crate) fn get(&self) -> &Inputs {
-        self.cell.get_or_init(|| rig_inputs(self.info))
+        self.cell.get_or_init(|| {
+            let mut inputs = rig_inputs(self.info);
+            if self.rot_y {
+                // Eternal: radians and continuous, as Fresh Animations' turn
+                // speeds need.
+                inputs.set(
+                    Param::RotY,
+                    eternal_models::optifine_entity::rot::rot_y_radians(
+                        self.info.cull_id.unwrap_or(i32::MIN),
+                        self.info.body_y_rot_deg,
+                    ),
+                );
+            }
+            inputs
+        })
     }
 }
 
@@ -855,14 +886,6 @@ fn anim_inputs(info: &EntityRenderInfo) -> Inputs {
         eternal_core::util::wrap_degrees(info.head_y_rot_deg - info.body_y_rot_deg),
     );
     i.set(Param::HeadPitch, info.head_x_rot_deg);
-    // Eternal: radians and continuous, as Fresh Animations' turn speeds need.
-    i.set(
-        Param::RotY,
-        eternal_models::optifine_entity::rot::rot_y_radians(
-            info.cull_id.unwrap_or(i32::MIN),
-            info.body_y_rot_deg,
-        ),
-    );
     i.set(Param::PosX, info.position.x as f32);
     i.set(Param::PosY, info.position.y as f32);
     i.set(Param::PosZ, info.position.z as f32);
