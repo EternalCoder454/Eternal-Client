@@ -150,16 +150,21 @@ pub struct QuadList<'a> {
     quads: &'a mut [WorldTextQuad],
     len: usize,
     runs: &'a mut Vec<TextRun>,
+    /// Eternal: [`place_quads`] writes each quad with non-temporal stores
+    /// ([`write_quad`]); only set when `quads` starts on a cache line.
+    stream: bool,
 }
 
 impl<'a> QuadList<'a> {
-    /// An empty list over `quads`, its room, noting its runs in `runs`.
-    fn new(quads: &'a mut [WorldTextQuad], runs: &'a mut Vec<TextRun>) -> Self {
+    /// An empty list over `quads`, its room, noting its runs in `runs`;
+    /// `stream` as [`QuadList::stream`].
+    fn new(quads: &'a mut [WorldTextQuad], runs: &'a mut Vec<TextRun>, stream: bool) -> Self {
         runs.clear();
         Self {
             quads,
             len: 0,
             runs,
+            stream,
         }
     }
 
@@ -221,6 +226,9 @@ impl WorldTextQuads<'_> {
 
     /// Eternal: the three lists' lengths, for [`WorldTextPipeline::prepare`].
     pub fn finish(self) -> [usize; 3] {
+        if self.see_through.stream {
+            store_fence();
+        }
         [
             self.see_through.len(),
             self.shared.len(),
@@ -275,6 +283,9 @@ pub struct WorldTextPipeline {
         rhi::backend::TextureHandle,
         rhi::backend::BindGroup,
     )>,
+    /// Eternal: glyph quads written with non-temporal stores ([`write_quad`]);
+    /// `ETERNAL_PERF_OFF=text_stream` writes them as plain stores, to compare.
+    stream_quads: bool,
 }
 
 /// Eternal: quads in a row on one font page, by quad from their list's
@@ -393,6 +404,7 @@ impl WorldTextPipeline {
             font_sampler,
             page_layout: rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE),
             pages: Vec::new(),
+            stream_quads: !rhi::perf_off("text_stream"),
         }
     }
 
@@ -473,14 +485,17 @@ impl WorldTextPipeline {
     /// with what [`WorldTextQuads::finish`] gives.
     pub fn begin(&mut self, frame: usize) -> WorldTextQuads<'_> {
         let bytes = &mut self.vertex_buffers[frame].mapped_bytes_mut()[..BUFFER_BYTES];
+        // Eternal: every list starts a whole number of 64-byte quads in, so
+        // each quad is one cache line when the mapping starts on one.
+        let stream = self.stream_quads && bytes.as_ptr() as usize % 64 == 0;
         let quads: &mut [WorldTextQuad] = bytemuck::cast_slice_mut(bytes);
         let (see_through, rest) = quads.split_at_mut(MAX_WORLD_TEXT_QUADS);
         let (shared, depth_tested) = rest.split_at_mut(MAX_WORLD_TEXT_QUADS);
         let [see_runs, shared_runs, depth_runs] = &mut self.runs[frame];
         WorldTextQuads {
-            see_through: QuadList::new(see_through, see_runs),
-            shared: QuadList::new(shared, shared_runs),
-            depth_tested: QuadList::new(depth_tested, depth_runs),
+            see_through: QuadList::new(see_through, see_runs, stream),
+            shared: QuadList::new(shared, shared_runs, stream),
+            depth_tested: QuadList::new(depth_tested, depth_runs, stream),
         }
     }
 
@@ -790,20 +805,25 @@ pub fn place_quads<G>(
     // index and looked the last run up again for every glyph of a busy
     // hub's tags. The runs come out as pushing each quad would note them.
     let start = list.len;
+    let stream = list.stream;
     let out = &mut list.quads[start..start + count];
     let mut run = list.runs.pop();
     for (index, (slot, glyph)) in (start as u32..).zip(out.iter_mut().zip(&glyphs[..count])) {
         let (q, color) = quad(glyph);
         let quad_flags = q.flags | flags;
         let top_left = origin + axis_x * q.x + axis_y * q.y;
-        *slot = WorldTextQuad {
-            corner: top_left.into(),
-            across: (axis_x * q.w).into(),
-            down: (axis_y * q.h).into(),
-            uv: q.uv,
-            color,
-            flags: quad_flags,
-        };
+        write_quad(
+            slot,
+            WorldTextQuad {
+                corner: top_left.into(),
+                across: (axis_x * q.w).into(),
+                down: (axis_y * q.h).into(),
+                uv: q.uv,
+                color,
+                flags: quad_flags,
+            },
+            stream,
+        );
         let (tex, layer) = run_key(quad_flags);
         match &mut run {
             Some(current) if current.tex == tex && current.layer == layer => current.count += 1,
@@ -820,6 +840,74 @@ pub fn place_quads<G>(
     }
     list.runs.extend(run);
     list.len = start + count;
+}
+
+/// Eternal: `quad` written into `slot`, under `stream` as four 16-byte
+/// non-temporal stores. A busy hub's tags write a quarter of a megabyte of
+/// glyph quads a frame into cached memory nothing on the CPU reads again:
+/// plain stores read each line in first (read for ownership) and leave it
+/// in cache for the GPU to snoop out; streamed, a quad's whole line goes
+/// straight to memory as one write. The bytes are the same.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, stream: bool) {
+    use std::arch::x86_64::{__m128i, _mm_setr_epi32, _mm_stream_si128};
+    if !stream {
+        *slot = quad;
+        return;
+    }
+    let WorldTextQuad {
+        corner: [cx, cy, cz],
+        across: [ax, ay, az],
+        down: [dx, dy, dz],
+        uv: [u0, v0, u1, v1],
+        color: [r, g, b, a],
+        flags,
+    } = quad;
+    // Little-endian, as the struct lays its fields out: two `u16`s a word.
+    let word = |x: f32| x.to_bits() as i32;
+    let pair = |low: u16, high: u16| (u32::from(low) | u32::from(high) << 16) as i32;
+    let lanes = (slot as *mut WorldTextQuad).cast::<__m128i>();
+    // SAFETY: `stream` is only set for a list whose quads start on a 64-byte
+    // line (`WorldTextPipeline::begin`), so each of a quad's four 16-byte
+    // lanes is aligned and inside `slot`. `store_fence` orders the stores
+    // before the frame is handed to the GPU.
+    unsafe {
+        _mm_stream_si128(
+            lanes,
+            _mm_setr_epi32(word(cx), word(cy), word(cz), word(ax)),
+        );
+        _mm_stream_si128(
+            lanes.add(1),
+            _mm_setr_epi32(word(ay), word(az), word(dx), word(dy)),
+        );
+        _mm_stream_si128(
+            lanes.add(2),
+            _mm_setr_epi32(word(dz), word(u0), word(v0), word(u1)),
+        );
+        _mm_stream_si128(
+            lanes.add(3),
+            _mm_setr_epi32(word(v1), pair(r, g), pair(b, a), flags as i32),
+        );
+    }
+}
+
+/// Eternal: other targets write the quad as it is.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn write_quad(slot: &mut WorldTextQuad, quad: WorldTextQuad, _stream: bool) {
+    *slot = quad;
+}
+
+/// Eternal: makes [`write_quad`]'s streamed stores visible before the frame
+/// is submitted; they are weakly ordered against later stores.
+fn store_fence() {
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unused_unsafe)]
+    // SAFETY: SSE is part of x86_64's baseline.
+    unsafe {
+        std::arch::x86_64::_mm_sfence();
+    };
 }
 
 /// `Font.width`.
@@ -1067,10 +1155,45 @@ mod tests {
                 let mut old = Vec::new();
                 old_place_quads(&mut old, &plane, &glyphs, flags);
                 let (mut quads, mut runs) = storage();
-                let mut list = QuadList::new(&mut quads, &mut runs);
+                let mut list = QuadList::new(&mut quads, &mut runs, false);
                 place_quads(&mut list, &plane, &glyphs, flags, |&glyph| glyph);
                 assert_same(&expanded(list.quads()), &old);
             }
+        }
+    }
+
+    /// Eternal: streamed quads are the bytes plain stores write.
+    #[test]
+    fn streamed_quads_are_the_plain_ones() {
+        /// One quad's room on its own cache line, as a mapped buffer's.
+        #[repr(C, align(64))]
+        #[derive(Clone, Copy)]
+        #[allow(dead_code)] // Read only as quads.
+        struct Line([u8; 64]);
+
+        let glyphs = glyphs();
+        let flags = light_flags(LightLevels::new(9, 4).lane()) | SHARED_TAG_BIT;
+        for plane in planes() {
+            let (mut quads, mut runs) = storage();
+            let mut plain = QuadList::new(&mut quads, &mut runs, false);
+            place_quads(&mut plain, &plane, &glyphs, flags, |&glyph| glyph);
+            let expected = plain.quads().to_vec();
+            let expected_runs = plain.runs.clone();
+
+            let mut lines = vec![Line([0xAB; 64]); MAX_WORLD_TEXT_QUADS];
+            // SAFETY: a `Line` is a quad's 64 bytes, more aligned; any bytes
+            // are a quad.
+            let quads: &mut [WorldTextQuad] =
+                unsafe { std::slice::from_raw_parts_mut(lines.as_mut_ptr().cast(), lines.len()) };
+            let mut stream_runs = Vec::new();
+            let mut streamed = QuadList::new(quads, &mut stream_runs, true);
+            place_quads(&mut streamed, &plane, &glyphs, flags, |&glyph| glyph);
+            store_fence();
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(streamed.quads()),
+                bytemuck::cast_slice::<_, u8>(&expected)
+            );
+            assert_eq!(*streamed.runs, expected_runs);
         }
     }
 
@@ -1089,7 +1212,7 @@ mod tests {
         let mut old = Vec::new();
         old_push_quad(&mut old, corners, [0.0; 4], 0.0, -1.0, color, lane);
         let (mut quads, mut runs) = storage();
-        let mut list = QuadList::new(&mut quads, &mut runs);
+        let mut list = QuadList::new(&mut quads, &mut runs, false);
         push_plain_quad(&mut list, corners, color, lane);
         assert_same(&expanded(list.quads()), &old);
     }
@@ -1111,7 +1234,7 @@ mod tests {
             flags: 0,
         };
         let (mut quads, mut runs) = storage();
-        let mut list = QuadList::new(&mut quads, &mut runs);
+        let mut list = QuadList::new(&mut quads, &mut runs, false);
         list.len = MAX_WORLD_TEXT_QUADS - 2;
         place_quads(&mut list, &plane, &[quad; 5], 0, |&q| (q, [0; 4]));
         assert_eq!(list.len(), MAX_WORLD_TEXT_QUADS);
@@ -1130,7 +1253,7 @@ mod tests {
         let backdrop = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE];
         let mut old = Vec::new();
         let (mut quads, mut runs) = storage();
-        let mut list = QuadList::new(&mut quads, &mut runs);
+        let mut list = QuadList::new(&mut quads, &mut runs, false);
         for i in 0..4 {
             let plane = if i % 2 == 0 { plane } else { other };
             old_push_quad(&mut old, backdrop, [0.0; 4], 0.0, -1.0, [0.5; 4], 1.0);
@@ -1171,7 +1294,7 @@ mod tests {
         let glyphs = glyphs();
         let [plane, ..] = planes();
         let (mut quads, mut runs) = storage();
-        let mut list = QuadList::new(&mut quads, &mut runs);
+        let mut list = QuadList::new(&mut quads, &mut runs, false);
         place_quads(&mut list, &plane, &glyphs[..1], 0, |&glyph| glyph);
         place_quads(&mut list, &plane, &glyphs[..0], 0, |&glyph| glyph);
         place_quads(&mut list, &plane, &glyphs[1..], 0, |&glyph| glyph);
@@ -1179,7 +1302,7 @@ mod tests {
         drop(list);
 
         let (mut one_by_one, mut pushed_runs) = storage();
-        let mut pushed = QuadList::new(&mut one_by_one, &mut pushed_runs);
+        let mut pushed = QuadList::new(&mut one_by_one, &mut pushed_runs, false);
         for quad in &placed {
             pushed.push(*quad);
         }

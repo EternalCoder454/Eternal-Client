@@ -139,11 +139,40 @@ struct Layout {
 /// of them when fonts reload. Dropping by frames alone laid out again every
 /// tag that was off screen or out of range for half a second at a hub's
 /// frame rate, each time the camera turned back to them.
+///
+/// The layouts sit in slots, and the game hands its tags in the same order
+/// frame after frame (its entity list's), so each tag is first looked for
+/// where last frame's sequence has the next one: a busy hub's tags are
+/// found without hashing, and in the order their slots were made, rather
+/// than probing the map at a random place for every tag.
 #[derive(Default)]
 struct Layouts {
-    map: foldhash::HashMap<usize, (std::sync::Arc<[TextSpan]>, Layout, u32)>,
+    /// The slot of each text's layout, by the text's address.
+    index: foldhash::HashMap<usize, u32>,
+    slots: Vec<Option<Slot>>,
+    /// Emptied slots, for the next new layouts.
+    free: Vec<u32>,
+    /// The slots last frame's tags used, in their order, and this frame's.
+    last_order: Vec<u32>,
+    order: Vec<u32>,
+    /// Where in `last_order` the next tag is expected.
+    cursor: usize,
     frame: u32,
     glyph_map: u64,
+}
+
+struct Slot {
+    text: std::sync::Arc<[TextSpan]>,
+    layout: Layout,
+    /// The frame the layout was last used in, and its place in that frame's
+    /// order.
+    seen: u32,
+    place: u32,
+}
+
+/// The cache's key for `text`: its address.
+fn text_key(text: &std::sync::Arc<[TextSpan]>) -> usize {
+    std::sync::Arc::as_ptr(text) as *const TextSpan as usize
 }
 
 thread_local! {
@@ -163,15 +192,28 @@ fn keeps_layout(holders: usize, frame: u32, seen: u32) -> bool {
 impl Layouts {
     fn begin(&mut self, glyph_map: u64) {
         self.frame = self.frame.wrapping_add(1);
+        std::mem::swap(&mut self.last_order, &mut self.order);
+        self.order.clear();
+        self.cursor = 0;
         if self.glyph_map != glyph_map {
             self.glyph_map = glyph_map;
-            self.map.clear();
+            self.index.clear();
+            self.slots.clear();
+            self.free.clear();
+            self.last_order.clear();
         }
         if self.frame % 256 == 0 {
             let frame = self.frame;
-            self.map.retain(|_, (text, _, seen)| {
-                keeps_layout(std::sync::Arc::strong_count(text), frame, *seen)
-            });
+            for (slot, entry) in (0u32..).zip(&mut self.slots) {
+                let Some(held) = entry else {
+                    continue;
+                };
+                if !keeps_layout(std::sync::Arc::strong_count(&held.text), frame, held.seen) {
+                    self.index.remove(&text_key(&held.text));
+                    *entry = None;
+                    self.free.push(slot);
+                }
+            }
         }
     }
 
@@ -181,14 +223,68 @@ impl Layouts {
         glyph_map: &GlyphMap,
         default_set: Option<&FontSetData>,
     ) -> &Layout {
+        self.get_with(text, || lay_out(text, glyph_map, default_set))
+    }
+
+    /// `text`'s layout, made by `lay_out` if it has none.
+    fn get_with(
+        &mut self,
+        text: &std::sync::Arc<[TextSpan]>,
+        lay_out: impl FnOnce() -> Layout,
+    ) -> &Layout {
         let frame = self.frame;
-        let key = std::sync::Arc::as_ptr(text) as *const TextSpan as usize;
-        let entry = self
-            .map
-            .entry(key)
-            .or_insert_with(|| (text.clone(), lay_out(text, glyph_map, default_set), frame));
-        entry.2 = frame;
-        &entry.1
+        let key = text_key(text);
+        let expected = self.last_order.get(self.cursor).copied();
+        let slot = match expected {
+            Some(slot)
+                if self.slots[slot as usize]
+                    .as_ref()
+                    .is_some_and(|held| text_key(&held.text) == key) =>
+            {
+                self.cursor += 1;
+                slot
+            }
+            _ => match self.index.get(&key) {
+                Some(&slot) => {
+                    // Back in step after a tag that went missing: carry on
+                    // from where this one was last frame.
+                    if let Some(held) = &self.slots[slot as usize]
+                        && held.seen == frame.wrapping_sub(1)
+                    {
+                        self.cursor = held.place as usize + 1;
+                    }
+                    slot
+                }
+                None => {
+                    let filled = Slot {
+                        text: text.clone(),
+                        layout: lay_out(),
+                        seen: frame,
+                        place: 0,
+                    };
+                    let slot = match self.free.pop() {
+                        Some(slot) => {
+                            self.slots[slot as usize] = Some(filled);
+                            slot
+                        }
+                        None => {
+                            self.slots.push(Some(filled));
+                            self.slots.len() as u32 - 1
+                        }
+                    };
+                    self.index.insert(key, slot);
+                    slot
+                }
+            },
+        };
+        let place = self.order.len() as u32;
+        self.order.push(slot);
+        let held = self.slots[slot as usize]
+            .as_mut()
+            .expect("an indexed layout's slot is filled");
+        held.seen = frame;
+        held.place = place;
+        &held.layout
     }
 }
 
@@ -254,6 +350,49 @@ fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap, default_set: Option<&FontSet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text(name: &str) -> std::sync::Arc<[TextSpan]> {
+        vec![TextSpan::new(name.into(), [1.0; 4])].into()
+    }
+
+    /// A layout to tell texts apart by: `text_w` is the text's number.
+    fn numbered(i: usize) -> impl FnOnce() -> Layout {
+        move || Layout {
+            text_w: i as f32,
+            glyphs: Vec::new(),
+        }
+    }
+
+    /// Eternal: tags are found in last frame's order, out of order, after
+    /// one goes missing and when new, each to its own layout every time.
+    #[test]
+    fn layouts_are_found_in_and_out_of_order() {
+        let texts: Vec<_> = ["a", "b", "c", "d", "e"].into_iter().map(text).collect();
+        let mut layouts = Layouts::default();
+        let frames: [&[usize]; 6] = [
+            &[0, 1, 2, 3, 4],
+            &[0, 2, 3, 4],
+            &[4, 0, 1, 2, 3],
+            &[1, 0],
+            &[1, 0],
+            &[1, 0, 2],
+        ];
+        for frame in frames {
+            layouts.begin(7);
+            for &i in frame {
+                let layout = layouts.get_with(&texts[i], numbered(i));
+                assert_eq!(layout.text_w, i as f32);
+            }
+        }
+        // The last frame was in step with the one before but for the new
+        // tag on the end.
+        assert_eq!(layouts.cursor, 2);
+        assert_eq!(layouts.index.len(), texts.len());
+        assert_eq!(layouts.slots.len(), texts.len());
+        // New fonts lay every text out again.
+        layouts.begin(8);
+        assert_eq!(layouts.get_with(&texts[3], numbered(9)).text_w, 9.0);
+    }
 
     /// Eternal: a layout stays while the game still holds its text, however
     /// long it goes unused, and otherwise for [`UNUSED_FRAMES`].
