@@ -281,10 +281,20 @@ fn command(spec: &LaunchSpec, dir: &Path) -> Result<Command, String> {
             let java = spec.java.as_ref().ok_or("No Java to run the server with")?;
             let jar = dir.join("server.jar");
             link_or_copy(&spec.server_file, &jar)?;
+            // Eternal: relative to the server's folder, its working
+            // directory: java.exe reads its arguments in the system's code
+            // page, so a Windows user name outside it (Ł on a Western one,
+            // any CJK on English) made the absolute paths unreadable
+            // ("Unable to access jarfile").
+            let universe: &Path = if dir == crate::world::server_dir(&spec.world_dir) {
+                Path::new("../..")
+            } else {
+                universe
+            };
             let mut cmd = Command::new(java);
             cmd.args(&spec.java_args)
                 .arg("-jar")
-                .arg(&jar)
+                .arg("server.jar")
                 .arg("--nogui");
             match spec.kind {
                 ServerKind::Paper => {
@@ -517,9 +527,14 @@ mod tests {
             .collect();
         assert_eq!(args[0], "-Xmx2G");
         assert!(args.windows(2).any(|w| w[0] == "--world" && w[1] == "W"));
+        // Relative to the server's folder, `<saves>/W/.server`.
         assert!(
             args.windows(2)
-                .any(|w| w[0] == "--universe" && w[1] == saves.path().to_string_lossy())
+                .any(|w| w[0] == "--universe" && w[1] == "../..")
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "-jar" && w[1] == "server.jar")
         );
     }
 
