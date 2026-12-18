@@ -261,7 +261,9 @@ fn save_pins(s: &State) {
         }
         text.push('\n');
     }
-    if let Err(e) = std::fs::write(path, text) {
+    // Eternal: through a temp file: pins cut short by a crash dropped the
+    // warning when a friend's key changes.
+    if let Err(e) = eternal_core::util::write_atomic(path, text.as_bytes()) {
         tracing::warn!("could not save friends key pins to {}: {e}", path.display());
     }
 }
@@ -337,12 +339,30 @@ fn unencrypted(text: &str) -> Option<String> {
 fn load_or_create_key(clean_uuid: &str) -> Option<IdentityKeyPair> {
     let dir = pomme_dirs::layout().root().join("friends-e2ee");
     let path = dir.join(format!("{clean_uuid}.key"));
-    if let Ok(bytes) = std::fs::read(&path)
-        && bytes.len() == 32
-    {
-        let mut raw = [0u8; 32];
-        raw.copy_from_slice(&bytes);
-        return Some(IdentityKeyPair::from_secret_bytes(raw));
+    match std::fs::read(&path) {
+        Ok(bytes) if bytes.len() == 32 => {
+            let mut raw = [0u8; 32];
+            raw.copy_from_slice(&bytes);
+            return Some(IdentityKeyPair::from_secret_bytes(raw));
+        }
+        Ok(bytes) => {
+            // Eternal: damaged; kept aside, as a new key goes in its place.
+            tracing::warn!(
+                "Friends key {} is damaged ({} bytes); keeping it as .bad and making a new one",
+                path.display(),
+                bytes.len()
+            );
+            let _ = std::fs::rename(&path, path.with_extension("key.bad"));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        // Eternal: there but unreadable (permissions, a lock): a new key
+        // written over it would show every friend a changed key and leave
+        // what they sent to the old one unreadable. Encryption stays off
+        // for this session instead.
+        Err(e) => {
+            tracing::warn!("Couldn't read the friends key {}: {e}", path.display());
+            return None;
+        }
     }
     let kp = IdentityKeyPair::generate().ok()?;
     let _ = std::fs::create_dir_all(&dir);
@@ -353,24 +373,21 @@ fn load_or_create_key(clean_uuid: &str) -> Option<IdentityKeyPair> {
     Some(kp)
 }
 
+/// Eternal: through a temporary file made private from the start, synced,
+/// then renamed, so a crash can't leave an empty key.
 fn write_key_file(path: &std::path::Path, secret: &[u8; 32]) -> std::io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_extension("key.tmp");
+    let _ = std::fs::remove_file(&temp);
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
     #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(path)?;
-        f.write_all(secret)?;
-        f.sync_all()
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(path, secret)
-    }
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&temp)?;
+    file.write_all(secret)?;
+    file.sync_all()?;
+    drop(file);
+    pomme_dirs::rename_retrying(&temp, path)
 }
 
 /// What a message may say: trimmed, without control characters or `§`, at most

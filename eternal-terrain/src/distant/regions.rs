@@ -65,7 +65,9 @@ impl Region {
             return None;
         }
         let count = u32::from_le_bytes(take(4)?.try_into().ok()?);
-        let mut sections = HashMap::with_capacity(count as usize);
+        // Eternal: each section takes at least 12 bytes, so a damaged count
+        // can't reserve more than the file could hold.
+        let mut sections = HashMap::with_capacity((count as usize).min(bytes.len() / 12));
         for _ in 0..count {
             let key = u64::from_le_bytes(take(8)?.try_into().ok()?);
             let len = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;

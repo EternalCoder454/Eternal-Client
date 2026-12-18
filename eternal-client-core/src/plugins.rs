@@ -186,10 +186,29 @@ impl PluginHost {
     pub fn load(game_dir: &Path) -> Self {
         let config = game_dir.join("config");
         let saved_path = config.join("plugins.json");
-        let saved: Saved = std::fs::read(&saved_path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        // Eternal: a list that exists but can't be read leaves the
+        // player's own plugins off: one turned off for crashing the game
+        // would otherwise load again and crash it at every start.
+        let (saved, unreadable) = match std::fs::read(&saved_path) {
+            Ok(bytes) => match serde_json::from_slice::<Saved>(&bytes) {
+                Ok(saved) => (saved, false),
+                Err(e) => {
+                    tracing::warn!(
+                        "{} is damaged ({e}); leaving added plugins off",
+                        saved_path.display()
+                    );
+                    (Saved::default(), true)
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Saved::default(), false),
+            Err(e) => {
+                tracing::warn!(
+                    "Couldn't read {}: {e}; leaving added plugins off",
+                    saved_path.display()
+                );
+                (Saved::default(), true)
+            }
+        };
         let mut host = Self {
             saved_path: Some(saved_path),
             config_dir: config.to_string_lossy().into_owned(),
@@ -247,7 +266,9 @@ impl PluginHost {
             });
         }
         for index in 0..host.plugins.len() {
-            if !saved.disabled.contains(&host.plugins[index].key) {
+            let off = saved.disabled.contains(&host.plugins[index].key)
+                || (unreadable && !host.plugins[index].builtin);
+            if !off {
                 host.start(index);
             }
         }
@@ -398,7 +419,7 @@ impl PluginHost {
                 std::fs::create_dir_all(dir)?;
             }
             let json = serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)?;
-            std::fs::write(path, json)
+            eternal_core::util::write_atomic(path, &json)
         };
         if let Err(e) = write() {
             tracing::warn!("Couldn't save {}: {e}", path.display());

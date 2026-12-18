@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "eternal_server_presets.json";
 
 /// The settings a server remembers.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ServerPreset {
     pub shader_pack: Option<String>,
     pub render_distance: u32,
@@ -42,12 +43,26 @@ fn key(address: &str) -> String {
 impl ServerPresets {
     pub fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        let mut presets: Self = std::fs::read(&path)
+        // Eternal: server by server, so one entry this build can't read
+        // drops only itself, not every server's settings.
+        let servers = std::fs::read(&path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        presets.path = Some(path);
-        presets
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| match value {
+                serde_json::Value::Object(mut top) => match top.remove("servers") {
+                    Some(serde_json::Value::Object(servers)) => Some(servers),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(address, preset)| Some((address, serde_json::from_value(preset).ok()?)))
+            .collect();
+        Self {
+            servers,
+            path: Some(path),
+        }
     }
 
     fn save(&self) {
@@ -58,11 +73,13 @@ impl ServerPresets {
             return;
         }
         match serde_json::to_vec_pretty(self) {
-            Ok(bytes) => {
-                if let Err(error) = std::fs::write(path, bytes) {
-                    tracing::warn!(%error, "Couldn't save per-server settings");
-                }
-            }
+            // Eternal: by the writer thread through a temp file; this
+            // runs on every leave, often as the game closes.
+            Ok(bytes) => eternal_client_services::disk_writer::write(
+                path.clone(),
+                bytes,
+                "per-server settings",
+            ),
             Err(error) => tracing::warn!(%error, "Couldn't encode per-server settings"),
         }
     }

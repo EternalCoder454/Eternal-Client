@@ -91,7 +91,12 @@ fn locked_mask(state: &mut State) -> u16 {
         locks_path()
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|json| serde_json::from_str::<Vec<u8>>(&json).ok())
-            .map_or(0, |cols| cols.iter().fold(0, |mask, col| mask | 1 << col))
+            // Eternal: only hotbar columns; a larger one overflowed the shift.
+            .map_or(0, |cols| {
+                cols.iter()
+                    .filter(|&&col| col < 9)
+                    .fold(0, |mask, col| mask | 1 << col)
+            })
     })
 }
 

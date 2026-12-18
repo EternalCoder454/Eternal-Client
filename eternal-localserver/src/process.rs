@@ -342,15 +342,13 @@ fn link_or_copy(from: &Path, to: &Path) -> Result<(), String> {
 /// Writes the files a first start would otherwise stop on (`eula.txt`) and
 /// the settings this world runs with.
 fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
-    let write = |name: &str, text: &str| {
-        std::fs::write(dir.join(name), text).map_err(|e| format!("{name}: {e}"))
-    };
+    let write = |name: &str, text: &str| write_replacing(&dir.join(name), text);
     // The player accepted Mojang's EULA with the game.
     write("eula.txt", "eula=true\n")?;
     match spec.kind {
         ServerKind::Fabric | ServerKind::Paper => {
             let path = dir.join("server.properties");
-            let mut p = Properties::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+            let mut p = Properties::parse(&read_kept(&path)?);
             apply_properties(&mut p, spec, port);
             write("server.properties", &p.to_text())?;
             if let Some((name, uuid)) = spec.player.as_ref().filter(|_| spec.allow_commands) {
@@ -366,7 +364,7 @@ fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
         ServerKind::Pumpkin => {
             std::fs::create_dir_all(dir.join("config")).map_err(|e| e.to_string())?;
             let path = dir.join("config").join("configuration.toml");
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let text = read_kept(&path)?;
             let text = set_toml(&text, "server_address", &format!("\"127.0.0.1:{port}\""));
             let text = set_toml(&text, "online_mode", &spec.online_mode.to_string());
             let text = set_toml(&text, "view_distance", &spec.view_distance.to_string());
@@ -375,10 +373,33 @@ fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
                 "simulation_distance",
                 &spec.simulation_distance.to_string(),
             );
-            std::fs::write(path, text).map_err(|e| e.to_string())
+            write_replacing(&path, &text)
         }
         ServerKind::Steel => Ok(()),
     }
+}
+
+/// Eternal: a settings file the player may have edited: empty only when it
+/// doesn't exist. Unreadable stops the start rather than rewriting it with
+/// the client's keys alone (the player's motd, spawn protection, ... lost);
+/// bytes that aren't UTF-8 are kept as near as can be.
+fn read_kept(path: &Path) -> Result<String, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
+    }
+}
+
+/// Eternal: through a temporary file, so a crash can't cut it short.
+fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = std::path::PathBuf::from(temp);
+    std::fs::write(&temp, text)
+        .and_then(|()| pomme_dirs::rename_retrying(&temp, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn apply_properties(p: &mut Properties, spec: &LaunchSpec, port: u16) {

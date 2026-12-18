@@ -197,13 +197,54 @@ fn remove_in_background(dir: std::path::PathBuf) {
 }
 
 fn read_summary(dir: &Path, folder: &str) -> Option<WorldSummary> {
-    let json = std::fs::read_to_string(dir.join(SIDECAR)).ok()?;
-    let mut summary: WorldSummary = serde_json::from_str(&json)
-        .inspect_err(|e| tracing::warn!("Skipping save {folder}: {e}"))
-        .ok()?;
+    let bytes = std::fs::read(dir.join(SIDECAR)).ok()?;
+    let mut summary = match serde_json::from_slice::<WorldSummary>(&bytes) {
+        Ok(summary) => summary,
+        Err(e) => {
+            tracing::warn!("World {folder}'s {SIDECAR} is damaged ({e}); listing what's readable");
+            recovered_summary(&bytes, dir, folder)
+        }
+    };
     summary.incompatible = !crate::singleplayer::can_open(dir);
     summary.folder = folder.to_owned();
     Some(summary)
+}
+
+/// Eternal: a world whose summary is cut short (a crash while it was
+/// rewritten) or has a field this build can't read stays in the list,
+/// each readable field kept and the rest defaulted, instead of vanishing
+/// with its region files intact.
+fn recovered_summary(bytes: &[u8], dir: &Path, folder: &str) -> WorldSummary {
+    let mut fields = match serde_json::from_slice::<serde_json::Value>(bytes) {
+        Ok(serde_json::Value::Object(fields)) => fields,
+        _ => Default::default(),
+    };
+    fn take<T: serde::de::DeserializeOwned>(
+        fields: &mut serde_json::Map<String, serde_json::Value>,
+        key: &str,
+    ) -> Option<T> {
+        serde_json::from_value(fields.remove(key)?).ok()
+    }
+    let modified = std::fs::metadata(dir)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64);
+    WorldSummary {
+        name: take(&mut fields, "name").unwrap_or_else(|| folder.to_owned()),
+        folder: folder.to_owned(),
+        last_played: take(&mut fields, "last_played").unwrap_or(modified),
+        game_mode: take(&mut fields, "game_mode").unwrap_or(GameMode::Survival),
+        hardcore: take(&mut fields, "hardcore").unwrap_or(false),
+        allow_commands: take(&mut fields, "allow_commands").unwrap_or(false),
+        difficulty: take(&mut fields, "difficulty").unwrap_or_default(),
+        seed: take(&mut fields, "seed").unwrap_or_default(),
+        opts: take(&mut fields, "opts").unwrap_or_default(),
+        server_plugins: take(&mut fields, "server_plugins").unwrap_or_default(),
+        version: take(&mut fields, "version").unwrap_or_default(),
+        incompatible: false,
+        extra: fields,
+    }
 }
 
 impl WorldList {
@@ -362,8 +403,11 @@ impl WorldList {
 
     fn save(&self, summary: &WorldSummary) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(summary)?;
-        // TODO: use eternal_core::util::write_atomic
-        std::fs::write(self.saves_dir.join(&summary.folder).join(SIDECAR), json)
+        // Eternal: rewritten at every open, so through a temp file.
+        eternal_core::util::write_atomic(
+            &self.saves_dir.join(&summary.folder).join(SIDECAR),
+            json.as_bytes(),
+        )
     }
 }
 
@@ -402,6 +446,27 @@ fn split_counter(name: &str) -> Option<(String, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_summary_keeps_the_world_listed() {
+        let dir = std::env::temp_dir().join(format!("worldlist-dmg-{}", std::process::id()));
+        let world = dir.join("W");
+        std::fs::create_dir_all(&world).unwrap();
+        // A game mode from a newer build.
+        std::fs::write(
+            world.join(SIDECAR),
+            r#"{"name":"My World","game_mode":"adventure","hardcore":true}"#,
+        )
+        .unwrap();
+        let summary = read_summary(&world, "W").unwrap();
+        assert_eq!(summary.name, "My World");
+        assert!(summary.hardcore);
+        assert_eq!(summary.game_mode, GameMode::Survival);
+        // Cut short to nothing.
+        std::fs::write(world.join(SIDECAR), "").unwrap();
+        assert_eq!(read_summary(&world, "W").unwrap().name, "W");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn summary(name: &str, folder: &str, last_played: u64) -> WorldSummary {
         WorldSummary {

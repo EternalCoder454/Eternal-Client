@@ -159,7 +159,56 @@ pub enum PingState {
 
 pub struct ServerList {
     pub servers: Vec<ServerEntry>,
+    /// Eternal: entries this build can't read (a field of the wrong type,
+    /// written by another tool or a newer build), kept as they were and
+    /// written back after the rest, so one of them can't empty the list.
+    unreadable: Vec<serde_json::Value>,
     path: PathBuf,
+}
+
+/// Eternal: `servers.json` read entry by entry: the ones this build can't
+/// read come back separately. A file that isn't a JSON list at all (cut
+/// short by a crash, or not readable) is copied to
+/// `servers.json.unreadable` before anything can be saved over it, as
+/// options do.
+fn read_entries(path: &Path) -> (Vec<ServerEntry>, Vec<serde_json::Value>) {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
+        Err(e) => {
+            tracing::warn!("Couldn't read the server list {}: {e}", path.display());
+            keep_unreadable(path);
+            return Default::default();
+        }
+    };
+    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) else {
+        if !bytes.iter().all(u8::is_ascii_whitespace) {
+            tracing::warn!(
+                "The server list {} isn't readable; keeping a copy",
+                path.display()
+            );
+            keep_unreadable(path);
+        }
+        return Default::default();
+    };
+    let mut servers = Vec::with_capacity(list.len());
+    let mut unreadable = Vec::new();
+    for value in list {
+        match serde_json::from_value::<ServerEntry>(value.clone()) {
+            Ok(entry) => servers.push(entry),
+            Err(e) => {
+                tracing::warn!("Keeping a server list entry this version can't read: {e}");
+                unreadable.push(value);
+            }
+        }
+    }
+    (servers, unreadable)
+}
+
+fn keep_unreadable(path: &Path) {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(".unreadable");
+    let _ = std::fs::copy(path, copy);
 }
 
 pub type PingResults = Arc<RwLock<HashMap<String, PingState>>>;
@@ -173,18 +222,25 @@ impl ServerList {
         // Eternal: a save still queued lands before it's read back.
         eternal_client_services::disk_writer::flush();
         let path = game_dir.join("servers.json");
-        let servers = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        Self { servers, path }
+        let (servers, unreadable) = read_entries(&path);
+        Self {
+            servers,
+            unreadable,
+            path,
+        }
     }
 
     /// Eternal: written whole through a temp file, as vanilla's
     /// `Util.safeReplaceFile` does, by the menus' writer thread, so the
     /// frame doesn't wait on the disk.
     pub fn save(&self) {
-        match serde_json::to_string_pretty(&self.servers) {
+        let mut all: Vec<serde_json::Value> = self
+            .servers
+            .iter()
+            .filter_map(|entry| serde_json::to_value(entry).ok())
+            .collect();
+        all.extend(self.unreadable.iter().cloned());
+        match serde_json::to_string_pretty(&all) {
             Ok(json) => eternal_client_services::disk_writer::write(
                 self.path.clone(),
                 json.into_bytes(),
@@ -437,6 +493,35 @@ mod tests {
         assert_eq!(decode_favicon(&icon(64, 32)), None);
         assert_eq!(decode_favicon(&icon(128, 128)), None);
         assert_eq!(decode_favicon("data:image/png;base64,!!!"), None);
+    }
+
+    #[test]
+    fn an_unreadable_entry_keeps_the_rest_and_is_written_back() {
+        let dir = std::env::temp_dir().join(format!("servers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("servers.json");
+        std::fs::write(
+            &path,
+            r#"[{"name":"A","address":"a.example"},{"name":"B","protocol":"765"}]"#,
+        )
+        .unwrap();
+        let (servers, unreadable) = read_entries(&path);
+        assert_eq!(servers.len(), 1);
+        assert_eq!(unreadable.len(), 1);
+        let list = ServerList {
+            servers,
+            unreadable,
+            path: path.clone(),
+        };
+        list.save();
+        eternal_client_services::disk_writer::flush();
+        let (servers, unreadable) = read_entries(&path);
+        assert_eq!((servers.len(), unreadable.len()), (1, 1));
+        // A file cut short is copied aside before anything replaces it.
+        std::fs::write(&path, r#"[{"name":"A","addr"#).unwrap();
+        assert_eq!(read_entries(&path).0.len(), 0);
+        assert!(dir.join("servers.json.unreadable").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// `CycleButton` steps through the values in order, either way.
