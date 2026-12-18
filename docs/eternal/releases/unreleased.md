@@ -33,3 +33,4 @@
 - **Settings wording:** the voice rows name their keys and point to Key Binds instead of saying "M" and "N", which can be rebound. The deafen key is "Deafen/Undeafen Voice Chat", matching the Deafen row. The first sidebar group is "Display & Sound", since it holds sound, language and key binds too.
 - **Starting a downloaded server** shows a progress bar under "Downloading the server" and "Downloading Java", as vanilla's loading screens do.
 - **Settings in a small window:** when there's no room for the description panel, the hovered setting's description shows as a tooltip, and a description cut off at the panel's bottom ends with "…".
+- **Friends chats:** hovering a message shows when it was sent ("Sent 14:32", or the date for older ones).

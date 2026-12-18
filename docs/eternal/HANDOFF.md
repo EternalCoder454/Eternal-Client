@@ -467,7 +467,7 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   menu pipeline's `GlyphMap` (Arc) and measure in `push_widget_label`.
   Matters most for long translations.
 - Friends: keyboard/controller reach for row actions (arrow-key selection,
-  double-click to DM), message timestamps on hover, click-to-resend a
+  double-click to DM), click-to-resend a
   failed message.
 - VSync draws as a checkbox for ON/OFF and as text for Mailbox; a
   three-way setting should always draw as a cycler.

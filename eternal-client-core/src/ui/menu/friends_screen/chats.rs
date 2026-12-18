@@ -26,11 +26,15 @@ pub struct ChatsUi {
     pub picker: Option<Picker>,
     /// How far the messages are scrolled up from the newest, in px.
     scroll: f32,
-    /// Wrapped rows for (generation, chat, width): text, colour and indent.
-    rows: Option<(u64, ChatKey, u32, Vec<(String, [f32; 4], f32)>, bool)>,
+    /// Wrapped rows for (generation, chat, width): text, colour, indent and
+    /// when the message was sent (Unix ms).
+    rows: Option<(u64, ChatKey, u32, Vec<ChatRow>, bool)>,
     /// The generation an older page was last asked at.
     older_asked: u64,
 }
+
+/// One wrapped row of a message: text, colour, indent, sent at (Unix ms).
+type ChatRow = (String, [f32; 4], f32, u64);
 
 /// Picking friends for a new group, or to add to one.
 pub struct Picker {
@@ -78,6 +82,19 @@ impl ChatsUi {
         } else {
             self.reset();
         }
+    }
+}
+
+/// "Sent 14:32" today, "Sent Dec 17, 14:32" before, in local time.
+fn sent_label(unix_ms: u64) -> String {
+    use chrono::{Local, TimeZone};
+    let Some(at) = Local.timestamp_millis_opt(unix_ms as i64).single() else {
+        return String::new();
+    };
+    if at.date_naive() == Local::now().date_naive() {
+        format!("Sent {}", at.format("%H:%M"))
+    } else {
+        format!("Sent {}", at.format("%b %-d, %H:%M"))
     }
 }
 
@@ -490,14 +507,14 @@ impl MainMenu {
                     };
                     // `wrap` may fold runs of spaces; then no indent.
                     if !text.starts_with(head.as_str()) {
-                        rows.extend(first.into_iter().map(|r| (r, color, 0.0)));
+                        rows.extend(first.into_iter().map(|r| (r, color, 0.0, l.sent_at)));
                         continue;
                     }
-                    rows.push((head.clone(), color, 0.0));
+                    rows.push((head.clone(), color, 0.0, l.sent_at));
                     let rest = text[head.len()..].trim_start();
                     if !rest.is_empty() {
                         for row in wrap(rest, full - indent, &wf) {
-                            rows.push((row, color, indent));
+                            rows.push((row, color, indent, l.sent_at));
                         }
                     }
                 }
@@ -553,8 +570,15 @@ impl MainMenu {
         });
         // Newest at the bottom; scrolling up moves the rows down.
         let mut y = bottom - total + scroll;
-        for (row, color, indent) in rows {
+        let mut hovered_at = None;
+        for (row, color, indent, sent_at) in rows {
             if y + line_h > top && y < bottom {
+                if common::hit_test(input.cursor, [area_x, y, area_w, line_h])
+                    && input.cursor.1 >= top
+                    && input.cursor.1 < bottom
+                {
+                    hovered_at = Some(*sent_at);
+                }
                 elements.push(MenuElement::Text {
                     x: area_x + f.px(4.0) + indent,
                     y,
@@ -567,6 +591,17 @@ impl MainMenu {
             y += line_h;
         }
         elements.push(MenuElement::ScissorPop);
+        // Eternal: when a message was sent, on hover.
+        if let Some(at) = hovered_at.filter(|at| *at > 0) {
+            common::push_tooltip(
+                elements,
+                input.cursor,
+                f.screen_w,
+                f.screen_h,
+                gs,
+                &sent_label(at),
+            );
+        }
         let ui = &mut self.friends_ui.chats;
         ui.scroll = scroll;
         if fetch_older {

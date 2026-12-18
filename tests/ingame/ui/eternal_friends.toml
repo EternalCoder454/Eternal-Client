@@ -289,6 +289,13 @@ mouse_up = "left"
 [[step]]
 screenshot = "chat_direct"
 
+# When a message was sent shows on hover.
+[[step]]
+cursor = [560, 586]
+
+[[step]]
+screenshot = "chat_sent_time"
+
 [[step]]
 press = { key = "key.keyboard.escape" }
 
