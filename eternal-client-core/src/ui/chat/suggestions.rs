@@ -394,6 +394,26 @@ impl ChatState {
         !(is_message && !self.messages_allowed()) && (!is_command || self.commands_allowed())
     }
 
+    /// Eternal: a line a plugin sends, made what the chat box could send:
+    /// its characters (`StringUtil.isAllowedChatCharacter`, as the box
+    /// filters typing), normalised and cut to 256, and held back under chat
+    /// visibilities that wouldn't send it. A `§` got the player kicked; a
+    /// message sent while Hidden was dropped by the server after the client
+    /// had counted it, breaking the signed-chat chain until rejoining.
+    pub fn plugin_line(&self, line: &str) -> Option<String> {
+        let typed: String = line
+            .chars()
+            .filter(|&c| crate::ui::text_edit::is_allowed_chat_character(c))
+            .collect();
+        let line = normalize_chat_message(&typed);
+        let allowed = if line.starts_with('/') {
+            self.commands_allowed()
+        } else {
+            self.messages_allowed()
+        };
+        (allowed && !line.is_empty()).then_some(line)
+    }
+
     /// Vanilla `ChatAbilities.canSendMessages`.
     pub(super) fn messages_allowed(&self) -> bool {
         self.options.visibility == ChatVisibilitySetting::Full

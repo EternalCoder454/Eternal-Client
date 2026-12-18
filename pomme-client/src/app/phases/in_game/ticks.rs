@@ -62,7 +62,10 @@ pub(super) fn flush_plugin_outbox(
             .push_message(vec![eternal_text::text_span::TextSpan::new(line, [1.0; 4])]);
     }
     for line in out.send {
-        core.send_chat_message(connection, line);
+        match game.chat.plugin_line(&line) {
+            Some(line) => core.send_chat_message(connection, line),
+            None => tracing::debug!("A plugin's chat line wasn't sendable: {line:?}"),
+        }
     }
 }
 

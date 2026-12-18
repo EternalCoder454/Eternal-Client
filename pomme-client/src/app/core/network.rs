@@ -1930,6 +1930,8 @@ impl AppCore {
                     show_death_screen,
                     online_mode,
                 } => {
+                    // Marks from before this login were the last session's.
+                    game.chat.new_chat_session();
                     connection.packet_tx.chat_login(online_mode);
                     game.recipe_book_ui
                         .reset_for_closed_screen(&mut game.recipe_book);
@@ -2069,6 +2071,7 @@ impl AppCore {
                 NetworkEvent::ResourcePackPop { id } => self.pop_server_packs(id, game, renderer),
                 NetworkEvent::Reconfiguring => {
                     tracing::info!("Server re-entered configuration");
+                    game.chat.new_chat_session();
                     game.set_block_tags(None);
                     self.audio.stop_all_sounds();
                     let ids: Vec<i32> = game.entity_store.living.keys().copied().collect();

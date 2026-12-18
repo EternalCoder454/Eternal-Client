@@ -203,6 +203,18 @@ impl ChatState {
         std::mem::take(&mut self.chat_marks)
     }
 
+    /// A new play session's chat (configuration start, or a login): vanilla
+    /// `handleConfigurationStart` flushes the delay queue before its last
+    /// acknowledgement. Their marks, and any not yet sent, belonged to the
+    /// last session's tracker; the net thread resets it on login, so they're
+    /// dropped here instead of landing on the new one, which raised its
+    /// offset with nothing pending on the server and got the player kicked
+    /// on a proxy switch.
+    pub fn new_chat_session(&mut self) {
+        self.flush_delayed_messages(Instant::now());
+        self.chat_marks.clear();
+    }
+
     pub(super) fn flush_delayed_messages(&mut self, now: Instant) {
         while let Some(message) = self.delayed_messages.pop_front() {
             self.accept_pending_message(message, now);

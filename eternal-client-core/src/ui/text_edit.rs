@@ -1147,7 +1147,7 @@ fn word_position(value: &str, dir: i32, from: usize, strip_spaces: bool) -> usiz
 }
 
 /// `StringUtil.isAllowedChatCharacter`: not `§`, `>= ' '`, not DEL.
-fn is_allowed_chat_character(c: char) -> bool {
+pub(crate) fn is_allowed_chat_character(c: char) -> bool {
     c != '\u{a7}' && c >= ' ' && c != '\u{7f}'
 }
 

@@ -5,3 +5,9 @@
 - **Friends through a proxy:** Eternal Friends now connects on networks that only allow an HTTPS proxy (school and office networks), using the same `HTTPS_PROXY` setting sign-in already used.
 - **Worlds in a linked folder:** a singleplayer world whose folder is a symbolic link (or whose saves folder is) now opens itself instead of a fresh world next to the link's target (Linux, macOS).
 - **Other launchers' window size:** a window size a launcher passes (`--width`/`--height`) is now in pixels, as vanilla reads it, so 1920x1080 fits a 1080p laptop screen scaled to 125% instead of opening larger than it.
+- **Fewer chat kicks on plugin servers and networks:**
+  - a server re-sending a player's tab-list entry (nickname and tab plugins do) no longer wipes their chat signing, which hid their messages or got you kicked on your next chat;
+  - switching servers behind a proxy with a Chat Delay set no longer carries the old server's chat receipts over to the new one;
+  - F3+D with delayed chat no longer drops messages unread, which got you kicked on your next message;
+  - a chat message the game can't fully read is counted and shown as a red "chat validation error", instead of being skipped, which got you disconnected with the next one.
+- **Plugins' chat** goes through the same checks as typed chat: no `§` or control characters (servers kick for them), at most 256 characters, and nothing sent while chat is hidden.

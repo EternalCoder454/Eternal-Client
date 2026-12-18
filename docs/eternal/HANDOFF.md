@@ -268,6 +268,14 @@ Done, each with its test or switch:
   exclusive fullscreen (GLFW auto-iconify). Wayland is now read from winit's
   backend (`display_mode::set_wayland`). Given `--width`/`--height` are
   pixels as vanilla's (the default 854x480 stays logical).
+  Secure chat (audit 2026-12-18, all fixed): repeated ADD_PLAYER keeps the
+  entry (vanilla putIfAbsent); ChatState::new_chat_session on login and
+  reconfiguration flushes the delay queue and drops the last session's
+  marks; F3+D flushes rather than clears; an undecodable player_chat tail
+  is counted and shown as a validation error; plugin chat goes through
+  ChatState::plugin_line. Left: ProfileKeyServices is fetched once at start
+  with no retry (chat_security.rs), so a slow fetch can validate some
+  sessions and not others.
   Open: on Wayland winit reports neither minimised nor occluded, so a
   hidden window keeps rendering (VSync Off) or may block in present
   (FIFO). `window.pre_present_notify()` before present would let winit

@@ -1703,3 +1703,60 @@ fn server_suggestion_tooltip_is_preserved() {
     assert_eq!(chat.suggestions[0].text, "value");
     assert_eq!(chat.suggestions[0].tooltip, Some(tooltip));
 }
+
+#[test]
+fn clearing_chat_acknowledges_delayed_signed_messages() {
+    let mut chat = delayed_chat();
+    let signature = [0x5cu8; 256];
+    chat.push_validation_error(vec![span("queued", common::WHITE)], Some(signature));
+    assert_eq!(chat.delayed_messages.len(), 1);
+    // F3+D: vanilla `clearMessages` flushes the queue first, so the
+    // message is still acknowledged; dropping it unacknowledged desynced the
+    // last-seen window and the server kicked on the next chat.
+    chat.clear_messages();
+    assert!(chat.delayed_messages.is_empty());
+    assert!(chat.messages.is_empty());
+    assert_eq!(
+        chat.take_chat_marks(),
+        vec![ChatMark::Processed {
+            signature,
+            shown: false
+        }]
+    );
+}
+
+#[test]
+fn a_new_chat_session_drops_the_last_ones_marks() {
+    let mut chat = delayed_chat();
+    chat.push_validation_error(vec![span("old server", common::WHITE)], Some([1u8; 256]));
+    chat.ignore_pending([2u8; 256]);
+    chat.new_chat_session();
+    // Shown, but its acknowledgement belonged to the last server's tracker.
+    assert!(chat.delayed_messages.is_empty());
+    assert_eq!(chat.messages.len(), 1);
+    assert!(chat.take_chat_marks().is_empty());
+}
+
+#[test]
+fn plugin_lines_send_what_the_chat_box_could() {
+    let full = ChatState::new();
+    // `§` and control characters are dropped (the server kicks for them),
+    // spaces normalised, and the line cut to 256 as typed chat is.
+    assert_eq!(
+        full.plugin_line("  §ahi\u{7}  there ").as_deref(),
+        Some("ahi there")
+    );
+    assert_eq!(utf16_len(&full.plugin_line(&"x".repeat(400)).unwrap()), 256);
+    assert_eq!(full.plugin_line(" \u{7} "), None);
+    let system = chat_with(ChatOptions {
+        visibility: ChatVisibilitySetting::System,
+        ..Default::default()
+    });
+    assert_eq!(system.plugin_line("hello"), None);
+    assert_eq!(system.plugin_line("/spawn").as_deref(), Some("/spawn"));
+    let hidden = chat_with(ChatOptions {
+        visibility: ChatVisibilitySetting::Hidden,
+        ..Default::default()
+    });
+    assert_eq!(hidden.plugin_line("/spawn"), None);
+}

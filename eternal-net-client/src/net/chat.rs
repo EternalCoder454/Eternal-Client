@@ -386,10 +386,20 @@ fn parse_player_chat(
         packed_last_seen.push(read_packed_signature(raw, pos)?);
     }
 
-    let unsigned = read_optional(raw, pos, read_component)?;
-    let filter = read_filter_mask(raw, pos)?;
-    let bound = read_bound_chat_type(raw, pos, chat_types)?;
-    ensure_end(raw, *pos, "player_chat")?;
+    // Eternal: what follows the signed body (styled text, filter, chat type)
+    // read apart. This decoder is stricter than vanilla's in places (an
+    // unknown decoration parameter, hover and click details); skipping the
+    // whole packet then left the message uncounted, so the next one failed
+    // the index check and the acknowledgements drifted from the server's,
+    // which kicks. Such a message is counted and acknowledged as vanilla
+    // does, and shows as a validation error.
+    let tail = (|| {
+        let unsigned = read_optional(raw, pos, read_component)?;
+        let filter = read_filter_mask(raw, pos)?;
+        let bound = read_bound_chat_type(raw, pos, chat_types)?;
+        ensure_end(raw, *pos, "player_chat")?;
+        Ok::<_, ChatPacketError>((unsigned, filter, bound))
+    })();
 
     if inbound.validate_global_index {
         let expected = inbound.next_global_index;
@@ -416,6 +426,39 @@ fn parse_player_chat(
     let mut validation_error = Component::translate("chat.validation_error", Vec::new());
     validation_error.style.color = Some(0xff5555);
     validation_error.style.italic = Some(true);
+    let (unsigned, filter, bound) = match tail {
+        Ok(tail) => tail,
+        Err(error) => {
+            tracing::warn!(
+                "Showing an unreadable chat message from {sender_uuid} as an error: {error:?}"
+            );
+            let signed_body = SignedChatBody {
+                decorated_content: Box::new(validation_error.clone()),
+                decorated_signed_content: Box::new(validation_error.clone()),
+                modified_style: false,
+                fully_filtered: false,
+                content: signed_content,
+                timestamp_ms,
+                salt,
+                last_seen,
+                message_index,
+            };
+            send_chat(
+                event_tx,
+                ChatDelivery {
+                    component: &validation_error,
+                    secure_component: Some(&validation_error),
+                    missing_profile_component: Some(&validation_error),
+                    signature,
+                    sender_uuid: Some(sender_uuid),
+                    signed_body: Some(signed_body),
+                    source: ChatMessageSource::Player,
+                    tag: None,
+                },
+            );
+            return Ok(());
+        }
+    };
     let missing_profile = decorate(validation_error, &bound);
 
     // Keep the unfiltered trust inputs with and without unsigned content;
@@ -1476,16 +1519,22 @@ mod tests {
         let mut inbound = InboundChat::new(true);
         handle(&player_chat_packet(0), &mut inbound).unwrap();
 
-        let mut malformed = player_chat_packet(1);
-        malformed.pop();
+        // A broken signed header can't be counted: skipped, as before.
+        let mut header = player_chat_packet(1);
+        header.truncate(8);
         assert!(matches!(
-            handle(&malformed, &mut inbound),
+            handle(&header, &mut inbound),
             Err(ChatPacketError::Malformed(_))
         ));
-        handle(&player_chat_packet(1), &mut inbound).unwrap();
+        // Eternal: past the signed body, it's counted and shown as a
+        // validation error, so the next index still lines up.
+        let mut tail = player_chat_packet(1);
+        tail.pop();
+        handle(&tail, &mut inbound).unwrap();
+        handle(&player_chat_packet(2), &mut inbound).unwrap();
 
         assert_eq!(
-            handle(&player_chat_packet(3), &mut inbound),
+            handle(&player_chat_packet(4), &mut inbound),
             Err(ChatPacketError::Disconnect(BAD_CHAT_INDEX))
         );
 

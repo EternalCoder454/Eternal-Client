@@ -18,9 +18,11 @@ impl ChatState {
     }
 
     /// F3+D; vanilla `clearMessages(false)` keeps the sent-message history.
+    /// Delayed messages are accepted first (`ChatListener.flushQueue`):
+    /// dropping them unacknowledged made the next acknowledgement's window
+    /// and checksum disagree with the server's, which kicks.
     pub fn clear_messages(&mut self) {
-        self.delayed_messages.clear();
-        self.previous_message_time = None;
+        self.flush_delayed_messages(Instant::now());
         self.delayed_deletions.clear();
         self.messages.clear();
     }

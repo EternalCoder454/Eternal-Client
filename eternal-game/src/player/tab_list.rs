@@ -109,7 +109,12 @@ impl TabList {
 
     pub fn apply_update(&mut self, actions: &Actions, entries: &[PlayerInfoEntry]) {
         for e in entries {
-            if actions.add_player {
+            // Vanilla `handlePlayerInfoUpdate`: `putIfAbsent`. A plugin
+            // sending ADD_PLAYER again for someone listed (nick and tab
+            // plugins do) kept their chat session there; replacing the entry
+            // dropped it, so their signed chat was refused, or went
+            // unacknowledged and the server kicked on the next message.
+            if actions.add_player && !self.players.contains_key(&e.uuid) {
                 self.players.insert(
                     e.uuid,
                     TabListPlayer {
@@ -127,7 +132,9 @@ impl TabList {
                     },
                 );
             } else if let Some(p) = self.players.get_mut(&e.uuid) {
-                if let Some(textures) = &e.textures {
+                if !actions.add_player
+                    && let Some(textures) = &e.textures
+                {
                     p.textures = Some(textures.clone());
                 }
                 if actions.initialize_chat {
@@ -181,5 +188,61 @@ impl TabList {
         });
         out.truncate(80);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(uuid: Uuid, name: &str, game_mode: u8, listed: bool) -> PlayerInfoEntry {
+        PlayerInfoEntry {
+            uuid,
+            name: name.into(),
+            textures: Some("old".into()),
+            game_mode,
+            listed,
+            latency: 0,
+            display_name: None,
+            list_order: 0,
+            chat_session: None,
+        }
+    }
+
+    #[test]
+    fn adding_a_listed_player_again_keeps_their_entry() {
+        let mut list = TabList::new();
+        let id = Uuid::from_u128(7);
+        let add = Actions {
+            add_player: true,
+            update_game_mode: true,
+            update_listed: true,
+            ..Actions::default()
+        };
+        list.apply_update(&add, &[entry(id, "Alex", 1, true)]);
+        // ADD_PLAYER alone again, as a nick plugin sends it: vanilla's
+        // `putIfAbsent` keeps the entry, and no other action applies.
+        let mut again = entry(id, "Nick", 0, false);
+        again.textures = Some("new".into());
+        list.apply_update(
+            &Actions {
+                add_player: true,
+                ..Actions::default()
+            },
+            &[again.clone()],
+        );
+        let p = &list.players[&id];
+        assert_eq!((p.name.as_str(), p.game_mode, p.listed), ("Alex", 1, true));
+        assert_eq!(p.textures.as_deref(), Some("old"));
+        // With its flags, the other actions still apply.
+        list.apply_update(
+            &Actions {
+                add_player: true,
+                update_game_mode: true,
+                ..Actions::default()
+            },
+            &[again],
+        );
+        assert_eq!(list.players[&id].game_mode, 0);
     }
 }
