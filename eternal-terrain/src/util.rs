@@ -335,6 +335,127 @@ fn upload_image_level_in_bands(
     result
 }
 
+/// Eternal: how many level-0 rows of a `width` x `height` image with
+/// `mip_levels` levels [`LevelBands`] stages at once: a whole number of the
+/// smallest level's rows, so every level's part of a band starts on a row of
+/// its own, and all levels' parts together within [`UPLOAD_BAND_BYTES`] when
+/// a row allows it. No more than the image has, so a small one stages no
+/// more than itself.
+pub fn level_band_rows(width: u32, height: u32, mip_levels: u32) -> u32 {
+    let align = 1u32 << mip_levels.saturating_sub(1);
+    // Every level after the first adds at most a third of level 0's bytes.
+    let rows = (UPLOAD_BAND_BYTES * 3 / 4 / rgba_len(width, 1).max(1)) as u32;
+    (rows / align * align)
+        .max(align)
+        .min(height.next_multiple_of(align).max(align))
+}
+
+/// Eternal: fills every mip level of an image a band of level-0 rows at a
+/// time through one staging buffer, each band waited on before the next is
+/// written, so its maker never holds a whole level. A server pack's
+/// 16384x16384 block atlas held its 1 GB level 0, then its 256 MB level 1,
+/// for their uploads.
+pub struct LevelBands {
+    staging: rhi::backend::Buffer,
+    image: rhi::backend::TextureHandle,
+    width: u32,
+    mip_levels: u32,
+    /// A band went up: only the first may discard the image's contents.
+    started: bool,
+}
+
+impl LevelBands {
+    /// Room for `band_rows` level-0 rows of `width` texels and the rows of
+    /// every smaller level under them.
+    pub fn try_new(
+        device: &rhi::backend::Device,
+        image: rhi::backend::TextureHandle,
+        mip_levels: u32,
+        width: u32,
+        band_rows: u32,
+        label: &str,
+    ) -> Result<Self, String> {
+        let bytes: usize = (0..mip_levels)
+            .map(|level| rgba_len(width >> level, band_rows >> level))
+            .sum();
+        let staging = rhi::backend::Buffer::try_dedicated(
+            device,
+            label,
+            bytes as u64,
+            rhi::BufferUsages::COPY_SRC,
+            rhi::MemoryLocation::Host,
+        )?;
+        Ok(Self {
+            staging,
+            image,
+            width,
+            mip_levels,
+            started: false,
+        })
+    }
+
+    /// Uploads the band of level-0 rows starting at `first_row`: `levels[l]`
+    /// is level `l`'s rows from `first_row >> l`, its whole width, as many
+    /// as it holds. Bands come top to bottom.
+    pub fn upload(
+        &mut self,
+        device: &rhi::backend::Device,
+        first_row: u32,
+        levels: &[Vec<u8>],
+    ) -> Result<(), String> {
+        debug_assert_eq!(levels.len(), self.mip_levels as usize);
+        let mut copies = Vec::with_capacity(levels.len());
+        let mut offset = 0;
+        for (level, pixels) in (0..).zip(levels) {
+            let width = self.width >> level;
+            let rows = (pixels.len() / rgba_len(width, 1)) as u32;
+            if rows == 0 {
+                continue;
+            }
+            self.staging.write_at(offset, pixels);
+            copies.push(rhi::TexelCopy {
+                buffer_offset: offset as u64,
+                mip_level: level,
+                layer: 0,
+                origin: [0, first_row >> level],
+                width,
+                height: rows,
+            });
+            offset += pixels.len();
+        }
+        let range = rhi::TextureRange {
+            mips: self.mip_levels,
+            ..rhi::TextureRange::BASE
+        };
+        let from = if std::mem::replace(&mut self.started, true) {
+            rhi::TextureUse::ShaderRead
+        } else {
+            rhi::TextureUse::Undefined
+        };
+        let image = self.image;
+        let transition = |from, to| rhi::backend::TextureTransition {
+            texture: image,
+            range,
+            from,
+            to,
+        };
+        device.try_submit(|encoder| {
+            encoder.transition_textures(&[transition(from, rhi::TextureUse::CopyDst)]);
+            if !copies.is_empty() {
+                encoder.copy_buffer_to_texture(self.staging.handle(), image, &copies);
+            }
+            encoder.transition_textures(&[transition(
+                rhi::TextureUse::CopyDst,
+                rhi::TextureUse::ShaderRead,
+            )]);
+        })
+    }
+
+    pub fn destroy(self, device: &rhi::backend::Device) {
+        self.staging.destroy(device);
+    }
+}
+
 /// Base level copies of `layers` layers, each `layer_bytes` after the last.
 pub fn layer_copies(width: u32, height: u32, layers: u32, layer_bytes: u64) -> Vec<rhi::TexelCopy> {
     (0..layers)
@@ -491,7 +612,21 @@ fn record_image_upload(
 
 #[cfg(test)]
 mod tests {
-    use super::{load_png_reader, rgba_len, rgba_offset};
+    use super::{UPLOAD_BAND_BYTES, level_band_rows, load_png_reader, rgba_len, rgba_offset};
+
+    /// Eternal: a band of every level of a 16384-wide atlas stays within the
+    /// staging budget and starts on a row of the smallest level; a small
+    /// image stages no more rows than it has.
+    #[test]
+    fn level_bands_fit_the_staging_budget() {
+        let rows = level_band_rows(16384, 16384, 5);
+        assert_eq!(rows % 16, 0);
+        let bytes: usize = (0..5).map(|l| rgba_len(16384 >> l, rows >> l)).sum();
+        assert!(bytes <= UPLOAD_BAND_BYTES, "{bytes}");
+        assert!(bytes > UPLOAD_BAND_BYTES / 2, "{bytes}");
+        assert_eq!(level_band_rows(256, 48, 5), 48);
+        assert_eq!(level_band_rows(1 << 24, 64, 1), 1);
+    }
 
     /// A 32768-wide atlas, which the device limit allows, has offsets past
     /// `u32::MAX`.

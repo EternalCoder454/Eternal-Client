@@ -475,7 +475,8 @@ struct SpriteAnimation {
     frames: Vec<(usize, u32)>,
     interpolate: bool,
     /// Each unique frame's levels, level 0 first. Level 0 only until
-    /// `build_mip_chain` cuts a mipped sprite's levels from its strip mips.
+    /// `draw_levels_in_bands` cuts a mipped sprite's levels from its strip
+    /// mips.
     pixels: Vec<Vec<Vec<u8>>>,
 }
 
@@ -1356,7 +1357,6 @@ pub fn atlas_texture_names(render_assets: &BlockRenderAssets) -> (HashSet<&str>,
 /// [`TextureAtlas::build_cpu`]'s output: everything the GPU upload consumes.
 pub struct AtlasCpu {
     pub uv_map: AtlasUVMap,
-    atlas_pixels: Vec<u8>,
     atlas_size: u32,
     /// Eternal: see [`TextureAtlas::height`].
     atlas_height: u32,
@@ -1382,7 +1382,6 @@ impl TextureAtlas {
     pub fn upload(device: &rhi::backend::Device, cpu: AtlasCpu) -> Result<Self, String> {
         let AtlasCpu {
             uv_map,
-            atlas_pixels,
             atlas_size,
             atlas_height,
             mip_level,
@@ -1412,49 +1411,30 @@ impl TextureAtlas {
                 ..util::sampled_texture_desc("atlas_image", atlas_size, atlas_height)
             },
         )?;
-        // Eternal: level 0 goes up and is freed before the smaller levels are
-        // built: they come from the sprites, not from it, and holding it
-        // through the build was half the load's peak on a large atlas.
-        let mut atlas_pixels = atlas_pixels;
-        redraw_level_zero(
-            &mut atlas_pixels,
-            atlas_size,
-            mip_level,
-            &sources,
-            &placements,
-        );
-        util::try_upload_image_level(
+        // Eternal: every level is drawn and uploaded a band of rows at a
+        // time, never whole: a server pack's 16384x16384 atlas held its 1 GB
+        // level 0 from the build to the upload, then its smaller levels and
+        // every sprite's mips at once (a 1.49 GB peak, 0.48 GB settled).
+        let band_rows = util::level_band_rows(atlas_size, atlas_height, mip_levels);
+        let mut bands = util::LevelBands::try_new(
             device,
             texture.handle(),
-            0,
-            &atlas_pixels,
+            mip_levels,
             atlas_size,
-            atlas_height,
+            band_rows,
             "atlas_staging",
         )?;
-        drop(atlas_pixels);
-        let levels = build_mip_chain(
-            Vec::new(),
+        let drawn = draw_levels_in_bands(
             (atlas_size, atlas_height),
             mip_level,
             &mut sources,
             &placements,
             missing,
+            band_rows,
+            |first_row, levels| bands.upload(device, first_row, levels),
         );
-
-        // One staging buffer per level: level 0 alone is what the device
-        // limit sized to fit one allocation.
-        for (level, pixels) in (0..).zip(levels).skip(1) {
-            util::try_upload_image_level(
-                device,
-                texture.handle(),
-                level,
-                &pixels,
-                atlas_size >> level,
-                atlas_height >> level,
-                "atlas_staging",
-            )?;
-        }
+        bands.destroy(device);
+        drawn?;
 
         // Eternal: with Video Settings' Anisotropic Filtering, which only
         // mipped sheets use.
@@ -1752,8 +1732,9 @@ impl TextureAtlas {
         }
     }
 
-    /// The CPU half of [`Self::build`]: loads and packs every sprite into the
-    /// level-0 atlas pixels and UV map, with no GPU work.
+    /// The CPU half of [`Self::build`]: loads and packs every sprite and
+    /// makes the UV map, with no GPU work. Eternal: the atlas's pixels are
+    /// drawn by [`Self::upload`], a band at a time.
     pub fn build_cpu(
         inputs: &AtlasInputs,
         texture_names: &HashSet<&str>,
@@ -1826,17 +1807,8 @@ impl TextureAtlas {
             .map(|(&(s, pad), &placement)| (s.name.clone(), inset(placement, pad)))
             .collect();
 
-        let mut atlas_pixels = vec![0u8; util::rgba_len(atlas_size, atlas_height)];
-        copy_rect_rgba(
-            &missing_tile_rgba(),
-            MISSING_TILE,
-            MISSING_TILE,
-            &mut atlas_pixels,
-            atlas_size,
-            missing,
-            block_pad,
-        );
-
+        // Eternal: the pixels are drawn at upload, a band at a time
+        // (`draw_levels_in_bands`), never as one whole level here.
         let mut regions = HashMap::new();
         let mut sprite_alpha_masks = HashMap::new();
         let mut sprite_pixels = HashMap::new();
@@ -1854,15 +1826,6 @@ impl TextureAtlas {
                     region.opaque = src.opaque;
                     region.translucent = src.translucent;
                     rects.push(region.pixel_rect);
-                    copy_rect_rgba(
-                        &src.data,
-                        src.w,
-                        src.h,
-                        &mut atlas_pixels,
-                        atlas_size,
-                        (*cx, *cy),
-                        src.padding(mip_level),
-                    );
                     if let Some(mask) = &src.alpha_mask {
                         sprite_alpha_masks.insert(src.name.clone(), mask.clone());
                     }
@@ -1939,7 +1902,6 @@ impl TextureAtlas {
         );
         AtlasCpu {
             uv_map,
-            atlas_pixels,
             atlas_size,
             atlas_height,
             mip_level,
@@ -2074,7 +2036,9 @@ fn effective_mip_level(sources: &[Source]) -> u32 {
 
 /// Eternal: each mipped sprite's level 0 as [`build_mip_chain`] would draw
 /// it, from its own image (whose fully transparent texels keep their
-/// colours), so level 0 can go up before the chain is built.
+/// colours). With [`build_mip_chain`], the whole-level drawing that
+/// [`draw_levels_in_bands`] must match byte for byte.
+#[cfg(test)]
 fn redraw_level_zero(
     atlas_pixels: &mut [u8],
     atlas_size: u32,
@@ -2116,6 +2080,9 @@ fn redraw_level_zero(
     }
 }
 
+/// The levels after `atlas_pixels` whole, with each mipped sprite's level 0
+/// drawn over `atlas_pixels` unless it is empty.
+#[cfg(test)]
 fn build_mip_chain(
     atlas_pixels: Vec<u8>,
     (atlas_size, atlas_height): (u32, u32),
@@ -2169,48 +2136,12 @@ fn build_mip_chain(
             Some((i, x, y))
         })
         .collect();
-    type SpriteLevels = (Vec<Vec<u8>>, Option<Vec<Vec<Vec<u8>>>>);
     let built: Vec<SpriteLevels> = {
         use rayon::prelude::*;
         let sources: &[Source] = sources;
-        {
-            jobs.par_iter()
-                .map(|&(i, _, _)| {
-                    let source = &sources[i];
-                    let mip_source = source.mip_source.as_ref().expect("filtered above");
-                    let layout = &mip_source.animation;
-                    let full_mips = generate_rgba_mips(
-                        source.full_data().to_vec(),
-                        mip_source.full_width,
-                        mip_source.full_height,
-                        mip_level,
-                        mip_source.strategy,
-                        mip_source.alpha_cutoff_bias,
-                    );
-                    let frame_levels = |frame| -> Vec<Vec<u8>> {
-                        (0..=mip_level)
-                            .map(|level| {
-                                extract_frame_rgba_at_mip(
-                                    &full_mips[level as usize],
-                                    mip_source.full_width >> level,
-                                    layout,
-                                    frame,
-                                    level,
-                                )
-                            })
-                            .collect()
-                    };
-                    let animation = source.animation.is_some().then(|| {
-                        layout
-                            .unique_frames
-                            .iter()
-                            .map(|&frame| frame_levels(frame))
-                            .collect()
-                    });
-                    (frame_levels(layout.initial_display_frame), animation)
-                })
-                .collect()
-        }
+        jobs.par_iter()
+            .map(|&(i, _, _)| sprite_levels(&sources[i], mip_level))
+            .collect()
     };
     for ((i, x, y), (initial, animation)) in jobs.into_iter().zip(built) {
         let source = &mut sources[i];
@@ -2236,6 +2167,179 @@ fn build_mip_chain(
     }
 
     levels
+}
+
+/// A mipped sprite's first frame shown at every level, level 0 first, and
+/// each unique frame's levels when it animates.
+type SpriteLevels = (Vec<Vec<u8>>, Option<Vec<Vec<Vec<u8>>>>);
+
+/// [`SpriteLevels`] of `source`, which has a [`MipSource`]. Its mips come
+/// from its own image alone, never from its neighbours in the atlas: any
+/// rows of any level can be drawn without the rest.
+fn sprite_levels(source: &Source, mip_level: u32) -> SpriteLevels {
+    let mip_source = source.mip_source.as_ref().expect("a mipped sprite");
+    let layout = &mip_source.animation;
+    let full_mips = generate_rgba_mips(
+        source.full_data().to_vec(),
+        mip_source.full_width,
+        mip_source.full_height,
+        mip_level,
+        mip_source.strategy,
+        mip_source.alpha_cutoff_bias,
+    );
+    let frame_levels = |frame| -> Vec<Vec<u8>> {
+        (0..=mip_level)
+            .map(|level| {
+                extract_frame_rgba_at_mip(
+                    &full_mips[level as usize],
+                    mip_source.full_width >> level,
+                    layout,
+                    frame,
+                    level,
+                )
+            })
+            .collect()
+    };
+    let animation = source.animation.is_some().then(|| {
+        layout
+            .unique_frames
+            .iter()
+            .map(|&frame| frame_levels(frame))
+            .collect()
+    });
+    (frame_levels(layout.initial_display_frame), animation)
+}
+
+/// Eternal: draws every level of the atlas `band_rows` level-0 rows at a
+/// time, top to bottom, and hands each band to `emit(first_row, levels)`:
+/// `levels[l]` holds level `l`'s rows `first_row >> l..end_row >> l`, its
+/// whole width. Each mipped animated sprite's levels go to its animation.
+///
+/// The bytes are those the whole levels had: the missing tile, then every
+/// sprite's own pixels at level 0, then every mipped sprite's levels, each
+/// in `sources`' order (so a sprite overlapping another, which only the
+/// missing tile does past the size cap, covers it as before), over zeros
+/// where nothing is. A sprite's levels are made when a band first reaches
+/// it and dropped after the last, so only the sprites near one band are
+/// held, not every sprite's levels at once.
+fn draw_levels_in_bands(
+    (atlas_size, atlas_height): (u32, u32),
+    mip_level: u32,
+    sources: &mut [Source],
+    placements: &HashMap<String, Option<(u32, u32)>>,
+    missing: (u32, u32),
+    band_rows: u32,
+    mut emit: impl FnMut(u32, &[Vec<u8>]) -> Result<(), String>,
+) -> Result<(), String> {
+    let pad = sprite_padding(mip_level, true);
+    let missing_mips = generate_rgba_mips(
+        missing_tile_rgba(),
+        MISSING_TILE,
+        MISSING_TILE,
+        mip_level,
+        MipmapStrategy::Mean,
+        0.0,
+    );
+    let placed: Vec<(usize, u32, u32)> = sources
+        .iter()
+        .enumerate()
+        .filter_map(|(i, source)| {
+            let &(x, y) = placements.get(source.name.as_str())?.as_ref()?;
+            Some((i, x, y))
+        })
+        .collect();
+    // The rows of `level` a mipped sprite at `y` covers, padding included.
+    let rows = |source: &Source, y: u32, level: u32| {
+        let top = (y >> level) - (pad >> level);
+        (top, top + (source.h >> level) + 2 * (pad >> level))
+    };
+    // Each held sprite's row and levels, by its index in `sources`.
+    let mut held: HashMap<usize, (u32, Vec<Vec<u8>>)> = HashMap::new();
+    let mut first_row = 0;
+    while first_row < atlas_height {
+        let end_row = (first_row + band_rows.max(1)).min(atlas_height);
+        let band = |level: u32| (first_row >> level, end_row >> level);
+        let reached: Vec<(usize, u32)> = placed
+            .iter()
+            .filter(|&&(i, _, y)| {
+                sources[i].mip_source.is_some()
+                    && !held.contains_key(&i)
+                    && (0..=mip_level).any(|level| {
+                        let (top, bottom) = rows(&sources[i], y, level);
+                        let (from, to) = band(level);
+                        top < to && bottom > from
+                    })
+            })
+            .map(|&(i, _, y)| (i, y))
+            .collect();
+        // Made on every core; the order they're drawn in is `placed`'s.
+        let made: Vec<SpriteLevels> = {
+            use rayon::prelude::*;
+            let sources: &[Source] = sources;
+            reached
+                .par_iter()
+                .map(|&(i, _)| sprite_levels(&sources[i], mip_level))
+                .collect()
+        };
+        for ((i, y), (initial, animation)) in reached.into_iter().zip(made) {
+            if let (Some(slot), Some(pixels)) = (&mut sources[i].animation, animation) {
+                slot.pixels = pixels;
+            }
+            held.insert(i, (y, initial));
+        }
+
+        let levels: Vec<Vec<u8>> = (0..=mip_level)
+            .map(|level| {
+                let width = atlas_size >> level;
+                let (from, to) = band(level);
+                let mut pixels = vec![0; util::rgba_len(width, to - from)];
+                let mut draw = |image: &[u8], w: u32, h: u32, (x, y): (u32, u32), pad: u32| {
+                    copy_rect_rgba_rows(image, w, h, &mut pixels, width, from, (x, y), pad);
+                };
+                draw(
+                    &missing_mips[level as usize],
+                    MISSING_TILE >> level,
+                    MISSING_TILE >> level,
+                    (missing.0 >> level, missing.1 >> level),
+                    pad >> level,
+                );
+                if level == 0 {
+                    for &(i, x, y) in &placed {
+                        let source = &sources[i];
+                        draw(
+                            &source.data,
+                            source.w,
+                            source.h,
+                            (x, y),
+                            source.padding(mip_level),
+                        );
+                    }
+                }
+                for &(i, x, y) in &placed {
+                    let Some((_, sprite)) = held.get(&i) else {
+                        continue;
+                    };
+                    let source = &sources[i];
+                    draw(
+                        &sprite[level as usize],
+                        source.w >> level,
+                        source.h >> level,
+                        (x >> level, y >> level),
+                        pad >> level,
+                    );
+                }
+                pixels
+            })
+            .collect();
+        emit(first_row, &levels)?;
+        drop(levels);
+        // Later bands start at this one's end at every level.
+        held.retain(|&i, (y, _)| {
+            (0..=mip_level).any(|level| rows(&sources[i], *y, level).1 > band(level).1)
+        });
+        first_row = end_row;
+    }
+    Ok(())
 }
 
 fn extract_frame_rgba_at_mip(
@@ -2285,15 +2389,46 @@ fn copy_rect_rgba(
     height: u32,
     destination: &mut [u8],
     destination_width: u32,
+    origin: (u32, u32),
+    pad: u32,
+) {
+    copy_rect_rgba_rows(
+        source,
+        width,
+        height,
+        destination,
+        destination_width,
+        0,
+        origin,
+        pad,
+    );
+}
+
+/// Eternal: [`copy_rect_rgba`] into a band of an image: `destination` holds
+/// the image's rows from `first_row`, as many as fit, and only the padded
+/// rect's rows among them are written.
+#[allow(clippy::too_many_arguments)]
+fn copy_rect_rgba_rows(
+    source: &[u8],
+    width: u32,
+    height: u32,
+    destination: &mut [u8],
+    destination_width: u32,
+    first_row: u32,
     (x, y): (u32, u32),
     pad: u32,
 ) {
     let row_bytes = width as usize * 4;
     let pad_bytes = pad as usize * 4;
-    for row in 0..height + 2 * pad {
+    let held_rows = (destination.len() / util::rgba_len(destination_width, 1)) as u32;
+    // Rows of the padded rect, counted from its top.
+    let top = y - pad;
+    let from = first_row.saturating_sub(top);
+    let to = (height + 2 * pad).min((first_row + held_rows).saturating_sub(top));
+    for row in from..to {
         let src_row = row.saturating_sub(pad).min(height - 1) as usize;
         let src = &source[src_row * row_bytes..][..row_bytes];
-        let dst = util::rgba_offset(x - pad, y + row - pad, destination_width);
+        let dst = util::rgba_offset(x - pad, top + row - first_row, destination_width);
         let (left, rest) = destination[dst..][..row_bytes + 2 * pad_bytes].split_at_mut(pad_bytes);
         let (middle, right) = rest.split_at_mut(row_bytes);
         middle.copy_from_slice(src);
@@ -2764,14 +2899,14 @@ mod tests {
             ("red".to_string(), Some((64, 16))),
             ("blue".to_string(), Some((112, 16))),
         ]);
-        let pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
-        let chain = build_mip_chain(
-            pixels,
+        // Bands that end inside the sprites' cells.
+        let chain = banded_levels(
             (SIZE, SIZE),
             MAX_MIP_LEVEL,
             &mut sources,
             &placements,
             (16, 16),
+            24,
         );
 
         assert_eq!(chain.len(), (MAX_MIP_LEVEL + 1) as usize);
@@ -2900,55 +3035,7 @@ mod tests {
     #[test]
     fn mip_chain_bytes_do_not_depend_on_threads() {
         const SIZE: u32 = 512;
-        let make = || {
-            let mut seed = 0x2545_f491_u32;
-            let mut next = move || {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                seed
-            };
-            let mut sources = Vec::new();
-            let mut placements = HashMap::new();
-            for i in 0..48u32 {
-                let (w, h) = if i % 3 == 0 { (32, 32) } else { (16, 16) };
-                let name = format!("s{i}");
-                let frames = if i % 5 == 0 { 4 } else { 1 };
-                let mut source = solid_source(&name, w, h * frames, [0; 4]);
-                source.h = h;
-                let mip = source.mip_source.as_mut().unwrap();
-                for texel in mip.full_data.as_chunks_mut::<4>().0 {
-                    let r = next();
-                    // A mix of opaque, cut-out and clear texels.
-                    let a = if r & 3 == 0 { 0 } else { 255 };
-                    *texel = [(r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8, a];
-                }
-                mip.strategy = [
-                    MipmapStrategy::Mean,
-                    MipmapStrategy::Cutout,
-                    MipmapStrategy::DarkCutout,
-                    MipmapStrategy::Auto,
-                ][(i % 4) as usize];
-                if frames > 1 {
-                    let meta = AnimationMetadata {
-                        width: Some(w),
-                        height: Some(h),
-                        frames: None,
-                        frametime: Some(2),
-                        interpolate: None,
-                    };
-                    let layout =
-                        animation_layout_from_metadata(Some(&meta), w, h * frames).unwrap();
-                    source.animation = SpriteAnimation::new(&mip.full_data, w, &layout);
-                    assert!(source.animation.is_some());
-                    mip.animation = layout;
-                }
-                source.data = extract_frame_rgba(&mip.full_data, w, &mip.animation, 0);
-                placements.insert(name, Some(((i % 8) * 64 + 16, (i / 8) * 64 + 16)));
-                sources.push(source);
-            }
-            (sources, placements)
-        };
+        let make = random_sources;
         let (mut sources, placements) = make();
         let (mut reference_sources, _) = make();
         let pixels = || vec![0; (SIZE * SIZE * 4) as usize];
@@ -2969,8 +3056,13 @@ mod tests {
             (480, 480),
         );
         assert!(chain == reference, "atlas mip levels differ");
+        assert_same_animations(&sources, &reference_sources);
+    }
+
+    /// Every animated sprite's levels are the same in both.
+    fn assert_same_animations(sources: &[Source], reference: &[Source]) {
         let mut animated = 0;
-        for (a, b) in sources.iter().zip(&reference_sources) {
+        for (a, b) in sources.iter().zip(reference) {
             assert_eq!(
                 a.animation.as_ref().map(|x| &x.pixels),
                 b.animation.as_ref().map(|x| &x.pixels),
@@ -2979,7 +3071,168 @@ mod tests {
             );
             animated += usize::from(a.animation.is_some());
         }
-        assert!(animated > 5);
+        assert!(animated > 0);
+    }
+
+    /// 48 mipped sprites in a 512x512 atlas, 64 texels apart, of random
+    /// opaque, cut-out and clear texels, every fifth animated.
+    fn random_sources() -> (Vec<Source>, HashMap<String, Option<(u32, u32)>>) {
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let mut sources = Vec::new();
+        let mut placements = HashMap::new();
+        for i in 0..48u32 {
+            let (w, h) = if i % 3 == 0 { (32, 32) } else { (16, 16) };
+            let name = format!("s{i}");
+            let frames = if i % 5 == 0 { 4 } else { 1 };
+            let mut source = solid_source(&name, w, h * frames, [0; 4]);
+            source.h = h;
+            let mip = source.mip_source.as_mut().unwrap();
+            for texel in mip.full_data.as_chunks_mut::<4>().0 {
+                let r = next();
+                // A mix of opaque, cut-out and clear texels.
+                let a = if r & 3 == 0 { 0 } else { 255 };
+                *texel = [(r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8, a];
+            }
+            mip.strategy = [
+                MipmapStrategy::Mean,
+                MipmapStrategy::Cutout,
+                MipmapStrategy::DarkCutout,
+                MipmapStrategy::Auto,
+            ][(i % 4) as usize];
+            if frames > 1 {
+                let meta = AnimationMetadata {
+                    width: Some(w),
+                    height: Some(h),
+                    frames: None,
+                    frametime: Some(2),
+                    interpolate: None,
+                };
+                let layout = animation_layout_from_metadata(Some(&meta), w, h * frames).unwrap();
+                source.animation = SpriteAnimation::new(&mip.full_data, w, &layout);
+                assert!(source.animation.is_some());
+                mip.animation = layout;
+            }
+            source.data = extract_frame_rgba(&mip.full_data, w, &mip.animation, 0);
+            placements.insert(name, Some(((i % 8) * 64 + 16, (i / 8) * 64 + 16)));
+            sources.push(source);
+        }
+        (sources, placements)
+    }
+
+    /// Eternal: the levels whole, as the atlas drew them before it drew
+    /// bands: level 0 as `build_cpu` drew it with its mipped sprites redrawn,
+    /// then the mip chain.
+    fn whole_levels(
+        (atlas_size, atlas_height): (u32, u32),
+        mip_level: u32,
+        sources: &mut [Source],
+        placements: &HashMap<String, Option<(u32, u32)>>,
+        missing: (u32, u32),
+    ) -> Vec<Vec<u8>> {
+        let mut level_zero = vec![0; util::rgba_len(atlas_size, atlas_height)];
+        copy_rect_rgba(
+            &missing_tile_rgba(),
+            MISSING_TILE,
+            MISSING_TILE,
+            &mut level_zero,
+            atlas_size,
+            missing,
+            sprite_padding(mip_level, true),
+        );
+        for source in sources.iter() {
+            if let Some(Some(origin)) = placements.get(source.name.as_str()) {
+                copy_rect_rgba(
+                    &source.data,
+                    source.w,
+                    source.h,
+                    &mut level_zero,
+                    atlas_size,
+                    *origin,
+                    source.padding(mip_level),
+                );
+            }
+        }
+        redraw_level_zero(&mut level_zero, atlas_size, mip_level, sources, placements);
+        let mut levels = build_mip_chain(
+            Vec::new(),
+            (atlas_size, atlas_height),
+            mip_level,
+            sources,
+            placements,
+            missing,
+        );
+        levels[0] = level_zero;
+        levels
+    }
+
+    /// Eternal: [`draw_levels_in_bands`]' bands of `band_rows` rows, joined
+    /// into whole levels.
+    fn banded_levels(
+        size: (u32, u32),
+        mip_level: u32,
+        sources: &mut [Source],
+        placements: &HashMap<String, Option<(u32, u32)>>,
+        missing: (u32, u32),
+        band_rows: u32,
+    ) -> Vec<Vec<u8>> {
+        let mut levels = vec![Vec::new(); (mip_level + 1) as usize];
+        let mut next_row = 0;
+        draw_levels_in_bands(
+            size,
+            mip_level,
+            sources,
+            placements,
+            missing,
+            band_rows,
+            |first_row, bands| {
+                assert_eq!(first_row, next_row, "bands come top to bottom");
+                next_row += (bands[0].len() / util::rgba_len(size.0, 1)) as u32;
+                for (level, band) in levels.iter_mut().zip(bands) {
+                    level.extend_from_slice(band);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(next_row, size.1, "the bands cover every row");
+        levels
+    }
+
+    /// Eternal: drawn a band at a time, every level (and every animation
+    /// frame's levels) has the bytes it had drawn whole, whatever the band:
+    /// one row, one ending inside the sprites, or the whole atlas.
+    #[test]
+    fn levels_drawn_in_bands_match_the_whole_levels() {
+        const SIZE: u32 = 512;
+        let (mut reference_sources, placements) = random_sources();
+        let reference = whole_levels(
+            (SIZE, SIZE),
+            MAX_MIP_LEVEL,
+            &mut reference_sources,
+            &placements,
+            (480, 480),
+        );
+        for band_rows in [1, 16, 48, 100, SIZE] {
+            let (mut sources, _) = random_sources();
+            let levels = banded_levels(
+                (SIZE, SIZE),
+                MAX_MIP_LEVEL,
+                &mut sources,
+                &placements,
+                (480, 480),
+                band_rows,
+            );
+            for (level, (a, b)) in levels.iter().zip(&reference).enumerate() {
+                assert!(a == b, "level {level} differs in bands of {band_rows}");
+            }
+            assert_same_animations(&sources, &reference_sources);
+        }
     }
 
     #[test]
@@ -3100,13 +3353,13 @@ mod tests {
         let mip_level = effective_mip_level(std::slice::from_ref(&source));
         assert_eq!(mip_level, 1);
         let placements = HashMap::from([("odd".to_string(), Some((16, 16)))]);
-        let chain = build_mip_chain(
-            vec![0; (SIZE * SIZE * 4) as usize],
+        let chain = banded_levels(
             (SIZE, SIZE),
             mip_level,
             std::slice::from_mut(&mut source),
             &placements,
             (40, 40),
+            6,
         );
         let level_one = &chain[1];
         let level_one_size = SIZE >> 1;
@@ -3428,14 +3681,7 @@ mod tests {
         source.animation = SpriteAnimation::new(&strip, 4, &layout);
         let mut sources = [source];
         let placements = HashMap::from([("anim".to_string(), Some((4, 4)))]);
-        build_mip_chain(
-            vec![0; 64 * 64 * 4],
-            (64, 64),
-            2,
-            &mut sources,
-            &placements,
-            (20, 4),
-        );
+        banded_levels((64, 64), 2, &mut sources, &placements, (20, 4), 8);
 
         let pixels = &sources[0].animation.as_ref().unwrap().pixels;
         assert_eq!(pixels[1].len(), 3);
@@ -3602,11 +3848,11 @@ mod tests {
     /// Eternal: a resource pack's `_n` / `_s` land where their sprite does,
     /// scaled to it; sprites without them read LabPBR's defaults; no files,
     /// no atlases.
-    /// Eternal: level 0 is uploaded before the mip chain is built, so the
-    /// chain must leave it as `build_cpu` drew it, an animation whose first
-    /// frame shown isn't its first image and a cutout sprite included.
+    /// Eternal: a real build's levels drawn in bands are those it drew whole:
+    /// an animation whose first frame shown isn't its first image, a cutout
+    /// sprite, a still one and an unmipped item included.
     #[test]
-    fn the_mip_chain_leaves_level_zero_as_drawn() {
+    fn built_atlas_levels_drawn_in_bands_match_the_whole_levels() {
         let root = test_temp_dir("mip_level_zero");
         let dir = root.join("jar/assets/minecraft/textures/block");
         std::fs::create_dir_all(&dir).unwrap();
@@ -3636,36 +3882,56 @@ mod tests {
         })
         .save(dir.join("stone.png"))
         .unwrap();
+        let item_dir = root.join("jar/assets/minecraft/textures/item");
+        std::fs::create_dir_all(&item_dir).unwrap();
+        image::RgbaImage::from_fn(16, 16, |x, y| {
+            image::Rgba([
+                7,
+                (x * 16) as u8,
+                (y * 16) as u8,
+                if x == y { 0 } else { 255 },
+            ])
+        })
+        .save(item_dir.join("stick.png"))
+        .unwrap();
         let resources = eternal_resources::test_util::test_resources(&[root.join("jar")]);
         let names: HashSet<&str> = [
             "minecraft:block/magma",
             "minecraft:block/oak_leaves",
             "minecraft:block/stone",
+            "minecraft:item/stick",
         ]
         .into();
-        let mut cpu = TextureAtlas::build_cpu(
-            &AtlasInputs::prepare(&resources).unwrap(),
-            &names,
-            &HashSet::new(),
-            None,
+        let inputs = AtlasInputs::prepare(&resources).unwrap();
+        let build = || TextureAtlas::build_cpu(&inputs, &names, &HashSet::new(), None);
+        let mut cpu = build();
+        assert!(cpu.mip_level > 0);
+        assert!(
+            cpu.sources.iter().any(|s| s.mip_source.is_none()
+                && matches!(cpu.placements.get(s.name.as_str()), Some(Some(_)))),
+            "an unmipped sprite is placed"
         );
-        let mut drawn = cpu.atlas_pixels.clone();
-        redraw_level_zero(
-            &mut drawn,
-            cpu.atlas_size,
-            cpu.mip_level,
-            &cpu.sources,
-            &cpu.placements,
-        );
-        let chain = build_mip_chain(
-            cpu.atlas_pixels,
-            (cpu.atlas_size, cpu.atlas_height),
+        let size = (cpu.atlas_size, cpu.atlas_height);
+        let reference = whole_levels(
+            size,
             cpu.mip_level,
             &mut cpu.sources,
             &cpu.placements,
             cpu.missing,
         );
-        assert!(chain[0] == drawn, "the chain changed level 0");
+        for band_rows in [1 << cpu.mip_level, 24, cpu.atlas_height] {
+            let mut banded = build();
+            let levels = banded_levels(
+                size,
+                banded.mip_level,
+                &mut banded.sources,
+                &banded.placements,
+                banded.missing,
+                band_rows,
+            );
+            assert!(levels == reference, "levels differ in bands of {band_rows}");
+            assert_same_animations(&banded.sources, &cpu.sources);
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -3709,10 +3975,6 @@ mod tests {
         // blocks, and every sprite is inside it.
         assert!(cpu.atlas_height <= cpu.atlas_size);
         assert_eq!(cpu.atlas_height % (1 << cpu.mip_level), 0);
-        assert_eq!(
-            cpu.atlas_pixels.len(),
-            util::rgba_len(cpu.atlas_size, cpu.atlas_height)
-        );
         for source in &cpu.sources {
             if let Some(Some((_, y))) = cpu.placements.get(source.name.as_str()) {
                 assert!(y + source.h <= cpu.atlas_height, "{}", source.name);
