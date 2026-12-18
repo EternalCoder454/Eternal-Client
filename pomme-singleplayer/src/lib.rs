@@ -221,7 +221,13 @@ pub fn launch(options: LaunchOptions) -> PendingWorld {
             let cancel = cancel.clone();
             let live = Arc::clone(&live);
             let previews = Arc::clone(&previews);
-            move || drive(options, &cancel, &started, live, &previews)
+            move || {
+                // Eternal: the server and the threads it starts use every
+                // core, not only the performance cores the game's own
+                // threads keep to (`eternal_core::cores`).
+                eternal_core::cores::release_to_all_cores();
+                drive(options, &cancel, &started, live, &previews)
+            }
         })
         .expect("spawning the integrated server thread should not fail");
 

@@ -7,6 +7,7 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
+eternal-core = { path = "../eternal-core" }
 pomme-protocol = { path = "../pomme-protocol" }
 # Eternal: the integrated server's voice chat host.
 pomme-voice = { path = "../pomme-voice" }

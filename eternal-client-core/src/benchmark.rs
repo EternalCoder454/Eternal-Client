@@ -704,9 +704,7 @@ impl ChunkLoadBench {
             mode: self.mode.name().to_owned(),
             gpu: gpu.to_owned(),
             vulkan: vulkan.to_owned(),
-            cpu_threads: std::thread::available_parallelism()
-                .map(|n| n.get() as u32)
-                .unwrap_or(0),
+            cpu_threads: eternal_core::cores::available_parallelism() as u32,
             resolution: [width, height],
             timestamp: iso8601_utc_now(),
             player_pos: self.player_pos,

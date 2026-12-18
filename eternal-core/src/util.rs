@@ -106,7 +106,7 @@ impl JavaRandom {
 /// that waits on the disk: cold file opens wait on it and the virus scanner,
 /// not the CPU.
 pub fn parallel_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
+    let threads = crate::cores::available_parallelism().min(16);
     let chunk = items.len().div_ceil(threads).max(1);
     let f = &f;
     std::thread::scope(|scope| {

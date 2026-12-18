@@ -15,6 +15,20 @@ that measure it. GPU and drawing work is in [rendering.md](rendering.md) and
 
 ## CPU work
 
+- **Performance cores on hybrid CPUs** (2026-12-18, `eternal-core/src/cores.rs`):
+  on Linux, when the kernel lists performance cores
+  (`/sys/devices/cpu_core/cpus`, Intel's P-cores), the game starts on them
+  first thing in `main`, so its threads stay there; the scheduler kept
+  moving the main thread onto E-cores. Background workers that lower their
+  priority (meshers, distant terrain) and the built-in server go back to
+  every core, and pools are sized from every core
+  (`cores::available_parallelism`). Busy lobby 944 -> 1,925 fps (1% low
+  222 -> 1,222), flying 3,890 -> 5,030; singleplayer standing still at
+  2,400 fps loses about a quarter, where it waits on a compositor left on
+  the E-cores. The log says "Kept on the CPU's performance cores".
+  `ETERNAL_PERF_OFF=core_pin` turns it off. Windows and non-hybrid CPUs:
+  nothing changes.
+
 - **Efficiency pass** (2026-12-13):
   - Release builds use thin LTO with one codegen unit (root `Cargo.toml`),
     as SteelMC's own profile does.

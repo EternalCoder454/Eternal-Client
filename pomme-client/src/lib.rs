@@ -214,6 +214,9 @@ pub fn run(args: LaunchArgs, platform: Platform) {
 
     data_dirs.ensure_game_dir().ok();
     tracing::info!("Installation directory: {}", data_dirs.game_dir.display());
+    if let Some(cpus) = eternal_core::cores::pinned() {
+        tracing::info!("Kept on the CPU's performance cores ({cpus})");
+    }
 
     // A single connection needs only a few async workers; the default runtime
     // spawns one per core and floods them decoding the chunk-load burst,

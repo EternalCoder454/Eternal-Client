@@ -851,10 +851,8 @@ pub fn telemetry_system() -> (String, u64, u64) {
 }
 
 fn with_threads(name: String) -> String {
-    match std::thread::available_parallelism() {
-        Ok(threads) => format!("{name} ({threads} threads)"),
-        Err(_) => name,
-    }
+    let threads = eternal_core::cores::available_parallelism();
+    format!("{name} ({threads} threads)")
 }
 
 /// A `/proc` line's value in KiB, as `Key:   1234 kB`.

@@ -230,7 +230,7 @@ impl Pregen {
     }
 
     fn spawn(&mut self) {
-        let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+        let cores = eternal_core::cores::available_parallelism();
         let count = (cores / THREAD_SHARE).clamp(1, MAX_THREADS);
         for i in 0..count {
             let tasks = self.task_rx.clone();

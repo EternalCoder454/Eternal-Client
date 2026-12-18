@@ -3,6 +3,7 @@
 
 pub mod attribute;
 pub mod components;
+pub mod cores;
 pub mod entity_kinds;
 pub mod mob_effect;
 pub mod shrink;

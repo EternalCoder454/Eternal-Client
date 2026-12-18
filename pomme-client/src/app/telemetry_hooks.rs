@@ -27,7 +27,7 @@ pub fn hardware(renderer: &Renderer, display: [u32; 2], refresh_hz: u32) {
     telemetry::report_hardware(&Hardware {
         os_version: os_version(),
         cpu,
-        cpu_threads: std::thread::available_parallelism().map_or(0, |n| n.get() as u32),
+        cpu_threads: eternal_core::cores::available_parallelism() as u32,
         ram_mb,
         gpu: renderer.gpu_name().to_owned(),
         gpu_vendor: renderer.gpu_vendor().to_owned(),

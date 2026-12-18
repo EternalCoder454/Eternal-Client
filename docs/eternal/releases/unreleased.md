@@ -1,0 +1,2 @@
+- **Much faster on Intel hybrid CPUs under Linux:** the game now keeps to the CPU's performance cores (Linux kept moving it onto the slower efficiency cores). Busy lobbies about twice as fast, with the slowest 1% of frames about five times faster; flying about 30% faster. Background work still uses every core.
+- **Mobs' held items no longer copy the whole item list each frame** (busy lobbies about 10% faster).

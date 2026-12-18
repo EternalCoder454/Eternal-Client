@@ -10,6 +10,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(eternal_rhi::vulkan::PROBE_ARG) {
         std::process::exit(eternal_rhi::vulkan::probe_driver());
     }
+    // Eternal: on a hybrid CPU, the game's threads start on its performance
+    // cores (`eternal_core::cores`), before any are spawned.
+    eternal_core::cores::keep_on_performance_cores();
     // Eternal: the system's Vulkan driver is checked while the game loads
     // (Windows; a driver that fails there may crash the game later).
     eternal_rhi::vulkan::start_system_check();

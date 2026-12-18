@@ -1006,9 +1006,7 @@ impl MeshDispatcher {
         // Half the cores, capped. Too many saturated workers starve the
         // main/render thread during a load burst (frame spikes); the cap trades
         // some load throughput for that.
-        let worker_count = std::thread::available_parallelism()
-            .map(|n| (n.get() / 2).clamp(2, 16))
-            .unwrap_or(2);
+        let worker_count = (eternal_core::cores::available_parallelism() / 2).clamp(2, 16);
         let mut workers = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             let queue = Arc::clone(&queue);
@@ -1639,6 +1637,9 @@ pub fn lower_current_thread_priority() {
     unsafe {
         setpriority(PRIO_PROCESS, 0, NICE);
     }
+    // Eternal: a background worker may use every core, not only the
+    // performance cores the game keeps to (`eternal_core::cores`).
+    eternal_core::cores::release_to_all_cores();
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
