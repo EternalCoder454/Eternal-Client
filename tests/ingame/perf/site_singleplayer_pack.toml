@@ -1,7 +1,7 @@
 # Eternal: a timing run, not a check. The singleplayer benchmark on
 # eterneon.net: a new world from seed 202604 on the built-in server
 # (SteelMC), render distance 16, simulation distance 12, VSync off, no frame
-# limit, standing still at spawn. Run it at 1920x1080 (RES=1920x1080 in
+# limit, standing still above the trees at spawn. Run it at 1920x1080 (RES=1920x1080 in
 # perfbench).
 # Under Complementary Reimagined (a pack the user supplies, git-ignored in
 # fixtures/shaderpacks), its default profile.
@@ -85,6 +85,14 @@ timeout_ms = 300000
 option = { render_distance = 16, vsync = false, max_framerate = 260 }
 
 [[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+# Spawn can be inside a tree: the same spot above the treetops in every run,
+# looking south over the land.
+chat = "/tp @s 0.5 95 0.5 0 15"
+
+[[step]]
 option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
 
 [[step]]
@@ -105,3 +113,13 @@ wait_ms = 5000
 
 [[step]]
 frame_times = { ms = 10000 }
+
+[[step]]
+press = { key = "key.keyboard.f3" }
+
+[[step]]
+# The F3 screen's frame rate and memory, for the site's screenshots.
+wait_ms = 3000
+
+[[step]]
+screenshot = "f3"
