@@ -211,7 +211,8 @@ pub fn download(
             return Err(format!("{url}: checksum mismatch"));
         }
     }
-    std::fs::rename(&part, path).map_err(|e| format!("{}: {e}", path.display()))
+    // Eternal: retried while an antivirus scans the new file (Windows).
+    pomme_dirs::rename_retrying(&part, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// GETs `url` as JSON.

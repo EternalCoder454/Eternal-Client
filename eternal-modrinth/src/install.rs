@@ -159,11 +159,12 @@ fn stream_inner(
 /// Renames `part` over `dest`; Windows can't rename onto a file, so there the
 /// old one goes first.
 fn replace_file(part: &Path, dest: &Path) -> std::io::Result<()> {
-    match std::fs::rename(part, dest) {
+    // Eternal: retried while an antivirus scans the new file (Windows).
+    match pomme_dirs::rename_retrying(part, dest) {
         Ok(()) => Ok(()),
         Err(_) if dest.exists() => {
             std::fs::remove_file(dest)?;
-            std::fs::rename(part, dest)
+            pomme_dirs::rename_retrying(part, dest)
         }
         Err(e) => Err(e),
     }

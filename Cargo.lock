@@ -2017,6 +2017,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tracing",
+ "windows-sys 0.59.0",
  "zip",
 ]
 
@@ -2054,6 +2055,7 @@ version = "0.1.0"
 dependencies = [
  "eternal-http",
  "image",
+ "pomme-dirs",
  "reqwest",
  "serde",
  "serde_json",

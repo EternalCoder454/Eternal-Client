@@ -67,6 +67,8 @@ pub struct ServerProcess {
     /// then is closed at once, so its port alone isn't ready.
     done: Arc<AtomicBool>,
     wait_for_done: bool,
+    /// Eternal: its `.server` folder, where the pid file is.
+    dir: PathBuf,
 }
 
 /// Lines of the server's output kept for errors and the progress line.
@@ -89,6 +91,7 @@ impl ServerProcess {
         };
         let dir = crate::world::server_dir(&spec.world_dir);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        stop_stale(&dir);
         let port = free_port()?;
         prepare(&dir, spec, port)?;
         let mut cmd = command(spec, &dir)?;
@@ -105,6 +108,12 @@ impl ServerProcess {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Could not start the server: {e}"))?;
+        // Eternal: a server the game can't stop (it crashed or was killed)
+        // closes with it on Windows, and is found by the next start
+        // elsewhere; it held the world's session.lock and gigabytes of
+        // memory.
+        close_with_the_game(&child);
+        let _ = std::fs::write(dir.join(PID_FILE), child.id().to_string());
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let done = Arc::new(AtomicBool::new(false));
         for out in [
@@ -162,6 +171,7 @@ impl ServerProcess {
             ready: false,
             done,
             wait_for_done: matches!(spec.kind, ServerKind::Fabric | ServerKind::Paper),
+            dir,
         })
     }
 
@@ -226,8 +236,103 @@ impl Drop for ServerProcess {
         if let Ok(None) = self.child.try_wait() {
             self.stop(Duration::from_secs(20));
         }
+        let _ = std::fs::remove_file(self.dir.join(PID_FILE));
     }
 }
+
+/// Eternal: the running server's process id, in its `.server` folder.
+const PID_FILE: &str = "server.pid";
+
+/// Eternal: a server this world's folder still runs from an earlier game
+/// that crashed or was killed: asked to stop (a Java server saves on
+/// SIGTERM) and waited for, so this start doesn't fail on the world's
+/// session.lock. Only a process whose working directory is this folder
+/// is touched, so a reused process id is left alone.
+#[cfg(target_os = "linux")]
+fn stop_stale(dir: &Path) {
+    let Some(pid) = std::fs::read_to_string(dir.join(PID_FILE))
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+    else {
+        return;
+    };
+    let proc = PathBuf::from(format!("/proc/{pid}"));
+    let ours = std::fs::read_link(proc.join("cwd"))
+        .ok()
+        .zip(std::fs::canonicalize(dir).ok())
+        .is_some_and(|(cwd, dir)| cwd == dir);
+    if !ours {
+        let _ = std::fs::remove_file(dir.join(PID_FILE));
+        return;
+    }
+    tracing::warn!(
+        "A server from an earlier session still runs this world (pid {pid}); stopping it"
+    );
+    let _ = Command::new("kill").arg(pid.to_string()).status();
+    // A zombie has exited (only its parent hasn't collected it yet).
+    let running = || {
+        std::fs::read_to_string(proc.join("stat")).is_ok_and(|stat| {
+            stat.rsplit_once(')')
+                .and_then(|(_, rest)| rest.trim_start().chars().next())
+                .is_some_and(|state| !matches!(state, 'Z' | 'X'))
+        })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while running() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if running() {
+        let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let _ = std::fs::remove_file(dir.join(PID_FILE));
+}
+
+#[cfg(not(target_os = "linux"))]
+fn stop_stale(_dir: &Path) {}
+
+/// Eternal: on Windows the server joins a job that ends when the game's
+/// last handle to it closes, which the system does when the game exits
+/// in any way.
+#[cfg(windows)]
+fn close_with_the_game(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let job = *JOB.get_or_init(|| {
+        // SAFETY: plain Win32 calls on a handle made here and kept for the
+        // game's life (never closed: closing ends the servers).
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            job as usize
+        }
+    });
+    if job != 0 {
+        // SAFETY: the child's handle is open while `child` lives.
+        unsafe {
+            AssignProcessToJobObject(job as _, child.as_raw_handle() as _);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn close_with_the_game(_child: &Child) {}
 
 /// A free local port.
 fn free_port() -> Result<u16, String> {
@@ -296,18 +401,23 @@ fn command(spec: &LaunchSpec, dir: &Path) -> Result<Command, String> {
                 .arg("-jar")
                 .arg("server.jar")
                 .arg("--nogui");
+            // Eternal: a world name outside ASCII goes only through
+            // `level-name` in server.properties (escaped there), for the same
+            // code page reason: an emoji or a Cyrillic name reached Java as
+            // `?`, which Windows refuses in a path.
+            let world_arg = name.is_ascii().then_some(&name);
             match spec.kind {
                 ServerKind::Paper => {
-                    cmd.arg("--world-container")
-                        .arg(universe)
-                        .arg("--level-name")
-                        .arg(&name);
+                    cmd.arg("--world-container").arg(universe);
+                    if let Some(name) = world_arg {
+                        cmd.arg("--level-name").arg(name);
+                    }
                 }
                 _ => {
-                    cmd.arg("--universe")
-                        .arg(universe)
-                        .arg("--world")
-                        .arg(&name);
+                    cmd.arg("--universe").arg(universe);
+                    if let Some(name) = world_arg {
+                        cmd.arg("--world").arg(name);
+                    }
                 }
             }
             Ok(cmd)
@@ -339,6 +449,26 @@ fn link_or_copy(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", to.display()))
 }
 
+/// Eternal: `text` as Java's `Properties.load` reads it back whatever the
+/// file's encoding: non-ASCII as `\uXXXX` (UTF-16 units), backslashes
+/// doubled.
+fn properties_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            c if c.is_ascii() => out.push(c),
+            c => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Writes the files a first start would otherwise stop on (`eula.txt`) and
 /// the settings this world runs with.
 fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
@@ -350,6 +480,9 @@ fn prepare(dir: &Path, spec: &LaunchSpec, port: u16) -> Result<(), String> {
             let path = dir.join("server.properties");
             let mut p = Properties::parse(&read_kept(&path)?);
             apply_properties(&mut p, spec, port);
+            if let Some(name) = spec.world_dir.file_name() {
+                p.set("level-name", &properties_escape(&name.to_string_lossy()));
+            }
             write("server.properties", &p.to_text())?;
             if let Some((name, uuid)) = spec.player.as_ref().filter(|_| spec.allow_commands) {
                 write("ops.json", &ops_json(name, uuid))?;
@@ -557,6 +690,51 @@ mod tests {
             args.windows(2)
                 .any(|w| w[0] == "-jar" && w[1] == "server.jar")
         );
+    }
+
+    #[test]
+    fn a_world_name_outside_ascii_goes_through_the_properties() {
+        let saves = tempfile::tempdir().unwrap();
+        let world = saves.path().join("Мир 🌍");
+        let dir = crate::world::server_dir(&world);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(world.join("cached.jar"), "jar").unwrap();
+        prepare(&dir, &spec(&world), 41002).unwrap();
+        let p = Properties::parse(&std::fs::read_to_string(dir.join("server.properties")).unwrap());
+        assert_eq!(
+            p.get("level-name"),
+            Some("\\u041c\\u0438\\u0440 \\ud83c\\udf0d")
+        );
+        let cmd = command(&spec(&world), &dir).unwrap();
+        assert!(!cmd.get_args().any(|a| a == "--world"));
+        assert!(cmd.get_args().any(|a| a == "--universe"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_server_of_this_world_is_stopped_and_others_are_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ours = Command::new("sleep")
+            .arg("60")
+            .current_dir(dir.path())
+            .spawn()
+            .unwrap();
+        std::fs::write(dir.path().join(PID_FILE), ours.id().to_string()).unwrap();
+        stop_stale(dir.path());
+        assert!(ours.try_wait().unwrap().is_some() || ours.wait().is_ok());
+        assert!(!dir.path().join(PID_FILE).exists());
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        let mut other = Command::new("sleep")
+            .arg("60")
+            .current_dir(elsewhere.path())
+            .spawn()
+            .unwrap();
+        std::fs::write(dir.path().join(PID_FILE), other.id().to_string()).unwrap();
+        stop_stale(dir.path());
+        assert!(other.try_wait().unwrap().is_none());
+        let _ = other.kill();
+        let _ = other.wait();
     }
 
     #[test]

@@ -57,7 +57,17 @@ pub fn find_or_download(
 ) -> Result<PathBuf, String> {
     let dir = cache.java_dir(major);
     if let Some(java) = find_in(&dir) {
-        return Ok(java);
+        // Eternal: one that no longer runs (an antivirus quarantined a
+        // library, a cleaner took part of the folder) is downloaded again
+        // instead of failing every start.
+        if version_of(&java).is_some() {
+            return Ok(java);
+        }
+        tracing::warn!(
+            "The downloaded Java at {} doesn't run; downloading it again",
+            dir.display()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
     let candidates = std::env::var_os("JAVA_HOME")
         .map(|home| Path::new(&home).join("bin").join(JAVA_EXE))
@@ -101,8 +111,14 @@ pub fn version_of(java: &Path) -> Option<u32> {
 }
 
 /// `openjdk version "25.0.1" 2025-10-21` → 25; `"1.8.0_402"` → 8.
+/// Eternal: from the version line, so a `Picked up JAVA_TOOL_OPTIONS: "…"`
+/// line printed first isn't read as the version.
 pub fn parse_major(text: &str) -> Option<u32> {
-    let quoted = text.split('"').nth(1)?;
+    let line = text
+        .lines()
+        .find(|l| l.contains(" version \""))
+        .unwrap_or(text);
+    let quoted = line.split('"').nth(1)?;
     let mut parts = quoted.split(['.', '_', '-', '+']);
     let first: u32 = parts.next()?.parse().ok()?;
     if first == 1 {
@@ -259,6 +275,12 @@ mod tests {
         assert_eq!(parse_major(r#"java version "1.8.0_402""#), Some(8));
         assert_eq!(parse_major(r#"openjdk version "21" 2023-09-19"#), Some(21));
         assert_eq!(parse_major("garbage"), None);
+        assert_eq!(
+            parse_major(
+                "Picked up JAVA_TOOL_OPTIONS: \"-Dfile.encoding=UTF-8\"\nopenjdk version \"25.0.1\" 2025-10-21"
+            ),
+            Some(25)
+        );
     }
 
     #[test]
