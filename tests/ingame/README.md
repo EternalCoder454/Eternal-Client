@@ -128,6 +128,24 @@ rendering:
 ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers
 ```
 
+## X11 and old CPUs
+
+- **X11:** cage also starts Xwayland, so unsetting `WAYLAND_DISPLAY` inside
+  it runs the client through winit's X11 backend:
+  `cage -- sh -c 'unset WAYLAND_DISPLAY; cargo run -q -p ingame-test -- ...'`
+  (with the variables above).
+- **Old CPUs:** releases target plain x86-64 (SSE2). The AVX2 and BMI2 code
+  in them (zstd, zlib-rs, memchr, aho-corasick, chacha20, sha2, zune-jpeg,
+  aws-lc) is behind each library's own CPU check. To confirm after adding a
+  dependency, list the functions holding such instructions in a release
+  build with symbols (`target/release/pomme-client`):
+  `objdump -d --no-show-raw-insn` and group by function the lines whose
+  mnemonic is exactly `vpbroadcast*`, `vperm2i128`, `vpermq`, `vfmadd*`,
+  `shlx`, `rorx`, `pdep`, `bzhi` and the like. Every one should be an
+  `*_avx2`/`*_bmi2` variant. Tested end to end on 2026-12-18: the Windows
+  test VM, started with `CPU_MODEL=Nehalem` (no AVX), ran the game to the
+  menu.
+
 ## Wire fixtures
 
 `just wire-fixtures <version>...` runs `world/join` on each version with
