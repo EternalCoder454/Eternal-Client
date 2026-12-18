@@ -193,6 +193,33 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   the owner's to deploy from `docs/eternal/TELEMETRY_SERVER_PROMPT.md`.
 - **Next:** pin the services' proto dependency to a git revision.
 
+## Stability and compatibility (2026-12-18; 0.1.12 and 0.1.13)
+
+The owner moved the focus from frame rate to stability on many machines.
+Done, each with its test or switch:
+- Failure paths you can trigger: `ETERNAL_VK_MINIMAL=1` (the weakest
+  driver limits), `ETERNAL_TEST_MAX_ALLOC_MB`, `ETERNAL_TEST_FAIL_ALLOC`
+  (fail GPU allocations by label), `ETERNAL_TEST_DEVICE_LOST_SECS`,
+  `ETERNAL_VULKAN_DRIVER=cpu` ([tests/ingame/README.md](../../tests/ingame/README.md)).
+- GPU: out of video memory (atlas, distant terrain, shader packs give way
+  with a message), storage buffers within `maxStorageBufferRange`, a lost
+  device saves and closes, no Vulkan loader starts on Mesa's lavapipe.
+- Servers: packets fuzzed per version; values clamped to vanilla's ranges
+  (health, painting size, effect level), Java-style wrapping math, images
+  capped, 30 s read timeout as vanilla's.
+- Packs: every number traced from pack file to a loop or allocation is
+  bounded (variant weights, CTM tiles, animation frames, paletted
+  permutations, sound event chains, fonts, shader pack buffers, dispatches,
+  includes, expression nesting).
+- System: settings recover per key, lock poisoning tolerated, lost audio
+  device reopened, Windows renames retried past antivirus scans; checked on
+  an old CPU without AVX (Nehalem VM), X11 through Xwayland, Windows in a VM
+  on lavapipe.
+
+Left: placed copper golem statues don't draw (models exist, statue poses
+need `tools/model-gen`); full recovery from a lost GPU device (it closes
+cleanly now).
+
 ## What to do next, in order
 
 1. **Pack speed, toward Iris's ~4.2 ms.**
