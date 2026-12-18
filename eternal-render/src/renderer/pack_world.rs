@@ -165,7 +165,7 @@ impl Renderer {
                 night_vision: sky.fog_effects.night_vision,
                 darkness: sky.fog_effects.darkness,
                 screen_brightness: self.lightmap.brightness(),
-                atlas_size: self.atlas.size,
+                atlas_size: [self.atlas.size, self.atlas.height],
                 world: self.pack_world.clone(),
                 cloud_height: attributes.cloud_height, // Eternal:
                 distant: pack_distant,

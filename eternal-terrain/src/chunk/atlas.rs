@@ -224,8 +224,11 @@ pub struct TextureAtlas {
     /// `AtlasRegion::sprite`; the terrain shaders resolve sprite UVs inside it.
     pub sprite_rects: rhi::backend::Buffer,
     pub uv_map: AtlasUVMap,
-    /// Width and height, in texels.
+    /// Width, in texels.
     pub size: u32,
+    /// Eternal: height, in texels: only the rows sprites were packed into,
+    /// where vanilla keeps the atlas square.
+    pub height: u32,
     mip_levels: u32,
     animated: Vec<AnimatedSprite>,
     /// A tick ran since the last upload; vanilla only draws after a tick.
@@ -263,7 +266,7 @@ fn pbr_atlases(
     inputs: &AtlasInputs,
     sources: &[Source],
     placements: &HashMap<String, Option<(u32, u32)>>,
-    atlas_size: u32,
+    (atlas_size, atlas_height): (u32, u32),
     mip_level: u32,
 ) -> Option<Box<[Vec<u8>; 2]>> {
     let mut images: Option<Box<[Vec<u8>; 2]>> = None;
@@ -281,7 +284,9 @@ fn pbr_atlases(
                 continue;
             };
             let images = images.get_or_insert_with(|| {
-                Box::new(PBR_DEFAULTS.map(|texel| texel.repeat((atlas_size * atlas_size) as usize)))
+                Box::new(
+                    PBR_DEFAULTS.map(|texel| texel.repeat((atlas_size * atlas_height) as usize)),
+                )
             });
             // The first frame, scaled to the sprite's size (packs often ship
             // these at a higher resolution).
@@ -1042,6 +1047,8 @@ pub struct AtlasCpu {
     pub uv_map: AtlasUVMap,
     atlas_pixels: Vec<u8>,
     atlas_size: u32,
+    /// Eternal: see [`TextureAtlas::height`].
+    atlas_height: u32,
     mip_level: u32,
     sources: Vec<Source>,
     placements: HashMap<String, Option<(u32, u32)>>,
@@ -1063,6 +1070,7 @@ impl TextureAtlas {
             uv_map,
             atlas_pixels,
             atlas_size,
+            atlas_height,
             mip_level,
             mut sources,
             placements,
@@ -1078,7 +1086,7 @@ impl TextureAtlas {
                 for (label, pixels) in [("atlas_normals", normal), ("atlas_specular", specular)] {
                     let texture = rhi::backend::Texture::try_new(
                         device,
-                        &util::sampled_texture_desc(label, atlas_size, atlas_size),
+                        &util::sampled_texture_desc(label, atlas_size, atlas_height),
                     )?;
                     util::try_upload_image_level(
                         device,
@@ -1086,7 +1094,7 @@ impl TextureAtlas {
                         0,
                         &pixels,
                         atlas_size,
-                        atlas_size,
+                        atlas_height,
                         "atlas_pbr_staging",
                     )?;
                     textures.push(texture);
@@ -1108,7 +1116,7 @@ impl TextureAtlas {
 
         let levels = build_mip_chain(
             atlas_pixels,
-            atlas_size,
+            (atlas_size, atlas_height),
             mip_level,
             &mut sources,
             &placements,
@@ -1120,20 +1128,19 @@ impl TextureAtlas {
             device,
             &rhi::TextureDesc {
                 mip_levels,
-                ..util::sampled_texture_desc("atlas_image", atlas_size, atlas_size)
+                ..util::sampled_texture_desc("atlas_image", atlas_size, atlas_height)
             },
         )?;
         // One staging buffer per level: level 0 alone is what the device
         // limit sized to fit one allocation.
         for (level, pixels) in (0..).zip(levels) {
-            let size = atlas_size >> level;
             util::try_upload_image_level(
                 device,
                 texture.handle(),
                 level,
                 &pixels,
-                size,
-                size,
+                atlas_size >> level,
+                atlas_height >> level,
                 "atlas_staging",
             )?;
         }
@@ -1207,7 +1214,7 @@ impl TextureAtlas {
         };
 
         tracing::info!(
-            "Atlas built: {atlas_size}x{atlas_size}, mip level {mip_level}, {} regions, {} animated",
+            "Atlas built: {atlas_size}x{atlas_height}, mip level {mip_level}, {} regions, {} animated",
             uv_map.regions.len(),
             animated.len()
         );
@@ -1218,6 +1225,7 @@ impl TextureAtlas {
             sprite_rects,
             uv_map,
             size: atlas_size,
+            height: atlas_height,
             mip_levels,
             animated,
             animation_ticked: false,
@@ -1443,15 +1451,27 @@ impl TextureAtlas {
         // Only an atlas already past its cap loses the missing tile; it then
         // overlaps whatever owns the first cell rather than vanishing.
         let missing = inset(packed[0], block_pad).unwrap_or((block_pad, block_pad));
-        let missing_region =
-            pixel_region(missing.0, missing.1, MISSING_TILE, MISSING_TILE, atlas_size);
+        // Eternal: only the rows the shelves reached, where vanilla keeps the
+        // atlas square: a 16384 atlas filled to 8848 rows is 1 GB smaller in
+        // memory and video memory with its mips. A multiple of the mip
+        // alignment, so every level halves evenly.
+        let atlas_height = packed
+            .iter()
+            .zip(&sizes)
+            .filter_map(|(placement, &(_, h))| placement.map(|(_, y)| y + h))
+            .max()
+            .unwrap_or(0)
+            .next_multiple_of(mip_align)
+            .clamp(mip_align, atlas_size);
+        let size = (atlas_size, atlas_height);
+        let missing_region = pixel_region(missing.0, missing.1, MISSING_TILE, MISSING_TILE, size);
         let placements: HashMap<String, Option<(u32, u32)>> = packed_sources
             .iter()
             .zip(&packed[1..])
             .map(|(&(s, pad), &placement)| (s.name.clone(), inset(placement, pad)))
             .collect();
 
-        let mut atlas_pixels = vec![0u8; util::rgba_len(atlas_size, atlas_size)];
+        let mut atlas_pixels = vec![0u8; util::rgba_len(atlas_size, atlas_height)];
         copy_rect_rgba(
             &missing_tile_rgba(),
             MISSING_TILE,
@@ -1469,7 +1489,7 @@ impl TextureAtlas {
         for src in &sources {
             match placements.get(src.name.as_str()) {
                 Some(Some((cx, cy))) => {
-                    let mut region = pixel_region(*cx, *cy, src.w, src.h, atlas_size);
+                    let mut region = pixel_region(*cx, *cy, src.w, src.h, size);
                     // TODO: an atlas past 8192 sprites needs a wider vertex
                     // sprite field (`SPRITE_BITS`).
                     region.sprite = u16::try_from(rects.len())
@@ -1548,7 +1568,7 @@ impl TextureAtlas {
 
         // Eternal: custom animations of sprites, now they have a place.
         // Eternal: LabPBR atlases, before the colour pixels move on.
-        let pbr = pbr_atlases(inputs, &sources, &placements, atlas_size, mip_level);
+        let pbr = pbr_atlases(inputs, &sources, &placements, size, mip_level);
         let custom_anim = crate::custom_anim::plan_atlas(
             &inputs.custom_anim,
             &|name| {
@@ -1562,6 +1582,7 @@ impl TextureAtlas {
             uv_map,
             atlas_pixels,
             atlas_size,
+            atlas_height,
             mip_level,
             sources,
             placements,
@@ -1668,7 +1689,7 @@ fn effective_mip_level(sources: &[Source]) -> u32 {
 
 fn build_mip_chain(
     atlas_pixels: Vec<u8>,
-    atlas_size: u32,
+    (atlas_size, atlas_height): (u32, u32),
     mip_level: u32,
     sources: &mut [Source],
     placements: &HashMap<String, Option<(u32, u32)>>,
@@ -1678,8 +1699,13 @@ fn build_mip_chain(
     let mut levels = Vec::with_capacity((mip_level + 1) as usize);
     levels.push(atlas_pixels);
     for level in 1..=mip_level {
-        let size = atlas_size >> level;
-        levels.push(vec![0; util::rgba_len(size, size)]);
+        levels.push(vec![
+            0;
+            util::rgba_len(
+                atlas_size >> level,
+                atlas_height >> level
+            )
+        ]);
     }
 
     let missing_mips = generate_rgba_mips(
@@ -2175,12 +2201,12 @@ fn fill_transparent_rgb_with_dark_color(data: &mut [u8], width: u32, height: u32
     }
 }
 
-fn pixel_region(x: u32, y: u32, w: u32, h: u32, atlas_size: u32) -> AtlasRegion {
-    let s = atlas_size as f32;
-    let u_min = x as f32 / s;
-    let v_min = y as f32 / s;
-    let u_max = (x + w) as f32 / s;
-    let v_max = (y + h) as f32 / s;
+fn pixel_region(x: u32, y: u32, w: u32, h: u32, (width, height): (u32, u32)) -> AtlasRegion {
+    let (sw, sh) = (width as f32, height as f32);
+    let u_min = x as f32 / sw;
+    let v_min = y as f32 / sh;
+    let u_max = (x + w) as f32 / sw;
+    let v_max = (y + h) as f32 / sh;
     AtlasRegion {
         // Vanilla maps the complete sprite rectangle. Terrain no longer needs
         // a synthetic inset because it carries the integer rectangle through
@@ -2226,9 +2252,9 @@ mod tests {
         assert_eq!(TextureId::intern("test/region_before_build"), built);
         assert_eq!(built.name(), "test/region_before_build");
 
-        let missing = pixel_region(0, 0, 1, 1, 16);
-        let named = pixel_region(4, 4, 4, 4, 16);
-        let late_named = pixel_region(8, 8, 4, 4, 16);
+        let missing = pixel_region(0, 0, 1, 1, (16, 16));
+        let named = pixel_region(4, 4, 4, 4, (16, 16));
+        let late_named = pixel_region(8, 8, 4, 4, (16, 16));
         let regions = HashMap::from([
             ("test/region_before_build".to_owned(), named),
             ("test/region_after_build".to_owned(), late_named),
@@ -2245,7 +2271,7 @@ mod tests {
 
     #[test]
     fn pixel_region_uses_exact_sprite_bounds() {
-        let region = pixel_region(32, 48, 16, 16, 256);
+        let region = pixel_region(32, 48, 16, 16, (256, 256));
         assert_eq!(region.pixel_rect, [32, 48, 16, 16]);
         assert_eq!(region.u_min, 32.0 / 256.0);
         assert_eq!(region.v_min, 48.0 / 256.0);
@@ -2296,7 +2322,7 @@ mod tests {
         let pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
         let chain = build_mip_chain(
             pixels,
-            SIZE,
+            (SIZE, SIZE),
             MAX_MIP_LEVEL,
             &mut sources,
             &placements,
@@ -2329,7 +2355,7 @@ mod tests {
     /// build.
     fn build_mip_chain_sequential(
         atlas_pixels: Vec<u8>,
-        atlas_size: u32,
+        (atlas_size, atlas_height): (u32, u32),
         mip_level: u32,
         sources: &mut [Source],
         placements: &HashMap<String, Option<(u32, u32)>>,
@@ -2339,8 +2365,13 @@ mod tests {
         let mut levels = Vec::with_capacity((mip_level + 1) as usize);
         levels.push(atlas_pixels);
         for level in 1..=mip_level {
-            let size = atlas_size >> level;
-            levels.push(vec![0; util::rgba_len(size, size)]);
+            levels.push(vec![
+                0;
+                util::rgba_len(
+                    atlas_size >> level,
+                    atlas_height >> level
+                )
+            ]);
         }
 
         let missing_mips = generate_rgba_mips(
@@ -2478,7 +2509,7 @@ mod tests {
         let pixels = || vec![0; (SIZE * SIZE * 4) as usize];
         let chain = build_mip_chain(
             pixels(),
-            SIZE,
+            (SIZE, SIZE),
             MAX_MIP_LEVEL,
             &mut sources,
             &placements,
@@ -2486,7 +2517,7 @@ mod tests {
         );
         let reference = build_mip_chain_sequential(
             pixels(),
-            SIZE,
+            (SIZE, SIZE),
             MAX_MIP_LEVEL,
             &mut reference_sources,
             &placements,
@@ -2626,7 +2657,7 @@ mod tests {
         let placements = HashMap::from([("odd".to_string(), Some((16, 16)))]);
         let chain = build_mip_chain(
             vec![0; (SIZE * SIZE * 4) as usize],
-            SIZE,
+            (SIZE, SIZE),
             mip_level,
             std::slice::from_mut(&mut source),
             &placements,
@@ -2897,7 +2928,7 @@ mod tests {
         let placements = HashMap::from([("anim".to_string(), Some((4, 4)))]);
         build_mip_chain(
             vec![0; 64 * 64 * 4],
-            64,
+            (64, 64),
             2,
             &mut sources,
             &placements,
@@ -3105,6 +3136,19 @@ mod tests {
             &HashSet::new(),
             None,
         );
+        // Eternal: the atlas stops at the rows sprites reach, whole mip
+        // blocks, and every sprite is inside it.
+        assert!(cpu.atlas_height <= cpu.atlas_size);
+        assert_eq!(cpu.atlas_height % (1 << cpu.mip_level), 0);
+        assert_eq!(
+            cpu.atlas_pixels.len(),
+            util::rgba_len(cpu.atlas_size, cpu.atlas_height)
+        );
+        for source in &cpu.sources {
+            if let Some(Some((_, y))) = cpu.placements.get(source.name.as_str()) {
+                assert!(y + source.h <= cpu.atlas_height, "{}", source.name);
+            }
+        }
         let [normal, specular] = *cpu.pbr.expect("atlases");
         let texel = |image: &[u8], name: &str, x: u32, y: u32| {
             let (cx, cy) = cpu.placements[name].unwrap();

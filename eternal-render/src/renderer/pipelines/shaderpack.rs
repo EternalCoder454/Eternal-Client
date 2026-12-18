@@ -379,7 +379,7 @@ pub struct PackFrame {
     pub darkness: f32,
     pub screen_brightness: f32,
     /// The block atlas's width and height, in texels.
-    pub atlas_size: u32,
+    pub atlas_size: [u32; 2],
     pub world: PackWorld,
     /// Eternal: `cloudHeight`, the cloud layer's altitude.
     pub cloud_height: f32,
@@ -2007,7 +2007,12 @@ impl PackRenderer {
             projection: projection.to_cols_array(),
             eye: data.eye.extend(0.0).to_array(),
             anchor: data.anchor.extend(0).to_array(),
-            atlas_size: [data.atlas_size as f32, data.atlas_size as f32, 0.0, 0.0],
+            atlas_size: [
+                data.atlas_size[0] as f32,
+                data.atlas_size[1] as f32,
+                0.0,
+                0.0,
+            ],
             fog: [data.fog[0], data.fog[1], 0.0, 0.0],
             fog_color: data.fog_color.extend(1.0).to_array(),
         };
@@ -3516,7 +3521,10 @@ impl UniformValues {
         set("heldBlockLightValue2", Value::Int(0));
         set(
             "atlasSize",
-            Value::IVec2(IVec2::splat(data.atlas_size as i32)),
+            Value::IVec2(IVec2::new(
+                data.atlas_size[0] as i32,
+                data.atlas_size[1] as i32,
+            )),
         );
         set("gtexture", Value::Int(0));
         set("shadowModelView", Value::Mat4(shadow.model_view));
