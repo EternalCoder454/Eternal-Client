@@ -117,8 +117,9 @@ pub fn low_health_strength(enabled: bool, health: f32, max_health: f32) -> f32 {
         return 0.0;
     }
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    let t = START.get_or_init(Instant::now).elapsed().as_secs_f32();
-    0.4 + 0.3 * (t * std::f32::consts::TAU * 0.9).sin().mul_add(0.5, 0.5)
+    // Eternal: the pulse's phase, in f64, so it stays smooth after days.
+    let phase = (START.get_or_init(Instant::now).elapsed().as_secs_f64() * 0.9).fract() as f32;
+    0.4 + 0.3 * (phase * std::f32::consts::TAU).sin().mul_add(0.5, 0.5)
 }
 
 #[cfg(test)]

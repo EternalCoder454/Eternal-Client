@@ -28,6 +28,7 @@ impl AppCore {
             game.entity_positions.remove(id);
             game.entity_kinds.remove(id);
             game.silent_entities.remove(id);
+            game.server.leashes.remove(id);
             self.audio.stop_entity_sounds(*id);
         }
         game.item_entity_store.remove(ids);

@@ -148,6 +148,12 @@ impl AppCore {
                 }
                 NetworkEvent::DimensionName { name, login } => {
                     if starts_new_level(login, &game.dimension, &name) {
+                        // Eternal: through `remove_entities`, so NPC and
+                        // mannequin skins go with them; dropped wholesale they
+                        // stayed, and after hours the 128-skin cache was full
+                        // and new players drew as Steve.
+                        let ids: Vec<i32> = game.entity_store.living.keys().copied().collect();
+                        self.remove_entities(renderer, game, &ids);
                         game.clear_entities();
                     }
                     game.dimension = name;
@@ -2065,7 +2071,19 @@ impl AppCore {
                     tracing::info!("Server re-entered configuration");
                     game.set_block_tags(None);
                     self.audio.stop_all_sounds();
+                    let ids: Vec<i32> = game.entity_store.living.keys().copied().collect();
+                    self.remove_entities(renderer, game, &ids);
                     game.clear_entities();
+                    // Eternal: a proxy's next server starts a new level:
+                    // the last one's maps (whose ids it reuses), rules,
+                    // spawn and completions don't carry over.
+                    game.maps.clear();
+                    // The connection's MOTD and icon stay.
+                    let motd = game.server.motd.take();
+                    let icon = game.server.icon.take();
+                    game.server = Default::default();
+                    game.server.motd = motd;
+                    game.server.icon = icon;
                     game.action_bar = None;
                     game.waypoints = eternal_game::world::waypoints::WaypointMap::default();
                     // `ServerReconfigScreen` replaces any dialog or pack

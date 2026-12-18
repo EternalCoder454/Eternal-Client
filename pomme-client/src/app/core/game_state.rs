@@ -95,6 +95,8 @@ impl GameState {
         self.entity_kinds.clear();
         self.vehicle_passengers.clear();
         self.silent_entities.clear();
+        // Eternal: a leash names entity ids, which the next level reuses.
+        self.server.leashes.clear();
     }
 
     /// Resets the level for a new dimension, with a mesh dispatcher for its

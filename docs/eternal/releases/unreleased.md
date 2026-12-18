@@ -8,3 +8,4 @@
 - **Resource packs:** if turning on a pack fails partway through loading, the game goes back to the packs you had before (and says so in chat), instead of mixing textures from both.
 - **Typing in Chinese, Japanese or Korean:** the text you're composing with your input method now shows in a box at the bottom left while you type it.
 - **Villager and shop trades:** clicking a trade right after a shop server changed the list of offers (common with shop plugins) no longer crashes the game.
+- **Long sessions and server networks:** shader water and wind, custom mob animations, the world border and the low-health pulse stay smooth after days left open (they used to get choppy); switching servers on a network no longer shows the previous server's map pictures or keeps its leashes, game rules and chat completions; and changing worlds on one server frees the skins of the NPCs you left, so after hours new players no longer turn into Steve.

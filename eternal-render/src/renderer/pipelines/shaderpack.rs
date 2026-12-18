@@ -2162,7 +2162,9 @@ impl PackRenderer {
             self.extent,
             Timing {
                 frame_counter: self.frame_counter,
-                time_counter: self.started.elapsed().as_secs_f32() % 3600.0,
+                // Eternal: wrapped in f64; an f32 of the seconds since start
+                // moved in 31 ms steps after 3 days (choppy water and wind).
+                time_counter: (self.started.elapsed().as_secs_f64() % 3600.0) as f32,
                 frame_time,
             },
             eye_brightness_smooth,

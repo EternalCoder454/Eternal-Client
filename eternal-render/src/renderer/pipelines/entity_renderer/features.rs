@@ -893,8 +893,9 @@ fn anim_inputs(info: &EntityRenderInfo) -> Inputs {
     i.set(Param::FrameTime, frame_time);
     i.set(Param::FrameCounter, frame_counter as f32);
     i.set(Param::RotX, info.head_x_rot_deg.to_radians());
-    let ticks = START.get_or_init(Instant::now).elapsed().as_secs_f32() * 20.0;
-    i.set(Param::Time, ticks % 27720.0);
+    // Eternal: wrapped in f64, so it doesn't step after days of play.
+    let ticks = (START.get_or_init(Instant::now).elapsed().as_secs_f64() * 20.0) % 27720.0;
+    i.set(Param::Time, ticks as f32);
     i.set(Param::Health, live.health);
     i.set(Param::MaxHealth, live.max_health);
     i.set(Param::HurtTime, f32::from(live.hurt_time));

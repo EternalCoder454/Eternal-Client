@@ -88,6 +88,12 @@ pub struct MapStore {
 }
 
 impl MapStore {
+    /// Eternal: forgets every map, for a proxy's switch to another server
+    /// (its ids name other pictures); the version keeps counting.
+    pub fn clear(&mut self) {
+        self.maps.clear();
+    }
+
     pub fn get(&self, id: i32) -> Option<&MapData> {
         self.maps.get(&id)
     }

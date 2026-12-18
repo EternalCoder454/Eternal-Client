@@ -141,7 +141,9 @@ impl WorldBorderPipeline {
         border: &BorderRenderState,
         render_distance_blocks: f32,
     ) {
-        let time_secs = self.start_time.elapsed().as_secs_f32();
+        // Eternal: wrapped in f64 to the animation's 3 s, as precise after
+        // days as at the start.
+        let time_secs = (self.start_time.elapsed().as_secs_f64() % 3.0) as f32;
         let cam = *camera.position;
         let radius = f64::from(render_distance_blocks);
 
