@@ -35,6 +35,12 @@ const MAX_COMBINATIONS: usize = 8192;
 /// is composed from its parts, baked once each, when a stack first reaches it.
 const EAGER_COMBINATIONS: usize = 64;
 
+/// Eternal: how many extra copies of parts a definition's combinations may
+/// make before only its default is baked up front. A server pack's base
+/// model under a 66-way select of paints was copied into all 66 meshes, for
+/// hundreds of items: 800 MB of the same geometry.
+const EAGER_DUPLICATED_PARTS: usize = 16;
+
 /// Vanilla `ItemDisplayContext`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DisplayContext {
@@ -434,6 +440,15 @@ impl ItemModelTree {
         &self.parts
     }
 
+    /// Eternal: drops what only baking reads. Each part's `tints` stay as
+    /// parsed JSON until its mesh is prepared; a server pack's thousands of
+    /// parts kept 100 MB of it for the whole session.
+    pub fn release_bake_inputs(&mut self) {
+        for part in &mut self.parts {
+            part.tints = Vec::new();
+        }
+    }
+
     /// Each leaf combination to bake, with its key and parts: the one a
     /// stack with no context reaches under the definition's own key.
     pub fn meshes(&mut self) -> Vec<(String, Vec<ModelPart>)> {
@@ -441,7 +456,11 @@ impl ItemModelTree {
         let mut combinations = self.root.combinations();
         // Only a composite multiplies its children's choices into more
         // combinations than parts; a select's cases bake one mesh each.
-        if combinations.len() > EAGER_COMBINATIONS && combinations.len() > self.parts.len() {
+        let copies: usize = combinations.iter().map(Vec::len).sum();
+        let duplicated = copies.saturating_sub(self.parts.len());
+        if (combinations.len() > EAGER_COMBINATIONS && combinations.len() > self.parts.len())
+            || duplicated > EAGER_DUPLICATED_PARTS
+        {
             self.lazy = true;
             self.keys.insert(default.clone(), self.name.clone());
             let parts = default.iter().map(|&i| self.parts[i].clone()).collect();

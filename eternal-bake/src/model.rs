@@ -893,6 +893,7 @@ pub fn bake_item_models(
             }
             bundle_selections.insert(item_name.to_owned());
         }
+        tree.release_bake_inputs();
         trees.insert(item_name.to_string(), tree);
     }
 
@@ -1015,6 +1016,9 @@ pub fn bake_item_models(
         flat_keys.len(),
         flat_item_textures.len()
     );
+    drop(model_cache);
+    drop(prepared);
+    compact_item_geometry(&mut item_models, &mut lazy_parts);
     BakedItemModels {
         models: item_models,
         generated_textures: flat_item_textures,
@@ -1029,9 +1033,36 @@ pub fn bake_item_models(
     }
 }
 
+/// Eternal: copies the geometry that outlives baking into fresh memory once
+/// the model cache is gone. Baking interleaves each part's quads with every
+/// model file's parsed JSON; when that is freed the quads stay scattered one
+/// or two to an allocator page, and a server pack's 20,000 models kept
+/// 300 MB of such pages resident. The copies fill pages densely and free the
+/// old ones whole.
+fn compact_item_geometry(
+    models: &mut HashMap<String, BakedModel>,
+    lazy_parts: &mut HashMap<String, Vec<Arc<PreparedPart>>>,
+) {
+    for model in models.values_mut() {
+        model.quads = model.quads.to_vec();
+    }
+    models.shrink_to_fit();
+    let mut copied: HashMap<*const PreparedPart, Arc<PreparedPart>> = HashMap::new();
+    for parts in lazy_parts.values_mut() {
+        for part in parts.iter_mut() {
+            let copy = copied
+                .entry(Arc::as_ptr(part))
+                .or_insert_with(|| Arc::new(PreparedPart::clone(part)))
+                .clone();
+            *part = copy;
+        }
+    }
+    lazy_parts.shrink_to_fit();
+}
+
 /// Eternal: one item-model part resolved and baked once (its quads under the
 /// part's own transformation, tint indices its own), for `compose_item`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PreparedPart {
     path: String,
     ground_transform: Mat4,
@@ -1187,6 +1218,18 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
         }
         item_tints.extend(part_tints);
         merged = Some(match merged.take() {
+            // Eternal: room for every part's quads at once; growing by
+            // doubling left up to half of each merged mesh unused.
+            None if parts.len() > 1 => {
+                let total = parts
+                    .iter()
+                    .filter_map(|part| part.baked.as_ref())
+                    .map(|baked| baked.quads.len())
+                    .sum();
+                let mut quads = Vec::with_capacity(total);
+                quads.extend(baked.quads);
+                BakedModel { quads, ..baked }
+            }
             None => baked,
             Some(mut model) => {
                 model.quads.extend(baked.quads);
@@ -2048,6 +2091,9 @@ fn bake_resolved_model(
     if quads.is_empty() {
         return None;
     }
+    // Eternal: kept for the whole session, and a server pack's thousands of
+    // parts left up to half of each list unused after growing it.
+    quads.shrink_to_fit();
 
     Some(BakedModel {
         is_full_cube: check_full_cube(&quads),
