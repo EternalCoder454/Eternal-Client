@@ -330,7 +330,11 @@ pub(super) fn run_ticks(
         {
             state.tick(&c.slots);
         }
-        AppCore::send_client_tick_end(connection);
+        // Eternal: none while the server reconfigures (vanilla has no level
+        // then, so `Minecraft.tick` sends none).
+        if !game.configuring {
+            AppCore::send_client_tick_end(connection);
+        }
         if !core.plugins.is_empty() {
             let mut env = eternal_client_core::plugins::Env {
                 player: Some(crate::app::plugin_hooks::player_info(game)),

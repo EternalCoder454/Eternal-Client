@@ -64,6 +64,7 @@ pub fn read(frame: &[u8]) -> Option<DecodeResult<ConfigFrame>> {
 /// [`read`], with a frame that doesn't decode logged and skipped, as the
 /// connection treats one.
 pub fn read_or_skip(frame: &[u8]) -> Option<ConfigFrame> {
+    super::voice_wire::note_config_frame(frame);
     read(frame)?
         .map_err(|e| tracing::warn!("Skipping malformed packet: {e}"))
         .ok()

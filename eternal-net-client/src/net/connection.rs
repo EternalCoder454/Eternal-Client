@@ -1387,6 +1387,8 @@ async fn game_loop(
                 }
                 let ack = GamePacket::ConfigurationAcknowledged.encode();
                 write_game_frame(&mut conn.writer, translation, ack).await?;
+                // Eternal: the next server announces its own channels.
+                crate::voice::forget_announced();
                 let next = config_sequence(
                     &mut conn,
                     view_distance,

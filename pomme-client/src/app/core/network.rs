@@ -2093,6 +2093,12 @@ impl AppCore {
                     game.pack_prompt = None;
                     game.code_of_conduct = None;
                     game.configuring = true;
+                    // Vanilla `handleConfigurationStart` clears the level and
+                    // its player: nothing is moved or ticked until the next
+                    // server's login, so its anticheat sees no packets from
+                    // the last world.
+                    game.client_loaded = false;
+                    game.level_load = None;
                     game.reset_sleep_for_level_teardown();
                     self.clear_server_ui(game, renderer);
                     self.apply_cursor_grab(window, Some(game));

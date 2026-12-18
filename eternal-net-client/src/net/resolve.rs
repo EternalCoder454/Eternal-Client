@@ -53,10 +53,36 @@ async fn resolve_address(server: &ServerAddr) -> Result<SocketAddr, ResolveError
     // rather than after it, so a server without one (most) costs one DNS
     // round trip, not two.
     let (redirect, direct) = tokio::join!(srv_redirect(server), lookup_ip(server));
+    let key = (server.host.to_ascii_lowercase(), server.port);
+    {
+        let mut names = SRV_NAMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &redirect {
+            Some(r) => names.insert(key, r.clone()),
+            None => names.remove(&key),
+        };
+    }
     match redirect {
         Some(redirect) => lookup_ip(&redirect).await,
         None => direct,
     }
+}
+
+/// Eternal: each typed address's SRV target, for the handshake.
+static SRV_NAMES: LazyLock<std::sync::Mutex<std::collections::HashMap<(String, u16), ServerAddr>>> =
+    LazyLock::new(Default::default);
+
+/// Vanilla `ConnectScreen` and `ServerStatusPinger`: the handshake names
+/// the address after SRV resolution (`ResolvedServerAddress.getHostName`),
+/// not the one typed. Proxies and shared hosts route on that name.
+fn handshake_name(server: &ServerAddr) -> ServerAddr {
+    SRV_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&(server.host.to_ascii_lowercase(), server.port))
+        .cloned()
+        .unwrap_or_else(|| server.clone())
 }
 
 /// `server`'s first A/AAAA record, or the IP it already is.
@@ -323,7 +349,8 @@ pub async fn handshake(
     intent: ClientIntent,
 ) -> Result<Conn, ConnectError> {
     let mut conn = Conn::from_tcp(stream);
-    send_intention(&mut conn, &server.host, server.port, intent)
+    let named = handshake_name(server);
+    send_intention(&mut conn, &named.host, named.port, intent)
         .await
         .map_err(ConnectError::Io)?;
     Ok(conn)
