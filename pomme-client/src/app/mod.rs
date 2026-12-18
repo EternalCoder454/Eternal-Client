@@ -503,15 +503,29 @@ impl App {
                 loading: Some(loading),
             } => {
                 let Loading { boot, window, .. } = *loading;
+                // Eternal: test builds only: stop here, as a GPU driver that
+                // fails late would, to see the game start again on the CPU.
+                #[cfg(feature = "test-harness")]
+                if !eternal_rhi::vulkan::cpu_fallback::forced() {
+                    match std::env::var("ETERNAL_TEST_RENDERER_STOP").as_deref() {
+                        Ok("panic") => panic!("ETERNAL_TEST_RENDERER_STOP=panic"),
+                        // SAFETY: none; a deliberate crash, for the test.
+                        Ok("crash") => unsafe {
+                            std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 1)
+                        },
+                        _ => {}
+                    }
+                }
                 let mut renderer = match Renderer::finish(
                     boot,
                     self.core.font_sources(),
                     &self.core.data_dirs.game_dir,
                 ) {
                     Ok(r) => {
-                        // Eternal: a bundled Vulkan driver got this far, so
-                        // it isn't skipped next time.
-                        eternal_rhi::vulkan::fallback_driver_works();
+                        // Eternal: the Vulkan driver got this far: a bundled
+                        // one isn't skipped next time, and the game no longer
+                        // restarts on the CPU if it stops.
+                        eternal_rhi::vulkan::renderer_ready();
                         r
                     }
                     Err(e) => {
@@ -847,13 +861,18 @@ fn create_window(
 /// renderer there's no window to say it in.
 pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     tracing::error!("Failed to create renderer: {error}");
+    // Eternal: a GPU driver that got a device but not a renderer: the game
+    // starts again drawing on the CPU instead of giving up.
+    if eternal_rhi::vulkan::cpu_fallback::restart() {
+        return;
+    }
     show_error_dialog(&format!(
         "Eternal Client couldn't start its renderer:\n{error}\n\n\
          It needs a graphics card and driver with Vulkan 1.2 support. On \
          Intel integrated graphics that means 6th generation (Skylake) or \
-         newer. Updating the graphics driver may help. It can't run inside \
-         Windows Sandbox or most virtual machines, which have no Vulkan \
-         driver."
+         newer. Updating the graphics driver may help. Where there's no \
+         working driver (Windows Sandbox, most virtual machines) it draws \
+         on the CPU with the lavapipe driver that ships beside it."
     ));
 }
 

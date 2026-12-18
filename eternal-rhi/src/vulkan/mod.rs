@@ -48,6 +48,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 mod context;
+pub mod cpu_fallback;
 // Eternal: vendor-aware memory placement and low-latency pacing.
 pub mod gpu_profile;
 // Eternal: pipelines cached on disk between runs.
@@ -55,7 +56,7 @@ pub mod pipeline_cache;
 mod swapchain;
 
 pub use context::{
-    Context, ContextError, PROBE_ARG, fallback_driver_works, probe_driver, start_system_check,
+    Context, ContextError, PROBE_ARG, probe_driver, renderer_ready, start_system_check,
 };
 pub use swapchain::Swapchain;
 

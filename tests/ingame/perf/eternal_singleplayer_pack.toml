@@ -1,0 +1,42 @@
+# A timing run, not a check: `perf/eternal_singleplayer` under Complementary
+# Reimagined (a pack the user supplies, git-ignored in fixtures/shaderpacks),
+# for the singleplayer-with-shaders comparison against Fabric with Iris.
+pomme_only = true
+save = "fresh"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+option = { render_distance = 12, vsync = false, max_framerate = 260 }
+
+[[step]]
+option = { shader_pack = "ComplementaryReimagined_r5.10.1.zip" }
+
+[[step]]
+expect = { shader_pack = "ready" }
+timeout_ms = 120000
+
+[[step]]
+chat = "/gamemode spectator"
+
+[[step]]
+# The fixture world is superflat (ground at y -61): low over it, looking
+# down across the land, so the frame draws the loaded chunks.
+chat = "/tp @s 0 -45 0 45 25"
+
+[[step]]
+expect = { synced = true }
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 90000
+
+[[step]]
+# Settled terrain can still be finishing light and structure work on the
+# server; let it go quiet so the timing is the steady state.
+wait_ms = 5000
+
+[[step]]
+frame_times = { ms = 6000 }

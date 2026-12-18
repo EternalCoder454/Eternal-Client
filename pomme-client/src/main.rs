@@ -17,6 +17,9 @@ fn main() {
     // only this file (`eternal_client_services::update::set_release`).
     eternal_client_services::update::set_release(option_env!("POMME_RELEASE"));
     pomme_client::install_panic_hook();
+    // Eternal: stopping while a GPU driver starts restarts the game on the
+    // CPU (lavapipe).
+    eternal_rhi::vulkan::cpu_fallback::install();
     pomme_client::run(
         pomme_client::LaunchArgs::parse(),
         pomme_client::Platform { data_root: None },

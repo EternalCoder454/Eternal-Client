@@ -53,6 +53,10 @@ pub enum ContextError {
     )]
     SystemDriver(String),
 
+    /// Eternal: this run draws on the CPU ([`super::cpu_fallback`]).
+    #[error("drawing on the CPU ({}=cpu)", super::cpu_fallback::CPU_DRIVER_ENV)]
+    CpuOnly,
+
     #[error("allocator error: {0}")]
     Allocator(#[from] pomme_gpu_allocator::AllocationError),
 
@@ -119,11 +123,19 @@ impl Context {
         // NVIDIA's driver failed instance creation with an error, stayed
         // loaded, and crashed the game moments later inside `nvoglv64.dll`
         // while lavapipe ran (2026-12-17).
-        let error = match system_check_result() {
-            Err(why) => ContextError::SystemDriver(why),
+        let cpu_only = super::cpu_fallback::forced();
+        let checked = if cpu_only {
+            Err(None)
+        } else {
+            system_check_result().map_err(Some)
+        };
+        let error = match checked {
+            Err(None) => ContextError::CpuOnly,
+            Err(Some(why)) => ContextError::SystemDriver(why),
             Ok(()) => {
                 #[cfg(vulkan_loaded)]
                 pyronyx::load()?;
+                super::cpu_fallback::starting_on_gpu(true);
                 // Eternal: any failure of the system's driver falls back, not
                 // only a missing one: in Windows Sandbox with a virtual GPU,
                 // NVIDIA's driver makes an instance and then fails at the
@@ -139,6 +151,10 @@ impl Context {
         // that can't run the renderer here gives way to the next.
         let mut last = error;
         for driver in fallback_drivers() {
+            let cpu = is_cpu_driver(&driver);
+            if cpu_only && !cpu {
+                continue;
+            }
             tracing::warn!("{last}; trying the bundled {}", driver.display());
             // A driver can crash the process rather than fail (Dozen does
             // in Windows Sandbox), and a crash can't be caught: the game
@@ -169,6 +185,8 @@ impl Context {
             // driver can pass the check and still crash on a shader.
             let _ = std::fs::write(untested(&driver), "");
             *IN_USE.lock().unwrap_or_else(|e| e.into_inner()) = Some(driver.clone());
+            // A GPU driver that stops the game now restarts it on the CPU.
+            super::cpu_fallback::starting_on_gpu(!cpu);
             match Self::create(window) {
                 Ok(context) => return Ok(context),
                 Err(error) => {
@@ -613,12 +631,19 @@ fn untested(driver: &std::path::Path) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("eternal-client-{name}.untested"))
 }
 
-/// Eternal: the renderer is built, so the bundled driver in use (if any)
-/// runs the game: it isn't skipped at the next start.
-pub fn fallback_driver_works() {
+/// Eternal: the renderer is built, so the driver in use runs the game: a
+/// bundled one isn't skipped at the next start, and stopping from now on no
+/// longer restarts the game on the CPU.
+pub fn renderer_ready() {
+    super::cpu_fallback::starting_on_gpu(false);
     if let Some(driver) = IN_USE.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = std::fs::remove_file(untested(&driver));
     }
+}
+
+/// Eternal: lavapipe, the bundled driver that draws on the CPU.
+fn is_cpu_driver(driver: &std::path::Path) -> bool {
+    driver.to_string_lossy().contains("lvp")
 }
 
 /// Eternal: the argument the game runs itself with to check one driver

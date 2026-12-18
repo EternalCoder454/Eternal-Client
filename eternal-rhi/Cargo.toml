@@ -33,7 +33,7 @@ pyronyx = { workspace = true, features = ["loaded"] }
 
 # Eternal: the driver check turns off Windows' crash dialog.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.59", features = ["Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
