@@ -7,6 +7,11 @@ use crate::SAMPLE_RATE;
 /// and returns the sample count.
 pub trait AudioSource: Send {
     fn read(&mut self, out: &mut [i16]) -> usize;
+
+    /// Eternal: false once the device behind it is gone (unplugged).
+    fn connected(&self) -> bool {
+        true
+    }
 }
 
 /// A steady tone.

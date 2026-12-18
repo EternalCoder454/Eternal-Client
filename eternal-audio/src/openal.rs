@@ -489,7 +489,14 @@ impl Context {
 
         let total_sources = query_source_count(&api, device).unwrap_or(30);
         let streaming = ((total_sources as f32).sqrt() as usize).clamp(2, 8);
-        let static_sources = total_sources.saturating_sub(streaming).clamp(8, 255);
+        // Eternal: voice chat's speakers take sources outside both pools; a
+        // full static pool (TNT, redstone) left none for them, and speaking
+        // players starved game sounds. A few are kept back for them.
+        let voice = (total_sources / 16).clamp(2, 16);
+        let static_sources = total_sources
+            .saturating_sub(streaming)
+            .saturating_sub(voice)
+            .clamp(8, 255);
         let inner = Rc::new(ContextInner {
             api,
             device,

@@ -26,17 +26,38 @@ const REFRESH: &str = "Refresh Devices";
 /// Devices OpenAL listed, fetched once and again on Refresh.
 static DEVICES: Mutex<Option<(Vec<String>, Vec<String>)>> = Mutex::new(None);
 
+/// Eternal: a listing is under way on its own thread.
+static LISTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Eternal: listed on a thread; a sound server that doesn't answer (a stuck
+/// PulseAudio or PipeWire) froze the game on opening this page. Empty (the
+/// default device only) until the list arrives.
 fn devices() -> (Vec<String>, Vec<String>) {
-    DEVICES
+    if let Some(devices) = DEVICES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get_or_insert_with(|| {
-            (
-                eternal_audio::voice_capture::input_devices(),
-                eternal_audio::voice_capture::output_devices(),
-            )
-        })
         .clone()
+    {
+        return devices;
+    }
+    if !LISTING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        let spawned = std::thread::Builder::new()
+            .name("Voice devices".into())
+            .spawn(|| {
+                let listed = (
+                    eternal_audio::voice_capture::input_devices(),
+                    eternal_audio::voice_capture::output_devices(),
+                );
+                *DEVICES
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(listed);
+                LISTING.store(false, std::sync::atomic::Ordering::Release);
+            });
+        if spawned.is_err() {
+            LISTING.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+    (Vec::new(), Vec::new())
 }
 
 fn device_name(name: &str) -> String {

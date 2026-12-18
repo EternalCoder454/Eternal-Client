@@ -9,6 +9,8 @@ use pomme_voice::source::AudioSource;
 
 const ALC_CAPTURE_DEVICE_SPECIFIER: c_int = 0x310;
 const ALC_CAPTURE_SAMPLES: c_int = 0x312;
+/// `ALC_EXT_disconnect`.
+const ALC_CONNECTED: c_int = 0x313;
 const ALC_ALL_DEVICES_SPECIFIER: c_int = 0x1013;
 const ALC_DEVICE_SPECIFIER: c_int = 0x1005;
 const AL_FORMAT_MONO16: c_int = 0x1101;
@@ -149,6 +151,14 @@ impl OpenAlCapture {
 }
 
 impl AudioSource for OpenAlCapture {
+    fn connected(&self) -> bool {
+        let mut connected: c_int = 1;
+        // SAFETY: `device` is live and `connected` is one int; a library
+        // without ALC_EXT_disconnect leaves it at 1.
+        unsafe { (self.api.get_integerv)(self.device, ALC_CONNECTED, 1, &mut connected) };
+        connected != 0
+    }
+
     fn read(&mut self, out: &mut [i16]) -> usize {
         let mut available: c_int = 0;
         // SAFETY: `device` is live and `available` is one int.

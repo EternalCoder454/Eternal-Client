@@ -111,17 +111,49 @@ fn open(kind: &SourceKind) -> Result<Box<dyn AudioSource>, String> {
     })
 }
 
-fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
-    let mut source = match open(&kind) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::info!("voice chat: no microphone ({e})");
-            *shared
-                .error
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
-            return;
+/// Eternal: opens the microphone, trying again every 5 s while there is
+/// none (plugged in later) until `stop`; the error shows meanwhile.
+fn open_waiting(
+    kind: &SourceKind,
+    shared: &Shared,
+    stop: &AtomicBool,
+) -> Option<Box<dyn AudioSource>> {
+    let mut logged = false;
+    loop {
+        match open(kind) {
+            Ok(source) => {
+                if logged {
+                    tracing::info!("voice chat: a microphone opened");
+                }
+                *shared
+                    .error
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                return Some(source);
+            }
+            Err(e) => {
+                if !logged {
+                    tracing::info!("voice chat: no microphone ({e}); trying again every 5 seconds");
+                    logged = true;
+                }
+                *shared
+                    .error
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+            }
         }
+        for _ in 0..50 {
+            if stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
+    let Some(mut source) = open_waiting(&kind, shared, stop) else {
+        return;
     };
     let synthetic = !matches!(kind, SourceKind::Device(_));
     let mut tx = match Transmitter::new(codec, Gate::new(Activation::PushToTalk, -50.0)) {
@@ -136,9 +168,32 @@ fn run(kind: SourceKind, codec: Codec, shared: &Shared, stop: &AtomicBool) {
     };
     let mut frame = vec![0i16; FRAME_SAMPLES];
     let mut filled = 0;
+    let mut last_samples = std::time::Instant::now();
     while !stop.load(Ordering::Relaxed) {
         let n = source.read(&mut frame[filled..]);
         filled += n;
+        if n > 0 {
+            last_samples = std::time::Instant::now();
+        } else if !synthetic
+            && last_samples.elapsed() > Duration::from_secs(1)
+            && !source.connected()
+        {
+            // Eternal: an unplugged microphone returned nothing forever.
+            tracing::info!("voice chat: the microphone was disconnected");
+            *shared
+                .error
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some("the microphone was disconnected".to_owned());
+            drop(source);
+            let Some(reopened) = open_waiting(&kind, shared, stop) else {
+                return;
+            };
+            source = reopened;
+            filled = 0;
+            last_samples = std::time::Instant::now();
+            continue;
+        }
         if filled < FRAME_SAMPLES {
             std::thread::sleep(Duration::from_millis(if synthetic { 20 } else { 4 }));
             continue;
