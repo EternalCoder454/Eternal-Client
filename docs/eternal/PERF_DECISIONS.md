@@ -856,6 +856,23 @@ threads was measured and dropped earlier (rayon's workers spin, and a
 around 30 times the work per mob, and the threads are their own pool, so
 a frame never waits behind chunk meshing.
 
+## Shader pack pipelines made on the compile worker (dropped, 2026-12-17)
+
+The idea: build a pack's graphics and compute pipelines on the worker that
+already compiles its GLSL, so switching packs or dimensions has no long
+frame. The patch is in `reverted/pack-pipelines-on-worker.diff`.
+
+Measured first: with the pipeline cache warm, the render-thread part
+(`PackRenderer::with_programs`, Complementary) takes about 24 ms, once per
+pack switch, dimension change or option reload. The patch needed the
+device shared with the worker through an `unsafe` Send wrapper (the
+`Context` owns it inline), a boxed `Context`, and cancellation and join
+paths for jobs no longer wanted: about 2,000 lines for one 24 ms frame at
+a moment that already shows a loading change. Not worth the risk. The
+larger left-over cost the patch found is the 20 or so blocking submits in
+`create_target_mips` and the pack's built-in textures, which could go
+through the frame's own commands instead.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

@@ -1,0 +1,2075 @@
+diff --git a/eternal-render/src/renderer/async_reload.rs b/eternal-render/src/renderer/async_reload.rs
+index 25e67c2d..d8b1ff44 100644
+--- a/eternal-render/src/renderer/async_reload.rs
++++ b/eternal-render/src/renderer/async_reload.rs
+@@ -12,8 +12,8 @@ use eternal_resources::ResourceManager;
+ use eternal_shaderpack::ShaderPack;
+ 
+ use super::pipelines::menu_overlay::PreparedFontAtlas;
+-use super::pipelines::shaderpack::PackPrograms;
+-use super::{PreparedResources, chunk};
++use super::pipelines::shaderpack::{PackPipelines, PackPrograms};
++use super::{PreparedResources, chunk, rhi};
+ 
+ /// What a reload reads from the resource view; owns everything, so it can move
+ /// to another thread.
+@@ -62,23 +62,71 @@ impl ResourceInputs {
+     }
+ }
+ 
+-/// A shader pack's programs for one dimension, compiling on a worker. The
+-/// render thread draws without the pack until it is finished, then makes the
+-/// pipelines from it.
++/// Eternal: the renderer's device, lent to a [`PackCompile`] worker.
++///
++/// The worker only makes Vulkan objects through it, which Vulkan lets
++/// threads do at once (`rhi`'s render pass cache and the pipeline cache lock
++/// themselves); it allocates no bind group and submits nothing, which the
++/// render thread does without locks.
++struct LentDevice(std::ptr::NonNull<rhi::backend::Device>);
++
++// SAFETY: the device is `Sync` (checked below), so a shared reference may
++// move to the worker; [`PackCompile::spawn`]'s caller keeps it alive and in
++// place until the worker is joined.
++unsafe impl Send for LentDevice {}
++
++// The worker reads the device while the render thread uses it.
++const _: () = {
++    const fn sync<T: Sync>() {}
++    sync::<rhi::backend::Device>();
++};
++
++/// A shader pack's programs for one dimension, compiled and made into
++/// pipelines on a worker. The render thread draws without the pack until it
++/// is finished, then adds the targets and bind groups (a few milliseconds,
++/// where making the pipelines there took 50 to 500).
+ pub struct PackCompile {
+     pub dimension: String,
+-    handle: std::thread::JoinHandle<Result<PackPrograms, String>>,
++    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
++    handle: std::thread::JoinHandle<Result<PackPipelines, String>>,
+ }
+ 
+ impl PackCompile {
+-    pub fn spawn(pack: std::sync::Arc<ShaderPack>, dimension: &str) -> Self {
++    /// Starts compiling `pack`'s programs for `dimension`, with `final` made
++    /// for a swapchain of `swapchain_targets`.
++    ///
++    /// # Safety
++    /// `device` must stay alive and at the same address until the job is
++    /// joined ([`Self::join`]), even when it is dropped: the renderer boxes
++    /// its context and joins every job before dropping it
++    /// (`Renderer::reap_pack_jobs`).
++    pub unsafe fn spawn(
++        device: &rhi::backend::Device,
++        pack: std::sync::Arc<ShaderPack>,
++        dimension: &str,
++        swapchain_targets: rhi::backend::PipelineTargets,
++    ) -> Self {
++        let lent = LentDevice(std::ptr::NonNull::from(device));
++        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let flag = std::sync::Arc::clone(&cancelled);
+         let name = dimension.to_owned();
+         let handle = std::thread::Builder::new()
+             .name("shader-pack-compile".to_owned())
+-            .spawn(move || PackPrograms::compile(&pack, &name))
++            .spawn(move || {
++                // The whole wrapper moves in, not just its pointer field.
++                let lent = lent;
++                // SAFETY: see `spawn`'s contract.
++                let device = unsafe { lent.0.as_ref() };
++                let programs = PackPrograms::compile(&pack, &name)?;
++                if flag.load(std::sync::atomic::Ordering::Relaxed) {
++                    return Err("cancelled".to_owned());
++                }
++                PackPipelines::build(device, &pack, programs, &name, swapchain_targets, &flag)
++            })
+             .expect("spawn shader pack compile thread");
+         Self {
+             dimension: dimension.to_owned(),
++            cancelled,
+             handle,
+         }
+     }
+@@ -87,7 +135,14 @@ impl PackCompile {
+         self.handle.is_finished()
+     }
+ 
+-    pub fn join(self) -> Result<PackPrograms, String> {
++    /// Asks the worker to stop between programs: its pipelines won't be
++    /// used.
++    pub fn cancel(&self) {
++        self.cancelled
++            .store(true, std::sync::atomic::Ordering::Relaxed);
++    }
++
++    pub fn join(self) -> Result<PackPipelines, String> {
+         self.handle
+             .join()
+             .unwrap_or_else(|_| Err("the shader compile thread panicked".to_owned()))
+@@ -106,6 +161,7 @@ mod tests {
+         assert_send::<ResourceInputs>();
+         assert_send::<PreparedResources>();
+         assert_send::<PackPrograms>();
++        assert_send::<PackPipelines>();
+         assert_send::<std::sync::Arc<ShaderPack>>();
+     }
+ }
+diff --git a/eternal-render/src/renderer/frame_begin.rs b/eternal-render/src/renderer/frame_begin.rs
+index f5ae3087..8896e111 100644
+--- a/eternal-render/src/renderer/frame_begin.rs
++++ b/eternal-render/src/renderer/frame_begin.rs
+@@ -266,7 +266,7 @@ impl Renderer {
+         let gpu_timer = rhi::backend::GpuTimer::new(&ctx, stamps);
+ 
+         Ok(Self {
+-            ctx,
++            ctx: Box::new(ctx),
+             swapchain: swapchain_state,
+             camera,
+             render_assets,
+@@ -297,6 +297,7 @@ impl Renderer {
+             shader_pack: None,
+             pack_block_states: None,
+             pack_compile: None,
++            pack_jobs_dropped: Vec::new(),
+             shader_pack_selected: None,
+             pack_error: None, // Eternal
+             pack_world: Default::default(),
+diff --git a/eternal-render/src/renderer/mod.rs b/eternal-render/src/renderer/mod.rs
+index ead84335..3117db4b 100644
+--- a/eternal-render/src/renderer/mod.rs
++++ b/eternal-render/src/renderer/mod.rs
+@@ -409,7 +409,9 @@ struct Distant {
+ }
+ 
+ pub struct Renderer {
+-    ctx: rhi::backend::Context,
++    /// Eternal: boxed, so the device stays at one address for the shader
++    /// pack worker that borrows it ([`async_reload::PackCompile::spawn`]).
++    ctx: Box<rhi::backend::Context>,
+     swapchain: rhi::backend::Swapchain,
+     camera: Camera,
+ 
+@@ -504,6 +506,10 @@ pub struct Renderer {
+     )>,
+     /// Eternal: the pack's programs compiling on a worker.
+     pack_compile: Option<async_reload::PackCompile>,
++    /// Eternal: workers for a pack or dimension no longer wanted, cancelled
++    /// and joined once they finish, so what they made is freed
++    /// ([`Self::reap_pack_jobs`]).
++    pack_jobs_dropped: Vec<async_reload::PackCompile>,
+     /// Eternal: the pack's `mc_Entity` per block state and the up-face
+     /// shade ([`Self::set_pack_block_states`]), for each pack renderer built.
+     pack_block_states: Option<Arc<crate::shaderpack::block_ids::PackBlockIds>>,
+@@ -679,6 +685,11 @@ const HEAD_SKIN_ITEM_PREFIX: &str = "player_head#skin:";
+ 
+ impl Drop for Renderer {
+     fn drop(&mut self) {
++        // Eternal: pack workers borrow the device; they finish before it goes.
++        if let Some(job) = self.pack_compile.take() {
++            self.drop_pack_job(job);
++        }
++        self.reap_pack_jobs(true);
+         self.ctx.device.wait_idle();
+         self.retired.destroy_all(&self.ctx.device);
+         self.texture_uploads.destroy(&self.ctx.device);
+diff --git a/eternal-render/src/renderer/pack_world.rs b/eternal-render/src/renderer/pack_world.rs
+index 823143fa..280674c3 100644
+--- a/eternal-render/src/renderer/pack_world.rs
++++ b/eternal-render/src/renderer/pack_world.rs
+@@ -54,6 +54,7 @@ impl Renderer {
+             eternal_game::world::environment::Skybox::End => "minecraft:the_end",
+             eternal_game::world::environment::Skybox::None => "minecraft:the_nether",
+         };
++        self.reap_pack_jobs(false);
+         let Some((files, built)) = &mut self.shader_pack else {
+             return false;
+         };
+@@ -64,18 +65,35 @@ impl Renderer {
+             self.retired.defer(move |device| pack.destroy(device));
+         }
+         if built.is_none() {
+-            // Eternal: the programs compile on a worker; the world draws
+-            // without the pack until they are done.
++            // Eternal: the programs compile, and their pipelines are made,
++            // on a worker; the world draws without the pack until they are
++            // done.
++            let swapchain_targets = self.swapchain.targets();
+             let job = match self.pack_compile.take() {
+                 Some(job) if job.dimension == dimension => job,
+-                _ => async_reload::PackCompile::spawn(Arc::clone(files), dimension),
++                stale => {
++                    if let Some(job) = stale {
++                        job.cancel();
++                        self.pack_jobs_dropped.push(job);
++                    }
++                    // SAFETY: `ctx` is boxed and `Drop` joins the job
++                    // before it goes.
++                    unsafe {
++                        async_reload::PackCompile::spawn(
++                            &self.ctx.device,
++                            Arc::clone(files),
++                            dimension,
++                            swapchain_targets,
++                        )
++                    }
++                }
+             };
+             if !job.is_finished() {
+                 self.pack_compile = Some(job);
+                 return false;
+             }
+-            let programs = match job.join() {
+-                Ok(programs) => programs,
++            let pipelines = match job.join() {
++                Ok(pipelines) => pipelines,
+                 Err(e) => {
+                     tracing::error!("Shader pack {} failed: {e}", files.name);
+                     self.pack_error = Some(e.to_string()); // Eternal
+@@ -83,34 +101,29 @@ impl Renderer {
+                     return false;
+                 }
+             };
++            // Eternal: `final` was made for the swapchain's format when the
++            // job started; one changed since is made again.
++            if pipelines.swapchain_targets() != swapchain_targets {
++                pipelines.destroy(&self.ctx.device);
++                return false;
++            }
+             // Eternal: an atlas built while no pack was selected has no
+             // LabPBR atlases yet; the pack binds them, so they come first.
+             if let Err(e) = self.atlas.ensure_pbr(&self.ctx.device) {
+                 tracing::warn!("LabPBR atlases: {e}");
+             }
+-            match PackRenderer::with_programs(
++            let mut pack = PackRenderer::with_pipelines(
+                 &self.ctx.device,
+                 files,
+-                programs,
+-                dimension,
++                pipelines,
+                 self.swapchain.extent,
+-                self.swapchain.targets(),
+                 &self.atlas,
+                 &self.lightmap,
+-            ) {
+-                Ok(mut pack) => {
+-                    if let Some(states) = &self.pack_block_states {
+-                        pack.write_block_states(&self.ctx.device, states);
+-                    }
+-                    *built = Some(pack);
+-                }
+-                Err(e) => {
+-                    tracing::error!("Shader pack {} failed: {e}", files.name);
+-                    self.pack_error = Some(e.to_string()); // Eternal
+-                    self.shader_pack = None;
+-                    return false;
+-                }
++            );
++            if let Some(states) = &self.pack_block_states {
++                pack.write_block_states(&self.ctx.device, states);
+             }
++            *built = Some(pack);
+         }
+         let Some(mut pack) = self.shader_pack.as_mut().and_then(|(_, p)| p.take()) else {
+             return false;
+@@ -609,4 +622,30 @@ impl Renderer {
+         }
+         true
+     }
++
++    /// Eternal: a pack worker whose pipelines won't be used: it stops at its
++    /// next program and is joined once finished ([`Self::reap_pack_jobs`]),
++    /// as dropping it would leak what it made.
++    pub(super) fn drop_pack_job(&mut self, job: async_reload::PackCompile) {
++        job.cancel();
++        self.pack_jobs_dropped.push(job);
++    }
++
++    /// Eternal: joins the dropped pack workers that are done, or with `wait`
++    /// all of them, and frees what they made. The GPU never used it, so
++    /// nothing is retired.
++    pub(super) fn reap_pack_jobs(&mut self, wait: bool) {
++        if self.pack_jobs_dropped.is_empty() {
++            return;
++        }
++        let (done, running): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pack_jobs_dropped)
++            .into_iter()
++            .partition(|job| wait || job.is_finished());
++        self.pack_jobs_dropped = running;
++        for job in done {
++            if let Ok(pipelines) = job.join() {
++                pipelines.destroy(&self.ctx.device);
++            }
++        }
++    }
+ }
+diff --git a/eternal-render/src/renderer/pipelines/shaderpack.rs b/eternal-render/src/renderer/pipelines/shaderpack.rs
+index d1328291..aecb87bc 100644
+--- a/eternal-render/src/renderer/pipelines/shaderpack.rs
++++ b/eternal-render/src/renderer/pipelines/shaderpack.rs
+@@ -473,6 +473,23 @@ impl Program {
+     fn destroy_sampler_sets(&mut self, device: &rhi::backend::Device) {
+         util::destroy_bind_groups(device, self.sampler_sets.drain(..).map(|(_, set)| set));
+     }
++
++    fn destroy(mut self, device: &rhi::backend::Device) {
++        self.pipeline.destroy(device);
++        if let Some(variant) = self.variant {
++            variant.destroy(device);
++        }
++        if let Some((pre, main)) = self.cutout {
++            pre.destroy(device);
++            main.destroy(device);
++        }
++        self.layout.destroy(device);
++        util::destroy_buffers(device, &mut self.uniform_buffers);
++        util::destroy_bind_groups(device, self.uniform_sets.drain(..));
++        self.destroy_sampler_sets(device);
++        self.uniform_layout.destroy(device);
++        self.sampler_layout.destroy(device);
++    }
+ }
+ 
+ /// Eternal: frames an arena's set may go unbound before it's freed, well
+@@ -493,6 +510,18 @@ struct ComputeProgram {
+     custom_slots: Option<Vec<Option<u32>>>,
+ }
+ 
++impl ComputeProgram {
++    fn destroy(mut self, device: &rhi::backend::Device) {
++        self.pipeline.destroy(device);
++        self.layout.destroy(device);
++        util::destroy_buffers(device, &mut self.uniform_buffers);
++        util::destroy_bind_groups(device, self.uniform_sets);
++        util::destroy_bind_groups(device, self.sampler_sets.into_iter().map(|(_, s)| s));
++        self.uniform_layout.destroy(device);
++        self.sampler_layout.destroy(device);
++    }
++}
++
+ /// Eternal: a program's name without its folder (`world0/deferred1` →
+ /// `deferred1`).
+ fn program_name(path: &str) -> &str {
+@@ -888,52 +917,29 @@ impl PackPrograms {
+     }
+ }
+ 
+-impl PackRenderer {
+-    /// Compiles `pack`'s milestone-1 programs for `dimension` and builds
+-    /// their targets; an error disables the pack.
+-    pub fn new(
+-        device: &rhi::backend::Device,
+-        pack: &ShaderPack,
+-        dimension: &str,
+-        extent: rhi::Extent,
+-        swapchain_targets: rhi::backend::PipelineTargets,
+-        atlas: &TextureAtlas,
+-        lightmap: &Lightmap,
+-    ) -> Result<Self, String> {
+-        let programs = PackPrograms::compile(pack, dimension)?;
+-        Self::with_programs(
+-            device,
+-            pack,
+-            programs,
+-            dimension,
+-            extent,
+-            swapchain_targets,
+-            atlas,
+-            lightmap,
+-        )
+-    }
++/// Eternal: the buffers a pack's programs draw into and read, and their
++/// formats, read from the programs alone: the worker makes the pipelines for
++/// them, and the render thread then makes their textures.
++struct TargetPlan {
++    settings: TargetSettings,
++    /// Every `colortex` a program writes or reads, by index.
++    colortex_formats: BTreeMap<u8, rhi::TextureFormat>,
++    /// Every `shadowcolor` a shadow program writes or any program reads, by
++    /// index; `None` without a shadow program, and so without shadow targets.
++    shadow_formats: Option<BTreeMap<u8, rhi::TextureFormat>>,
++    /// Buffers some full-screen program samples mipmapped.
++    mipmapped: Vec<u8>,
++    /// The buffers a full-screen pass writes, the only ones that flip and so
++    /// need a second texture.
++    flipped: Vec<u8>,
++}
+ 
+-    /// Eternal: [`Self::new`] with the programs already compiled
+-    /// ([`PackPrograms::compile`], pure CPU, so a worker can run it); this is
+-    /// the GPU half and runs on the render thread.
+-    #[allow(clippy::too_many_arguments)]
+-    pub fn with_programs(
+-        device: &rhi::backend::Device,
+-        pack: &ShaderPack,
+-        programs: PackPrograms,
+-        dimension: &str,
+-        extent: rhi::Extent,
+-        swapchain_targets: rhi::backend::PipelineTargets,
+-        atlas: &TextureAtlas,
+-        lightmap: &Lightmap,
+-    ) -> Result<Self, String> {
+-        let PackPrograms {
+-            shadow_casters,
+-            gbuffers,
+-            full_screen,
+-            final_pass,
+-            compute,
+-        } = programs;
++impl TargetPlan {
++    fn read(
++        gbuffers: &[(PackGeometry, CompiledProgram)],
++        full_screen: &[Vec<CompiledProgram>],
++        final_pass: &CompiledProgram,
++    ) -> Self {
+         // Targets: every buffer a program writes or reads, set up by the
+         // `const` settings across all of them.
+         let mut settings = TargetSettings::default();
+@@ -943,7 +949,7 @@ impl PackRenderer {
+             full_screen
+                 .iter()
+                 .flatten()
+-                .chain([&final_pass])
++                .chain([final_pass])
+                 .map(|c| (None, c)),
+         ) {
+             settings.read(&c.text);
+@@ -980,55 +986,56 @@ impl PackRenderer {
+             .collect();
+         flipped.sort_unstable();
+         flipped.dedup();
+-        let shadow_targets = gbuffers.iter().any(|(g, _)| g.shadow()).then(|| {
+-            let size = settings.shadow.resolution.clamp(1, device.max_texture_size);
+-            let extent = rhi::Extent {
+-                width: size,
+-                height: size,
+-            };
+-            let shadowcolor = &settings.shadowcolor;
+-            ShadowTargets {
+-                extent,
+-                depth: create_depth(device, extent),
+-                depth_opaque: create_depth(device, extent),
+-                colors: used_shadow
+-                    .iter()
+-                    .map(|&i| {
+-                        let format = buffer_format(shadowcolor.formats.get(&i).map(String::as_str));
+-                        let color = ShadowColor {
+-                            texture: create_color(device, extent, format, false),
+-                            format,
+-                            clear: buffer_clear(shadowcolor, i, Clear::Color([1.0; 4])),
+-                        };
+-                        (i, color)
+-                    })
+-                    .collect(),
+-                frame_buffers: create_frame_buffers(device),
+-            }
++        let colortex_formats = used
++            .into_iter()
++            .filter(|&i| (i as usize) < BUFFERS)
++            .map(|index| {
++                let format = settings.colortex.formats.get(&index).map(String::as_str);
++                (index, buffer_format(format))
++            })
++            .collect();
++        let shadow_formats = gbuffers.iter().any(|(g, _)| g.shadow()).then(|| {
++            used_shadow
++                .iter()
++                .map(|&i| {
++                    let format = settings.shadowcolor.formats.get(&i).map(String::as_str);
++                    (i, buffer_format(format))
++                })
++                .collect()
+         });
++        Self {
++            settings,
++            colortex_formats,
++            shadow_formats,
++            mipmapped,
++            flipped,
++        }
++    }
++}
+ 
+-        let nearest = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
+-        let linear = rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR);
+-        let linear_mipped =
+-            rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR.with_mips(16));
+-        // Eternal: read before `this` is built.
+-        let custom_textures = pack.custom_textures();
+-        let compare = |desc| {
+-            rhi::backend::create_sampler(
+-                device,
+-                &rhi::SamplerDesc {
+-                    compare: Some(rhi::CompareFunction::LessEqual),
+-                    ..desc
+-                },
+-            )
+-        };
+-        let shadow = compare(rhi::SamplerDesc::LINEAR);
+-        let shadow_nearest = compare(rhi::SamplerDesc::NEAREST);
+-        let empty_layout = rhi::backend::create_bind_group_layout(device, &[]);
+-        let empty_group = device.create_bind_group(empty_layout, &[]);
++/// Eternal: the bind group layouts the programs' pipeline layouts are made
++/// from, made with the pipelines on the worker; the pack renderer then owns
++/// them.
++struct PackLayouts {
++    empty: rhi::backend::BindGroupLayout,
++    distant: rhi::backend::BindGroupLayout,
++    sprite: rhi::backend::BindGroupLayout,
++    albedo: rhi::backend::BindGroupLayout,
++    /// The pack's `image.*` set ([`super::shaderpack_images::PackImages`]).
++    images: rhi::backend::BindGroupLayout,
++    /// The pack's `bufferObject.*` set
++    /// ([`super::shaderpack_images::PackBuffers`]).
++    buffer_objects: rhi::backend::BindGroupLayout,
++    any_images: bool,
++    any_buffers: bool,
++}
++
++impl PackLayouts {
++    fn new(device: &rhi::backend::Device, pack: &ShaderPack) -> Self {
++        let empty = rhi::backend::create_bind_group_layout(device, &[]);
+         // Eternal: distant terrain's quads, models, tints, draw positions and
+         // model atlas, then the chunks' depth the fragments give way to.
+-        let distant_layout = rhi::backend::create_bind_group_layout(
++        let distant = rhi::backend::create_bind_group_layout(
+             device,
+             &[
+                 rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+@@ -1041,7 +1048,7 @@ impl PackRenderer {
+                 rhi::BindGroupLayoutEntry::sampler(rhi::ShaderStages::FRAGMENT),
+             ],
+         );
+-        let sprite_layout = rhi::backend::create_bind_group_layout(
++        let sprite = rhi::backend::create_bind_group_layout(
+             device,
+             &[
+                 rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+@@ -1051,191 +1058,114 @@ impl PackRenderer {
+                 rhi::BindGroupLayoutEntry::storage(rhi::ShaderStages::VERTEX),
+             ],
+         );
+-        let mut block_states = rhi::backend::Buffer::new(
+-            device,
+-            "pack_block_states",
+-            BLOCK_STATES_BYTES,
+-            rhi::BufferUsages::STORAGE,
+-            rhi::MemoryLocation::Host,
+-        );
+-        // Until the game hands over the table: no ids, full shade.
+-        block_states.zero();
+-        block_states.write(bytemuck::bytes_of(&[1.0f32, 0.0, 0.0, 0.0]));
+-        let sprite_rects =
+-            rhi::backend::BindingResource::storage(&atlas.sprite_rects, atlas.sprite_rects_bytes());
+-        let sprite_group = device.create_bind_group(
+-            sprite_layout,
+-            &[
+-                (
+-                    0,
+-                    rhi::backend::BindingResource::storage(
+-                        &atlas.sprite_rects,
+-                        atlas.sprite_rects_bytes(),
+-                    ),
+-                ),
+-                (
+-                    1,
+-                    rhi::backend::BindingResource::storage(&block_states, BLOCK_STATES_BYTES),
+-                ),
+-                // Eternal: no arena: too short for a quad, so `at_midBlock`
+-                // reads zero (moving blocks, before the first arena).
+-                (2, rhi::backend::BindingResource::storage(&block_states, 16)),
+-            ],
+-        );
+-        let albedo_layout = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
+-        let atlas_group = util::create_texture_group(
+-            device,
+-            albedo_layout,
+-            atlas.texture.handle(),
+-            atlas.sampler,
+-        );
+-        let white_texture = create_white(device);
+-        let white_group = util::create_texture_group(
+-            device,
+-            albedo_layout,
+-            white_texture.handle(),
+-            atlas.sampler,
+-        );
+-        let frame_buffers = create_frame_buffers(device);
++        let albedo = rhi::backend::create_bind_group_layout(device, util::FRAGMENT_TEXTURE);
++        // Only the buffers' indices shape the layout, and those don't follow
++        // the screen.
++        let buffer_sizes = pack.buffer_objects(1, 1);
++        Self {
++            empty,
++            distant,
++            sprite,
++            albedo,
++            images: super::shaderpack_images::PackImages::layout(device, &pack.images),
++            buffer_objects: super::shaderpack_images::PackBuffers::layout(device, &buffer_sizes),
++            any_images: !pack.images.is_empty(),
++            any_buffers: super::shaderpack_images::PackBuffers::any_in(&buffer_sizes),
++        }
++    }
++
++    /// Eternal: the layouts after set 3: the images' (set 4) when the pack
++    /// has images or buffers, then the buffers' (set 5) when it has those.
++    fn storage(&self) -> Vec<rhi::backend::BindGroupLayout> {
++        let mut layouts = Vec::new();
++        if self.any_images || self.any_buffers {
++            layouts.push(self.images);
++        }
++        if self.any_buffers {
++            layouts.push(self.buffer_objects);
++        }
++        layouts
++    }
++
++    fn destroy(&self, device: &rhi::backend::Device) {
++        for layout in [
++            self.empty,
++            self.distant,
++            self.sprite,
++            self.albedo,
++            self.images,
++            self.buffer_objects,
++        ] {
++            layout.destroy(device);
++        }
++    }
++}
++
++/// Eternal: a pack's programs for one dimension made into pipelines, with
++/// the layouts they share: the slow half of building a pack (the driver
++/// compiles every program for the GPU, 50 to 500 ms for Complementary), so
++/// the worker that compiled the programs makes it and the world keeps
++/// drawing meanwhile. The render thread adds the targets, buffers, textures
++/// and bind groups ([`PackRenderer::with_pipelines`]).
++pub struct PackPipelines {
++    dimension: String,
++    swapchain_targets: rhi::backend::PipelineTargets,
++    shadow_casters: ShadowCasters,
++    plan: TargetPlan,
++    layouts: PackLayouts,
++    /// The pack's `texture.noise` and `texture.<stage>.<sampler>` images,
++    /// decoded here rather than on the render thread.
++    custom_textures: eternal_shaderpack::custom_textures::CustomTextures,
++    geometry: BTreeMap<PackGeometry, Program>,
++    full_screen: [Vec<Program>; Stage::ALL.len()],
++    final_pass: Option<Program>,
++    compute: BTreeMap<String, Vec<ComputeProgram>>,
++}
+ 
++impl PackPipelines {
++    /// Makes `programs`' pipelines, for a swapchain of `swapchain_targets`.
++    /// Off the render thread this only makes Vulkan objects, which Vulkan
++    /// lets threads make at once (the pipeline cache locks itself): no bind
++    /// group, which the render thread frees from shared pools unlocked, and
++    /// no submit. `cancelled` stops it between programs, for a pack switched
++    /// away from before it was ready.
++    pub fn build(
++        device: &rhi::backend::Device,
++        pack: &ShaderPack,
++        programs: PackPrograms,
++        dimension: &str,
++        swapchain_targets: rhi::backend::PipelineTargets,
++        cancelled: &std::sync::atomic::AtomicBool,
++    ) -> Result<Self, String> {
++        let started = std::time::Instant::now();
++        let PackPrograms {
++            shadow_casters,
++            gbuffers,
++            full_screen,
++            final_pass,
++            compute,
++        } = programs;
++        let plan = TargetPlan::read(&gbuffers, &full_screen, &final_pass);
+         let mut this = Self {
+-            gpu_timer: None, // Eternal:
+             dimension: dimension.to_owned(),
+-            extent,
+             swapchain_targets,
+-            buffers: BTreeMap::new(),
+-            depth: create_depth(device, extent),
+-            depth_opaque: create_depth(device, extent),
+-            dh_depth: None,
+-            distant_depth_wanted: false,
+-            depth_key: next_depth_key(),
+-            distant_sets: Default::default(),
+-            distant_layout,
+-            noise: custom_textures.noise.as_ref().map_or_else(
+-                || create_noise(device),
+-                |i| upload_pack_image(device, "pack_noise", i),
+-            ),
+-            stage_textures: custom_textures
+-                .stages
+-                .iter()
+-                .map(|t| {
+-                    (
+-                        t.stage.clone(),
+-                        t.sampler.clone(),
+-                        upload_pack_image(device, "pack_texture", &t.image),
+-                    )
+-                })
+-                .collect(),
+-            linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
+-            white: white_texture,
+-            zero_volume: create_zero_volume(device),
+-            flat_normal: util::create_sampled_texture(
+-                device,
+-                "pack_flat_normal",
+-                &[127, 127, 255, 255],
+-                1,
+-                1,
+-            ),
+-            black: util::create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
+-            pbr_atlas: atlas.pbr.as_ref().map(|[n, s]| [n.handle(), s.handle()]),
+-            vanilla_clouds: pack.property("clouds").is_none_or(|v| v.trim() != "off"),
+-            images: super::shaderpack_images::PackImages::new(device, &pack.images, extent),
+-            buffer_objects: super::shaderpack_images::PackBuffers::new(
+-                device,
+-                pack.buffer_objects(extent.width, extent.height),
+-            ),
+-            compute: BTreeMap::new(),
+-            setup_done: false,
+-            arena_sets: Default::default(),
+-            sprite_rects,
+-            far_depth: create_far_depth(device),
+-            nearest,
+-            linear,
+-            linear_mipped,
+-            shadow,
+-            shadow_nearest,
+-            frame_buffers,
+-            empty_layout,
+-            empty_group,
+-            sprite_layout,
+-            sprite_group,
+-            block_states: Some(block_states),
+-            albedo_layout,
+-            atlas_group,
+-            white_group,
++            shadow_casters,
++            plan,
++            layouts: PackLayouts::new(device, pack),
++            custom_textures: pack.custom_textures(),
+             geometry: BTreeMap::new(),
+             full_screen: Default::default(),
+             final_pass: None,
+-            lightmap: lightmap.texture(),
+-            shadow_settings: settings.shadow.clone(),
+-            shadow_view_cull: shadow_view_cull(pack.property("shadow.culling")),
+-            shadow_casters,
+-            horizon: pack.property_bool("sky", true),
+-            shadow_targets,
+-            shadow_view_projection: Mat4::IDENTITY,
+-            previous: None,
+-            frame_counter: 0,
+-            started: std::time::Instant::now(),
+-            last_prepare: None,
+-            custom: pack.custom_uniforms.clone(),
+-            eye_brightness_smooth: None,
++            compute: BTreeMap::new(),
+         };
+-
+-        for index in used.into_iter().filter(|&i| (i as usize) < BUFFERS) {
+-            let colortex = &settings.colortex;
+-            let format = buffer_format(colortex.formats.get(&index).map(String::as_str));
+-            let size = BufferSize::parse(buffer_property(pack, "size.buffer", index));
+-            if size != BufferSize::Screen {
+-                tracing::info!("Shader pack buffer colortex{index}: size {size:?}");
+-            }
+-            // Eternal: integer buffers can't be filtered into mips.
+-            let mipped = mipmapped.contains(&index) && !format.is_integer();
+-            let clear = buffer_clear(
+-                colortex,
+-                index,
+-                match index {
+-                    0 => Clear::FogColor,
+-                    1 => Clear::Color([1.0; 4]),
+-                    _ => Clear::Color([0.0; 4]),
+-                },
+-            );
+-            let sides = if flipped.contains(&index) { 2 } else { 1 };
+-            this.buffers.insert(
+-                index,
+-                Buffer {
+-                    textures: (0..sides)
+-                        .map(|_| create_color(device, size.extent(extent), format, mipped))
+-                        .collect(),
+-                    format,
+-                    size,
+-                    mips: if mipped {
+-                        mip_count(size.extent(extent))
+-                    } else {
+-                        1
+-                    },
+-                    current: 0,
+-                    clear,
+-                },
+-            );
+-        }
+-
+-        match this
+-            .build_programs(device, gbuffers, full_screen, final_pass)
+-            .and_then(|()| this.build_compute(device, compute))
+-        {
++        match this.build_programs(device, gbuffers, full_screen, final_pass, cancelled) {
+             Ok(()) => {
++                this.build_compute(device, compute);
+                 tracing::info!(
+-                    "Shader pack programs built; {} KB of SPIR-V and source freed",
++                    "Shader pack {dimension} pipelines made in {} ms; {} KB of SPIR-V and source freed",
++                    started.elapsed().as_millis(),
+                     FREED_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed) / 1024
+                 );
+-                // Eternal: `scale.<program>` for the full-screen programs.
+-                for program in this.full_screen.iter_mut().flatten() {
+-                    let name = program.compiled.path.rsplit('/').next().unwrap_or_default();
+-                    program.scale = program_scale(pack.property(&format!("scale.{name}")));
+-                    if let Some(scale) = program.scale {
+-                        tracing::info!("Shader pack program {name}: scale {scale:?}");
+-                    }
+-                }
+                 Ok(this)
+             }
+             Err(e) => {
+@@ -1245,19 +1175,59 @@ impl PackRenderer {
+         }
+     }
+ 
++    /// The swapchain `final` was made to draw into.
++    pub fn swapchain_targets(&self) -> rhi::backend::PipelineTargets {
++        self.swapchain_targets
++    }
++
++    /// Frees what [`Self::build`] made, for pipelines never handed to a
++    /// [`PackRenderer`]; the GPU never used them, so nothing waits.
++    pub fn destroy(self, device: &rhi::backend::Device) {
++        let Self {
++            layouts,
++            geometry,
++            full_screen,
++            final_pass,
++            compute,
++            ..
++        } = self;
++        for program in full_screen
++            .into_iter()
++            .flatten()
++            .chain(final_pass)
++            .chain(geometry.into_values())
++        {
++            program.destroy(device);
++        }
++        for program in compute.into_values().flatten() {
++            program.destroy(device);
++        }
++        layouts.destroy(device);
++    }
++
+     fn build_programs(
+         &mut self,
+         device: &rhi::backend::Device,
+         gbuffers: Vec<(PackGeometry, CompiledProgram)>,
+         full_screen: [Vec<CompiledProgram>; Stage::ALL.len()],
+         final_pass: CompiledProgram,
++        cancelled: &std::sync::atomic::AtomicBool,
+     ) -> Result<(), String> {
++        let go_on = || {
++            if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
++                Err("cancelled".to_owned())
++            } else {
++                Ok(())
++            }
++        };
+         for (geometry, compiled) in gbuffers {
++            go_on()?;
+             let program = self.program(device, compiled, Some(geometry))?;
+             self.geometry.insert(geometry, program);
+         }
+         for (stage, programs) in full_screen.into_iter().enumerate() {
+             for compiled in programs {
++                go_on()?;
+                 let program = self.program(device, compiled, None)?;
+                 self.full_screen[stage].push(program);
+             }
+@@ -1273,7 +1243,7 @@ impl PackRenderer {
+         &mut self,
+         device: &rhi::backend::Device,
+         compute: Vec<(String, Vec<CompiledCompute>)>,
+-    ) -> Result<(), String> {
++    ) {
+         for (name, programs) in compute {
+             let built: Vec<_> = programs
+                 .into_iter()
+@@ -1284,7 +1254,6 @@ impl PackRenderer {
+                 self.compute.insert(name, built);
+             }
+         }
+-        Ok(())
+     }
+ 
+     fn compute_program(
+@@ -1313,10 +1282,10 @@ impl PackRenderer {
+         let mut sets = vec![
+             uniform_layout,
+             sampler_layout,
+-            self.empty_layout,
+-            self.empty_layout,
++            self.layouts.empty,
++            self.layouts.empty,
+         ];
+-        sets.extend(self.storage_layouts());
++        sets.extend(self.layouts.storage());
+         let layout = rhi::backend::create_pipeline_layout(device, &sets, None);
+         let pipeline = rhi::backend::create_compute_pipeline(
+             device,
+@@ -1324,148 +1293,23 @@ impl PackRenderer {
+             &compiled.path,
+             bytemuck::cast_slice(&compiled.spirv),
+         );
+-        let uniform_size = u64::from(compiled.interface.uniform_size);
+-        let uniform_buffers = util::create_per_frame_host_buffers(
+-            device,
+-            uniform_size,
+-            rhi::BufferUsages::UNIFORM,
+-            "pack_compute_uniforms",
+-        );
+-        let uniform_sets = uniform_buffers
+-            .iter()
+-            .map(|buffer| {
+-                device.create_bind_group(
+-                    uniform_layout,
+-                    &[(
+-                        0,
+-                        rhi::backend::BindingResource::uniform(buffer, uniform_size),
+-                    )],
+-                )
+-            })
+-            .collect();
+         ComputeProgram {
+             pipeline,
+             layout,
+             uniform_layout,
+             sampler_layout,
+-            uniform_buffers,
+-            uniform_sets,
++            // Eternal: made on the render thread, which binds them
++            // ([`attach_compute_uniforms`]).
++            uniform_buffers: Vec::new(),
++            uniform_sets: Vec::new(),
+             sampler_sets: Vec::new(),
+             compiled,
+             custom_slots: None,
+         }
+     }
++}
+ 
+-    /// Eternal: runs the compute programs under `name`, each after what was
+-    /// drawn and stored before it.
+-    fn run_compute(
+-        &mut self,
+-        device: &rhi::backend::Device,
+-        encoder: &rhi::backend::CommandEncoder,
+-        frame: usize,
+-        name: &str,
+-    ) {
+-        let Some(count) = self.compute.get(name).map(Vec::len) else {
+-            return;
+-        };
+-        let stage = name
+-            .trim_end_matches(|c: char| c.is_ascii_digit())
+-            .to_owned();
+-        for i in 0..count {
+-            let p = &self.compute[name][i];
+-            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, None);
+-            let groups = p.compiled.work_groups.count(
+-                p.compiled.local_size,
+-                self.extent.width,
+-                self.extent.height,
+-            );
+-            let storage = self.storage_groups();
+-            let empty = self.empty_group;
+-            let indirect = p
+-                .compiled
+-                .indirect
+-                .and_then(|(index, offset)| Some((self.buffer_objects.buffer(index)?, offset)));
+-            let p = &mut self.compute.get_mut(name).expect("counted")[i];
+-            let layout = p.sampler_layout;
+-            let sampler_set = cached_set(&mut p.sampler_sets, bindings, |bindings| {
+-                device.create_bind_group(layout, bindings)
+-            });
+-            let mut sets = vec![p.uniform_sets[frame], sampler_set, empty, empty];
+-            sets.extend(storage);
+-            // What the passes before drew or stored, read here.
+-            encoder.transition_buffers_many(&[
+-                (rhi::BufferUse::ColorOutput, rhi::BufferUse::AnyShader),
+-                (rhi::BufferUse::AnyShader, rhi::BufferUse::AnyShader),
+-                (rhi::BufferUse::AnyShader, rhi::BufferUse::DrawInput),
+-            ]);
+-            match indirect {
+-                Some((buffer, offset)) => {
+-                    encoder.dispatch_sets_indirect(&p.pipeline, &sets, buffer, offset);
+-                }
+-                None => encoder.dispatch_sets(&p.pipeline, &sets, groups),
+-            }
+-        }
+-        self.images.barrier(encoder);
+-    }
+-
+-    /// Eternal: the compute programs that open a frame: `setup` on the
+-    /// first, `begin` on every one. Called before the shadow pass.
+-    pub fn begin_compute(
+-        &mut self,
+-        device: &rhi::backend::Device,
+-        encoder: &rhi::backend::CommandEncoder,
+-        frame: usize,
+-    ) {
+-        self.prune_arena_sets(device);
+-        if self.compute.is_empty() {
+-            return;
+-        }
+-        if !std::mem::replace(&mut self.setup_done, true) {
+-            for name in compute_names().take_while(|n| n.starts_with("setup")) {
+-                self.run_compute(device, encoder, frame, &name);
+-            }
+-        }
+-        for name in compute_names()
+-            .skip_while(|n| !n.starts_with("begin"))
+-            .take_while(|n| n.starts_with("begin"))
+-        {
+-            self.run_compute(device, encoder, frame, &name);
+-        }
+-    }
+-
+-    /// Eternal: the table terrain looks `mc_Entity` and the flat shade up
+-    /// in. Written in place: a frame in flight may draw with part of the old
+-    /// table, for one frame, after a pack or dimension change.
+-    pub fn write_block_states(
+-        &mut self,
+-        _device: &rhi::backend::Device,
+-        states: &crate::shaderpack::block_ids::PackBlockIds,
+-    ) {
+-        let Some(buffer) = &mut self.block_states else {
+-            return;
+-        };
+-        let ids = states.states();
+-        let ids = &ids[..ids
+-            .len()
+-            .min(eternal_terrain::chunk::mesher::MAX_BLOCK_STATES)];
+-        buffer.write(bytemuck::bytes_of(&[states.up_shade, 0.0f32, 0.0, 0.0]));
+-        buffer.write_at(16, bytemuck::cast_slice(ids));
+-    }
+-
+-    pub fn dimension(&self) -> &str {
+-        &self.dimension
+-    }
+-
+-    /// Eternal: whether the pack draws `geometry` with a program of its own.
+-    pub fn has_geometry(&self, geometry: PackGeometry) -> bool {
+-        self.geometry.contains_key(&geometry)
+-    }
+-
+-    /// Eternal: vanilla's clouds draw with this pack (`clouds` isn't `off`).
+-    pub fn vanilla_clouds(&self) -> bool {
+-        self.vanilla_clouds
+-    }
+-
++impl PackPipelines {
+     /// Builds a program's pipeline: a geometry one draws into its buffers and
+     /// the depth target, a full-screen one into its buffers alone.
+     fn program(
+@@ -1480,12 +1324,13 @@ impl PackRenderer {
+             .iter()
+             .map(|b| {
+                 let format = if shadow {
+-                    self.shadow_targets
++                    self.plan
++                        .shadow_formats
+                         .as_ref()
+-                        .and_then(|t| t.colors.get(b))
+-                        .map(|c| c.format)
++                        .and_then(|formats| formats.get(b))
++                        .copied()
+                 } else {
+-                    self.buffers.get(b).map(|buffer| buffer.format)
++                    self.plan.colortex_formats.get(b).copied()
+                 };
+                 format.map(rhi::backend::texture_format).ok_or_else(|| {
+                     let family = if shadow { "shadowcolor" } else { "colortex" };
+@@ -1537,11 +1382,11 @@ impl PackRenderer {
+             .collect();
+         let sampler_layout = rhi::backend::create_bind_group_layout(device, &sampler_entries);
+         let resources = if geometry.is_some_and(PackGeometry::terrain) {
+-            self.sprite_layout
++            self.layouts.sprite
+         } else if geometry.is_some_and(PackGeometry::distant) {
+-            self.distant_layout
++            self.layouts.distant
+         } else {
+-            self.empty_layout
++            self.layouts.empty
+         };
+         let sky = matches!(
+             geometry,
+@@ -1591,9 +1436,9 @@ impl PackRenderer {
+             uniform_layout,
+             sampler_layout,
+             resources,
+-            self.albedo_layout,
++            self.layouts.albedo,
+         ];
+-        sets.extend(self.storage_layouts());
++        sets.extend(self.layouts.storage());
+         let layout = rhi::backend::create_pipeline_layout(device, &sets, push_constants);
+         let vertex = bytemuck::cast_slice(&compiled.vertex);
+         let fragment = bytemuck::cast_slice(&compiled.fragment);
+@@ -1714,156 +1559,613 @@ impl PackRenderer {
+             Some(PackGeometry::Terrain) => {
+                 eternal_shaderpack::early_z::classify_discards(&compiled.interface.fragment)
+             }
+-            _ => eternal_shaderpack::early_z::Discards::Other,
+-        };
+-        if geometry == Some(PackGeometry::Terrain) {
+-            tracing::debug!("{}: discards {discards:?}", compiled.path);
++            _ => eternal_shaderpack::early_z::Discards::Other,
++        };
++        if geometry == Some(PackGeometry::Terrain) {
++            tracing::debug!("{}: discards {discards:?}", compiled.path);
++        }
++        let fades = discards == eternal_shaderpack::early_z::Discards::DistanceFade
++            && !rhi::perf_off("fade_split");
++        let early_fragment = match geometry {
++            Some(PackGeometry::Terrain)
++                if rhi::perf_off("early_z_discard_check")
++                    || discards != eternal_shaderpack::early_z::Discards::Other =>
++            {
++                eternal_shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
++            }
++            _ => None,
++        };
++        let variant = match geometry {
++            _ if early_fragment.is_some() => Some(rhi::RenderPipelineDesc {
++                fragment_shader: bytemuck::cast_slice(
++                    early_fragment.as_deref().unwrap_or_default(),
++                ),
++                ..desc
++            }),
++            _ if sky => Some(rhi::RenderPipelineDesc {
++                blend: Some(rhi::BlendState::OVERLAY),
++                ..desc
++            }),
++            Some(PackGeometry::Entities) => Some(rhi::RenderPipelineDesc {
++                blend: Some(SWIRL_BLEND),
++                ..desc
++            }),
++            Some(PackGeometry::EntitiesTranslucent) => Some(rhi::RenderPipelineDesc {
++                cull_mode: rhi::CullMode::Back,
++                ..desc
++            }),
++            _ => None,
++        };
++        // Eternal: cutout terrain's depth pre-pass and shading pass.
++        let cutout = early_fragment.as_deref().map(|early| {
++            (
++                rhi::RenderPipelineDesc {
++                    write_color: false,
++                    ..desc
++                },
++                rhi::RenderPipelineDesc {
++                    fragment_shader: bytemuck::cast_slice(early),
++                    depth: Some(rhi::DepthState::READ_ONLY),
++                    ..desc
++                },
++            )
++        });
++        let pipelines = rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
++            .and_then(|pipeline| {
++                let variant = variant
++                    .map(|desc| {
++                        rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
++                    })
++                    .transpose()
++                    .inspect_err(|_| pipeline.destroy(device))?;
++                // A device that can't make the pair just shades cutout the
++                // usual way.
++                let cutout = cutout.and_then(|(pre, main)| {
++                    let pre =
++                        rhi::backend::try_create_render_pipeline(device, targets, layout, &pre)
++                            .ok()?;
++                    match rhi::backend::try_create_render_pipeline(device, targets, layout, &main) {
++                        Ok(main) => Some((pre, main)),
++                        Err(_) => {
++                            pre.destroy(device);
++                            None
++                        }
++                    }
++                });
++                Ok((pipeline, variant, cutout))
++            });
++        let (pipeline, variant, cutout) = match pipelines {
++            Ok(pipelines) => pipelines,
++            Err(e) => {
++                layout.destroy(device);
++                uniform_layout.destroy(device);
++                sampler_layout.destroy(device);
++                return Err(format!("{}: {e}", compiled.path));
++            }
++        };
++        Ok(Program {
++            pipeline,
++            variant,
++            cutout,
++            fades: fades && variant.is_some(),
++            layout,
++            uniform_layout,
++            sampler_layout,
++            // Eternal: made on the render thread, which binds them
++            // ([`attach_uniforms`]).
++            uniform_buffers: Vec::new(),
++            uniform_sets: Vec::new(),
++            sampler_sets: Vec::new(),
++            custom_slots: None,
++            scale: None,
++            mipmapped: mipmapped_buffers(&compiled.text),
++            // Eternal: the pipelines are made, so the SPIR-V and the source
++            // text (hundreds of KB a program) aren't needed again.
++            compiled: CompiledProgram {
++                path: {
++                    FREED_BYTES.fetch_add(
++                        compiled.text.capacity()
++                            + 4 * (compiled.vertex.capacity() + compiled.fragment.capacity()),
++                        std::sync::atomic::Ordering::Relaxed,
++                    );
++                    compiled.path.clone()
++                },
++                vertex: Vec::new(),
++                fragment: Vec::new(),
++                text: String::new(),
++                ..compiled
++            },
++            draw_buffers,
++        })
++    }
++}
++
++/// Eternal: a program's uniform buffers, one per frame in flight, and the
++/// sets binding each with that frame's `PommeFrame` block in
++/// `frame_buffers`. On the render thread: bind groups come from pools it
++/// frees sets back to without a lock.
++fn attach_uniforms(
++    device: &rhi::backend::Device,
++    program: &mut Program,
++    frame_buffers: &[rhi::backend::Buffer],
++) {
++    let uniform_size = u64::from(program.compiled.interface.uniform_size);
++    let uniform_buffers = util::create_per_frame_host_buffers(
++        device,
++        uniform_size,
++        rhi::BufferUsages::UNIFORM,
++        "pack_uniforms",
++    );
++    let uniform_layout = program.uniform_layout;
++    program.uniform_sets = (0..MAX_FRAMES_IN_FLIGHT)
++        .map(|frame| {
++            device.create_bind_group(
++                uniform_layout,
++                &[
++                    (
++                        0,
++                        rhi::backend::BindingResource::uniform(
++                            &uniform_buffers[frame],
++                            uniform_size,
++                        ),
++                    ),
++                    (
++                        1,
++                        rhi::backend::BindingResource::uniform(
++                            &frame_buffers[frame],
++                            size_of::<FrameUniform>() as u64,
++                        ),
++                    ),
++                ],
++            )
++        })
++        .collect();
++    program.uniform_buffers = uniform_buffers;
++}
++
++/// Eternal: [`attach_uniforms`] for a compute program, which has no
++/// `PommeFrame` block.
++fn attach_compute_uniforms(device: &rhi::backend::Device, program: &mut ComputeProgram) {
++    let uniform_size = u64::from(program.compiled.interface.uniform_size);
++    let uniform_buffers = util::create_per_frame_host_buffers(
++        device,
++        uniform_size,
++        rhi::BufferUsages::UNIFORM,
++        "pack_compute_uniforms",
++    );
++    let uniform_layout = program.uniform_layout;
++    program.uniform_sets = uniform_buffers
++        .iter()
++        .map(|buffer| {
++            device.create_bind_group(
++                uniform_layout,
++                &[(
++                    0,
++                    rhi::backend::BindingResource::uniform(buffer, uniform_size),
++                )],
++            )
++        })
++        .collect();
++    program.uniform_buffers = uniform_buffers;
++}
++
++impl PackRenderer {
++    /// Compiles `pack`'s milestone-1 programs for `dimension` and builds
++    /// their targets; an error disables the pack.
++    pub fn new(
++        device: &rhi::backend::Device,
++        pack: &ShaderPack,
++        dimension: &str,
++        extent: rhi::Extent,
++        swapchain_targets: rhi::backend::PipelineTargets,
++        atlas: &TextureAtlas,
++        lightmap: &Lightmap,
++    ) -> Result<Self, String> {
++        let programs = PackPrograms::compile(pack, dimension)?;
++        let pipelines = PackPipelines::build(
++            device,
++            pack,
++            programs,
++            dimension,
++            swapchain_targets,
++            &std::sync::atomic::AtomicBool::new(false),
++        )?;
++        Ok(Self::with_pipelines(
++            device, pack, pipelines, extent, atlas, lightmap,
++        ))
++    }
++
++    /// Eternal: [`Self::new`] with the pipelines already made
++    /// ([`PackPipelines::build`], on a worker): the targets, buffers,
++    /// textures and bind groups, on the render thread.
++    pub fn with_pipelines(
++        device: &rhi::backend::Device,
++        pack: &ShaderPack,
++        pipelines: PackPipelines,
++        extent: rhi::Extent,
++        atlas: &TextureAtlas,
++        lightmap: &Lightmap,
++    ) -> Self {
++        let PackPipelines {
++            dimension,
++            swapchain_targets,
++            shadow_casters,
++            plan,
++            layouts,
++            custom_textures,
++            geometry,
++            full_screen,
++            final_pass,
++            compute,
++        } = pipelines;
++        let TargetPlan {
++            settings,
++            colortex_formats,
++            shadow_formats,
++            mipmapped,
++            flipped,
++        } = plan;
++        let shadow_targets = shadow_formats.map(|formats| {
++            let size = settings.shadow.resolution.clamp(1, device.max_texture_size);
++            let extent = rhi::Extent {
++                width: size,
++                height: size,
++            };
++            let shadowcolor = &settings.shadowcolor;
++            ShadowTargets {
++                extent,
++                depth: create_depth(device, extent),
++                depth_opaque: create_depth(device, extent),
++                colors: formats
++                    .into_iter()
++                    .map(|(i, format)| {
++                        let color = ShadowColor {
++                            texture: create_color(device, extent, format, false),
++                            format,
++                            clear: buffer_clear(shadowcolor, i, Clear::Color([1.0; 4])),
++                        };
++                        (i, color)
++                    })
++                    .collect(),
++                frame_buffers: create_frame_buffers(device),
++            }
++        });
++
++        let nearest = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
++        let linear = rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR);
++        let linear_mipped =
++            rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR.with_mips(16));
++        let compare = |desc| {
++            rhi::backend::create_sampler(
++                device,
++                &rhi::SamplerDesc {
++                    compare: Some(rhi::CompareFunction::LessEqual),
++                    ..desc
++                },
++            )
++        };
++        let shadow = compare(rhi::SamplerDesc::LINEAR);
++        let shadow_nearest = compare(rhi::SamplerDesc::NEAREST);
++        let empty_group = device.create_bind_group(layouts.empty, &[]);
++        let mut block_states = rhi::backend::Buffer::new(
++            device,
++            "pack_block_states",
++            BLOCK_STATES_BYTES,
++            rhi::BufferUsages::STORAGE,
++            rhi::MemoryLocation::Host,
++        );
++        // Until the game hands over the table: no ids, full shade.
++        block_states.zero();
++        block_states.write(bytemuck::bytes_of(&[1.0f32, 0.0, 0.0, 0.0]));
++        let sprite_rects =
++            rhi::backend::BindingResource::storage(&atlas.sprite_rects, atlas.sprite_rects_bytes());
++        let sprite_group = device.create_bind_group(
++            layouts.sprite,
++            &[
++                (
++                    0,
++                    rhi::backend::BindingResource::storage(
++                        &atlas.sprite_rects,
++                        atlas.sprite_rects_bytes(),
++                    ),
++                ),
++                (
++                    1,
++                    rhi::backend::BindingResource::storage(&block_states, BLOCK_STATES_BYTES),
++                ),
++                // Eternal: no arena: too short for a quad, so `at_midBlock`
++                // reads zero (moving blocks, before the first arena).
++                (2, rhi::backend::BindingResource::storage(&block_states, 16)),
++            ],
++        );
++        let atlas_group = util::create_texture_group(
++            device,
++            layouts.albedo,
++            atlas.texture.handle(),
++            atlas.sampler,
++        );
++        let white_texture = create_white(device);
++        let white_group = util::create_texture_group(
++            device,
++            layouts.albedo,
++            white_texture.handle(),
++            atlas.sampler,
++        );
++        let frame_buffers = create_frame_buffers(device);
++
++        let mut this = Self {
++            gpu_timer: None, // Eternal:
++            dimension,
++            extent,
++            swapchain_targets,
++            buffers: BTreeMap::new(),
++            depth: create_depth(device, extent),
++            depth_opaque: create_depth(device, extent),
++            dh_depth: None,
++            distant_depth_wanted: false,
++            depth_key: next_depth_key(),
++            distant_sets: Default::default(),
++            distant_layout: layouts.distant,
++            noise: custom_textures.noise.as_ref().map_or_else(
++                || create_noise(device),
++                |i| upload_pack_image(device, "pack_noise", i),
++            ),
++            stage_textures: custom_textures
++                .stages
++                .iter()
++                .map(|t| {
++                    (
++                        t.stage.clone(),
++                        t.sampler.clone(),
++                        upload_pack_image(device, "pack_texture", &t.image),
++                    )
++                })
++                .collect(),
++            linear_repeat: rhi::backend::create_sampler(device, &rhi::SamplerDesc::LINEAR_REPEAT),
++            white: white_texture,
++            zero_volume: create_zero_volume(device),
++            flat_normal: util::create_sampled_texture(
++                device,
++                "pack_flat_normal",
++                &[127, 127, 255, 255],
++                1,
++                1,
++            ),
++            black: util::create_sampled_texture(device, "pack_black", &[0; 4], 1, 1),
++            pbr_atlas: atlas.pbr.as_ref().map(|[n, s]| [n.handle(), s.handle()]),
++            vanilla_clouds: pack.property("clouds").is_none_or(|v| v.trim() != "off"),
++            images: super::shaderpack_images::PackImages::new(
++                device,
++                layouts.images,
++                &pack.images,
++                extent,
++            ),
++            buffer_objects: super::shaderpack_images::PackBuffers::new(
++                device,
++                layouts.buffer_objects,
++                pack.buffer_objects(extent.width, extent.height),
++            ),
++            compute: BTreeMap::new(),
++            setup_done: false,
++            arena_sets: Default::default(),
++            sprite_rects,
++            far_depth: create_far_depth(device),
++            nearest,
++            linear,
++            linear_mipped,
++            shadow,
++            shadow_nearest,
++            frame_buffers,
++            empty_layout: layouts.empty,
++            empty_group,
++            sprite_layout: layouts.sprite,
++            sprite_group,
++            block_states: Some(block_states),
++            albedo_layout: layouts.albedo,
++            atlas_group,
++            white_group,
++            geometry: BTreeMap::new(),
++            full_screen: Default::default(),
++            final_pass: None,
++            lightmap: lightmap.texture(),
++            shadow_settings: settings.shadow.clone(),
++            shadow_view_cull: shadow_view_cull(pack.property("shadow.culling")),
++            shadow_casters,
++            horizon: pack.property_bool("sky", true),
++            shadow_targets,
++            shadow_view_projection: Mat4::IDENTITY,
++            previous: None,
++            frame_counter: 0,
++            started: std::time::Instant::now(),
++            last_prepare: None,
++            custom: pack.custom_uniforms.clone(),
++            eye_brightness_smooth: None,
++        };
++
++        for (index, format) in colortex_formats {
++            let colortex = &settings.colortex;
++            let size = BufferSize::parse(buffer_property(pack, "size.buffer", index));
++            if size != BufferSize::Screen {
++                tracing::info!("Shader pack buffer colortex{index}: size {size:?}");
++            }
++            // Eternal: integer buffers can't be filtered into mips.
++            let mipped = mipmapped.contains(&index) && !format.is_integer();
++            let clear = buffer_clear(
++                colortex,
++                index,
++                match index {
++                    0 => Clear::FogColor,
++                    1 => Clear::Color([1.0; 4]),
++                    _ => Clear::Color([0.0; 4]),
++                },
++            );
++            let sides = if flipped.contains(&index) { 2 } else { 1 };
++            this.buffers.insert(
++                index,
++                Buffer {
++                    textures: (0..sides)
++                        .map(|_| create_color(device, size.extent(extent), format, mipped))
++                        .collect(),
++                    format,
++                    size,
++                    mips: if mipped {
++                        mip_count(size.extent(extent))
++                    } else {
++                        1
++                    },
++                    current: 0,
++                    clear,
++                },
++            );
++        }
++
++        for (geometry, mut program) in geometry {
++            let frame_buffers = match &this.shadow_targets {
++                Some(targets) if geometry.shadow() => &targets.frame_buffers,
++                _ => &this.frame_buffers,
++            };
++            attach_uniforms(device, &mut program, frame_buffers);
++            this.geometry.insert(geometry, program);
++        }
++        for (stage, programs) in full_screen.into_iter().enumerate() {
++            for mut program in programs {
++                attach_uniforms(device, &mut program, &this.frame_buffers);
++                this.full_screen[stage].push(program);
++            }
+         }
+-        let fades = discards == eternal_shaderpack::early_z::Discards::DistanceFade
+-            && !rhi::perf_off("fade_split");
+-        let early_fragment = match geometry {
+-            Some(PackGeometry::Terrain)
+-                if rhi::perf_off("early_z_discard_check")
+-                    || discards != eternal_shaderpack::early_z::Discards::Other =>
+-            {
+-                eternal_shaderpack::early_z::with_early_fragment_tests(&compiled.fragment)
++        if let Some(mut program) = final_pass {
++            attach_uniforms(device, &mut program, &this.frame_buffers);
++            this.final_pass = Some(program);
++        }
++        for (name, programs) in compute {
++            let programs = programs
++                .into_iter()
++                .map(|mut program| {
++                    attach_compute_uniforms(device, &mut program);
++                    program
++                })
++                .collect();
++            this.compute.insert(name, programs);
++        }
++        // Eternal: `scale.<program>` for the full-screen programs.
++        for program in this.full_screen.iter_mut().flatten() {
++            let name = program.compiled.path.rsplit('/').next().unwrap_or_default();
++            program.scale = program_scale(pack.property(&format!("scale.{name}")));
++            if let Some(scale) = program.scale {
++                tracing::info!("Shader pack program {name}: scale {scale:?}");
+             }
+-            _ => None,
+-        };
+-        let variant = match geometry {
+-            _ if early_fragment.is_some() => Some(rhi::RenderPipelineDesc {
+-                fragment_shader: bytemuck::cast_slice(
+-                    early_fragment.as_deref().unwrap_or_default(),
+-                ),
+-                ..desc
+-            }),
+-            _ if sky => Some(rhi::RenderPipelineDesc {
+-                blend: Some(rhi::BlendState::OVERLAY),
+-                ..desc
+-            }),
+-            Some(PackGeometry::Entities) => Some(rhi::RenderPipelineDesc {
+-                blend: Some(SWIRL_BLEND),
+-                ..desc
+-            }),
+-            Some(PackGeometry::EntitiesTranslucent) => Some(rhi::RenderPipelineDesc {
+-                cull_mode: rhi::CullMode::Back,
+-                ..desc
+-            }),
+-            _ => None,
++        }
++        this
++    }
++
++    /// Eternal: runs the compute programs under `name`, each after what was
++    /// drawn and stored before it.
++    fn run_compute(
++        &mut self,
++        device: &rhi::backend::Device,
++        encoder: &rhi::backend::CommandEncoder,
++        frame: usize,
++        name: &str,
++    ) {
++        let Some(count) = self.compute.get(name).map(Vec::len) else {
++            return;
+         };
+-        // Eternal: cutout terrain's depth pre-pass and shading pass.
+-        let cutout = early_fragment.as_deref().map(|early| {
+-            (
+-                rhi::RenderPipelineDesc {
+-                    write_color: false,
+-                    ..desc
+-                },
+-                rhi::RenderPipelineDesc {
+-                    fragment_shader: bytemuck::cast_slice(early),
+-                    depth: Some(rhi::DepthState::READ_ONLY),
+-                    ..desc
+-                },
+-            )
+-        });
+-        let pipelines = rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
+-            .and_then(|pipeline| {
+-                let variant = variant
+-                    .map(|desc| {
+-                        rhi::backend::try_create_render_pipeline(device, targets, layout, &desc)
+-                    })
+-                    .transpose()
+-                    .inspect_err(|_| pipeline.destroy(device))?;
+-                // A device that can't make the pair just shades cutout the
+-                // usual way.
+-                let cutout = cutout.and_then(|(pre, main)| {
+-                    let pre =
+-                        rhi::backend::try_create_render_pipeline(device, targets, layout, &pre)
+-                            .ok()?;
+-                    match rhi::backend::try_create_render_pipeline(device, targets, layout, &main) {
+-                        Ok(main) => Some((pre, main)),
+-                        Err(_) => {
+-                            pre.destroy(device);
+-                            None
+-                        }
+-                    }
+-                });
+-                Ok((pipeline, variant, cutout))
++        let stage = name
++            .trim_end_matches(|c: char| c.is_ascii_digit())
++            .to_owned();
++        for i in 0..count {
++            let p = &self.compute[name][i];
++            let bindings = self.sampler_bindings(&p.compiled.interface, &[], true, &stage, None);
++            let groups = p.compiled.work_groups.count(
++                p.compiled.local_size,
++                self.extent.width,
++                self.extent.height,
++            );
++            let storage = self.storage_groups();
++            let empty = self.empty_group;
++            let indirect = p
++                .compiled
++                .indirect
++                .and_then(|(index, offset)| Some((self.buffer_objects.buffer(index)?, offset)));
++            let p = &mut self.compute.get_mut(name).expect("counted")[i];
++            let layout = p.sampler_layout;
++            let sampler_set = cached_set(&mut p.sampler_sets, bindings, |bindings| {
++                device.create_bind_group(layout, bindings)
+             });
+-        let (pipeline, variant, cutout) = match pipelines {
+-            Ok(pipelines) => pipelines,
+-            Err(e) => {
+-                layout.destroy(device);
+-                uniform_layout.destroy(device);
+-                sampler_layout.destroy(device);
+-                return Err(format!("{}: {e}", compiled.path));
++            let mut sets = vec![p.uniform_sets[frame], sampler_set, empty, empty];
++            sets.extend(storage);
++            // What the passes before drew or stored, read here.
++            encoder.transition_buffers_many(&[
++                (rhi::BufferUse::ColorOutput, rhi::BufferUse::AnyShader),
++                (rhi::BufferUse::AnyShader, rhi::BufferUse::AnyShader),
++                (rhi::BufferUse::AnyShader, rhi::BufferUse::DrawInput),
++            ]);
++            match indirect {
++                Some((buffer, offset)) => {
++                    encoder.dispatch_sets_indirect(&p.pipeline, &sets, buffer, offset);
++                }
++                None => encoder.dispatch_sets(&p.pipeline, &sets, groups),
+             }
++        }
++        self.images.barrier(encoder);
++    }
++
++    /// Eternal: the compute programs that open a frame: `setup` on the
++    /// first, `begin` on every one. Called before the shadow pass.
++    pub fn begin_compute(
++        &mut self,
++        device: &rhi::backend::Device,
++        encoder: &rhi::backend::CommandEncoder,
++        frame: usize,
++    ) {
++        self.prune_arena_sets(device);
++        if self.compute.is_empty() {
++            return;
++        }
++        if !std::mem::replace(&mut self.setup_done, true) {
++            for name in compute_names().take_while(|n| n.starts_with("setup")) {
++                self.run_compute(device, encoder, frame, &name);
++            }
++        }
++        for name in compute_names()
++            .skip_while(|n| !n.starts_with("begin"))
++            .take_while(|n| n.starts_with("begin"))
++        {
++            self.run_compute(device, encoder, frame, &name);
++        }
++    }
++
++    /// Eternal: the table terrain looks `mc_Entity` and the flat shade up
++    /// in. Written in place: a frame in flight may draw with part of the old
++    /// table, for one frame, after a pack or dimension change.
++    pub fn write_block_states(
++        &mut self,
++        _device: &rhi::backend::Device,
++        states: &crate::shaderpack::block_ids::PackBlockIds,
++    ) {
++        let Some(buffer) = &mut self.block_states else {
++            return;
+         };
+-        let uniform_size = u64::from(compiled.interface.uniform_size);
+-        let uniform_buffers = util::create_per_frame_host_buffers(
+-            device,
+-            uniform_size,
+-            rhi::BufferUsages::UNIFORM,
+-            "pack_uniforms",
+-        );
+-        let frame_buffers = match &self.shadow_targets {
+-            Some(targets) if geometry.is_some_and(PackGeometry::shadow) => &targets.frame_buffers,
+-            _ => &self.frame_buffers,
+-        };
+-        let uniform_sets = (0..MAX_FRAMES_IN_FLIGHT)
+-            .map(|frame| {
+-                device.create_bind_group(
+-                    uniform_layout,
+-                    &[
+-                        (
+-                            0,
+-                            rhi::backend::BindingResource::uniform(
+-                                &uniform_buffers[frame],
+-                                uniform_size,
+-                            ),
+-                        ),
+-                        (
+-                            1,
+-                            rhi::backend::BindingResource::uniform(
+-                                &frame_buffers[frame],
+-                                size_of::<FrameUniform>() as u64,
+-                            ),
+-                        ),
+-                    ],
+-                )
+-            })
+-            .collect();
+-        Ok(Program {
+-            pipeline,
+-            variant,
+-            cutout,
+-            fades: fades && variant.is_some(),
+-            layout,
+-            uniform_layout,
+-            sampler_layout,
+-            uniform_buffers,
+-            uniform_sets,
+-            sampler_sets: Vec::new(),
+-            custom_slots: None,
+-            scale: None,
+-            mipmapped: mipmapped_buffers(&compiled.text),
+-            // Eternal: the pipelines are made, so the SPIR-V and the source
+-            // text (hundreds of KB a program) aren't needed again.
+-            compiled: CompiledProgram {
+-                path: {
+-                    FREED_BYTES.fetch_add(
+-                        compiled.text.capacity()
+-                            + 4 * (compiled.vertex.capacity() + compiled.fragment.capacity()),
+-                        std::sync::atomic::Ordering::Relaxed,
+-                    );
+-                    compiled.path.clone()
+-                },
+-                vertex: Vec::new(),
+-                fragment: Vec::new(),
+-                text: String::new(),
+-                ..compiled
+-            },
+-            draw_buffers,
+-        })
++        let ids = states.states();
++        let ids = &ids[..ids
++            .len()
++            .min(eternal_terrain::chunk::mesher::MAX_BLOCK_STATES)];
++        buffer.write(bytemuck::bytes_of(&[states.up_shade, 0.0f32, 0.0, 0.0]));
++        buffer.write_at(16, bytemuck::cast_slice(ids));
++    }
++
++    pub fn dimension(&self) -> &str {
++        &self.dimension
++    }
++
++    /// Eternal: whether the pack draws `geometry` with a program of its own.
++    pub fn has_geometry(&self, geometry: PackGeometry) -> bool {
++        self.geometry.contains_key(&geometry)
++    }
++
++    /// Eternal: vanilla's clouds draw with this pack (`clouds` isn't `off`).
++    pub fn vanilla_clouds(&self) -> bool {
++        self.vanilla_clouds
+     }
+ 
+     /// What each of a program's samplers reads, by Iris's names.
+@@ -2644,20 +2946,7 @@ impl PackRenderer {
+         }
+     }
+ 
+-    /// Eternal: the layouts after set 3: the images' (set 4) when the pack
+-    /// has images or buffers, then the buffers' (set 5) when it has those.
+-    fn storage_layouts(&self) -> Vec<rhi::backend::BindGroupLayout> {
+-        let mut layouts = Vec::new();
+-        if self.images.any() || self.buffer_objects.any() {
+-            layouts.push(self.images.layout);
+-        }
+-        if self.buffer_objects.any() {
+-            layouts.push(self.buffer_objects.layout);
+-        }
+-        layouts
+-    }
+-
+-    /// Eternal: the sets for [`Self::storage_layouts`].
++    /// Eternal: the sets for [`PackLayouts::storage`].
+     fn storage_groups(&self) -> Vec<rhi::backend::BindGroup> {
+         let mut groups = Vec::new();
+         if self.images.any() || self.buffer_objects.any() {
+@@ -2945,21 +3234,8 @@ impl PackRenderer {
+             .chain(self.final_pass.take())
+             .chain(std::mem::take(&mut self.geometry).into_values())
+             .collect();
+-        for mut program in programs {
+-            program.pipeline.destroy(device);
+-            if let Some(variant) = program.variant {
+-                variant.destroy(device);
+-            }
+-            if let Some((pre, main)) = program.cutout {
+-                pre.destroy(device);
+-                main.destroy(device);
+-            }
+-            program.layout.destroy(device);
+-            util::destroy_buffers(device, &mut program.uniform_buffers);
+-            util::destroy_bind_groups(device, program.uniform_sets.drain(..));
+-            program.destroy_sampler_sets(device);
+-            program.uniform_layout.destroy(device);
+-            program.sampler_layout.destroy(device);
++        for program in programs {
++            program.destroy(device);
+         }
+         for buffer in std::mem::take(&mut self.buffers).into_values() {
+             for texture in buffer.textures {
+@@ -3007,14 +3283,7 @@ impl PackRenderer {
+                 .map(|(group, _)| group),
+         );
+         for program in std::mem::take(&mut self.compute).into_values().flatten() {
+-            program.pipeline.destroy(device);
+-            program.layout.destroy(device);
+-            let mut buffers = program.uniform_buffers;
+-            util::destroy_buffers(device, &mut buffers);
+-            util::destroy_bind_groups(device, program.uniform_sets);
+-            util::destroy_bind_groups(device, program.sampler_sets.into_iter().map(|(_, s)| s));
+-            program.uniform_layout.destroy(device);
+-            program.sampler_layout.destroy(device);
++            program.destroy(device);
+         }
+         self.images.destroy(device);
+         self.buffer_objects.destroy(device);
+diff --git a/eternal-render/src/renderer/pipelines/shaderpack_images.rs b/eternal-render/src/renderer/pipelines/shaderpack_images.rs
+index 9a7069e6..d46354ec 100644
+--- a/eternal-render/src/renderer/pipelines/shaderpack_images.rs
++++ b/eternal-render/src/renderer/pipelines/shaderpack_images.rs
+@@ -80,10 +80,13 @@ fn size(decl: &ImageDecl, extent: rhi::Extent) -> (u32, u32, u32) {
+ }
+ 
+ impl PackImages {
+-    /// Makes `decls`' images, each bound at its index; a declaration in a
+-    /// format no storage image has is left out of the set and the
+-    /// translator gives it a stand-in.
+-    pub fn new(device: &rhi::backend::Device, decls: &[ImageDecl], extent: rhi::Extent) -> Self {
++    /// Eternal: [`IMAGE_SET`]'s layout for `decls`, made apart from the
++    /// images: the pack's pipelines are made from it on a worker, before the
++    /// render thread makes the images.
++    pub fn layout(
++        device: &rhi::backend::Device,
++        decls: &[ImageDecl],
++    ) -> rhi::backend::BindGroupLayout {
+         let entries: Vec<_> = decls
+             .iter()
+             .map(|_| rhi::BindGroupLayoutEntry {
+@@ -91,7 +94,19 @@ impl PackImages {
+                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT | rhi::ShaderStages::COMPUTE,
+             })
+             .collect();
+-        let layout = rhi::backend::create_bind_group_layout(device, &entries);
++        rhi::backend::create_bind_group_layout(device, &entries)
++    }
++
++    /// Makes `decls`' images, each bound at its index of `layout`
++    /// ([`Self::layout`], which this then owns); a declaration in a format
++    /// no storage image has is left out of the set and the translator gives
++    /// it a stand-in.
++    pub fn new(
++        device: &rhi::backend::Device,
++        layout: rhi::backend::BindGroupLayout,
++        decls: &[ImageDecl],
++        extent: rhi::Extent,
++    ) -> Self {
+         let mut images = Self {
+             images: Vec::new(),
+             layout,
+@@ -297,17 +312,41 @@ pub struct PackBuffers {
+ pub use eternal_shaderpack::glsl::translate::BUFFER_SET;
+ 
+ impl PackBuffers {
+-    /// One buffer per index up to the highest declared, an undeclared one
+-    /// 16 bytes.
+-    pub fn new(device: &rhi::backend::Device, sizes: std::collections::BTreeMap<u32, u64>) -> Self {
+-        let count = sizes.keys().next_back().map_or(0, |&max| max as usize + 1);
+-        let entries: Vec<_> = (0..count)
++    /// One per index up to the highest declared.
++    fn count(sizes: &std::collections::BTreeMap<u32, u64>) -> usize {
++        sizes.keys().next_back().map_or(0, |&max| max as usize + 1)
++    }
++
++    /// Eternal: [`BUFFER_SET`]'s layout for `sizes` (only their indices
++    /// count, which don't follow the screen), made apart from the buffers:
++    /// the pack's pipelines are made from it on a worker.
++    pub fn layout(
++        device: &rhi::backend::Device,
++        sizes: &std::collections::BTreeMap<u32, u64>,
++    ) -> rhi::backend::BindGroupLayout {
++        let entries: Vec<_> = (0..Self::count(sizes))
+             .map(|_| rhi::BindGroupLayoutEntry {
+                 ty: rhi::BindingType::StorageBuffer,
+                 visibility: rhi::ShaderStages::VERTEX_FRAGMENT | rhi::ShaderStages::COMPUTE,
+             })
+             .collect();
+-        let layout = rhi::backend::create_bind_group_layout(device, &entries);
++        rhi::backend::create_bind_group_layout(device, &entries)
++    }
++
++    /// Whether `sizes` make any buffer, as [`Self::any`] will answer.
++    pub fn any_in(sizes: &std::collections::BTreeMap<u32, u64>) -> bool {
++        Self::count(sizes) > 0
++    }
++
++    /// One buffer per index up to the highest declared, an undeclared one
++    /// 16 bytes, bound through `layout` ([`Self::layout`], which this then
++    /// owns).
++    pub fn new(
++        device: &rhi::backend::Device,
++        layout: rhi::backend::BindGroupLayout,
++        sizes: std::collections::BTreeMap<u32, u64>,
++    ) -> Self {
++        let count = Self::count(&sizes);
+         let buffers: Vec<_> = (0..count as u32)
+             .map(|i| {
+                 rhi::backend::Buffer::new(
+diff --git a/eternal-render/src/renderer/setters.rs b/eternal-render/src/renderer/setters.rs
+index 39bc1523..9d3ac9b6 100644
+--- a/eternal-render/src/renderer/setters.rs
++++ b/eternal-render/src/renderer/setters.rs
+@@ -280,7 +280,10 @@ impl Renderer {
+             return Ok(());
+         }
+         self.shader_pack_selected = path.map(std::path::Path::to_path_buf);
+-        self.pack_compile = None;
++        if let Some(job) = self.pack_compile.take() {
++            self.drop_pack_job(job);
++        }
++        self.reap_pack_jobs(false);
+         // Eternal: only a pack reads the LabPBR atlases; the next atlas build
+         // draws them only while one is selected.
+         chunk::atlas::set_pbr_atlases(path.is_some());
+@@ -303,10 +306,15 @@ impl Renderer {
+         let pack = Arc::new(eternal_shaderpack::ShaderPack::open(path).map_err(|e| e.to_string())?);
+         // Eternal: the overworld's programs compile now, on a worker, so they
+         // are ready by the first world frame.
+-        self.pack_compile = Some(async_reload::PackCompile::spawn(
+-            Arc::clone(&pack),
+-            "minecraft:overworld",
+-        ));
++        // SAFETY: `ctx` is boxed and `Drop` joins the job before it goes.
++        self.pack_compile = Some(unsafe {
++            async_reload::PackCompile::spawn(
++                &self.ctx.device,
++                Arc::clone(&pack),
++                "minecraft:overworld",
++                self.swapchain.targets(),
++            )
++        });
+         self.shader_pack = Some((pack, None));
+         Ok(())
+     }
