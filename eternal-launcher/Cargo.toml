@@ -10,6 +10,7 @@ publish = false
 anyhow = "1"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+log = "0.4"
 open = "5"
 pomme-auth = { path = "../pomme-auth", features = ["keyring"] }
 pomme-dirs = { path = "../pomme-dirs" }
@@ -19,6 +20,9 @@ reqwest = { version = "0.13", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }

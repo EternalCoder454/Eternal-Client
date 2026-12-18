@@ -342,7 +342,7 @@ impl Launcher {
         }
         if self.window.is_none() {
             let launcher = cx.entity();
-            cx.defer(move |cx| open_window(launcher, cx));
+            cx.defer(move |cx| open_window(launcher, false, cx));
         }
         cx.notify();
     }
@@ -1147,8 +1147,9 @@ pub(crate) fn pill(id: &'static str, label: &str, primary: bool) -> Stateful<Div
         .child(label.to_string())
 }
 
-/// Opens a window on `launcher`: at start, and again when the game exits.
-fn open_window(launcher: Entity<Launcher>, cx: &mut App) {
+/// Opens a window on `launcher`: at start (`first`), and again when the
+/// game exits.
+fn open_window(launcher: Entity<Launcher>, first: bool, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
     let root = launcher.clone();
     let window = cx.open_window(
@@ -1171,7 +1172,14 @@ fn open_window(launcher: Entity<Launcher>, cx: &mut App) {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
         }
         Err(e) => {
-            eprintln!("Eternal Client: couldn't open the launcher window: {e:#}");
+            let why = format!("{e:#}");
+            eprintln!("Eternal Client: couldn't open the launcher window: {why}");
+            // Eternal: at start, the game is still installed and started.
+            if first {
+                crate::fatal::without_window(&why);
+            } else {
+                crate::fatal::note(&format!("couldn't reopen the launcher window: {why}"));
+            }
             cx.update(|cx| cx.quit());
         }
     })
@@ -1192,6 +1200,12 @@ pub fn run() {
                 Cow::Borrowed(assets::JETBRAINS_MONO_BOLD),
             ]) {
                 eprintln!("Couldn't load the launcher's fonts: {e:#}");
+                crate::fatal::note(&format!("couldn't load the launcher's fonts: {e:#}"));
+            }
+            if crate::fatal::window_skipped() {
+                crate::fatal::without_window("ETERNAL_LAUNCHER_NO_WINDOW is set");
+                cx.quit();
+                return;
             }
             let launcher = cx.new(Launcher::new);
             let observer = launcher.clone();
@@ -1199,6 +1213,6 @@ pub fn run() {
                 observer.update(cx, |launcher, cx| launcher.window_closed(id, cx));
             })
             .detach();
-            open_window(launcher, cx);
+            open_window(launcher, true, cx);
         });
 }
