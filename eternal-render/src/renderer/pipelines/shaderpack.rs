@@ -1293,7 +1293,11 @@ impl PackRenderer {
         for (name, programs) in compute {
             let built: Vec<_> = programs
                 .into_iter()
-                .map(|compiled| self.compute_program(device, compiled))
+                .filter_map(|compiled| {
+                    self.compute_program(device, compiled)
+                        .inspect_err(|e| tracing::warn!("Shader pack: skipping {e}"))
+                        .ok()
+                })
                 .collect();
             if !built.is_empty() {
                 tracing::info!("Shader pack: {} compute program(s) for {name}", built.len());
@@ -1307,7 +1311,7 @@ impl PackRenderer {
         &self,
         device: &rhi::backend::Device,
         compiled: CompiledCompute,
-    ) -> ComputeProgram {
+    ) -> Result<ComputeProgram, String> {
         let uniform_layout = rhi::backend::create_bind_group_layout(
             device,
             &[rhi::BindGroupLayoutEntry::uniform(
@@ -1334,12 +1338,20 @@ impl PackRenderer {
         ];
         sets.extend(self.storage_layouts());
         let layout = rhi::backend::create_pipeline_layout(device, &sets, None);
-        let pipeline = rhi::backend::create_compute_pipeline(
+        let pipeline = match rhi::backend::try_create_compute_pipeline(
             device,
             layout,
             &compiled.path,
             bytemuck::cast_slice(&compiled.spirv),
-        );
+        ) {
+            Ok(pipeline) => pipeline,
+            Err(e) => {
+                layout.destroy(device);
+                uniform_layout.destroy(device);
+                sampler_layout.destroy(device);
+                return Err(format!("{}: {e}", compiled.path));
+            }
+        };
         let uniform_size = u64::from(compiled.interface.uniform_size);
         let uniform_buffers = util::create_per_frame_host_buffers(
             device,
@@ -1359,7 +1371,7 @@ impl PackRenderer {
                 )
             })
             .collect();
-        ComputeProgram {
+        Ok(ComputeProgram {
             pipeline,
             layout,
             uniform_layout,
@@ -1369,7 +1381,7 @@ impl PackRenderer {
             sampler_sets: Vec::new(),
             compiled,
             custom_slots: None,
-        }
+        })
     }
 
     /// Eternal: runs the compute programs under `name`, each after what was

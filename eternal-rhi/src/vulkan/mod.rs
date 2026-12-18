@@ -266,6 +266,16 @@ impl Device {
         (summary, report.total_capacity_bytes)
     }
 
+    /// Eternal: whether images of `format` can be storage images. Most
+    /// formats a shader pack names are optional for that (Dozen, older
+    /// mobile drivers lack several); making one anyway is invalid.
+    pub fn supports_storage_format(&self, format: TextureFormat) -> bool {
+        self.physical_device
+            .get_format_properties(texture_format(format))
+            .optimal_tiling_features
+            .contains(vk::FormatFeatureFlags::StorageImage | vk::FormatFeatureFlags::SampledImage)
+    }
+
     /// The budget and use right now of the heaps `location` memory may go
     /// in, from `VK_EXT_memory_budget`; `None` without it.
     pub fn memory_budget(&self, location: MemoryLocation) -> Option<MemoryBudget> {
@@ -1312,7 +1322,19 @@ pub fn create_compute_pipeline(
     label: &str,
     shader: &[u8],
 ) -> ComputePipeline {
-    let module = shader_module(device, shader);
+    try_create_compute_pipeline(device, layout, label, shader).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Eternal: a compute pipeline whose failure is returned, for SPIR-V a
+/// shader pack supplies: a driver that rejects one (Intel's Windows compiler,
+/// `double` on Xe) ended the game where a render program is skipped.
+pub fn try_create_compute_pipeline(
+    device: &Device,
+    layout: PipelineLayout,
+    label: &str,
+    shader: &[u8],
+) -> Result<ComputePipeline, String> {
+    let module = try_shader_module(device, shader)?;
     let info = vk::ComputePipelineCreateInfo {
         stage: vk::PipelineShaderStageCreateInfo {
             stage: vk::ShaderStageFlags::Compute,
@@ -1324,18 +1346,16 @@ pub fn create_compute_pipeline(
         ..Default::default()
     };
     let mut raw = vk::Pipeline::null();
-    device
-        .raw
-        .create_compute_pipelines(
-            device.pipeline_cache,
-            slice::from_ref(&info),
-            None,
-            slice::from_mut(&mut raw),
-        )
-        .unwrap_or_else(|e| panic!("failed to create {label} pipeline: {e:?}"));
+    let created = device.raw.create_compute_pipelines(
+        device.pipeline_cache,
+        slice::from_ref(&info),
+        None,
+        slice::from_mut(&mut raw),
+    );
     device.raw.destroy_shader_module(module, None);
+    created.map_err(|e| format!("failed to create {label} pipeline: {e:?}"))?;
     PIPELINES_CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    ComputePipeline { raw, layout }
+    Ok(ComputePipeline { raw, layout })
 }
 
 pub type PipelineTargets = super::PipelineTargets<vk::Format>;
@@ -3162,10 +3182,6 @@ impl BindGroupPools {
             device.destroy_descriptor_pool(pool, None);
         }
     }
-}
-
-fn shader_module(device: &Device, spirv: &[u8]) -> vk::ShaderModule {
-    try_shader_module(device, spirv).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn try_shader_module(device: &Device, spirv: &[u8]) -> Result<vk::ShaderModule, String> {

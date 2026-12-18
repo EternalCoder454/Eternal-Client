@@ -428,7 +428,25 @@ impl Context {
             })
             .fold(0u32, |mask, (bit, _)| mask | 1 << bit);
         super::set_renderable(renderable);
+        // Eternal: features a shader pack's SPIR-V may declare (`double`,
+        // 64-bit ints, extended storage formats, per-target blending), on
+        // where the device has them: using one not enabled is invalid even
+        // where it happens to work. A device without one still fails that
+        // pack's program, which is skipped as any failed program is.
+        let available = physical_device.get_features();
         let enabled_features = vk::PhysicalDeviceFeatures {
+            independent_blend: available.independent_blend,
+            image_cube_array: available.image_cube_array,
+            shader_float64: available.shader_float64,
+            shader_int64: available.shader_int64,
+            shader_int16: available.shader_int16,
+            shader_clip_distance: available.shader_clip_distance,
+            shader_image_gather_extended: available.shader_image_gather_extended,
+            shader_storage_image_extended_formats: available.shader_storage_image_extended_formats,
+            shader_storage_image_read_without_format: available
+                .shader_storage_image_read_without_format,
+            shader_storage_image_write_without_format: available
+                .shader_storage_image_write_without_format,
             sampler_anisotropy: anisotropy.into(),
             multi_draw_indirect: indirect_draw.multi_draw.into(),
             draw_indirect_first_instance: vk::TRUE,

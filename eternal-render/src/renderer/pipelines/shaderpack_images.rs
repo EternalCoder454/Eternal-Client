@@ -134,18 +134,31 @@ impl PackImages {
                         rhi::TextureViewDimension::D2
                     },
                 };
-                let texture = match rhi::backend::Texture::try_new(device, &desc) {
-                    Ok(texture) => texture,
+                // Eternal: a format this GPU can't store to turns the pack
+                // off as a failed allocation does, rather than making an
+                // invalid image.
+                let made = if device.supports_storage_format(format) {
+                    rhi::backend::Texture::try_new(device, &desc)
+                } else {
+                    Err(format!(
+                        "this GPU can't use {} images as a shader pack's {}",
+                        decl.internal_format, decl.name
+                    ))
+                };
+                let (texture, format) = match made {
+                    Ok(texture) => (texture, format),
                     Err(error) => {
                         self.alloc_failure.get_or_insert(error);
+                        // R32Uint storage images are required of every GPU.
                         let one = rhi::TextureDesc {
                             label: "pack_stand_in",
                             width: 1,
                             height: 1,
                             layers: 1,
+                            format: rhi::TextureFormat::R32Uint,
                             ..desc
                         };
-                        rhi::backend::Texture::new(device, &one)
+                        (rhi::backend::Texture::new(device, &one), one.format)
                     }
                 };
                 Image {
