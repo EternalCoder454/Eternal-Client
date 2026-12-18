@@ -276,9 +276,18 @@ impl MerchantState {
         can_restock: bool,
     ) {
         if let Some(ActiveOffer::Listed(index)) = self.active_offer {
-            self.active_offer = Some(ActiveOffer::Detached(self.offers[index].clone()));
+            self.active_offer = self.offers.get(index).cloned().map(ActiveOffer::Detached);
         }
         self.offers = offers;
+        // Eternal: a shop plugin can resend fewer offers while the list is
+        // scrolled; the buttons then named offers past the end and a click
+        // crashed. Vanilla keeps the scroll but never indexes past the list.
+        self.scroll_off = self
+            .scroll_off
+            .clamp(0, (self.offers.len() as i32 - 7).max(0));
+        if usize::try_from(self.shop_item).map_or(false, |i| i >= self.offers.len()) {
+            self.shop_item = -1;
+        }
         self.level = level;
         self.xp = xp;
         self.show_progress = show_progress;
@@ -366,8 +375,13 @@ impl MerchantState {
     /// payments for the trade moved in from the inventory. The caller sends
     /// the packet.
     pub fn select_trade(&mut self, menu: &mut Vec<ItemStack>, index: i32) {
+        // Eternal: vanilla `tryMoveItems`' `getOffers().size() >
+        // selectedOffer`.
+        let Some(offer) = usize::try_from(index).ok().and_then(|i| self.offers.get(i)) else {
+            return;
+        };
+        self.selection_hint = offer.index;
         self.shop_item = index;
-        self.selection_hint = self.offers[index as usize].index;
         self.update_sell_item(menu);
         crate::player::menu_click::merchant_try_move_items(menu, &self.offers, index);
         self.update_sell_item(menu);

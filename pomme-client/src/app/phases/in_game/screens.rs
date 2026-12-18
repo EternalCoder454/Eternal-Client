@@ -432,12 +432,17 @@ pub(super) fn container_screens(
                         gs,
                         &|t, s| gfx.renderer.menu_text_width(t, s),
                     );
-                    if let Some(index) = frame.select_trade {
+                    // Eternal: an index past a shrunken offer list is ignored.
+                    if let Some(index) = frame.select_trade
+                        && let Some(server_index) = usize::try_from(index)
+                            .ok()
+                            .and_then(|i| merchant.offers.get(i))
+                            .map(|offer| offer.index)
+                    {
                         core.audio.play_ui_sound("ui.button.click", 1.0, 1.0);
                         // `MerchantScreen.postButtonClick`: the payments move
                         // locally, then the server is told the trade.
                         merchant.select_trade(&mut container.slots, index);
-                        let server_index = merchant.offers[index as usize].index;
                         let inv = container.inv_slots();
                         for (slot, stack) in container.slots[inv].iter().enumerate() {
                             game.player.inventory.set_slot(slot + 9, stack.clone());

@@ -7,3 +7,4 @@
 - **Translations:** language files in resource packs that use `%d` or `%.1f` (common in older packs) now show their numbers instead of the raw code, and a language file with a number or true/false as a value no longer fails to load entirely.
 - **Resource packs:** if turning on a pack fails partway through loading, the game goes back to the packs you had before (and says so in chat), instead of mixing textures from both.
 - **Typing in Chinese, Japanese or Korean:** the text you're composing with your input method now shows in a box at the bottom left while you type it.
+- **Villager and shop trades:** clicking a trade right after a shop server changed the list of offers (common with shop plugins) no longer crashes the game.
