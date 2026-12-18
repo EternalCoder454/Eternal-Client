@@ -107,6 +107,9 @@ fn parse(files: &Files) -> HashMap<String, String> {
     let mut translations = HashMap::new();
     for (id, bytes) in files {
         // `ClientLanguage.appendFrom`: a file that fails skips only itself.
+        // Eternal: a byte-order mark (Windows Notepad) is skipped, as Gson
+        // does.
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
         match serde_json::from_slice::<HashMap<String, String>>(bytes) {
             Ok(entries) => translations.extend(entries),
             Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),

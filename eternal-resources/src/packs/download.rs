@@ -48,8 +48,8 @@ const MAX_DOWNLOAD_BYTES: u64 = 250 * 1024 * 1024;
 /// so a partial download never takes the name. As in vanilla's
 /// `DownloadedPackSource.tryParseSha1Hash`, a hash that isn't 40 hex digits
 /// counts as none.
-// TODO: vanilla `DownloadQueue` also keeps an event log and prunes the cache to
-// its 20 newest packs (`DownloadCacheCleaner`).
+// Eternal: the cache keeps its 20 newest packs ([`prune_cache`]); vanilla's
+// `DownloadQueue` also keeps an event log, which isn't kept here.
 pub fn download_server_pack(
     cache_dir: &Path,
     url: &str,
@@ -61,6 +61,12 @@ pub fn download_server_pack(
         let cached = cache_dir.join(hash);
         if file_has_hash(&cached, hash) {
             tracing::info!("Returning cached file since actual hash matches requested");
+            // Used now, for the cache's newest-first pruning (the stamp's
+            // time; the pack's own would void the stamp).
+            remember_verified(&cached, hash);
+            if let Some(downloads) = cache_dir.parent() {
+                prune_cache(downloads, KEPT_PACKS, &cached);
+            }
             return Ok(cached);
         }
     }
@@ -84,7 +90,57 @@ pub fn download_server_pack(
             .map_err(|error| PackDownloadError::Write(error.error))?;
         remember_verified(&path, &actual);
     }
+    if let Some(downloads) = cache_dir.parent() {
+        prune_cache(downloads, KEPT_PACKS, &path);
+    }
     Ok(path)
+}
+
+/// Vanilla `DownloadCacheCleaner`'s count.
+const KEPT_PACKS: usize = 20;
+
+/// Eternal: vanilla `DownloadCacheCleaner`: of the packs under
+/// `downloads/<pack id>/<sha1>`, all but the `keep` most recently used are
+/// deleted (never `current`), and emptied pack folders with them. Without
+/// it every version of every server's pack (up to 250 MB each) stayed.
+pub fn prune_cache(downloads: &Path, keep: usize, current: &Path) {
+    let Ok(dirs) = std::fs::read_dir(downloads) else {
+        return;
+    };
+    let mut packs = Vec::new();
+    for dir in dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+        let Ok(files) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let is_pack = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| parse_sha1(n).is_some());
+            let used = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            if is_pack && let Some(modified) = used(&path) {
+                packs.push((
+                    modified.max(used(&verified_path(&path)).unwrap_or(modified)),
+                    path,
+                ));
+            }
+        }
+    }
+    packs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in packs.into_iter().skip(keep) {
+        if path == current {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            let _ = std::fs::remove_file(verified_path(&path));
+            tracing::info!(path = %path.display(), "Removed an old server pack download");
+            if let Some(dir) = path.parent() {
+                // Only goes if empty.
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
 }
 
 /// Streams a response into `out`, failing past vanilla's size cap whether or
@@ -328,5 +384,42 @@ mod tests {
         std::fs::write(&path, b"kcap").unwrap();
         assert!(!verified_unchanged(&path, &hash));
         assert!(!file_has_hash(&path, &hash));
+    }
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_keeps_its_newest_packs_and_the_current_one() {
+        let root = std::env::temp_dir().join(format!("eternal-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut paths = Vec::new();
+        for i in 0..5u32 {
+            let dir = root.join(format!("pack{i}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(format!("{i:040x}"));
+            std::fs::write(&path, b"zip").unwrap();
+            let when = std::time::SystemTime::UNIX_EPOCH
+                + std::time::Duration::from_secs(1_000 + u64::from(i));
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+            paths.push(path);
+        }
+        std::fs::write(root.join("pack0").join("notes.txt"), b"kept").unwrap();
+        prune_cache(&root, 2, &paths[0]);
+        let left: Vec<bool> = paths.iter().map(|p| p.exists()).collect();
+        assert_eq!(left, [true, false, false, true, true]);
+        assert!(!root.join("pack1").exists(), "an emptied folder goes");
+        assert!(
+            root.join("pack0").join("notes.txt").exists(),
+            "other files stay"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

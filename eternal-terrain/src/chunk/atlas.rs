@@ -1052,7 +1052,16 @@ fn read_texture_metadata(resource: &SpriteInput) -> Option<TextureMetadataFile> 
     let Some(metadata) = resource.metadata.as_ref() else {
         return Some(TextureMetadataFile::default());
     };
-    serde_json::from_reader(metadata.open().ok()?).ok()
+    // Eternal: as Gson reads it: a byte-order mark skipped, and anything after
+    // the first value ignored. Either failed the whole texture to missing,
+    // not just its animation.
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut metadata.open().ok()?, &mut text).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    serde_json::Deserializer::from_str(text)
+        .into_iter()
+        .next()?
+        .ok()
 }
 
 /// Eternal: the most frames one animated texture may have.
@@ -1819,19 +1828,35 @@ impl TextureAtlas {
         let mut sprite_alpha_masks = HashMap::new();
         let mut sprite_pixels = HashMap::new();
         let mut rects = vec![missing_region.pixel_rect];
-        for src in &sources {
+        // Eternal: terrain vertices name their sprite in `SPRITE_BITS` bits;
+        // block textures are numbered first so terrain keeps its own when a
+        // pack brings more (Hypixel SkyBlock item packs carry thousands of
+        // CIT textures). Past the limit a sprite keeps its place for items
+        // and everything drawn by coordinates, and only terrain shows it as
+        // the missing texture. This panicked, and a saved pack selection
+        // then crashed every launch.
+        let mut ordered: Vec<&Source> = sources.iter().collect();
+        ordered.sort_by_key(|src| !src.name.contains("block/"));
+        let mut unnumbered = 0usize;
+        for src in ordered {
             match placements.get(src.name.as_str()) {
                 Some(Some((cx, cy))) => {
                     let mut region = pixel_region(*cx, *cy, src.w, src.h, size);
-                    // TODO: an atlas past 8192 sprites needs a wider vertex
-                    // sprite field (`SPRITE_BITS`).
-                    region.sprite = u16::try_from(rects.len())
-                        .ok()
-                        .filter(|&id| id < 1 << crate::chunk::mesher::SPRITE_BITS)
-                        .expect("the atlas holds fewer than 8192 sprites");
                     region.opaque = src.opaque;
                     region.translucent = src.translucent;
-                    rects.push(region.pixel_rect);
+                    match u16::try_from(rects.len())
+                        .ok()
+                        .filter(|&id| id < 1 << crate::chunk::mesher::SPRITE_BITS)
+                    {
+                        Some(id) => {
+                            region.sprite = id;
+                            rects.push(region.pixel_rect);
+                        }
+                        None => {
+                            region.sprite = missing_region.sprite;
+                            unnumbered += 1;
+                        }
+                    }
                     if let Some(mask) = &src.alpha_mask {
                         sprite_alpha_masks.insert(src.name.clone(), mask.clone());
                     }
@@ -1854,6 +1879,12 @@ impl TextureAtlas {
             }
         }
 
+        if unnumbered > 0 {
+            tracing::warn!(
+                "{unnumbered} textures past the atlas's {} sprites: items show them, terrain shows them as missing",
+                1u32 << crate::chunk::mesher::SPRITE_BITS
+            );
+        }
         let solid_variants: HashMap<u16, AtlasRegion> = regions
             .iter()
             .filter_map(|(name, solid)| {

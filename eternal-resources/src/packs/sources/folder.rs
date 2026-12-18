@@ -167,6 +167,13 @@ impl FolderScan {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().into_owned();
+                // Eternal: the clean copy `zip_repair` writes beside a
+                // "protected" zip is that pack, not a second one.
+                if name.ends_with(".eternal-repaired.zip")
+                    || name.ends_with(".eternal-repaired.partial")
+                {
+                    continue;
+                }
                 if depth < MAX_FOLDER_DEPTH
                     && entry.file_type().is_ok_and(|kind| kind.is_dir())
                     && !path.join("pack.mcmeta").exists()

@@ -529,6 +529,7 @@ impl App {
                         // one isn't skipped next time, and the game no longer
                         // restarts on the CPU if it stops.
                         eternal_rhi::vulkan::renderer_ready();
+                        self.core.packs_loaded();
                         r
                     }
                     Err(e) => {

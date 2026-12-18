@@ -20,10 +20,41 @@ impl AppCore {
         self.folder_resources.set_paths(vec![root], Some(cache));
         self.set_resource_theme(self.menu.theme());
         self.set_resource_installation();
-        self.restore_resource_packs(); // Eternal: packs enabled last session
+        // Eternal: packs enabled last session, unless the last start ended
+        // while loading them: the same packs would end the next one too.
+        // Vanilla `clearResourcePacksOnError` turns them off the same way.
+        let marker = self.loading_packs_marker();
+        if marker.exists() {
+            tracing::warn!(
+                "The last start stopped while loading resource packs; starting without them. \
+                 Turn them on again under Resource Packs."
+            );
+            let _ = std::fs::remove_file(&marker);
+            self.menu
+                .remember_resource_packs(Vec::new(), &self.input.key_bindings);
+        } else {
+            self.restore_resource_packs();
+            if !self.menu.saved_resource_packs().is_empty() {
+                let _ = std::fs::write(&marker, b"");
+            }
+        }
         self.reload_resources();
         self.complete_resource_selection();
         self.menu.pick_splash();
+    }
+
+    /// Eternal: present from startup until the renderer has loaded the
+    /// saved packs ([`Self::packs_loaded`]).
+    fn loading_packs_marker(&self) -> std::path::PathBuf {
+        self.data_dirs
+            .game_dir
+            .join("resourcepacks")
+            .join(".loading")
+    }
+
+    /// Eternal: the saved packs loaded; see [`Self::configure_resources`].
+    pub fn packs_loaded(&self) {
+        let _ = std::fs::remove_file(self.loading_packs_marker());
     }
 
     /// Eternal: enables the packs saved in the options, low to high, at their

@@ -88,6 +88,11 @@ impl ModelInputs {
 pub fn read_model_json(content: &ResourceContent) -> Option<String> {
     let mut text = String::new();
     content.open().ok()?.read_to_string(&mut text).ok()?;
+    // Eternal: Gson skips a byte-order mark (older Windows Notepad writes
+    // one); serde fails on it, and every file edited that way went missing.
+    if let Some(rest) = text.strip_prefix('\u{feff}') {
+        text = rest.to_owned();
+    }
     Some(text)
 }
 
