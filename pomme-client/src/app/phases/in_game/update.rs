@@ -143,7 +143,10 @@ pub fn update_game(
     // The ticks the loading screen handed over finish before any packet is
     // handled, as vanilla's join tick does.
     let carried = std::mem::take(&mut core.carried_ticks);
+    let mut ticked = carried > 0;
+    let ticks_start = std::time::Instant::now();
     run_ticks(core, gfx, connection, game, carried);
+    let mut tick_time = ticks_start.elapsed();
 
     // Added before the drain, which takes every packet when a tick is owed.
     core.tick_accumulator += dt;
@@ -202,11 +205,22 @@ pub fn update_game(
 
     // Menus never pause the simulation; tick_physics substitutes neutral input.
     let ticks = ticks_to_run(&mut core.tick_accumulator);
+    ticked |= ticks > 0;
+    let ticks_start = std::time::Instant::now();
     run_ticks(core, gfx, connection, game, ticks);
+    tick_time += ticks_start.elapsed();
+    // Eternal: 0 on a frame no tick ran, which the benchmark counts.
+    game.last_update_phases.tick_ms = if ticked {
+        tick_time.as_secs_f32() * 1000.0
+    } else {
+        0.0
+    };
 
     // Once per frame after the frame's ticks, where vanilla `Minecraft.runTick`
     // calls `level.update()`.
+    let light_start = std::time::Instant::now();
     game.update_light();
+    game.last_update_phases.light_ms = light_start.elapsed().as_secs_f32() * 1000.0;
 
     // F1 (vanilla keyToggleGui); only while no screen or chat is open.
     if core.input.action_input_just_pressed(Action::ToggleGui) && game.input_live() {

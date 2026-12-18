@@ -829,6 +829,10 @@ struct FrameSample {
     acquire_ms: f32,
     present_ms: f32,
     net_ms: f32,
+    /// Eternal: the rest of the update's phases, for the slowest frames.
+    tick_ms: f32,
+    light_ms: f32,
+    mesh_ms: f32,
     gpu: Vec<(&'static str, f32)>,
     sections: u32,
     triangles: u32,
@@ -843,6 +847,28 @@ fn summarize(samples: &[FrameSample]) -> String {
     let mut intervals: Vec<f32> = samples.iter().map(|s| s.interval_ms).collect();
     intervals.sort_by(f32::total_cmp);
     let low = eternal_core::util::slowest_mean(&intervals, 100);
+    // Eternal: what the slowest 1% of frames spent their time on.
+    let slow_cut = intervals[intervals.len() - intervals.len().div_ceil(100)];
+    let slow: Vec<&FrameSample> = samples
+        .iter()
+        .filter(|s| s.interval_ms >= slow_cut)
+        .collect();
+    let slow_mean = |f: fn(&FrameSample) -> f32| {
+        slow.iter().map(|s| f(s)).sum::<f32>() / slow.len().max(1) as f32
+    };
+    let slow_split = format!(
+        "; slowest 1%: {:.2} ms, update {:.2} (ticks {:.2} in {}% of them, light {:.2}, net {:.2}, meshes {:.2}, encode {:.2}, gpu wait {:.2}, present {:.2})",
+        slow_mean(|s| s.interval_ms),
+        slow_mean(|s| s.update_ms),
+        slow_mean(|s| s.tick_ms),
+        slow.iter().filter(|s| s.tick_ms > 0.0).count() * 100 / slow.len().max(1),
+        slow_mean(|s| s.light_ms),
+        slow_mean(|s| s.net_ms),
+        slow_mean(|s| s.mesh_ms),
+        slow_mean(|s| s.frame_ms),
+        slow_mean(|s| s.fence_ms),
+        slow_mean(|s| s.present_ms),
+    );
     // Per pass, in the order the frame stamps them.
     let mut passes: Vec<(&str, f32, u32)> = Vec::new();
     for &(name, ms) in samples.iter().flat_map(|s| &s.gpu) {
@@ -897,7 +923,7 @@ fn summarize(samples: &[FrameSample]) -> String {
         // `update_ms` is the previous frame's, but over a run the means line
         // up.
         (mean_interval - mean(|s| s.update_ms)).max(0.0),
-    )
+    ) + &slow_split
 }
 
 #[derive(Serialize)]
@@ -1042,6 +1068,9 @@ impl Script {
                         acquire_ms: timings.acquire_ms,
                         present_ms: timings.present_ms,
                         net_ms: phases.net_decode_ms,
+                        tick_ms: phases.tick_ms,
+                        light_ms: phases.light_ms,
+                        mesh_ms: phases.mesh_drain_ms + phases.upload_ms,
                         gpu: timings.gpu.clone(),
                         sections: timings.sections,
                         triangles: timings.triangles,

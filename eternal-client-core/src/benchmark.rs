@@ -314,6 +314,10 @@ pub struct UpdatePhases {
     pub rescan_ms: f32,
     pub mesh_drain_ms: f32,
     pub upload_ms: f32,
+    /// Eternal: the frame's game ticks (`run_ticks`) and its light updates
+    /// (`update_light`), which the slowest frames are made of.
+    pub tick_ms: f32,
+    pub light_ms: f32,
 }
 
 /// Phase split of a run's single worst frame, to localize a hitch. `total_ms`
