@@ -193,7 +193,7 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   the owner's to deploy from `docs/eternal/TELEMETRY_SERVER_PROMPT.md`.
 - **Next:** pin the services' proto dependency to a git revision.
 
-## Stability and compatibility (2026-12-18; 0.1.12 to 0.1.14)
+## Stability and compatibility (2026-12-18; 0.1.12 to 0.1.15)
 
 The owner moved the focus from frame rate to stability on many machines.
 Done, each with its test or switch:
@@ -224,10 +224,25 @@ Done, each with its test or switch:
   server with a pack, a pack pop, world deletion, links and closing the mic
   no longer block. The reload's reading half stays (145 ms on MineTanki;
   see PERF_DECISIONS).
+- Launcher, updater and sign-in (0.1.15): HTTP timeouts; offline play
+  with the stored account when Microsoft is unreachable (a refusal still
+  asks to sign in); a refused keyring falls back to a 0600
+  `accounts-fallback.json` in the data folder; one `rename_retrying`
+  (`pomme-dirs`, ~5 s) used by installer, launcher and game; no
+  self-update loop (launcher installs with a `build.json` are left to the
+  launcher); updates probe the folder first; launcher installs swap each
+  file in; local-server Java unpacks whole, asks Adoptium for musl
+  builds on Alpine; Java gets relative paths (non-ANSI Windows user
+  names); Linux install scripts quote the menu entry's path.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
-cleanly now).
+cleanly now); the MSI installs per machine (a per-user MSI would install
+without admin rights, but changes where existing installs live: the
+owner's call); the updater deletes the previous build's `.old` files at
+startup, so a release that crashes on start can't roll back by itself;
+Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
+`world/pause_singleplayer` fails on SteelMC (out of scope).
 
 ## What to do next, in order
 
