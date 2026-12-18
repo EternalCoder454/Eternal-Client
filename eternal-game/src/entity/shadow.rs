@@ -19,14 +19,21 @@ pub struct ShadowInputs {
 }
 
 /// A tracked mob's or player's shadow.
+/// Eternal: the `scale` attribute is worked out only for a visible kind
+/// whose radius it scales; every mob's record asks this every frame, and a
+/// hub's invisible or radius-0 armor stands never needed it.
 pub fn of_living(entity: &LivingEntity) -> (f32, f32) {
+    if entity.is_invisible {
+        return (0.0, 0.0);
+    }
     let inputs = ShadowInputs {
-        scale: scale(&entity.attributes),
+        // Unread: `scaled_shadow` is handed the attribute instead.
+        scale: 1.0,
         is_baby: entity.is_baby,
         slime_size: entity.slime_size,
         puff_state: entity.puff_state,
     };
-    unless_invisible(entity.is_invisible, entity.entity_type, &inputs)
+    scaled_shadow(entity.entity_type, &inputs, || scale(&entity.attributes))
 }
 
 /// The local player's shadow, from its own attributes.
@@ -59,10 +66,16 @@ fn scale(attributes: &AttributeMap) -> f32 {
 /// crystals (0.5), experience orbs (0.15, strength 0.75) and display entities
 /// (their own `shadow_radius`/`shadow_strength`) aren't tracked client-side.
 pub fn shadow(kind: EntityKind, entity: &ShadowInputs) -> (f32, f32) {
+    scaled_shadow(kind, entity, || entity.scale)
+}
+
+/// [`shadow`] with the `scale` attribute from `scale`, asked only for a
+/// kind whose radius it scales; `entity.scale` is not read.
+fn scaled_shadow(kind: EntityKind, entity: &ShadowInputs, scale: impl Fn() -> f32) -> (f32, f32) {
     use EntityKind as K;
     // `LivingEntityRenderer` scales by the `scale` attribute, `MobRenderer`
     // also by the age scale.
-    let living = |base: f32| base * entity.scale;
+    let living = |base: f32| base * scale();
     let mob = |base: f32| living(base) * age_scale(kind, entity.is_baby);
     let baby = |radius: f32, factor: f32| {
         if entity.is_baby {
@@ -184,6 +197,30 @@ mod tests {
             puff_state: 2,
         };
         shadow(kind, &inputs).0
+    }
+
+    /// Eternal: the attribute is asked for only by a kind it scales.
+    #[test]
+    fn scale_is_read_only_where_it_scales() {
+        let inputs = ShadowInputs {
+            scale: 1.0,
+            is_baby: false,
+            slime_size: 2,
+            puff_state: 2,
+        };
+        let asked = std::cell::Cell::new(0);
+        let scale = || {
+            asked.set(asked.get() + 1);
+            2.0
+        };
+        assert_eq!(
+            scaled_shadow(EntityKind::ArmorStand, &inputs, scale),
+            (0.0, 1.0)
+        );
+        assert_eq!(scaled_shadow(EntityKind::Slime, &inputs, scale), (0.5, 1.0));
+        assert_eq!(asked.get(), 0);
+        assert_eq!(scaled_shadow(EntityKind::Cow, &inputs, scale), (1.4, 1.0));
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]

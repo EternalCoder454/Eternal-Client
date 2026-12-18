@@ -1,5 +1,5 @@
 use eternal_terrain::chunk::block_lighter::LightLevels;
-use eternal_text::font::{GlyphInfo, GlyphMap};
+use eternal_text::font::{FontSetData, GlyphMap};
 use eternal_text::text::{TextSpan, font_spans};
 use glam::DVec3;
 
@@ -43,6 +43,9 @@ pub fn push_nameplates(
     // in the world each frame, as vanilla `Font.drawInBatch` places them.
     // Text space (x right, y down) to world space, from the tag's centre.
     let (axis_x, axis_y) = (right * NAME_TAG_SCALE, -up * NAME_TAG_SCALE);
+    // Eternal: the default font's set, looked up by name once a frame
+    // rather than for every tag laid out.
+    let default_set = glyph_map.font_set(None);
     LAYOUTS.with_borrow_mut(|layouts| {
         layouts.begin(glyph_map.id);
         for plate in nameplates {
@@ -56,7 +59,7 @@ pub fn push_nameplates(
                 continue;
             }
 
-            let layout = layouts.get(&plate.spans, glyph_map);
+            let layout = layouts.get(&plate.spans, glyph_map, default_set);
             let text_w = layout.text_w;
             if text_w <= 0.0 {
                 continue;
@@ -130,8 +133,12 @@ struct Layout {
 }
 
 /// Eternal: tag layouts by their text's address, each holding its text so
-/// the address can't be reused while cached; one unused a few hundred
-/// frames is dropped, and all of them when fonts reload.
+/// the address can't be reused while cached. A layout is dropped once
+/// nothing else holds its text (the game has moved on to new text or
+/// forgotten the entity) and it went unused a few hundred frames, and all
+/// of them when fonts reload. Dropping by frames alone laid out again every
+/// tag that was off screen or out of range for half a second at a hub's
+/// frame rate, each time the camera turned back to them.
 #[derive(Default)]
 struct Layouts {
     map: foldhash::HashMap<usize, (std::sync::Arc<[TextSpan]>, Layout, u32)>,
@@ -143,6 +150,16 @@ thread_local! {
     static LAYOUTS: std::cell::RefCell<Layouts> = Default::default();
 }
 
+/// Eternal: frames a layout whose text nothing else holds is kept unused.
+const UNUSED_FRAMES: u32 = 512;
+
+/// Eternal: whether a cached layout stays: its text is still held
+/// elsewhere (`holders`, the cache's own copy counted), or it was used in
+/// the last [`UNUSED_FRAMES`].
+fn keeps_layout(holders: usize, frame: u32, seen: u32) -> bool {
+    holders > 1 || frame.wrapping_sub(seen) < UNUSED_FRAMES
+}
+
 impl Layouts {
     fn begin(&mut self, glyph_map: u64) {
         self.frame = self.frame.wrapping_add(1);
@@ -152,66 +169,101 @@ impl Layouts {
         }
         if self.frame % 256 == 0 {
             let frame = self.frame;
-            self.map
-                .retain(|_, (_, _, seen)| frame.wrapping_sub(*seen) < 512);
+            self.map.retain(|_, (text, _, seen)| {
+                keeps_layout(std::sync::Arc::strong_count(text), frame, *seen)
+            });
         }
     }
 
-    fn get(&mut self, text: &std::sync::Arc<[TextSpan]>, glyph_map: &GlyphMap) -> &Layout {
+    fn get(
+        &mut self,
+        text: &std::sync::Arc<[TextSpan]>,
+        glyph_map: &GlyphMap,
+        default_set: Option<&FontSetData>,
+    ) -> &Layout {
         let frame = self.frame;
         let key = std::sync::Arc::as_ptr(text) as *const TextSpan as usize;
         let entry = self
             .map
             .entry(key)
-            .or_insert_with(|| (text.clone(), lay_out(text, glyph_map), frame));
+            .or_insert_with(|| (text.clone(), lay_out(text, glyph_map, default_set), frame));
         entry.2 = frame;
         &entry.1
     }
 }
 
 /// `spans_width` and `Font.drawInBatch`'s glyph placement, without a
-/// shadow.
-fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap) -> Layout {
+/// shadow. `default_set` is the default font's set, found once a frame.
+fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap, default_set: Option<&FontSetData>) -> Layout {
     let spans = font_spans(text);
-    let mut glyphs: Vec<(usize, GlyphInfo)> = Vec::new();
-    // `spans_width`: the unrounded advance, rounded up.
-    let mut advance = 0.0f32;
-    for (si, span) in spans.iter().enumerate() {
-        let font_set = glyph_map.font_set(span.font.as_deref());
+    // Eternal: room for every glyph up front (bytes are at least chars, a
+    // bold glyph is drawn twice), where the list grew a glyph at a time.
+    let room: usize = spans
+        .iter()
+        .map(|span| span.text.len() << usize::from(span.bold))
+        .sum();
+    let mut laid = Vec::with_capacity(room);
+    // Eternal: one pass, each glyph laid out from the text's left edge and
+    // moved by the centring offset once the width is known; the sum is the
+    // same, `start_x + (cur_x + left + offset)`, so the quads are too.
+    // `spans_width`'s unrounded advance is the pen position at the end.
+    let mut cur_x = 0.0f32;
+    for span in spans.iter() {
+        // Eternal: the default font, nearly every tag's, without hashing its
+        // name again for each tag.
+        let font_set = match span.font.as_deref() {
+            None => default_set,
+            font => glyph_map.font_set(font),
+        };
+        let [r, g, b, a] = span.color;
+        let (color, half) = (pack_color([r, g, b, a]), pack_color([r, g, b, a * 0.5]));
         for ch in span.text.chars() {
             let gi = glyph_map.glyph_in(font_set, ch);
-            advance += gi.advance;
-            if span.bold {
-                advance += gi.bold_offset;
+            if gi.pixel_w > 0 && gi.pixel_h > 0 {
+                let offsets: &[f32] = if span.bold {
+                    &[0.0, gi.bold_offset]
+                } else {
+                    &[0.0]
+                };
+                for &offset in offsets {
+                    laid.push(LaidGlyph {
+                        quad: LocalQuad::glyph(cur_x + gi.left + offset, gi.top, &gi),
+                        color,
+                        half,
+                    });
+                }
             }
-            glyphs.push((si, gi));
+            cur_x += gi.advance;
+            if span.bold {
+                cur_x += gi.bold_offset;
+            }
         }
     }
-    let text_w = advance.ceil();
+    let text_w = cur_x.ceil();
     // The tag is centred on its anchor.
     let start_x = -text_w / 2.0;
-    let mut laid = Vec::new();
-    let mut cur_x = 0.0f32;
-    for &(si, gi) in &glyphs {
-        let bold = spans[si].bold;
-        if gi.pixel_w > 0 && gi.pixel_h > 0 {
-            let offsets: &[f32] = if bold { &[0.0, gi.bold_offset] } else { &[0.0] };
-            for &offset in offsets {
-                let [r, g, b, a] = spans[si].color;
-                laid.push(LaidGlyph {
-                    quad: LocalQuad::glyph(start_x + (cur_x + gi.left + offset), gi.top, &gi),
-                    color: pack_color([r, g, b, a]),
-                    half: pack_color([r, g, b, a * 0.5]),
-                });
-            }
-        }
-        cur_x += gi.advance;
-        if bold {
-            cur_x += gi.bold_offset;
-        }
+    for glyph in &mut laid {
+        glyph.quad.x = start_x + glyph.quad.x;
     }
     Layout {
         text_w,
         glyphs: laid,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eternal: a layout stays while the game still holds its text, however
+    /// long it goes unused, and otherwise for [`UNUSED_FRAMES`].
+    #[test]
+    fn layouts_stay_while_their_text_is_held() {
+        assert!(keeps_layout(2, 10_000, 0));
+        assert!(keeps_layout(1, 600, 100));
+        assert!(!keeps_layout(1, 612, 100));
+        // The frame count wraps.
+        assert!(keeps_layout(1, 5, u32::MAX - 5));
+        assert!(!keeps_layout(1, 600, u32::MAX - 5));
     }
 }

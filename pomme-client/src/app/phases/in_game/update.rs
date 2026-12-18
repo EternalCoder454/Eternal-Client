@@ -1152,13 +1152,16 @@ pub fn update_game(
         chunks: &game.chunk_store,
         table: game.block_registry.block_state_table(),
     };
+    // Eternal: entities' light probes read both levels from one column
+    // lookup.
+    let probe_light = eternal_game::entity::light::ProbeLight(&world_light);
     let player_eye = game
         .player
         .prev_position
         .lerp(game.player.position, partial_tick as f64)
         + glam::dvec3(0.0, f64::from(game.player.target_eye_height()), 0.0);
     let player_light = entity_light(
-        &world_light,
+        &probe_light,
         EntityKind::Player,
         player_eye,
         game.player.on_fire,
@@ -1198,7 +1201,8 @@ pub fn update_game(
         // is detached.
         let first_person = gfx.renderer.is_first_person();
         let mut images = Vec::new();
-        let passengers: HashSet<i32> = game
+        // Eternal: foldhash, as every entity's record asks it.
+        let passengers: foldhash::HashSet<i32> = game
             .vehicle_passengers
             .values()
             .flatten()
@@ -1221,219 +1225,217 @@ pub fn update_game(
         // Eternal: sized up front; the info is large, and growing the list
         // by doubling copied every one already made, every frame.
         entity_renders.reserve(game.entity_store.living.len() + 1);
-        entity_renders.extend(
-            game.entity_store
-                .living
-                .iter()
-                .filter(|&(&id, _)| !(first_person && game.camera_entity == Some(id)))
-                .map(|(&entity_id, e)| {
-                    let interp_pos = e.prev_position.lerp(e.position, partial_tick as f64);
-                    let extras = entity_extras(
-                        entity_id,
-                        e,
-                        partial_tick,
-                        game.sky_state.game_time as i64,
-                        game.recipe_book.item_tags(),
-                    );
-                    let is_sleeping = e.sleeping_pos.is_some();
-                    let (radius, strength) = eternal_game::entity::shadow::of_living(e);
+        // Eternal: what every entity's record reads from the frame, found
+        // once rather than by each of a hub's hundreds of mobs.
+        let hidden_camera = game.camera_entity.filter(|_| first_person);
+        let game_time = game.sky_state.game_time as i64;
+        let item_tags = game.recipe_book.item_tags();
+        let state_table = game.block_registry.block_state_table();
+        let piglins_zombify = game.environment.piglins_zombify;
+        let etf_on = etf_rules.is_some();
+        // Eternal: a plain loop pushing each record, where an iterator
+        // handed each through `Option`s and `extend` before it was stored:
+        // a record is several hundred bytes, and every copy showed.
+        for (&entity_id, e) in &game.entity_store.living {
+            if hidden_camera == Some(entity_id) {
+                continue;
+            }
+            let interp_pos = e.prev_position.lerp(e.position, partial_tick as f64);
+            let extras = entity_extras(entity_id, e, partial_tick, game_time, item_tags);
+            let is_sleeping = e.sleeping_pos.is_some();
+            let (radius, strength) = eternal_game::entity::shadow::of_living(e);
+            // Eternal: found once; the body yaw and the cape both
+            // read it.
+            let body_y_rot_lerp = lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick);
+            let spectator = game.tab_list.is_spectator(e);
 
-                    let name = || e.scoreboard_name(&game.tab_list);
-                    let head_y_rot_deg =
-                        lerp_angle(e.prev_head_y_rot_deg, e.head_y_rot_deg, partial_tick);
-                    let x_rot_deg = e
-                        .prev_look_dir
-                        .x_rot_deg()
-                        .lerp(e.look_dir.x_rot_deg(), partial_tick);
-                    // Eternal: found once; the rod test read a second copy.
-                    let held = held_items(e);
-                    let fishing = fishers
-                        .contains(&entity_id)
-                        .then(|| fishing_arm(&held, true))
-                        .flatten();
-                    let body = extras.body_layers();
-                    // `GuardianRenderer.extractRenderState` reads the world
-                    // as well as the guardian, so it's found here.
-                    let mut kind_data = if eternal_game::entity::is_guardian(e.entity_type) {
-                        KindData::Guardian(Box::new(guardian_anims(
-                            e,
-                            partial_tick,
-                            game,
-                            camera_eye,
-                        )))
-                    } else {
-                        extras.kind_data
-                    };
-                    if let KindData::EnderDragon(dragon) = &mut kind_data {
-                        dragon.crystal_beam = e.ender_dragon.nearest_crystal.map(|crystal| {
-                            crate::app::phases::end_crystal::dragon_beam(
-                                *interp_pos,
-                                &crystal,
-                                &game.non_living_store,
-                                partial_tick,
-                            )
-                        });
-                    }
-                    let info = EntityRenderInfo {
-                        position: interp_pos + extras.render_offset,
-                        occluded: false,
-                        cull_id: Some(entity_id),
-                        outline_color: outline(
-                            e.is_glowing,
-                            e.entity_type == EntityKind::Player,
-                            &name,
-                        ),
-                        // `IllusionerRenderer.isBodyVisible`.
-                        visibility: if e.entity_type == EntityKind::Illusioner {
-                            Visibility::Visible
-                        } else {
-                            visibility(e.is_invisible, &name)
-                        },
-                        etf_choices: etf_rules.as_ref().and(e.etf.choices.clone()),
-                        cem_live: eternal_models::optifine_entity::anim::CemLive {
-                            health: e.health,
-                            max_health: e.max_health,
-                            hurt_time: e.hurt_time,
-                            on_ground: e.on_ground,
-                            // Eternal: Fresh Animations' player reads these.
-                            player: (e.entity_type == EntityKind::Player).then(|| {
-                                let moving = e.walk_speed(partial_tick) > 0.02;
-                                eternal_models::optifine_entity::anim::PlayerLive {
-                                    age: e.age_in_ticks as f32 + partial_tick,
-                                    sprinting: e.is_sprinting,
-                                    in_water: e.is_in_water,
-                                    jumping: !e.on_ground && e.velocity.y > 0.0,
-                                    move_forward: f32::from(u8::from(moving)),
-                                    swing: if e.swing_time > 0 {
-                                        e.swing_progress(partial_tick)
-                                    } else {
-                                        0.0
-                                    },
-                                    swing_right: !e.left_handed,
-                                    right_handed: !e.left_handed,
-                                    gliding: e.is_fall_flying,
-                                    ..Default::default()
-                                }
-                            }),
-                        },
-                        pack_shadow: if game.riding_vehicle_id == Some(entity_id) {
-                            PackShadow::Player
-                        } else if game.tab_list.is_spectator(e) {
-                            PackShadow::Spectator
-                        } else {
-                            PackShadow::Entity
-                        },
-                        light: entity_light(
-                            &world_light,
-                            e.entity_type,
-                            e.eye_position(partial_tick),
-                            e.on_fire_flag(),
-                            e.dark_ticks,
-                        ),
-                        skin_parts: e.skin_parts,
-                        head_y_rot_deg,
-                        head_x_rot_deg: sleeping_head_pitch_deg(is_sleeping, x_rot_deg),
-                        body_y_rot_deg: extras.body_y_rot_deg.unwrap_or_else(|| {
-                            lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick)
-                        }),
-                        is_sleeping,
-                        sleeping_direction: bed_orientation(game, e.sleeping_pos),
-                        sleeping_eye_height: standing_eye_height(e.entity_type, e.is_baby),
-                        is_baby: e.is_baby,
-                        is_crouching: e.is_crouching,
-                        flame: (crate::app::phases::flame::displays_fire(
-                            e.entity_type,
-                            e.on_fire_flag(),
-                        ) && !game.tab_list.is_spectator(e))
-                        .then(|| eternal_game::entity::living_entity_dimensions(e)),
-                        elytra_rot: e.elytra.rot(partial_tick),
-                        shoulder_parrots: e.shoulder_parrots,
-                        cape: e.cloak.cape_state(
-                            partial_tick,
-                            *e.prev_position,
-                            *e.position,
-                            lerp_angle(e.prev_body_y_rot_deg, e.body_y_rot_deg, partial_tick),
-                            glide_scale(e.is_fall_flying, e.fall_fly_ticks, partial_tick),
-                        ),
-                        fall_flying: e.is_fall_flying.then(|| {
-                            // `LivingEntity.getViewYRot` looks along the head.
-                            FallFlyingPose::new(
-                                e.fall_fly_ticks,
-                                partial_tick,
-                                (x_rot_deg, head_y_rot_deg),
-                                e.prev_velocity,
-                                e.velocity,
-                            )
-                        }),
-                        walk_anim_pos: e.walk_pos(partial_tick),
-                        walk_anim_speed: e.walk_speed(partial_tick),
-                        // Eternal: a mannequin draws as a player, with its
-                        // profile's skin (`entity::mannequin`).
-                        entity_kind: eternal_game::entity::mannequin::render_kind(e.entity_type),
-                        player_uuid: e.player_uuid.or_else(|| {
-                            e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())
-                        }),
-                        armor: Some(e.armor.clone()),
-                        variant_index: extras.variant_index,
-                        body,
-                        is_unhappy: e.unhappy_counter > 0,
-                        // `CreakingRenderer.extractRenderState`'s tearing-down
-                        // overrides, which leave any other mob's alone.
-                        has_red_overlay: e
-                            .creaking
-                            .render_red_overlay(has_red_overlay(e.hurt_time, e.death_time)),
-                        rowing_time_left: e.boat_sim.rowing_time(0, partial_tick),
-                        rowing_time_right: e.boat_sim.rowing_time(1, partial_tick),
-                        death_time: e
-                            .creaking
-                            .render_death_time(render_death_time(e.death_time, partial_tick)),
-                        aggressive: e.aggressive,
-                        is_creepy: e.is_creepy,
-                        // `isShaking`: `StriderRenderer` adds `isSuffocating`,
-                        // `HoglinRenderer` and `PiglinRenderer` `isConverting`.
-                        is_converting: e.is_converting
-                            || e.is_suffocating
-                            || e.is_zombifying(game.environment.piglins_zombify),
-                        main_hand: main_hand_kind(e),
-                        writing_book: false,
-                        held_items: held,
-                        head_item: worn_head_item(e),
-                        fishing_arm: fishing,
-                        is_sitting: e.is_sitting,
-                        is_passenger: passengers.contains(&entity_id),
-                        is_sprinting: e.is_sprinting,
-                        is_in_water: e.is_in_water,
-                        bat_resting: e.bat_resting,
-                        is_ridden: e.is_vehicle,
-                        kind_data,
-                        gui_pose: None,
-                        white_overlay_progress: extras.white_overlay_progress,
-                        layer_block: layer_block(e, game.block_registry.block_state_table()),
-                        age_in_ticks: e.age_in_ticks as f32 + partial_tick,
-                        attack_time: e.swing_progress(partial_tick),
-                        // `EnderDragonRenderer.affectedByCulling`, and a
-                        // guardian's beam drawing off screen
-                        // (`GuardianRenderer.shouldRender`).
-                        skip_cull: e.entity_type == EntityKind::EnderDragon
-                            || e.guardian.attack_target != 0,
-                        shadow: ShadowCaster {
-                            position: *interp_pos,
-                            offset: extras.render_offset,
-                            radius,
-                            strength,
-                        },
-                    };
-                    if e.entity_type == EntityKind::Illusioner && e.is_invisible {
-                        let [first, rest @ ..] = crate::app::illusioner::images(
-                            &info,
-                            e.illusioner.offsets(partial_tick),
-                        );
-                        images.extend(rest);
-                        return first;
-                    }
-                    info
+            let name = || e.scoreboard_name(&game.tab_list);
+            let head_y_rot_deg = lerp_angle(e.prev_head_y_rot_deg, e.head_y_rot_deg, partial_tick);
+            let x_rot_deg = e
+                .prev_look_dir
+                .x_rot_deg()
+                .lerp(e.look_dir.x_rot_deg(), partial_tick);
+            // Eternal: found once; the rod test read a second copy.
+            let held = held_items(e);
+            let fishing = (!fishers.is_empty() && fishers.contains(&entity_id))
+                .then(|| fishing_arm(&held, true))
+                .flatten();
+            let body = extras.body_layers();
+            // `GuardianRenderer.extractRenderState` reads the world
+            // as well as the guardian, so it's found here.
+            let mut kind_data = if eternal_game::entity::is_guardian(e.entity_type) {
+                KindData::Guardian(Box::new(guardian_anims(e, partial_tick, game, camera_eye)))
+            } else {
+                extras.kind_data
+            };
+            if let KindData::EnderDragon(dragon) = &mut kind_data {
+                dragon.crystal_beam = e.ender_dragon.nearest_crystal.map(|crystal| {
+                    crate::app::phases::end_crystal::dragon_beam(
+                        *interp_pos,
+                        &crystal,
+                        &game.non_living_store,
+                        partial_tick,
+                    )
+                });
+            }
+            entity_renders.push(EntityRenderInfo {
+                position: interp_pos + extras.render_offset,
+                occluded: false,
+                cull_id: Some(entity_id),
+                outline_color: outline(e.is_glowing, e.entity_type == EntityKind::Player, &name),
+                // `IllusionerRenderer.isBodyVisible`.
+                visibility: if e.entity_type == EntityKind::Illusioner {
+                    Visibility::Visible
+                } else {
+                    visibility(e.is_invisible, &name)
+                },
+                // Eternal: cloned only while ETF rules apply.
+                etf_choices: if etf_on { e.etf.choices.clone() } else { None },
+                cem_live: eternal_models::optifine_entity::anim::CemLive {
+                    health: e.health,
+                    max_health: e.max_health,
+                    hurt_time: e.hurt_time,
+                    on_ground: e.on_ground,
+                    // Eternal: Fresh Animations' player reads these.
+                    player: (e.entity_type == EntityKind::Player).then(|| {
+                        let moving = e.walk_speed(partial_tick) > 0.02;
+                        eternal_models::optifine_entity::anim::PlayerLive {
+                            age: e.age_in_ticks as f32 + partial_tick,
+                            sprinting: e.is_sprinting,
+                            in_water: e.is_in_water,
+                            jumping: !e.on_ground && e.velocity.y > 0.0,
+                            move_forward: f32::from(u8::from(moving)),
+                            swing: if e.swing_time > 0 {
+                                e.swing_progress(partial_tick)
+                            } else {
+                                0.0
+                            },
+                            swing_right: !e.left_handed,
+                            right_handed: !e.left_handed,
+                            gliding: e.is_fall_flying,
+                            ..Default::default()
+                        }
+                    }),
+                },
+                pack_shadow: if game.riding_vehicle_id == Some(entity_id) {
+                    PackShadow::Player
+                } else if spectator {
+                    PackShadow::Spectator
+                } else {
+                    PackShadow::Entity
+                },
+                light: entity_light(
+                    &probe_light,
+                    e.entity_type,
+                    e.eye_position(partial_tick),
+                    e.on_fire_flag(),
+                    e.dark_ticks,
+                ),
+                skin_parts: e.skin_parts,
+                head_y_rot_deg,
+                head_x_rot_deg: sleeping_head_pitch_deg(is_sleeping, x_rot_deg),
+                body_y_rot_deg: extras.body_y_rot_deg.unwrap_or(body_y_rot_lerp),
+                is_sleeping,
+                sleeping_direction: bed_orientation(game, e.sleeping_pos),
+                sleeping_eye_height: standing_eye_height(e.entity_type, e.is_baby),
+                is_baby: e.is_baby,
+                is_crouching: e.is_crouching,
+                flame: (crate::app::phases::flame::displays_fire(e.entity_type, e.on_fire_flag())
+                    && !spectator)
+                    .then(|| eternal_game::entity::living_entity_dimensions(e)),
+                elytra_rot: e.elytra.rot(partial_tick),
+                shoulder_parrots: e.shoulder_parrots,
+                // Eternal: only an avatar's cloak is ticked and only a
+                // player-drawn model reads the cape
+                // (`AvatarRenderer.extractCapeState`); other mobs keep
+                // the default.
+                cape: if eternal_game::entity::cloak::has_cape(e.entity_type) {
+                    e.cloak.cape_state(
+                        partial_tick,
+                        *e.prev_position,
+                        *e.position,
+                        body_y_rot_lerp,
+                        glide_scale(e.is_fall_flying, e.fall_fly_ticks, partial_tick),
+                    )
+                } else {
+                    Default::default()
+                },
+                fall_flying: e.is_fall_flying.then(|| {
+                    // `LivingEntity.getViewYRot` looks along the head.
+                    FallFlyingPose::new(
+                        e.fall_fly_ticks,
+                        partial_tick,
+                        (x_rot_deg, head_y_rot_deg),
+                        e.prev_velocity,
+                        e.velocity,
+                    )
                 }),
-        );
+                walk_anim_pos: e.walk_pos(partial_tick),
+                walk_anim_speed: e.walk_speed(partial_tick),
+                // Eternal: a mannequin draws as a player, with its
+                // profile's skin (`entity::mannequin`).
+                entity_kind: eternal_game::entity::mannequin::render_kind(e.entity_type),
+                player_uuid: e
+                    .player_uuid
+                    .or_else(|| e.mannequin.as_ref().map(|mannequin| mannequin.skin_uuid())),
+                armor: Some(e.armor.clone()),
+                variant_index: extras.variant_index,
+                body,
+                is_unhappy: e.unhappy_counter > 0,
+                // `CreakingRenderer.extractRenderState`'s tearing-down
+                // overrides, which leave any other mob's alone.
+                has_red_overlay: e
+                    .creaking
+                    .render_red_overlay(has_red_overlay(e.hurt_time, e.death_time)),
+                rowing_time_left: e.boat_sim.rowing_time(0, partial_tick),
+                rowing_time_right: e.boat_sim.rowing_time(1, partial_tick),
+                death_time: e
+                    .creaking
+                    .render_death_time(render_death_time(e.death_time, partial_tick)),
+                aggressive: e.aggressive,
+                is_creepy: e.is_creepy,
+                // `isShaking`: `StriderRenderer` adds `isSuffocating`,
+                // `HoglinRenderer` and `PiglinRenderer` `isConverting`.
+                is_converting: e.is_converting
+                    || e.is_suffocating
+                    || e.is_zombifying(piglins_zombify),
+                main_hand: main_hand_kind(e),
+                writing_book: false,
+                held_items: held,
+                head_item: worn_head_item(e),
+                fishing_arm: fishing,
+                is_sitting: e.is_sitting,
+                is_passenger: passengers.contains(&entity_id),
+                is_sprinting: e.is_sprinting,
+                is_in_water: e.is_in_water,
+                bat_resting: e.bat_resting,
+                is_ridden: e.is_vehicle,
+                kind_data,
+                gui_pose: None,
+                white_overlay_progress: extras.white_overlay_progress,
+                layer_block: layer_block(e, state_table),
+                age_in_ticks: e.age_in_ticks as f32 + partial_tick,
+                attack_time: e.swing_progress(partial_tick),
+                // `EnderDragonRenderer.affectedByCulling`, and a
+                // guardian's beam drawing off screen
+                // (`GuardianRenderer.shouldRender`).
+                skip_cull: e.entity_type == EntityKind::EnderDragon
+                    || e.guardian.attack_target != 0,
+                shadow: ShadowCaster {
+                    position: *interp_pos,
+                    offset: extras.render_offset,
+                    radius,
+                    strength,
+                },
+            });
+            if e.entity_type == EntityKind::Illusioner && e.is_invisible {
+                let info = entity_renders.last_mut().expect("just pushed");
+                let [first, rest @ ..] =
+                    crate::app::illusioner::images(info, e.illusioner.offsets(partial_tick));
+                images.extend(rest);
+                *info = first;
+            }
+        }
         entity_renders.extend(images);
     }
 
@@ -2222,8 +2224,8 @@ pub fn update_game(
             // not formatted, cloned and looked up again every frame.
             let targeted = target == Some(entity_id);
             let key = (game.tick_count, targeted, spectating, game.hide_gui);
-            let spans = match game.name_tag_memo.get(&entity_id) {
-                Some(memo) if memo.key == key => memo.spans.clone(),
+            let (spans, description) = match game.name_tag_memo.get(&entity_id) {
+                Some(memo) if memo.key == key => (memo.spans.clone(), memo.description.clone()),
                 _ => {
                     let spans = name_tag_spans(
                         entity,
@@ -2237,22 +2239,25 @@ pub fn update_game(
                     // The same text as last tick keeps its shared copy, so
                     // the renderer's layout for it still applies; a new
                     // copy every tick laid every tag out again at once.
-                    let old = game
-                        .name_tag_memo
-                        .get(&entity_id)
-                        .and_then(|m| m.spans.clone());
-                    let spans = match (spans, old) {
-                        (Some(new), Some(old)) if *old == new[..] => Some(old),
-                        (spans, _) => spans.map(std::sync::Arc::<[_]>::from),
-                    };
+                    let old = game.name_tag_memo.get(&entity_id);
+                    let spans = keep_shared(spans, old.and_then(|m| m.spans.clone()));
+                    // Eternal: a mannequin's description, kept the same way
+                    // (whether it shows depends on the distance, found each
+                    // frame below); a new copy each frame laid it out again
+                    // each frame and filled the renderer's layout cache.
+                    let description = keep_shared(
+                        eternal_game::entity::mannequin::below_name(entity, 0.0),
+                        old.and_then(|m| m.description.clone()),
+                    );
                     game.name_tag_memo.insert(
                         entity_id,
                         super::NameTagMemo {
                             key,
                             spans: spans.clone(),
+                            description: description.clone(),
                         },
                     );
-                    spans
+                    (spans, description)
                 }
             };
             let Some(spans) = spans else {
@@ -2265,21 +2270,24 @@ pub fn update_game(
                 // `submitNameTag` lifts the tag half a block over its anchor.
                 + glam::DVec3::Y * (f64::from(entity.name_tag_height()) + 0.5);
             let light = entity_light(
-                &world_light,
+                &probe_light,
                 entity.entity_type,
                 entity.eye_position(partial_tick),
                 entity.on_fire_flag(),
                 entity.dark_ticks,
             );
-            // Eternal: a mannequin's description under its name.
-            let below = eternal_game::entity::mannequin::below_name(entity, dist_sq);
+            // Eternal: a mannequin's description under its name, within
+            // `mannequin::below_name`'s distance.
+            let below = description.filter(|_| {
+                dist_sq < eternal_game::entity::mannequin::DESCRIPTION_DISTANCE.powi(2)
+            });
             let lift = if below.is_some() {
                 eternal_game::entity::mannequin::DESCRIPTION_LIFT
             } else {
                 0.0
             };
             for (position, spans) in below
-                .map(|below| (*position, std::sync::Arc::<[_]>::from(below)))
+                .map(|below| (*position, below))
                 .into_iter()
                 .chain([(*position + glam::DVec3::Y * lift, spans)])
             {
@@ -2634,6 +2642,18 @@ fn glide_scale(fall_flying: bool, ticks: u32, partial_tick: f32) -> f32 {
 
 /// `LivingEntityRenderer.shouldShowName` and `getDisplayName` for one
 /// entity's tag: its text, or `None` when it shows none.
+/// Eternal: `new` text as a shared copy, `old`'s when it's the same, so the
+/// renderer's layout for it (cached by the copy) still applies.
+pub(super) fn keep_shared<T: PartialEq>(
+    new: Option<Vec<T>>,
+    old: Option<std::sync::Arc<[T]>>,
+) -> Option<std::sync::Arc<[T]>> {
+    match (new, old) {
+        (Some(new), Some(old)) if *old == new[..] => Some(old),
+        (new, _) => new.map(std::sync::Arc::<[T]>::from),
+    }
+}
+
 fn name_tag_spans(
     entity: &eternal_game::entity::LivingEntity,
     targeted: bool,

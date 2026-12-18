@@ -3,6 +3,14 @@
 //! the angles `PlayerCapeModel.setupAnim` reads.
 
 use glam::DVec3;
+use pomme_registry::builtin::EntityKind;
+
+/// Eternal: whether `kind` has a cloak to sway: vanilla's avatars (players
+/// and mannequins, `AvatarRenderer`), whose cloak alone is ticked and whose
+/// cape alone is drawn. Any other kind's [`Cloak::cape_state`] is never read.
+pub fn has_cape(kind: EntityKind) -> bool {
+    matches!(kind, EntityKind::Player | EntityKind::Mannequin)
+}
 
 /// Vanilla `ClientAvatarState`'s cloak and bob fields.
 #[derive(Clone, Copy, Debug, Default)]
@@ -103,6 +111,14 @@ pub fn fall_flying_scale(fall_fly_ticks: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_avatars_have_capes() {
+        assert!(has_cape(EntityKind::Player));
+        assert!(has_cape(EntityKind::Mannequin));
+        assert!(!has_cape(EntityKind::Zombie));
+        assert!(!has_cape(EntityKind::ArmorStand));
+    }
 
     #[test]
     fn the_cloak_trails_by_a_quarter_and_snaps_far_moves() {

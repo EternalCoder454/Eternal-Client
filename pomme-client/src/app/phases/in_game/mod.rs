@@ -1087,4 +1087,7 @@ fn situational_music(game: &GameState) -> Option<eternal_audio::Music> {
 pub struct NameTagMemo {
     pub key: (u64, bool, bool, bool),
     pub spans: Option<std::sync::Arc<[eternal_text::text_span::TextSpan]>>,
+    /// Eternal: a mannequin's description at any distance, shared the same
+    /// way.
+    pub description: Option<std::sync::Arc<[eternal_text::text_span::TextSpan]>>,
 }

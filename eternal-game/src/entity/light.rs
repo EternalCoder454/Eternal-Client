@@ -2,9 +2,42 @@
 //! its light probe (the eye), with each renderer's `getBlockLightLevel`.
 
 use eternal_core::components::Position;
+use eternal_world::block::BlockStateData;
+use eternal_world::chunk::{ChunkStore, ColumnExtra};
 use pomme_registry::builtin::EntityKind;
 
-use crate::renderer::chunk::block_lighter::{LightLevels, LightSource};
+use crate::renderer::chunk::block_lighter::{LightLevels, LightSource, WorldLight};
+
+/// Eternal: the live world as [`entity_light`] reads it, both levels from
+/// one column lookup. [`WorldLight`] looks the column up for each level, a
+/// hash each, which every mob, name tag and held item paid every frame.
+pub struct ProbeLight<'a, 'w, E = ()>(pub &'a WorldLight<'w, E>);
+
+impl<E: ColumnExtra> LightSource for ProbeLight<'_, '_, E> {
+    fn state_data(&self, at: [i32; 3]) -> &BlockStateData {
+        self.0.state_data(at)
+    }
+
+    fn levels(&self, at: [i32; 3]) -> LightLevels {
+        store_levels(self.0.chunks, at)
+    }
+}
+
+/// `ChunkStore.get_sky_light` and `get_block_light` at `at`, the column
+/// found once: an unloaded column reads open sky and no block light, as
+/// they do.
+fn store_levels<E: ColumnExtra>(chunks: &ChunkStore<E>, [x, y, z]: [i32; 3]) -> LightLevels {
+    match chunks.light_data.get(&(x.div_euclid(16), z.div_euclid(16))) {
+        Some(column) => {
+            let (x, z) = (x.rem_euclid(16), z.rem_euclid(16));
+            LightLevels::new(
+                column.get_sky_light(x, y, z),
+                column.get_block_light(x, y, z),
+            )
+        }
+        None => LightLevels::new(15, 0),
+    }
+}
 
 /// The light an entity of `kind` renders with, its eye at `eye`. `on_fire` is
 /// the shared fire flag; `dark_ticks` the glow squid's dark countdown.
@@ -109,6 +142,46 @@ mod tests {
             on_fire,
             dark_ticks,
         )
+    }
+
+    /// Eternal: one lookup reads what the store's two did, loaded column
+    /// or not, either side of zero.
+    #[test]
+    fn one_lookup_reads_the_stores_levels() {
+        use eternal_world::chunk::ChunkLightData;
+        use eternal_world::light::DataLayer;
+
+        let mut chunks = ChunkStore::<()>::new(4);
+        let layers = |levels: [u8; 3]| Vec::from(levels.map(|l| Some(DataLayer::filled(l))));
+        chunks.light_data.insert(
+            (-1, 0),
+            std::sync::Arc::new(ChunkLightData {
+                sky_sections: layers([0, 6, 11]),
+                block_sections: layers([2, 9, 4]),
+                min_y: 0,
+                has_sky: true,
+                sky_top_section: Some(3),
+            }),
+        );
+        for at in [
+            [-1, 5, 3],
+            [-16, 20, 15],
+            [-17, 5, 0],
+            [0, 5, 0],
+            [-3, 40, -1],
+            [-3, 100, 2],
+            [-8, -4, 7],
+        ] {
+            let [x, y, z] = at;
+            assert_eq!(
+                store_levels(&chunks, at),
+                LightLevels::new(
+                    chunks.get_sky_light(x, y, z),
+                    chunks.get_block_light(x, y, z)
+                ),
+                "{at:?}"
+            );
+        }
     }
 
     #[test]

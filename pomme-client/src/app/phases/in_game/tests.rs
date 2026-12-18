@@ -102,3 +102,19 @@ fn red_overlay_matches_vanilla_hurt_and_death_timers() {
     assert!(has_red_overlay(0, 1));
     assert!(!has_red_overlay(0, 0));
 }
+
+/// Eternal: text the same as last tick's keeps its shared copy, so the
+/// renderer's layout cached by that copy still applies; new text gets a
+/// new copy.
+#[test]
+fn unchanged_text_keeps_its_shared_copy() {
+    use super::update::keep_shared;
+    let old: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"name"[..]);
+    let same = keep_shared(Some(b"name".to_vec()), Some(old.clone())).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&same, &old));
+    let new = keep_shared(Some(b"other".to_vec()), Some(old.clone())).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&new, &old));
+    assert_eq!(&new[..], b"other");
+    assert_eq!(&keep_shared(Some(b"x".to_vec()), None).unwrap()[..], b"x");
+    assert!(keep_shared::<u8>(None, Some(old)).is_none());
+}

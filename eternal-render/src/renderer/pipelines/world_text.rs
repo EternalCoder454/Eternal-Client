@@ -187,8 +187,7 @@ impl<'a> QuadList<'a> {
         let index = self.len;
         self.quads[index] = quad;
         self.len = index + 1;
-        let tex = (quad.flags >> TEX_SHIFT) & 3;
-        let layer = if tex == 2 { 0 } else { quad.flags & 0xFFFF };
+        let (tex, layer) = run_key(quad.flags);
         match self.runs.last_mut() {
             Some(run) if run.tex == tex && run.layer == layer => run.count += 1,
             _ => self.runs.push(TextRun {
@@ -287,6 +286,15 @@ struct TextRun {
     /// The texture select: 0 grey, 1 colour, 2 none.
     tex: u32,
     layer: u32,
+}
+
+/// Eternal: the texture select and font page a quad's `flags` put it in,
+/// which a [`TextRun`] shares; an untextured quad's page doesn't matter.
+#[inline]
+fn run_key(flags: u32) -> (u32, u32) {
+    let tex = (flags >> TEX_SHIFT) & 3;
+    let layer = if tex == 2 { 0 } else { flags & 0xFFFF };
+    (tex, layer)
 }
 
 /// Eternal: `runs` cut to a list's first `len` quads.
@@ -771,24 +779,47 @@ pub fn place_quads<G>(
     flags: u32,
     quad: impl Fn(&G) -> (LocalQuad, [u16; 4]),
 ) {
-    let glyphs = &glyphs[..glyphs.len().min(list.room())];
+    let count = glyphs.len().min(list.room());
     let TextPlane {
         origin,
         axis_x,
         axis_y,
     } = *plane;
-    for glyph in glyphs {
+    // Eternal: written through the free slice, the run under way kept in
+    // hand and noted once at the end, where [`QuadList::push`] checked the
+    // index and looked the last run up again for every glyph of a busy
+    // hub's tags. The runs come out as pushing each quad would note them.
+    let start = list.len;
+    let out = &mut list.quads[start..start + count];
+    let mut run = list.runs.pop();
+    for (index, (slot, glyph)) in (start as u32..).zip(out.iter_mut().zip(&glyphs[..count])) {
         let (q, color) = quad(glyph);
+        let quad_flags = q.flags | flags;
         let top_left = origin + axis_x * q.x + axis_y * q.y;
-        list.push(WorldTextQuad {
+        *slot = WorldTextQuad {
             corner: top_left.into(),
             across: (axis_x * q.w).into(),
             down: (axis_y * q.h).into(),
             uv: q.uv,
             color,
-            flags: q.flags | flags,
-        });
+            flags: quad_flags,
+        };
+        let (tex, layer) = run_key(quad_flags);
+        match &mut run {
+            Some(current) if current.tex == tex && current.layer == layer => current.count += 1,
+            _ => {
+                list.runs.extend(run.take());
+                run = Some(TextRun {
+                    first: index,
+                    count: 1,
+                    tex,
+                    layer,
+                });
+            }
+        }
     }
+    list.runs.extend(run);
+    list.len = start + count;
 }
 
 /// `Font.width`.
@@ -1130,6 +1161,31 @@ mod tests {
             let old_cut = old_text_runs(&old[..len as usize * 4], offset);
             assert_eq!(cut, by_quad(old_cut, offset), "cut at {len}");
         }
+    }
+
+    /// Eternal: a text placed straight after another on the same font page
+    /// carries on its run, and placing nothing leaves the runs alone, as
+    /// pushing the quads one at a time noted them.
+    #[test]
+    fn placing_carries_on_the_last_run() {
+        let glyphs = glyphs();
+        let [plane, ..] = planes();
+        let (mut quads, mut runs) = storage();
+        let mut list = QuadList::new(&mut quads, &mut runs);
+        place_quads(&mut list, &plane, &glyphs[..1], 0, |&glyph| glyph);
+        place_quads(&mut list, &plane, &glyphs[..0], 0, |&glyph| glyph);
+        place_quads(&mut list, &plane, &glyphs[1..], 0, |&glyph| glyph);
+        let placed = list.quads().to_vec();
+        drop(list);
+
+        let (mut one_by_one, mut pushed_runs) = storage();
+        let mut pushed = QuadList::new(&mut one_by_one, &mut pushed_runs);
+        for quad in &placed {
+            pushed.push(*quad);
+        }
+        drop(pushed);
+        assert_eq!(runs, pushed_runs);
+        assert_eq!((runs[0].first, runs[0].count), (0, 2));
     }
 
     #[test]
