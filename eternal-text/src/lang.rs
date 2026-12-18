@@ -110,12 +110,91 @@ fn parse(files: &Files) -> HashMap<String, String> {
         // Eternal: a byte-order mark (Windows Notepad) is skipped, as Gson
         // does.
         let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-        match serde_json::from_slice::<HashMap<String, String>>(bytes) {
+        match read_entries(bytes) {
             Ok(entries) => translations.extend(entries),
             Err(error) => tracing::warn!(%id, %error, "Failed to load translations"),
         }
     }
     translations
+}
+
+/// Vanilla `Language.loadFromJson`: any primitive value is its text
+/// (`GsonHelper.convertToString`; a number failed the whole file here), and
+/// `%d`/`%.1f`-style specifiers become `%s` (`UNSUPPORTED_FORMAT_PATTERN`),
+/// which they showed raw.
+fn read_entries(bytes: &[u8]) -> Result<HashMap<String, String>, String> {
+    let map: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    map.into_iter()
+        .map(|(key, value)| {
+            let text = match value {
+                serde_json::Value::String(s) => s,
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::Bool(b) => b.to_string(),
+                _ => return Err(format!("{key} isn't a string")),
+            };
+            Ok((key, normalize_specifiers(&text)))
+        })
+        .collect()
+}
+
+/// `%(\d+\$)?[\d.]*[df]` replaced with `%$1s`, left to right.
+fn normalize_specifiers(text: &str) -> String {
+    if !text.contains('%') {
+        return text.to_owned();
+    }
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'%' {
+            i += 1;
+            continue;
+        }
+        let digits_end = (i + 1..bytes.len())
+            .find(|&j| !bytes[j].is_ascii_digit())
+            .unwrap_or(bytes.len());
+        let (index, mut j) = if digits_end > i + 1 && bytes.get(digits_end) == Some(&b'$') {
+            (&text[i + 1..=digits_end], digits_end + 1)
+        } else {
+            ("", i + 1)
+        };
+        while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b'.') {
+            j += 1;
+        }
+        if matches!(bytes.get(j), Some(b'd' | b'f')) {
+            out.push_str(&text[copied..i]);
+            out.push('%');
+            out.push_str(index);
+            out.push('s');
+            copied = j + 1;
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+
+    #[test]
+    fn number_specifiers_become_strings_and_primitives_load() {
+        assert_eq!(
+            normalize_specifiers("%d of %2$.1f, 100%"),
+            "%s of %2$s, 100%"
+        );
+        assert_eq!(normalize_specifiers("%s stays, %% too"), "%s stays, %% too");
+        let entries = read_entries(br#"{"a": 3, "b": "x %d", "c": true}"#).unwrap();
+        assert_eq!(entries["a"], "3");
+        assert_eq!(entries["b"], "x %s");
+        assert_eq!(entries["c"], "true");
+        assert!(read_entries(br#"{"a": [1]}"#).is_err());
+    }
 }
 
 fn read_files(resources: &dyn ResourceManager) -> Option<Files> {
