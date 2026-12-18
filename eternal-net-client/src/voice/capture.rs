@@ -80,10 +80,23 @@ impl Capture {
 }
 
 impl Drop for Capture {
+    /// Eternal: waits a moment for the mic to close, so reopening the same
+    /// device finds it free, but no longer: this runs on the frame thread,
+    /// and a capture thread stuck opening a bad driver froze the game. One
+    /// that doesn't stop in time finishes on its own.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        while !thread.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        } else {
+            tracing::warn!("The microphone is slow to close; leaving it to finish");
         }
     }
 }
