@@ -159,6 +159,28 @@ pub fn sort_versions(versions: &mut Vec<String>) {
     versions.dedup();
 }
 
+thread_local! {
+    /// Eternal: set by [`cancel_downloads_with`]: this thread's downloads stop
+    /// once it is.
+    static CANCEL: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Eternal: makes this thread's [`download`]s give up once `flag` is set:
+/// a world closed while its Java or server was still downloading went on
+/// downloading in the background.
+pub fn cancel_downloads_with(flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    CANCEL.with(|c| *c.borrow_mut() = Some(flag));
+}
+
+fn cancelled() -> bool {
+    CANCEL.with(|c| {
+        c.borrow()
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::Relaxed))
+    })
+}
+
 /// Downloads `url` to `path` (through a `.part` file, so a cut download is
 /// never taken for a whole one), checking `sha` when given (`sha1:` or
 /// `sha256:` hex). `progress` gets (bytes so far, total if known).
@@ -181,13 +203,23 @@ pub fn download(
         .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(|e| format!("{url}: {e}"))?;
     let total = response.content_length();
-    let part = path.with_extension("part");
+    // Eternal: a name of its own, so two starts (a world reopened while the
+    // last one still downloads) don't write one file.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let part = path.with_extension(format!("{}{nanos}.part", std::process::id()));
     let mut file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
     let mut sha1 = sha1::Sha1::new();
     let mut sha256 = sha2::Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
     loop {
+        if cancelled() {
+            drop(file);
+            let _ = std::fs::remove_file(&part);
+            return Err("Cancelled".to_owned());
+        }
         let n = response.read(&mut buf).map_err(|e| format!("{url}: {e}"))?;
         if n == 0 {
             break;

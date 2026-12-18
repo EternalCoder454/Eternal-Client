@@ -30,6 +30,8 @@ struct Shared {
     closed: bool,
     /// Left before the start finished: the worker stops what it started.
     closing: bool,
+    /// Eternal: set with `closing`; the start's downloads give up on it.
+    cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Eternal: where the server listens, for sharing it with friends.
     port: Option<u16>,
 }
@@ -86,6 +88,13 @@ impl LocalWorld {
         std::thread::Builder::new()
             .name("local-server".into())
             .spawn(move || {
+                eternal_localserver::cancel_downloads_with(
+                    worker
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .cancel
+                        .clone(),
+                );
                 let result = start(&spec, &cache, &worker);
                 let mut s = worker
                     .lock()
@@ -160,6 +169,7 @@ impl LocalWorld {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 s.closing = true;
+                s.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 s.process.take()
             };
             match process {
