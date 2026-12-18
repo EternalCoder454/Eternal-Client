@@ -22,6 +22,11 @@ const HUD_ICON: &str = "HUD Icon:";
 const HEAD_ICONS: &str = "Head Icons:";
 const ENABLED: &str = "Voice Chat:";
 const REFRESH: &str = "Refresh Devices";
+const JOIN_GROUP: &str = "Join Group:";
+const CREATE_GROUP: &str = "Create Group:";
+const LEAVE_GROUP: &str = "Leave Group";
+/// Groups listed at most; a server with more shows the first by name.
+const MAX_LISTED_GROUPS: usize = 12;
 
 /// Devices OpenAL listed, fetched once and again on Refresh.
 static DEVICES: Mutex<Option<(Vec<String>, Vec<String>)>> = Mutex::new(None);
@@ -226,7 +231,78 @@ impl MainMenu {
                 "A mark above players who are speaking.",
             ),
         ];
-        vec![vec![state, master], microphone, playback, interface]
+        let mut all = vec![vec![state, master], microphone, playback, interface];
+        if let Some(groups) = self.voice_group_rows() {
+            all.insert(1, groups);
+        }
+        all
+    }
+
+    /// The default name for a new group, as SVC's group screen offers.
+    fn own_group_name(&self) -> String {
+        let name: String = format!("{}'s Group", self.username)
+            .chars()
+            .take(24)
+            .collect();
+        if voice::valid_group_name(&name) {
+            name
+        } else {
+            "Group".to_owned()
+        }
+    }
+
+    /// Eternal: Simple Voice Chat's groups (its `GroupScreen`), shown while
+    /// connected to a server running it.
+    fn voice_group_rows(&self) -> Option<Vec<Opt>> {
+        let (connected, current, wrong, mut listed) = voice::with(|v| {
+            let current = v
+                .group
+                .and_then(|id| v.groups.get(&id))
+                .map(|g| g.name.clone());
+            let listed: Vec<(String, bool)> = v
+                .groups
+                .values()
+                .filter(|g| !g.hidden && Some(g.id) != v.group)
+                .map(|g| (g.name.clone(), g.has_password))
+                .collect();
+            (v.svc_groups(), current, v.wrong_password, listed)
+        });
+        if !connected {
+            return None;
+        }
+        listed.sort();
+        let mut now = row(
+            format!("Group: {}", current.as_deref().unwrap_or("None")),
+            if wrong {
+                "That group's password was wrong."
+            } else {
+                "Players in the same group hear each other wherever they are."
+            },
+        );
+        now.enabled = false;
+        let mut rows = vec![head("Groups"), now];
+        if current.is_some() {
+            rows.push(row(LEAVE_GROUP, "Back to talking with players near you."));
+        } else {
+            rows.push(row(
+                format!("{CREATE_GROUP} {}", self.own_group_name()),
+                "Makes a group with no password that others can join.",
+            ));
+        }
+        for (name, locked) in listed.into_iter().take(MAX_LISTED_GROUPS) {
+            let mut join = row(
+                format!("{JOIN_GROUP} {name}"),
+                if locked {
+                    "This group has a password; join it from its owner's invite or \
+                     with Simple Voice Chat's own screen."
+                } else {
+                    "Joins this group."
+                },
+            );
+            join.enabled = !locked;
+            rows.push(join);
+        }
+        Some(rows)
     }
 
     pub fn apply_voice_click(&mut self, label: &str) {
@@ -253,6 +329,29 @@ impl MainMenu {
                 v.settings.show_hud_icon = !v.settings.show_hud_icon;
             } else if name(HEAD_ICONS) {
                 v.settings.show_head_icons = !v.settings.show_head_icons;
+            } else if let Some(group) = label.strip_prefix(JOIN_GROUP) {
+                let group = group.trim();
+                if let Some(id) = v
+                    .groups
+                    .values()
+                    .find(|g| g.name == group && !g.has_password)
+                    .map(|g| g.id)
+                {
+                    v.group_action = Some(voice::GroupAction::Join { id, password: None });
+                }
+                return;
+            } else if let Some(group) = label.strip_prefix(CREATE_GROUP) {
+                let group = group.trim();
+                if voice::valid_group_name(group) {
+                    v.group_action = Some(voice::GroupAction::Create {
+                        name: group.to_owned(),
+                        password: None,
+                    });
+                }
+                return;
+            } else if label == LEAVE_GROUP {
+                v.group_action = Some(voice::GroupAction::Leave);
+                return;
             } else if name(ENABLED) {
                 v.settings.enabled = !v.settings.enabled;
             } else if label == REFRESH {
@@ -296,6 +395,15 @@ mod tests {
         assert_eq!(next_device(&list, "B"), "");
         assert_eq!(next_device(&[], ""), "");
         assert_eq!(device_name(""), "Default");
+    }
+
+    #[test]
+    fn group_names_follow_simple_voice_chats_rule() {
+        assert!(voice::valid_group_name("Steve's Group"));
+        assert!(!voice::valid_group_name(""));
+        assert!(!voice::valid_group_name(" lead"));
+        assert!(!voice::valid_group_name("a\tb"));
+        assert!(!voice::valid_group_name(&"x".repeat(25)));
     }
 
     #[test]

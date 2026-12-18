@@ -6,3 +6,4 @@
 - **Proxy server switches:** the game stops sending movement from the server you're leaving while the next one sets up, as vanilla does, so anticheats on the new server no longer see stray packets.
 - **Particles setting sent to servers:** servers now learn your Particles choice (All, Decreased, Minimal) as vanilla tells them, so servers that send fewer particles to players who chose fewer can do so.
 - **Moving between servers (26.4 transfers):** information a server passes along when it sends you to another one now reaches that server, as in vanilla 26.4, so networks that keep your party, queue or room across servers work.
+- **Simple Voice Chat groups:** on servers running Simple Voice Chat, Settings > Voice Chat now lists the server's groups so you can join one, make your own or leave. Groups with a password can't be joined from here yet.

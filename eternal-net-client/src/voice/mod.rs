@@ -58,6 +58,11 @@ pub struct Voice {
     /// Eternal: SVC groups the server lists, and the one joined.
     pub groups: HashMap<Uuid, proto::Group>,
     pub group: Option<Uuid>,
+    /// Eternal: a group change Settings asked for, sent next frame (the
+    /// menu has no packet sender).
+    pub group_action: Option<GroupAction>,
+    /// Eternal: the server refused the last group password.
+    pub wrong_password: bool,
     /// Eternal: audio categories add-ons register (id, name).
     pub categories: HashMap<String, String>,
     sent_muted: bool,
@@ -101,6 +106,8 @@ impl Default for Voice {
             secret: None,
             groups: HashMap::new(),
             group: None,
+            group_action: None,
+            wrong_password: false,
             categories: HashMap::new(),
             sent_muted: false,
             plasmo: plasmo::Plasmo::default(),
@@ -266,6 +273,37 @@ pub fn on_system_chat(component: &eternal_input::chat_component::Component) -> b
 }
 
 /// What `frame` needs from the game each frame.
+/// Eternal: a Simple Voice Chat group change (SVC `GroupScreen`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum GroupAction {
+    Join {
+        id: Uuid,
+        password: Option<String>,
+    },
+    Leave,
+    Create {
+        name: String,
+        password: Option<String>,
+    },
+}
+
+/// SVC's group name rule (`Voicechat.GROUP_REGEX`): 1 to 24 characters, no
+/// line breaks or tabs, not starting with a space.
+pub fn valid_group_name(name: &str) -> bool {
+    let n = name.chars().count();
+    (1..=24).contains(&n)
+        && !name.starts_with(char::is_whitespace)
+        && !name.contains(['\n', '\r', '\t'])
+}
+
+impl Voice {
+    /// Whether Simple Voice Chat is up on this server with groups allowed
+    /// (its `groups_enabled`), so Settings shows them.
+    pub fn svc_groups(&self) -> bool {
+        self.secret.as_ref().is_some_and(|s| s.groups_enabled)
+    }
+}
+
 pub struct FrameCtx<'a> {
     pub audio: &'a AudioEngine,
     pub sender: &'a PacketSender,
@@ -286,6 +324,8 @@ impl Voice {
         self.version_refused = false;
         self.groups.clear();
         self.group = None;
+        self.group_action = None;
+        self.wrong_password = false;
         self.categories.clear();
         self.sent_muted = false;
         self.plasmo = self.plasmo.renewed();
@@ -401,6 +441,7 @@ impl Voice {
                     if wrong_password {
                         tracing::info!("voice chat: wrong group password");
                     }
+                    self.wrong_password = wrong_password;
                     self.group = group;
                 }
             }
@@ -511,6 +552,19 @@ impl Voice {
             }
         }
         self.plasmo_frame(ctx);
+        if let Some(action) = self.group_action.take()
+            && self.svc_groups()
+        {
+            match action {
+                GroupAction::Join { id, password } => {
+                    self.join_group(ctx.sender, id, password.as_deref());
+                }
+                GroupAction::Leave => self.leave_group(ctx.sender),
+                GroupAction::Create { name, password } => {
+                    self.create_group(ctx.sender, &name, password.as_deref());
+                }
+            }
+        }
         // Eternal: a vanilla client registers no channels, so voice chat's
         // are registered only with a server that says it has them (Paper,
         // Fabric and Velocity announce theirs on join). A server that
@@ -902,6 +956,91 @@ impl Voice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_group_changes_reach_the_server() {
+        use eternal_game::net::sender::Outbound;
+        use pomme_protocol::serverbound::GamePacket;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let sender = PacketSender::new(tx);
+        let audio = AudioEngine::silent();
+        let entities = eternal_game::entity::EntityStore::new();
+        let ctx = FrameCtx {
+            audio: &audio,
+            sender: &sender,
+            entities: &entities,
+            listener: glam::DVec3::ZERO,
+            ptt_held: false,
+            whisper: false,
+            settings_open: false,
+        };
+        let sent = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<Outbound>| {
+            let mut out = Vec::new();
+            while let Ok(o) = rx.try_recv() {
+                if let Outbound::Packet(p) = o
+                    && let GamePacket::CustomPayload { id, data } = *p
+                    && id.ends_with("group")
+                {
+                    out.push((id, data));
+                }
+            }
+            out
+        };
+        let mut v = Voice::default();
+        let group = Uuid::from_u128(5);
+        // Not on an SVC server: nothing goes out, and the action is dropped.
+        v.group_action = Some(GroupAction::Join {
+            id: group,
+            password: None,
+        });
+        v.frame(&ctx);
+        assert!(sent(&mut rx).is_empty());
+        let mut secret = SecretMsg {
+            secret: [1; 16],
+            connection_id: None,
+            server_port: 24454,
+            player: Uuid::from_u128(1),
+            codec: pomme_voice::opus::Codec::Voip,
+            mtu: 1024,
+            distance: 48.0,
+            keep_alive_ms: 1000,
+            groups_enabled: true,
+            voice_host: String::new(),
+            allow_recording: false,
+        };
+        v.secret = Some(secret.clone());
+        v.group_action = Some(GroupAction::Join {
+            id: group,
+            password: None,
+        });
+        v.frame(&ctx);
+        assert_eq!(
+            sent(&mut rx),
+            vec![(
+                channel::SET_GROUP.into(),
+                proto::encode_set_group(group, None)
+            )]
+        );
+        v.group_action = Some(GroupAction::Create {
+            name: "Team".into(),
+            password: None,
+        });
+        v.frame(&ctx);
+        assert_eq!(
+            sent(&mut rx),
+            vec![(
+                channel::CREATE_GROUP.into(),
+                proto::encode_create_group("Team", None, 0)
+            )]
+        );
+        // A server with groups off gets none.
+        secret.groups_enabled = false;
+        v.secret = Some(secret);
+        v.group_action = Some(GroupAction::Leave);
+        v.frame(&ctx);
+        assert!(sent(&mut rx).is_empty());
+        assert!(v.group_action.is_none());
+    }
 
     #[test]
     fn host_forms() {
