@@ -522,19 +522,18 @@ impl Context {
             physical_device,
             debug_settings: Default::default(),
             buffer_device_address: false,
-            // Eternal: blocks start small and double as more are needed, so
-            // a session doesn't hold mostly empty 256 MB blocks (~150 MB at
-            // render distance 8). Device blocks stop at 64 MB: doubling to
-            // 256 made the fourth block (32 + 64 + 128 + 256 = 480 MB held)
-            // mostly empty past ~230 MB of use, and the spare empty block the
-            // allocator keeps could be 256 MB. At 64 MB the slack is under
-            // one block; anything bigger gets memory of its own, which goes
-            // back to the driver when it is freed.
+            // Eternal: blocks of at most 32 MB, so a session doesn't hold
+            // mostly empty big ones. Doubling to 256 MB made the fourth block
+            // (32 + 64 + 128 + 256 = 480 MB held) mostly empty past ~230 MB
+            // of use; even at 64 MB a busy lobby's second block held 27 MB
+            // of 64. At 32 MB the slack is under 32 MB a memory type;
+            // anything bigger gets memory of its own, which goes back to the
+            // driver when it is freed.
             allocation_sizes: {
                 const MB: u64 = 1024 * 1024;
                 pomme_gpu_allocator::AllocationSizes::new(32 * MB, 16 * MB)
-                    .with_max_device_memblock_size(64 * MB)
-                    .with_max_host_memblock_size(64 * MB)
+                    .with_max_device_memblock_size(32 * MB)
+                    .with_max_host_memblock_size(32 * MB)
             },
         })?;
         // Eternal: on a small BAR window, staging-sized uploads live in
