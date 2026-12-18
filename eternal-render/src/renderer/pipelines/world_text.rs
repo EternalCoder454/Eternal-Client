@@ -1,8 +1,10 @@
 //! Text drawn in the world, vanilla's `rendertype_text` family: name tags
-//! ([`super::nameplate`]) and sign text ([`super::sign_text`]) build their
-//! quads with [`push_spans`] and draw through one [`WorldTextPipeline`].
+//! ([`super::nameplate`]), sign text ([`super::sign_text`]) and text
+//! displays ([`super::text_display`]) lay their glyphs out once as
+//! [`LocalQuad`]s, place them with [`place_quads`] and draw through one
+//! [`WorldTextPipeline`].
 
-use eternal_text::font::GlyphMap;
+use eternal_text::font::{GlyphInfo, GlyphMap};
 use eternal_text::text_span::TextSpan;
 use glam::Vec3;
 
@@ -53,6 +55,12 @@ pub const SHARED_TAG_BIT: u32 = 1 << 27;
 /// 0.0 the grey atlas, 1.0 the colour one) and a light `lane`
 /// (`LightLevels::lane`, or negative for unlit).
 fn pack_flags(layer: f32, tex: f32, lane: f32) -> u32 {
+    select_flags(layer, tex) | light_flags(lane)
+}
+
+/// Eternal: [`pack_flags`]' atlas layer and texture select, which a glyph
+/// keeps while its text is laid out.
+fn select_flags(layer: f32, tex: f32) -> u32 {
     let tex_code = if tex < -0.5 {
         2
     } else if tex > 0.5 {
@@ -60,20 +68,29 @@ fn pack_flags(layer: f32, tex: f32, lane: f32) -> u32 {
     } else {
         0
     };
-    let light = if lane < 0.0 {
+    (layer as u32 & 0xFFFF) | tex_code << TEX_SHIFT
+}
+
+/// Eternal: [`pack_flags`]' light, the same for every glyph of a text.
+pub fn light_flags(lane: f32) -> u32 {
+    if lane < 0.0 {
         UNLIT_BIT
     } else {
         // `block * 16 + sky * 4096`.
         let lane = lane as u32;
         let (block, sky) = ((lane & 0xFF) >> 4, lane >> 12);
         (sky << 4 | block) << LIGHT_SHIFT
-    };
-    (layer as u32 & 0xFFFF) | tex_code << TEX_SHIFT | light
+    }
 }
 
-fn pack_color(color: [f32; 4]) -> [u16; 4] {
+pub fn pack_color(color: [f32; 4]) -> [u16; 4] {
+    color.map(pack_channel)
+}
+
+/// One colour channel as 16-bit unorm.
+pub fn pack_channel(channel: f32) -> u16 {
     // `as` saturates, so out-of-range channels clamp.
-    color.map(|channel| (channel * 65535.0 + 0.5) as u16)
+    (channel * 65535.0 + 0.5) as u16
 }
 
 /// One frame's text: drawn over terrain, then depth-tested.
@@ -581,53 +598,109 @@ pub fn push_quad(
     verts.extend(quad);
 }
 
-/// The glyphs of `spans` from text x `start_x` on a line whose top is text
-/// y 0; `at` maps text space (x right, y down) to world space and `color`
-/// gives each span's colour. A `shadow` pass draws each glyph down and right
-/// by its shadow offset, as `BakedSheetGlyph.renderChar` draws a drop shadow.
-#[allow(clippy::too_many_arguments)]
-pub fn push_spans(
-    verts: &mut Vec<WorldTextVertex>,
-    glyph_map: &GlyphMap,
-    spans: &[TextSpan],
-    start_x: f32,
-    at: &dyn Fn(f32, f32) -> Vec3,
-    color: &dyn Fn(&TextSpan) -> [f32; 4],
-    light: f32,
-    shadow: bool,
-) {
-    let mut cur_x = start_x;
-    for span in spans {
-        let color = color(span);
-        let font_set = glyph_map.font_set(span.font.as_deref());
-        for ch in span.text.chars() {
-            let gi = glyph_map.glyph_in(font_set, ch);
-            if gi.pixel_w > 0 && gi.pixel_h > 0 {
-                let offsets: &[f32] = if span.bold {
-                    &[0.0, gi.bold_offset]
-                } else {
-                    &[0.0]
-                };
-                let uv = gi.uv_bounds();
-                let tex = if gi.colored { 1.0 } else { 0.0 };
-                let shift = if shadow { gi.shadow_offset } else { 0.0 };
-                for &offset in offsets {
-                    let x = cur_x + gi.left + offset + shift;
-                    let y = gi.top + shift;
-                    let corners = [
-                        at(x, y),
-                        at(x + gi.draw_w, y),
-                        at(x + gi.draw_w, y + gi.draw_h),
-                        at(x, y + gi.draw_h),
-                    ];
-                    push_quad(verts, corners, uv, gi.atlas_layer as f32, tex, color, light);
-                }
-            }
-            cur_x += gi.advance;
-            if span.bold {
-                cur_x += gi.bold_offset;
-            }
+/// Eternal: a glyph's quad laid out once in its text's own space (x right,
+/// y down, in font pixels) with what its vertices carry packed, so a frame
+/// only places it ([`place_quads`]). Laying out was already cached; what a
+/// busy hub's frame still paid per glyph was four full corner transforms,
+/// the colour and flags packed again and a bounds check per quad.
+#[derive(Clone, Copy, Debug)]
+pub struct LocalQuad {
+    /// The top-left corner and size.
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub uv: [f32; 4],
+    /// [`WorldTextVertex::flags`]' atlas layer and texture select, no light.
+    pub flags: u32,
+}
+
+impl LocalQuad {
+    /// `glyph`'s quad with its top-left at `x`, `y`.
+    pub fn glyph(x: f32, y: f32, glyph: &GlyphInfo) -> Self {
+        Self {
+            x,
+            y,
+            w: glyph.draw_w,
+            h: glyph.draw_h,
+            uv: glyph.uv_bounds(),
+            flags: select_flags(
+                glyph.atlas_layer as f32,
+                if glyph.colored { 1.0 } else { 0.0 },
+            ),
         }
+    }
+}
+
+/// Eternal: an affine map from a text's own space to the world:
+/// `origin + axis_x * x + axis_y * y`.
+#[derive(Clone, Copy, Debug)]
+pub struct TextPlane {
+    pub origin: Vec3,
+    pub axis_x: Vec3,
+    pub axis_y: Vec3,
+}
+
+impl TextPlane {
+    /// The plane `m` maps text-space z 0 to; `m` is affine.
+    pub fn of(m: &glam::Mat4) -> Self {
+        Self {
+            origin: m.transform_point3(Vec3::ZERO),
+            axis_x: m.transform_vector3(Vec3::X),
+            axis_y: m.transform_vector3(Vec3::Y),
+        }
+    }
+
+    /// The same plane moved by `dx`, `dy` in text space.
+    pub fn shifted(&self, dx: f32, dy: f32) -> Self {
+        Self {
+            origin: self.origin + self.axis_x * dx + self.axis_y * dy,
+            ..*self
+        }
+    }
+}
+
+/// Eternal: `glyphs`' quads ([`LocalQuad`] and packed colour, from `quad`)
+/// placed by `plane`, their flags with `flags` (light, tag bits) added.
+/// Like [`push_quad`], what doesn't fit under [`MAX_WORLD_TEXT_VERTS`] is
+/// left out, here counted once instead of checked per quad. Corners are a
+/// corner plus the plane's axes scaled by the quad's size, one transform a
+/// quad where there were four.
+#[inline]
+pub fn place_quads<G>(
+    verts: &mut Vec<WorldTextVertex>,
+    plane: &TextPlane,
+    glyphs: &[G],
+    flags: u32,
+    quad: impl Fn(&G) -> (LocalQuad, [u16; 4]),
+) {
+    let room = MAX_WORLD_TEXT_VERTS.saturating_sub(verts.len()) / QUAD_VERTS;
+    let glyphs = &glyphs[..glyphs.len().min(room)];
+    verts.reserve(glyphs.len() * QUAD_VERTS);
+    let TextPlane {
+        origin,
+        axis_x,
+        axis_y,
+    } = *plane;
+    for glyph in glyphs {
+        let (q, color) = quad(glyph);
+        let flags = q.flags | flags;
+        let top_left = origin + axis_x * q.x + axis_y * q.y;
+        let across = axis_x * q.w;
+        let down = axis_y * q.h;
+        let [u0, v0, u1, v1] = q.uv;
+        let vertex = |position: Vec3, uv: [f32; 2]| WorldTextVertex {
+            position: position.into(),
+            uv,
+            color,
+            flags,
+        };
+        verts.extend([
+            vertex(top_left, [u0, v0]),
+            vertex(top_left + across, [u1, v0]),
+            vertex(top_left + across + down, [u1, v1]),
+            vertex(top_left + down, [u0, v1]),
+        ]);
     }
 }
 
@@ -654,6 +727,7 @@ pub fn spans_advance(spans: &[TextSpan], glyph_map: &GlyphMap) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use bytemuck::Zeroable;
     use eternal_terrain::chunk::block_lighter::LightLevels;
 
     use super::*;
@@ -678,6 +752,74 @@ mod tests {
             let back = (f32::from(packed) / 65535.0 * 255.0).round() as u32;
             assert_eq!(back, byte);
         }
+    }
+
+    /// Eternal: a placed quad is the one `push_quad` wrote from corners
+    /// transformed one by one, to float rounding.
+    #[test]
+    fn placed_quads_match_pushed_corners() {
+        let plane = TextPlane {
+            origin: Vec3::new(3.0, -2.0, 7.5),
+            axis_x: Vec3::new(0.02, 0.0, -0.015),
+            axis_y: Vec3::new(0.004, -0.025, 0.003),
+        };
+        let quad = LocalQuad {
+            x: -12.5,
+            y: 1.0,
+            w: 5.0,
+            h: 7.0,
+            uv: [0.1, 0.2, 0.3, 0.4],
+            flags: select_flags(3.0, 1.0),
+        };
+        let lane = LightLevels::new(9, 4).lane();
+        let color = [0.25, 0.5, 1.0, 0.5];
+        let at = |x: f32, y: f32| plane.origin + plane.axis_x * x + plane.axis_y * y;
+        let mut pushed = Vec::new();
+        push_quad(
+            &mut pushed,
+            [
+                at(quad.x, quad.y),
+                at(quad.x + quad.w, quad.y),
+                at(quad.x + quad.w, quad.y + quad.h),
+                at(quad.x, quad.y + quad.h),
+            ],
+            quad.uv,
+            3.0,
+            1.0,
+            color,
+            lane,
+        );
+        let mut placed = Vec::new();
+        place_quads(&mut placed, &plane, &[quad], light_flags(lane), |&q| {
+            (q, pack_color(color))
+        });
+        assert_eq!(placed.len(), pushed.len());
+        for (a, b) in placed.iter().zip(&pushed) {
+            assert_eq!((a.uv, a.color, a.flags), (b.uv, b.color, b.flags));
+            let (a, b) = (Vec3::from(a.position), Vec3::from(b.position));
+            assert!(a.distance(b) < 1e-5, "{a} vs {b}");
+        }
+    }
+
+    /// Eternal: placing stops where the list is full, as `push_quad` does.
+    #[test]
+    fn placed_quads_stop_at_the_limit() {
+        let plane = TextPlane {
+            origin: Vec3::ZERO,
+            axis_x: Vec3::X,
+            axis_y: Vec3::NEG_Y,
+        };
+        let quad = LocalQuad {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            uv: [0.0; 4],
+            flags: 0,
+        };
+        let mut verts = vec![WorldTextVertex::zeroed(); MAX_WORLD_TEXT_VERTS - 2 * QUAD_VERTS];
+        place_quads(&mut verts, &plane, &[quad; 5], 0, |&q| (q, [0; 4]));
+        assert_eq!(verts.len(), MAX_WORLD_TEXT_VERTS);
     }
 
     #[test]

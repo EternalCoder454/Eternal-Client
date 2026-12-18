@@ -8,7 +8,8 @@ use eternal_text::text::{TextSpan, font_spans};
 use glam::{Mat4, Vec3};
 
 use crate::renderer::pipelines::world_text::{
-    WorldTextVertices, push_quad, spans_advance, spans_width,
+    LocalQuad, TextPlane, WorldTextVertices, light_flags, pack_channel, place_quads, push_quad,
+    spans_advance, spans_width,
 };
 
 /// `Font.lineHeight` plus `submitInner`'s one-pixel line spacing.
@@ -132,36 +133,32 @@ pub fn push_text_displays(
                     light,
                 );
             }
-            let alpha = f32::from(display.opacity) / 255.0;
-            // `ARGB.scaleRGB(color, 0.25)` for the shadow.
+            let alpha = pack_channel(f32::from(display.opacity) / 255.0);
+            let light = light_flags(light);
+            // `ARGB.scaleRGB(color, 0.25)` for the shadow, packed with the
+            // layout.
             // TODO: a span's own `shadow_color` (`getShadowColor`), drawn even
             // without the shadow flag.
             let mut push = |z: f32, shadow: bool| {
-                let at = at(z);
-                for glyph in &layout.glyphs {
-                    let shift = if shadow { glyph.shadow_offset } else { 0.0 };
-                    let (x, y) = (glyph.x + shift, glyph.y + shift);
-                    let [r, g, b] = glyph.rgb;
-                    let color = if shadow {
-                        [r * 0.25, g * 0.25, b * 0.25, alpha]
+                let plane = TextPlane {
+                    origin: origin + axis_z * z,
+                    axis_x,
+                    axis_y,
+                };
+                place_quads(list, &plane, &layout.glyphs, light, |glyph| {
+                    if shadow {
+                        let [r, g, b] = glyph.shadow_rgb;
+                        let quad = LocalQuad {
+                            x: glyph.shadow_x,
+                            y: glyph.shadow_y,
+                            ..glyph.quad
+                        };
+                        (quad, [r, g, b, alpha])
                     } else {
-                        [r, g, b, alpha]
-                    };
-                    push_quad(
-                        list,
-                        [
-                            at(x, y),
-                            at(x + glyph.w, y),
-                            at(x + glyph.w, y + glyph.h),
-                            at(x, y + glyph.h),
-                        ],
-                        glyph.uv,
-                        glyph.layer,
-                        glyph.tex,
-                        color,
-                        light,
-                    );
-                }
+                        let [r, g, b] = glyph.rgb;
+                        (glyph.quad, [r, g, b, alpha])
+                    }
+                });
             };
             let text_z = if display.shadow {
                 push(0.0, true);
@@ -175,17 +172,17 @@ pub fn push_text_displays(
 }
 
 /// Eternal: one glyph of a display laid out in its text space (aligned on
-/// its line), with its span's colour and its shadow's offset.
+/// its line), with its span's colour and its shadow's place.
 struct LaidGlyph {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    uv: [f32; 4],
-    layer: f32,
-    tex: f32,
-    rgb: [f32; 3],
-    shadow_offset: f32,
+    quad: LocalQuad,
+    /// The quad's top-left moved down and right by its shadow offset, as
+    /// `BakedSheetGlyph.renderChar` draws a drop shadow.
+    shadow_x: f32,
+    shadow_y: f32,
+    /// The span's colour and its shadow's, packed; the display's opacity
+    /// is the alpha.
+    rgb: [u16; 3],
+    shadow_rgb: [u16; 3],
 }
 
 /// Eternal: a display's text, split and laid out.
@@ -196,7 +193,7 @@ struct Layout {
 }
 
 /// `submitInner`'s lines, each aligned in the widest's width, placed as
-/// `push_spans` places a line's glyphs.
+/// `Font.drawInBatch` places a line's glyphs.
 fn lay_out(
     lines: &[(Vec<TextSpan>, f32)],
     width: f32,
@@ -221,17 +218,17 @@ fn lay_out(
                     } else {
                         &[0.0]
                     };
+                    let [r, g, b, _] = span.color;
+                    let rgb = [r, g, b].map(pack_channel);
+                    let shadow_rgb = [r * 0.25, g * 0.25, b * 0.25].map(pack_channel);
                     for &offset in offsets {
+                        let (x, y) = (cur_x + gi.left + offset, line_y + gi.top);
                         glyphs.push(LaidGlyph {
-                            x: cur_x + gi.left + offset,
-                            y: line_y + gi.top,
-                            w: gi.draw_w,
-                            h: gi.draw_h,
-                            uv: gi.uv_bounds(),
-                            layer: gi.atlas_layer as f32,
-                            tex: if gi.colored { 1.0 } else { 0.0 },
-                            rgb: [span.color[0], span.color[1], span.color[2]],
-                            shadow_offset: gi.shadow_offset,
+                            quad: LocalQuad::glyph(x, y, &gi),
+                            shadow_x: x + gi.shadow_offset,
+                            shadow_y: y + gi.shadow_offset,
+                            rgb,
+                            shadow_rgb,
                         });
                     }
                 }

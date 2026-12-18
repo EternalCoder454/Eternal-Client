@@ -4,7 +4,8 @@ use eternal_text::text::{TextSpan, font_spans};
 use glam::DVec3;
 
 use crate::renderer::pipelines::world_text::{
-    MAX_WORLD_TEXT_VERTS, SHARED_TAG_BIT, WorldTextVertices, push_quad,
+    LocalQuad, MAX_WORLD_TEXT_VERTS, SHARED_TAG_BIT, TextPlane, WorldTextVertices, light_flags,
+    pack_color, place_quads, push_quad,
 };
 
 pub const NAME_TAG_SCALE: f32 = 0.025;
@@ -38,9 +39,10 @@ pub fn push_nameplates(
 
     // Eternal: a tag's glyphs are laid out once in text space while its
     // text stays the same (the game hands the same shared text each frame
-    // until it changes), then only placed in the world each frame. The
-    // arithmetic is the one `push_spans` uses, so the vertices are the same.
-    let mut quads: Vec<GlyphQuad> = Vec::new();
+    // until it changes), their colours and flags packed, then only placed
+    // in the world each frame, as vanilla `Font.drawInBatch` places them.
+    // Text space (x right, y down) to world space, from the tag's centre.
+    let (axis_x, axis_y) = (right * NAME_TAG_SCALE, -up * NAME_TAG_SCALE);
     LAYOUTS.with_borrow_mut(|layouts| {
         layouts.begin(glyph_map.id);
         for plate in nameplates {
@@ -59,8 +61,12 @@ pub fn push_nameplates(
             }
             let start_x = -text_w / 2.0;
             let center = (plate.position - anchor).as_vec3();
-            // Text-space (x right, y down) to world space.
             let at = |x: f32, y: f32| center + (right * x - up * y) * NAME_TAG_SCALE;
+            let plane = TextPlane {
+                origin: center,
+                axis_x,
+                axis_y,
+            };
 
             let light = plate.light.lane();
             // `LightCoordsUtil.lightCoordsWithEmission(light, 2)`.
@@ -84,37 +90,11 @@ pub fn push_nameplates(
                     light,
                 );
             };
-
-            quads.clear();
-            for glyph in &layout.glyphs {
-                let (x, y) = (start_x + glyph.x, glyph.y);
-                quads.push(GlyphQuad {
-                    color: glyph.color,
-                    corners: [
-                        at(x, y),
-                        at(x + glyph.w, y),
-                        at(x + glyph.w, y + glyph.h),
-                        at(x, y + glyph.h),
-                    ],
-                    uv: glyph.uv,
-                    layer: glyph.layer,
-                    tex: glyph.tex,
+            // The text at full or half alpha, its flags with `flags`.
+            let push_text = |verts: &mut Vec<_>, half: bool, flags: u32| {
+                place_quads(verts, &plane, &layout.glyphs, flags, |glyph| {
+                    (glyph.quad, if half { glyph.half } else { glyph.color })
                 });
-            }
-            let push_text = |verts: &mut Vec<_>, alpha: f32, light: f32| {
-                for quad in &quads {
-                    let mut color = quad.color;
-                    color[3] *= alpha;
-                    push_quad(
-                        verts,
-                        quad.corners,
-                        quad.uv,
-                        quad.layer,
-                        quad.tex,
-                        color,
-                        light,
-                    );
-                }
             };
 
             // `SubmitNodeCollection.submitNameTag` at the default text
@@ -122,46 +102,32 @@ pub fn push_nameplates(
             // TODO: the Text Background option, once Pomme has it.
             if plate.discrete {
                 push_bg(&mut verts.depth_tested, 0.25);
-                push_text(&mut verts.depth_tested, 0.5, light);
+                push_text(&mut verts.depth_tested, true, light_flags(light));
             } else if share_text {
                 // Eternal: the text once, as the depth-tested pass draws it;
                 // the see-through pass halves its alpha and has no light to
                 // differ. Half the vertices a tag wrote, every frame.
                 push_bg(&mut verts.see_through, 0.25);
-                let start = verts.shared.len();
-                push_text(&mut verts.shared, 1.0, emissive);
-                for vertex in &mut verts.shared[start..] {
-                    vertex.flags |= SHARED_TAG_BIT;
-                }
+                push_text(
+                    &mut verts.shared,
+                    false,
+                    light_flags(emissive) | SHARED_TAG_BIT,
+                );
             } else {
                 push_bg(&mut verts.see_through, 0.25);
-                push_text(&mut verts.see_through, 0.5, light);
-                push_text(&mut verts.depth_tested, 1.0, emissive);
+                push_text(&mut verts.see_through, true, light_flags(light));
+                push_text(&mut verts.depth_tested, false, light_flags(emissive));
             }
         }
     });
 }
 
-/// One glyph's quad, placed once for both of a tag's passes.
-struct GlyphQuad {
-    color: [f32; 4],
-    corners: [glam::Vec3; 4],
-    uv: [f32; 4],
-    layer: f32,
-    tex: f32,
-}
-
-/// Eternal: one glyph of a tag laid out in text space (x from the text's
-/// left edge, y down), with its span's colour.
+/// Eternal: one glyph of a tag laid out in text space (x from the tag's
+/// centre, y down), with its span's colour packed at full and half alpha.
 struct LaidGlyph {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    uv: [f32; 4],
-    layer: f32,
-    tex: f32,
-    color: [f32; 4],
+    quad: LocalQuad,
+    color: [u16; 4],
+    half: [u16; 4],
 }
 
 struct Layout {
@@ -209,7 +175,8 @@ impl Layouts {
     }
 }
 
-/// `spans_width` and `push_spans`' layout, without a shadow.
+/// `spans_width` and `Font.drawInBatch`'s glyph placement, without a
+/// shadow.
 fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap) -> Layout {
     let spans = font_spans(text);
     let mut glyphs: Vec<(usize, GlyphInfo)> = Vec::new();
@@ -227,6 +194,8 @@ fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap) -> Layout {
         }
     }
     let text_w = advance.ceil();
+    // The tag is centred on its anchor.
+    let start_x = -text_w / 2.0;
     let mut laid = Vec::new();
     let mut cur_x = 0.0f32;
     for &(si, gi) in &glyphs {
@@ -234,15 +203,11 @@ fn lay_out(text: &[TextSpan], glyph_map: &GlyphMap) -> Layout {
         if gi.pixel_w > 0 && gi.pixel_h > 0 {
             let offsets: &[f32] = if bold { &[0.0, gi.bold_offset] } else { &[0.0] };
             for &offset in offsets {
+                let [r, g, b, a] = spans[si].color;
                 laid.push(LaidGlyph {
-                    x: cur_x + gi.left + offset,
-                    y: gi.top,
-                    w: gi.draw_w,
-                    h: gi.draw_h,
-                    uv: gi.uv_bounds(),
-                    layer: gi.atlas_layer as f32,
-                    tex: if gi.colored { 1.0 } else { 0.0 },
-                    color: spans[si].color,
+                    quad: LocalQuad::glyph(start_x + (cur_x + gi.left + offset), gi.top, &gi),
+                    color: pack_color([r, g, b, a]),
+                    half: pack_color([r, g, b, a * 0.5]),
                 });
             }
         }

@@ -9,7 +9,8 @@ use eternal_world::position::BlockPos;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::renderer::pipelines::world_text::{
-    MAX_WORLD_TEXT_VERTS, WorldTextVertices, push_spans, spans_advance, spans_width,
+    LocalQuad, MAX_WORLD_TEXT_VERTS, TextPlane, WorldTextVertices, light_flags, pack_color,
+    place_quads, spans_advance, spans_width,
 };
 
 /// A sign to draw (vanilla `SignRenderState`).
@@ -70,8 +71,13 @@ struct FaceLayout {
     block: SignBlock,
     source: std::sync::Arc<[SignFace; 2]>,
     lines: [Vec<TextSpan>; 4],
-    /// Each line as drawn: cut to the sign's width, and its start x.
-    shown: [(Vec<TextSpan>, f32); 4],
+    /// Eternal: each line as drawn, cut to the sign's width, its glyphs laid
+    /// out on the face's text plane with their span colours packed: what
+    /// were looked up and placed glyph by glyph every frame, nine
+    /// times over for glowing text's outline.
+    glyphs: Vec<(LocalQuad, [u16; 4])>,
+    /// Where each line's glyphs end in `glyphs`.
+    line_ends: [usize; 4],
     seen: bool,
 }
 
@@ -82,19 +88,26 @@ impl FaceLayout {
         lines: &[Vec<TextSpan>; 4],
         glyph_map: &GlyphMap,
     ) -> Self {
-        let shown = std::array::from_fn(|i| {
-            let line = font_spans(&lines[i]);
+        let line_height = block.text_line_height();
+        let midpoint = 4.0 * line_height / 2.0;
+        let mut glyphs = Vec::new();
+        let mut line_ends = [0; 4];
+        for (i, line) in lines.iter().enumerate() {
+            let line = font_spans(line);
             let width = |spans: &[TextSpan]| spans_advance(spans, glyph_map);
             let shown = eternal_text::text::wrap_spans(&line, block.max_text_line_width(), &width)
                 .swap_remove(0);
             let x1 = -((spans_width(&shown, glyph_map) as i32 / 2) as f32);
-            (shown, x1)
-        });
+            let y = i as f32 * line_height - midpoint;
+            lay_out_line(&mut glyphs, glyph_map, &shown, x1, y);
+            line_ends[i] = glyphs.len();
+        }
         Self {
             block,
             source: source.clone(),
             lines: lines.clone(),
-            shown,
+            glyphs,
+            line_ends,
             seen: true,
         }
     }
@@ -128,8 +141,6 @@ fn push_sign_faces(
     for sign in signs {
         let origin = Mat4::from_translation((sign.pos.corner() - anchor).as_vec3());
         let block = sign.block;
-        let line_height = block.text_line_height();
-        let midpoint = 4.0 * line_height / 2.0;
         for (face, front) in sign.faces.iter().zip([true, false]) {
             let m = origin * text_transformation(block, front);
             // Eternal: text only shows from the side it faces, the board
@@ -162,23 +173,59 @@ fn push_sign_faces(
                     layout.seen = true;
                 })
                 .or_insert_with(|| FaceLayout::new(block, &sign.faces, &face.lines, glyph_map));
-            for (i, (shown, x1)) in layout.shown.iter().enumerate() {
+            let plane = TextPlane::of(&m);
+            let light = light_flags(light);
+            let outline = face.outline.map(pack_color);
+            let mut line_start = 0;
+            for &line_end in &layout.line_ends {
                 if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
                     return;
                 }
-                let (shown, x1) = (shown, *x1);
-                let y = i as f32 * line_height - midpoint;
+                let line = &layout.glyphs[line_start..line_end];
+                line_start = line_end;
                 // The outline copies first, then the text over them.
-                let outline = face
-                    .outline
-                    .into_iter()
-                    .flat_map(|color| OUTLINE_OFFSETS.map(|offset| (offset, Some(color))));
-                for ((dx, dy), color) in outline.chain([((0.0, 0.0), None)]) {
-                    let at =
-                        |x: f32, ty: f32| m.transform_point3(Vec3::new(x + dx, y + ty + dy, 0.0));
-                    let color = |span: &TextSpan| color.unwrap_or(span.color);
-                    push_spans(verts, glyph_map, shown, x1, &at, &color, light, false);
+                if let Some(color) = outline {
+                    for (dx, dy) in OUTLINE_OFFSETS {
+                        place_quads(verts, &plane.shifted(dx, dy), line, light, |&(quad, _)| {
+                            (quad, color)
+                        });
+                    }
                 }
+                place_quads(verts, &plane, line, light, |&glyph| glyph);
+            }
+        }
+    }
+}
+
+/// `Font.drawInBatch`'s glyph placement for the line `spans` from text x
+/// `start_x`, its top at text y `y`, each glyph with its span's colour.
+fn lay_out_line(
+    glyphs: &mut Vec<(LocalQuad, [u16; 4])>,
+    glyph_map: &GlyphMap,
+    spans: &[TextSpan],
+    start_x: f32,
+    y: f32,
+) {
+    let mut cur_x = start_x;
+    for span in spans {
+        let color = pack_color(span.color);
+        let font_set = glyph_map.font_set(span.font.as_deref());
+        for ch in span.text.chars() {
+            let gi = glyph_map.glyph_in(font_set, ch);
+            if gi.pixel_w > 0 && gi.pixel_h > 0 {
+                let offsets: &[f32] = if span.bold {
+                    &[0.0, gi.bold_offset]
+                } else {
+                    &[0.0]
+                };
+                for &offset in offsets {
+                    let quad = LocalQuad::glyph(cur_x + gi.left + offset, y + gi.top, &gi);
+                    glyphs.push((quad, color));
+                }
+            }
+            cur_x += gi.advance;
+            if span.bold {
+                cur_x += gi.bold_offset;
             }
         }
     }
