@@ -400,9 +400,12 @@ impl DistantBuffers {
             )
         };
         let storage = rhi::BufferUsages::STORAGE;
+        // Eternal: the arena is bound whole as one storage buffer, so it
+        // stays within the driver's binding limit (128 MiB on some).
         let max_arena_bytes = MAX_ARENA_BYTES
             .min(device.memory_bytes(rhi::MemoryLocation::Device) / 8)
             .max(MIN_ARENA_BYTES)
+            .min(device.max_storage_buffer_range)
             / 8
             * 8;
         // Eternal: starts small and grows by doubling toward the old size as

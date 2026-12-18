@@ -81,6 +81,10 @@ pub struct Device {
     pub max_texture_array_layers: u32,
     /// The widest 2D texture, in texels.
     pub max_texture_size: u32,
+    /// The most bytes one storage buffer binding may cover
+    /// (`maxStorageBufferRange`): 128 MiB on some drivers, the spec's
+    /// minimum; Vulkan leaves a larger binding undefined.
+    pub max_storage_buffer_range: u64,
     /// The largest single memory allocation, in bytes.
     max_memory_allocation_size: u64,
     depth_clamp: bool,
@@ -175,6 +179,15 @@ impl Device {
             discrete: properties.device_type == vk::PhysicalDeviceType::DiscreteGpu,
             max_texture_array_layers: properties.limits.max_image_array_layers,
             max_texture_size: properties.limits.max_image_dimension2_d,
+            // Eternal: `ETERNAL_VK_MINIMAL` takes the spec's minimum, as
+            // the weakest drivers report.
+            max_storage_buffer_range: if std::env::var_os("ETERNAL_VK_MINIMAL")
+                .is_some_and(|v| v == "1")
+            {
+                1 << 27
+            } else {
+                u64::from(properties.limits.max_storage_buffer_range)
+            },
             max_memory_allocation_size,
             // Eternal: as `context.rs` enabled it, `ETERNAL_VK_MINIMAL`
             // included.

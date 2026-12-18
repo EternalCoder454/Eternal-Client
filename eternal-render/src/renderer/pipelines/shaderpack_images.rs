@@ -355,12 +355,22 @@ impl PackBuffers {
                 };
                 // Eternal: a size the GPU can't hold (a pack may declare
                 // any) turns the pack off rather than ending the game.
-                make("pack_buffer_object", sizes.get(&i).copied().unwrap_or(16)).unwrap_or_else(
-                    |error| {
-                        alloc_failure.get_or_insert(error);
-                        make("pack_stand_in", 16).expect("a 16-byte buffer")
-                    },
-                )
+                let size = sizes.get(&i).copied().unwrap_or(16);
+                // Eternal: bound whole, so past the driver's binding limit
+                // it can't be used, however much memory there is.
+                let made = if size > device.max_storage_buffer_range {
+                    Err(format!(
+                        "shader pack buffer {i} is {} MiB, past this driver's {} MiB limit",
+                        size >> 20,
+                        device.max_storage_buffer_range >> 20
+                    ))
+                } else {
+                    make("pack_buffer_object", size)
+                };
+                made.unwrap_or_else(|error| {
+                    alloc_failure.get_or_insert(error);
+                    make("pack_stand_in", 16).expect("a 16-byte buffer")
+                })
             })
             .collect();
         let bindings: Vec<_> = buffers

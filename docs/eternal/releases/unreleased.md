@@ -3,3 +3,4 @@
 - **Servers can't crash the client with images:** an icon or skin claiming enormous dimensions is refused instead of exhausting memory, and server list icons must be 64×64, as in vanilla.
 - **A crash in one part of the game no longer takes down others:** shared data held by a thread that crashed stays usable (local servers, voice chat, the launcher, connected textures).
 - **A graphics driver crash or reset closes the game cleanly:** it saves a singleplayer world, explains what happened, and closes, instead of freezing while writing an error to the log every frame. Other drawing errors are logged at most once every five seconds.
+- **Graphics drivers with tight limits:** distant terrain and shader pack buffers now stay within the driver's largest allowed buffer binding (as low as 128 MB on some), instead of relying on behaviour Vulkan leaves undefined. A pack that needs more turns off with a message.
