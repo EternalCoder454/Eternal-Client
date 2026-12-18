@@ -32,6 +32,7 @@ pub fn update_connecting(
     // stays `StartingWorld` until the connection reports in; vanilla shows one
     // screen from server start until terrain appears.
     let mut local_status = None;
+    let mut local_progress = None;
     if let Some(world) = world {
         if let Err(reason) = world.poll() {
             return ConnectingUpdateResult::Disconnected { reason };
@@ -46,6 +47,7 @@ pub fn update_connecting(
         // (downloads, Java, spawn preparation).
         if matches!(connect_phase, ConnectionPhase::StartingWorld) {
             local_status = world.status();
+            local_progress = world.progress();
         }
     }
 
@@ -110,7 +112,15 @@ pub fn update_connecting(
     super::in_game::announce_screenshots(gfx, game);
     if game.dialog_open() {
         draw_server_dialog(core, dt, gfx, panorama, connection, game);
-    } else if draw_status(core, dt, gfx, panorama, status_text, Some("Cancel")) {
+    } else if draw_status(
+        core,
+        dt,
+        gfx,
+        panorama,
+        status_text,
+        Some("Cancel"),
+        local_progress,
+    ) {
         return ConnectingUpdateResult::ManualDisconnect;
     }
 

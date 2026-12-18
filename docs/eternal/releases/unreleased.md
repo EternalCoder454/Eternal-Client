@@ -31,3 +31,4 @@
 - **Credits:** the roll opens with Eternal Client; Pomme's contributors are credited under "Based on Pomme".
 - **Voice chat settings** are kept with the rest of a launch's settings. A launcher profile or custom game folder used to share, and could overwrite, the default profile's voice settings.
 - **Settings wording:** the voice rows name their keys and point to Key Binds instead of saying "M" and "N", which can be rebound. The deafen key is "Deafen/Undeafen Voice Chat", matching the Deafen row. The first sidebar group is "Display & Sound", since it holds sound, language and key binds too.
+- **Starting a downloaded server** shows a progress bar under "Downloading the server" and "Downloading Java", as vanilla's loading screens do.

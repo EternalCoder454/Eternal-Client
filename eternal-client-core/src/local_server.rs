@@ -25,6 +25,8 @@ pub struct LocalPlayer {
 struct Shared {
     /// What the start is doing, for the loading screen.
     status: String,
+    /// Eternal: how far a download with a known size is, 0 to 1.
+    progress: Option<f32>,
     error: Option<String>,
     process: Option<ServerProcess>,
     closed: bool,
@@ -164,6 +166,14 @@ impl LocalWorld {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .notice
             .take()
+    }
+
+    /// Eternal: how far the current download is, when its size is known.
+    pub fn progress(&self) -> Option<f32> {
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .progress
     }
 
     pub fn status(&self) -> String {
@@ -350,10 +360,22 @@ fn restore_online_profile(world: &Path) {
 }
 
 fn set_status(shared: &Mutex<Shared>, text: String) {
-    shared
+    let mut s = shared
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .status = text;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    s.status = text;
+    s.progress = None;
+}
+
+/// A download's status line and its share done.
+fn set_download(shared: &Mutex<Shared>, text: String, done: u64, total: Option<u64>) {
+    let mut s = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    s.status = text;
+    s.progress = total
+        .filter(|t| *t > 0)
+        .map(|t| (done as f64 / t as f64).clamp(0.0, 1.0) as f32);
 }
 
 fn megabytes(done: u64, total: Option<u64>) -> String {
@@ -389,12 +411,14 @@ fn start(
                 &path,
                 artifact.sha.as_deref(),
                 &mut |d, t| {
-                    set_status(
+                    set_download(
                         shared,
                         format!(
                             "Downloading the {kind} {version} server: {}",
                             megabytes(d, t)
                         ),
+                        d,
+                        t,
                     );
                 },
             )?;
@@ -406,9 +430,11 @@ fn start(
         set_status(shared, "Finding Java...".into());
         let major = java::required_major_cached(cache, version);
         Some(java::find_or_download(cache, major, &mut |d, t| {
-            set_status(
+            set_download(
                 shared,
                 format!("Downloading Java {major}: {}", megabytes(d, t)),
+                d,
+                t,
             );
         })?)
     } else {

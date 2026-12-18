@@ -405,6 +405,14 @@ impl World {
         }
     }
 
+    /// Eternal: how far a starting server's download is.
+    pub fn progress(&self) -> Option<f32> {
+        match self {
+            Self::Steel(_) => None,
+            Self::Local(w) => w.progress(),
+        }
+    }
+
     pub fn set_view_distance(&self, view_distance: u8) {
         if let Self::Steel(w) = self {
             w.set_view_distance(view_distance);

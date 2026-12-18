@@ -287,6 +287,7 @@ pub fn draw_status(
     panorama: &mut Panorama,
     text: &str,
     button: Option<&str>,
+    progress: Option<f32>,
 ) -> bool {
     panorama.update(dt);
 
@@ -309,6 +310,40 @@ pub fn draw_status(
         color: common::WHITE,
         centered: true,
     });
+    // Eternal: a download's bar, drawn as vanilla's loading overlay draws
+    // its own: a white outline filled from the left.
+    if let Some(p) = progress {
+        let (w, h) = (200.0 * gs, 10.0 * gs);
+        let (x, y) = (
+            cx - w / 2.0,
+            cy - if button.is_some() { 32.0 } else { -12.0 } * gs,
+        );
+        let line = gs.max(1.0);
+        let rect = |x: f32, y: f32, w: f32, h: f32, color: [f32; 4]| MenuElement::Rect {
+            x,
+            y,
+            w,
+            h,
+            corner_radius: 0.0,
+            color,
+        };
+        elements.push(rect(x, y, w, h, common::WHITE));
+        elements.push(rect(
+            x + line,
+            y + line,
+            w - 2.0 * line,
+            h - 2.0 * line,
+            [0.0, 0.0, 0.0, 1.0],
+        ));
+        let inner = (w - 4.0 * line) * p.clamp(0.0, 1.0);
+        elements.push(rect(
+            x + 2.0 * line,
+            y + 2.0 * line,
+            inner,
+            h - 4.0 * line,
+            common::WHITE,
+        ));
+    }
 
     let mut clicked = false;
     if let Some(label) = button {
