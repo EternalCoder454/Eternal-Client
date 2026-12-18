@@ -1127,7 +1127,9 @@ impl MeshDispatcher {
         }
         let jobs = poll_order(recompiles, initial);
         self.published = jobs.iter().map(|job| (job.pos, Arc::clone(job))).collect();
-        self.queue.publish(jobs);
+        let t = std::time::Instant::now();
+        self.queue.publish(jobs, self.workers.len());
+        eternal_core::slow_frames::add("publish/queue", t.elapsed());
     }
 
     fn pending_job<E: ColumnExtra>(
@@ -1203,7 +1205,7 @@ impl MeshDispatcher {
             *claimed = ring;
         }
         self.published.clear();
-        self.queue.publish(Vec::new());
+        self.queue.publish(Vec::new(), 0);
     }
 
     /// Vanilla `compileSync` (`PrioritizeChunkUpdates.PLAYER_AFFECTED`): mesh
@@ -1541,7 +1543,8 @@ impl MeshQueue {
         }
     }
 
-    fn publish(&self, jobs: Vec<Arc<PendingJob>>) {
+    fn publish(&self, jobs: Vec<Arc<PendingJob>>, workers: usize) {
+        let woken = jobs.len().min(workers);
         let batch = Arc::new(Batch {
             jobs: jobs.into_boxed_slice(),
             next: AtomicUsize::new(0),
@@ -1552,7 +1555,13 @@ impl MeshQueue {
             self.published.fetch_add(1, Ordering::Release);
             std::mem::replace(&mut *current, batch)
         };
-        self.available.notify_all();
+        // Eternal: as many workers woken as there are jobs: waking all of
+        // them for a few jobs cost the main thread the wake-ups.
+        let t = std::time::Instant::now();
+        for _ in 0..woken {
+            self.available.notify_one();
+        }
+        eternal_core::slow_frames::add("publish/notify", t.elapsed());
         drop(replaced);
     }
 
@@ -1631,10 +1640,22 @@ pub fn lower_current_thread_priority() {
 pub fn lower_current_thread_priority() {
     const PRIO_PROCESS: i32 = 0;
     const NICE: i32 = 5;
+    const SCHED_BATCH: i32 = 3;
+    #[repr(C)]
+    struct SchedParam {
+        priority: i32,
+    }
     unsafe extern "C" {
         fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+        fn sched_setscheduler(pid: i32, policy: i32, param: *const SchedParam) -> i32;
     }
+    // Eternal: and as a batch thread, which the kernel never lets preempt a
+    // normal one when it wakes (a waking worker had held the main thread up
+    // to 4.8 ms while flying, 2026-12-18); it still gets its share at the
+    // next tick or an idle core. Set first: changing the policy keeps the
+    // nice value only on newer kernels.
     unsafe {
+        sched_setscheduler(0, SCHED_BATCH, &SchedParam { priority: 0 });
         setpriority(PRIO_PROCESS, 0, NICE);
     }
     // Eternal: a background worker may use every core, not only the

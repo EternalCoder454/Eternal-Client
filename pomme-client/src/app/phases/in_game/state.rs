@@ -1918,14 +1918,17 @@ impl GameState {
         let camera = *self.player.position;
         // Eternal: sections the camera has moved around mesh again, their
         // translucent quads sorted from here.
+        let t_sorts = std::time::Instant::now();
         self.mesh_dispatcher.set_camera(eye);
-        for (pos, si) in self.translucent_sorts.due(eye, self.chunk_store.min_y()) {
+        for (pos, si) in self.translucent_sorts.due(eye) {
             self.mesh_columns.remark(pos, section_bit(si));
         }
+        eternal_core::slow_frames::add("rescan/sorts", t_sorts.elapsed());
         // Eternal: most frames change nothing the scan would act on.
         if self.mesh_columns.idle((player_chunk, chunk_detail), camera) {
             return;
         }
+        let t0 = std::time::Instant::now();
         let loaded: Vec<ChunkPos> = self.chunk_store.loaded_positions().collect();
         let dispatcher = &self.mesh_dispatcher;
         let requests = self.mesh_columns.requests(
@@ -1936,9 +1939,14 @@ impl GameState {
             |pos| dispatcher.claimed_generation(pos),
             |pos| neighbourhood_lit(&self.chunk_store, &self.light_engine, pos),
         );
+        let t1 = std::time::Instant::now();
+        eternal_core::slow_frames::add("rescan/requests", t1 - t0);
+        eternal_core::slow_frames::count("rescan_loaded", loaded.len() as u64);
         if let Some(requests) = requests {
+            eternal_core::slow_frames::count("rescan_jobs", requests.len() as u64);
             self.mesh_dispatcher
                 .publish(&self.chunk_store, camera, requests);
         }
+        eternal_core::slow_frames::add("rescan/publish", t1.elapsed());
     }
 }

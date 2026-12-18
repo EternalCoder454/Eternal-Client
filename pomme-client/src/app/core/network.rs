@@ -2247,6 +2247,7 @@ impl AppCore {
             i32::from(self.menu.weather_radius),
             i32::from(self.menu.cloud_range),
         );
+        eternal_core::slow_frames::add("rescan/options", t_rescan.elapsed());
         game.rescan_mesh_jobs(self.menu.chunk_detail, renderer.camera_render_position());
         game.last_update_phases.rescan_ms = ms(t_rescan);
         eternal_core::slow_frames::lap("mesh_rescan");

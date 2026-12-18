@@ -15,6 +15,16 @@ that measure it. GPU and drawing work is in [rendering.md](rendering.md) and
 
 ## CPU work
 
+- **Steadier chunk loading** (2026-12-18): mesh workers (and distant terrain's)
+  run as Linux `SCHED_BATCH` threads at nice 5, which the kernel never lets
+  preempt a normal thread when they wake (waking them had held the main
+  thread up to 4.8 ms while flying); a publish wakes only as many workers as
+  it has jobs. The per-frame scan for mesh work reads the workers' claims
+  only for dirty columns, and the translucent resort check keeps its
+  sections in flat lists and looks only along the camera's path
+  (`translucent_sort::Reach`). Flying 7,230 -> 7,490 fps, 1% low 1,870 ->
+  1,900; the slow-frame log shows `rescan/*` and `publish/*` parts.
+
 - **Performance cores on hybrid CPUs** (2026-12-18, `eternal-core/src/cores.rs`):
   on Linux, when the kernel lists performance cores
   (`/sys/devices/cpu_core/cpus`, Intel's P-cores), the game starts on them

@@ -1,0 +1,1 @@
+- **Steadier while flying or loading chunks:** chunk-building threads no longer interrupt the game when they wake, and the check for which water and glass to re-sort looks only along your path.

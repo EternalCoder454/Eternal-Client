@@ -251,9 +251,10 @@ impl MeshColumns {
 
         let mut requests = Vec::new();
         for &pos in loaded {
-            let taken = claimed(pos);
             let meta = self.meta.get_mut(pos);
-            if !meta.holds(pos) || meta.dirty_sections == 0 || taken >= meta.generation {
+            // Eternal: the claim, which takes the workers' lock, read only
+            // for the few columns with work: most of a scan's are clean.
+            if !meta.holds(pos) || meta.dirty_sections == 0 || claimed(pos) >= meta.generation {
                 continue;
             }
             let dirty = meta.schedulable(|| has_all_neighbors(pos));
