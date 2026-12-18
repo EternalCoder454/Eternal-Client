@@ -663,6 +663,24 @@ fn allocate(
     linear: bool,
     allocation_scheme: AllocationScheme,
 ) -> Result<Allocation, String> {
+    // Eternal: `ETERNAL_TEST_MAX_ALLOC_MB` refuses any single allocation
+    // over that size, as a GPU short of memory would, so the paths that
+    // handle running out are tested on any machine.
+    static TEST_MAX: std::sync::LazyLock<Option<u64>> = std::sync::LazyLock::new(|| {
+        std::env::var("ETERNAL_TEST_MAX_ALLOC_MB")
+            .ok()?
+            .parse::<u64>()
+            .ok()
+            .map(|mb| mb << 20)
+    });
+    if let Some(max) = *TEST_MAX
+        && requirements.size > max
+    {
+        return Err(format!(
+            "failed to allocate memory for {label}: ETERNAL_TEST_MAX_ALLOC_MB refused {} MB",
+            requirements.size >> 20
+        ));
+    }
     device
         .allocator()
         .allocate(&AllocationCreateDesc {

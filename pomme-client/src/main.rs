@@ -27,4 +27,7 @@ fn main() {
         pomme_client::LaunchArgs::parse(),
         pomme_client::Platform { data_root: None },
     );
+    // Eternal: an error when the renderer couldn't start; after a restart
+    // on the CPU, that copy's code once it ends.
+    std::process::exit(eternal_rhi::vulkan::cpu_fallback::exit_code());
 }

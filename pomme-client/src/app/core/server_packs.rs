@@ -18,6 +18,12 @@ impl AppCore {
         renderer.clear_chunk_meshes();
         self.reload_pack_assets(renderer, prepared);
         let assets_ms = started.elapsed().as_secs_f32() * 1000.0;
+        // Eternal: what the swap had to give up, said in chat.
+        if let Some(warning) = renderer.take_resource_warning() {
+            let red = [1.0, 85.0 / 255.0, 85.0 / 255.0, 1.0];
+            game.chat
+                .push_message(vec![eternal_text::text_span::TextSpan::new(warning, red)]);
+        }
         game.block_registry
             .replace_render_assets(renderer.shared_render_assets());
 

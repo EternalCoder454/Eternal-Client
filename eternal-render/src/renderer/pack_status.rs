@@ -19,6 +19,11 @@ impl Renderer {
         self.pack_error = None;
     }
 
+    /// Eternal: what the last resource reload gave up, once.
+    pub fn take_resource_warning(&mut self) -> Option<String> {
+        self.resource_warning.take()
+    }
+
     /// Records why the pack could not be opened.
     pub fn note_pack_error(&mut self, error: String) {
         self.pack_error = Some(error);

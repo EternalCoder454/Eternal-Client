@@ -512,6 +512,9 @@ pub struct Renderer {
     shader_pack_selected: Option<std::path::PathBuf>,
     /// Eternal: why the selected pack could not be built, for the shader keys.
     pack_error: Option<String>,
+    /// Eternal: what the last resource reload had to give up (its textures
+    /// not fitting in video memory), for the game to tell the player once.
+    resource_warning: Option<String>,
     /// What the selected pack reads about the player's surroundings.
     pack_world: pipelines::shaderpack::PackWorld,
     chunk_buffers: ChunkBufferStore,

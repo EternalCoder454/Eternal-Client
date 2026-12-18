@@ -17,6 +17,30 @@ pub const CPU_DRIVER_ENV: &str = "ETERNAL_VULKAN_DRIVER";
 /// restarts the game on the CPU.
 static STARTING_ON_GPU: AtomicBool = AtomicBool::new(false);
 
+/// Eternal: the copy [`restart`] started, which this process waits for at
+/// exit so a launcher or the test harness follows the game that runs.
+static RESTARTED: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+/// Eternal: the renderer couldn't start and nothing took over.
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Eternal: records that the game stops because its renderer couldn't
+/// start, so it exits with an error.
+pub fn note_failure() {
+    FAILED.store(true, Ordering::SeqCst);
+}
+
+/// Eternal: the exit code once the game's window has closed: the restarted
+/// copy's, waited for, if there is one; 1 if the renderer couldn't start; 0
+/// otherwise.
+pub fn exit_code() -> i32 {
+    let child = RESTARTED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut child) = child {
+        return child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+    }
+    i32::from(FAILED.load(Ordering::SeqCst))
+}
+
 /// Whether this run was asked to draw on the CPU.
 pub fn forced() -> bool {
     std::env::var_os(CPU_DRIVER_ENV).is_some_and(|v| v == "cpu")
@@ -53,11 +77,17 @@ pub fn restart() -> bool {
         return false;
     };
     tracing::warn!("The game stopped while its GPU driver was starting; starting again on the CPU");
-    std::process::Command::new(exe)
+    match std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env(CPU_DRIVER_ENV, "cpu")
         .spawn()
-        .is_ok()
+    {
+        Ok(child) => {
+            *RESTARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// A crash, not a panic (a driver's own fault). The heap may already be

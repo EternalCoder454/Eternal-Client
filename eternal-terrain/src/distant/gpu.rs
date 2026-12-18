@@ -1011,13 +1011,25 @@ impl DistantBuffers {
             }
             (self.arena_bytes * 2).max(start).min(self.max_arena_bytes)
         };
-        let grown = rhi::backend::Buffer::new(
+        // Eternal: a GPU short of memory keeps the arena it has, holding
+        // fewer far sections, rather than ending the game.
+        let grown = match rhi::backend::Buffer::try_new(
             device,
             "distant_quads",
             bytes,
             rhi::BufferUsages::STORAGE | rhi::BufferUsages::COPY_SRC | rhi::BufferUsages::COPY_DST,
             rhi::MemoryLocation::Device,
-        );
+        ) {
+            Ok(grown) => grown,
+            Err(error) => {
+                tracing::warn!(
+                    "Distant terrain stays at {} MiB: {error}",
+                    self.arena_bytes >> 20
+                );
+                self.max_arena_bytes = self.arena_bytes;
+                return;
+            }
+        };
         encoder.transition_buffers(rhi::BufferUse::ShaderRead, rhi::BufferUse::CopySrc);
         if !empty {
             encoder.copy_buffer(

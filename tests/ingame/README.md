@@ -114,6 +114,11 @@ rendering:
   wait, memory budget), so their fallbacks run.
 - `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`: Mesa's CPU
   renderer (lavapipe), the driver the game falls back to with no GPU.
+  `ETERNAL_VULKAN_DRIVER=cpu` takes the game's own fallback path to it.
+- `ETERNAL_TEST_MAX_ALLOC_MB=<n>`: any single video memory allocation over
+  `n` MB fails, as on a card short of memory. 256 makes a big server pack's
+  texture sheet fail; 64 also stops distant terrain growing. Below about 40
+  the vanilla sheet itself doesn't fit and the game can't start.
 
 ```bash
 ETERNAL_VK_MINIMAL=1 just ingame-test world/join entities/shaderpack_layers

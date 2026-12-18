@@ -195,10 +195,35 @@ impl Renderer {
         // Eternal: custom animations stop; the new textures start theirs.
         custom_anim::clear(&self.ctx.device);
         self.atlas.destroy(&self.ctx.device);
-        // TODO: a failed reload rolls back to the default packs, as
-        // `Minecraft.clearResourcePacksOnError` does, instead of panicking.
-        self.atlas =
-            TextureAtlas::upload(&self.ctx.device, atlas).expect("failed to rebuild atlas");
+        // Eternal: a sheet too big for the GPU's memory (a server pack's on a
+        // small card) leaves the game running with every sprite drawn as the
+        // missing texture, and says why, rather than ending it.
+        // TODO: roll back to the default packs instead, as
+        // `Minecraft.clearResourcePacksOnError` does.
+        self.atlas = match TextureAtlas::upload(&self.ctx.device, atlas) {
+            Ok(atlas) => atlas,
+            Err(error) => {
+                tracing::error!(
+                    "The resource packs' textures don't fit in video memory ({error}); \
+                     drawing them as missing textures"
+                );
+                self.resource_warning = Some(
+                    "Not enough video memory for these resource packs' textures; \
+                     they show as missing textures. Try fewer or smaller packs."
+                        .into(),
+                );
+                let inputs = chunk::atlas::AtlasInputs::prepare(resources)
+                    .expect("the packs' textures read a moment ago");
+                let placeholder = TextureAtlas::build_cpu(
+                    &inputs,
+                    &Default::default(),
+                    &Default::default(),
+                    None,
+                );
+                TextureAtlas::upload(&self.ctx.device, placeholder)
+                    .expect("the placeholder sheet, a few kilobytes")
+            }
+        };
         lap.mark("atlas");
 
         self.chunk_pipeline

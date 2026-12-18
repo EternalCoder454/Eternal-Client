@@ -298,7 +298,8 @@ impl Renderer {
             pack_block_states: None,
             pack_compile: None,
             shader_pack_selected: None,
-            pack_error: None, // Eternal
+            pack_error: None,       // Eternal
+            resource_warning: None, // Eternal
             pack_world: Default::default(),
             chunk_border_pipeline,
             hitbox_pipeline,

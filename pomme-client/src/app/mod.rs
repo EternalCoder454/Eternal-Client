@@ -870,6 +870,7 @@ pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     if eternal_rhi::vulkan::cpu_fallback::restart() {
         return;
     }
+    eternal_rhi::vulkan::cpu_fallback::note_failure();
     show_error_dialog(&format!(
         "Eternal Client couldn't start its renderer:\n{error}\n\n\
          It needs a graphics card and driver with Vulkan 1.2 support. On \

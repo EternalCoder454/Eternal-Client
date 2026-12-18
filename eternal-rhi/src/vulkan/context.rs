@@ -168,7 +168,7 @@ impl Context {
                 || driver.display().to_string(),
                 |n| n.to_string_lossy().into_owned(),
             );
-            tracing::warn!("{first}; trying the bundled {}", driver.display());
+            tracing::warn!("{first}; trying the fallback driver {}", driver.display());
             // A GPU driver that stopped the game last time is skipped. Never
             // lavapipe: it is the last resort, and the crash may have been
             // another driver's (NVIDIA's, loaded alongside it before 0.1.6).
@@ -652,11 +652,75 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
     let names = ["vulkan_dzn.dll", "vulkan_lvp.dll"];
     #[cfg(not(windows))]
     let names = ["libvulkan_dzn.so", "libvulkan_lvp.so"];
-    names
+    let mut drivers: Vec<std::path::PathBuf> = names
         .iter()
         .map(|name| folder.join(name))
         .filter(|path| path.is_file())
-        .collect()
+        .collect();
+    // Eternal: Linux releases ship no Mesa; most systems have lavapipe
+    // installed with their Mesa, found through its loader manifest.
+    #[cfg(target_os = "linux")]
+    if !drivers.iter().any(|d| is_cpu_driver(d)) {
+        drivers.extend(system_lavapipe());
+    }
+    drivers
+}
+
+/// Eternal: the system's lavapipe, from its Vulkan loader manifest in the
+/// loader's search folders. The library's place differs by distribution
+/// (Fedora's `dri-freeworld`, Debian's multiarch folder).
+#[cfg(target_os = "linux")]
+fn system_lavapipe() -> Option<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
+    let env_dirs = |var: &str, default: &str| -> Vec<PathBuf> {
+        std::env::var(var)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| default.to_owned())
+            .split(':')
+            .map(PathBuf::from)
+            .collect()
+    };
+    let mut roots = env_dirs("XDG_CONFIG_DIRS", "/etc/xdg");
+    roots.push("/etc".into());
+    roots.extend(env_dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share"));
+    let arch = std::env::consts::ARCH;
+    roots.into_iter().find_map(|root| {
+        let dir = root.join("vulkan/icd.d");
+        let mut manifests: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                name.starts_with("lvp_icd") && name.ends_with(".json")
+            })
+            .collect();
+        // This machine's architecture first (`lvp_icd.x86_64.json`, not
+        // the i686 one beside it).
+        manifests.sort_by_key(|path| !path.to_string_lossy().contains(arch));
+        manifests.into_iter().find_map(|manifest| {
+            let text = std::fs::read_to_string(&manifest).ok()?;
+            let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let library = Path::new(json.get("ICD")?.get("library_path")?.as_str()?);
+            let library = if library.is_absolute() {
+                library.to_owned()
+            } else if library.components().count() > 1 {
+                manifest.parent()?.join(library)
+            } else {
+                // A bare name, for the dynamic linker's own folders.
+                [
+                    "/usr/lib64",
+                    "/usr/lib",
+                    &format!("/usr/lib/{arch}-linux-gnu"),
+                ]
+                .iter()
+                .map(|dir| Path::new(dir).join(library))
+                .find(|path| path.is_file())?
+            };
+            library.is_file().then_some(library)
+        })
+    })
 }
 
 /// Eternal: the bundled driver this run uses, until the renderer is built.
