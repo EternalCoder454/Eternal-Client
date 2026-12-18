@@ -73,9 +73,27 @@ impl DisplayMode {
     }
 }
 
-/// Eternal: whether winit drives this window through Wayland, which it
-/// does whenever a Wayland display is named (it isn't forced to X11 here).
+/// Eternal: the backend winit took, once the app knows it: 0 unknown,
+/// 1 Wayland, 2 something else.
+static WAYLAND: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Records whether winit runs on Wayland (`ActiveEventLoopExtWayland`).
+pub fn set_wayland(wayland: bool) {
+    WAYLAND.store(
+        if wayland { 1 } else { 2 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Eternal: whether winit drives this window through Wayland: as recorded,
+/// else whether a Wayland display is named (winit prefers it then).
 fn on_wayland() -> bool {
-    cfg!(any(target_os = "linux", target_os = "freebsd"))
-        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+    match WAYLAND.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            cfg!(any(target_os = "linux", target_os = "freebsd"))
+                && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        }
+    }
 }

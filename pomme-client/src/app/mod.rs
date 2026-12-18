@@ -852,6 +852,16 @@ fn create_window(
     let monitor = event_loop
         .primary_monitor()
         .or_else(|| event_loop.available_monitors().next());
+    // Eternal: which backend winit took, not whether a Wayland display is
+    // named (a Flatpak without the socket, or sudo, falls back to X11).
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    {
+        use winit::platform::wayland::ActiveEventLoopExtWayland;
+        eternal_client_services::display_mode::set_wayland(event_loop.is_wayland());
+    }
     // A phone's window is the whole screen, shown from the start: iOS would
     // otherwise make it the desktop size, and it never reports visibility, so
     // the first frame couldn't show a hidden one.
