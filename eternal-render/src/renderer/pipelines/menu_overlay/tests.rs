@@ -179,3 +179,170 @@ fn downscale_keeps_colour_out_of_the_transparent_border() {
         assert_eq!([px[0], px[1], px[2]], [255, 255, 255], "alpha {}", px[3]);
     }
 }
+
+/// Eternal: a geometry with a one-glyph plain font, one sprite and no
+/// Minecraft fonts, so it builds without resources.
+fn cache_test_geometry() -> MenuGeometry {
+    let glyph = GlyphEntry {
+        u0: 0.0,
+        v0: 0.0,
+        u1: 0.1,
+        v1: 0.1,
+        width_px: 20.0,
+        height_px: 30.0,
+        advance_px: 24.0,
+        left_px: 1.0,
+        top_px: 2.0,
+    };
+    let region = SpriteRegion {
+        u0: 0.2,
+        v0: 0.2,
+        u1: 0.3,
+        v1: 0.3,
+        src_w: 16.0,
+        src_h: 16.0,
+        nine_slice_border: 0.0,
+    };
+    MenuGeometry {
+        atlas: FontAtlas {
+            glyphs: HashMap::from([('A', glyph)]),
+        },
+        sprite_atlas: SpriteAtlas {
+            regions: HashMap::from([(SpriteId::TooltipBackground, region)]),
+        },
+        mc_glyph_map: None,
+        obfuscation_rng: ObfuscationRng::new(1),
+        favicon_regions: std::collections::HashMap::new(),
+        drawn_inline_objects: std::collections::HashMap::new(),
+        overlay_uvs: OverlayUvs {
+            vignette: [0.0; 4],
+            pumpkin: [0.0; 4],
+            credits_vignette: [0.0; 4],
+            powder_snow: [0.0; 4],
+            spyglass: [0.0; 4],
+            nausea: [0.0; 4],
+        },
+        mesh_cache: MeshCache::default(),
+    }
+}
+
+fn cache_test_elements() -> Vec<MenuElement> {
+    vec![
+        MenuElement::Rect {
+            x: 1.0,
+            y: 2.0,
+            w: 30.0,
+            h: 10.0,
+            corner_radius: 0.0,
+            color: [0.0, 0.0, 0.0, 0.5],
+        },
+        MenuElement::ScissorPush {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+        },
+        MenuElement::TextFlat {
+            x: 4.0,
+            y: 4.0,
+            text: "AA".into(),
+            scale: 16.0,
+            color: [1.0; 4],
+        },
+        MenuElement::ScissorPop,
+        MenuElement::ImageInvert {
+            x: 50.0,
+            y: 50.0,
+            w: 15.0,
+            h: 15.0,
+            sprite: SpriteId::TooltipBackground,
+            tint: [1.0; 4],
+        },
+        MenuElement::ItemIcon {
+            x: 10.0,
+            y: 80.0,
+            w: 32.0,
+            h: 32.0,
+            item_name: "stone".into(),
+            item_stack: None,
+            owner: None,
+            item_tints: vec![0x112233],
+            tint: [1.0; 4],
+        },
+    ]
+}
+
+fn cache_test_item_uvs(uv: [f32; 4]) -> HashMap<String, [f32; 4]> {
+    HashMap::from([(item_icon_atlas_key("stone", &[0x112233]), uv)])
+}
+
+fn mesh_bytes(mesh: &MenuMesh) -> &[u8] {
+    bytemuck::cast_slice(mesh.vertices.as_slice())
+}
+
+#[test]
+fn an_unchanged_element_list_reuses_its_mesh() {
+    let uvs = cache_test_item_uvs([0.0, 0.0, 0.125, 0.125]);
+    let mut geometry = cache_test_geometry();
+    let first = geometry.build(&cache_test_elements(), &uvs);
+    let second = geometry.build(&cache_test_elements(), &uvs);
+    assert_ne!(first.id, 0);
+    assert_eq!(first.id, second.id);
+    assert!(std::sync::Arc::ptr_eq(&first.vertices, &second.vertices));
+
+    // The reused mesh is exactly what building from scratch gives.
+    let fresh = cache_test_geometry().build(&cache_test_elements(), &uvs);
+    assert!(!fresh.vertices.is_empty());
+    assert_eq!(mesh_bytes(&fresh), mesh_bytes(&second));
+    assert_eq!(fresh.ops, second.ops);
+}
+
+#[test]
+fn a_changed_element_or_item_uv_builds_again() {
+    let uvs = cache_test_item_uvs([0.0, 0.0, 0.125, 0.125]);
+    let mut geometry = cache_test_geometry();
+    let first = geometry.build(&cache_test_elements(), &uvs);
+
+    let mut changed = cache_test_elements();
+    if let MenuElement::TextFlat { text, .. } = &mut changed[2] {
+        text.push('A');
+    }
+    let rebuilt = geometry.build(&changed, &uvs);
+    assert_ne!(rebuilt.id, first.id);
+    let fresh = cache_test_geometry().build(&changed, &uvs);
+    assert_eq!(mesh_bytes(&fresh), mesh_bytes(&rebuilt));
+
+    // The same elements, with the icon baked into another slot.
+    let moved = cache_test_item_uvs([0.125, 0.0, 0.25, 0.125]);
+    let rebaked = geometry.build(&cache_test_elements(), &moved);
+    assert_ne!(rebaked.id, first.id);
+    let fresh = cache_test_geometry().build(&cache_test_elements(), &moved);
+    assert_eq!(mesh_bytes(&fresh), mesh_bytes(&rebaked));
+
+    // A replaced atlas drops every mesh.
+    let again = geometry.build(&cache_test_elements(), &moved);
+    assert_eq!(again.id, rebaked.id);
+    geometry.mesh_cache.clear();
+    assert_ne!(
+        geometry.build(&cache_test_elements(), &moved).id,
+        rebaked.id
+    );
+}
+
+#[test]
+fn tooltips_are_never_cached() {
+    let mut elements = cache_test_elements();
+    elements.push(MenuElement::Tooltip {
+        x: 10.0,
+        y: 10.0,
+        text: "A".into(),
+        scale: 16.0,
+        screen_w: 200.0,
+        screen_h: 200.0,
+        widget: None,
+    });
+    let mut geometry = cache_test_geometry();
+    let uvs = cache_test_item_uvs([0.0; 4]);
+    assert_eq!(geometry.build(&elements, &uvs).id, 0);
+    assert_eq!(geometry.build(&elements, &uvs).id, 0);
+}

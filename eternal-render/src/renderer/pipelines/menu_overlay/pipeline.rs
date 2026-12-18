@@ -263,6 +263,7 @@ impl MenuOverlayPipeline {
         self.mc_font_layers = INITIAL_GRAYSCALE_FONT_LAYERS;
         self.mc_font_color_layers = INITIAL_COLORED_FONT_LAYERS;
         self.geometry.mc_glyph_map = Some(glyph_map);
+        self.geometry.mesh_cache.clear();
         Ok(())
     }
 
@@ -442,10 +443,8 @@ impl MenuOverlayPipeline {
         let globals: [f32; 2] = [screen_w, screen_h];
         self.globals_buffers[frame].write(bytemuck::cast_slice(&globals));
 
-        let MenuMesh {
-            vertices,
-            ops: draw_ops,
-        } = mesh;
+        let vertices: &[Vertex] = &mesh.vertices;
+        let draw_ops: &[DrawOp] = &mesh.ops;
 
         if draw_ops.is_empty() {
             return vertex_base;
@@ -464,10 +463,7 @@ impl MenuOverlayPipeline {
             slot.retired = old.retired;
             slot.retired.push(old.buffer);
         }
-        slot.buffer.write_at(
-            vertex_base as usize * VERTEX_SIZE,
-            bytemuck::cast_slice(&vertices),
-        );
+        slot.write(vertex_base, vertices, mesh.id);
         let vertex_buffer = slot.buffer.handle();
 
         let default_scissor = rhi::Rect::covering(rhi::Extent {
@@ -503,12 +499,13 @@ impl MenuOverlayPipeline {
                 device,
                 pass,
                 frame,
-                &vertices,
-                &draw_ops,
+                vertices,
+                draw_ops,
                 vertex_base,
                 vertex_buffer,
                 default_scissor,
             );
+            self.geometry.mesh_cache.recycle(mesh);
             return end as u32;
         }
 
@@ -519,7 +516,7 @@ impl MenuOverlayPipeline {
         pass.set_pipeline(&pipeline_for(bound_blend));
         pass.set_bind_groups(0, &[self.globals_sets[frame], self.tex_set]);
         pass.set_vertex_buffer(0, vertex_buffer);
-        for op in &draw_ops {
+        for op in draw_ops {
             if bound_blend != op.blend {
                 pass.set_pipeline(&pipeline_for(op.blend));
                 bound_blend = op.blend;
@@ -538,6 +535,8 @@ impl MenuOverlayPipeline {
             pass.draw(op.count, 1, vertex_base + op.start, 0);
         }
         pass.set_scissor_rect(default_scissor);
+        // Eternal: a one-frame mesh's buffer goes to the next build.
+        self.geometry.mesh_cache.recycle(mesh);
         end as u32
     }
 
@@ -777,6 +776,8 @@ impl MenuOverlayPipeline {
             overlay.height,
         );
         self.geometry.overlay_uvs = overlay_uvs;
+        // Eternal: the plain font and overlay UVs just changed.
+        self.geometry.mesh_cache.clear();
         self.tex_slots[6] = (overlay_texture.handle(), self.overlay.sampler);
         let (pixels, width, height) = load_overlay_rgba(resources, &UNDERWATER_TEXTURE);
         let underwater_texture =
@@ -845,6 +846,7 @@ impl MenuOverlayPipeline {
         std::mem::replace(&mut self.sprite.texture, sprite_texture(device, &sprites))
             .destroy(device);
         self.geometry.sprite_atlas = atlas;
+        self.geometry.mesh_cache.clear();
         let (texture, sampler) = self.sprite.slot();
         self.set_texture(device, 1, texture, sampler);
     }
@@ -876,6 +878,7 @@ impl MenuOverlayPipeline {
                     );
                 }
                 self.geometry.favicon_regions = atlas.regions();
+                self.geometry.mesh_cache.clear();
             }
             AtlasChange::Rebuilt => {
                 // Eternal: a new atlas and texture set, the old pair freed
@@ -891,6 +894,7 @@ impl MenuOverlayPipeline {
                 uploads.queue_new(texture.handle(), atlas.pixels().to_vec(), width, height);
                 let old_texture = std::mem::replace(&mut self.favicon.texture, texture);
                 self.geometry.favicon_regions = atlas.regions();
+                self.geometry.mesh_cache.clear();
 
                 self.tex_slots[5] = self.favicon.slot();
                 let new_set = device

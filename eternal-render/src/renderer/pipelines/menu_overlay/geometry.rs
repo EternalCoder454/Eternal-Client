@@ -19,8 +19,32 @@ pub(super) struct MenuAtlases {
 
 /// One frame's menu vertices and the draw batches over them.
 pub struct MenuMesh {
-    pub(super) vertices: Vec<Vertex>,
-    pub(super) ops: Vec<DrawOp>,
+    /// Eternal: shared with [`MeshCache`], which hands the same mesh to
+    /// the next frame when nothing it was built from changed.
+    pub(super) vertices: std::sync::Arc<Vec<Vertex>>,
+    pub(super) ops: std::sync::Arc<Vec<DrawOp>>,
+    /// Eternal: names these exact vertices, so a frame slot already holding
+    /// them skips the copy; 0 for a mesh built for one frame only.
+    pub(super) id: u64,
+}
+
+impl MenuMesh {
+    /// A mesh no later frame reuses.
+    pub(super) fn once(vertices: Vec<Vertex>, ops: Vec<DrawOp>) -> Self {
+        Self {
+            vertices: std::sync::Arc::new(vertices),
+            ops: std::sync::Arc::new(ops),
+            id: 0,
+        }
+    }
+
+    pub(super) fn share(&self) -> Self {
+        Self {
+            vertices: std::sync::Arc::clone(&self.vertices),
+            ops: std::sync::Arc::clone(&self.ops),
+            id: self.id,
+        }
+    }
 }
 
 /// The CPU side of the menu overlay: atlas layouts, text and sprite
@@ -35,6 +59,9 @@ pub struct MenuGeometry {
     /// frame's atlas holds what the text actually asked for.
     pub(super) drawn_inline_objects: std::collections::HashMap<String, InlineObject>,
     pub(super) overlay_uvs: OverlayUvs,
+    /// Eternal: the last frames' meshes; cleared whenever an atlas, font or
+    /// UV set above is replaced.
+    pub(super) mesh_cache: MeshCache,
 }
 
 impl MenuGeometry {
@@ -68,6 +95,7 @@ impl MenuGeometry {
             favicon_regions: std::collections::HashMap::new(),
             drawn_inline_objects: std::collections::HashMap::new(),
             overlay_uvs,
+            mesh_cache: MeshCache::default(),
         };
         let atlases = MenuAtlases {
             font,
@@ -78,15 +106,49 @@ impl MenuGeometry {
     }
 
     /// Builds the vertices and draw batches for `elements`.
+    /// Eternal: or hands back last frame's, when the elements hash the same
+    /// and the item UVs they read are unchanged.
     pub(super) fn build(
         &mut self,
         elements: &[MenuElement],
         item_atlas_uvs: &HashMap<String, [f32; 4]>,
     ) -> MenuMesh {
-        let mut vertices: Vec<Vertex> = Vec::with_capacity(elements.len() * 24);
-        // Moved out so the element loop can record into it while `self` is
-        // borrowed for the glyph and atlas sources; it keeps its allocation.
-        let mut drawn_objects = std::mem::take(&mut self.drawn_inline_objects);
+        let key = mesh_key(elements, self.mc_glyph_map.as_ref().map(|gm| gm.id));
+        if let Some(key) = key
+            && let Some(mesh) =
+                self.mesh_cache
+                    .reuse(key, item_atlas_uvs, &mut self.drawn_inline_objects)
+        {
+            return mesh;
+        }
+        let rng_before = self.obfuscation_rng.seed;
+        let built = self.build_mesh(elements, item_atlas_uvs);
+        self.mesh_cache.built(built.vertices.len());
+        for (object_key, object) in &built.drawn_objects {
+            if !self.drawn_inline_objects.contains_key(object_key) {
+                self.drawn_inline_objects
+                    .insert(object_key.clone(), object.clone());
+            }
+        }
+        // Obfuscated glyphs are drawn at random each time, so a mesh that
+        // drew one is good for this frame only.
+        match key.filter(|_| self.obfuscation_rng.seed == rng_before) {
+            Some(key) => self.mesh_cache.store(key, built),
+            None => MenuMesh::once(built.vertices, built.ops),
+        }
+    }
+
+    fn build_mesh(
+        &mut self,
+        elements: &[MenuElement],
+        item_atlas_uvs: &HashMap<String, [f32; 4]>,
+    ) -> BuiltMesh {
+        // Eternal: a recycled buffer, sized from recent meshes.
+        let mut vertices: Vec<Vertex> = self.mesh_cache.vertex_buffer(elements.len());
+        // Separate from `self.drawn_inline_objects` so a cached mesh knows
+        // the objects it draws.
+        let mut drawn_objects = std::collections::HashMap::new();
+        let mut item_lookups: Vec<(String, Option<[f32; 4]>)> = Vec::new();
         let mut deferred_tooltips: Vec<&MenuElement> = Vec::new();
         let mut draw_ops: Vec<DrawOp> = Vec::new();
         let mut scissor_stack: Vec<[f32; 4]> = Vec::new();
@@ -352,7 +414,9 @@ impl MenuGeometry {
                     ..
                 } => {
                     let atlas_key = item_icon_atlas_key(item_name, item_tints);
-                    if let Some(uv) = item_atlas_uvs.get(&atlas_key) {
+                    let found = item_atlas_uvs.get(&atlas_key).copied();
+                    item_lookups.push((atlas_key, found));
+                    if let Some(uv) = &found {
                         // Eternal: an icon baked over the slots around its own.
                         let (x, y, w, h) = spread_icon(uv, *x, *y, *w, *h);
                         push_quad(
@@ -758,7 +822,6 @@ impl MenuGeometry {
         }
 
         self.obfuscation_rng = obfuscation_rng;
-        self.drawn_inline_objects = drawn_objects;
 
         flush_draw_op(
             &mut draw_ops,
@@ -768,9 +831,11 @@ impl MenuGeometry {
             cur_blend,
         );
 
-        MenuMesh {
+        BuiltMesh {
             vertices,
             ops: draw_ops,
+            item_lookups,
+            drawn_objects,
         }
     }
 
@@ -1445,8 +1510,10 @@ impl MenuGeometry {
     /// Points an inline object's key at one of its animation frames, which
     /// were packed under their own keys.
     pub fn set_inline_object_frame(&mut self, key: &str, frame_key: &str) {
-        if let Some(region) = self.favicon_regions.get(frame_key).copied() {
-            self.favicon_regions.insert(key.to_owned(), region);
+        if let Some(region) = self.favicon_regions.get(frame_key).copied()
+            && self.favicon_regions.insert(key.to_owned(), region) != Some(region)
+        {
+            self.mesh_cache.clear();
         }
     }
 }

@@ -43,6 +43,9 @@ pub use dynamic_atlas::*;
 mod mc_text;
 #[allow(unused_imports)]
 pub use mc_text::*;
+mod mesh_cache;
+#[allow(unused_imports)]
+pub use mesh_cache::*;
 
 const ATLAS_SIZE: u32 = 512;
 const RASTER_PX: f32 = 48.0;
@@ -131,6 +134,9 @@ struct VertexSlot {
     buffer: rhi::backend::Buffer,
     capacity: usize,
     retired: Vec<rhi::backend::Buffer>,
+    /// Eternal: the cached meshes `buffer` holds, as (first vertex, vertex
+    /// count, [`MenuMesh::id`]), so drawing one again skips the copy.
+    held: Vec<(u32, u32, u64)>,
 }
 
 impl VertexSlot {
@@ -149,6 +155,25 @@ impl VertexSlot {
             buffer,
             capacity,
             retired: Vec::new(),
+            held: Vec::new(),
+        }
+    }
+
+    /// Eternal: writes `vertices` from `base` unless the buffer already holds
+    /// that cached mesh there. A slot is written only after its fence, so
+    /// the bytes left from its last frame are still in place.
+    fn write(&mut self, base: u32, vertices: &[Vertex], id: u64) {
+        let count = vertices.len() as u32;
+        if id != 0 && self.held.contains(&(base, count, id)) {
+            return;
+        }
+        self.buffer
+            .write_at(base as usize * VERTEX_SIZE, bytemuck::cast_slice(vertices));
+        let end = base + count;
+        self.held
+            .retain(|&(start, len, _)| start + len <= base || end <= start);
+        if id != 0 {
+            self.held.push((base, count, id));
         }
     }
 
@@ -207,7 +232,7 @@ impl GlyphStaging {
 
 /// The blend a batch draws with, each its own pipeline over the same
 /// shaders.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OverlayBlend {
     Over,
     /// Vanilla `RenderPipelines.CROSSHAIR`.
@@ -238,6 +263,7 @@ impl OverlayBlend {
     }
 }
 
+#[derive(Debug, PartialEq)]
 struct DrawOp {
     start: u32,
     count: u32,
