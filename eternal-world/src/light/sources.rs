@@ -15,8 +15,16 @@ pub struct ChunkSkyLightSources {
     /// `level.getMinY() - 1`; the stored value for fully open columns.
     min_y: i32,
     /// Lowest full-sky Y per column, indexed `x + z * 16`.
-    // TODO: vanilla packs these as 9-bit offsets (296 B instead of 1 KB).
-    heightmap: Box<[i32; 256]>,
+    // Eternal: `i16`s, 512 bytes a loaded column where `i32`s took 1 KB.
+    // Every world Y and a packet block position's 12-bit Y fit. Vanilla
+    // packs them as 9-bit offsets.
+    heightmap: Box<[i16; 256]>,
+}
+
+/// Eternal: a Y as [`ChunkSkyLightSources`] stores it. Out-of-range values
+/// (none a world or a packet's block position holds) clamp rather than wrap.
+fn to_stored(y: i32) -> i16 {
+    y.clamp(i16::MIN.into(), i16::MAX.into()) as i16
 }
 
 impl ChunkSkyLightSources {
@@ -24,7 +32,7 @@ impl ChunkSkyLightSources {
         let min_y = world_min_y - 1;
         Self {
             min_y,
-            heightmap: Box::new([min_y; 256]),
+            heightmap: Box::new([to_stored(min_y); 256]),
         }
     }
 
@@ -43,7 +51,7 @@ impl ChunkSkyLightSources {
                 let y = sources
                     .find_lowest_source_y(block_state_table, chunk, top_index, x, z)
                     .max(sources.min_y);
-                sources.heightmap[Self::index(x, z)] = y;
+                sources.heightmap[Self::index(x, z)] = to_stored(y);
             }
         }
         sources
@@ -106,7 +114,7 @@ impl ChunkSkyLightSources {
         z: i32,
     ) -> bool {
         let index = Self::index(x, z);
-        let current = self.heightmap[index];
+        let current = i32::from(self.heightmap[index]);
         if y + 1 < current {
             return false;
         }
@@ -148,16 +156,16 @@ impl ChunkSkyLightSources {
     ) -> bool {
         if Self::is_edge_occluded(block_state_table, top_state, bottom_state) {
             if checked_edge_y > old_top_edge_y {
-                self.heightmap[index] = checked_edge_y;
+                self.heightmap[index] = to_stored(checked_edge_y);
                 return true;
             }
         } else if checked_edge_y == old_top_edge_y {
-            self.heightmap[index] = self.find_lowest_source_below(
+            self.heightmap[index] = to_stored(self.find_lowest_source_below(
                 block_state_table,
                 column_state,
                 checked_edge_y - 1,
                 bottom_state,
-            );
+            ));
             return true;
         }
         false
@@ -205,11 +213,11 @@ impl ChunkSkyLightSources {
 
     /// Lowest full-sky Y for the column, `i32::MIN` when open below world.
     pub fn lowest_source_y(&self, x: i32, z: i32) -> i32 {
-        self.extend_below_world(self.heightmap[Self::index(x, z)])
+        self.extend_below_world(i32::from(self.heightmap[Self::index(x, z)]))
     }
 
     pub fn highest_lowest_source_y(&self) -> i32 {
-        self.extend_below_world(*self.heightmap.iter().max().expect("non-empty"))
+        self.extend_below_world(i32::from(*self.heightmap.iter().max().expect("non-empty")))
     }
 
     fn extend_below_world(&self, value: i32) -> i32 {
@@ -334,7 +342,10 @@ mod tests {
                 for z in 0..16 {
                     let want = lowest_source_y_by_block(&sources, table, &chunk, top_index, x, z)
                         .max(sources.min_y);
-                    assert_eq!(sources.heightmap[ChunkSkyLightSources::index(x, z)], want);
+                    assert_eq!(
+                        i32::from(sources.heightmap[ChunkSkyLightSources::index(x, z)]),
+                        want
+                    );
                 }
             }
         }

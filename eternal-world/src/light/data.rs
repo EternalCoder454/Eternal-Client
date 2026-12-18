@@ -7,9 +7,24 @@ use std::sync::Arc;
 
 pub const LAYER_BYTES: usize = 2048;
 
+/// A layer's nibbles, shared by its clones.
+// Eternal: boxed apart from the `Arc`'s counts so the nibbles are one
+// 2048-byte allocation. `Arc<[u8; 2048]>` is 2064 bytes with its counts,
+// which mimalloc rounds up to its 2560-byte size class: a quarter more for
+// every layer the client keeps. The counts are a 24-byte allocation of their
+// own, and a read follows one more pointer, which stays in cache.
+pub type SharedBytes = Arc<Box<[u8; LAYER_BYTES]>>;
+
+/// A packet's layer bytes as [`SharedBytes`], or `None` unless there are
+/// exactly [`LAYER_BYTES`] of them.
+pub fn shared_bytes(bytes: &[u8]) -> Option<SharedBytes> {
+    let boxed: Box<[u8; LAYER_BYTES]> = Box::<[u8]>::from(bytes).try_into().ok()?;
+    Some(Arc::new(boxed))
+}
+
 #[derive(Clone)]
 pub struct DataLayer {
-    data: Option<Arc<[u8; LAYER_BYTES]>>,
+    data: Option<SharedBytes>,
     default: u8,
 }
 
@@ -31,7 +46,7 @@ impl DataLayer {
         }
     }
 
-    pub fn from_bytes(data: Arc<[u8; LAYER_BYTES]>) -> Self {
+    pub fn from_bytes(data: SharedBytes) -> Self {
         Self {
             data: Some(data),
             default: 0,
@@ -75,16 +90,16 @@ impl DataLayer {
     /// The nibble bytes, or `None` for a homogeneous layer (vanilla
     /// `isDefinitelyHomogenous`).
     pub fn as_bytes(&self) -> Option<&[u8; LAYER_BYTES]> {
-        self.data.as_deref()
+        self.data.as_deref().map(|bytes| &**bytes)
     }
 
     /// The bytes to write, copied first if another clone shares them.
     fn materialize(&mut self) -> &mut [u8; LAYER_BYTES] {
         let nibble = self.default & 0xF;
-        Arc::make_mut(
-            self.data
-                .get_or_insert_with(|| Arc::new([nibble | nibble << 4; LAYER_BYTES])),
-        )
+        let shared: &mut Arc<Box<[u8; LAYER_BYTES]>> = self
+            .data
+            .get_or_insert_with(|| Arc::new(Box::new([nibble | nibble << 4; LAYER_BYTES])));
+        &mut **Arc::make_mut(shared)
     }
 }
 
@@ -120,6 +135,17 @@ mod tests {
         layer.fill(0);
         assert!(layer.is_empty());
         assert_eq!(layer.get(5, 5, 5), 0);
+    }
+
+    #[test]
+    fn packet_bytes_need_a_whole_layer() {
+        assert!(shared_bytes(&[0; LAYER_BYTES - 1]).is_none());
+        assert!(shared_bytes(&[0; LAYER_BYTES + 1]).is_none());
+        let mut bytes = [0u8; LAYER_BYTES];
+        bytes[280] = 0xF0;
+        let layer = DataLayer::from_bytes(shared_bytes(&bytes).unwrap());
+        assert_eq!(layer.get(1, 2, 3), 15);
+        assert_eq!(layer.as_bytes(), Some(&bytes));
     }
 
     #[test]

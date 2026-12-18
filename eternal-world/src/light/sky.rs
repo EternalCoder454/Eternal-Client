@@ -133,7 +133,7 @@ fn repeat_first_layer(data: &DataLayer) -> DataLayer {
     for layer in 0..16 {
         out[layer * 128..(layer + 1) * 128].copy_from_slice(&source[..128]);
     }
-    DataLayer::from_bytes(Arc::new(out))
+    DataLayer::from_bytes(Arc::new(Box::new(out)))
 }
 
 pub struct SkyLightEngine {

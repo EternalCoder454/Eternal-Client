@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use block::BlockLightEngine;
 pub use data::DataLayer;
-use data::LAYER_BYTES;
+use data::{LAYER_BYTES, SharedBytes};
 use engine::LightEngine;
 use pomme_block::BlockState;
 use sky::SkyLightEngine;
@@ -78,7 +78,7 @@ pub fn has_different_light_properties(
 /// untouched.
 #[derive(Clone)]
 pub enum SectionEntry {
-    Data(Arc<[u8; LAYER_BYTES]>),
+    Data(SharedBytes),
     /// Eternal: bytes all one light level, kept as that level alone. The
     /// server sends every open-sky section as 2 KB of 15s; held as bytes
     /// they came to tens of megabytes at a long render distance.
@@ -142,9 +142,7 @@ pub fn section_entries(
                     Some(bytes) if bytes.len() == LAYER_BYTES => match uniform_level(bytes) {
                         Some(level) => SectionEntry::Filled(level),
                         None => {
-                            let mut data = [0u8; LAYER_BYTES];
-                            data.copy_from_slice(bytes);
-                            SectionEntry::Data(Arc::new(data))
+                            data::shared_bytes(bytes).map_or(SectionEntry::Skip, SectionEntry::Data)
                         }
                     },
                     _ => SectionEntry::Skip,
@@ -578,7 +576,7 @@ pub mod bench {
                         Some(layer) => match layer.as_bytes() {
                             Some(bytes) => match uniform_level(&bytes[..]) {
                                 Some(level) => SectionEntry::Filled(level),
-                                None => SectionEntry::Data(Arc::new(*bytes)),
+                                None => SectionEntry::Data(Arc::new(Box::new(*bytes))),
                             },
                             None => SectionEntry::Filled(layer.get(0, 0, 0)),
                         },

@@ -478,16 +478,23 @@ pub fn read_block_biomes(r: &mut Reader, registry_size: usize) -> DecodeResult<P
     for long in storage.raw_mut() {
         *long = r.i64()? as u64;
     }
-    let mut cells = PalettedContainer::new(Strategy::Biomes);
-    if let Palette::SingleValue(value) = palette {
-        cells.palette = Palette::SingleValue(value);
-        return Ok(cells);
-    }
-    for cell in 0..BIOME_CELLS as u32 {
+    let centre = |cell: u32| {
         let (x, z, y) = (cell & 3, (cell >> 2) & 3, cell >> 4);
         let block = ((4 * y + 2) * 256 + (4 * z + 2) * 16 + (4 * x + 2)) as usize;
-        let value = palette.value_for(storage.get(block));
-        cells.get_and_set(x, y, z, value, registry_size);
+        palette.value_for(storage.get(block))
+    };
+    // Eternal: the cells start as the first cell's biome, not biome 0, so a
+    // section whose centres all share one biome (its other biomes only at
+    // blocks off the centres) stays a single value with nothing on the heap,
+    // and a list palette holds no biome 0 that no cell has.
+    let mut cells = PalettedContainer::new(Strategy::Biomes);
+    cells.palette = Palette::SingleValue(centre(0));
+    if matches!(palette, Palette::SingleValue(_)) {
+        return Ok(cells);
+    }
+    for cell in 1..BIOME_CELLS as u32 {
+        let (x, z, y) = (cell & 3, (cell >> 2) & 3, cell >> 4);
+        cells.get_and_set(x, y, z, centre(cell), registry_size);
     }
     Ok(cells)
 }
@@ -631,6 +638,31 @@ mod tests {
         let container = PalettedContainer::read(Strategy::Biomes, &mut r, biomes()).unwrap();
         assert_eq!(r.remaining(), 0);
         assert_eq!(container.storage.bits, 7);
+    }
+
+    #[test]
+    fn biome_cells_keep_only_the_centres_biomes() {
+        // Block (0,0,0) is biome 9, every other block biome 5: no cell's
+        // centre is 9, so the cells are one value.
+        let mut longs = vec![0u64; 64];
+        longs[0] = 1;
+        let bytes = container_bytes(1, &[5, 9], &longs);
+        let cells = read_block_biomes(&mut Reader::new(&bytes), biomes()).unwrap();
+        assert_eq!(cells.single_value(), Some(5));
+        assert_eq!(cells.heap_bytes(), 0);
+
+        // Cell (0,0,0)'s centre (2,2,2) is biome 9: the list holds 9 and 5
+        // and no biome 0, so one bit tells them apart.
+        let mut longs = vec![0u64; 64];
+        let centre = 2 * 256 + 2 * 16 + 2;
+        longs[centre / 64] = 1 << (centre % 64);
+        let bytes = container_bytes(1, &[5, 9], &longs);
+        let cells = read_block_biomes(&mut Reader::new(&bytes), biomes()).unwrap();
+        assert_eq!(cells.palette, Palette::List(vec![9, 5]));
+        assert_eq!(cells.storage.bits, 1);
+        assert_eq!(cells.get(0, 0, 0), 9);
+        assert_eq!(cells.get(1, 0, 0), 5);
+        assert_eq!(cells.get(3, 3, 3), 5);
     }
 
     #[test]
