@@ -647,17 +647,18 @@ impl BlockRenderAssets {
                             .flat_map(|entry| entry.models.models()),
                     )
             })
-            .chain(self.item_models.values())
-            // Eternal: every part of a lazily composed definition, as any
-            // combination of them may be composed later.
-            .chain(
-                self.item_lazy_parts
-                    .values()
-                    .flatten()
-                    .filter_map(|part| part.baked.as_ref()),
-            );
-        let quad_textures =
-            models.flat_map(|model| model.quads.iter().map(|quad| quad.texture.name()));
+            .chain(self.item_models.values());
+        // Eternal: every part of a lazily composed definition, as any
+        // combination of them may be composed later.
+        let part_textures = self
+            .item_lazy_parts
+            .values()
+            .flatten()
+            .filter_map(|part| part.baked.as_ref())
+            .flat_map(|geometry| geometry.textures().map(|texture| texture.name()));
+        let quad_textures = models
+            .flat_map(|model| model.quads.iter().map(|quad| quad.texture.name()))
+            .chain(part_textures);
         let pot_patterns = model::POT_PATTERN_TEXTURES.iter().map(String::as_str);
         let banner_patterns = crate::banner_items::PATTERN_TEXTURES
             .iter()

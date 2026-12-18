@@ -1048,16 +1048,61 @@ fn compact_item_geometry(
     }
     models.shrink_to_fit();
     let mut copied: HashMap<*const PreparedPart, Arc<PreparedPart>> = HashMap::new();
+    let mut shapes: HashMap<u64, Vec<Arc<BakedModel>>> = HashMap::new();
     for parts in lazy_parts.values_mut() {
         for part in parts.iter_mut() {
             let copy = copied
                 .entry(Arc::as_ptr(part))
-                .or_insert_with(|| Arc::new(PreparedPart::clone(part)))
+                .or_insert_with(|| {
+                    let mut copy = PreparedPart::clone(part);
+                    if let Some(geometry) = &mut copy.baked {
+                        *geometry = share_shape(geometry, &mut shapes);
+                    }
+                    Arc::new(copy)
+                })
                 .clone();
             *part = copy;
         }
     }
     lazy_parts.shrink_to_fit();
+}
+
+/// Eternal: `geometry` on a shape already in `shapes` when one matches but
+/// for textures, else on a fresh copy of its own, added.
+fn share_shape(
+    geometry: &PartGeometry,
+    shapes: &mut HashMap<u64, Vec<Arc<BakedModel>>>,
+) -> PartGeometry {
+    let model = geometry.model();
+    let candidates = shapes.entry(shape_hash(&model.quads)).or_default();
+    let found = candidates.iter().find(|shape| {
+        shape.quads.len() == model.quads.len()
+            && shape
+                .quads
+                .iter()
+                .zip(&model.quads)
+                .all(|(a, b)| same_shape(a, b))
+    });
+    let Some(shape) = found else {
+        let shape = Arc::new(BakedModel {
+            quads: model.quads.to_vec(),
+            is_full_cube: model.is_full_cube,
+        });
+        candidates.push(shape.clone());
+        return PartGeometry {
+            shape,
+            textures: None,
+        };
+    };
+    let same_textures = shape
+        .quads
+        .iter()
+        .zip(&model.quads)
+        .all(|(a, b)| a.texture == b.texture);
+    PartGeometry {
+        shape: shape.clone(),
+        textures: (!same_textures).then(|| model.quads.iter().map(|quad| quad.texture).collect()),
+    }
 }
 
 /// Eternal: one item-model part resolved and baked once (its quads under the
@@ -1071,7 +1116,85 @@ pub struct PreparedPart {
     tints: Vec<ItemTintSource>,
     /// A generated (element-less) model's layer textures.
     layers: Option<Vec<Option<String>>>,
-    pub baked: Option<BakedModel>,
+    pub baked: Option<PartGeometry>,
+}
+
+/// Eternal: a part's quads. Their shape is shared with every other part
+/// baked to the same shape with other textures: a server pack's 65 paints
+/// of one tank hull are one model's elements under 65 texture maps, and
+/// baking each copied the geometry 65 times (145 of a pack's 208 MB).
+#[derive(Clone, Debug)]
+pub struct PartGeometry {
+    shape: Arc<BakedModel>,
+    /// The part's texture per quad, where they differ from `shape`'s.
+    textures: Option<Arc<[TextureId]>>,
+}
+
+impl PartGeometry {
+    fn new(model: BakedModel) -> Self {
+        Self {
+            shape: Arc::new(model),
+            textures: None,
+        }
+    }
+
+    pub fn quad_count(&self) -> usize {
+        self.shape.quads.len()
+    }
+
+    /// The part's own model: the shape with its textures.
+    pub fn model(&self) -> BakedModel {
+        let mut model = BakedModel::clone(&self.shape);
+        if let Some(textures) = &self.textures {
+            for (quad, &texture) in model.quads.iter_mut().zip(textures.iter()) {
+                quad.texture = texture;
+            }
+        }
+        model
+    }
+
+    /// Every quad's texture.
+    pub fn textures(&self) -> impl Iterator<Item = TextureId> + '_ {
+        let own = self.textures.as_deref();
+        self.shape
+            .quads
+            .iter()
+            .enumerate()
+            .map(move |(i, quad)| own.map_or(quad.texture, |textures| textures[i]))
+    }
+}
+
+/// Eternal: whether two quads are the same but for their texture.
+fn same_shape(a: &BakedQuad, b: &BakedQuad) -> bool {
+    let bits = |q: &BakedQuad| {
+        (
+            q.positions.map(|p| p.map(f32::to_bits)),
+            q.uvs.map(|uv| uv.map(f32::to_bits)),
+            q.shade_light.to_bits(),
+        )
+    };
+    bits(a) == bits(b)
+        && a.cullface == b.cullface
+        && a.tint == b.tint
+        && a.tint_index == b.tint_index
+        && a.shade_face == b.shade_face
+        && a.emission == b.emission
+        && a.ambient_occlusion == b.ambient_occlusion
+}
+
+/// Eternal: a hash of `quads` that ignores their textures, agreeing with
+/// [`same_shape`].
+fn shape_hash(quads: &[BakedQuad]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    quads.len().hash(&mut hasher);
+    for q in quads {
+        q.positions.map(|p| p.map(f32::to_bits)).hash(&mut hasher);
+        q.uvs.map(|uv| uv.map(f32::to_bits)).hash(&mut hasher);
+        q.tint_index.hash(&mut hasher);
+        q.emission.hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// What a combination of parts draws with, before it goes into the item
@@ -1115,7 +1238,7 @@ fn prepare_part(
                 }
             }
         }
-        baked
+        PartGeometry::new(baked)
     });
     PreparedPart {
         path: part.path.clone(),
@@ -1207,10 +1330,10 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
             item_tints.extend(part_tints);
             break;
         }
-        let Some(baked) = &part.baked else {
+        let Some(geometry) = &part.baked else {
             continue;
         };
-        let mut baked = baked.clone();
+        let mut baked = geometry.model();
         for quad in &mut baked.quads {
             if let Some(index) = quad.tint_index {
                 quad.tint_index = (index < part_tints.len() as u32).then_some(tint_base + index);
@@ -1224,7 +1347,7 @@ pub fn compose_item(name: &str, parts: &[Arc<PreparedPart>]) -> ComposedItem {
                 let total = parts
                     .iter()
                     .filter_map(|part| part.baked.as_ref())
-                    .map(|baked| baked.quads.len())
+                    .map(PartGeometry::quad_count)
                     .sum();
                 let mut quads = Vec::with_capacity(total);
                 quads.extend(baked.quads);
@@ -2643,6 +2766,63 @@ mod tests {
                 "expected {expected}, got {actual}"
             );
         }
+    }
+
+    /// Eternal: texture variants of one shape share it, and each still
+    /// draws with its own textures; another shape gets its own.
+    #[test]
+    fn texture_variants_share_their_shape() {
+        let quad = |dir, texture: &str| BakedQuad {
+            positions: face_positions(dir, [0.0; 3], [1.0; 3]),
+            uvs: [[0.0; 2]; 4],
+            texture: TextureId::intern(texture),
+            cullface: None,
+            tint: Tint::None,
+            tint_index: Some(0),
+            shade_light: 1.0,
+            shade_face: Some(dir),
+            emission: 0,
+            ambient_occlusion: true,
+        };
+        let model = |textures: [&str; 2]| BakedModel {
+            quads: vec![
+                quad(Direction::Up, textures[0]),
+                quad(Direction::North, textures[1]),
+            ],
+            is_full_cube: false,
+        };
+        let mut shapes = HashMap::new();
+        let red = share_shape(
+            &PartGeometry::new(model(["paint/red", "hull"])),
+            &mut shapes,
+        );
+        let blue = share_shape(
+            &PartGeometry::new(model(["paint/blue", "hull"])),
+            &mut shapes,
+        );
+        let again = share_shape(
+            &PartGeometry::new(model(["paint/red", "hull"])),
+            &mut shapes,
+        );
+        assert!(Arc::ptr_eq(&red.shape, &blue.shape));
+        assert!(red.textures.is_none() && again.textures.is_none());
+        let names = |g: &PartGeometry| {
+            g.model()
+                .quads
+                .iter()
+                .map(|q| q.texture.name())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&blue), ["paint/blue", "hull"]);
+        assert_eq!(names(&red), ["paint/red", "hull"]);
+        assert_eq!(
+            blue.textures().map(TextureId::name).collect::<Vec<_>>(),
+            ["paint/blue", "hull"]
+        );
+        let mut other = model(["paint/red", "hull"]);
+        other.quads[1].emission = 15;
+        let other = share_shape(&PartGeometry::new(other), &mut shapes);
+        assert!(!Arc::ptr_eq(&red.shape, &other.shape));
     }
 
     #[test]
