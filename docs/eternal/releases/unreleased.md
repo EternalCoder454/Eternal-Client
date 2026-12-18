@@ -19,3 +19,4 @@
 - **Settings and the server list** saved by a text editor with a BOM (or in another encoding) no longer reset; a settings file that can't be read is copied aside before anything is written over it.
 - **First start:** a failed download now says why (wrong date and time, full disk, a blocked folder, or the connection) instead of always blaming the connection.
 - **Updates** no longer delete your own `.old` files when the game was unpacked into a shared folder like Downloads.
+- **Saved accounts** (Linux without a keyring, or several accounts on Windows): a damaged account file is copied aside instead of being overwritten at the next sign-in, and saving retries while an antivirus scans it.

@@ -75,10 +75,28 @@ impl FileStore {
     }
 
     fn entries(&self) -> HashMap<String, String> {
-        std::fs::read(&self.path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        let Ok(bytes) = std::fs::read(&self.path) else {
+            return HashMap::new();
+        };
+        let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+        match serde_json::from_slice(json) {
+            Ok(entries) => entries,
+            Err(error) => {
+                // Eternal: the next sign-in saves over this file, so the
+                // accounts it held are copied aside first.
+                let mut kept = self.path.as_os_str().to_owned();
+                kept.push(".unreadable");
+                let kept = PathBuf::from(kept);
+                if !kept.exists() {
+                    let _ = std::fs::copy(&self.path, &kept);
+                }
+                tracing::warn!(
+                    "The account file is unreadable ({error}); kept as {}",
+                    kept.display()
+                );
+                HashMap::new()
+            }
+        }
     }
 }
 
@@ -102,11 +120,24 @@ impl FileStore {
             }
             // Through a temp file, so a crash mid-write can't lose every
             // account.
+            // Eternal: a name per process, as the launcher shares this file,
+            // and the rename retried while an antivirus holds the new file.
             let mut tmp = self.path.as_os_str().to_owned();
-            tmp.push(".part");
+            tmp.push(format!(".{}.part", std::process::id()));
             let tmp = PathBuf::from(tmp);
             if write_private(&tmp, &json).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.path);
+                for attempt in 0..25 {
+                    match std::fs::rename(&tmp, &self.path) {
+                        Ok(()) => return,
+                        Err(_) if attempt < 24 => {
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                        }
+                        Err(e) => {
+                            tracing::warn!("Couldn't save the account file: {e}");
+                            let _ = std::fs::remove_file(&tmp);
+                        }
+                    }
+                }
             }
         }
     }
