@@ -5,3 +5,5 @@
 - **Less work per frame on busy servers:** weather, the scoreboard sidebar and name tags no longer redo work every frame that only changes now and then.
 - **About 10 MB less memory for block data:** block states share their block's list of properties instead of each keeping its own.
 - **Name tags, holograms and signs cost less per frame:** their letters are laid out once and only moved each frame.
+- **Less work per mob each frame:** held items and armour are shared, not copied, and items held by mobs you can't see aren't posed.
+- **Item and block models take about 11% less memory.**
