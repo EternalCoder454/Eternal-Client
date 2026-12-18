@@ -47,33 +47,28 @@ impl EntityRenderer {
     pub(super) fn collect_armor_draws(
         &self,
         vis: &[VisEntity<'_>],
-        instances: &mut Instances,
+        instances: &mut Instances<'_>,
     ) -> Vec<DrawRecord> {
         let mut records = Vec::new();
-        // Eternal: each equipment layer drawn once per part for every wearer,
-        // where it was one draw per part per wearer (a crowd in armour was
-        // thousands of one-instance draws).
-        let mut batch = EquipmentBatch::default();
-        let hint = self
-            .equipment_mats_hint
-            .load(std::sync::atomic::Ordering::Relaxed);
         // Eternal: every wearer's pieces posed and their layers resolved
         // first, a crowd's across [`pose_pool`]'s threads in runs of
         // wearers, then grouped in wearer order: the same matrices, groups
         // and draws as one wearer after another.
         let wearers = vis.iter().filter(|v| wears_equipment(v.info)).count();
-        if wearers < PARALLEL_POSES {
+        let runs: Vec<WornRun<'_>> = if wearers < PARALLEL_POSES {
+            let hint = self
+                .equipment_mats_hint
+                .load(std::sync::atomic::Ordering::Relaxed);
             let mut run = WornRun {
                 mats: Vec::with_capacity(hint),
                 ..WornRun::default()
             };
             self.wear_run(vis, 0..vis.len(), &mut run);
-            run.add_to(vis, 0, &mut batch);
-            batch.mats = run.mats;
+            vec![run]
         } else {
             use rayon::prelude::*;
             let chunk = wear_chunk(vis.len(), pose_pool().current_num_threads());
-            let runs: Vec<WornRun<'_>> = pose_pool().install(|| {
+            pose_pool().install(|| {
                 (0..vis.len().div_ceil(chunk))
                     .into_par_iter()
                     .map(|c| {
@@ -82,13 +77,15 @@ impl EntityRenderer {
                         run
                     })
                     .collect()
-            });
-            batch.mats.reserve(hint);
-            for run in &runs {
-                let base = batch.mats.len() as u32;
-                batch.mats.extend_from_slice(&run.mats);
-                run.add_to(vis, base, &mut batch);
-            }
+            })
+        };
+        // Eternal: each equipment layer drawn once per part for every wearer,
+        // where it was one draw per part per wearer (a crowd in armour was
+        // thousands of one-instance draws). Its members read their matrices
+        // from the runs, where each run's were copied into one list.
+        let mut batch = EquipmentBatch::default();
+        for run in &runs {
+            run.add_to(&mut batch);
         }
         // Eternal: one list for every cape, for its answers about the cape's
         // skeleton against each wearer's, where each cape made its own.
@@ -97,8 +94,10 @@ impl EntityRenderer {
             self.push_cape_draw(vi, v, &mut cape_poses, instances, &mut records);
             self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
         }
-        self.equipment_mats_hint
-            .store(batch.mats.len(), std::sync::atomic::Ordering::Relaxed);
+        self.equipment_mats_hint.store(
+            runs.iter().map(|run| run.mats.len()).sum(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         batch.emit(instances, &mut records);
         records
     }
@@ -232,7 +231,7 @@ impl EntityRenderer {
         vi: usize,
         v: &VisEntity<'_>,
         poses: &mut WornPoses<'m>,
-        instances: &mut Instances,
+        instances: &mut Instances<'_>,
         records: &mut Vec<DrawRecord>,
     ) {
         if v.info.entity_kind != EntityKind::Player
@@ -307,7 +306,7 @@ impl EntityRenderer {
         &self,
         vi: usize,
         v: &VisEntity<'_>,
-        instances: &mut Instances,
+        instances: &mut Instances<'_>,
         records: &mut Vec<DrawRecord>,
     ) {
         if v.info.entity_kind != EntityKind::Player || v.info.shoulder_parrots == [None; 2] {
@@ -388,6 +387,8 @@ fn wear_chunk(entities: usize, threads: usize) -> usize {
 struct WornPiece<'m> {
     /// Its wearer's index in the frame's visible entities.
     vi: usize,
+    /// Its wearer's light lane, looked up on the posing threads.
+    light: f32,
     mesh: &'m ArmorMesh,
     /// Its first part matrix in [`WornRun::mats`].
     mats: u32,
@@ -402,8 +403,11 @@ struct WornRun<'m> {
     /// Every piece's part matrices, entity transform applied.
     mats: Vec<glam::Mat4>,
     pieces: Vec<WornPiece<'m>>,
-    /// Every piece's (texture, tint) layers.
-    layers: Vec<(rhi::backend::BindGroup, [f32; 4])>,
+    /// Every piece's (texture, tint) layers. Eternal: the tint packed here,
+    /// on the posing threads, not in the serial grouping ([`Self::add_to`]),
+    /// where its four software half-float conversions a layer showed in
+    /// that step's own time.
+    layers: Vec<(rhi::backend::BindGroup, PackedTint)>,
 }
 
 impl<'m> WornRun<'m> {
@@ -421,7 +425,8 @@ impl<'m> WornRun<'m> {
         poses: &mut WornPoses<'m>,
     ) {
         let first_layer = self.layers.len() as u32;
-        self.layers.extend(layers);
+        self.layers
+            .extend(layers.map(|(texture_set, tint)| (texture_set, pack_tint(tint))));
         if self.layers.len() as u32 == first_layer {
             return;
         }
@@ -429,60 +434,60 @@ impl<'m> WornRun<'m> {
         poses.pose_into(v, &mesh.model, anim, &mut self.mats);
         self.pieces.push(WornPiece {
             vi,
+            light: v.info.light.lane(),
             mesh,
             mats,
             layers: first_layer..self.layers.len() as u32,
         });
     }
 
-    /// The run's pieces into `batch`, whose part matrices start at `base`
-    /// in [`EquipmentBatch::mats`].
-    fn add_to(&self, vis: &[VisEntity<'_>], base: u32, batch: &mut EquipmentBatch<'m>) {
+    /// The run's pieces into `batch`, their part matrices read from the
+    /// run.
+    fn add_to<'r>(&'r self, batch: &mut EquipmentBatch<'r>) {
         for piece in &self.pieces {
-            let light = vis[piece.vi].info.light.lane();
+            let mats = &self.mats[piece.mats as usize..];
             let layers = &self.layers[piece.layers.start as usize..piece.layers.end as usize];
             for (rank, &(texture_set, tint)) in layers.iter().enumerate() {
                 batch.add(
                     piece.mesh,
                     texture_set,
                     rank as u32,
-                    (piece.vi, pack_tint(tint), light, base + piece.mats),
+                    (piece.vi, tint, piece.light, mats),
                 );
             }
         }
     }
 }
 
-/// (visible-entity index, tint, light lane, index of its first part
-/// matrix in [`EquipmentBatch::mats`]).
-type EquipmentMember = (usize, PackedTint, f32, u32);
+/// (visible-entity index, tint, light lane, its run's part matrices from
+/// its piece's first).
+type EquipmentMember<'r> = (usize, PackedTint, f32, &'r [glam::Mat4]);
 
 /// Eternal: equipment layers grouped by mesh and texture across wearers,
-/// so each part is one instanced draw however many wear it.
+/// so each part is one instanced draw however many wear it. Borrows the
+/// [`WornRun`]s, whose part matrices its members read.
 #[derive(Default)]
-pub(super) struct EquipmentBatch<'m> {
+pub(super) struct EquipmentBatch<'r> {
     /// (mesh, texture, layer rank, wearers).
     groups: Vec<(
-        &'m ArmorMesh,
+        &'r ArmorMesh,
         rhi::backend::BindGroup,
         u32,
-        Vec<EquipmentMember>,
+        Vec<EquipmentMember<'r>>,
     )>,
-    /// Every wearer's posed part matrices, entity transform applied.
-    mats: Vec<glam::Mat4>,
     /// Eternal: each (mesh, texture, rank)'s group, found by hash: a scan
     /// was quadratic in wearers with textures of their own (a player's
     /// elytra takes its cape).
     index: foldhash::HashMap<(usize, rhi::backend::BindGroup, u32), usize>,
 }
 
-impl<'m> EquipmentBatch<'m> {
+impl<'r> EquipmentBatch<'r> {
     fn add(
         &mut self,
-        mesh: &'m ArmorMesh,
+        mesh: &'r ArmorMesh,
         texture_set: rhi::backend::BindGroup,
         rank: u32,
-        member: EquipmentMember,
+        member: EquipmentMember<'r>,
     ) {
         let key = (std::ptr::from_ref(mesh) as usize, texture_set, rank);
         match self.index.get(&key) {
@@ -500,7 +505,7 @@ impl<'m> EquipmentBatch<'m> {
         self.groups.sort_by_key(|g| g.2);
         // Eternal: records first, each run's slots counted out, then every
         // instance written in place ([`fill_runs`]).
-        let mut runs: Vec<(usize, (usize, &[EquipmentMember]))> = Vec::new();
+        let mut runs: Vec<(usize, (usize, &[EquipmentMember<'r>]))> = Vec::new();
         let mut next = instances.len();
         for (mesh, texture_set, _, members) in &self.groups {
             let vertex_buffer = mesh.vertex_buffer.handle();
@@ -521,15 +526,14 @@ impl<'m> EquipmentBatch<'m> {
                 next += members.len();
             }
         }
-        let mats = &self.mats;
         // Vanilla equipment is `NO_OVERLAY`: no hurt/death red.
         let no_overlay = pack_overlay(NO_OVERLAY);
         fill_runs(instances, &runs, |&(part, members), k| {
-            let (vi, tint, light, first) = members[k];
+            let (vi, tint, light, mats) = members[k];
             (
                 vi,
                 EntityInstance::packed(
-                    mats[first as usize + part],
+                    mats[part],
                     tint,
                     no_overlay,
                     [0.0, 0.0, ARMOR_ALPHA_CUTOFF, light],

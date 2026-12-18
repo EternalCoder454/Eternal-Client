@@ -298,57 +298,34 @@ impl EntityRenderer {
 
     /// Vanilla `ItemInHandLayer.submitArmWithItem` up to the item's display
     /// transform: the right then left hand, relative to `anchor`, for the
-    /// kinds whose renderer (`HumanoidMobRenderer`) has the layer. Their arm
-    /// pose stays `EMPTY` while holding an item.
-    // TODO: players (`PlayerItemInHandLayer`, with the `ITEM` arm pose), the
-    // aggressive skeleton's `BOW_AND_ARROW` pose, and the renderers with
-    // their own item layers (witch, fox, panda, allay, dolphin).
+    /// kinds whose renderer has the layer (`in_hand_layer`).
     pub fn hand_poses(
         &self,
         info: &EntityRenderInfo,
         anchor: glam::DVec3,
     ) -> Option<[glam::Mat4; 2]> {
-        // The vindicator's, evoker's and illusioner's `ItemInHandLayer`s
-        // draw only while fighting or casting.
-        let casting = || info.illager().arm_pose == entity_model::IllagerArmPose::Spellcasting;
-        let shown = match info.entity_kind {
-            EntityKind::Vindicator => info.aggressive,
-            EntityKind::Evoker => casting(),
-            EntityKind::Illusioner => info.aggressive || casting(),
-            _ => true,
-        };
-        if !shown {
+        if !in_hand_layer(info) {
             return None;
         }
-        if !matches!(
-            info.entity_kind,
-            EntityKind::Zombie
-                | EntityKind::Husk
-                | EntityKind::Drowned
-                | EntityKind::ZombieVillager
-                | EntityKind::Skeleton
-                | EntityKind::Stray
-                | EntityKind::Bogged
-                | EntityKind::WitherSkeleton
-                | EntityKind::Piglin
-                | EntityKind::PiglinBrute
-                | EntityKind::ZombifiedPiglin
-                | EntityKind::Giant
-                | EntityKind::Pillager
-                | EntityKind::Vindicator
-                | EntityKind::Evoker
-                | EntityKind::Illusioner
-                | EntityKind::ArmorStand
-                // `PlayerItemInHandLayer`.
-                | EntityKind::Player
-        ) {
-            return None;
+        let arms = self.part_frames(info, anchor, ARM_PARTS)?;
+        Some(arms_to_items(info, arms))
+    }
+
+    /// Eternal: [`Self::hand_poses`], taken from what [`Self::pre_pose`]
+    /// worked out on the posing threads when it had `info` and `anchor`.
+    /// The holders of a busy lobby each spent a lock, a hash lookup and a
+    /// pose search on the main thread every frame.
+    pub fn posed_hands(
+        &self,
+        info: &EntityRenderInfo,
+        anchor: glam::DVec3,
+    ) -> Option<[glam::Mat4; 2]> {
+        let serial = self.frame_serial.load(std::sync::atomic::Ordering::Relaxed);
+        let key = std::ptr::from_ref(info) as usize;
+        match self.hand_frames.get(key, serial, anchor) {
+            Some(hands) => hands,
+            None => self.hand_poses(info, anchor),
         }
-        let [right, left] = self.part_frames(info, anchor, ["right_arm", "left_arm"])?;
-        // `ItemInHandLayer.useBabyOffset`: never for an armor stand.
-        let baby_offset = info.is_baby && info.entity_kind != EntityKind::ArmorStand;
-        let [right_item, left_item] = arm_to_item(baby_offset);
-        Some([right * right_item, left * left_item])
     }
 
     /// Eternal: vanilla `CustomHeadLayer.submit` up to the item: where a
@@ -417,23 +394,33 @@ impl EntityRenderer {
     /// holding items spent a quarter of its frame posing them one by one.
     /// Every mob the camera draws is posed, with its part transforms, and
     /// every one whose layers draw ([`camera_may_draw`], the test
-    /// `with_mob_layers` culls them by). Call after [`Self::begin_frame`]
-    /// with the camera draw's frustum, eye and cull distance.
+    /// `with_mob_layers` culls them by). The holders' hands, relative to
+    /// `anchor`, are worked out with their poses ([`Self::posed_hands`]).
+    /// Call after [`Self::begin_frame`] with the camera draw's frustum, eye
+    /// and cull distance.
     pub fn pre_pose(
         &mut self,
         entities: &[EntityRenderInfo],
         frustum: &[[f32; 4]; 6],
         eye: glam::DVec3,
         cull_dist: f32,
+        anchor: glam::DVec3,
     ) {
+        // Keyed by address: last frame's may name this frame's entities.
+        let mut hands = std::mem::take(&mut self.hand_frames);
+        hands.reset(
+            self.frame_serial.load(std::sync::atomic::Ordering::Relaxed),
+            anchor,
+        );
         if entities.is_empty() {
+            self.hand_frames = hands;
             return;
         }
         // The draw's own sync comes after these poses, which must be of the
         // models it shows.
         self.sync_custom_models();
         let mut pool = std::mem::take(&mut self.transform_pool);
-        self.pose_crowd(
+        self.pose_crowd_with(
             entities,
             |info, entry| {
                 if info.pack_shadow == PackShadow::FirstPersonPlayer
@@ -449,8 +436,10 @@ impl EntityRenderer {
                 (drawn || layered).then_some(drawn)
             },
             &mut pool,
+            Some(&mut hands),
         );
         self.transform_pool = pool;
+        self.hand_frames = hands;
         self.pre_posed = true;
     }
 
@@ -465,11 +454,32 @@ impl EntityRenderer {
         wanted: impl Fn(&EntityRenderInfo, &MobEntry) -> Option<bool>,
         pool: &mut Vec<Vec<glam::Mat4>>,
     ) {
+        self.pose_crowd_with(entities, wanted, pool, None);
+    }
+
+    /// [`Self::pose_crowd`], working out with each pose the hands of every
+    /// holder `wanted` picks whose renderer has an item layer, into `hands`
+    /// ([`HandFrames::reset`] for the frame and anchor first). `hands` is
+    /// left empty when the crowd is posed on the main thread: the hands are
+    /// then worked out as `with_mob_layers` asks.
+    fn pose_crowd_with(
+        &self,
+        entities: &[EntityRenderInfo],
+        wanted: impl Fn(&EntityRenderInfo, &MobEntry) -> Option<bool>,
+        pool: &mut Vec<Vec<glam::Mat4>>,
+        mut hands: Option<&mut HandFrames>,
+    ) {
         use rayon::prelude::*;
         let mut todo: Vec<PoseJob<'_>> = Vec::new();
         let mut cost = 0;
         {
             let memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
+            // Locked once for the crowd, not once a holder.
+            let mut indices = hands.is_some().then(|| {
+                self.part_indices
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            });
             for info in entities {
                 let Some(entry) = self.mobs.get(&info.entity_kind) else {
                     continue;
@@ -487,12 +497,17 @@ impl EntityRenderer {
                 } else {
                     1
                 };
+                let arms = indices
+                    .as_deref_mut()
+                    .filter(|_| info.held_items.iter().any(Option::is_some) && in_hand_layer(info))
+                    .map(|cache| part_indices_in(cache, &variant.mesh.model, ARM_PARTS));
                 todo.push(PoseJob {
                     key,
                     anim_type: entry.anim,
                     variant,
                     info,
                     transforms: with_transforms.then(Vec::new),
+                    arms,
                 });
             }
         }
@@ -504,23 +519,48 @@ impl EntityRenderer {
                 *transforms = pooled;
             }
         }
-        let posed: Vec<(usize, Option<Posed>)> = pose_pool().install(|| {
-            todo.into_par_iter()
-                .map(|job| {
-                    let anim = self.compute_variant_anim(job.anim_type, job.variant, job.info);
-                    let model = &job.variant.mesh.model;
-                    let transforms = job.transforms.map(|mut transforms| {
-                        model.compute_part_transforms_into(&anim, &mut transforms);
-                        (std::ptr::from_ref(job.variant) as usize, transforms)
-                    });
-                    (job.key, Some(Posed { anim, transforms }))
-                })
-                .collect()
-        });
+        let anchor = hands.as_deref().map(|hands| hands.anchor);
+        let posed: Vec<(usize, Option<Posed>, Option<Option<[glam::Mat4; 2]>>)> = pose_pool()
+            .install(|| {
+                todo.into_par_iter()
+                    .map(|job| {
+                        let anim = self.compute_variant_anim(job.anim_type, job.variant, job.info);
+                        let model = &job.variant.mesh.model;
+                        let transforms = job.transforms.map(|mut transforms| {
+                            model.compute_part_transforms_into(&anim, &mut transforms);
+                            (std::ptr::from_ref(job.variant) as usize, transforms)
+                        });
+                        // What `hand_poses` gives for this pose: the same
+                        // steps on the same pose and part transforms.
+                        let held = job.arms.zip(anchor).map(|(arms, anchor)| {
+                            frames_from_pose(
+                                job.info,
+                                Self::entity_matrix(job.info, anchor),
+                                job.anim_type,
+                                model,
+                                arms,
+                                &anim,
+                                transforms.as_ref().map(|(_, t)| t.as_slice()),
+                            )
+                            .map(|arms| arms_to_items(job.info, arms))
+                        });
+                        (job.key, Some(Posed { anim, transforms }), held)
+                    })
+                    .collect()
+            });
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
-        memo.extend(posed);
+        memo.reserve(posed.len());
+        for (key, pose, held) in posed {
+            if let (Some(hands), Some(held)) = (hands.as_deref_mut(), held) {
+                hands.frames.push((key, held));
+            }
+            memo.push((key, pose));
+        }
         memo.sort_unstable_by_key(|(k, _)| *k);
         memo.dedup_by_key(|(k, _)| *k);
+        if let Some(hands) = hands {
+            hands.frames.sort_unstable_by_key(|(k, _)| *k);
+        }
     }
 
     /// [`Self::compute_variant_anim`] for `info`, evaluated once per frame
@@ -616,86 +656,17 @@ impl EntityRenderer {
         let entry = self.mobs.get(&info.entity_kind)?;
         let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
         let entity = Self::entity_matrix(info, anchor);
-        // Part frames are vanilla's with Y negated (the bake negates it), so
-        // the layer's steps go through the mirror back to vanilla's frame.
-        let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
-        let parts = {
-            let model = &variant.mesh.model;
-            let mut cache = self
+        let model = &variant.mesh.model;
+        let parts = part_indices_in(
+            &mut self
                 .part_indices
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            // A cached index is checked against the name: a model swapped
-            // in place or freed and its address reused is searched again.
-            // Eternal: `from_fn`, not `names.map`, whose by-value walk of the
-            // names was a measurable part of each holder's frame.
-            std::array::from_fn::<_, N, _>(|k| {
-                let name = names[k];
-                let slot = cache
-                    .entry((std::ptr::from_ref(model) as usize, name))
-                    .or_insert(None);
-                match *slot {
-                    Some(i) if model.parts.get(i).is_some_and(|p| p.name == name) => Some(i),
-                    _ => {
-                        *slot = model.parts.iter().position(|p| p.name == name);
-                        *slot
-                    }
-                }
-            })
-        };
-        let frames = |anim: &entity_model::PartAnim, posed: Option<&[glam::Mat4]>| {
-            let mut frames = [glam::Mat4::IDENTITY; N];
-            for (frame, part) in frames.iter_mut().zip(parts) {
-                let part = part?;
-                // Eternal: the posing pass's transform when it made one (the
-                // same chain); else only the parts asked for, not the whole
-                // model.
-                let transform = match posed.and_then(|posed| posed.get(part)) {
-                    Some(transform) => *transform,
-                    None => variant.mesh.model.compute_part_transform(anim, part),
-                };
-                *frame = entity * transform * y_mirror;
-            }
-            Some(frames)
-        };
-        let armor_stand = info.entity_kind == EntityKind::ArmorStand;
-        let skeleton = matches!(entry.anim, AnimationType::Skeleton);
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            model,
+            names,
+        );
         self.with_memo_pose(entry.anim, variant, info, |memo, posed| {
-            // Eternal: an armour stand whose asked-for parts no zero scale
-            // hides takes its posed transforms as they are: the shown arm's
-            // pose below differs from the memo's only in those scales.
-            // Stands in a lobby hold items with their arms shown, and each
-            // copied its pose and posed its arms again every frame.
-            let hidden = || {
-                let model = &variant.mesh.model;
-                parts.iter().flatten().any(|&part| {
-                    chain_scaled_to_zero(part, |i| model.parts.get(i)?.parent, &memo.scale)
-                })
-            };
-            if !skeleton && (!armor_stand || !hidden()) {
-                return frames(memo, posed);
-            }
-            let mut anim = memo.clone();
-            // `ArmorStandModel.translateToHand` shows a hidden arm for the
-            // item.
-            if armor_stand {
-                anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
-            }
-            // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
-            if skeleton {
-                for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
-                    let Some(part) = variant.mesh.model.parts.iter().position(|p| p.name == name)
-                    else {
-                        continue;
-                    };
-                    let shift = glam::Vec3::new(x, 0.0, 0.0);
-                    match anim.translation.iter_mut().find(|(i, _)| *i == part) {
-                        Some((_, moved)) => *moved += shift,
-                        None => anim.translation.push((part, shift)),
-                    }
-                }
-            }
-            frames(&anim, None)
+            frames_from_pose(info, entity, entry.anim, model, parts, memo, posed)
         })
     }
 
@@ -805,6 +776,9 @@ struct PoseJob<'a> {
     info: &'a EntityRenderInfo,
     /// The list to fill with its part transforms, for the camera's draw.
     transforms: Option<Vec<glam::Mat4>>,
+    /// Eternal: its arms' part indices ([`ARM_PARTS`]), for a holder whose
+    /// hands are worked out with its pose.
+    arms: Option<[Option<usize>; 2]>,
 }
 
 /// Eternal: the least work, in vanilla rig poses, worth handing to
@@ -828,6 +802,188 @@ fn arm_to_item(baby: bool) -> [glam::Mat4; 2] {
         })
     });
     TABLE[usize::from(baby)]
+}
+
+/// The arms an `ItemInHandLayer` holds its items in, right then left.
+const ARM_PARTS: [&str; 2] = ["right_arm", "left_arm"];
+
+/// Whether `info`'s renderer has an `ItemInHandLayer` (vanilla
+/// `HumanoidMobRenderer` and its kin, `ArmorStandRenderer`,
+/// `PlayerItemInHandLayer`) and it draws this frame. Their arm pose stays
+/// `EMPTY` while holding an item.
+// TODO: players (`PlayerItemInHandLayer`, with the `ITEM` arm pose), the
+// aggressive skeleton's `BOW_AND_ARROW` pose, and the renderers with
+// their own item layers (witch, fox, panda, allay, dolphin).
+fn in_hand_layer(info: &EntityRenderInfo) -> bool {
+    // The vindicator's, evoker's and illusioner's `ItemInHandLayer`s
+    // draw only while fighting or casting.
+    let casting = || info.illager().arm_pose == entity_model::IllagerArmPose::Spellcasting;
+    let shown = match info.entity_kind {
+        EntityKind::Vindicator => info.aggressive,
+        EntityKind::Evoker => casting(),
+        EntityKind::Illusioner => info.aggressive || casting(),
+        _ => true,
+    };
+    shown
+        && matches!(
+            info.entity_kind,
+            EntityKind::Zombie
+                | EntityKind::Husk
+                | EntityKind::Drowned
+                | EntityKind::ZombieVillager
+                | EntityKind::Skeleton
+                | EntityKind::Stray
+                | EntityKind::Bogged
+                | EntityKind::WitherSkeleton
+                | EntityKind::Piglin
+                | EntityKind::PiglinBrute
+                | EntityKind::ZombifiedPiglin
+                | EntityKind::Giant
+                | EntityKind::Pillager
+                | EntityKind::Vindicator
+                | EntityKind::Evoker
+                | EntityKind::Illusioner
+                | EntityKind::ArmorStand
+                // `PlayerItemInHandLayer`.
+                | EntityKind::Player
+        )
+}
+
+/// Vanilla `ItemInHandLayer.submitArmWithItem` after `translateToHand`:
+/// the right and left arm frames on to where each hand's item starts.
+fn arms_to_items(info: &EntityRenderInfo, [right, left]: [glam::Mat4; 2]) -> [glam::Mat4; 2] {
+    // `ItemInHandLayer.useBabyOffset`: never for an armor stand.
+    let baby_offset = info.is_baby && info.entity_kind != EntityKind::ArmorStand;
+    let [right_item, left_item] = arm_to_item(baby_offset);
+    [right * right_item, left * left_item]
+}
+
+/// Eternal: `names`' indices in `model`'s parts, from `cache` (by model
+/// address and name) when it has them: each layer of each holder searched
+/// the parts by name every frame. A cached index is checked against the
+/// name: a model swapped in place, or freed and its address reused, is
+/// searched again.
+fn part_indices_in<const N: usize>(
+    cache: &mut foldhash::HashMap<(usize, &'static str), Option<usize>>,
+    model: &BakedEntityModel,
+    names: [&'static str; N],
+) -> [Option<usize>; N] {
+    // Eternal: `from_fn`, not `names.map`, whose by-value walk of the
+    // names was a measurable part of each holder's frame.
+    std::array::from_fn::<_, N, _>(|k| {
+        let name = names[k];
+        let slot = cache
+            .entry((std::ptr::from_ref(model) as usize, name))
+            .or_insert(None);
+        match *slot {
+            Some(i) if model.parts.get(i).is_some_and(|p| p.name == name) => Some(i),
+            _ => {
+                *slot = model.parts.iter().position(|p| p.name == name);
+                *slot
+            }
+        }
+    })
+}
+
+/// `ModelPart.translateAndRotate` for each of `parts` in `model`, posed by
+/// `anim` (with its part transforms `posed`, when worked out), under the
+/// entity frame `entity`: [`EntityRenderer::part_frames`] once it has the
+/// pose. None when a part is missing.
+fn frames_from_pose<const N: usize>(
+    info: &EntityRenderInfo,
+    entity: glam::Mat4,
+    anim_type: AnimationType,
+    model: &BakedEntityModel,
+    parts: [Option<usize>; N],
+    anim: &entity_model::PartAnim,
+    posed: Option<&[glam::Mat4]>,
+) -> Option<[glam::Mat4; N]> {
+    // Part frames are vanilla's with Y negated (the bake negates it), so
+    // the layer's steps go through the mirror back to vanilla's frame.
+    let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
+    let frames = |anim: &entity_model::PartAnim, posed: Option<&[glam::Mat4]>| {
+        let mut frames = [glam::Mat4::IDENTITY; N];
+        for (frame, part) in frames.iter_mut().zip(parts) {
+            let part = part?;
+            // Eternal: the posing pass's transform when it made one (the
+            // same chain); else only the parts asked for, not the whole
+            // model.
+            let transform = match posed.and_then(|posed| posed.get(part)) {
+                Some(transform) => *transform,
+                None => model.compute_part_transform(anim, part),
+            };
+            *frame = entity * transform * y_mirror;
+        }
+        Some(frames)
+    };
+    let armor_stand = info.entity_kind == EntityKind::ArmorStand;
+    let skeleton = matches!(anim_type, AnimationType::Skeleton);
+    // Eternal: an armour stand whose asked-for parts no zero scale hides
+    // takes its posed transforms as they are: the shown arm's pose below
+    // differs from the given one only in those scales. Stands in a lobby
+    // hold items with their arms shown, and each copied its pose and posed
+    // its arms again every frame.
+    let hidden = || {
+        parts
+            .iter()
+            .flatten()
+            .any(|&part| chain_scaled_to_zero(part, |i| model.parts.get(i)?.parent, &anim.scale))
+    };
+    if !skeleton && (!armor_stand || !hidden()) {
+        return frames(anim, posed);
+    }
+    let mut anim = anim.clone();
+    // `ArmorStandModel.translateToHand` shows a hidden arm for the item.
+    if armor_stand {
+        anim.scale.retain(|&(_, scale)| scale != glam::Vec3::ZERO);
+    }
+    // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
+    if skeleton {
+        for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
+            let Some(part) = model.parts.iter().position(|p| p.name == name) else {
+                continue;
+            };
+            let shift = glam::Vec3::new(x, 0.0, 0.0);
+            match anim.translation.iter_mut().find(|(i, _)| *i == part) {
+                Some((_, moved)) => *moved += shift,
+                None => anim.translation.push((part, shift)),
+            }
+        }
+    }
+    frames(&anim, None)
+}
+
+/// Eternal: the frame's held-item hands, worked out by
+/// [`EntityRenderer::pre_pose`] with the holders' poses on [`pose_pool`],
+/// for [`EntityRenderer::posed_hands`] to take.
+#[derive(Default)]
+pub(super) struct HandFrames {
+    /// The [`EntityRenderer::begin_frame`] count they are of.
+    serial: u64,
+    /// The camera anchor they are relative to.
+    anchor: glam::DVec3,
+    /// [`EntityRenderer::hand_poses`] by `EntityRenderInfo` address,
+    /// sorted by it.
+    frames: Vec<(usize, Option<[glam::Mat4; 2]>)>,
+}
+
+impl HandFrames {
+    /// Empties the list for frame `serial`'s hands relative to `anchor`.
+    fn reset(&mut self, serial: u64, anchor: glam::DVec3) {
+        self.serial = serial;
+        self.anchor = anchor;
+        self.frames.clear();
+    }
+
+    /// The hands of the entity at address `key` in frame `serial` relative
+    /// to `anchor`, or none when they weren't worked out for that.
+    fn get(&self, key: usize, serial: u64, anchor: glam::DVec3) -> Option<Option<[glam::Mat4; 2]>> {
+        if serial != self.serial || anchor != self.anchor {
+            return None;
+        }
+        let at = self.frames.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+        Some(self.frames[at].1)
+    }
 }
 
 /// Eternal: whether `scale` sets part `part` or one of its ancestors
@@ -960,5 +1116,198 @@ mod hand_tests {
                 bits(posed[arm])
             );
         }
+    }
+
+    fn arm_model() -> BakedEntityModel {
+        let part = |name: &str, parent| EntityPart {
+            name: name.into(),
+            offset: Vec3::new(1.0, 2.0, 3.0),
+            default_rotation: Vec3::new(0.1, 0.2, 0.3),
+            cubes: Vec::new(),
+            parent,
+        };
+        BakedEntityModel::new(
+            vec![
+                part("body", None),
+                part("right_arm", Some(0)),
+                part("left_arm", Some(0)),
+                part("base_plate", None),
+            ],
+            Vec::new(),
+            vec![(0, 0); 4],
+        )
+    }
+
+    fn holder(entity_kind: EntityKind) -> EntityRenderInfo {
+        EntityRenderInfo {
+            entity_kind,
+            ..EntityRenderInfo::default()
+        }
+    }
+
+    /// The kinds with an `ItemInHandLayer`, and the illagers' only while
+    /// fighting or casting.
+    #[test]
+    fn only_item_layer_kinds_hold_in_hand() {
+        for kind in [
+            EntityKind::Zombie,
+            EntityKind::Skeleton,
+            EntityKind::Piglin,
+            EntityKind::Pillager,
+            EntityKind::ArmorStand,
+            EntityKind::Player,
+        ] {
+            assert!(in_hand_layer(&holder(kind)), "{kind:?}");
+        }
+        for kind in [EntityKind::Cow, EntityKind::Villager, EntityKind::Witch] {
+            assert!(!in_hand_layer(&holder(kind)), "{kind:?}");
+        }
+        let mut vindicator = holder(EntityKind::Vindicator);
+        assert!(!in_hand_layer(&vindicator));
+        vindicator.aggressive = true;
+        assert!(in_hand_layer(&vindicator));
+        let mut evoker = holder(EntityKind::Evoker);
+        assert!(!in_hand_layer(&evoker));
+        evoker.aggressive = true;
+        assert!(!in_hand_layer(&evoker));
+        evoker.kind_data = KindData::Illager(entity_model::IllagerAnims {
+            arm_pose: entity_model::IllagerArmPose::Spellcasting,
+            ..Default::default()
+        });
+        assert!(in_hand_layer(&evoker));
+        let mut illusioner = holder(EntityKind::Illusioner);
+        assert!(!in_hand_layer(&illusioner));
+        illusioner.aggressive = true;
+        assert!(in_hand_layer(&illusioner));
+    }
+
+    /// A baby's hands take the baby offset, an armour stand's never.
+    #[test]
+    fn arms_to_items_offsets_babies_but_not_stands() {
+        let arms = [
+            glam::Mat4::from_translation(Vec3::X),
+            glam::Mat4::from_rotation_y(0.5),
+        ];
+        let mut zombie = holder(EntityKind::Zombie);
+        zombie.is_baby = true;
+        let [right, left] = arm_to_item(true);
+        let got = arms_to_items(&zombie, arms);
+        assert_eq!(bits(got[0]), bits(arms[0] * right));
+        assert_eq!(bits(got[1]), bits(arms[1] * left));
+        let mut stand = holder(EntityKind::ArmorStand);
+        stand.is_baby = true;
+        let [right, left] = arm_to_item(false);
+        let got = arms_to_items(&stand, arms);
+        assert_eq!(bits(got[0]), bits(arms[0] * right));
+        assert_eq!(bits(got[1]), bits(arms[1] * left));
+    }
+
+    /// Indices are cached by model and name, and a stale one (the model
+    /// at that address changed) is searched again.
+    #[test]
+    fn part_indices_are_cached_and_checked() {
+        let model = arm_model();
+        let mut cache = foldhash::HashMap::default();
+        assert_eq!(
+            part_indices_in(&mut cache, &model, ["left_arm", "right_arm", "tail"]),
+            [Some(2), Some(1), None]
+        );
+        assert_eq!(cache.len(), 3);
+        let key = (std::ptr::from_ref(&model) as usize, "left_arm");
+        cache.insert(key, Some(1));
+        assert_eq!(part_indices_in(&mut cache, &model, ["left_arm"]), [Some(2)]);
+        assert_eq!(cache[&key], Some(2));
+    }
+
+    /// The posing pass's part transforms give the frames the pose alone
+    /// gives, bit for bit; and a stand's hidden arm is shown for its item.
+    #[test]
+    fn frames_from_a_posed_list_match_the_pose() {
+        let model = arm_model();
+        let entity = glam::Mat4::from_rotation_y(1.0) * glam::Mat4::from_translation(Vec3::Y);
+        let anim = PartAnim {
+            rotation: vec![(1, Vec3::new(0.5, 0.0, 0.0))],
+            translation: vec![(2, Vec3::X)],
+            scale: vec![(3, Vec3::ZERO)],
+        };
+        let posed = model.compute_part_transforms(&anim);
+        let arms = [Some(1), Some(2)];
+        for kind in [EntityKind::Zombie, EntityKind::ArmorStand] {
+            let info = holder(kind);
+            let alone = frames_from_pose(
+                &info,
+                entity,
+                AnimationType::Zombie,
+                &model,
+                arms,
+                &anim,
+                None,
+            )
+            .unwrap();
+            let listed = frames_from_pose(
+                &info,
+                entity,
+                AnimationType::Zombie,
+                &model,
+                arms,
+                &anim,
+                Some(&posed),
+            )
+            .unwrap();
+            assert_eq!(alone.map(bits), listed.map(bits), "{kind:?}");
+        }
+        assert!(
+            frames_from_pose(
+                &holder(EntityKind::Zombie),
+                entity,
+                AnimationType::Zombie,
+                &model,
+                [Some(1), None],
+                &anim,
+                None,
+            )
+            .is_none()
+        );
+        // The stand's left arm hidden: posed as if shown.
+        let mut hidden = anim.clone();
+        hidden.scale.push((2, Vec3::ZERO));
+        let stand = holder(EntityKind::ArmorStand);
+        let shown = frames_from_pose(
+            &stand,
+            entity,
+            AnimationType::ArmorStand,
+            &model,
+            arms,
+            &anim,
+            None,
+        );
+        let unhidden = frames_from_pose(
+            &stand,
+            entity,
+            AnimationType::ArmorStand,
+            &model,
+            arms,
+            &hidden,
+            Some(&model.compute_part_transforms(&hidden)),
+        );
+        assert_eq!(shown.map(|f| f.map(bits)), unhidden.map(|f| f.map(bits)));
+    }
+
+    /// Hands are found only for the frame and anchor they were worked out
+    /// for.
+    #[test]
+    fn hand_frames_answer_only_their_frame_and_anchor() {
+        let hands = [glam::Mat4::IDENTITY, glam::Mat4::from_translation(Vec3::Z)];
+        let anchor = glam::DVec3::new(1.0, 2.0, 3.0);
+        let mut frames = HandFrames::default();
+        frames.reset(7, anchor);
+        frames.frames = vec![(16, Some(hands)), (32, None)];
+        assert_eq!(frames.get(16, 7, anchor), Some(Some(hands)));
+        assert_eq!(frames.get(32, 7, anchor), Some(None));
+        assert_eq!(frames.get(24, 7, anchor), None);
+        assert_eq!(frames.get(16, 8, anchor), None);
+        assert_eq!(frames.get(16, 7, glam::DVec3::ZERO), None);
+        frames.reset(8, anchor);
+        assert_eq!(frames.get(16, 8, anchor), None);
     }
 }

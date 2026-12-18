@@ -460,9 +460,10 @@ enum OverlayKind {
 }
 
 pub struct EntityRenderer {
-    /// Eternal: the last draw's instance list and part transforms, kept for
-    /// their allocations.
-    scratch_instances: Instances,
+    /// Eternal: the last draw's instance owners and part transforms, kept
+    /// for their allocations (the instances themselves are written straight
+    /// into the frame's buffer).
+    scratch_owners: Vec<usize>,
     /// Eternal: how many equipment matrices last frame posed, so the next
     /// frame's list is made that size instead of regrown (and recopied)
     /// wearer by wearer.
@@ -480,6 +481,9 @@ pub struct EntityRenderer {
     /// Eternal: [`Self::pre_pose`] posed this frame's camera crowd, so the
     /// camera's draw needn't look for one.
     pre_posed: bool,
+    /// Eternal: this frame's held-item hands, worked out by
+    /// [`Self::pre_pose`] on the posing threads with their holders' poses.
+    hand_frames: poses::HandFrames,
     pipeline: rhi::backend::RenderPipeline,
     /// Opaque with backface culling — bat wings.
     culled_pipeline: rhi::backend::RenderPipeline,

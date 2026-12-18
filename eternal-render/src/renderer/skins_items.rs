@@ -271,9 +271,10 @@ impl Renderer {
         let eye = self.camera_render_position();
         let cull_dist = super::entity_cull_distance(render_distance);
         // Eternal: every holder posed at once, on the posing threads, with
-        // the camera's crowd; the layers below find each pose in the memo.
+        // the camera's crowd and its hands; the layers below find each pose
+        // in the memo.
         self.entity_renderer
-            .pre_pose(entities, &frustum, eye, cull_dist);
+            .pre_pose(entities, &frustum, eye, cull_dist, anchor);
         // Eternal: the player seen from their own eyes is passed for a shader
         // pack's shadow only; their body isn't drawn, so neither is what
         // they hold (the first-person hand draws that).
@@ -303,7 +304,7 @@ impl Renderer {
             .clone()
             .filter(|info| info.held_items.iter().any(Option::is_some));
         for info in holders {
-            let Some(hands) = self.entity_renderer.hand_poses(info, anchor) else {
+            let Some(hands) = self.entity_renderer.posed_hands(info, anchor) else {
                 continue;
             };
             for (arm, held) in info.held_items.iter().enumerate() {

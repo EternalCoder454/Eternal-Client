@@ -66,20 +66,60 @@ pub(super) struct DrawRecord {
 }
 
 /// The frame's instances, each with the visible entity it belongs to.
-#[derive(Default)]
-pub(super) struct Instances {
-    pub(super) data: Vec<EntityInstance>,
+pub(super) struct Instances<'b> {
+    /// Eternal: the frame's mapped instance buffer, written in place: the
+    /// list was built in a `Vec` and copied in whole, 3% of a busy lobby's
+    /// frame. The memory is cached, so the outline copies read it back.
+    data: &'b mut [EntityInstance],
+    /// Every instance's owner, those past `data`'s end included: they're
+    /// dropped, but still counted, so the draws keep their places and
+    /// `record_pass` leaves out the ones that ran over.
     pub(super) owners: Vec<usize>,
 }
 
-impl Instances {
+impl<'b> Instances<'b> {
+    /// Instances written into `data` from its start; `owners` is emptied
+    /// and kept for its allocation.
+    pub(super) fn new(data: &'b mut [EntityInstance], mut owners: Vec<usize>) -> Self {
+        owners.clear();
+        Self { data, owners }
+    }
+
     pub(super) fn push(&mut self, owner: usize, instance: EntityInstance) {
-        self.data.push(instance);
+        if let Some(slot) = self.data.get_mut(self.owners.len()) {
+            *slot = instance;
+        }
         self.owners.push(owner);
     }
 
+    /// How many instances were added, any dropped past [`Self::capacity`]
+    /// among them.
     pub(super) fn len(&self) -> usize {
+        self.owners.len()
+    }
+
+    /// How many fit in the buffer.
+    pub(super) fn capacity(&self) -> usize {
         self.data.len()
+    }
+
+    /// The `i`th instance, or zeroes for one dropped past the capacity:
+    /// anything made from it lands later still, so is dropped too.
+    pub(super) fn get(&self, i: usize) -> EntityInstance {
+        self.written()
+            .get(i)
+            .copied()
+            .unwrap_or_else(bytemuck::Zeroable::zeroed)
+    }
+
+    /// The instances the buffer holds.
+    pub(super) fn written(&self) -> &[EntityInstance] {
+        &self.data[..self.len().min(self.capacity())]
+    }
+
+    /// The owners' list, for the next frame's [`Self::new`].
+    pub(super) fn into_owners(self) -> Vec<usize> {
+        self.owners
     }
 }
 
@@ -89,7 +129,7 @@ impl Instances {
 pub(super) fn outline_records(
     records: &[&[DrawRecord]],
     vis: &[VisEntity],
-    instances: &mut Instances,
+    instances: &mut Instances<'_>,
 ) -> Vec<DrawRecord> {
     let mut outline = Vec::new();
     for record in records.iter().copied().flatten() {
@@ -97,7 +137,7 @@ pub(super) fn outline_records(
         for i in record.first_instance..record.first_instance + record.instance_count {
             let owner = instances.owners[i as usize];
             if let Some(color) = vis[owner].info.outline_color {
-                let instance = instances.data[i as usize].with_tint(rgb_tint(color));
+                let instance = instances.get(i as usize).with_tint(rgb_tint(color));
                 instances.push(owner, instance);
             }
         }
@@ -161,7 +201,7 @@ impl<'a> VariantGroups<'a> {
     pub(super) fn emit(
         &self,
         vis: &[VisEntity],
-        instances: &mut Instances,
+        instances: &mut Instances<'_>,
         unlit: bool,
     ) -> Vec<DrawRecord> {
         // Eternal: the stray's and bogged's clothing poses its own parts,
@@ -306,11 +346,12 @@ const PARALLEL_INSTANCES: usize = 2048;
 
 /// Eternal: appends `runs`' instances to `instances`, run after run, each
 /// `len` long, the `k`th of a run being `write(run, k)`'s (owner,
-/// instance). The slots are reserved first and filled in place, across
-/// the posing threads once there are [`PARALLEL_INSTANCES`] of them; the
-/// result is the same as pushing them one by one.
+/// instance). The slots are counted out first and filled in place, in the
+/// frame's buffer, across the posing threads once there are
+/// [`PARALLEL_INSTANCES`] of them; the result is the same as pushing them
+/// one by one, those past the buffer's capacity dropped.
 pub(super) fn fill_runs<R: Sync>(
-    instances: &mut Instances,
+    instances: &mut Instances<'_>,
     runs: &[(usize, R)],
     write: impl Fn(&R, usize) -> (usize, EntityInstance) + Sync,
 ) {
@@ -319,7 +360,7 @@ pub(super) fn fill_runs<R: Sync>(
 
 /// [`fill_runs`], on the posing threads from `parallel_from` instances.
 fn fill_runs_from<R: Sync>(
-    instances: &mut Instances,
+    instances: &mut Instances<'_>,
     runs: &[(usize, R)],
     write: impl Fn(&R, usize) -> (usize, EntityInstance) + Sync,
     parallel_from: usize,
@@ -330,36 +371,44 @@ fn fill_runs_from<R: Sync>(
         return;
     }
     let len = instances.len();
-    debug_assert_eq!(instances.owners.len(), len);
-    instances.data.reserve(total);
+    let capacity = instances.capacity();
     instances.owners.reserve(total);
-    let fill =
-        |run: &R, data: &mut [MaybeUninit<EntityInstance>], owners: &mut [MaybeUninit<usize>]| {
-            for (k, (d, o)) in data.iter_mut().zip(owners).enumerate() {
-                let (owner, instance) = write(run, k);
-                *d = MaybeUninit::new(instance);
-                *o = MaybeUninit::new(owner);
-            }
-        };
-    let mut data = &mut instances.data.spare_capacity_mut()[..total];
+    // `data` is a run's slots in the buffer, `owners` (as long or longer)
+    // all its owners: the instances past the buffer's end are dropped.
+    let fill = |run: &R, data: &mut [EntityInstance], owners: &mut [MaybeUninit<usize>]| {
+        let (kept, dropped) = owners.split_at_mut(data.len());
+        for (k, (d, o)) in data.iter_mut().zip(kept).enumerate() {
+            let (owner, instance) = write(run, k);
+            *d = instance;
+            *o = MaybeUninit::new(owner);
+        }
+        for (k, o) in dropped.iter_mut().enumerate() {
+            *o = MaybeUninit::new(write(run, data.len() + k).0);
+        }
+    };
+    let mut data = &mut instances.data[len.min(capacity)..(len + total).min(capacity)];
     let mut owners = &mut instances.owners.spare_capacity_mut()[..total];
+    // A run of `n`: as many of its slots as the buffer has left, and all
+    // its owners.
+    let mut split = |n: usize| {
+        let kept = n.min(data.len());
+        let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(kept);
+        let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(n);
+        data = rest_data;
+        owners = rest_owners;
+        (run_data, run_owners)
+    };
     if total < parallel_from {
         for (n, run) in runs {
-            let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(*n);
-            let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(*n);
+            let (run_data, run_owners) = split(*n);
             fill(run, run_data, run_owners);
-            data = rest_data;
-            owners = rest_owners;
         }
     } else {
         use rayon::prelude::*;
         let mut slices = Vec::with_capacity(runs.len());
         for (n, run) in runs {
-            let (run_data, rest_data) = std::mem::take(&mut data).split_at_mut(*n);
-            let (run_owners, rest_owners) = std::mem::take(&mut owners).split_at_mut(*n);
+            let (run_data, run_owners) = split(*n);
             slices.push((run, run_data, run_owners));
-            data = rest_data;
-            owners = rest_owners;
         }
         super::poses::pose_pool().install(|| {
             slices
@@ -367,12 +416,11 @@ fn fill_runs_from<R: Sync>(
                 .for_each(|(run, data, owners)| fill(run, data, owners));
         });
     }
-    // SAFETY: the runs' slices tile the `total` reserved slots after `len`
-    // (their lengths sum to `total`), and `fill` wrote every slot of each.
-    // A panic in `write` returns before this, leaving both lengths as they
-    // were.
+    // SAFETY: the runs' owner slices tile the `total` reserved slots after
+    // `len` (their lengths sum to `total`), and `fill` wrote every slot of
+    // each. A panic in `write` returns before this, leaving the length as
+    // it was.
     unsafe {
-        instances.data.set_len(len + total);
         instances.owners.set_len(len + total);
     }
 }
@@ -544,43 +592,55 @@ mod fill_tests {
 
     /// Instances already in the buffer, as the opaque draws' are before
     /// the armour's.
-    fn prefilled() -> Instances {
-        let mut instances = Instances::default();
+    fn prefilled(buffer: &mut [EntityInstance]) -> Instances<'_> {
+        let mut instances = Instances::new(buffer, Vec::new());
         for k in 0..3 {
             instances.push(usize::MAX - k, instance(999, k));
         }
         instances
     }
 
-    fn bytes(instances: &Instances) -> (Vec<u8>, Vec<usize>) {
+    /// A zeroed stand-in for the frame's mapped buffer.
+    fn buffer(len: usize) -> Vec<EntityInstance> {
+        vec![bytemuck::Zeroable::zeroed(); len]
+    }
+
+    fn bytes(instances: &Instances<'_>) -> (Vec<u8>, Vec<usize>) {
         (
-            bytemuck::cast_slice(&instances.data).to_vec(),
+            bytemuck::cast_slice(instances.written()).to_vec(),
             instances.owners.clone(),
         )
+    }
+
+    /// Runs of uneven length, empty ones among them, as a group whose
+    /// members are few beside one that is a crowd.
+    fn runs() -> Vec<(usize, u32)> {
+        (0..400u32)
+            .map(|seed| ((seed as usize * 37) % 23, seed))
+            .collect()
     }
 
     /// Filled in place, serially or across the posing threads, the
     /// instances are those pushed one by one, in the same order.
     #[test]
     fn filled_runs_match_pushed_ones() {
-        // Runs of uneven length, empty ones among them, as a group whose
-        // members are few beside one that is a crowd.
-        let runs: Vec<(usize, u32)> = (0..400u32)
-            .map(|seed| ((seed as usize * 37) % 23, seed))
-            .collect();
+        let runs = runs();
         let total: usize = runs.iter().map(|(len, _)| len).sum();
         assert!(total > 2048, "big enough to split: {total}");
 
-        let mut pushed = prefilled();
+        let mut pushed_buffer = buffer(3 + total);
+        let mut pushed = prefilled(&mut pushed_buffer);
         for (len, seed) in &runs {
             for k in 0..*len {
                 let (owner, instance) = write(seed, k);
                 pushed.push(owner, instance);
             }
         }
-        let mut serial = prefilled();
+        let mut serial_buffer = buffer(3 + total);
+        let mut serial = prefilled(&mut serial_buffer);
         fill_runs_from(&mut serial, &runs, write, usize::MAX);
-        let mut parallel = prefilled();
+        let mut parallel_buffer = buffer(3 + total);
+        let mut parallel = prefilled(&mut parallel_buffer);
         fill_runs_from(&mut parallel, &runs, write, 0);
 
         assert_eq!(pushed.len(), 3 + total);
@@ -588,11 +648,55 @@ mod fill_tests {
         assert_eq!(bytes(&parallel), bytes(&pushed));
     }
 
+    /// Past the buffer's end the instances are dropped, filled or pushed
+    /// alike, but still counted and owned, so the draws keep their places.
+    #[test]
+    fn instances_past_capacity_are_dropped_but_counted() {
+        let runs = runs();
+        let total: usize = runs.iter().map(|(len, _)| len).sum();
+        let capacity = 1000;
+        assert!(3 + total > capacity);
+
+        let mut whole_buffer = buffer(3 + total);
+        let mut whole = prefilled(&mut whole_buffer);
+        fill_runs_from(&mut whole, &runs, write, usize::MAX);
+        let (whole_bytes, whole_owners) = bytes(&whole);
+
+        let mut pushed_buffer = buffer(capacity);
+        let mut pushed = prefilled(&mut pushed_buffer);
+        for (len, seed) in &runs {
+            for k in 0..*len {
+                let (owner, instance) = write(seed, k);
+                pushed.push(owner, instance);
+            }
+        }
+        for parallel_from in [usize::MAX, 0] {
+            let mut short_buffer = buffer(capacity);
+            let mut short = prefilled(&mut short_buffer);
+            fill_runs_from(&mut short, &runs, write, parallel_from);
+            assert_eq!(short.len(), 3 + total);
+            let (short_bytes, short_owners) = bytes(&short);
+            assert_eq!(short_owners, whole_owners);
+            assert_eq!(
+                short_bytes,
+                &whole_bytes[..capacity * size_of::<EntityInstance>()]
+            );
+            assert_eq!(bytes(&short), bytes(&pushed));
+        }
+        // A dropped instance reads back as zeroes.
+        assert_eq!(
+            bytemuck::bytes_of(&pushed.get(capacity)),
+            bytemuck::bytes_of(&<EntityInstance as bytemuck::Zeroable>::zeroed())
+        );
+    }
+
     /// Nothing to fill leaves the buffer alone.
     #[test]
     fn empty_runs_add_nothing() {
-        let mut instances = prefilled();
+        let mut buffer_a = buffer(8);
+        let mut instances = prefilled(&mut buffer_a);
         fill_runs_from(&mut instances, &[(0, 1u32), (0, 2)], write, 0);
-        assert_eq!(bytes(&instances), bytes(&prefilled()));
+        let mut buffer_b = buffer(8);
+        assert_eq!(bytes(&instances), bytes(&prefilled(&mut buffer_b)));
     }
 }

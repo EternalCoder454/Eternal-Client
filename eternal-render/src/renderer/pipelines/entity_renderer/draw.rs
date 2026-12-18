@@ -41,12 +41,17 @@ impl EntityRenderer {
         // Build the per-frame instance buffer + draw records on the CPU
         // (immutable reads of self.mobs), grouped by variant so each (variant,
         // part) becomes a single instanced draw. `vis`/`groups` borrow
-        // self.mobs and are dropped at the end of this block, before the buffer
-        // write below.
-        // Eternal: last frame's buffers, emptied, instead of fresh ones.
-        let mut instances = std::mem::take(&mut self.scratch_instances);
-        instances.data.clear();
-        instances.owners.clear();
+        // self.mobs and are dropped at the end of this block.
+        // Eternal: the instances are written straight into the target's
+        // mapped buffer, taken out of `self` meanwhile so `self` stays free
+        // to borrow, and put back below; last frame's owner list is reused.
+        let mut buffer = std::mem::take(&mut self.target_buffers(target)[frame]);
+        // `EntityInstance` is plain data of 4-byte alignment; the buffer is
+        // `MAX_INSTANCES` of them, and mapped memory is aligned far beyond 4.
+        let mut instances = Instances::new(
+            bytemuck::cast_slice_mut(buffer.mapped_bytes_mut()),
+            std::mem::take(&mut self.scratch_owners),
+        );
         let mut pool = std::mem::take(&mut self.transform_pool);
         // Eternal: a crowd is posed on several threads first, the camera's
         // by `pre_pose` before its layers; the loop below finds each pose
@@ -103,7 +108,11 @@ impl EntityRenderer {
                 });
             }
             if vis.is_empty() {
-                self.scratch_instances = instances;
+                // Its borrow of `self.mobs` ends before `self` is lent out
+                // whole below.
+                drop(vis);
+                self.scratch_owners = instances.into_owners();
+                self.target_buffers(target)[frame] = buffer;
                 self.transform_pool = pool;
                 return;
             }
@@ -222,37 +231,32 @@ impl EntityRenderer {
             )
         };
 
-        // Write the instance buffer (clamped to capacity; the cap is far above
-        // any realistic entity count, so overflow only drops the tail with a
+        // The buffer holds its capacity's worth (the cap is far above any
+        // realistic entity count, so overflow only drops the tail with a
         // warning).
-        let count = instances.len().min(MAX_INSTANCES);
-        if instances.len() > MAX_INSTANCES {
+        let count = instances.len().min(instances.capacity());
+        if instances.len() > count {
             tracing::warn!(
                 "Entity instances ({}) exceed cap {}, dropping excess",
                 instances.len(),
-                MAX_INSTANCES
+                count
             );
         }
-        let bytes = bytemuck::cast_slice(&instances.data[..count]);
-        let buffer = match target {
-            DrawTarget::Shadow(_) => &mut self.shadow_instance_buffers[frame],
-            DrawTarget::Gui => &mut self.gui_instance_buffers[frame],
-            DrawTarget::Camera => {
-                self.instance_count = count;
-                self.outline_records = outline;
-                // TODO: under a shader pack, through its translucent entity
-                // program.
-                self.water_mask_records = if self.pack_binding.is_none() {
-                    water_mask
-                } else {
-                    Vec::new()
-                };
-                &mut self.instance_buffers[frame]
-            }
-        };
-        buffer.write(bytes);
-        let buffer = buffer.handle();
-        self.scratch_instances = instances;
+        self.scratch_owners = instances.into_owners();
+        let handle = buffer.handle();
+        self.target_buffers(target)[frame] = buffer;
+        let buffer = handle;
+        if target == DrawTarget::Camera {
+            self.instance_count = count;
+            self.outline_records = outline;
+            // TODO: under a shader pack, through its translucent entity
+            // program.
+            self.water_mask_records = if self.pack_binding.is_none() {
+                water_mask
+            } else {
+                Vec::new()
+            };
+        }
         self.transform_pool = pool;
         let camera = if target == DrawTarget::Gui {
             self.gui_camera_sets[frame]
@@ -300,6 +304,15 @@ impl EntityRenderer {
                     );
                 }
             }
+        }
+    }
+
+    /// Eternal: `target`'s instance buffers, one per frame in flight.
+    fn target_buffers(&mut self, target: DrawTarget) -> &mut Vec<rhi::backend::Buffer> {
+        match target {
+            DrawTarget::Shadow(_) => &mut self.shadow_instance_buffers,
+            DrawTarget::Gui => &mut self.gui_instance_buffers,
+            DrawTarget::Camera => &mut self.instance_buffers,
         }
     }
 
