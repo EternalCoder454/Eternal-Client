@@ -1910,8 +1910,8 @@ impl ChunkBufferStore {
     /// `mesh.replaced` range. The vertices go to this frame's staging buffer
     /// and the copies into the arenas are recorded as the frame starts, so a
     /// streaming frame rarely waits for the GPU: a batch outgrowing the
-    /// staging buffer flushes it and carries on only within
-    /// [`upload_budget`], and the rest is the caller's to send next frame.
+    /// staging buffer, or one past [`upload_budget`], stops there, and the
+    /// rest is the caller's to send next frame.
     /// Also returns the starved sections that may fit now, per column, for
     /// re-meshing.
     pub fn upload_batch(
@@ -2022,13 +2022,21 @@ impl ChunkBufferStore {
             } else {
                 direct
             };
-            if i > 0 && (used_v + v_bytes > staging_half || used_i + i_bytes > staging_half) {
-                if started.elapsed() >= self.upload_budget {
-                    // The rest go next frame, their waitlist claims still held.
+            if i > 0 {
+                let full = used_v + v_bytes > staging_half || used_i + i_bytes > staging_half;
+                // Eternal: a full staging buffer ends the batch rather than
+                // flushing, which would wait on the GPU for every frame in
+                // flight; and the budget is asked each mesh, not only when
+                // staging fills, so a burst of small meshes can't overrun
+                // the frame either. The rest go next frame, their waitlist
+                // claims still held.
+                if (full && self.use_staging) || started.elapsed() >= self.upload_budget {
                     taken = i;
                     break;
                 }
-                direct = (0, 0);
+                if full {
+                    direct = (0, 0);
+                }
             }
             direct = (direct.0 + v_bytes, direct.1 + i_bytes);
             // Placed or starved again below, they no longer hold the room.
