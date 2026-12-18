@@ -37,6 +37,9 @@ impl PackLayer {
 pub(super) struct VisEntity<'a> {
     pub(super) info: &'a EntityRenderInfo,
     pub(super) entry: &'a MobEntry,
+    /// Eternal: its base variant, looked up once a frame (a player's is
+    /// found by its skin).
+    pub(super) variant: &'a MobVariant,
     /// Eternal: the model `part_transforms` poses.
     pub(super) model: &'a BakedEntityModel,
     pub(super) entity_mat: glam::Mat4,
@@ -120,7 +123,11 @@ pub(super) type Member = (usize, [f32; 4], [f32; 4], [f32; 2]);
 /// one instanced draw covering all its entities.
 #[derive(Default)]
 pub(super) struct VariantGroups<'a> {
-    pub(super) groups: Vec<(&'a MobVariant, rhi::backend::BindGroup, Vec<Member>)>,
+    groups: Vec<(&'a MobVariant, rhi::backend::BindGroup, Vec<Member>)>,
+    /// Eternal: each (variant, texture) pair's first group, found by hash. A
+    /// scan of the groups was quadratic in a crowd of players, one group per
+    /// skin.
+    index: foldhash::HashMap<(usize, rhi::backend::BindGroup), usize>,
 }
 
 impl<'a> VariantGroups<'a> {
@@ -130,18 +137,26 @@ impl<'a> VariantGroups<'a> {
         texture_set: rhi::backend::BindGroup,
         member: Member,
     ) {
-        let key = variant as *const MobVariant as usize;
-        let gi =
-            match self.groups.iter().position(|(v, set, _)| {
-                *v as *const MobVariant as usize == key && *set == texture_set
-            }) {
-                Some(gi) => gi,
-                None => {
-                    self.groups.push((variant, texture_set, Vec::new()));
-                    self.groups.len() - 1
-                }
-            };
+        let key = (std::ptr::from_ref(variant) as usize, texture_set);
+        let groups = &mut self.groups;
+        let gi = *self.index.entry(key).or_insert_with(|| {
+            groups.push((variant, texture_set, Vec::new()));
+            groups.len() - 1
+        });
         self.groups[gi].2.push(member);
+    }
+
+    /// Moves `other`'s groups after these, unmerged; a later `add` joins
+    /// the first group of its pair, as before.
+    pub(super) fn append(&mut self, other: &mut Self) {
+        let start = self.groups.len();
+        for (i, (variant, texture_set, _)) in other.groups.iter().enumerate() {
+            self.index
+                .entry((std::ptr::from_ref(*variant) as usize, *texture_set))
+                .or_insert(start + i);
+        }
+        self.groups.append(&mut other.groups);
+        other.index.clear();
     }
 
     /// The groups' draws; `unlit` ones skip the lightmap.

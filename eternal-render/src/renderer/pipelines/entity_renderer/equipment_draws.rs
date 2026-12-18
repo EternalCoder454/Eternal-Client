@@ -348,6 +348,10 @@ pub(super) struct EquipmentBatch<'m> {
     )>,
     /// Every wearer's posed part matrices, entity transform applied.
     mats: Vec<glam::Mat4>,
+    /// Eternal: each (mesh, texture, rank)'s group, found by hash: a scan
+    /// was quadratic in wearers with textures of their own (a player's
+    /// elytra takes its cape).
+    index: foldhash::HashMap<(usize, rhi::backend::BindGroup, u32), usize>,
 }
 
 impl<'m> EquipmentBatch<'m> {
@@ -358,13 +362,13 @@ impl<'m> EquipmentBatch<'m> {
         rank: u32,
         member: EquipmentMember,
     ) {
-        let found = self
-            .groups
-            .iter()
-            .position(|(m, set, r, _)| std::ptr::eq(*m, mesh) && *set == texture_set && *r == rank);
-        match found {
-            Some(gi) => self.groups[gi].3.push(member),
-            None => self.groups.push((mesh, texture_set, rank, vec![member])),
+        let key = (std::ptr::from_ref(mesh) as usize, texture_set, rank);
+        match self.index.get(&key) {
+            Some(&gi) => self.groups[gi].3.push(member),
+            None => {
+                self.index.insert(key, self.groups.len());
+                self.groups.push((mesh, texture_set, rank, vec![member]));
+            }
         }
     }
 

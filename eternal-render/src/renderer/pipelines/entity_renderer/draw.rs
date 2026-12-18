@@ -72,6 +72,7 @@ impl EntityRenderer {
                 vis.push(VisEntity {
                     info,
                     entry,
+                    variant,
                     model: &variant.model,
                     entity_mat,
                     anim,
@@ -102,9 +103,7 @@ impl EntityRenderer {
             // Eternal: emissive textures, drawn with the eyes.
             let mut emissive = VariantGroups::default();
             for (vi, v) in vis.iter().enumerate() {
-                let base = v
-                    .entry
-                    .base_variant(v.info.is_baby, self.effective_variant_index(v.info));
+                let base = v.variant;
                 let texture_set =
                     self.player_texture_set(v.info, features::texture_set(base, v.info));
                 if emissive_on
@@ -162,7 +161,7 @@ impl EntityRenderer {
                 body.add(base, texture_set, member);
             }
             let mut eyes = collect_overlays(&vis, OverlayKind::EyesTranslucent, &mut outline_only);
-            eyes.groups.append(&mut emissive.groups);
+            eyes.append(&mut emissive);
             let swirl = collect_overlays(&vis, OverlayKind::SwirlAdditive, &mut outline_only);
             let water_mask = collect_overlays(&vis, OverlayKind::WaterMask, &mut outline_only);
 

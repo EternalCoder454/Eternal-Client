@@ -2927,7 +2927,8 @@ const DESCRIPTORS_PER_POOL: u32 = GROUPS_PER_POOL * 16;
 
 /// A descriptor set written once, as a WebGPU `GPUBindGroup` can't change.
 /// The default is an empty placeholder.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+// Eternal: `Hash` so a frame's draws can be grouped by texture in a map.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct BindGroup {
     raw: vk::DescriptorSet,
     pool: vk::DescriptorPool,
