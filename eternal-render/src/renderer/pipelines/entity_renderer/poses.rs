@@ -613,7 +613,7 @@ impl EntityRenderer {
         &self,
         info: &EntityRenderInfo,
         anchor: glam::DVec3,
-        names: [&str; N],
+        names: [&'static str; N],
     ) -> Option<[glam::Mat4; N]> {
         let entry = self.mobs.get(&info.entity_kind)?;
         let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
@@ -621,15 +621,31 @@ impl EntityRenderer {
         // Part frames are vanilla's with Y negated (the bake negates it), so
         // the layer's steps go through the mirror back to vanilla's frame.
         let y_mirror = glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
+        let parts = {
+            let model = &variant.mesh.model;
+            let mut cache = self
+                .part_indices
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // A cached index is checked against the name: a model swapped
+            // in place or freed and its address reused is searched again.
+            names.map(|name| {
+                let slot = cache
+                    .entry((std::ptr::from_ref(model) as usize, name))
+                    .or_insert(None);
+                match *slot {
+                    Some(i) if model.parts.get(i).is_some_and(|p| p.name == name) => Some(i),
+                    _ => {
+                        *slot = model.parts.iter().position(|p| p.name == name);
+                        *slot
+                    }
+                }
+            })
+        };
         let frames = |anim: &entity_model::PartAnim, posed: Option<&[glam::Mat4]>| {
             let mut frames = [glam::Mat4::IDENTITY; N];
-            for (frame, name) in frames.iter_mut().zip(names) {
-                let part = variant
-                    .mesh
-                    .model
-                    .parts
-                    .iter()
-                    .position(|p| p.name == name)?;
+            for (frame, part) in frames.iter_mut().zip(parts) {
+                let part = part?;
                 // Eternal: the posing pass's transform when it made one (the
                 // same chain); else only the parts asked for, not the whole
                 // model.

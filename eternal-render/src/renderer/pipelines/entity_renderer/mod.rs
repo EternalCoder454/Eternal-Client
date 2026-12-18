@@ -473,6 +473,14 @@ pub struct EntityRenderer {
     /// Eternal: the last draw's instance list and part transforms, kept for
     /// their allocations.
     scratch_instances: Instances,
+    /// Eternal: how many equipment matrices last frame posed, so the next
+    /// frame's list is made that size instead of regrown (and recopied)
+    /// wearer by wearer.
+    equipment_mats_hint: std::sync::atomic::AtomicUsize,
+    /// Eternal: [`Self::part_frames`]' part indices by (model address, part
+    /// name), where each layer of each holder searched the model's parts by
+    /// name every frame. Checked against the name on use.
+    part_indices: std::sync::Mutex<foldhash::HashMap<(usize, &'static str), Option<usize>>>,
     transform_pool: Vec<Vec<glam::Mat4>>,
     /// Eternal: this frame's mob poses, by `EntityRenderInfo` address, worked
     /// out once by [`Self::pre_pose`] or the first of `part_frames` and the

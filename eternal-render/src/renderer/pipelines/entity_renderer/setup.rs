@@ -152,6 +152,8 @@ impl EntityRenderer {
             outline_records: Default::default(),
             pack_layers: Default::default(),
             scratch_instances: Instances::default(),
+            equipment_mats_hint: std::sync::atomic::AtomicUsize::new(0),
+            part_indices: std::sync::Mutex::default(),
             transform_pool: Vec::new(),
             anim_memo: Default::default(),
             pre_posed: false,

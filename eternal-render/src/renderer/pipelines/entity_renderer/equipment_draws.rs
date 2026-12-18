@@ -57,6 +57,10 @@ impl EntityRenderer {
         // where it was one draw per part per wearer (a crowd in armour was
         // thousands of one-instance draws).
         let mut batch = EquipmentBatch::default();
+        let hint = self
+            .equipment_mats_hint
+            .load(std::sync::atomic::Ordering::Relaxed);
+        batch.mats.reserve(hint);
         for (vi, v) in vis.iter().enumerate() {
             poses.next_wearer();
             // Equipment moves with the wearer's own animation.
@@ -160,6 +164,8 @@ impl EntityRenderer {
             self.push_cape_draw(vi, v, instances, &mut records);
             self.push_shoulder_parrot_draws(vi, v, instances, &mut records);
         }
+        self.equipment_mats_hint
+            .store(batch.mats.len(), std::sync::atomic::Ordering::Relaxed);
         batch.emit(instances, &mut records);
         records
     }
