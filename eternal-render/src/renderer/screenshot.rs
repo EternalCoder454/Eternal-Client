@@ -89,11 +89,20 @@ impl ScreenshotCapture {
         held: rhi::TextureUse,
         extent: rhi::Extent,
         bgra: bool,
+        copyable: bool,
     ) {
         if !self.armed {
             return;
         }
         self.armed = false;
+        // Eternal: a driver whose window images can't be copied from.
+        if !copyable {
+            self.in_flight += 1;
+            let _ = self.result_tx.send(Err(
+                "This graphics driver can't copy the screen for a screenshot".into(),
+            ));
+            return;
+        }
 
         let size = u64::from(extent.width) * u64::from(extent.height) * 4;
         let buffer = rhi::backend::Buffer::new(

@@ -1177,7 +1177,8 @@ impl Renderer {
                 }
 
                 // Vanilla `applyPostEffects`, straight after the outline.
-                if self.post_effects.effect().is_some() {
+                // Eternal: skipped where the window can't be copied from.
+                if self.post_effects.effect().is_some() && self.swapchain.copyable() {
                     pass.end();
                     self.ensure_post_targets();
                     self.post_effects.apply(
@@ -1370,6 +1371,7 @@ impl Renderer {
             self.swapchain.presented_use(),
             self.swapchain.extent,
             self.swapchain.is_bgra(),
+            self.swapchain.copyable(),
         );
 
         self.gui_item_atlas.end_frame();

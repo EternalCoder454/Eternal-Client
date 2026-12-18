@@ -246,7 +246,9 @@ impl Renderer {
             0,
         );
         // Vanilla `extractBlurredBackground` skips a radius under 1.
-        if !in_place || self.menu_blur_radius > 0 {
+        // Eternal: and a driver whose window can't be copied from draws
+        // menus unblurred.
+        if (!in_place || self.menu_blur_radius > 0) && self.swapchain.copyable() {
             pass.end();
             self.ensure_post_targets();
             self.post_effects.blur(

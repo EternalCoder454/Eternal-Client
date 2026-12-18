@@ -50,6 +50,17 @@ fn choose_pre_transform(caps: &vk::SurfaceCapabilitiesKHR) -> vk::SurfaceTransfo
     }
 }
 
+/// Eternal: the copy usages the surface allows; `ETERNAL_TEST_NO_COPY_OUT=1`
+/// drops copying from it, as some drivers do, to test that path (which
+/// also turns screenshots off, so not under `ETERNAL_VK_MINIMAL`).
+fn copy_usage(caps: &vk::SurfaceCapabilitiesKHR) -> vk::ImageUsageFlags {
+    let mut usage = caps.supported_usage_flags;
+    if std::env::var_os("ETERNAL_TEST_NO_COPY_OUT").is_some_and(|v| v == "1") {
+        usage &= !vk::ImageUsageFlags::TransferSrc;
+    }
+    usage
+}
+
 pub struct Swapchain {
     pub(super) handle: vk::SwapchainKHR,
     images: Vec<vk::Image>,
@@ -63,6 +74,8 @@ pub struct Swapchain {
     offscreen: Option<Offscreen>,
     /// The images take blits, for an offscreen frame to show.
     blit_target: bool,
+    /// Eternal: the images can be copied from, for a screenshot.
+    copy_source: bool,
     /// Eternal: Render Scale's image and depth for the 3D world, kept
     /// between frames; swapped in by [`Self::enter_scaled`].
     scaled: Option<Scaled>,
@@ -169,9 +182,12 @@ impl Swapchain {
             image_array_layers: 1,
             // Eternal: and a blit's target where the surface allows, for an
             // offscreen frame to show (see `begin_offscreen`).
+            // Eternal: copies out (screenshots) only where the surface allows
+            // them; asking for an unsupported usage failed the swapchain,
+            // and with it the game, on drivers that lack it.
             image_usage: vk::ImageUsageFlags::ColorAttachment
-                | vk::ImageUsageFlags::TransferSrc
-                | (caps.supported_usage_flags & vk::ImageUsageFlags::TransferDst),
+                | (copy_usage(&caps)
+                    & (vk::ImageUsageFlags::TransferSrc | vk::ImageUsageFlags::TransferDst)),
             image_sharing_mode: sharing_mode,
             queue_family_index_count: queue_families.len() as u32,
             queue_family_indices: queue_families.as_ptr(),
@@ -227,6 +243,7 @@ impl Swapchain {
             blit_target: caps
                 .supported_usage_flags
                 .contains(vk::ImageUsageFlags::TransferDst),
+            copy_source: copy_usage(&caps).contains(vk::ImageUsageFlags::TransferSrc),
             scaled: None,
             scaled_active: false,
         })
@@ -453,6 +470,14 @@ impl Swapchain {
     }
 
     /// Image `index`, as the RHI takes it.
+    /// Eternal: whether [`Self::image`] can be copied from now: the
+    /// offscreen and Render Scale images always can.
+    pub fn copyable(&self) -> bool {
+        self.copy_source
+            || (self.scaled_active && self.scaled.is_some())
+            || self.offscreen.is_some()
+    }
+
     pub fn image(&self, index: u32) -> super::TextureHandle {
         if self.scaled_active
             && let Some(scaled) = &self.scaled
