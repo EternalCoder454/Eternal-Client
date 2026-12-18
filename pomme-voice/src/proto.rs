@@ -7,8 +7,15 @@ use uuid::Uuid;
 use crate::crypto::{self, SECRET_LEN};
 use crate::opus::Codec;
 
-/// SVC's `COMPATIBILITY_VERSION` for 2.6.x on Minecraft 26.x.
+/// SVC's `COMPATIBILITY_VERSION` for 2.6.x on Minecraft 26.x, which the
+/// integrated server's host speaks.
 pub const COMPATIBILITY_VERSION: i32 = 20;
+/// Eternal: SVC 2.7 (26.4 builds from late 2026) speaks 21: the secret
+/// carries a connection id, the authentication ack a nonce the connection
+/// check echoes, and the client state has its own channel. The client asks
+/// for 21 first and falls back to 20.
+pub const COMPATIBILITY_VERSION_LATEST: i32 = 21;
+pub const NONCE_LEN: usize = 16;
 pub const MAGIC: u8 = 0xFF;
 pub const MAX_OPUS_PAYLOAD: usize = 1275;
 
@@ -19,9 +26,29 @@ pub mod channel {
     pub const STATES: &str = "voicechat:states";
     pub const REMOVE_STATE: &str = "voicechat:remove_state";
     pub const UPDATE_STATE: &str = "voicechat:update_state";
+    /// Version 21's replacement for `update_state`: muted, then disabled.
+    pub const CLIENT_STATE: &str = "voicechat:client_state";
+    pub const ADD_GROUP: &str = "voicechat:add_group";
+    pub const REMOVE_GROUP: &str = "voicechat:remove_group";
+    pub const JOINED_GROUP: &str = "voicechat:joined_group";
+    pub const SET_GROUP: &str = "voicechat:set_group";
+    pub const LEAVE_GROUP: &str = "voicechat:leave_group";
+    pub const CREATE_GROUP: &str = "voicechat:create_group";
+    pub const ADD_CATEGORY: &str = "voicechat:add_category";
+    pub const REMOVE_CATEGORY: &str = "voicechat:remove_category";
     /// Channels the client registers with `minecraft:register`, so servers
     /// that gate plugin messages on registration (Bukkit) deliver them.
-    pub const REGISTER: &[&str] = &[SECRET, STATE, STATES, REMOVE_STATE];
+    pub const REGISTER: &[&str] = &[
+        SECRET,
+        STATE,
+        STATES,
+        REMOVE_STATE,
+        ADD_GROUP,
+        REMOVE_GROUP,
+        JOINED_GROUP,
+        ADD_CATEGORY,
+        REMOVE_CATEGORY,
+    ];
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -65,6 +92,9 @@ impl<'a> Reader<'a> {
     }
     pub fn bool(&mut self) -> Res<bool> {
         Ok(self.u8()? != 0)
+    }
+    pub fn i16(&mut self) -> Res<i16> {
+        Ok(i16::from_be_bytes(self.arr()?))
     }
     pub fn i32(&mut self) -> Res<i32> {
         Ok(i32::from_be_bytes(self.arr()?))
@@ -121,6 +151,10 @@ impl Writer {
     }
     pub fn bool(&mut self, v: bool) -> &mut Self {
         self.u8(u8::from(v))
+    }
+    pub fn i16(&mut self, v: i16) -> &mut Self {
+        self.0.extend(v.to_be_bytes());
+        self
     }
     pub fn i32(&mut self, v: i32) -> &mut Self {
         self.0.extend(v.to_be_bytes());
@@ -185,6 +219,8 @@ pub fn decode_request_secret(b: &[u8]) -> Res<i32> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SecretMsg {
     pub secret: [u8; SECRET_LEN],
+    /// Version 21 and later.
+    pub connection_id: Option<Uuid>,
     pub server_port: i32,
     pub player: Uuid,
     pub codec: Codec,
@@ -201,6 +237,9 @@ impl SecretMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
         w.0.extend_from_slice(&self.secret);
+        if let Some(id) = self.connection_id {
+            w.uuid(id);
+        }
         w.i32(self.server_port)
             .uuid(self.player)
             .u8(self.codec.to_byte())
@@ -213,10 +252,18 @@ impl SecretMsg {
         w.0
     }
 
+    /// Version 20's layout.
     pub fn decode(b: &[u8]) -> Res<Self> {
+        Self::decode_for(b, COMPATIBILITY_VERSION)
+    }
+
+    /// The layout of compatibility `version`, the one the client asked for
+    /// (a server only answers a request of its own version).
+    pub fn decode_for(b: &[u8], version: i32) -> Res<Self> {
         let mut r = Reader::new(b);
         Ok(Self {
             secret: r.take(SECRET_LEN)?.try_into().expect("length checked"),
+            connection_id: if version >= 21 { Some(r.uuid()?) } else { None },
             server_port: r.i32()?,
             player: r.uuid()?,
             codec: Codec::from_byte(r.u8()?),
@@ -330,6 +377,86 @@ pub fn decode_update_state(b: &[u8]) -> Res<bool> {
     Reader::new(b).bool()
 }
 
+/// `voicechat:client_state` (client to server, version 21).
+pub fn encode_client_state(muted: bool, disabled: bool) -> Vec<u8> {
+    Writer::new().bool(muted).bool(disabled).0.clone()
+}
+
+/// A group from `voicechat:add_group`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub id: Uuid,
+    pub name: String,
+    pub has_password: bool,
+    pub persistent: bool,
+    pub hidden: bool,
+    /// 0 normal, 1 open, 2 isolated.
+    pub kind: i16,
+}
+
+impl Group {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.uuid(self.id)
+            .utf(&self.name)
+            .bool(self.has_password)
+            .bool(self.persistent)
+            .bool(self.hidden)
+            .i16(self.kind);
+        w.0
+    }
+
+    pub fn decode(b: &[u8]) -> Res<Self> {
+        let mut r = Reader::new(b);
+        Ok(Self {
+            id: r.uuid()?,
+            name: r.utf(256)?,
+            has_password: r.bool()?,
+            persistent: r.bool()?,
+            hidden: r.bool()?,
+            // Eternal: older servers end before the type.
+            kind: if r.remaining() >= 2 { r.i16()? } else { 0 },
+        })
+    }
+}
+
+/// `voicechat:joined_group`: the group now joined (none: left), and
+/// whether a password was wrong.
+pub fn decode_joined_group(b: &[u8]) -> Res<(Option<Uuid>, bool)> {
+    let mut r = Reader::new(b);
+    let group = if r.bool()? { Some(r.uuid()?) } else { None };
+    let wrong_password = r.remaining() > 0 && r.bool()?;
+    Ok((group, wrong_password))
+}
+
+/// `voicechat:set_group` (client to server): join `group`.
+pub fn encode_set_group(group: Uuid, password: Option<&str>) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.uuid(group).bool(password.is_some());
+    if let Some(p) = password {
+        w.utf(p);
+    }
+    w.0
+}
+
+/// `voicechat:create_group` (client to server).
+pub fn encode_create_group(name: &str, password: Option<&str>, kind: i16) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.utf(name).bool(password.is_some());
+    if let Some(p) = password {
+        w.utf(p);
+    }
+    w.i16(kind);
+    w.0
+}
+
+/// `voicechat:add_category`: the id and display name; the rest (translation
+/// keys, description, icon) is skipped.
+pub fn decode_add_category(b: &[u8]) -> Res<(String, String)> {
+    let mut r = Reader::new(b);
+    Ok((r.utf(16)?, r.utf(16)?))
+}
+
 /// `voicechat:remove_state`.
 pub fn encode_remove_state(player: Uuid) -> Vec<u8> {
     player.as_bytes().to_vec()
@@ -378,13 +505,19 @@ pub enum Packet {
         player: Uuid,
         secret: [u8; SECRET_LEN],
     },
-    AuthenticateAck,
+    /// Version 21 adds a nonce, echoed in the connection check.
+    AuthenticateAck {
+        nonce: Option<[u8; NONCE_LEN]>,
+    },
     Ping {
         id: Uuid,
         timestamp: i64,
     },
     KeepAlive,
-    ConnectionCheck,
+    /// Version 21: the player and the ack's nonce.
+    ConnectionCheck {
+        check: Option<(Uuid, [u8; NONCE_LEN])>,
+    },
     ConnectionCheckAck,
 }
 
@@ -403,10 +536,10 @@ impl Packet {
             Self::GroupSound { .. } => 3,
             Self::LocationSound { .. } => 4,
             Self::Authenticate { .. } => 5,
-            Self::AuthenticateAck => 6,
+            Self::AuthenticateAck { .. } => 6,
             Self::Ping { .. } => 7,
             Self::KeepAlive => 8,
-            Self::ConnectionCheck => 9,
+            Self::ConnectionCheck { .. } => 9,
             Self::ConnectionCheckAck => 10,
         }
     }
@@ -482,10 +615,18 @@ impl Packet {
             Self::Ping { id, timestamp } => {
                 w.uuid(*id).i64(*timestamp);
             }
-            Self::AuthenticateAck
-            | Self::KeepAlive
-            | Self::ConnectionCheck
-            | Self::ConnectionCheckAck => {}
+            Self::AuthenticateAck { nonce } => {
+                if let Some(n) = nonce {
+                    w.0.extend_from_slice(n);
+                }
+            }
+            Self::ConnectionCheck { check } => {
+                if let Some((player, nonce)) = check {
+                    w.uuid(*player);
+                    w.0.extend_from_slice(nonce);
+                }
+            }
+            Self::KeepAlive | Self::ConnectionCheckAck => {}
         }
         w.0
     }
@@ -558,13 +699,28 @@ impl Packet {
                 player: r.uuid()?,
                 secret: r.take(SECRET_LEN)?.try_into().expect("length checked"),
             },
-            6 => Self::AuthenticateAck,
+            6 => Self::AuthenticateAck {
+                nonce: if r.remaining() >= NONCE_LEN {
+                    Some(r.take(NONCE_LEN)?.try_into().expect("length checked"))
+                } else {
+                    None
+                },
+            },
             7 => Self::Ping {
                 id: r.uuid()?,
                 timestamp: r.i64()?,
             },
             8 => Self::KeepAlive,
-            9 => Self::ConnectionCheck,
+            9 => Self::ConnectionCheck {
+                check: if r.remaining() >= 16 + NONCE_LEN {
+                    Some((
+                        r.uuid()?,
+                        r.take(NONCE_LEN)?.try_into().expect("length checked"),
+                    ))
+                } else {
+                    None
+                },
+            },
             10 => Self::ConnectionCheckAck,
             _ => return Err(DecodeError::Invalid("packet type")),
         })
@@ -683,13 +839,19 @@ mod tests {
                 player: u(5),
                 secret: [3; 16],
             },
-            Packet::AuthenticateAck,
+            Packet::AuthenticateAck { nonce: None },
+            Packet::AuthenticateAck {
+                nonce: Some([7; NONCE_LEN]),
+            },
             Packet::Ping {
                 id: u(6),
                 timestamp: 123_456_789,
             },
             Packet::KeepAlive,
-            Packet::ConnectionCheck,
+            Packet::ConnectionCheck { check: None },
+            Packet::ConnectionCheck {
+                check: Some((u(8), [5; NONCE_LEN])),
+            },
             Packet::ConnectionCheckAck,
         ];
         for p in all {
@@ -723,6 +885,7 @@ mod tests {
     fn secret_message_round_trip() {
         let m = SecretMsg {
             secret: [9; 16],
+            connection_id: None,
             server_port: 24454,
             player: u(10),
             codec: Codec::Audio,
@@ -736,8 +899,33 @@ mod tests {
         let b = m.encode();
         assert_eq!(&b[..16], &[9; 16]);
         assert_eq!(&b[16..20], &24454i32.to_be_bytes());
-        assert_eq!(SecretMsg::decode(&b), Ok(m));
+        assert_eq!(SecretMsg::decode(&b), Ok(m.clone()));
         assert_eq!(decode_request_secret(&encode_request_secret(20)), Ok(20));
+        let v21 = SecretMsg {
+            connection_id: Some(u(11)),
+            ..m
+        };
+        let b = v21.encode();
+        assert_eq!(&b[16..32], u(11).as_bytes());
+        assert_eq!(SecretMsg::decode_for(&b, 21), Ok(v21));
+    }
+
+    #[test]
+    fn groups_round_trip() {
+        let g = Group {
+            id: u(1),
+            name: "Base".into(),
+            has_password: true,
+            persistent: false,
+            hidden: false,
+            kind: 2,
+        };
+        assert_eq!(Group::decode(&g.encode()), Ok(g));
+        let mut w = Writer::new();
+        w.bool(true).uuid(u(9)).bool(false);
+        assert_eq!(decode_joined_group(&w.0), Ok((Some(u(9)), false)));
+        assert_eq!(decode_joined_group(&[0, 1]), Ok((None, true)));
+        assert_eq!(encode_client_state(true, false), vec![1, 0]);
     }
 
     #[test]

@@ -31,6 +31,10 @@ pub struct Config {
     pub codec: Codec,
     /// Sent to clients as `voice_host`; empty means "where you connected".
     pub voice_host: String,
+    /// Eternal: the SVC compatibility version spoken. From 21 the secret
+    /// carries a connection id, the ack a nonce, and a session only talks
+    /// once its connection check has echoed that nonce.
+    pub version: i32,
 }
 
 impl Default for Config {
@@ -41,6 +45,7 @@ impl Default for Config {
             keep_alive_ms: 1000,
             codec: Codec::Voip,
             voice_host: String::new(),
+            version: proto::COMPATIBILITY_VERSION,
         }
     }
 }
@@ -49,6 +54,9 @@ struct Peer {
     secret: [u8; SECRET_LEN],
     addr: Option<SocketAddr>,
     disabled: bool,
+    /// Version 21: the ack's nonce, and whether the check echoed it.
+    nonce: [u8; proto::NONCE_LEN],
+    checked: bool,
 }
 
 pub struct VoiceServer {
@@ -97,16 +105,26 @@ impl VoiceServer {
     pub fn register(&self, player: Uuid) -> SecretMsg {
         let mut secret = [0u8; SECRET_LEN];
         rand::rng().fill_bytes(&mut secret);
+        let mut nonce = [0u8; proto::NONCE_LEN];
+        rand::rng().fill_bytes(&mut nonce);
+        let v21 = self.cfg.version >= 21;
         self.peers.lock().expect("voice peers").insert(
             player,
             Peer {
                 secret,
                 addr: None,
                 disabled: false,
+                nonce,
+                checked: !v21,
             },
         );
         SecretMsg {
             secret,
+            connection_id: v21.then(|| {
+                let mut id = [0u8; 16];
+                rand::rng().fill_bytes(&mut id);
+                Uuid::from_bytes(id)
+            }),
             server_port: i32::from(self.port),
             player,
             codec: self.cfg.codec,
@@ -194,10 +212,15 @@ impl VoiceServer {
                 if claimed != player || offered != secret {
                     return;
                 }
-                if let Some(p) = self.peers.lock().expect("voice peers").get_mut(&player) {
-                    p.addr = Some(from);
-                }
-                self.reply(&secret, from, &Packet::AuthenticateAck);
+                let nonce = match self.peers.lock().expect("voice peers").get_mut(&player) {
+                    Some(p) => {
+                        p.addr = Some(from);
+                        p.nonce
+                    }
+                    None => return,
+                };
+                let nonce = (self.cfg.version >= 21).then_some(nonce);
+                self.reply(&secret, from, &Packet::AuthenticateAck { nonce });
             }
             Packet::KeepAlive => {
                 if let Some(p) = self.peers.lock().expect("voice peers").get_mut(&player)
@@ -206,7 +229,16 @@ impl VoiceServer {
                     p.addr = Some(from);
                 }
             }
-            Packet::ConnectionCheck => self.reply(&secret, from, &Packet::ConnectionCheckAck),
+            Packet::ConnectionCheck { check } => {
+                if let Some(p) = self.peers.lock().expect("voice peers").get_mut(&player)
+                    && (self.cfg.version < 21 || check == Some((player, p.nonce)))
+                {
+                    p.checked = true;
+                } else {
+                    return;
+                }
+                self.reply(&secret, from, &Packet::ConnectionCheckAck);
+            }
             Packet::Ping { id, timestamp } => {
                 self.reply(&secret, from, &Packet::Ping { id, timestamp });
             }
@@ -224,7 +256,7 @@ impl VoiceServer {
         let peers = self.peers.lock().expect("voice peers");
         // Only a session that authenticated from this address may talk.
         match peers.get(&from_player) {
-            Some(p) if p.addr == Some(from) && !p.disabled => {}
+            Some(p) if p.addr == Some(from) && !p.disabled && p.checked => {}
             _ => return,
         }
         for (&id, peer) in peers.iter() {
@@ -358,6 +390,57 @@ mod tests {
         assert!(collect(&b, 1).is_empty());
         server.set_disabled(bob, false);
         server.shutdown();
+    }
+
+    #[test]
+    fn version_21_session_checks_its_nonce_then_talks() {
+        let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut d = HashMap::new();
+        d.insert((alice, bob), 5.0);
+        let server = VoiceServer::start(
+            Config {
+                version: 21,
+                ..Config::default()
+            },
+            Arc::new(Line(d)),
+            "127.0.0.1:0".parse().unwrap(),
+        )
+        .unwrap();
+        let secret = server.register(alice);
+        assert!(secret.connection_id.is_some());
+        let b = connect(&server, bob);
+        let a = VoiceClient::connect(Params {
+            addr: SocketAddr::from(([127, 0, 0, 1], server.port())),
+            player: alice,
+            secret: secret.secret,
+            keep_alive_ms: 1000,
+        })
+        .unwrap();
+        assert_eq!(
+            a.events.recv_timeout(Duration::from_secs(5)),
+            Ok(Event::Connected)
+        );
+        // The check (sent at once, resent each second) unlocks the relay.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut tx = Transmitter::new(Codec::Voip, Gate::new(Activation::Voice, -50.0)).unwrap();
+        let mut src = SineSource::new(440.0, 0.5);
+        let mut heard = Vec::new();
+        while heard.is_empty() && Instant::now() < deadline {
+            let mut f = vec![0; FRAME_SAMPLES];
+            src.read(&mut f);
+            a.send(tx.step(&f, false, false, false).unwrap());
+            heard = collect_for(&b, Duration::from_millis(100));
+        }
+        assert!(!heard.is_empty(), "a checked version-21 session is relayed");
+        server.shutdown();
+    }
+
+    fn collect_for(client: &VoiceClient, wait: Duration) -> Vec<crate::client::Sound> {
+        let mut out = Vec::new();
+        while let Ok(Event::Sound(s)) = client.events.recv_timeout(wait) {
+            out.push(s);
+        }
+        out
     }
 
     #[test]

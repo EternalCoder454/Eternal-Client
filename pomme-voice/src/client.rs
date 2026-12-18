@@ -31,6 +31,10 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
+    /// Eternal: the audio stream: sequence numbers and the decoder belong
+    /// to it. A player's voice uses their id; add-ons (music, several sounds
+    /// at once) send other streams for the same sender.
+    pub channel: Uuid,
     pub sender: Uuid,
     pub seq: i64,
     pub data: Vec<u8>,
@@ -114,6 +118,10 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
     let started = Instant::now();
     let mut last_auth: Option<Instant> = None;
     let mut connected = false;
+    // Eternal: version 21's connection check, resent each second until the
+    // server acks it (SVC's client does the same).
+    let mut check: Option<Packet> = None;
+    let mut last_check = Instant::now();
     let mut last_keep_alive = Instant::now();
     let mut last_heard = Instant::now();
     let keep_alive = Duration::from_millis(u64::from(params.keep_alive_ms.clamp(200, 10_000)));
@@ -143,6 +151,12 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                 }));
             }
         } else {
+            if let Some(packet) = &check
+                && last_check.elapsed() >= AUTH_RETRY
+            {
+                last_check = Instant::now();
+                let _ = socket.send(&seal(packet));
+            }
             if last_keep_alive.elapsed() >= keep_alive {
                 last_keep_alive = Instant::now();
                 let _ = socket.send(&seal(&Packet::KeepAlive));
@@ -174,13 +188,25 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
         };
         last_heard = Instant::now();
         match packet {
-            Packet::AuthenticateAck if !connected => {
+            Packet::AuthenticateAck { nonce } if !connected => {
                 connected = true;
                 last_keep_alive = Instant::now();
-                let _ = socket.send(&seal(&Packet::ConnectionCheck));
+                let packet = Packet::ConnectionCheck {
+                    check: nonce.map(|n| (params.player, n)),
+                };
+                let _ = socket.send(&seal(&packet));
+                last_check = Instant::now();
+                check = Some(packet);
                 let _ = events.send(Event::Connected);
             }
+            Packet::ConnectionCheckAck => check = None,
+            // Eternal: the server's keep-alive is answered, as SVC's client
+            // does; ours on a timer alone let 21's server time us out.
+            Packet::KeepAlive => {
+                let _ = socket.send(&seal(&Packet::KeepAlive));
+            }
             Packet::PlayerSound {
+                channel,
                 sender,
                 data,
                 seq,
@@ -189,6 +215,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                 ..
             } => {
                 let _ = events.send(Event::Sound(Sound {
+                    channel,
                     sender,
                     seq,
                     data,
@@ -199,9 +226,14 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                 }));
             }
             Packet::GroupSound {
-                sender, data, seq, ..
+                channel,
+                sender,
+                data,
+                seq,
+                ..
             } => {
                 let _ = events.send(Event::Sound(Sound {
+                    channel,
                     sender,
                     seq,
                     data,
@@ -212,6 +244,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                 }));
             }
             Packet::LocationSound {
+                channel,
                 sender,
                 location,
                 data,
@@ -220,6 +253,7 @@ fn run(params: Params, socket: UdpSocket, cmds: Receiver<Cmd>, events: Sender<Ev
                 ..
             } => {
                 let _ = events.send(Event::Sound(Sound {
+                    channel,
                     sender,
                     seq,
                     data,

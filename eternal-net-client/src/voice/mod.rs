@@ -39,6 +39,8 @@ pub enum Status {
 #[derive(Clone, Debug, Default)]
 struct Target {
     host: String,
+    /// Eternal: the address the game connection reached.
+    ip: Option<std::net::IpAddr>,
 }
 
 pub struct Voice {
@@ -46,7 +48,18 @@ pub struct Voice {
     pub status: Status,
     target: Target,
     requested: bool,
+    /// Eternal: the SVC compatibility version asked for, newest first.
+    version: i32,
+    requested_at: Option<Instant>,
+    /// Eternal: set by the net thread when SVC says the version is wrong.
+    pub(crate) version_refused: bool,
     secret: Option<SecretMsg>,
+    /// Eternal: SVC groups the server lists, and the one joined.
+    pub groups: HashMap<Uuid, proto::Group>,
+    pub group: Option<Uuid>,
+    /// Eternal: audio categories add-ons register (id, name).
+    pub categories: HashMap<String, String>,
+    sent_muted: bool,
     session: Option<VoiceClient>,
     /// A session being resolved and connected on a thread.
     pending: Option<crossbeam_channel::Receiver<Result<VoiceClient, String>>>,
@@ -74,7 +87,14 @@ impl Default for Voice {
             status: Status::Unavailable,
             target: Target::default(),
             requested: false,
+            version: proto::COMPATIBILITY_VERSION_LATEST,
+            requested_at: None,
+            version_refused: false,
             secret: None,
+            groups: HashMap::new(),
+            group: None,
+            categories: HashMap::new(),
+            sent_muted: false,
             session: None,
             pending: None,
             bank: SpeakerBank::default(),
@@ -126,10 +146,12 @@ pub fn on_connect(transport: &crate::net::connection::Transport) {
     let target = match transport {
         crate::net::connection::Transport::Remote { server, .. } => Target {
             host: server.clone(),
+            ip: None,
         },
         crate::net::connection::Transport::Memory { .. }
         | crate::net::connection::Transport::Local { .. } => Target {
             host: "127.0.0.1".to_owned(),
+            ip: None,
         },
     };
     INBOX
@@ -137,6 +159,47 @@ pub fn on_connect(transport: &crate::net::connection::Transport) {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
     with(|v| v.reset(target));
+}
+
+/// Eternal: the server sent the client back to configuration: a proxy
+/// (Velocity, BungeeCord) moving the player to another server, or a server
+/// reconfiguring. Simple Voice Chat on the new server only answers a fresh
+/// secret request, so the voice session starts over at the same address,
+/// as SVC's own client does on every join.
+pub fn on_reconfigure() {
+    INBOX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
+    with(|v| {
+        let target = v.target.clone();
+        v.reset(target);
+    });
+}
+
+/// Eternal: the game connection's peer address, for a server whose voice
+/// host is empty (behind an SRV record the typed name points elsewhere).
+pub fn set_game_ip(ip: std::net::IpAddr) {
+    with(|v| v.target.ip = Some(ip));
+}
+
+/// Eternal: true for SVC's "incompatible version" line while the client
+/// can still fall back to an older version (it then asks again at once).
+pub fn on_system_chat(component: &eternal_input::chat_component::Component) -> bool {
+    let eternal_input::chat_component::Content::Translate { key, .. } = &component.content else {
+        return false;
+    };
+    if key != "message.voicechat.incompatible_version" {
+        return false;
+    }
+    with(|v| {
+        if v.version > proto::COMPATIBILITY_VERSION && v.secret.is_none() {
+            v.version_refused = true;
+            true
+        } else {
+            false
+        }
+    })
 }
 
 /// What `frame` needs from the game each frame.
@@ -155,6 +218,13 @@ impl Voice {
     fn reset(&mut self, target: Target) {
         self.target = target;
         self.requested = false;
+        self.version = proto::COMPATIBILITY_VERSION_LATEST;
+        self.requested_at = None;
+        self.version_refused = false;
+        self.groups.clear();
+        self.group = None;
+        self.categories.clear();
+        self.sent_muted = false;
         self.secret = None;
         self.session = None;
         self.pending = None;
@@ -238,10 +308,48 @@ impl Voice {
 
     fn handle_message(&mut self, chan: &str, data: &[u8]) {
         match chan {
-            channel::SECRET => match SecretMsg::decode(data) {
-                Ok(secret) => self.start_session(secret),
+            channel::SECRET => match SecretMsg::decode_for(data, self.version)
+                .or_else(|_| SecretMsg::decode(data))
+            {
+                // Eternal: one session: a server that accepts both versions
+                // answers both requests.
+                Ok(_) if self.pending.is_some() || self.session.is_some() => {}
+                Ok(secret) => {
+                    tracing::info!("voice chat: Simple Voice Chat, version {}", self.version);
+                    self.start_session(secret);
+                }
                 Err(e) => tracing::debug!("voice chat: bad secret message ({e})"),
             },
+            channel::ADD_GROUP => {
+                if let Ok(group) = proto::Group::decode(data) {
+                    self.groups.insert(group.id, group);
+                }
+            }
+            channel::REMOVE_GROUP => {
+                if let Ok(id) = proto::decode_remove_state(data) {
+                    self.groups.remove(&id);
+                }
+            }
+            channel::JOINED_GROUP => {
+                if let Ok((group, wrong_password)) = proto::decode_joined_group(data) {
+                    if wrong_password {
+                        tracing::info!("voice chat: wrong group password");
+                    }
+                    self.group = group;
+                }
+            }
+            channel::ADD_CATEGORY => {
+                if let Ok((id, name)) = proto::decode_add_category(data)
+                    && self.categories.len() < 256
+                {
+                    self.categories.insert(id, name);
+                }
+            }
+            channel::REMOVE_CATEGORY => {
+                if let Ok(id) = proto::Reader::new(data).utf(16) {
+                    self.categories.remove(&id);
+                }
+            }
             channel::STATE => {
                 if let Ok(state) = PlayerState::decode(data) {
                     self.states.insert(state.uuid, state);
@@ -286,7 +394,7 @@ impl Voice {
         if self.settings.deafened || !self.settings.enabled {
             return;
         }
-        let Some(decoded) = self.bank.on_sound(sound.sender, sound.seq, &sound.data) else {
+        let Some(decoded) = self.bank.on_sound(sound.channel, sound.seq, &sound.data) else {
             return;
         };
         if decoded.ended {
@@ -311,7 +419,7 @@ impl Voice {
             .or_else(|| self.secret.as_ref().map(|s| s.distance as f32))
             .unwrap_or(48.0);
         ctx.audio.play_voice(VoiceChunk {
-            key: sound.sender,
+            key: sound.channel,
             pcm: decoded.pcm,
             position,
             max_distance: range,
@@ -346,9 +454,29 @@ impl Voice {
                 ctx.sender
                     .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
                         id: channel::REQUEST_SECRET.into(),
-                        data: proto::encode_request_secret(proto::COMPATIBILITY_VERSION),
+                        data: proto::encode_request_secret(self.version),
                     });
+                self.requested_at = Some(Instant::now());
             }
+        }
+        // Eternal: a server on SVC's older version refuses the newest (it
+        // says so in chat) or stays silent; the request goes again with 20.
+        if self.settings.enabled
+            && self.secret.is_none()
+            && self.version > proto::COMPATIBILITY_VERSION
+            && (self.version_refused
+                || self
+                    .requested_at
+                    .is_some_and(|t| t.elapsed() > Duration::from_secs(4)))
+        {
+            self.version = proto::COMPATIBILITY_VERSION;
+            self.version_refused = false;
+            self.requested_at = Some(Instant::now());
+            ctx.sender
+                .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
+                    id: channel::REQUEST_SECRET.into(),
+                    data: proto::encode_request_secret(self.version),
+                });
         }
         if let Some(rx) = &self.pending
             && let Ok(result) = rx.try_recv()
@@ -384,15 +512,49 @@ impl Voice {
     }
 
     fn sync_deafen(&mut self, ctx: &FrameCtx) {
-        let on = self.status == Status::Connected && self.settings.deafened;
-        if self.status == Status::Connected && on != self.sent_disabled {
+        let connected = self.status == Status::Connected;
+        let on = connected && self.settings.deafened;
+        let muted = connected && self.settings.muted;
+        if connected && (on != self.sent_disabled || muted != self.sent_muted) {
             self.sent_disabled = on;
-            ctx.sender
-                .send(pomme_protocol::serverbound::GamePacket::CustomPayload {
+            self.sent_muted = muted;
+            // Eternal: version 21 reads `client_state` (muted and disabled),
+            // 20 `update_state`; each server ignores the other's channel.
+            let packet = if self.version >= 21 {
+                pomme_protocol::serverbound::GamePacket::CustomPayload {
+                    id: channel::CLIENT_STATE.into(),
+                    data: proto::encode_client_state(muted, on),
+                }
+            } else {
+                pomme_protocol::serverbound::GamePacket::CustomPayload {
                     id: channel::UPDATE_STATE.into(),
                     data: proto::encode_update_state(on),
-                });
+                }
+            };
+            ctx.sender.send(packet);
         }
+    }
+
+    /// Eternal: joins an SVC group (the server answers `joined_group`).
+    pub fn join_group(&self, sender: &PacketSender, group: Uuid, password: Option<&str>) {
+        sender.send(pomme_protocol::serverbound::GamePacket::CustomPayload {
+            id: channel::SET_GROUP.into(),
+            data: proto::encode_set_group(group, password),
+        });
+    }
+
+    pub fn leave_group(&self, sender: &PacketSender) {
+        sender.send(pomme_protocol::serverbound::GamePacket::CustomPayload {
+            id: channel::LEAVE_GROUP.into(),
+            data: Vec::new(),
+        });
+    }
+
+    pub fn create_group(&self, sender: &PacketSender, name: &str, password: Option<&str>) {
+        sender.send(pomme_protocol::serverbound::GamePacket::CustomPayload {
+            id: channel::CREATE_GROUP.into(),
+            data: proto::encode_create_group(name, password, 0),
+        });
     }
 
     fn play_loopback(&mut self, ctx: &FrameCtx) {
@@ -470,6 +632,18 @@ fn connect(target: &Target, secret: &SecretMsg) -> Result<VoiceClient, String> {
 /// SVC's `voice_host`: empty for the game server's own host, or a host with
 /// an optional port; the packet's port otherwise.
 fn resolve(target: &Target, secret: &SecretMsg) -> Option<SocketAddr> {
+    let voice_host = secret.voice_host.trim();
+    // Eternal: no voice host: the game's own address; a bare number is a
+    // port on it (SVC allows `voice_host=24455`).
+    let bare_port = voice_host.parse::<u16>().ok();
+    if voice_host.is_empty() || bare_port.is_some() {
+        let port = bare_port.unwrap_or(secret.server_port as u16);
+        if let Some(ip) = target.ip {
+            return Some(SocketAddr::new(ip, port));
+        }
+        let (host, _) = split_host(&target.host);
+        return (host.as_str(), port).to_socket_addrs().ok()?.next();
+    }
     let (host, port) = split_host(if secret.voice_host.is_empty() {
         &target.host
     } else {
@@ -636,6 +810,7 @@ mod tests {
     fn voice_host_chooses_the_address() {
         let secret = |host: &str, port: i32| SecretMsg {
             secret: [0; 16],
+            connection_id: None,
             server_port: port,
             player: Uuid::nil(),
             codec: pomme_voice::opus::Codec::Voip,
@@ -648,6 +823,7 @@ mod tests {
         };
         let target = Target {
             host: "127.0.0.1:25565".into(),
+            ip: None,
         };
         assert_eq!(
             resolve(&target, &secret("", 24454)),
@@ -656,6 +832,20 @@ mod tests {
         assert_eq!(
             resolve(&target, &secret("127.0.0.2:30000", 24454)),
             Some("127.0.0.2:30000".parse().unwrap())
+        );
+        assert_eq!(
+            resolve(&target, &secret("24455", 24454)),
+            Some("127.0.0.1:24455".parse().unwrap()),
+            "a bare port is a port on the game's host"
+        );
+        let behind_srv = Target {
+            host: "play.example.invalid".into(),
+            ip: Some("10.1.2.3".parse().unwrap()),
+        };
+        assert_eq!(
+            resolve(&behind_srv, &secret("", 24454)),
+            Some("10.1.2.3:24454".parse().unwrap()),
+            "an empty voice host uses the address the game reached"
         );
     }
 }

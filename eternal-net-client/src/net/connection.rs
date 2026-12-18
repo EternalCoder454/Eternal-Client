@@ -242,8 +242,14 @@ pub async fn connect_to_server(
             );
             let wire = wire?;
             select_block_protocol(&event_tx, wire);
+            let stream = stream?;
+            // Eternal: voice chat goes where the game went (after SRV and
+            // DNS), as SVC and Plasmo do with an empty voice host.
+            if let Ok(peer) = stream.peer_addr() {
+                crate::voice::set_game_ip(peer.ip());
+            }
             (
-                super::resolve::handshake(stream?, &server_addr, intent).await?,
+                super::resolve::handshake(stream, &server_addr, intent).await?,
                 wire,
             )
         }
@@ -1406,6 +1412,9 @@ async fn game_loop(
                     send_ordered(event_tx, NetworkEvent::DialogRegistry(next.dialogs.clone()));
                 }
                 configured = next;
+                // Eternal: back in play, maybe on another server behind a
+                // proxy: voice chat asks that server for its secret again.
+                crate::voice::on_reconfigure();
                 continue;
             }
             Some(Err(e)) => {

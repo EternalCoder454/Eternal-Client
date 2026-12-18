@@ -300,6 +300,11 @@ fn parse_system_chat(
     let component = read_component(raw, pos)?;
     let overlay = read_bool(raw, pos)?;
     ensure_end(raw, *pos, "system_chat")?;
+    // Eternal: Simple Voice Chat's answer to a version it doesn't speak;
+    // voice chat retries with the older one, so the line isn't shown.
+    if !overlay && crate::voice::on_system_chat(&component) {
+        return Ok(());
+    }
     if overlay {
         send_action_bar(event_tx, &component);
     } else {
