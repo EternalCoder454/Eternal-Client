@@ -3,3 +3,5 @@
 - **Play works offline:** if your sign-in needs refreshing but Microsoft can't be reached (no internet, a timeout, a Wi-Fi login page), the game now starts with your saved account, as the official launcher's offline mode does; singleplayer works, and servers that need a fresh sign-in refuse it themselves. Only a sign-in Microsoft actually rejects asks you to sign in again.
 - **The launcher can't hang on a stalled connection:** downloads, the update check and sign-in now time out instead of freezing the progress bar forever.
 - **Installs past antivirus scans on Windows:** the first install and updates now wait up to about 5 seconds for an antivirus (such as Windows Defender) to finish scanning a freshly downloaded file, instead of failing with "Access is denied".
+- **Singleplayer's Java download is safer:** an interrupted download or unpack no longer leaves a broken Java that every later server start fails on, musl-based Linux (Alpine) gets the right Java, and checking Java's version no longer flashes a console window on Windows.
+- **No update loop when starting the game program directly** (for example from a taskbar pin) or after renaming it.

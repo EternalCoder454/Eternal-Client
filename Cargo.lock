@@ -2009,6 +2009,7 @@ version = "0.1.0"
 dependencies = [
  "eternal-http",
  "eternal-modrinth",
+ "pomme-dirs",
  "reqwest",
  "serde",
  "serde_json",

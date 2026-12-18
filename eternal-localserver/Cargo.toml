@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 description = "Singleplayer on a downloaded server (Fabric, Paper, Pumpkin) run as its own process, with the Java it needs"
 
 [dependencies]
+pomme-dirs = { path = "../pomme-dirs" }
 eternal-http = { path = "../eternal-http" }
 eternal-modrinth = { path = "../eternal-modrinth" }
 reqwest = { workspace = true, features = ["blocking"] }

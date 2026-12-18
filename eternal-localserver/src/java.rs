@@ -87,7 +87,16 @@ fn find_in(dir: &Path) -> Option<PathBuf> {
 
 /// The major version `java -version` reports.
 pub fn version_of(java: &Path) -> Option<u32> {
-    let out = Command::new(java).arg("-version").output().ok()?;
+    let mut command = Command::new(java);
+    command.arg("-version");
+    // Eternal: no console window flashing up on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = command.output().ok()?;
     parse_major(&String::from_utf8_lossy(&out.stderr))
 }
 
@@ -124,6 +133,8 @@ struct Package {
 fn adoptium_url(major: u32, os: &str, arch: &str) -> Option<String> {
     let os = match os {
         "linux" => "linux",
+        // Eternal: musl's C library, which a glibc Java can't start on.
+        "alpine-linux" => "alpine-linux",
         "windows" => "windows",
         "macos" => "mac",
         _ => return None,
@@ -143,7 +154,12 @@ fn download_temurin(
     major: u32,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
-    let url = adoptium_url(major, std::env::consts::OS, std::env::consts::ARCH)
+    let os = if std::env::consts::OS == "linux" && musl_system() {
+        "alpine-linux"
+    } else {
+        std::env::consts::OS
+    };
+    let url = adoptium_url(major, os, std::env::consts::ARCH)
         .ok_or("Adoptium has no Java for this system")?;
     let assets: Vec<Asset> = get_json(&url)?;
     let package = &assets
@@ -158,17 +174,21 @@ fn download_temurin(
     });
     let sha = package.checksum.as_ref().map(|s| format!("sha256:{s}"));
     download(&package.link, &archive, sha.as_deref(), progress)?;
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Eternal: unpacked beside it and renamed in whole: a game closed
+    // part-way left `bin/java` without its libraries, which `find_in`
+    // then accepted for good and every server start failed.
+    let part = dir.with_extension("part");
+    let _ = std::fs::remove_dir_all(&part);
+    std::fs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
     let result = if package.name.ends_with(".zip") {
-        unzip(&archive, dir)
+        unzip(&archive, &part)
     } else {
         // Every system Temurin ships a .tar.gz for has `tar`.
         let status = Command::new("tar")
             .arg("-xzf")
             .arg(&archive)
             .arg("-C")
-            .arg(dir)
+            .arg(&part)
             .status()
             .map_err(|e| format!("tar: {e}"))?;
         if status.success() {
@@ -179,6 +199,28 @@ fn download_temurin(
     };
     let _ = std::fs::remove_file(&archive);
     result
+        .and_then(|()| {
+            let _ = std::fs::remove_dir_all(dir);
+            pomme_dirs::rename_retrying(&part, dir).map_err(|e| format!("{}: {e}", dir.display()))
+        })
+        .inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&part);
+        })
+}
+
+/// Eternal: whether this Linux runs on musl (Alpine and others), by its
+/// dynamic loader's name.
+fn musl_system() -> bool {
+    std::fs::read_dir("/lib")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with("ld-musl-"))
+        })
 }
 
 fn unzip(archive: &Path, dir: &Path) -> Result<(), String> {
@@ -231,6 +273,11 @@ mod tests {
                 .contains("os=mac")
         );
         assert!(adoptium_url(25, "freebsd", "x86_64").is_none());
+        assert!(
+            adoptium_url(25, "alpine-linux", "x86_64")
+                .unwrap()
+                .contains("os=alpine-linux")
+        );
         let assets: Vec<Asset> = serde_json::from_str(
             r#"[{"binary":{"package":{"link":"https://x/OpenJDK25U-jre.tar.gz","checksum":"ab","name":"OpenJDK25U-jre.tar.gz"}},"release_name":"jdk-25+36"}]"#,
         )
