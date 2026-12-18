@@ -20,3 +20,4 @@
 - **First start:** a failed download now says why (wrong date and time, full disk, a blocked folder, or the connection) instead of always blaming the connection.
 - **Updates** no longer delete your own `.old` files when the game was unpacked into a shared folder like Downloads.
 - **Saved accounts** (Linux without a keyring, or several accounts on Windows): a damaged account file is copied aside instead of being overwritten at the next sign-in, and saving retries while an antivirus scans it.
+- **Two windows from the same folder:** the second one no longer saves its old copy of the server list and settings over the first window's, and only the first checks for updates.

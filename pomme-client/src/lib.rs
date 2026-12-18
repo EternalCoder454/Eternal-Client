@@ -200,6 +200,14 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     }
     if extras.instance.is_some() {
         eternal_client_services::disk_writer::set_read_only();
+    } else if !logging::is_primary_instance() {
+        // Eternal: a second window on the same folder read the server list
+        // and settings once and saved them over the first window's changes;
+        // it now leaves the files to the first, as `--instance` does.
+        tracing::warn!(
+            "Another Eternal Client is running from this folder; this one won't save settings or servers"
+        );
+        eternal_client_services::disk_writer::set_read_only();
     }
     if extras.mute {
         ui::menu::mute_this_run();
@@ -288,7 +296,8 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         winit::dpi::LogicalSize::new(args.width, args.height),
     )
     .with_chunk_bench(args.chunk_bench);
-    if check_for_update {
+    // Eternal: one window updates; two replaced the same files at once.
+    if check_for_update && logging::is_primary_instance() {
         app.check_for_update();
     }
     if !args.no_plugins && args.chunk_bench.is_none() {
