@@ -168,13 +168,73 @@ pub fn try_restore(store: &dyn SecretStore, uuid: &str) -> Option<AuthAccount> {
         .find(|a| a.uuid == uuid && a.expires_at > unix_now())
 }
 
+/// A fresh token for `uuid`. Eternal: when Microsoft can't be reached
+/// (offline, a timeout, its servers failing, a captive portal's page), the
+/// stored account comes back as it is, as the vanilla launcher's offline
+/// mode plays with the cached profile: singleplayer works, and a server
+/// refuses the stale session itself. Only a refusal (a revoked or expired
+/// sign-in) gives `None`, for the player to sign in again.
 pub async fn try_refresh(
     http: &reqwest::Client,
     store: &dyn SecretStore,
     uuid: &str,
 ) -> Option<AuthAccount> {
     let refresh_token = refresh_tokens(store).remove(uuid)?;
-    refresh_msa_token(http, store, &refresh_token).await.ok()
+    match post_refresh(http, TOKEN_URL, &refresh_token).await {
+        Ok(msa) => finish_msa_exchange(http, store, &msa).await.ok(),
+        Err(Refresh::Unreachable(why)) => {
+            let stored = get_all_accounts(store)
+                .into_iter()
+                .find(|a| a.uuid == uuid)?;
+            tracing::warn!("Couldn't refresh the sign-in ({why}); playing offline with it");
+            Some(stored)
+        }
+        Err(Refresh::Refused(why)) => {
+            tracing::warn!("The sign-in was refused: {why}");
+            None
+        }
+    }
+}
+
+/// Eternal: why a token refresh failed.
+#[derive(Debug, PartialEq)]
+enum Refresh {
+    /// No answer from Microsoft, or none that is theirs.
+    Unreachable(String),
+    /// Microsoft answered no.
+    Refused(String),
+}
+
+/// Exchanges `refresh_token` at `url` for a new Microsoft token.
+async fn post_refresh(
+    http: &reqwest::Client,
+    url: &str,
+    refresh_token: &str,
+) -> Result<MsaTokenResponse, Refresh> {
+    let response = http
+        .post(url)
+        .form(&[
+            ("client_id", CLIENT_ID),
+            ("refresh_token", refresh_token),
+            ("grant_type", "refresh_token"),
+            ("scope", SCOPE),
+        ])
+        .send()
+        .await
+        .map_err(|e| Refresh::Unreachable(crate::error_chain(e)))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|e| Refresh::Unreachable(crate::error_chain(e)))?;
+    if status.is_server_error() {
+        return Err(Refresh::Unreachable(format!("HTTP {status}")));
+    }
+    if status.is_client_error() {
+        return Err(Refresh::Refused(format!("HTTP {status}: {body}")));
+    }
+    // A 200 that isn't Microsoft's JSON is a portal or proxy in between.
+    serde_json::from_str(&body).map_err(|e| Refresh::Unreachable(format!("not a token: {e}")))
 }
 
 pub async fn try_restore_or_refresh(
@@ -207,28 +267,6 @@ fn save_account(store: &dyn SecretStore, account: &AuthAccount, refresh_token: O
         tokens.insert(account.uuid.clone(), token.to_owned());
         write_json(store, REFRESH_KEY, &tokens);
     }
-}
-
-async fn refresh_msa_token(
-    http: &reqwest::Client,
-    store: &dyn SecretStore,
-    refresh_token: &str,
-) -> Result<AuthAccount, AuthError> {
-    let msa: MsaTokenResponse = http
-        .post(TOKEN_URL)
-        .form(&[
-            ("client_id", CLIENT_ID),
-            ("refresh_token", refresh_token),
-            ("grant_type", "refresh_token"),
-            ("scope", SCOPE),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Refresh failed: {}", crate::error_chain(e)))?
-        .json()
-        .await
-        .map_err(|e| format!("Refresh parse failed: {}", crate::error_chain(e)))?;
-    finish_msa_exchange(http, store, &msa).await
 }
 
 /// Exchanges a fresh Microsoft token for a Minecraft account and stores it.
@@ -367,6 +405,58 @@ mod tests {
     use super::{
         AuthAccount, FileStore, get_all_accounts, remove_account, save_account, xsts_error,
     };
+
+    /// Answers one request with `reply` on a local port, returning its URL.
+    async fn one_reply(reply: &'static str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/token", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let _ = socket.write_all(reply.as_bytes()).await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_refresh_tells_offline_from_refused() {
+        use super::{Refresh, post_refresh};
+        let http = reqwest::Client::new();
+        let refused = one_reply(
+            "HTTP/1.1 400 Bad Request\r\nContent-Length: 25\r\nConnection: close\r\n\r\n{\"error\":\"invalid_grant\"}",
+        )
+        .await;
+        assert!(matches!(
+            post_refresh(&http, &refused, "t").await,
+            Err(Refresh::Refused(_))
+        ));
+        let failing = one_reply(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(matches!(
+            post_refresh(&http, &failing, "t").await,
+            Err(Refresh::Unreachable(_))
+        ));
+        let portal = one_reply(
+            "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\n<html></html>",
+        )
+        .await;
+        assert!(matches!(
+            post_refresh(&http, &portal, "t").await,
+            Err(Refresh::Unreachable(_))
+        ));
+        // Nothing listening: the port of a listener just closed.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/token", closed.local_addr().unwrap());
+        drop(closed);
+        assert!(matches!(
+            post_refresh(&http, &url, "t").await,
+            Err(Refresh::Unreachable(_))
+        ));
+    }
 
     #[test]
     fn xsts_errors_read_as_reasons() {

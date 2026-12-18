@@ -36,9 +36,15 @@ pub fn takes_releases() -> bool {
     build_in(&staged_dir()).is_none_or(|b| is_release_id(&b.build))
 }
 
+/// Eternal: timeouts as the game's own client has (`eternal-http`): a
+/// stalled connection (Wi-Fi dropping, a laptop waking) hung the install's
+/// progress or the release check forever. Reads reset the timer, so a slow
+/// download still finishes.
 fn http() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent("eternal-client")
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())
 }
