@@ -924,10 +924,10 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
                 {
                     return None;
                 }
-                let family = pd
-                    .get_queue_family_properties()
-                    .iter()
-                    .position(|f| f.queue_flags.contains(vk::QueueFlags::Graphics))?;
+                let family = pd.get_queue_family_properties().iter().position(|f| {
+                    f.queue_flags
+                        .contains(vk::QueueFlags::Graphics | vk::QueueFlags::Compute)
+                })?;
                 Some((pd, family as u32))
             })
             .ok_or("no GPU with Vulkan 1.2 and a swapchain (Dozen: on a real GPU)")?;
@@ -1098,30 +1098,23 @@ fn supports_present_wait(device: &vk::PhysicalDevice) -> bool {
 
 fn find_queue_families(device: &vk::PhysicalDevice, surface: vk::SurfaceKHR) -> Option<(u32, u32)> {
     let families = device.get_queue_family_properties();
-
-    let mut graphics = None;
-    let mut present = None;
-
-    for (i, family) in families.iter().enumerate() {
-        let i = i as u32;
-
-        if family.queue_flags.contains(vk::QueueFlags::Graphics) {
-            graphics = Some(i);
-        }
-
-        if device.get_surface_support(i, surface).unwrap_or(false) {
-            present = Some(i);
-        }
-
-        if graphics.is_some() && present.is_some() {
-            break;
-        }
+    // Eternal: the frame submits compute work (culling, shader pack compute)
+    // to the graphics queue, so that family must run compute too.
+    let draws =
+        |flags: vk::QueueFlags| flags.contains(vk::QueueFlags::Graphics | vk::QueueFlags::Compute);
+    let presents = |i: usize| {
+        device
+            .get_surface_support(i as u32, surface)
+            .unwrap_or(false)
+    };
+    // Eternal: one family that both draws and presents first, which spares
+    // sharing every swapchain image between two.
+    if let Some(i) = (0..families.len()).find(|&i| draws(families[i].queue_flags) && presents(i)) {
+        return Some((i as u32, i as u32));
     }
-
-    match (graphics, present) {
-        (Some(g), Some(p)) => Some((g, p)),
-        _ => None,
-    }
+    let graphics = families.iter().position(|f| draws(f.queue_flags))?;
+    let present = (0..families.len()).find(|&i| presents(i))?;
+    Some((graphics as u32, present as u32))
 }
 
 #[cfg(debug_assertions)]
