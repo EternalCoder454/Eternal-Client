@@ -319,7 +319,6 @@ impl Renderer {
             pack_drew_cracks: false,
             pack_drew_outline: false,
             pack_drew_clouds: false,
-            world_text_scratch: WorldTextVertices::default(),
             held_memo: Default::default(),
             dynamic_lights: Default::default(),
             sign_layouts: Default::default(),

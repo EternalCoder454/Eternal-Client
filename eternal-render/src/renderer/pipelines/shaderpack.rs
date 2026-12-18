@@ -1620,7 +1620,7 @@ impl PackRenderer {
         let particle_buffers = [ParticleVertex::BUFFER];
         let line_buffers = [super::block_outline::LINE_VERTEX_BUFFER];
         let cloud_buffers = [super::clouds::CLOUD_FACE_BUFFER];
-        let text_buffers = [super::world_text::WorldTextVertex::BUFFER];
+        let text_buffers = [super::world_text::WorldTextQuad::BUFFER];
         let vertex_buffers: &[rhi::VertexBufferLayout] = match geometry.map(PackGeometry::drawn) {
             Some(PackGeometry::SkyBasic | PackGeometry::SkyTextured) => &sky_buffers,
             Some(PackGeometry::Terrain | PackGeometry::Water) => &CHUNK_VERTEX_BUFFERS,

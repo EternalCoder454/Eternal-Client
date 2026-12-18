@@ -58,8 +58,8 @@ pub enum Geometry {
     /// Eternal: vanilla's cloud faces, one instance each, expanded to quads
     /// eye-relative, at Iris's `CLOUDS` stage.
     Clouds,
-    /// Eternal: name tags and other world text (`WorldTextVertex`): quads
-    /// anchor-relative, sampling one font page.
+    /// Eternal: name tags and other world text (`WorldTextQuad`): quads,
+    /// one an instance, anchor-relative, sampling one font page.
     Text,
     /// Eternal: distant terrain's 8-byte quads (`distant.vert`), for a
     /// pack's `dh_terrain` and `dh_water`: each face in its average colour,
@@ -677,21 +677,54 @@ layout(location = 3) in float pomme_in_light;
 ";
 
 // Vanilla's particle format carries no normal.
-/// Eternal: world text's vertices: colour in 16-bit channels, and `flags`
-/// holding the light as `sky << 4 | block` in bits 18..26, bit 26 unlit.
+/// Eternal: world text's quads, one an instance (`WorldTextQuad`): colour in
+/// 16-bit channels, and `flags` holding the light as `sky << 4 | block` in
+/// bits 18..26, bit 26 unlit, bit 28 a quad with its corners given.
 const TEXT_INPUTS: &str = "
-layout(location = 0) in vec3 pomme_in_position;
-layout(location = 1) in vec2 pomme_in_tex_coords;
-layout(location = 2) in vec2 pomme_in_color_rg;
-layout(location = 3) in vec2 pomme_in_color_ba;
-layout(location = 4) in uint pomme_in_flags;
+layout(location = 0) in vec3 pomme_in_corner;
+layout(location = 1) in vec3 pomme_in_across;
+layout(location = 2) in vec3 pomme_in_down;
+layout(location = 3) in vec4 pomme_in_uv_rect;
+layout(location = 4) in vec2 pomme_in_color_rg;
+layout(location = 5) in vec2 pomme_in_color_ba;
+layout(location = 6) in uint pomme_in_flags;
 ";
+/// Eternal: the quad's corner (0..3, by the index buffer) placed as
+/// `world_text.glsl` places it, the additions in the CPU's order.
 const TEXT_SETUP: &str = "
-    pomme_Vertex = vec4(pomme_in_position, 1.0);
+    int pomme_text_corner = int(gl_VertexIndex) & 3;
+    vec3 pomme_text_position;
+    vec2 pomme_text_uv;
+    if ((pomme_in_flags & (1u << 28)) != 0u) {
+        if (pomme_text_corner == 0) {
+            pomme_text_position = pomme_in_corner;
+        } else if (pomme_text_corner == 1) {
+            pomme_text_position = pomme_in_across;
+        } else if (pomme_text_corner == 2) {
+            pomme_text_position = pomme_in_uv_rect.xyz;
+        } else {
+            pomme_text_position = pomme_in_down;
+        }
+        pomme_text_uv = vec2(0.0, 0.0);
+    } else {
+        if (pomme_text_corner == 0) {
+            pomme_text_position = pomme_in_corner;
+        } else if (pomme_text_corner == 1) {
+            pomme_text_position = pomme_in_corner + pomme_in_across;
+        } else if (pomme_text_corner == 2) {
+            pomme_text_position = (pomme_in_corner + pomme_in_across) + pomme_in_down;
+        } else {
+            pomme_text_position = pomme_in_corner + pomme_in_down;
+        }
+        pomme_text_uv = vec2(
+            (pomme_text_corner == 1 || pomme_text_corner == 2) ? pomme_in_uv_rect.z : pomme_in_uv_rect.x,
+            pomme_text_corner >= 2 ? pomme_in_uv_rect.w : pomme_in_uv_rect.y);
+    }
+    pomme_Vertex = vec4(pomme_text_position, 1.0);
     // Eternal: text faces whoever reads it, so its normal points at the eye.
-    pomme_Normal = normalize(pomme_eye.xyz - pomme_in_position);
+    pomme_Normal = normalize(pomme_eye.xyz - pomme_text_position);
     pomme_Color = vec4(pomme_in_color_rg, pomme_in_color_ba);
-    pomme_MultiTexCoord0 = vec4(pomme_in_tex_coords, 0.0, 1.0);
+    pomme_MultiTexCoord0 = vec4(pomme_text_uv, 0.0, 1.0);
     uint pomme_light_bits = (pomme_in_flags >> 18) & 0xFFu;
     pomme_MultiTexCoord1 = (pomme_in_flags & (1u << 26)) != 0u
         ? vec4(240.0, 240.0, 0.0, 1.0)

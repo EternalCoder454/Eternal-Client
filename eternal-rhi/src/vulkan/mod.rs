@@ -612,6 +612,14 @@ impl Buffer {
         self.mapped_mut()[offset..offset + data.len()].copy_from_slice(data);
     }
 
+    /// Eternal: a host buffer's mapped bytes, the size it was made with, for
+    /// data built in place rather than built elsewhere and copied in by
+    /// [`Self::write`]. Host memory is coherent, so nothing is flushed.
+    pub fn mapped_bytes_mut(&mut self) -> &mut [u8] {
+        let size = self.size as usize;
+        &mut self.mapped_mut()[..size]
+    }
+
     /// Zeroes a whole host-mapped buffer.
     pub fn zero(&mut self) {
         self.mapped_mut().fill(0);

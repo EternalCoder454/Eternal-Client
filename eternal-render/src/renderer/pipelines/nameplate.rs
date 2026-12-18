@@ -4,8 +4,8 @@ use eternal_text::text::{TextSpan, font_spans};
 use glam::DVec3;
 
 use crate::renderer::pipelines::world_text::{
-    LocalQuad, MAX_WORLD_TEXT_VERTS, SHARED_TAG_BIT, TextPlane, WorldTextVertices, light_flags,
-    pack_color, place_quads, push_quad,
+    LocalQuad, MAX_WORLD_TEXT_QUADS, QuadList, SHARED_TAG_BIT, TextPlane, WorldTextQuads,
+    light_flags, pack_color, place_quads, push_plain_quad,
 };
 
 pub const NAME_TAG_SCALE: f32 = 0.025;
@@ -25,7 +25,7 @@ pub struct NameplateRenderInfo {
 /// A see-through tag's dimmed copy with its backdrop, drawn over terrain,
 /// then the depth-tested text.
 pub fn push_nameplates(
-    verts: &mut WorldTextVertices,
+    verts: &mut WorldTextQuads<'_>,
     camera: &crate::renderer::camera::Camera,
     camera_render_pos: DVec3,
     anchor: DVec3,
@@ -46,7 +46,9 @@ pub fn push_nameplates(
     LAYOUTS.with_borrow_mut(|layouts| {
         layouts.begin(glyph_map.id);
         for plate in nameplates {
-            if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
+            // Eternal: room for a 32-glyph tag, kept as when it was 128
+            // vertices.
+            if verts.len() + 32 > MAX_WORLD_TEXT_QUADS {
                 break;
             }
             let to_cam = (camera_render_pos - plate.position).as_vec3();
@@ -73,25 +75,17 @@ pub fn push_nameplates(
             let emissive = LightLevels::new(plate.light.sky(), plate.light.block().max(2)).lane();
 
             // `Font`'s background: one pixel around the text, a line high.
-            let push_bg = |verts: &mut Vec<_>, alpha: f32| {
+            let push_bg = |verts: &mut QuadList<'_>, alpha: f32| {
                 let corners = [
                     at(start_x - 1.0, -1.0) + away,
                     at(start_x + text_w + 1.0, -1.0) + away,
                     at(start_x + text_w + 1.0, 9.0) + away,
                     at(start_x - 1.0, 9.0) + away,
                 ];
-                push_quad(
-                    verts,
-                    corners,
-                    [0.0; 4],
-                    0.0,
-                    -1.0,
-                    [0.0, 0.0, 0.0, alpha],
-                    light,
-                );
+                push_plain_quad(verts, corners, [0.0, 0.0, 0.0, alpha], light);
             };
             // The text at full or half alpha, its flags with `flags`.
-            let push_text = |verts: &mut Vec<_>, half: bool, flags: u32| {
+            let push_text = |verts: &mut QuadList<'_>, half: bool, flags: u32| {
                 place_quads(verts, &plane, &layout.glyphs, flags, |glyph| {
                     (glyph.quad, if half { glyph.half } else { glyph.color })
                 });

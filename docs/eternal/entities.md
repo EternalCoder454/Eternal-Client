@@ -176,11 +176,14 @@ need the user's packs unzipped as the git-ignored fixtures
     looked up three times and placed twice. Both passes' vertices now go
     straight into the GPU buffer instead of being copied into one list
     first.
-  - World text (`world_text.rs`): each letter is 4 vertices drawn through
-    a fixed index list, where it was 6 vertices; the same triangles in the
-    same order, a third less to write and upload. The lists are kept
-    between frames, where they were built from empty and grew, copying
-    themselves, to megabytes each frame.
+  - World text (`world_text.rs`): each letter is one 64-byte quad instance
+    (a corner, its two edges, the UV rectangle, colour and flags) that the
+    vertex shader, and a shader pack's text prelude, expands to its four
+    corners with the same float additions the CPU made; it was four 32-byte
+    vertices. The three lists (see-through, shared, depth-tested) are
+    written straight into the frame's mapped buffer, each in its own region,
+    where they were built in `Vec`s and copied in; each pass draws its two
+    lists with a draw each. Backdrops carry their four corners as given.
   - Signs (`sign_text.rs` `SignLayouts`): each sign face's lines are wrapped
     and measured once and kept, and laid out again only when its text or
     block changes, where every line of every sign was each frame.

@@ -8,7 +8,7 @@ use eternal_text::text::{TextSpan, font_spans};
 use glam::{Mat4, Vec3};
 
 use crate::renderer::pipelines::world_text::{
-    LocalQuad, TextPlane, WorldTextVertices, light_flags, pack_channel, place_quads, push_quad,
+    LocalQuad, TextPlane, WorldTextQuads, light_flags, pack_channel, place_quads, push_plain_quad,
     spans_advance, spans_width,
 };
 
@@ -66,7 +66,7 @@ fn split_lines(
 // TODO: the depth-tested pass lacks `TEXT_POLYGON_OFFSET`'s depth write and
 // bias, and the distance sort of translucent submits.
 pub fn push_text_displays(
-    verts: &mut WorldTextVertices,
+    verts: &mut WorldTextQuads<'_>,
     camera: Vec3,
     glyph_map: &GlyphMap,
     displays: &[TextDisplayRenderInfo],
@@ -118,7 +118,7 @@ pub fn push_text_displays(
                 let argb = display.background;
                 let channel = |shift: u32| ((argb >> shift) & 0xFF) as f32 / 255.0;
                 let corner = at(BACKGROUND_DEPTH);
-                push_quad(
+                push_plain_quad(
                     list,
                     [
                         corner(-1.0, -1.0),
@@ -126,9 +126,6 @@ pub fn push_text_displays(
                         corner(width, height),
                         corner(-1.0, height),
                     ],
-                    [0.0; 4],
-                    0.0,
-                    -1.0,
                     [channel(16), channel(8), channel(0), channel(24)],
                     light,
                 );

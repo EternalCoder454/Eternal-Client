@@ -12,36 +12,81 @@ use crate::renderer::camera::CameraUniform;
 use crate::renderer::pipelines::lightmap::Lightmap;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
-pub const MAX_WORLD_TEXT_VERTS: usize = 65536;
-
-/// Eternal: a quad's vertices, its corners; [`QUAD_INDICES`] makes them its
-/// two triangles. Six vertices a quad, as these were, wrote half again the
-/// bytes, every frame.
-const QUAD_VERTS: usize = 4;
+/// Eternal: the most quads a frame's text keeps, each list and all three
+/// together: what 65,536 vertices held at four a quad.
+pub const MAX_WORLD_TEXT_QUADS: usize = 16384;
 
 /// The two triangles of each quad, over its corners: 0, 1, 3 and 1, 2, 3.
+/// One instance a quad, so these are the whole index buffer.
 const QUAD_INDICES: [u32; 6] = [0, 1, 3, 1, 2, 3];
 
-/// Eternal: 32 bytes, where the layer, texture select, colour and light lane
-/// were 48 as floats; written to the GPU every frame, text was 1.4 MB of
-/// them in a busy hub.
+/// Eternal: one quad, which the vertex shader expands to its four corners,
+/// where four 32-byte vertices were written, and copied again into the
+/// GPU's buffer: a busy hub's text was 1 MB of them built and 1 MB copied
+/// a frame. 64 bytes; the UVs stay floats so they are the glyph's own.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct WorldTextVertex {
-    pub position: [f32; 3],
-    pub uv: [f32; 2],
+pub struct WorldTextQuad {
+    /// The top-left corner (corner 0).
+    pub corner: [f32; 3],
+    /// Corner 1 less corner 0; corner 1 itself under [`EXPLICIT_BIT`].
+    pub across: [f32; 3],
+    /// Corner 3 less corner 0; corner 3 itself under [`EXPLICIT_BIT`].
+    pub down: [f32; 3],
+    /// `[u0, v0, u1, v1]`; under [`EXPLICIT_BIT`], corner 2 and a zero.
+    pub uv: [f32; 4],
     /// The colour as four 16-bit unorm channels, finer than the 8 bits it
     /// is drawn in.
     pub color: [u16; 4],
     /// Atlas layer in bits 0..16, texture select in 16..18 (see
-    /// [`pack_flags`]), light in 18..26 as `sky << 4 | block`, and bit 26
-    /// for an unlit lane.
+    /// [`pack_flags`]), light in 18..26 as `sky << 4 | block`, bit 26 for an
+    /// unlit lane, then [`SHARED_TAG_BIT`] and [`EXPLICIT_BIT`].
     pub flags: u32,
 }
 
-impl WorldTextVertex {
-    pub const BUFFER: rhi::VertexBufferLayout<'static> =
-        rhi::vertex_buffer!(Self, [Float32x3, Float32x2, Unorm16x2, Unorm16x2, Uint32]);
+/// Eternal: the quads' attributes, one set an instance.
+const QUAD_ATTRIBUTES: [rhi::VertexAttribute; 7] = rhi::packed_attributes(
+    0,
+    [
+        rhi::VertexFormat::Float32x3,
+        rhi::VertexFormat::Float32x3,
+        rhi::VertexFormat::Float32x3,
+        rhi::VertexFormat::Float32x4,
+        rhi::VertexFormat::Unorm16x2,
+        rhi::VertexFormat::Unorm16x2,
+        rhi::VertexFormat::Uint32,
+    ],
+);
+
+impl WorldTextQuad {
+    /// Eternal: one quad an instance; a shader pack's text program reads
+    /// the same.
+    pub const BUFFER: rhi::VertexBufferLayout<'static> = rhi::VertexBufferLayout {
+        stride: std::mem::size_of::<Self>() as u32,
+        step_mode: rhi::VertexStepMode::Instance,
+        attributes: &QUAD_ATTRIBUTES,
+    };
+
+    /// Eternal: the quad's corners and their UVs, as `world_text.glsl`
+    /// expands them: the same float additions in the same order.
+    pub fn corners(&self) -> [([f32; 3], [f32; 2]); 4] {
+        let [u0, v0, u1, v1] = self.uv;
+        let (corner, across, down) = (
+            Vec3::from(self.corner),
+            Vec3::from(self.across),
+            Vec3::from(self.down),
+        );
+        if self.flags & EXPLICIT_BIT != 0 {
+            let third = Vec3::new(u0, v0, u1);
+            return [corner, across, third, down].map(|p| (<[f32; 3]>::from(p), [0.0; 2]));
+        }
+        [
+            (corner.into(), [u0, v0]),
+            ((corner + across).into(), [u1, v0]),
+            ((corner + across + down).into(), [u1, v1]),
+            ((corner + down).into(), [u0, v1]),
+        ]
+    }
 }
 
 const TEX_SHIFT: u32 = 16;
@@ -50,8 +95,12 @@ const UNLIT_BIT: u32 = 1 << 26;
 /// Eternal: a name tag's text written once for both passes: the see-through
 /// pass draws it at half alpha, the depth-tested pass as written.
 pub const SHARED_TAG_BIT: u32 = 1 << 27;
+/// Eternal: a quad given by its four corners ([`push_plain_quad`]), not a
+/// corner and two edges: the backdrops, whose corners were each worked out
+/// on their own and wouldn't add up bit for bit.
+const EXPLICIT_BIT: u32 = 1 << 28;
 
-/// The vertex's `flags` for an atlas `layer`, a `tex` select (-1.0 none,
+/// The quad's `flags` for an atlas `layer`, a `tex` select (-1.0 none,
 /// 0.0 the grey atlas, 1.0 the colour one) and a light `lane`
 /// (`LightLevels::lane`, or negative for unlit).
 fn pack_flags(layer: f32, tex: f32, lane: f32) -> u32 {
@@ -93,29 +142,104 @@ pub fn pack_channel(channel: f32) -> u16 {
     (channel * 65535.0 + 0.5) as u16
 }
 
-/// One frame's text: drawn over terrain, then depth-tested.
-#[derive(Default)]
-pub struct WorldTextVertices {
-    pub see_through: Vec<WorldTextVertex>,
-    /// Eternal: name tag text both passes draw ([`SHARED_TAG_BIT`]), laid
-    /// out between the two lists so each pass is one run of the buffer.
-    /// Empty under a shader pack, which reads vertex colours as they are.
-    pub shared: Vec<WorldTextVertex>,
-    pub depth_tested: Vec<WorldTextVertex>,
+/// Eternal: one of a frame's quad lists, written straight into the frame's
+/// mapped vertex buffer, where a `Vec` was built and then copied in; its
+/// runs of quads on one font page are noted as it grows, for a shader
+/// pack's draw, so nothing reads the mapped memory back.
+pub struct QuadList<'a> {
+    quads: &'a mut [WorldTextQuad],
+    len: usize,
+    runs: &'a mut Vec<TextRun>,
 }
 
-impl WorldTextVertices {
-    /// Eternal: empties both lists, keeping their room for the next frame.
-    pub fn clear(&mut self) {
-        self.see_through.clear();
-        self.shared.clear();
-        self.depth_tested.clear();
+impl<'a> QuadList<'a> {
+    /// An empty list over `quads`, its room, noting its runs in `runs`.
+    fn new(quads: &'a mut [WorldTextQuad], runs: &'a mut Vec<TextRun>) -> Self {
+        runs.clear();
+        Self {
+            quads,
+            len: 0,
+            runs,
+        }
     }
 
     pub fn len(&self) -> usize {
-        self.see_through.len() + self.shared.len() + self.depth_tested.len()
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The quads written.
+    pub fn quads(&self) -> &[WorldTextQuad] {
+        &self.quads[..self.len]
+    }
+
+    /// How many more quads fit.
+    fn room(&self) -> usize {
+        self.quads.len() - self.len
+    }
+
+    /// Writes `quad`, which the caller has checked fits.
+    #[inline]
+    fn push(&mut self, quad: WorldTextQuad) {
+        let index = self.len;
+        self.quads[index] = quad;
+        self.len = index + 1;
+        let tex = (quad.flags >> TEX_SHIFT) & 3;
+        let layer = if tex == 2 { 0 } else { quad.flags & 0xFFFF };
+        match self.runs.last_mut() {
+            Some(run) if run.tex == tex && run.layer == layer => run.count += 1,
+            _ => self.runs.push(TextRun {
+                first: index as u32,
+                count: 1,
+                tex,
+                layer,
+            }),
+        }
     }
 }
+
+/// One frame's text: drawn over terrain, then depth-tested.
+pub struct WorldTextQuads<'a> {
+    pub see_through: QuadList<'a>,
+    /// Eternal: name tag text both passes draw ([`SHARED_TAG_BIT`]), drawn
+    /// after `see_through` and before `depth_tested`. Empty under a shader
+    /// pack, which reads vertex colours as they are.
+    pub shared: QuadList<'a>,
+    pub depth_tested: QuadList<'a>,
+}
+
+impl WorldTextQuads<'_> {
+    pub fn len(&self) -> usize {
+        self.see_through.len() + self.shared.len() + self.depth_tested.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Eternal: the three lists' lengths, for [`WorldTextPipeline::prepare`].
+    pub fn finish(self) -> [usize; 3] {
+        [
+            self.see_through.len(),
+            self.shared.len(),
+            self.depth_tested.len(),
+        ]
+    }
+}
+
+/// Eternal: where each list starts in a frame's buffer, in quads: each
+/// has room for [`MAX_WORLD_TEXT_QUADS`], so none is moved to sit after
+/// another. A pass draws its two lists with a draw each.
+const SEE_THROUGH_BASE: u32 = 0;
+const SHARED_BASE: u32 = MAX_WORLD_TEXT_QUADS as u32;
+const DEPTH_TESTED_BASE: u32 = 2 * MAX_WORLD_TEXT_QUADS as u32;
+const LIST_COUNT: usize = 3;
+/// Eternal: a frame buffer's size, every list's room.
+const BUFFER_BYTES: usize =
+    LIST_COUNT * MAX_WORLD_TEXT_QUADS * std::mem::size_of::<WorldTextQuad>();
 
 pub struct WorldTextPipeline {
     depth_tested_pipeline: rhi::backend::RenderPipeline,
@@ -128,18 +252,17 @@ pub struct WorldTextPipeline {
     font_set: rhi::backend::BindGroup,
     /// The shared [`Lightmap`]'s group, set 2.
     lightmap_set: rhi::backend::BindGroup,
+    /// Eternal: each frame's quads, its three lists' regions one after
+    /// another ([`SEE_THROUGH_BASE`] and on), written in place.
     vertex_buffers: Vec<rhi::backend::Buffer>,
-    /// Eternal: [`QUAD_INDICES`] for every quad the vertex buffers hold.
-    /// `None` once destroyed.
+    /// Eternal: [`QUAD_INDICES`], one quad's. `None` once destroyed.
     index_buffer: Option<rhi::backend::Buffer>,
-    see_through_counts: Vec<u32>,
-    depth_tested_counts: Vec<u32>,
-    /// Eternal: where each frame's depth-tested run starts (the shared tag
-    /// text, which the see-through run also covers).
-    depth_tested_first: Vec<u32>,
-    /// Eternal: each frame's runs of quads sharing a font page, see-through
-    /// then depth-tested, for a shader pack's draw.
-    runs: Vec<[Vec<TextRun>; 2]>,
+    /// Eternal: each frame's see-through, shared and depth-tested quads,
+    /// past the buffer's room left out.
+    counts: Vec<[u32; LIST_COUNT]>,
+    /// Eternal: each frame's runs of quads sharing a font page, by list
+    /// (see-through, shared, depth-tested), for a shader pack's draw.
+    runs: Vec<[Vec<TextRun>; LIST_COUNT]>,
     /// Eternal: which of the frame's see-through and depth-tested text a
     /// shader pack drew, which the late [`Self::draw`] leaves out.
     pack_drew: Vec<[bool; 2]>,
@@ -155,7 +278,8 @@ pub struct WorldTextPipeline {
     )>,
 }
 
-/// Eternal: quads in a row on one font page, by vertex.
+/// Eternal: quads in a row on one font page, by quad from their list's
+/// start.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct TextRun {
     first: u32,
@@ -165,22 +289,11 @@ struct TextRun {
     layer: u32,
 }
 
-/// Eternal: `vertices`' runs of quads on one font page, from `offset`.
-fn text_runs(vertices: &[WorldTextVertex], offset: u32, runs: &mut Vec<TextRun>) {
-    runs.clear();
-    for (quad, vertex) in vertices.iter().step_by(QUAD_VERTS).enumerate() {
-        let tex = (vertex.flags >> TEX_SHIFT) & 3;
-        let layer = if tex == 2 { 0 } else { vertex.flags & 0xFFFF };
-        let first = offset + (quad * QUAD_VERTS) as u32;
-        match runs.last_mut() {
-            Some(run) if run.tex == tex && run.layer == layer => run.count += QUAD_VERTS as u32,
-            _ => runs.push(TextRun {
-                first,
-                count: QUAD_VERTS as u32,
-                tex,
-                layer,
-            }),
-        }
+/// Eternal: `runs` cut to a list's first `len` quads.
+fn truncate_runs(runs: &mut Vec<TextRun>, len: u32) {
+    runs.retain(|run| run.first < len);
+    if let Some(run) = runs.last_mut() {
+        run.count = run.count.min(len - run.first);
     }
 }
 
@@ -230,26 +343,24 @@ impl WorldTextPipeline {
             ],
         );
 
-        // Eternal: a busy hub's name tags rewrite about 1 MB here a frame.
+        // Eternal: a busy hub's name tags write about half a megabyte here
+        // a frame, straight from `place_quads`.
         let vertex_buffers = (0..crate::renderer::MAX_FRAMES_IN_FLIGHT)
             .map(|_| {
                 rhi::backend::Buffer::new(
                     device,
-                    "world_text_vertices",
-                    (MAX_WORLD_TEXT_VERTS * std::mem::size_of::<WorldTextVertex>()) as u64,
+                    "world_text_quads",
+                    BUFFER_BYTES as u64,
                     rhi::BufferUsages::VERTEX,
                     rhi::MemoryLocation::HostStream,
                 )
             })
             .collect();
 
-        let indices: Vec<u32> = (0..(MAX_WORLD_TEXT_VERTS / QUAD_VERTS) as u32)
-            .flat_map(|quad| QUAD_INDICES.map(|corner| quad * QUAD_VERTS as u32 + corner))
-            .collect();
         let index_buffer = rhi::backend::Buffer::with_data(
             device,
             "world_text_indices",
-            bytemuck::cast_slice(&indices),
+            bytemuck::cast_slice(&QUAD_INDICES),
             rhi::BufferUsages::INDEX,
         );
 
@@ -265,9 +376,7 @@ impl WorldTextPipeline {
             lightmap_set: lightmap.group,
             vertex_buffers,
             index_buffer: Some(index_buffer),
-            see_through_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
-            depth_tested_counts: vec![0; MAX_FRAMES_IN_FLIGHT],
-            depth_tested_first: vec![0; MAX_FRAMES_IN_FLIGHT],
+            counts: vec![[0; LIST_COUNT]; MAX_FRAMES_IN_FLIGHT],
             runs: (0..MAX_FRAMES_IN_FLIGHT)
                 .map(|_| Default::default())
                 .collect(),
@@ -351,49 +460,45 @@ impl WorldTextPipeline {
         self.see_through_pipeline = create_pipeline(device, targets, self.pipeline_layout, false);
     }
 
-    /// Uploads this frame's vertices, see-through first; past the buffer's
-    /// room the last-pushed depth-tested quads are left out.
-    pub fn prepare(&mut self, frame: usize, verts: &WorldTextVertices) {
-        let see_through = verts.see_through.len();
-        let room = |used: usize| (MAX_WORLD_TEXT_VERTS - used) / QUAD_VERTS * QUAD_VERTS;
-        let shared = &verts.shared[..verts.shared.len().min(room(see_through))];
-        let before_depth = see_through + shared.len();
-        let depth_tested = &verts.depth_tested[..verts.depth_tested.len().min(room(before_depth))];
-        self.see_through_counts[frame] = before_depth as u32;
-        self.depth_tested_first[frame] = see_through as u32;
-        self.depth_tested_counts[frame] = (shared.len() + depth_tested.len()) as u32;
+    /// Eternal: `frame`'s lists to write the frame's text into, in its
+    /// mapped buffer, which the GPU is done with; then [`Self::prepare`]
+    /// with what [`WorldTextQuads::finish`] gives.
+    pub fn begin(&mut self, frame: usize) -> WorldTextQuads<'_> {
+        let bytes = &mut self.vertex_buffers[frame].mapped_bytes_mut()[..BUFFER_BYTES];
+        let quads: &mut [WorldTextQuad] = bytemuck::cast_slice_mut(bytes);
+        let (see_through, rest) = quads.split_at_mut(MAX_WORLD_TEXT_QUADS);
+        let (shared, depth_tested) = rest.split_at_mut(MAX_WORLD_TEXT_QUADS);
+        let [see_runs, shared_runs, depth_runs] = &mut self.runs[frame];
+        WorldTextQuads {
+            see_through: QuadList::new(see_through, see_runs),
+            shared: QuadList::new(shared, shared_runs),
+            depth_tested: QuadList::new(depth_tested, depth_runs),
+        }
+    }
+
+    /// This frame's lists' lengths, see-through, shared, depth-tested;
+    /// past [`MAX_WORLD_TEXT_QUADS`] in all the last-written shared, then
+    /// depth-tested, quads are left out.
+    pub fn prepare(&mut self, frame: usize, [see_through, shared, depth_tested]: [usize; 3]) {
+        let room = |used: usize| MAX_WORLD_TEXT_QUADS.saturating_sub(used);
+        let shared = shared.min(room(see_through));
+        let depth_tested = depth_tested.min(room(see_through + shared));
+        self.counts[frame] = [see_through as u32, shared as u32, depth_tested as u32];
         self.pack_drew[frame] = [false; 2];
-        let [see_runs, depth_runs] = &mut self.runs[frame];
-        text_runs(&verts.see_through, 0, see_runs);
         // A shader pack's lists: `shared` is empty under one.
-        text_runs(depth_tested, before_depth as u32, depth_runs);
-        // Eternal: both straight into the mapped buffer, one after the
-        // other, where they were first copied into one list.
-        let buffer = &mut self.vertex_buffers[frame];
-        if see_through > 0 {
-            buffer.write(bytemuck::cast_slice(&verts.see_through));
-        }
-        let size = std::mem::size_of::<WorldTextVertex>();
-        if !shared.is_empty() {
-            buffer.write_at(see_through * size, bytemuck::cast_slice(shared));
-        }
-        if !depth_tested.is_empty() {
-            buffer.write_at(before_depth * size, bytemuck::cast_slice(depth_tested));
-        }
+        truncate_runs(&mut self.runs[frame][2], depth_tested as u32);
     }
 
     /// Whether [`Self::draw`] has text to draw for `frame`.
     pub fn has_draws(&self, frame: usize) -> bool {
-        self.index_buffer.is_some()
-            && (self.see_through_counts[frame] > 0 || self.depth_tested_counts[frame] > 0)
+        self.index_buffer.is_some() && self.counts[frame].iter().any(|&count| count > 0)
     }
 
     /// Eternal: whether [`Self::draw`] has depth-tested text left after a
     /// shader pack's draw, so the pack's depth must be copied for it.
     pub fn late_depth_draws(&self, frame: usize) -> bool {
-        self.index_buffer.is_some()
-            && self.depth_tested_counts[frame] > 0
-            && !self.pack_drew[frame][1]
+        let [_, shared, depth_tested] = self.counts[frame];
+        self.index_buffer.is_some() && shared + depth_tested > 0 && !self.pack_drew[frame][1]
     }
 
     /// Eternal: this frame's see-through (`see_through`) or depth-tested text
@@ -413,15 +518,19 @@ impl WorldTextPipeline {
         let Some(index_buffer) = &self.index_buffer else {
             return;
         };
-        let runs = std::mem::take(&mut self.runs[frame][usize::from(!see_through)]);
+        let (list, base) = if see_through {
+            (0, SEE_THROUGH_BASE)
+        } else {
+            (2, DEPTH_TESTED_BASE)
+        };
+        let runs = std::mem::take(&mut self.runs[frame][list]);
         if runs.is_empty() {
-            self.runs[frame][usize::from(!see_through)] = runs;
+            self.runs[frame][list] = runs;
             return;
         }
         pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
         pass.set_index_buffer(index_buffer.handle());
-        let indices = |verts: u32| verts / QUAD_VERTS as u32 * QUAD_INDICES.len() as u32;
         for run in &runs {
             let group = if run.tex == 2 {
                 Some(white)
@@ -432,9 +541,9 @@ impl WorldTextPipeline {
                 continue;
             };
             pass.set_bind_group(3, group);
-            pass.draw_indexed(indices(run.count), 1, indices(run.first), 0, 0);
+            draw_quads(pass, base + run.first, run.count);
         }
-        self.runs[frame][usize::from(!see_through)] = runs;
+        self.runs[frame][list] = runs;
         self.pack_drew[frame][usize::from(!see_through)] = true;
     }
 
@@ -467,46 +576,40 @@ impl WorldTextPipeline {
     pub fn draw(&self, pass: &mut rhi::backend::RenderPassEncoder, frame: usize) {
         // Eternal: less what a shader pack drew.
         let [pack_see, pack_depth] = self.pack_drew[frame];
-        let see_count = if pack_see {
-            0
-        } else {
-            self.see_through_counts[frame]
-        };
-        let depth_count = if pack_depth {
-            0
-        } else {
-            self.depth_tested_counts[frame]
-        };
+        let [see_through, shared, depth_tested] = self.counts[frame];
+        let draw_see = !pack_see && see_through + shared > 0;
+        let draw_depth = !pack_depth && shared + depth_tested > 0;
 
         let Some(index_buffer) = &self.index_buffer else {
             return;
         };
-        if see_count == 0 && depth_count == 0 {
+        if !draw_see && !draw_depth {
             return;
         }
 
         pass.set_vertex_buffer(0, self.vertex_buffers[frame].handle());
         pass.set_index_buffer(index_buffer.handle());
-        // Six indices for each quad's four vertices.
-        let indices = |verts: u32| verts / QUAD_VERTS as u32 * QUAD_INDICES.len() as u32;
 
-        if see_count > 0 {
+        // Eternal: each pass's two lists in the order one run of the buffer
+        // had them: see-through then shared, shared then depth-tested.
+        if draw_see {
             pass.set_pipeline(&self.see_through_pipeline);
             pass.set_bind_groups(
                 0,
                 &[self.camera_sets[frame], self.font_set, self.lightmap_set],
             );
-            pass.draw_indexed(indices(see_count), 1, 0, 0, 0);
+            draw_quads(pass, SEE_THROUGH_BASE, see_through);
+            draw_quads(pass, SHARED_BASE, shared);
         }
 
-        if depth_count > 0 {
+        if draw_depth {
             pass.set_pipeline(&self.depth_tested_pipeline);
             pass.set_bind_groups(
                 0,
                 &[self.camera_sets[frame], self.font_set, self.lightmap_set],
             );
-            let first = self.depth_tested_first[frame];
-            pass.draw_indexed(indices(depth_count), 1, indices(first), 0, 0);
+            draw_quads(pass, SHARED_BASE, shared);
+            draw_quads(pass, DEPTH_TESTED_BASE, depth_tested);
         }
     }
 
@@ -528,6 +631,14 @@ impl WorldTextPipeline {
         self.page_layout.destroy(device);
         self.camera_layout.destroy(device);
         self.font_layout.destroy(device);
+    }
+}
+
+/// Eternal: `count` quads from quad `first` of the bound buffer, one
+/// instance each over [`QUAD_INDICES`].
+fn draw_quads(pass: &rhi::backend::RenderPassEncoder, first: u32, count: u32) {
+    if count > 0 {
+        pass.draw_indexed(QUAD_INDICES.len() as u32, count, 0, 0, first);
     }
 }
 
@@ -562,40 +673,27 @@ fn create_pipeline(
                 label,
                 vertex,
                 shader::include_shader!("world_text.frag"),
-                &[WorldTextVertex::BUFFER],
+                &[WorldTextQuad::BUFFER],
             )
         },
     )
 }
 
-/// Two triangles over `corners` (clockwise from the top-left), with the
-/// glyph UVs `[u0, v0, u1, v1]`.
-pub fn push_quad(
-    verts: &mut Vec<WorldTextVertex>,
-    corners: [Vec3; 4],
-    [u0, v0, u1, v1]: [f32; 4],
-    layer: f32,
-    tex: f32,
-    color: [f32; 4],
-    light: f32,
-) {
-    if verts.len() + QUAD_VERTS > MAX_WORLD_TEXT_VERTS {
+/// An untextured quad over `corners` (clockwise from the top-left): a
+/// text's backdrop.
+pub fn push_plain_quad(list: &mut QuadList<'_>, corners: [Vec3; 4], color: [f32; 4], light: f32) {
+    if list.room() == 0 {
         return;
     }
-    let (color, flags) = (pack_color(color), pack_flags(layer, tex, light));
-    let vertex = |corner: usize, uv: [f32; 2]| WorldTextVertex {
-        position: corners[corner].into(),
-        uv,
-        color,
-        flags,
-    };
-    let quad = [
-        vertex(0, [u0, v0]),
-        vertex(1, [u1, v0]),
-        vertex(2, [u1, v1]),
-        vertex(3, [u0, v1]),
-    ];
-    verts.extend(quad);
+    let [first, second, third, fourth] = corners;
+    list.push(WorldTextQuad {
+        corner: first.into(),
+        across: second.into(),
+        down: fourth.into(),
+        uv: [third.x, third.y, third.z, 0.0],
+        color: pack_color(color),
+        flags: pack_flags(0.0, -1.0, light) | EXPLICIT_BIT,
+    });
 }
 
 /// Eternal: a glyph's quad laid out once in its text's own space (x right,
@@ -611,7 +709,7 @@ pub struct LocalQuad {
     pub w: f32,
     pub h: f32,
     pub uv: [f32; 4],
-    /// [`WorldTextVertex::flags`]' atlas layer and texture select, no light.
+    /// [`WorldTextQuad::flags`]' atlas layer and texture select, no light.
     pub flags: u32,
 }
 
@@ -662,21 +760,18 @@ impl TextPlane {
 
 /// Eternal: `glyphs`' quads ([`LocalQuad`] and packed colour, from `quad`)
 /// placed by `plane`, their flags with `flags` (light, tag bits) added.
-/// Like [`push_quad`], what doesn't fit under [`MAX_WORLD_TEXT_VERTS`] is
-/// left out, here counted once instead of checked per quad. Corners are a
-/// corner plus the plane's axes scaled by the quad's size, one transform a
-/// quad where there were four.
+/// What doesn't fit under [`MAX_WORLD_TEXT_QUADS`] is left out, counted
+/// once instead of checked per quad. A quad is its top-left corner and
+/// the plane's axes scaled by its size; the vertex shader adds them up.
 #[inline]
 pub fn place_quads<G>(
-    verts: &mut Vec<WorldTextVertex>,
+    list: &mut QuadList<'_>,
     plane: &TextPlane,
     glyphs: &[G],
     flags: u32,
     quad: impl Fn(&G) -> (LocalQuad, [u16; 4]),
 ) {
-    let room = MAX_WORLD_TEXT_VERTS.saturating_sub(verts.len()) / QUAD_VERTS;
-    let glyphs = &glyphs[..glyphs.len().min(room)];
-    verts.reserve(glyphs.len() * QUAD_VERTS);
+    let glyphs = &glyphs[..glyphs.len().min(list.room())];
     let TextPlane {
         origin,
         axis_x,
@@ -684,23 +779,15 @@ pub fn place_quads<G>(
     } = *plane;
     for glyph in glyphs {
         let (q, color) = quad(glyph);
-        let flags = q.flags | flags;
         let top_left = origin + axis_x * q.x + axis_y * q.y;
-        let across = axis_x * q.w;
-        let down = axis_y * q.h;
-        let [u0, v0, u1, v1] = q.uv;
-        let vertex = |position: Vec3, uv: [f32; 2]| WorldTextVertex {
-            position: position.into(),
-            uv,
+        list.push(WorldTextQuad {
+            corner: top_left.into(),
+            across: (axis_x * q.w).into(),
+            down: (axis_y * q.h).into(),
+            uv: q.uv,
             color,
-            flags,
-        };
-        verts.extend([
-            vertex(top_left, [u0, v0]),
-            vertex(top_left + across, [u1, v0]),
-            vertex(top_left + across + down, [u1, v1]),
-            vertex(top_left + down, [u0, v1]),
-        ]);
+            flags: q.flags | flags,
+        });
     }
 }
 
@@ -732,6 +819,188 @@ mod tests {
 
     use super::*;
 
+    /// The four-vertex layout quads replaced, and how it was written, to
+    /// check the quads against.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct OldVertex {
+        position: [f32; 3],
+        uv: [f32; 2],
+        color: [u16; 4],
+        flags: u32,
+    }
+
+    /// The old `push_quad`.
+    fn old_push_quad(
+        verts: &mut Vec<OldVertex>,
+        corners: [Vec3; 4],
+        [u0, v0, u1, v1]: [f32; 4],
+        layer: f32,
+        tex: f32,
+        color: [f32; 4],
+        light: f32,
+    ) {
+        let (color, flags) = (pack_color(color), pack_flags(layer, tex, light));
+        let vertex = |corner: usize, uv: [f32; 2]| OldVertex {
+            position: corners[corner].into(),
+            uv,
+            color,
+            flags,
+        };
+        verts.extend([
+            vertex(0, [u0, v0]),
+            vertex(1, [u1, v0]),
+            vertex(2, [u1, v1]),
+            vertex(3, [u0, v1]),
+        ]);
+    }
+
+    /// The old `place_quads`, without its limit.
+    fn old_place_quads(
+        verts: &mut Vec<OldVertex>,
+        plane: &TextPlane,
+        glyphs: &[(LocalQuad, [u16; 4])],
+        flags: u32,
+    ) {
+        let TextPlane {
+            origin,
+            axis_x,
+            axis_y,
+        } = *plane;
+        for &(q, color) in glyphs {
+            let flags = q.flags | flags;
+            let top_left = origin + axis_x * q.x + axis_y * q.y;
+            let across = axis_x * q.w;
+            let down = axis_y * q.h;
+            let [u0, v0, u1, v1] = q.uv;
+            let vertex = |position: Vec3, uv: [f32; 2]| OldVertex {
+                position: position.into(),
+                uv,
+                color,
+                flags,
+            };
+            verts.extend([
+                vertex(top_left, [u0, v0]),
+                vertex(top_left + across, [u1, v0]),
+                vertex(top_left + across + down, [u1, v1]),
+                vertex(top_left + down, [u0, v1]),
+            ]);
+        }
+    }
+
+    /// The old `text_runs`, by vertex from `offset`.
+    fn old_text_runs(vertices: &[OldVertex], offset: u32) -> Vec<TextRun> {
+        let mut runs: Vec<TextRun> = Vec::new();
+        for (quad, vertex) in vertices.iter().step_by(4).enumerate() {
+            let tex = (vertex.flags >> TEX_SHIFT) & 3;
+            let layer = if tex == 2 { 0 } else { vertex.flags & 0xFFFF };
+            let first = offset + (quad * 4) as u32;
+            match runs.last_mut() {
+                Some(run) if run.tex == tex && run.layer == layer => run.count += 4,
+                _ => runs.push(TextRun {
+                    first,
+                    count: 4,
+                    tex,
+                    layer,
+                }),
+            }
+        }
+        runs
+    }
+
+    /// The quads' corners as the old vertices, the explicit bit, which
+    /// the old flags lacked, dropped.
+    fn expanded(quads: &[WorldTextQuad]) -> Vec<OldVertex> {
+        quads
+            .iter()
+            .flat_map(|quad| {
+                quad.corners().map(|(position, uv)| OldVertex {
+                    position,
+                    uv,
+                    color: quad.color,
+                    flags: quad.flags & !EXPLICIT_BIT,
+                })
+            })
+            .collect()
+    }
+
+    /// Bit for bit, so a sign of zero or a last bit counts.
+    fn assert_same(a: &[OldVertex], b: &[OldVertex]) {
+        assert_eq!(a.len(), b.len());
+        for (a, b) in a.iter().zip(b) {
+            let bits = |v: &OldVertex| {
+                (
+                    v.position.map(f32::to_bits),
+                    v.uv.map(f32::to_bits),
+                    v.color,
+                    v.flags,
+                )
+            };
+            assert_eq!(bits(a), bits(b), "{a:?} vs {b:?}");
+        }
+    }
+
+    fn storage() -> (Vec<WorldTextQuad>, Vec<TextRun>) {
+        (
+            vec![WorldTextQuad::zeroed(); MAX_WORLD_TEXT_QUADS],
+            Vec::new(),
+        )
+    }
+
+    fn planes() -> [TextPlane; 3] {
+        [
+            TextPlane {
+                origin: Vec3::new(3.0, -2.0, 7.5),
+                axis_x: Vec3::new(0.02, 0.0, -0.015),
+                axis_y: Vec3::new(0.004, -0.025, 0.003),
+            },
+            TextPlane {
+                origin: Vec3::new(-1234.567, 70.123, 0.001),
+                axis_x: Vec3::new(-0.024_9, 0.000_3, 0.001_7),
+                axis_y: Vec3::new(0.000_1, -0.025, -0.000_2),
+            },
+            TextPlane::of(
+                &(glam::Mat4::from_translation(Vec3::new(17.3, 64.9, -201.7))
+                    * glam::Mat4::from_rotation_y(0.7)
+                    * glam::Mat4::from_scale(Vec3::splat(-0.025))),
+            ),
+        ]
+    }
+
+    fn glyphs() -> Vec<(LocalQuad, [u16; 4])> {
+        let quad = |x: f32, y: f32, w: f32, h: f32, layer: f32, tex: f32| LocalQuad {
+            x,
+            y,
+            w,
+            h,
+            uv: [
+                x * 0.013 + 0.1,
+                0.2 + y * 0.001,
+                0.37 + w * 0.01,
+                0.4 + h * 0.003,
+            ],
+            flags: select_flags(layer, tex),
+        };
+        vec![
+            (
+                quad(-12.5, 1.0, 5.0, 7.0, 3.0, 1.0),
+                pack_color([0.25, 0.5, 1.0, 0.5]),
+            ),
+            (quad(-7.5, 1.0, 5.0, 7.0, 3.0, 1.0), pack_color([1.0; 4])),
+            (
+                quad(-1.75, -0.5, 6.0, 8.0, 0.0, 0.0),
+                pack_color([0.1, 0.2, 0.3, 1.0]),
+            ),
+            (
+                quad(4.333, 2.0, 1.0, 7.0, 0.0, 0.0),
+                pack_color([0.0, 0.0, 0.0, 0.25]),
+            ),
+            (
+                quad(9.1, 9.0, 3.5, 7.25, 2.0, 0.0),
+                pack_color([0.9, 0.8, 0.7, 0.6]),
+            ),
+        ]
+    }
+
     #[test]
     fn flags_round_trip_light_and_select() {
         let lane = LightLevels::new(13, 5).lane();
@@ -754,54 +1023,47 @@ mod tests {
         }
     }
 
-    /// Eternal: a placed quad is the one `push_quad` wrote from corners
-    /// transformed one by one, to float rounding.
+    /// Eternal: a placed quad, expanded as the vertex shader expands it,
+    /// is the four vertices the old `place_quads` wrote, bit for bit.
     #[test]
-    fn placed_quads_match_pushed_corners() {
-        let plane = TextPlane {
-            origin: Vec3::new(3.0, -2.0, 7.5),
-            axis_x: Vec3::new(0.02, 0.0, -0.015),
-            axis_y: Vec3::new(0.004, -0.025, 0.003),
-        };
-        let quad = LocalQuad {
-            x: -12.5,
-            y: 1.0,
-            w: 5.0,
-            h: 7.0,
-            uv: [0.1, 0.2, 0.3, 0.4],
-            flags: select_flags(3.0, 1.0),
-        };
-        let lane = LightLevels::new(9, 4).lane();
-        let color = [0.25, 0.5, 1.0, 0.5];
-        let at = |x: f32, y: f32| plane.origin + plane.axis_x * x + plane.axis_y * y;
-        let mut pushed = Vec::new();
-        push_quad(
-            &mut pushed,
-            [
-                at(quad.x, quad.y),
-                at(quad.x + quad.w, quad.y),
-                at(quad.x + quad.w, quad.y + quad.h),
-                at(quad.x, quad.y + quad.h),
-            ],
-            quad.uv,
-            3.0,
-            1.0,
-            color,
-            lane,
-        );
-        let mut placed = Vec::new();
-        place_quads(&mut placed, &plane, &[quad], light_flags(lane), |&q| {
-            (q, pack_color(color))
-        });
-        assert_eq!(placed.len(), pushed.len());
-        for (a, b) in placed.iter().zip(&pushed) {
-            assert_eq!((a.uv, a.color, a.flags), (b.uv, b.color, b.flags));
-            let (a, b) = (Vec3::from(a.position), Vec3::from(b.position));
-            assert!(a.distance(b) < 1e-5, "{a} vs {b}");
+    fn placed_quads_expand_to_the_old_vertices() {
+        let glyphs = glyphs();
+        for plane in planes() {
+            for flags in [
+                light_flags(LightLevels::new(9, 4).lane()),
+                light_flags(-1.0) | SHARED_TAG_BIT,
+            ] {
+                let mut old = Vec::new();
+                old_place_quads(&mut old, &plane, &glyphs, flags);
+                let (mut quads, mut runs) = storage();
+                let mut list = QuadList::new(&mut quads, &mut runs);
+                place_quads(&mut list, &plane, &glyphs, flags, |&glyph| glyph);
+                assert_same(&expanded(list.quads()), &old);
+            }
         }
     }
 
-    /// Eternal: placing stops where the list is full, as `push_quad` does.
+    /// Eternal: a backdrop's quad expands to the corners it was given, as
+    /// the old `push_quad` wrote them.
+    #[test]
+    fn plain_quads_expand_to_the_old_vertices() {
+        let corners = [
+            Vec3::new(1.000_1, -2.5, 3.25),
+            Vec3::new(1.3, -2.499_9, 3.1),
+            Vec3::new(1.299_9, -2.75, -0.0),
+            Vec3::new(0.999_9, -2.751, 3.249),
+        ];
+        let lane = LightLevels::new(15, 2).lane();
+        let color = [0.0, 0.0, 0.0, 0.25];
+        let mut old = Vec::new();
+        old_push_quad(&mut old, corners, [0.0; 4], 0.0, -1.0, color, lane);
+        let (mut quads, mut runs) = storage();
+        let mut list = QuadList::new(&mut quads, &mut runs);
+        push_plain_quad(&mut list, corners, color, lane);
+        assert_same(&expanded(list.quads()), &old);
+    }
+
+    /// Eternal: placing stops where the list is full, as a plain quad does.
     #[test]
     fn placed_quads_stop_at_the_limit() {
         let plane = TextPlane {
@@ -817,13 +1079,64 @@ mod tests {
             uv: [0.0; 4],
             flags: 0,
         };
-        let mut verts = vec![WorldTextVertex::zeroed(); MAX_WORLD_TEXT_VERTS - 2 * QUAD_VERTS];
-        place_quads(&mut verts, &plane, &[quad; 5], 0, |&q| (q, [0; 4]));
-        assert_eq!(verts.len(), MAX_WORLD_TEXT_VERTS);
+        let (mut quads, mut runs) = storage();
+        let mut list = QuadList::new(&mut quads, &mut runs);
+        list.len = MAX_WORLD_TEXT_QUADS - 2;
+        place_quads(&mut list, &plane, &[quad; 5], 0, |&q| (q, [0; 4]));
+        assert_eq!(list.len(), MAX_WORLD_TEXT_QUADS);
+        push_plain_quad(&mut list, [Vec3::ZERO; 4], [1.0; 4], -1.0);
+        assert_eq!(list.len(), MAX_WORLD_TEXT_QUADS);
+    }
+
+    /// Eternal: the runs noted while writing are the old ones, which were
+    /// found by reading the vertices back, by quad where those were by
+    /// vertex; and cut short as the old ones of a cut list.
+    #[test]
+    fn runs_are_the_old_ones() {
+        let glyphs = glyphs();
+        let [plane, other, _] = planes();
+        let light = light_flags(LightLevels::new(4, 11).lane());
+        let backdrop = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE];
+        let mut old = Vec::new();
+        let (mut quads, mut runs) = storage();
+        let mut list = QuadList::new(&mut quads, &mut runs);
+        for i in 0..4 {
+            let plane = if i % 2 == 0 { plane } else { other };
+            old_push_quad(&mut old, backdrop, [0.0; 4], 0.0, -1.0, [0.5; 4], 1.0);
+            push_plain_quad(&mut list, backdrop, [0.5; 4], 1.0);
+            old_place_quads(&mut old, &plane, &glyphs[i..], light);
+            place_quads(&mut list, &plane, &glyphs[i..], light, |&glyph| glyph);
+            old_push_quad(&mut old, backdrop, [0.0; 4], 0.0, -1.0, [0.5; 4], 1.0);
+            push_plain_quad(&mut list, backdrop, [0.5; 4], 1.0);
+        }
+        let by_quad = |runs: Vec<TextRun>, offset: u32| -> Vec<TextRun> {
+            runs.into_iter()
+                .map(|run| TextRun {
+                    first: (run.first - offset) / 4,
+                    count: run.count / 4,
+                    ..run
+                })
+                .collect()
+        };
+        assert_eq!(list.quads().len() * 4, old.len());
+        drop(list);
+        assert!(runs.len() > 4);
+        assert_eq!(runs, by_quad(old_text_runs(&old, 0), 0));
+        // `prepare` cut the old depth-tested list, then found its runs.
+        for len in [0, 1, 2, 3, 7, 12] {
+            let mut cut = runs.clone();
+            truncate_runs(&mut cut, len);
+            let offset = 40;
+            let old_cut = old_text_runs(&old[..len as usize * 4], offset);
+            assert_eq!(cut, by_quad(old_cut, offset), "cut at {len}");
+        }
     }
 
     #[test]
-    fn vertex_is_32_bytes() {
-        assert_eq!(std::mem::size_of::<WorldTextVertex>(), 32);
+    fn quad_is_64_bytes() {
+        assert_eq!(std::mem::size_of::<WorldTextQuad>(), 64);
+        let attributes = WorldTextQuad::BUFFER.attributes;
+        let last = attributes[attributes.len() - 1];
+        assert_eq!(last.offset + last.format.size(), 64);
     }
 }

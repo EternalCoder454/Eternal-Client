@@ -537,26 +537,26 @@ impl Renderer {
                 &custom,
                 game_time,
             );
-            // Eternal: last frame's lists, emptied: rebuilt from nothing they
-            // grew to megabytes, copying themselves over a dozen times.
             eternal_core::slow_frames::lap_render("wp/custom_geometry");
-            let mut text = std::mem::take(&mut self.world_text_scratch);
-            text.clear();
+            // Eternal: written straight into the frame's mapped buffer.
+            let camera_position = self.camera_render_position();
+            // A shader pack reads the vertex colours as they are.
+            let share_text = self
+                .shader_pack
+                .as_ref()
+                .is_none_or(|(_, pack)| pack.is_none());
+            let mut text = self.world_text_pipeline.begin(frame);
             if let Some(glyph_map) = self.menu_pipeline.mc_glyph_map() {
                 let anchor = self.camera.anchor();
                 pipelines::nameplate::push_nameplates(
                     &mut text,
                     &self.camera,
-                    self.camera_render_position(),
+                    camera_position,
                     anchor,
                     glyph_map,
                     nameplates,
-                    // A shader pack reads the vertex colours as they are.
-                    self.shader_pack
-                        .as_ref()
-                        .is_none_or(|(_, pack)| pack.is_none()),
+                    share_text,
                 );
-                let camera_position = self.camera_render_position();
                 pipelines::sign_text::push_signs(
                     &mut text,
                     &mut self.sign_layouts,
@@ -572,9 +572,9 @@ impl Renderer {
                     &std::mem::take(&mut self.text_displays),
                 );
             }
+            let lens = text.finish();
             eternal_core::slow_frames::lap_render("wp/world_text_build");
-            self.world_text_pipeline.prepare(frame, &text);
-            self.world_text_scratch = text;
+            self.world_text_pipeline.prepare(frame, lens);
             eternal_core::slow_frames::lap_render("wp/world_text_upload");
         }
         let menu_elements: &[MenuElement] = match &mode {

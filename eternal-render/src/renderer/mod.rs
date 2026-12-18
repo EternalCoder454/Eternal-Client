@@ -94,7 +94,7 @@ use pipelines::sign_text::SignRenderInfo;
 use pipelines::skin_preview::SkinPreviewPipeline;
 pub use pipelines::sky::{SkyPipeline, SkyState};
 pub use pipelines::weather::{WeatherColumn, WeatherPipeline};
-use pipelines::world_text::{WorldTextPipeline, WorldTextVertices};
+use pipelines::world_text::WorldTextPipeline;
 use pomme_block::BlockState;
 use thiserror::Error;
 use winit::dpi::PhysicalSize;
@@ -476,8 +476,6 @@ pub struct Renderer {
     pack_drew_outline: bool,
     /// Eternal: the pack's `gbuffers_clouds` drew this frame's clouds.
     pack_drew_clouds: bool,
-    /// Eternal: the world text lists, kept for their room between frames.
-    world_text_scratch: WorldTextVertices,
     /// Eternal: what mobs' held and worn items resolve to.
     held_memo: held_memo::HeldMemo,
     /// Eternal: this frame's dynamic lights (`dynamic_lights.rs`).

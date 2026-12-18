@@ -9,7 +9,7 @@ use eternal_world::position::BlockPos;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::renderer::pipelines::world_text::{
-    LocalQuad, MAX_WORLD_TEXT_VERTS, TextPlane, WorldTextVertices, light_flags, pack_color,
+    LocalQuad, MAX_WORLD_TEXT_QUADS, QuadList, TextPlane, WorldTextQuads, light_flags, pack_color,
     place_quads, spans_advance, spans_width,
 };
 
@@ -114,7 +114,7 @@ impl FaceLayout {
 }
 
 pub fn push_signs(
-    verts: &mut WorldTextVertices,
+    verts: &mut WorldTextQuads<'_>,
     layouts: &mut SignLayouts,
     anchor: DVec3,
     camera: DVec3,
@@ -130,7 +130,7 @@ pub fn push_signs(
 }
 
 fn push_sign_faces(
-    verts: &mut Vec<crate::renderer::pipelines::world_text::WorldTextVertex>,
+    verts: &mut QuadList<'_>,
     layouts: &mut SignLayouts,
     anchor: DVec3,
     camera: DVec3,
@@ -178,7 +178,9 @@ fn push_sign_faces(
             let outline = face.outline.map(pack_color);
             let mut line_start = 0;
             for &line_end in &layout.line_ends {
-                if verts.len() + 128 > MAX_WORLD_TEXT_VERTS {
+                // Eternal: room for a 32-glyph line, kept as when it was
+                // 128 vertices.
+                if verts.len() + 32 > MAX_WORLD_TEXT_QUADS {
                     return;
                 }
                 let line = &layout.glyphs[line_start..line_end];
