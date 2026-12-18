@@ -503,6 +503,25 @@ impl Context {
         })
     }
 
+    /// Whether the output device is still there (`ALC_EXT_disconnect`):
+    /// false once headphones or a USB headset are unplugged. True where the
+    /// library can't tell.
+    pub fn is_connected(&self) -> bool {
+        const ALC_CONNECTED: AlcEnum = 0x313;
+        let inner = &self.inner;
+        // SAFETY: device is live; the name is NUL-terminated.
+        if unsafe {
+            (inner.api.alc_is_extension_present)(inner.device, c"ALC_EXT_disconnect".as_ptr())
+        } == ALC_FALSE
+        {
+            return true;
+        }
+        let mut connected: AlcInt = 1;
+        // SAFETY: device is live; one integer is written.
+        unsafe { (inner.api.alc_get_integerv)(inner.device, ALC_CONNECTED, 1, &mut connected) };
+        connected != 0
+    }
+
     /// Eternal: moves playback to `name` (`None`: the system default)
     /// without a restart, through `ALC_SOFT_reopen_device`; an error where
     /// the library lacks it.

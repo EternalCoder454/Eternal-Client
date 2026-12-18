@@ -946,6 +946,8 @@ struct AudioWorker {
     active: HashMap<u64, ActiveSound>,
     // Eternal: voice-chat speakers.
     voice: voice_out::VoiceOut,
+    /// When [`AudioWorker::tick`] next checks the device is still there.
+    next_device_check: std::time::Instant,
 }
 
 struct ActiveSound {
@@ -1001,6 +1003,7 @@ impl AudioWorker {
             static_buffers: pcm_cache::PcmCache::new(pcm_cache::BUDGET_BYTES),
             active: HashMap::new(),
             voice: Default::default(),
+            next_device_check: std::time::Instant::now(),
         }
     }
 
@@ -1329,6 +1332,24 @@ impl AudioWorker {
     }
 
     fn tick(&mut self) {
+        // Vanilla `SoundEngine.tick` checks once a second whether the device
+        // went away (`ChannelAccess`/`Library.isCurrentDeviceDisconnected`)
+        // and reloads onto the default; here the device is reopened in
+        // place, so sounds keep playing.
+        let now = std::time::Instant::now();
+        if now >= self.next_device_check {
+            self.next_device_check = now + std::time::Duration::from_secs(1);
+            if !self.context.is_connected() {
+                match self.context.reopen(None) {
+                    Ok(()) => tracing::info!("Audio device lost; moved to the default device"),
+                    Err(e) => {
+                        tracing::warn!("Audio device lost and not reopened: {e}");
+                        // Eternal: not every second, once it has failed.
+                        self.next_device_check = now + std::time::Duration::from_secs(30);
+                    }
+                }
+            }
+        }
         // Eternal: a newly chosen output device, without a restart.
         if voice_out::take_output_changed() {
             let name = voice_out::preferred_output();
