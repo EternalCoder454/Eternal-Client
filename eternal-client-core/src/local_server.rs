@@ -286,7 +286,7 @@ fn start(
     // Its Java.
     let java = if kind.needs_java() {
         set_status(shared, "Finding Java...".into());
-        let major = java::required_major(version).unwrap_or(java::FALLBACK_MAJOR);
+        let major = java::required_major_cached(cache, version);
         Some(java::find_or_download(cache, major, &mut |d, t| {
             set_status(
                 shared,

@@ -45,6 +45,35 @@ pub fn required_major(game_version: &str) -> Result<u32, String> {
         .map_or(FALLBACK_MAJOR, |j| j.major_version))
 }
 
+/// Eternal: [`required_major`], remembered per version in the cache: a
+/// version's Java never changes, and asking Mojang on every world open
+/// kept a slow or offline connection on "Finding Java" for its timeouts.
+pub fn required_major_cached(cache: &Cache, game_version: &str) -> u32 {
+    let file = cache
+        .root
+        .join("java")
+        .join(format!("required-{}.txt", crate::sanitize(game_version)));
+    if let Some(major) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+    {
+        return major;
+    }
+    match required_major(game_version) {
+        Ok(major) => {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&file, major.to_string());
+            major
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Couldn't read which Java {game_version} needs; using {FALLBACK_MAJOR}");
+            FALLBACK_MAJOR
+        }
+    }
+}
+
 /// What 26.x needs, for when Mojang's files can't be read.
 pub const FALLBACK_MAJOR: u32 = 25;
 
@@ -106,8 +135,35 @@ pub fn version_of(java: &Path) -> Option<u32> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let out = command.output().ok()?;
-    parse_major(&String::from_utf8_lossy(&out.stderr))
+    // Eternal: at most 10 s; a Java that hangs (a broken install waiting on
+    // a dialog, a network drive) held the world's start forever.
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    let mut stderr = child.stderr.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stderr, &mut text);
+        text
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::warn!("{} -version didn't answer in 10 s", java.display());
+                return None;
+            }
+        }
+    }
+    parse_major(&String::from_utf8_lossy(&reader.join().ok()?))
 }
 
 /// `openjdk version "25.0.1" 2025-10-21` → 25; `"1.8.0_402"` → 8.

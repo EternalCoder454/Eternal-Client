@@ -14,3 +14,4 @@
 - **Singleplayer errors:** when a world's server stops, the message now names the cause when it can (a server mod that doesn't work with this version, a world already open, too little memory) and where its crash report is, and a server that crashes during play shows that reason instead of "connection lost".
 - **Minimized on Windows:** memory no longer climbs while the game sits minimized for hours (skins, maps and chunk data it replaced are now freed while nothing is drawn).
 - **Disk space:** saved distant terrain for servers is now kept under 2 GB, removing the worlds you visited longest ago (minigame servers made a new folder for every map).
+- **Singleplayer on a slow or offline connection:** opening a world no longer asks Mojang which Java it needs every time (it's remembered), and a broken Java install can no longer hang the world's start.
