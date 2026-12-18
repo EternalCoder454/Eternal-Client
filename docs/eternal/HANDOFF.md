@@ -268,6 +268,15 @@ Done, each with its test or switch:
   exclusive fullscreen (GLFW auto-iconify). Wayland is now read from winit's
   backend (`display_mode::set_wayland`). Given `--width`/`--height` are
   pixels as vanilla's (the default 854x480 stays logical).
+  GPU startup (audit 2026-12-18): system-driver create failures try the
+  next card (`PICKED`/`SKIPPED` in context.rs); `ETERNAL_GPU` override;
+  a per-card marker (`note_starting`, in ~/.cache/eternal-client or temp)
+  counts starts that never reached `renderer_ready`, which now runs after
+  the 4th submit; two in a row skip the card until its driver version
+  changes. Left from that audit: the Windows probe child tests the first
+  eligible card, not the one picked; no retry with implicit layers off;
+  built-in pipeline/framebuffer/descriptor creation panics on failure
+  (vulkan/mod.rs); GpuOnly allocations don't fall back to host memory.
   Secure chat (audit 2026-12-18, all fixed): repeated ADD_PLAYER keeps the
   entry (vanilla putIfAbsent); ChatState::new_chat_session on login and
   reconfiguration flushes the delay queue and drops the last session's

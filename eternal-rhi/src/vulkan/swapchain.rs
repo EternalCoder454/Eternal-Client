@@ -128,6 +128,15 @@ impl Swapchain {
         let caps = ctx.physical_device.get_surface_capabilities(ctx.surface)?;
         let formats = ctx.physical_device.get_surface_formats(ctx.surface)?;
         let present_modes = ctx.physical_device.get_surface_present_modes(ctx.surface)?;
+        // Eternal: some drivers list no formats for a surface they can't
+        // drive (or for a moment while it changes): an error to recreate
+        // from, not an index panic.
+        if formats.is_empty() {
+            return Err(ContextError::Step {
+                step: "Listing the window's pixel formats",
+                error: vk::Error::SurfaceLostKHR,
+            });
+        }
 
         let format = choose_format(&formats);
 

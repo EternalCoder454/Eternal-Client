@@ -159,11 +159,34 @@ impl Context {
                 // Eternal: any failure of the system's driver falls back, not
                 // only a missing one: in Windows Sandbox with a virtual GPU,
                 // NVIDIA's driver makes an instance and then fails at the
-                // device.
-                match Self::create(window) {
-                    Err(error @ ContextError::HandleError(_)) => return Err(error),
-                    Err(error) => error,
-                    ok => return ok,
+                // device. A laptop's other graphics card is tried first: an
+                // old NVIDIA or AMD driver beside a working Intel one fell
+                // straight to drawing on the CPU.
+                let mut first = None;
+                loop {
+                    match Self::create(window) {
+                        Err(error @ ContextError::HandleError(_)) => return Err(error),
+                        Err(error) => {
+                            let picked = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+                            let next = picked.filter(|_| {
+                                first.is_none() || !matches!(error, ContextError::NoSuitableGpu)
+                            });
+                            match next {
+                                Some(gpu)
+                                    if SKIPPED.lock().unwrap_or_else(|e| e.into_inner()).len()
+                                        < 3 =>
+                                {
+                                    tracing::warn!(
+                                        "{gpu} failed ({error}); trying another graphics card"
+                                    );
+                                    SKIPPED.lock().unwrap_or_else(|e| e.into_inner()).push(gpu);
+                                    first.get_or_insert(error);
+                                }
+                                _ => break 'system first.unwrap_or(error),
+                            }
+                        }
+                        ok => return ok,
+                    }
                 }
             }
         };
@@ -769,11 +792,83 @@ fn untested(driver: &std::path::Path) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("eternal-client-{name}.untested"))
 }
 
+/// Eternal: the graphics card the last `create` chose, by name.
+static PICKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Eternal: cards that failed to start in this run.
+static SKIPPED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Eternal: the marker of the system GPU being started ([`note_starting`]).
+static STARTING: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Eternal: where startup markers last across restarts (temp on Linux is
+/// often emptied at boot).
+fn marker_dir() -> std::path::PathBuf {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")))
+    {
+        let dir = cache.join("eternal-client");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return dir;
+        }
+    }
+    std::env::temp_dir()
+}
+
+/// Eternal: one card's startup marker, named by a hash of its name.
+fn starting_marker(name: &str) -> std::path::PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut hasher);
+    marker_dir().join(format!(
+        "eternal-client-gpu-{:016x}.starting",
+        hasher.finish()
+    ))
+}
+
+/// Eternal: the marker's driver version and how many starts in a row it saw
+/// end before the renderer ran.
+fn read_marker(name: &str) -> Option<(u32, u32)> {
+    let text = std::fs::read_to_string(starting_marker(name)).ok()?;
+    let mut parts = text.trim().split(' ');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// Eternal: whether `name`'s driver, at this version, stopped the game twice
+/// in a row while starting. A new driver version clears it.
+fn crashed_last_time(name: &str, driver_version: u32) -> bool {
+    match read_marker(name) {
+        Some((version, count)) if version == driver_version => count >= 2,
+        Some(_) => {
+            let _ = std::fs::remove_file(starting_marker(name));
+            false
+        }
+        None => false,
+    }
+}
+
+/// Eternal: counts a start of `name`'s driver, cleared once the renderer
+/// runs ([`renderer_ready`]); a marker still there at the next start means
+/// the game stopped inside the driver.
+fn note_starting(name: &str, driver_version: u32) {
+    let count = match read_marker(name) {
+        Some((version, count)) if version == driver_version => count + 1,
+        _ => 1,
+    };
+    let path = starting_marker(name);
+    let _ = std::fs::write(&path, format!("{driver_version} {count}"));
+    *STARTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+}
+
 /// Eternal: the renderer is built, so the driver in use runs the game: a
 /// bundled one isn't skipped at the next start, and stopping from now on no
 /// longer restarts the game on the CPU.
 pub fn renderer_ready() {
     super::cpu_fallback::starting_on_gpu(false);
+    if let Some(marker) = STARTING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = std::fs::remove_file(marker);
+    }
     if let Some(driver) = IN_USE.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = std::fs::remove_file(untested(&driver));
     }
@@ -978,11 +1073,33 @@ fn pick_physical_device(
     })?;
 
     let mut skipped = Vec::new();
+    let wanted = std::env::var("ETERNAL_GPU")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
     let mut candidates: Vec<_> = devices
         .into_iter()
-        .filter_map(|pd| {
+        .enumerate()
+        .filter_map(|(index, pd)| {
             let (gf, pf) = find_queue_families(&pd, surface)?;
             let props = pd.get_properties();
+            let name = device_name(&props);
+            if SKIPPED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&name)
+            {
+                return None;
+            }
+            if crashed_last_time(&name, props.driver_version) {
+                tracing::warn!(
+                    "Skipping {name}: its driver stopped the game twice while starting; \
+                     a driver update brings it back (or set ETERNAL_GPU to try it)"
+                );
+                if wanted.is_none() {
+                    skipped.push(format!("{name} (stopped the game while starting)"));
+                    return None;
+                }
+            }
             // The chunk pass indexes each section's meta by `firstInstance`.
             let missing = if props.api_version < VK_MIN_DEVICE_VERSION {
                 Some("Vulkan 1.1")
@@ -1006,7 +1123,21 @@ fn pick_physical_device(
                 vk::PhysicalDeviceType::Cpu => 1,
                 _ => 10,
             };
-            Some((pd, gf, pf, score))
+            // Eternal: `ETERNAL_GPU` picks the card: `integrated`,
+            // `discrete`, its number in the log's list, or part of its name.
+            let chosen = wanted.as_deref().is_some_and(|want| {
+                let want = want.trim().to_lowercase();
+                match want.as_str() {
+                    "integrated" => props.device_type == vk::PhysicalDeviceType::IntegratedGpu,
+                    "discrete" => props.device_type == vk::PhysicalDeviceType::DiscreteGpu,
+                    "cpu" => props.device_type == vk::PhysicalDeviceType::Cpu,
+                    _ => want
+                        .parse::<usize>()
+                        .map_or_else(|_| name.to_lowercase().contains(&want), |n| n == index),
+                }
+            });
+            tracing::info!("Graphics card {index}: {name}");
+            Some((pd, gf, pf, score + if chosen { 1000 } else { 0 }))
         })
         .collect();
 
@@ -1025,6 +1156,18 @@ fn pick_physical_device(
             "Not drawing on {}; updating the graphics driver usually fixes this",
             skipped.join(", ")
         );
+    }
+    if let Some((pd, ..)) = &chosen {
+        let props = pd.get_properties();
+        let name = device_name(&props);
+        *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
+        // A system GPU driver, until the renderer runs: a crash inside it
+        // can't be caught on Linux, so the next start learns of it here.
+        if props.device_type != vk::PhysicalDeviceType::Cpu
+            && IN_USE.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+        {
+            note_starting(&name, props.driver_version);
+        }
     }
     chosen
         .map(|(pd, gf, pf, _)| (pd, gf, pf))
@@ -1180,4 +1323,28 @@ extern "system" fn vulkan_debug_callback(
         _ => tracing::debug!("[Vulkan] {msg}"),
     }
     0
+}
+
+#[cfg(test)]
+mod startup_marker_tests {
+    use super::*;
+
+    #[test]
+    fn a_card_that_stops_the_game_twice_is_skipped_until_its_driver_changes() {
+        let name = format!("Test GPU {}", std::process::id());
+        let _ = std::fs::remove_file(starting_marker(&name));
+        // One start that never reached the renderer: tried again.
+        note_starting(&name, 7);
+        assert!(!crashed_last_time(&name, 7));
+        // Two in a row: skipped.
+        note_starting(&name, 7);
+        assert!(crashed_last_time(&name, 7));
+        // A new driver version is tried again, from a clean count.
+        assert!(!crashed_last_time(&name, 8));
+        assert!(!starting_marker(&name).exists());
+        // A start that reaches the renderer clears its marker.
+        note_starting(&name, 8);
+        renderer_ready();
+        assert!(!starting_marker(&name).exists());
+    }
 }

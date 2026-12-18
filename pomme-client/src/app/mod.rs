@@ -548,10 +548,8 @@ impl App {
                     &self.core.data_dirs.game_dir,
                 ) {
                     Ok(r) => {
-                        // Eternal: the Vulkan driver got this far: a bundled
-                        // one isn't skipped next time, and the game no longer
-                        // restarts on the CPU if it stops.
-                        eternal_rhi::vulkan::renderer_ready();
+                        // Eternal: the driver counts as working after the
+                        // first frames (`Renderer::render_frame`).
                         self.core.packs_loaded();
                         r
                     }
@@ -979,9 +977,9 @@ pub(crate) fn report_renderer_failure(error: &dyn std::fmt::Display) {
     eternal_rhi::vulkan::cpu_fallback::note_failure();
     show_error_dialog(&format!(
         "Eternal Client couldn't start its renderer:\n{error}\n\n\
-         It needs a graphics card and driver with Vulkan 1.2 support. On \
-         Intel integrated graphics that means 6th generation (Skylake) or \
-         newer. Updating the graphics driver may help. Where there's no \
+         It needs a graphics card and driver with Vulkan 1.1 support. On \
+         Windows, Intel integrated graphics need to be 6th generation \
+         (Skylake) or newer. Updating the graphics driver may help. Where there's no \
          working driver (Windows Sandbox, most virtual machines) it draws \
          on the CPU with the lavapipe driver that ships beside it."
     ));

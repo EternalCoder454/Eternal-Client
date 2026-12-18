@@ -1419,6 +1419,15 @@ impl Renderer {
         self.last_timings.fence_ms = fence_ms;
         self.last_timings.acquire_ms = acquire_ms;
         self.last_timings.present_ms = present_ms;
+        // Eternal: the driver counts as working once frames have gone through
+        // it, not when the renderer is built: one that fails on its first
+        // submissions (a miscompiled shader) restarts on the CPU or the next
+        // card, rather than failing every launch. By the fourth submit the
+        // second frame's fence has been waited on.
+        static SUBMITTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if SUBMITTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 3 {
+            eternal_rhi::vulkan::renderer_ready();
+        }
         Ok(())
     }
 }

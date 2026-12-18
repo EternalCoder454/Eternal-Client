@@ -1,0 +1,4 @@
+- **Laptops with two graphics cards:** if the game can't start on one (an old NVIDIA or AMD driver), it now tries the other before falling back to drawing on the CPU. A card whose driver crashed the game twice in a row while starting is skipped until its driver is updated; on Linux such crashes used to repeat at every launch.
+- **Choosing the graphics card:** set `ETERNAL_GPU` to `integrated`, `discrete`, the card's number from the log, or part of its name.
+- **A driver that fails on its first frames** now counts as a failed start (restarting on the CPU or the next card) instead of failing the same way at every launch.
+- The "couldn't start its renderer" message now names the version the game really needs, Vulkan 1.1.
