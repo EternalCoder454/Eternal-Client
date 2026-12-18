@@ -157,11 +157,28 @@ pub fn push(
         bars: shows(entries::USAGE_BARS),
     };
     let system = system_stats();
-    ui.location(overlay, &system, shows);
-
     // Cards stack from the top right in this order, skipping hidden ones.
     let mut y = MARGIN;
     let x = screen_w / gs - MARGIN - CARD_W;
+    // Eternal: the text panel stops short of the cards (or the detail
+    // card's column, when it shows), shortening long lines.
+    let detail = shows(entries::GPU_DETAIL_CARD) && screen_w / gs >= 2.0 * CARD_W + 280.0;
+    let cards_left = if detail { x - CARD_W - GAP } else { x };
+    let any_card = [
+        entries::GPU_CARD,
+        entries::MEMORY_CARD,
+        entries::FRAME_RATE_CARD,
+        entries::NETWORK_CARD,
+    ]
+    .into_iter()
+    .any(|e| shows(e))
+        || detail;
+    let max_w = if any_card {
+        cards_left - GAP - MARGIN
+    } else {
+        screen_w / gs - 2.0 * MARGIN
+    };
+    ui.location(overlay, &system, shows, max_w.max(80.0));
     if shows(entries::GPU_CARD) {
         y += ui.gpu_card(x, y, overlay) + GAP;
     }
@@ -178,7 +195,7 @@ pub fn push(
     // Eternal: what each GPU pass and each part of video memory costs, in a
     // second column when the window is wide enough to keep it off the text
     // top left.
-    if shows(entries::GPU_DETAIL_CARD) && screen_w / gs >= 2.0 * CARD_W + 280.0 {
+    if detail {
         let x2 = x - CARD_W - GAP;
         ui.detail_card(x2, MARGIN, &overlay.gpu_passes, &overlay.vram_by_name);
     }
@@ -190,6 +207,51 @@ pub fn push(
         let entities_y = (screen_h / gs - MARGIN - h).max(y);
         ui.entities_card(x, entities_y, &overlay.entities);
     }
+}
+
+/// Eternal: a video memory allocation's name as players read it: what it
+/// holds rather than the renderer's buffer name.
+fn memory_label(name: &str) -> String {
+    let n = name.to_ascii_lowercase();
+    let has = |w: &str| n.contains(w);
+    let plain = if has("staging") || has("upload") {
+        "Uploads"
+    } else if has("distant") {
+        "Distant terrain"
+    } else if has("vertex_arena") || has("chunk") || has("terrain") {
+        "Terrain"
+    } else if has("index") {
+        "Terrain indices"
+    } else if has("shadow") {
+        "Shadows"
+    } else if has("atlas") {
+        "Textures"
+    } else if has("colortex") || has("pack") || has("composite") {
+        "Shader pack"
+    } else if has("depth") {
+        "Depth"
+    } else if has("entity") || has("skin") {
+        "Entities"
+    } else if has("item") {
+        "Items"
+    } else if has("particle") {
+        "Particles"
+    } else if has("font") || has("glyph") || has("text") {
+        "Text"
+    } else if has("gui") || has("menu") || has("hud") {
+        "Menus"
+    } else if has("swapchain") || has("present") || has("target") {
+        "Screen"
+    } else if has("hi_z") || has("hiz") || has("cull") {
+        "Culling"
+    } else {
+        let mut words = name.replace(['_', '-'], " ");
+        if let Some(first) = words.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        return words;
+    };
+    plain.to_owned()
 }
 
 /// Draws in GUI pixels.
@@ -313,6 +375,7 @@ impl Painter<'_, '_> {
         overlay: &Overlay<'_>,
         system: &SystemStats,
         shows: &dyn Fn(DebugEntry) -> bool,
+        max_w: f32,
     ) {
         let l = &overlay.location;
         let p = l.position;
@@ -386,10 +449,26 @@ impl Painter<'_, '_> {
             return;
         }
 
+        // Eternal: a line too long for the room keeps its label and
+        // shortens its value.
+        let room = max_w - PAD * 2.0;
+        for line in &mut lines {
+            let total: f32 = line.iter().map(|(t, _)| self.width(t)).sum();
+            if total > room
+                && let Some((last, _)) = line.last()
+            {
+                let others = total - self.width(last);
+                let fitted = self.fit(last, (room - others).max(8.0));
+                if let Some((last, _)) = line.last_mut() {
+                    *last = fitted;
+                }
+            }
+        }
         let widest = lines
             .iter()
             .map(|line| line.iter().map(|(t, _)| self.width(t)).sum::<f32>())
-            .fold(0.0, f32::max);
+            .fold(0.0, f32::max)
+            .min(room);
         let h = PAD * 2.0 + LINE * lines.len() as f32 - 1.0;
         self.rect(MARGIN, MARGIN, widest + PAD * 2.0, h, 3.0, CARD_BG);
         for (i, line) in lines.into_iter().enumerate() {
@@ -585,7 +664,17 @@ impl Painter<'_, '_> {
             mib(used)
         };
         self.row(x, ry, "Video memory", &heading, ACCENT_RAM);
-        for (name, bytes) in parts.iter().take(DETAIL_ROWS) {
+        // Parts with the same plain name are one row.
+        let mut merged: Vec<(String, u64)> = Vec::new();
+        for (name, bytes) in parts.iter() {
+            let label = memory_label(name);
+            match merged.iter_mut().find(|(l, _)| *l == label) {
+                Some((_, total)) => *total += bytes,
+                None => merged.push((label, *bytes)),
+            }
+        }
+        merged.sort_by(|a, b| b.1.cmp(&a.1));
+        for (name, bytes) in merged.iter().take(DETAIL_ROWS) {
             ry += LINE;
             let label = self.fit(&format!("  {name}"), CARD_W * 0.62);
             self.row(x, ry, &label, &mib(*bytes), VALUE);

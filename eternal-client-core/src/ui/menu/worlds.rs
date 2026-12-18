@@ -125,12 +125,22 @@ impl MainMenu {
         let mut incompatible_tooltip = false;
         let playable = crate::singleplayer::AVAILABLE;
 
+        // Eternal: a failure shows for a few seconds where the title is.
+        let failure = self
+            .world_list_error
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < std::time::Duration::from_secs(6))
+            .map(|(text, _)| text.clone());
         elements.push(MenuElement::Text {
             x: common::gui_half_width(screen_w, gs),
             y: 8.0 * gs,
-            text: "Select World".into(),
+            text: failure.clone().unwrap_or_else(|| "Select World".into()),
             scale: fs,
-            color: WHITE,
+            color: if failure.is_some() {
+                common::rgb(0xFF5555)
+            } else {
+                WHITE
+            },
             centered: true,
         });
 
@@ -1484,6 +1494,8 @@ impl MainMenu {
         if choice == Some(true) {
             if let Err(e) = self.world_list.delete(&folder) {
                 tracing::error!("Failed to delete world: {e}");
+                // Vanilla's `selectWorld.delete_failure`.
+                self.world_list_error = Some(("Failed to delete world".into(), Instant::now()));
             }
             self.selected_world = None;
         }

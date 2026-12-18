@@ -21,3 +21,11 @@
   - Add Friend keeps the name you typed until the request goes through, and an error names the player it was for.
   - Connection problems are said plainly ("Can't reach Eternal Friends. Check your connection.") instead of raw network errors.
   - Removing a friend, inviting, joining and creating a group now say they worked.
+- **Plain error messages:**
+  - The Disconnected screen says what went wrong in plain words ("Connection refused. The server may be offline, or the address or port is wrong.") instead of raw network errors. This includes Windows, whose wording the old check missed. A server's own kick message shows as-is.
+  - Singleplayer worlds that fail to start name the cause (not enough disk space, a blocked folder, no internet) instead of showing file paths; the details go to the log.
+  - A world that can't be deleted says "Failed to delete world", as vanilla does.
+- **Menus closer to vanilla:** the pause menu says "Game Menu" and "Back to Game".
+- **Settings:** "New Anonymous ID" shows the start of your current ID, so you can see it changed. "Not available here." no longer appears under read-only rows or rows whose description already says why.
+- **F3:** the text panel stops short of the cards and shortens long lines, and video memory parts have plain names (Terrain, Textures, Uploads).
+- **Credits:** the roll opens with Eternal Client; Pomme's contributors are credited under "Based on Pomme".

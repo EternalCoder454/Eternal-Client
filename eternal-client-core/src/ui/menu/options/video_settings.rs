@@ -1257,7 +1257,13 @@ impl MainMenu {
                         lines.push((String::new(), WHITE));
                         lines.push((format!("Performance Impact: {impact}"), IMPACT));
                     }
-                    if !opt.enabled {
+                    // Eternal: only for settings that are greyed out, not
+                    // read-only info rows (no impact line) or ones whose
+                    // description already says why.
+                    let explained = ["only", "not available", "can't", "needs", "requires"]
+                        .iter()
+                        .any(|w| opt.description.to_ascii_lowercase().contains(w));
+                    if !opt.enabled && opt.impact.is_some() && !explained {
                         lines.push((String::new(), WHITE));
                         lines.push(("Not available here.".to_owned(), IMPACT));
                     }

@@ -20,10 +20,8 @@ const CREDITS_JSON: &str = include_str!("credits.json");
 /// vanilla's 100 to leave the lockup room to breathe.
 const LOGO_LEAD_IN: f32 = 50.0;
 const LOGO_TO_TEXT: f32 = 130.0;
-/// The brand mark set beside the wordmark, together standing in for vanilla's
-/// 256x44 logo, which is why the mark carries its height.
+/// The wordmark's row, standing in for vanilla's 256x44 logo.
 const LOGO_SIZE: f32 = 44.0;
-const LOGO_GAP: f32 = 8.0;
 const WORDMARK_SIZE: f32 = 40.0;
 /// Left edge of the text column: vanilla lays lines against `logoX`, half its
 /// 256-wide logo left of centre.
@@ -136,7 +134,7 @@ impl MainMenu {
         sw: f32,
         sh: f32,
         input: &MenuInput,
-        text_width_fn: common::TextWidthFn,
+        _text_width_fn: common::TextWidthFn,
         key_bindings: &KeyBindings,
     ) -> MainMenuResult {
         let lines = credits();
@@ -184,25 +182,16 @@ impl MainMenu {
         let logo_top = logo_y + y_offs;
         let logo_size = LOGO_SIZE * gs;
         let wordmark_size = WORDMARK_SIZE * gs;
+        // Eternal: the client's own name heads the roll; Pomme, which it
+        // grew from, keeps its credits below under "Based on Pomme".
         if credits_roll::visible(logo_top, logo_size, sh) {
-            let wordmark_w = text_width_fn("Pomme", wordmark_size);
-            let lockup_w = logo_size + LOGO_GAP * gs + wordmark_w;
-            let logo_x = cx - lockup_w / 2.0;
-            elements.push(MenuElement::Image {
-                x: logo_x,
-                y: logo_top,
-                w: logo_size,
-                h: logo_size,
-                sprite: SpriteId::PommeLogo,
-                tint: WHITE,
-            });
             elements.push(MenuElement::Text {
-                x: logo_x + logo_size + LOGO_GAP * gs,
+                x: cx,
                 y: logo_top + (logo_size - wordmark_size) / 2.0,
-                text: "Pomme".into(),
+                text: crate::APP_NAME.into(),
                 scale: wordmark_size,
                 color: COL_WORDMARK,
-                centered: false,
+                centered: true,
             });
         }
 

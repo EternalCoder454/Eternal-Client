@@ -1589,21 +1589,68 @@ async fn write_config_frame(conn: &mut Conn, frame: Vec<u8>) -> Result<(), Conne
     Ok(conn.writer.write(&frame).await?)
 }
 
+/// What the Disconnected screen says: short and plain, picked by the error's
+/// kind rather than its (platform-worded) text; the full error is logged.
 fn friendly_error_reason(err: &ConnectionError) -> String {
-    let msg = err.to_string();
-    if msg.contains("connection refused") || msg.contains("Connection refused") {
-        "Connection refused".to_string()
-    } else if msg.contains("Connection closed")
-        || msg.contains("connection reset")
-        || msg.contains("broken pipe")
-    {
-        "Server closed".to_string()
-    } else if msg.contains("timed out") || msg.contains("Timed out") {
-        "Connection timed out".to_string()
-    } else if msg.contains("no addresses found") || msg.contains("failed to lookup") {
-        "Unknown host".to_string()
-    } else {
-        msg
+    use std::io::ErrorKind as K;
+    fn io_reason(e: &std::io::Error) -> String {
+        match e.kind() {
+            K::ConnectionRefused => {
+                "Connection refused. The server may be offline, or the address or port is wrong."
+                    .into()
+            }
+            K::TimedOut | K::WouldBlock => {
+                "Connection timed out. The server didn't answer; check the address and your connection."
+                    .into()
+            }
+            K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof => {
+                "The server closed the connection.".into()
+            }
+            K::NetworkUnreachable | K::HostUnreachable | K::NetworkDown | K::AddrNotAvailable => {
+                "Can't reach the server. Check your internet connection.".into()
+            }
+            K::NotFound => "Unknown host. Check the server address.".into(),
+            K::PermissionDenied => {
+                "The connection was blocked, perhaps by a firewall or antivirus.".into()
+            }
+            _ => {
+                let text = e.to_string();
+                let lower = text.to_ascii_lowercase();
+                if lower.contains("no addresses") || lower.contains("lookup") || lower.contains("resolve") {
+                    "Unknown host. Check the server address.".into()
+                } else {
+                    format!("Couldn't connect: {text}")
+                }
+            }
+        }
+    }
+    match err {
+        ConnectionError::Connect(e) | ConnectionError::Write(e) => io_reason(e),
+        ConnectionError::InvalidAddress(e) => {
+            let lower = e.to_ascii_lowercase();
+            if lower.contains("lookup")
+                || lower.contains("no addresses")
+                || lower.contains("resolve")
+            {
+                "Unknown host. Check the server address.".into()
+            } else {
+                "That server address isn't valid.".into()
+            }
+        }
+        ConnectionError::Read(_) | ConnectionError::Decode(_) => {
+            "Lost connection: the server sent something the client couldn't read.".into()
+        }
+        // Vanilla's `disconnect.loginFailedInfo`.
+        ConnectionError::Auth(e) => format!("Failed to log in: {e}"),
+        ConnectionError::Encryption(_) => {
+            "Couldn't set up a secure connection with the server.".into()
+        }
+        ConnectionError::Unjoinable(kind) => {
+            format!("Eternal Client can't join {kind} servers yet.")
+        }
+        // The server's own words, as vanilla shows them.
+        ConnectionError::Disconnected(reason) => reason.clone(),
+        other => other.to_string(),
     }
 }
 
@@ -1612,6 +1659,32 @@ mod tests {
     use pomme_protocol::version::NATIVE;
 
     use super::*;
+
+    #[test]
+    fn disconnect_reasons_go_by_error_kind_not_platform_wording() {
+        let io =
+            |kind, text: &str| ConnectionError::Connect(std::io::Error::new(kind, text.to_owned()));
+        // Windows' wording for a refused connection.
+        let windows = io(
+            std::io::ErrorKind::ConnectionRefused,
+            "No connection could be made because the target machine actively refused it. (os error 10061)",
+        );
+        assert!(friendly_error_reason(&windows).starts_with("Connection refused."));
+        assert!(
+            friendly_error_reason(&io(std::io::ErrorKind::TimedOut, "x"))
+                .starts_with("Connection timed out.")
+        );
+        assert_eq!(
+            friendly_error_reason(&ConnectionError::InvalidAddress(
+                "failed to lookup address information".into()
+            )),
+            "Unknown host. Check the server address."
+        );
+        assert_eq!(
+            friendly_error_reason(&ConnectionError::Disconnected("You are banned".into())),
+            "You are banned"
+        );
+    }
 
     /// Clientbound packet `name` of `phase`: its id, then `payload`.
     fn frame(phase: Phase, name: &str, payload: &[u8]) -> Vec<u8> {

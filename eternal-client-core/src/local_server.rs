@@ -119,6 +119,8 @@ impl LocalWorld {
                     }
                     Err(error) => {
                         tracing::error!("Local server: {error}");
+                        // Eternal: players see the cause in plain words.
+                        let error = eternal_localserver::plain_error(&error);
                         s.error = Some(error.clone());
                         s.closed = true;
                         let _ = tx.send(Err(error));

@@ -269,6 +269,50 @@ fn http() -> &'static reqwest::blocking::Client {
     })
 }
 
+/// Eternal: a start or download failure said for players: the common
+/// causes in plain words, anything naming a file or URL replaced by a
+/// pointer to the log (where the caller writes `raw`). Messages already
+/// written for players pass through.
+pub fn plain_error(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    if has(&[
+        "no space left",
+        "os error 28",
+        "os error 112",
+        "not enough space",
+        "disk full",
+    ]) {
+        "Not enough disk space. Free some space and try again.".into()
+    } else if has(&[
+        "permission denied",
+        "access is denied",
+        "os error 13",
+        "os error 5)",
+    ]) {
+        "Eternal Client wasn't allowed to write the world's files. Check the folder's \
+         permissions, or whether an antivirus is blocking it."
+            .into()
+    } else if has(&[
+        "error sending request",
+        "dns error",
+        "failed to lookup",
+        "connection refused",
+        "timed out",
+        "tls",
+        "certificate",
+    ]) {
+        "Couldn't download what the world needs. Check your internet connection and try again."
+            .into()
+    } else if has(&["http status", "status code", "404", "503", "502"]) {
+        "The download server didn't answer properly. Try again later.".into()
+    } else if raw.contains('/') || raw.contains('\\') || has(&["os error", "http"]) {
+        "The world couldn't start. The details are in the game's log.".into()
+    } else {
+        raw.to_owned()
+    }
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -276,6 +320,22 @@ pub fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_failures_are_said_plainly() {
+        assert_eq!(
+            plain_error("/home/a/server.jar: No space left on device (os error 28)"),
+            "Not enough disk space. Free some space and try again."
+        );
+        assert!(plain_error("C:\\x\\y: Access is denied. (os error 5)").contains("allowed"));
+        assert!(
+            plain_error("https://meta.fabricmc.net/x: error sending request for url")
+                .contains("internet")
+        );
+        assert!(plain_error("/srv/w: Is a directory (os error 21)").contains("log"));
+        let written = "Java 21 or newer is needed to run this server.";
+        assert_eq!(plain_error(written), written);
+    }
 
     #[test]
     fn only_releases_from_26_3_are_offered() {

@@ -6,8 +6,26 @@
         "discipline": "",
         "titles": [
           {
+            "title": "Eternal Client",
+            "names": [
+              "EternalCoder454"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "section": "Based on Pomme",
+    "disciplines": [
+      {
+        "discipline": "",
+        "titles": [
+          {
             "title": "Created By",
-            "names": ["Purdze"]
+            "names": [
+              "Purdze"
+            ]
           },
           {
             "title": "Contributors",
@@ -36,7 +54,10 @@
         "titles": [
           {
             "title": "Networking",
-            "names": ["azalea", "simdnbt"]
+            "names": [
+              "azalea",
+              "simdnbt"
+            ]
           },
           {
             "title": "Rendering",
@@ -50,7 +71,13 @@
           },
           {
             "title": "Platform",
-            "names": ["winit", "OpenAL Soft", "libloading", "symphonia", "tokio"]
+            "names": [
+              "winit",
+              "OpenAL Soft",
+              "libloading",
+              "symphonia",
+              "tokio"
+            ]
           }
         ]
       }
@@ -64,7 +91,9 @@
         "titles": [
           {
             "title": "Original Game By",
-            "names": ["Mojang Studios"]
+            "names": [
+              "Mojang Studios"
+            ]
           }
         ]
       }

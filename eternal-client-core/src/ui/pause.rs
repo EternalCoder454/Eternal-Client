@@ -192,7 +192,7 @@ fn build_main(
     elements.push(MenuElement::Text {
         x: common::gui_half_width(screen_w, gs),
         y: grid_y - TITLE_ABOVE_GRID * gs,
-        text: "Game".into(),
+        text: "Game Menu".into(),
         scale: fs,
         color: WHITE,
         centered: true,
@@ -207,7 +207,7 @@ fn build_main(
         btn_h,
         gs,
         fs,
-        "Return to Game",
+        "Back to Game",
         true,
     ) && clicked
     {

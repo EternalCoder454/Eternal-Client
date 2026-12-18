@@ -1268,6 +1268,9 @@ pub struct MainMenu {
     social_ui: social_screen::SocialUi,
     action_error: ActionError,
     pending_remove: Option<(String, String)>,
+    /// Eternal: a world-list failure (vanilla's delete-failure toast),
+    /// shown in red in place of the title for a few seconds.
+    world_list_error: Option<(String, Instant)>,
     account_store: Arc<dyn pomme_auth::SecretStore>,
     /// The stored account `--account` asked to restore.
     pub preferred_account: Option<String>,
@@ -1620,6 +1623,7 @@ impl MainMenu {
             social_ui: social_screen::SocialUi::new(MAX_SEARCH),
             action_error: Default::default(),
             pending_remove: None,
+            world_list_error: None,
             account_store: Arc::from(eternal_client_services::account::store(game_dir)),
             preferred_account: None,
             sign_in: Default::default(),

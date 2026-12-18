@@ -160,7 +160,7 @@ mouse_up = "left"
 wait_ms = 300
 
 [[step]]
-cursor_to_button = "Return to Game"
+cursor_to_button = "Back to Game"
 
 [[step]]
 mouse_down = "left"

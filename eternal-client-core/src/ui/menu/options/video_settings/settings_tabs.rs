@@ -115,6 +115,22 @@ pub const FRIENDS_SERVICE: &str = "Friends Service:";
 /// Eternal: Settings > Telemetry's id row.
 pub const TELEMETRY_NEW_ID: &str = "New Anonymous ID";
 
+/// Eternal: the anonymous id's first characters, read once rather than
+/// from disk every frame the Telemetry page is built.
+static SHOWN_ID: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+fn shown_install_id() -> String {
+    SHOWN_ID
+        .lock()
+        .get_or_insert_with(|| {
+            eternal_client_services::telemetry::install_id().map_or_else(
+                || "(none yet)".into(),
+                |id| format!("{}…", &id[..8.min(id.len())]),
+            )
+        })
+        .clone()
+}
+
 fn header(text: impl Into<String>) -> Opt {
     Opt {
         label: text.into(),
@@ -783,7 +799,8 @@ impl MainMenu {
             TELEMETRY_NEW_ID,
             &format!(
                 "Reports carry a random id, not your account. A new one starts afresh. \
-                 {NEVER_SENT}"
+                 Yours now begins {}. {NEVER_SENT}",
+                shown_install_id()
             ),
             "Low",
         );
@@ -796,6 +813,9 @@ impl MainMenu {
     pub fn apply_telemetry_click(&mut self, label: &str, key_bindings: &KeyBindings) -> bool {
         if label == TELEMETRY_NEW_ID {
             eternal_client_services::telemetry::reset_install_id();
+            // Eternal: made at once so the row shows the change.
+            *SHOWN_ID.lock() = None;
+            shown_install_id();
             return true;
         }
         if !crate::ui::menu::telemetry_consent::flip(&mut self.telemetry, label) {
