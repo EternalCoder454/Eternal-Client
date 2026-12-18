@@ -304,6 +304,58 @@ pub(super) struct ArmorMeshes {
 }
 
 impl ArmorMeshes {
+    /// Eternal: every mesh, for freeing. Destructured, so a mesh added to
+    /// the struct and not here fails to compile: four were missed once and
+    /// left five buffers at every exit.
+    pub(super) fn all_mut(&mut self) -> Vec<&mut ArmorMesh> {
+        let Self {
+            humanoid,
+            husk,
+            wither_skeleton,
+            zombie_villager,
+            piglin,
+            armor_stand,
+            small_armor_stand,
+            llama_decor,
+            baby_llama_decor,
+            happy_ghast_harness,
+            strider_saddle,
+            elytra,
+            pig_saddle,
+            equine_saddles,
+            horse_armor,
+            wolf_armor,
+            camel_saddle,
+            nautilus_saddle,
+            nautilus_armor,
+            cape,
+        } = self;
+        humanoid
+            .iter_mut()
+            .chain(husk)
+            .chain(wither_skeleton)
+            .chain(zombie_villager)
+            .chain(piglin)
+            .chain(armor_stand)
+            .chain(small_armor_stand)
+            .chain(llama_decor)
+            .chain(happy_ghast_harness)
+            .chain(elytra)
+            .chain(equine_saddles.iter_mut().flatten())
+            .chain(camel_saddle)
+            .chain([
+                baby_llama_decor,
+                strider_saddle,
+                pig_saddle,
+                horse_armor,
+                wolf_armor,
+                nautilus_saddle,
+                nautilus_armor,
+                cape,
+            ])
+            .collect()
+    }
+
     /// The saddle mesh and equipment layer type of a saddled mob
     /// (`SimpleEquipmentLayer`s with `EquipmentSlot.SADDLE`).
     pub(super) fn saddle_for(

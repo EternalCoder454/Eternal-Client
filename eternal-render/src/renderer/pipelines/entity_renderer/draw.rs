@@ -564,28 +564,7 @@ impl EntityRenderer {
         }
         util::destroy_bind_groups(device, self.gui_camera_sets.drain(..));
 
-        for mesh in self
-            .armor_meshes
-            .humanoid
-            .iter_mut()
-            .chain(self.armor_meshes.husk.iter_mut())
-            .chain(self.armor_meshes.wither_skeleton.iter_mut())
-            .chain(self.armor_meshes.zombie_villager.iter_mut())
-            .chain(self.armor_meshes.piglin.iter_mut())
-            .chain(self.armor_meshes.armor_stand.iter_mut())
-            .chain(self.armor_meshes.small_armor_stand.iter_mut())
-            .chain(self.armor_meshes.llama_decor.iter_mut())
-            .chain([&mut self.armor_meshes.baby_llama_decor])
-            .chain(self.armor_meshes.happy_ghast_harness.iter_mut())
-            .chain([&mut self.armor_meshes.strider_saddle])
-            .chain(self.armor_meshes.elytra.iter_mut())
-            .chain([
-                &mut self.armor_meshes.pig_saddle,
-                &mut self.armor_meshes.horse_armor,
-                &mut self.armor_meshes.wolf_armor,
-            ])
-            .chain(self.armor_meshes.equine_saddles.iter_mut().flatten())
-        {
+        for mesh in self.armor_meshes.all_mut() {
             std::mem::take(&mut mesh.vertex_buffer).destroy(device);
         }
 

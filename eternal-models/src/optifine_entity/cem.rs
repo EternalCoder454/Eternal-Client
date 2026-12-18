@@ -106,12 +106,18 @@ pub fn parse_jem(
         // A `.jpm` holds the part's model; keys beside `model` add to it.
         let mut node_json = m.clone();
         if let Some(file) = m.get("model").and_then(Value::as_str) {
+            let missing = || {
+                let message = format!("CEM: missing part model {file}");
+                if super::first_warning(&message) {
+                    tracing::warn!("{message}");
+                }
+            };
             let Some(jpm_text) = load_jpm(file) else {
-                tracing::warn!("CEM: missing part model {file}");
+                missing();
                 continue;
             };
             let Some(jpm) = serde_json::from_str::<Value>(&jpm_text).ok() else {
-                tracing::warn!("CEM: missing part model {file}");
+                missing();
                 continue;
             };
             // Eternal: read from the text, not from `jpm`: a `Value` object
@@ -397,7 +403,10 @@ pub fn apply(jem: &JemModel, vanilla: &BakedEntityModel) -> Option<BakedEntityMo
             if jp.node.boxes.is_empty() && jp.node.children.is_empty() {
                 tracing::debug!("CEM: no part {} to replace", jp.part);
             } else {
-                tracing::warn!("CEM: no vanilla part {} for its model", jp.part);
+                let message = format!("CEM: no vanilla part {} for its model", jp.part);
+                if super::first_warning(&message) {
+                    tracing::warn!("{message}");
+                }
             }
             // A part holding only animation state (Fresh Animations' `root`):
             // keep it so expressions can read and write it.

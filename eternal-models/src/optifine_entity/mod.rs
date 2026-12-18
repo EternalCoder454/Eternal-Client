@@ -55,6 +55,24 @@ pub fn bump_generation() -> u32 {
     GENERATION.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Eternal: whether `message` is new since the packs last loaded. A pack's
+/// problem with a mob repeats for each of the mob's texture variants (48
+/// times for the baby trader llama's missing chests, every session); it is
+/// logged once, naming the first model it met.
+pub(crate) fn first_warning(message: &str) -> bool {
+    static SEEN: std::sync::Mutex<(u32, BTreeSet<String>)> =
+        std::sync::Mutex::new((0, BTreeSet::new()));
+    let generation = GENERATION.load(Ordering::Relaxed);
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.0 != generation {
+        seen.0 = generation;
+        seen.1.clear();
+    }
+    seen.1.insert(message.to_owned())
+}
+
 /// The random-texture rules of each entity kind, in the order of the
 /// renderer's per-kind slots; what the game needs to choose an entity's
 /// textures.

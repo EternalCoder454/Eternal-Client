@@ -1687,7 +1687,12 @@ pub fn compile_over(
             })();
             match compiled {
                 Ok(step) => steps.push(step),
-                Err(e) => tracing::warn!("CEM animation {key} = {src}: {e}"),
+                Err(e) => {
+                    let message = format!("CEM animation {key} = {src}: {e}");
+                    if super::first_warning(&message) {
+                        tracing::warn!("{message}");
+                    }
+                }
             }
         }
     }
