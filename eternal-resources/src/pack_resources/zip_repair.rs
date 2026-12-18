@@ -29,16 +29,31 @@ pub(super) fn repaired_copy(path: &Path) -> io::Result<Option<PathBuf>> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".eternal-repaired.zip");
     let copy = path.with_file_name(name);
-    let fresh = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if fresh(&copy).is_some() && fresh(&copy) >= fresh(path) {
+    // Eternal: the copy is reused only for the exact source it was made
+    // from (size and modified time, in a stamp beside it): "copy newer than
+    // the pack" kept a stale copy of an updated pack after the clock had
+    // been wrong or moved back.
+    let stamp_path = copy.with_extension("source");
+    let stamp = fs::metadata(path).ok().map(|m| {
+        let modified = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        format!("{} {modified}", m.len())
+    });
+    if copy.exists() && stamp.is_some() && fs::read_to_string(&stamp_path).ok() == stamp {
         return Ok(Some(copy));
     }
     let Some(bytes) = rebuild(&fs::read(path)?) else {
         return Ok(None);
     };
-    let partial = copy.with_extension("partial");
+    let partial = copy.with_extension(format!("{}.partial", std::process::id()));
     fs::write(&partial, &bytes)?;
     fs::rename(&partial, &copy)?;
+    if let Some(stamp) = stamp {
+        let _ = fs::write(&stamp_path, stamp);
+    }
     tracing::info!(path = %path.display(), "Rebuilt a protected pack zip the way vanilla reads it");
     Ok(Some(copy))
 }

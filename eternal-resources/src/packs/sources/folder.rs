@@ -170,7 +170,8 @@ impl FolderScan {
                 // Eternal: the clean copy `zip_repair` writes beside a
                 // "protected" zip is that pack, not a second one.
                 if name.ends_with(".eternal-repaired.zip")
-                    || name.ends_with(".eternal-repaired.partial")
+                    || name.ends_with(".eternal-repaired.source")
+                    || (name.contains(".eternal-repaired.") && name.ends_with(".partial"))
                 {
                     continue;
                 }

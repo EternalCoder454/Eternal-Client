@@ -23,3 +23,4 @@
 - **Two windows from the same folder:** the second one no longer saves its old copy of the server list and settings over the first window's, and only the first checks for updates.
 - **After a power cut during the first start:** a damaged Minecraft asset index is noticed and downloaded again (it used to leave the game without sounds or languages until the folder was deleted by hand).
 - **Shader pack settings** can no longer be emptied by a full disk or a crash while saving.
+- **"Protected" resource packs:** an updated pack is no longer swapped for an old repaired copy after the computer's clock was wrong.
