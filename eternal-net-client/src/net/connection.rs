@@ -953,7 +953,12 @@ async fn config_sequence(
             ConfigFrame::Cookie(super::cookies::CookiePacket::Store { key, payload }) => {
                 conn.cookies.store(key, payload);
             }
-            ConfigFrame::Cookie(super::cookies::CookiePacket::Transfer { host, port }) => {
+            ConfigFrame::Cookie(super::cookies::CookiePacket::Transfer {
+                host,
+                port,
+                properties,
+            }) => {
+                super::resolve::set_transfer_properties(&host, port, properties);
                 return Err(ConnectionError::Transfer { host, port });
             }
             ConfigFrame::Cookie(super::cookies::CookiePacket::Request(_)) => {}
@@ -1330,7 +1335,12 @@ async fn game_loop(
                 }
                 continue;
             }
-            Some(Ok(super::cookies::CookiePacket::Transfer { host, port })) => {
+            Some(Ok(super::cookies::CookiePacket::Transfer {
+                host,
+                port,
+                properties,
+            })) => {
+                super::resolve::set_transfer_properties(&host, port, properties);
                 return Err(ConnectionError::Transfer { host, port });
             }
             Some(Err(e)) => {

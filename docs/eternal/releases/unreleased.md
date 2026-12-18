@@ -5,3 +5,4 @@
 - **Servers behind SRV records and shared hosts:** the game now gives the server the address its SRV record points to, as vanilla does, so hosts and proxies that route by name (custom domains on shared hosting, TCPShield, forced hosts) send you to the right server.
 - **Proxy server switches:** the game stops sending movement from the server you're leaving while the next one sets up, as vanilla does, so anticheats on the new server no longer see stray packets.
 - **Particles setting sent to servers:** servers now learn your Particles choice (All, Decreased, Minimal) as vanilla tells them, so servers that send fewer particles to players who chose fewer can do so.
+- **Moving between servers (26.4 transfers):** information a server passes along when it sends you to another one now reaches that server, as in vanilla 26.4, so networks that keep your party, queue or room across servers work.

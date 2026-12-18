@@ -61,9 +61,17 @@ impl Cookies {
 /// The cookie and transfer packets the game and configuration phases share.
 #[derive(Debug, PartialEq)]
 pub enum CookiePacket {
-    Store { key: String, payload: Vec<u8> },
+    Store {
+        key: String,
+        payload: Vec<u8>,
+    },
     Request(String),
-    Transfer { host: String, port: u16 },
+    Transfer {
+        host: String,
+        port: u16,
+        /// 26.4: properties the next server's handshake carries.
+        properties: Vec<(String, String)>,
+    },
 }
 
 /// Decodes `name` if it is one of these packets, in either phase.
@@ -82,12 +90,15 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<CookiePacket>> {
             let host = r.utf(32767)?.to_owned();
             let port = r.varint()?;
             // 26.4's properties, for the next server's handshake; a 26.3
-            // config-phase transfer ends before them. Not carried yet.
-            // TODO: hand them to the next handshake.
+            // config-phase transfer ends before them.
+            let mut properties = Vec::new();
             if r.remaining() > 0 {
                 for _ in 0..r.varint()? {
-                    r.utf(32767)?;
-                    r.utf(32767)?;
+                    let key = r.utf(32767)?.to_owned();
+                    let value = r.utf(32767)?.to_owned();
+                    if properties.len() < 64 {
+                        properties.push((key, value));
+                    }
                 }
             }
             // Vanilla clamps nothing, but a port that can't exist can't be
@@ -95,6 +106,7 @@ pub fn read(name: &str, r: &mut Reader) -> Option<DecodeResult<CookiePacket>> {
             Ok(CookiePacket::Transfer {
                 host,
                 port: u16::try_from(port).map_err(|_| r.error("port over 65535"))?,
+                properties,
             })
         })(),
         _ => return None,
@@ -153,7 +165,8 @@ mod tests {
             read_game_frame(&raw).unwrap().unwrap(),
             CookiePacket::Transfer {
                 host: "play.example.com".into(),
-                port: 25570
+                port: 25570,
+                properties: Vec::new(),
             }
         );
         let raw = frame(Phase::Configuration, "transfer", &body);

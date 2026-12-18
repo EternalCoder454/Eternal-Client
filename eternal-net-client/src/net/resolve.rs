@@ -73,6 +73,99 @@ async fn resolve_address(server: &ServerAddr) -> Result<SocketAddr, ResolveError
 static SRV_NAMES: LazyLock<std::sync::Mutex<std::collections::HashMap<(String, u16), ServerAddr>>> =
     LazyLock::new(Default::default);
 
+/// Eternal: a `transfer`'s properties, for the next login to its address.
+static TRANSFER_PROPERTIES: std::sync::Mutex<Option<((String, u16), Vec<(String, String)>)>> =
+    std::sync::Mutex::new(None);
+
+/// Keeps a transfer's 26.4 properties for the handshake that follows it.
+pub fn set_transfer_properties(host: &str, port: u16, properties: Vec<(String, String)>) {
+    *TRANSFER_PROPERTIES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(((host.to_ascii_lowercase(), port), properties));
+}
+
+/// The protocol whose handshake carries properties in its host (26.4).
+const PROPERTIES_SINCE: i32 = 778;
+
+/// Vanilla 26.4 `ServerConnectionDetails.remoteConnection` and
+/// `hostForIntentPacket`: the host and port the handshake names. After an
+/// SRV redirect that's the target, with the typed address as `_o`; a
+/// transfer's properties ride along, as `host?key=value&...` with each part
+/// form-URL-encoded (`QueryProperties.asString`). Before 26.4 the bare
+/// (redirected) host.
+fn intent_host(server: &ServerAddr, intent: ClientIntent) -> (String, u16) {
+    let named = handshake_name(server);
+    let protocol = match intent {
+        ClientIntent::Status => status_protocol(),
+        ClientIntent::Login | ClientIntent::Transfer => eternal_core::version::session_protocol(),
+    };
+    if protocol < PROPERTIES_SINCE {
+        return (named.host, named.port);
+    }
+    let mut properties = Vec::new();
+    if intent != ClientIntent::Status {
+        let mut held = TRANSFER_PROPERTIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if held
+            .as_ref()
+            .is_some_and(|(at, _)| *at == (server.host.to_ascii_lowercase(), server.port))
+        {
+            properties = held.take().map(|(_, p)| p).unwrap_or_default();
+        }
+    }
+    let same = named == *server;
+    let has_origin = properties.iter().any(|(k, _)| k == "_o");
+    if !(same && !has_origin) {
+        properties.retain(|(k, _)| k != "_o");
+        if !same {
+            properties.push(("_o".to_owned(), format!("{}:{}", server.host, server.port)));
+        }
+    }
+    let host = if same {
+        server.host.clone()
+    } else {
+        named.host
+    };
+    (with_properties(host, &properties), named.port)
+}
+
+/// `host?k=v&k2` with Java `URLEncoder` escaping; an empty value is the
+/// key alone.
+fn with_properties(host: String, properties: &[(String, String)]) -> String {
+    if properties.is_empty() {
+        return host;
+    }
+    let mut out = host;
+    out.push('?');
+    for (i, (key, value)) in properties.iter().enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        form_encode(&mut out, key);
+        if !value.is_empty() {
+            out.push('=');
+            form_encode(&mut out, value);
+        }
+    }
+    out
+}
+
+/// Java `URLEncoder.encode(s, UTF_8)`: letters, digits and `.-*_` as they
+/// are, space as `+`, every other byte `%XX`.
+fn form_encode(out: &mut String, s: &str) {
+    for b in s.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'*' | b'_' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+}
+
 /// Vanilla `ConnectScreen` and `ServerStatusPinger`: the handshake names
 /// the address after SRV resolution (`ResolvedServerAddress.getHostName`),
 /// not the one typed. Proxies and shared hosts route on that name.
@@ -349,8 +442,8 @@ pub async fn handshake(
     intent: ClientIntent,
 ) -> Result<Conn, ConnectError> {
     let mut conn = Conn::from_tcp(stream);
-    let named = handshake_name(server);
-    send_intention(&mut conn, &named.host, named.port, intent)
+    let (host, port) = intent_host(server, intent);
+    send_intention(&mut conn, &host, port, intent)
         .await
         .map_err(ConnectError::Io)?;
     Ok(conn)
@@ -433,6 +526,58 @@ async fn race_connect(candidates: &[SocketAddr]) -> std::io::Result<(TcpStream, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_handshake_names_the_srv_target_with_the_typed_address() {
+        let _guard = eternal_core::version::session_test_lock();
+        eternal_core::version::set_session_protocol(778);
+        let typed = ServerAddr {
+            host: "Play.Example.com".into(),
+            port: 25565,
+        };
+        // No redirect: the typed name, nothing added.
+        assert_eq!(
+            intent_host(&typed, ClientIntent::Login),
+            ("Play.Example.com".into(), 25565)
+        );
+        SRV_NAMES.lock().unwrap().insert(
+            ("play.example.com".into(), 25565),
+            ServerAddr {
+                host: "node4.host.net.".into(),
+                port: 30001,
+            },
+        );
+        assert_eq!(
+            intent_host(&typed, ClientIntent::Login),
+            ("node4.host.net.?_o=Play.Example.com%3A25565".into(), 30001)
+        );
+        // A transfer's properties ride along once, escaped as Java's
+        // URLEncoder does; an empty value is the key alone.
+        set_transfer_properties(
+            "play.example.com",
+            25565,
+            vec![
+                ("room id".into(), "a&b=c".into()),
+                ("flag".into(), String::new()),
+            ],
+        );
+        assert_eq!(
+            intent_host(&typed, ClientIntent::Transfer).0,
+            "node4.host.net.?room+id=a%26b%3Dc&flag&_o=Play.Example.com%3A25565"
+        );
+        assert_eq!(
+            intent_host(&typed, ClientIntent::Transfer).0,
+            "node4.host.net.?_o=Play.Example.com%3A25565"
+        );
+        // Before 26.4 the bare target.
+        eternal_core::version::set_session_protocol(774);
+        assert_eq!(
+            intent_host(&typed, ClientIntent::Login),
+            ("node4.host.net.".into(), 30001)
+        );
+        SRV_NAMES.lock().unwrap().clear();
+        eternal_core::version::clear_session_protocol();
+    }
 
     /// A dead first candidate (a blackholed address, or one refused at once)
     /// costs the stagger, not its full timeout.
