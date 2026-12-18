@@ -988,6 +988,9 @@ impl Drop for AudioEngine {
     }
 }
 
+/// Eternal: waiting commands past which one-shot sounds are dropped.
+const BACKLOG: usize = 256;
+
 struct AudioWorker {
     context: Context,
     volumes: [f32; SoundCategory::COUNT],
@@ -1097,7 +1100,12 @@ impl AudioWorker {
                 let entity_id = play.entity_id;
                 // A refusal still reports, or the engine keeps counting an
                 // entity sound that never got a source.
-                if !self.play(play) {
+                // Eternal: a server sending sounds faster than they decode
+                // (hundreds a tick) backed the queue up by seconds; past
+                // `BACKLOG` waiting commands, new non-looping plays are
+                // dropped, as vanilla's 247-channel limit drops them.
+                let backlogged = self.commands.len() > BACKLOG && !play.looping;
+                if backlogged || !self.play(play) {
                     if report_completion {
                         let _ = self.events.try_send(AudioEvent::Finished(id));
                     }
