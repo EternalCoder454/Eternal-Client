@@ -1,0 +1,130 @@
+# Eternal: Create World's Large Biomes and Bonus Chest on a Fabric world.
+# The server is made with `level-type=minecraft:large_biomes`, and vanilla's
+# bonus chest is placed at spawn on the first start.
+pomme_only = true
+deterministic = false
+save = "fresh"
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "world_list" }
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+text = " BIG"
+
+[[step]]
+cursor = [320, 13]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+wait_ms = 500
+
+# Default, Superflat, Large Biomes: vanilla's order.
+[[step]]
+cursor_to_button = "World Type: Default"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "World Type: Superflat"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "World Type: Large Biomes"
+
+# Bonus Chest's switch; Generate Structures' reads ON.
+[[step]]
+cursor_to_button = "OFF"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+screenshot = "world_tab_large_biomes"
+
+[[step]]
+cursor_to_button = "Create New World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { terrain = "settled" }
+timeout_ms = 180000
+
+[[step]]
+screenshot = "large_biomes_world"

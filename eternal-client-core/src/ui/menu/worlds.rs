@@ -971,13 +971,30 @@ impl MainMenu {
             }
             CreateTab::World => {
                 let left = cx - (half * 2.0 + COL_GAP * gs) / 2.0;
-                // Eternal: Large Biomes and Amplified are left out; Steel has
-                // no generator for them.
-                let world_type = if self.create.opts.superflat {
-                    "Superflat"
+                // Vanilla's order. Eternal: Large Biomes and Amplified only
+                // on a server running vanilla's generator; SteelMC and
+                // Pumpkin have none for them.
+                use crate::ui::world_list::WorldType;
+                let types: &[WorldType] = if matches!(
+                    self.world_server.server.kind,
+                    eternal_localserver::ServerKind::Fabric
+                        | eternal_localserver::ServerKind::Paper
+                ) {
+                    &[
+                        WorldType::Default,
+                        WorldType::Superflat,
+                        WorldType::LargeBiomes,
+                        WorldType::Amplified,
+                    ]
                 } else {
-                    "Default"
+                    &[WorldType::Default, WorldType::Superflat]
                 };
+                // A server switched away from one that offered it.
+                if !types.contains(&self.create.opts.world_type()) {
+                    self.create.opts.set_world_type(WorldType::Default);
+                }
+                let current = self.create.opts.world_type();
+                let world_type = current.label();
                 if push_button(
                     &mut elements,
                     &mut any_hovered,
@@ -991,7 +1008,11 @@ impl MainMenu {
                     true,
                 ) && clicked
                 {
-                    self.create.opts.superflat = !self.create.opts.superflat;
+                    let at = types.iter().position(|t| *t == current).unwrap_or(0);
+                    let step = if input.shift { types.len() - 1 } else { 1 };
+                    self.create
+                        .opts
+                        .set_world_type(types[(at + step) % types.len()]);
                 }
                 inert(
                     &mut elements,

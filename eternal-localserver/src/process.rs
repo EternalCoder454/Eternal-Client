@@ -33,8 +33,9 @@ pub struct LaunchSpec {
     /// `peaceful`, `easy`, ...
     pub difficulty: String,
     pub hardcore: bool,
-    /// World Type: Superflat rather than Default.
-    pub superflat: bool,
+    /// `level-type`: vanilla `minecraft:normal`, `minecraft:flat`,
+    /// `minecraft:large_biomes` or `minecraft:amplified`.
+    pub level_type: String,
     pub generate_structures: bool,
     pub view_distance: u8,
     pub simulation_distance: u8,
@@ -367,7 +368,6 @@ fn free_port() -> Result<u16, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The useful part of a progress line (`Preparing spawn area: 42%`).
 /// Vanilla `DedicatedServer.initServer`'s last line, `Done (1.234s)! For
 /// help, type "help"`, behind the log's `[time] [thread/INFO]: ` prefix.
 fn is_done_line(line: &str) -> bool {
@@ -377,6 +377,60 @@ fn is_done_line(line: &str) -> bool {
         && line.contains("For help")
 }
 
+/// Eternal: whether the server on `port` answers a status request (the
+/// server list's ping). A vanilla server prints Done before its first tick
+/// builds the status, and until then closes status requests; under load,
+/// joins made in that window were closed too. Ready means answering.
+pub fn answers_status(port: u16, timeout: Duration) -> bool {
+    fn varint(out: &mut Vec<u8>, mut v: u32) {
+        loop {
+            let byte = (v & 0x7F) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                return;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    fn read_varint(r: &mut impl std::io::Read) -> std::io::Result<u32> {
+        let mut value = 0u32;
+        for i in 0..5 {
+            let mut b = [0u8; 1];
+            r.read_exact(&mut b)?;
+            value |= u32::from(b[0] & 0x7F) << (7 * i);
+            if b[0] & 0x80 == 0 {
+                return Ok(value);
+            }
+        }
+        Err(std::io::ErrorKind::InvalidData.into())
+    }
+    let ping = || -> std::io::Result<bool> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut stream = TcpStream::connect_timeout(&addr, timeout)?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
+        // Handshake: id 0, any protocol (status answers every version),
+        // host, port, next state 1 (status). Then the status request.
+        let mut body = vec![0x00];
+        varint(&mut body, 0);
+        varint(&mut body, 9);
+        body.extend_from_slice(b"127.0.0.1");
+        body.extend_from_slice(&port.to_be_bytes());
+        body.push(0x01);
+        let mut packet = Vec::new();
+        varint(&mut packet, body.len() as u32);
+        packet.extend_from_slice(&body);
+        packet.extend_from_slice(&[0x01, 0x00]);
+        stream.write_all(&packet)?;
+        let len = read_varint(&mut stream)?;
+        let id = read_varint(&mut stream)?;
+        Ok(len > 1 && id == 0x00)
+    };
+    ping().unwrap_or(false)
+}
+
+/// The useful part of a progress line (`Preparing spawn area: 42%`).
 fn progress_line(line: &str) -> Option<String> {
     let text = line.rsplit("]: ").next().unwrap_or(line).trim();
     let wanted = [
@@ -580,14 +634,7 @@ fn apply_properties(p: &mut Properties, spec: &LaunchSpec, port: u16) {
     p.set("view-distance", &spec.view_distance.to_string());
     p.set("simulation-distance", &spec.simulation_distance.to_string());
     p.set("max-players", "8");
-    p.set(
-        "level-type",
-        if spec.superflat {
-            "minecraft:flat"
-        } else {
-            "minecraft:normal"
-        },
-    );
+    p.set("level-type", &spec.level_type);
     p.set("generate-structures", &spec.generate_structures.to_string());
     p.set("enable-status", "true");
     // Eternal: the player's own world: no whitelist to be left off (26.x
@@ -653,6 +700,33 @@ mod tests {
         assert!(!is_done_line("<Tester> Done (x)"));
     }
 
+    #[test]
+    fn status_ping_reads_a_status_answer_and_not_a_close() {
+        use std::io::Read as _;
+        // A listener that answers like a vanilla server.
+        let answering = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = answering.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = answering.accept().unwrap();
+            let mut buf = [0u8; 64];
+            let _ = s.read(&mut buf);
+            let json = br#"{"version":{"name":"26.4","protocol":778}}"#;
+            let mut out = vec![(json.len() + 2) as u8, 0x00, json.len() as u8];
+            out.extend_from_slice(json);
+            s.write_all(&out).unwrap();
+        });
+        assert!(answers_status(port, Duration::from_secs(2)));
+        // One that closes status requests, as a server does before its
+        // first tick.
+        let closing = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closing.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (s, _) = closing.accept().unwrap();
+            drop(s);
+        });
+        assert!(!answers_status(port, Duration::from_secs(2)));
+    }
+
     fn spec(world: &Path) -> LaunchSpec {
         LaunchSpec {
             kind: ServerKind::Fabric,
@@ -664,7 +738,7 @@ mod tests {
             game_mode: "creative".into(),
             difficulty: "hard".into(),
             hardcore: false,
-            superflat: false,
+            level_type: "minecraft:normal".into(),
             generate_structures: true,
             view_distance: 12,
             simulation_distance: 8,

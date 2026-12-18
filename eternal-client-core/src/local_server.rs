@@ -39,6 +39,8 @@ struct Shared {
     /// Eternal: server mods taken out because they stopped the start, for
     /// a toast.
     notice: Option<String>,
+    /// Eternal: console commands for when the player is in the world.
+    join_commands: Vec<String>,
 }
 
 pub struct LocalWorld {
@@ -121,7 +123,8 @@ impl LocalWorld {
                 world_list::Difficulty::Hard => "hard",
             },
             hardcore: summary.hardcore,
-            superflat: summary.opts.superflat,
+            level_type: summary.opts.world_type().level_type(),
+            bonus_chest: summary.opts.bonus_chest,
             generate_structures: summary.opts.generate_structures,
             allow_commands: summary.allow_commands,
             view_distance,
@@ -205,6 +208,20 @@ impl LocalWorld {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .notice
             .take()
+    }
+
+    /// Eternal: the player is in the world: runs what waited for that.
+    pub fn on_joined(&self) {
+        let mut s = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let commands = std::mem::take(&mut s.join_commands);
+        if let Some(p) = &mut s.process {
+            for line in commands {
+                p.command(&line);
+            }
+        }
     }
 
     /// Eternal: how far the current download is, when its size is known.
@@ -296,7 +313,10 @@ struct Spec {
     game_mode: &'static str,
     difficulty: &'static str,
     hardcore: bool,
-    superflat: bool,
+    level_type: &'static str,
+    /// Placed at spawn on the world's first start (vanilla's dedicated
+    /// server has no setting for it).
+    bonus_chest: bool,
     generate_structures: bool,
     allow_commands: bool,
     view_distance: u8,
@@ -569,7 +589,7 @@ fn start(
         game_mode: spec.game_mode.into(),
         difficulty: spec.difficulty.into(),
         hardcore: spec.hardcore,
-        superflat: spec.superflat,
+        level_type: spec.level_type.into(),
         generate_structures: spec.generate_structures,
         view_distance: spec.view_distance,
         simulation_distance: spec.simulation_distance,
@@ -581,12 +601,46 @@ fn start(
         allow_commands: spec.allow_commands,
     };
     let mut retried = false;
+    // No level.dat yet: the server makes the world on this start.
+    let first_start = !spec.dir.join("level.dat").exists();
     let mut process = ServerProcess::start(&launch)?;
     // A first start downloads the game and its libraries: give it time.
     let mut deadline = std::time::Instant::now() + Duration::from_secs(15 * 60);
     loop {
         match process.poll() {
-            Status::Ready(port) => return Ok((process, port)),
+            Status::Ready(port) => {
+                // Vanilla `MinecraftServer.setInitialSpawn` places the bonus
+                // chest at the world spawn, and the console's commands run
+                // from there. A 26.x server keeps no spawn chunks loaded, so
+                // it waits for the player to arrive.
+                if first_start && spec.bonus_chest && vanilla_files {
+                    shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .join_commands
+                        .push("place feature minecraft:bonus_chest".into());
+                }
+                // Eternal: Done comes before the server takes players
+                // reliably; it is ready once it answers the server list's
+                // ping (normally at once; bounded so a server that never
+                // answers still gets the join's own error).
+                set_status(shared, "Joining world...".into());
+                let until = std::time::Instant::now() + Duration::from_secs(20);
+                while !eternal_localserver::process::answers_status(port, Duration::from_secs(2))
+                    && std::time::Instant::now() < until
+                {
+                    if shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .closing
+                    {
+                        // Left: the worker stops the server.
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                return Ok((process, port));
+            }
             // Eternal: a server mod that breaks the start (built for another
             // version, a failing mixin) is taken out and the world started
             // again, once; the player is told which.

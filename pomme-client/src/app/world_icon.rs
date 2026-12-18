@@ -1,7 +1,8 @@
 //! Eternal: a singleplayer world's `icon.png`, the picture its row shows
 //! in the world list. Vanilla `GameRenderer.tryTakeScreenshotIfNeeded`
 //! takes it once, shortly after the first join of a world without one,
-//! with the HUD left out.
+//! with the HUD left out. The moment the player is first in the world also
+//! runs what a local server held back for it (the bonus chest).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -39,6 +40,11 @@ pub fn tick(gfx: &mut Gfx, game: &mut GameState, world: Option<&World>) {
                 game.world_icon = IconState::Done;
                 return;
             };
+            if !game.client_loaded {
+                return;
+            }
+            // Eternal: what waited for the player (the bonus chest).
+            world.on_joined();
             let path = world.dir().join("icon.png");
             game.world_icon = if path.exists() {
                 IconState::Done

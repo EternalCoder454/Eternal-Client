@@ -10,3 +10,6 @@
   - Failing to create, rename or save a world's settings says "Failed to access world" instead of failing silently.
 - **World icons:** a singleplayer world's first join takes its picture for the world list, as vanilla does: a few seconds in, without the HUD. Reset Icon in Edit World now deletes it, and the next join takes a new one.
 - **World backups:** Make Backup in Edit World zips the world into the game folder's `backups` (its server's downloadable files left out, so a backup stays small), and Open Backups Folder opens it, as in vanilla.
+- **World types:** Create World offers Large Biomes and AMPLIFIED for worlds on Fabric or Paper (vanilla's generator; SteelMC and Pumpkin keep Default and Superflat). Shift-click steps back.
+- **Bonus Chest works:** a downloaded server has no setting for it, so the game places vanilla's bonus chest at spawn when you first arrive in the new world.
+- **Singleplayer worlds open reliably on a busy PC:** a world on a downloaded server could fail to open with "Lost connection" when the game connected the moment the server said it was ready, before it took players. The game now waits until the server answers (usually at once). In tests on a loaded machine this went from 3 failures in 6 to none.

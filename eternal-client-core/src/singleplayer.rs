@@ -405,6 +405,13 @@ impl World {
         }
     }
 
+    /// Eternal: the player is in the world (once per join).
+    pub fn on_joined(&self) {
+        if let Self::Local(w) = self {
+            w.on_joined();
+        }
+    }
+
     /// Eternal: how far a starting server's download is.
     pub fn progress(&self) -> Option<f32> {
         match self {

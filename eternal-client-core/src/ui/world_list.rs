@@ -117,14 +117,50 @@ fn java_string_hash(s: &str) -> i32 {
     })
 }
 
+/// Vanilla `WorldPresets`: Create World's World Type.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldType {
+    #[default]
+    Default,
+    Superflat,
+    LargeBiomes,
+    Amplified,
+}
+
+impl WorldType {
+    /// Vanilla `generator.minecraft.*`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default",
+            Self::Superflat => "Superflat",
+            Self::LargeBiomes => "Large Biomes",
+            Self::Amplified => "AMPLIFIED",
+        }
+    }
+
+    /// `level-type` in a dedicated server's `server.properties`.
+    pub fn level_type(self) -> &'static str {
+        match self {
+            Self::Default => "minecraft:normal",
+            Self::Superflat => "minecraft:flat",
+            Self::LargeBiomes => "minecraft:large_biomes",
+            Self::Amplified => "minecraft:amplified",
+        }
+    }
+}
+
 /// Eternal: the Create World choices the generator needs again when the world
-/// reopens. Large Biomes and Amplified are not here: Steel cannot generate
-/// them.
+/// reopens.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorldGenOptions {
-    /// World Type: Superflat rather than Default.
+    /// World Type: Superflat rather than Default. Kept beside `world_type`
+    /// for SteelMC and for worlds saved before it.
     pub superflat: bool,
+    /// Large Biomes and Amplified need a server running vanilla's own
+    /// generator (Fabric, Paper); `None` in worlds saved before them.
+    pub world_type: Option<WorldType>,
     pub generate_structures: bool,
     /// Only has an effect on the world's first launch.
     pub bonus_chest: bool,
@@ -134,9 +170,25 @@ impl Default for WorldGenOptions {
     fn default() -> Self {
         Self {
             superflat: false,
+            world_type: None,
             generate_structures: true,
             bonus_chest: false,
         }
+    }
+}
+
+impl WorldGenOptions {
+    pub fn world_type(&self) -> WorldType {
+        self.world_type.unwrap_or(if self.superflat {
+            WorldType::Superflat
+        } else {
+            WorldType::Default
+        })
+    }
+
+    pub fn set_world_type(&mut self, kind: WorldType) {
+        self.world_type = Some(kind);
+        self.superflat = kind == WorldType::Superflat;
     }
 }
 
