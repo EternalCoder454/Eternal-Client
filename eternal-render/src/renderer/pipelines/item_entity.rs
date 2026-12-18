@@ -18,6 +18,7 @@ use crate::renderer::camera::CameraUniform;
 use crate::renderer::pipelines::core_item;
 use crate::renderer::pipelines::entity_renderer::NO_OVERLAY;
 use crate::renderer::pipelines::lightmap::Lightmap;
+use crate::renderer::stream_store::LineWriter;
 use crate::renderer::{MAX_FRAMES_IN_FLIGHT, rhi, shader, util};
 
 /// Item-only vertex format. Vanilla's ENTITY item format keeps UV0 as floats
@@ -431,6 +432,8 @@ pub struct FrameArena<T> {
     cursors: Vec<usize>,
     usage: rhi::BufferUsages,
     label: String,
+    /// Eternal: where the buffers live; see [`Self::streamed`].
+    location: rhi::MemoryLocation,
     _element: std::marker::PhantomData<T>,
 }
 
@@ -442,12 +445,39 @@ impl<T: bytemuck::Pod> FrameArena<T> {
             cursors: vec![0; MAX_FRAMES_IN_FLIGHT],
             usage,
             label,
+            location: rhi::MemoryLocation::Host,
             _element: std::marker::PhantomData,
         };
         for frame in 0..MAX_FRAMES_IN_FLIGHT {
             arena.begin_frame(device, frame, 1);
         }
         arena
+    }
+
+    /// Eternal: [`Self::new`] in cached system memory written with
+    /// non-temporal stores, as entity instances are
+    /// ([`entity_renderer::stream_location`]): a busy hub's dropped and held
+    /// items wrote their 132-byte instances one `memcpy` at a time into
+    /// write-combined video memory, 2.4% of its frame.
+    ///
+    /// [`entity_renderer::stream_location`]: super::entity_renderer::stream_location
+    pub fn streamed(
+        device: &rhi::backend::Device,
+        usage: rhi::BufferUsages,
+        label: String,
+    ) -> Self {
+        let mut arena = Self::new(device, usage, label);
+        arena.location = super::entity_renderer::stream_location();
+        for frame in 0..MAX_FRAMES_IN_FLIGHT {
+            arena.capacities[frame] = 0;
+            arena.begin_frame(device, frame, 1);
+        }
+        arena
+    }
+
+    /// Whether the buffers take non-temporal stores.
+    fn streams(&self) -> bool {
+        matches!(self.location, rhi::MemoryLocation::HostStream)
     }
 
     /// Restarts `frame`'s buffer, growing it to hold `required` elements;
@@ -471,7 +501,7 @@ impl<T: bytemuck::Pod> FrameArena<T> {
             &format!("{}_{frame}", self.label),
             self.byte_capacity(frame),
             self.usage,
-            rhi::MemoryLocation::Host,
+            self.location,
         ));
         true
     }
@@ -570,7 +600,7 @@ impl ItemPipelineShared {
         let atlas_sampler = rhi::backend::create_sampler(device, &rhi::SamplerDesc::NEAREST);
 
         let tints = FrameArena::new(device, rhi::BufferUsages::STORAGE, format!("{label}_tints"));
-        let instances = FrameArena::new(
+        let instances = FrameArena::streamed(
             device,
             rhi::BufferUsages::VERTEX,
             format!("{label}_instances"),
@@ -732,9 +762,13 @@ impl ItemPipelineShared {
             .map(|&index| items[index as usize].tints.len())
             .sum();
         let (mut tint_base, mut tint_bytes) = self.tints.claim(frame, colors);
+        let stream = self.instances.streams();
         let (_, instance_bytes) = self.instances.claim(frame, order.len());
-        let instance_slots = instance_bytes.chunks_exact_mut(size_of::<ItemInstance>());
-        for (slot, &index) in instance_slots.zip(order) {
+        let mut out = LineWriter::new(
+            bytemuck::cast_slice_mut::<u8, ItemInstance>(instance_bytes),
+            stream,
+        );
+        for &index in order {
             let item = &items[index as usize];
             let tints = &item.tints[..];
             let (head, rest) = std::mem::take(&mut tint_bytes).split_at_mut(size_of_val(tints));
@@ -750,9 +784,10 @@ impl ItemPipelineShared {
                     overlay: item.overlay,
                 },
             );
-            slot.copy_from_slice(bytemuck::bytes_of(&instance));
+            out.push(instance);
             tint_base += tints.len() as u32;
         }
+        out.finish();
     }
 
     pub fn destroy(&mut self, device: &rhi::backend::Device) {

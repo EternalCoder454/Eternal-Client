@@ -12,8 +12,17 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// Per entity: the last angle given (degrees, wrapped) and the continuous
-/// one (degrees).
-static YAW: Mutex<Option<HashMap<i32, (f32, f32)>>> = Mutex::new(None);
+/// one (degrees). Eternal: split by entity over [`SHARDS`] locks, as the
+/// posing threads each take one for every entity they pose: under one, a
+/// busy hub's eight spent a tenth of their time waiting on each other.
+static YAW: [Mutex<Option<HashMap<i32, (f32, f32)>>>; SHARDS] =
+    [const { Mutex::new(None) }; SHARDS];
+
+const SHARDS: usize = 64;
+
+/// Entities a shard remembers before it starts over (1024 in all, as one
+/// map kept before).
+const SHARD_CAP: usize = 1024 / SHARDS;
 
 /// The continuous angle after `deg`, from the previous one: the step taken is
 /// the shortest way round.
@@ -29,9 +38,11 @@ pub fn unwrap_step(prev_input: f32, prev_out: f32, deg: f32) -> f32 {
 
 /// Entity `id`'s `rot_y` in radians, continuous across the ±180 wrap.
 pub fn rot_y_radians(id: i32, deg: f32) -> f32 {
-    let mut guard = YAW.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = YAW[id.rem_euclid(SHARDS as i32) as usize]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
-    if map.len() > 1024 {
+    if map.len() > SHARD_CAP && !map.contains_key(&id) {
         map.clear();
     }
     let slot = map.entry(id).or_insert((deg, deg));

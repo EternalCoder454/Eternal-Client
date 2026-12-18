@@ -19,7 +19,7 @@
 
 // Eternal: foldhash, not SipHash; these maps are looked up per entity per
 // frame.
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use foldhash::HashMap;
 
@@ -98,14 +98,25 @@ struct Cached {
 
 type Key = (&'static str, usize, usize);
 
-static CACHE: Mutex<Option<HashMap<Key, Cached>>> = Mutex::new(None);
+/// Eternal: read-locked on the way in: every posing thread looks up every
+/// entity's program each frame, and a busy hub's eight spent a tenth of
+/// their time waiting on each other for a plain mutex here.
+static CACHE: RwLock<Option<HashMap<Key, Cached>>> = RwLock::new(None);
 
 /// The rig `name`'s program for `model`, compiled once per model.
 pub fn program(name: &'static str, model: &BakedEntityModel) -> Option<Arc<Animations>> {
     let key = (name, model.parts.as_ptr() as usize, model.parts.len());
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let cache = cache.get_or_insert_with(HashMap::default);
     let same = |c: &Cached| c.names.iter().zip(&model.parts).all(|(a, b)| *a == b.name);
+    {
+        let cache = CACHE.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = cache.as_ref().and_then(|cache| cache.get(&key))
+            && same(c)
+        {
+            return c.program.clone();
+        }
+    }
+    let mut cache = CACHE.write().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::default);
     if let Some(c) = cache.get(&key)
         && same(c)
     {
