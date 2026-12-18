@@ -4,3 +4,4 @@
 - **Alt-tab from Fullscreen** minimises the game, as vanilla does; and after switching display modes the mouse stays inside the game window on Windows.
 - **Friends through a proxy:** Eternal Friends now connects on networks that only allow an HTTPS proxy (school and office networks), using the same `HTTPS_PROXY` setting sign-in already used.
 - **Worlds in a linked folder:** a singleplayer world whose folder is a symbolic link (or whose saves folder is) now opens itself instead of a fresh world next to the link's target (Linux, macOS).
+- **Other launchers' window size:** a window size a launcher passes (`--width`/`--height`) is now in pixels, as vanilla reads it, so 1920x1080 fits a 1080p laptop screen scaled to 125% instead of opening larger than it.

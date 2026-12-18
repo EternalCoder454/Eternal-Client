@@ -888,9 +888,10 @@ fn create_window(
         window_attrs =
             WindowAttributesExtWayland::with_name(window_attrs, "eternal-client", "eternal-client");
     }
-    if core.test_window {
+    if core.test_window || extras.size_in_pixels {
         // In pixels, as vanilla's `--width` is, so shots are the same size at
-        // any display scale.
+        // any display scale, and a launcher's 1920x1080 fits a 1080p screen
+        // at 125%.
         let size = core.window_size;
         window_attrs =
             window_attrs.with_inner_size(winit::dpi::PhysicalSize::new(size.width, size.height));

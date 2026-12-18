@@ -7,13 +7,13 @@ pub struct LaunchArgs {
     #[arg(long)]
     pub version: Option<String>,
 
-    /// Initial window width in logical pixels (windowed mode).
-    #[arg(long, default_value_t = 854, value_parser = clap::value_parser!(u32).range(1..))]
-    pub width: u32,
+    /// Initial window width in pixels, as vanilla's (windowed mode).
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    width: Option<u32>,
 
-    /// Initial window height in logical pixels (windowed mode).
-    #[arg(long, default_value_t = 480, value_parser = clap::value_parser!(u32).range(1..))]
-    pub height: u32,
+    /// Initial window height in pixels, as vanilla's (windowed mode).
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    height: Option<u32>,
 
     #[arg(long)]
     pub username: Option<String>,
@@ -204,8 +204,19 @@ impl LaunchArgs {
     }
 
     /// Eternal: the flags the app reads once running ([`LaunchExtras`]).
+    /// The window's width: `--width`, else vanilla's 854.
+    pub fn width(&self) -> u32 {
+        self.width.unwrap_or(854)
+    }
+
+    /// The window's height: `--height`, else vanilla's 480.
+    pub fn height(&self) -> u32 {
+        self.height.unwrap_or(480)
+    }
+
     pub fn extras(&self) -> LaunchExtras {
         LaunchExtras {
+            size_in_pixels: self.width.is_some() || self.height.is_some(),
             instance: self.instance.clone(),
             mute: self.mute,
             no_discord: self.no_discord || self.instance.is_some(),
@@ -233,6 +244,10 @@ pub struct LaunchExtras {
     pub no_discord: bool,
     pub window_title: Option<String>,
     pub window_pos: Option<(i32, i32)>,
+    /// Eternal: `--width`/`--height` were given, which a launcher means in
+    /// pixels as vanilla reads them; the default size is in logical pixels so
+    /// it isn't tiny on a high-DPI screen.
+    pub size_in_pixels: bool,
 }
 
 static EXTRAS: std::sync::OnceLock<LaunchExtras> = std::sync::OnceLock::new();
@@ -249,6 +264,7 @@ impl LaunchExtras {
             no_discord: false,
             window_title: None,
             window_pos: None,
+            size_in_pixels: false,
         };
         EXTRAS.get().unwrap_or(&NONE)
     }
@@ -331,7 +347,8 @@ mod tests {
             (&["--height", "720"], (854, 720)),
         ] {
             let args = LaunchArgs::try_parse_from(["pomme"].iter().chain(argv)).unwrap();
-            assert_eq!((args.width, args.height), size, "{argv:?}");
+            assert_eq!((args.width(), args.height()), size, "{argv:?}");
+            assert_eq!(args.extras().size_in_pixels, !argv.is_empty());
         }
     }
 

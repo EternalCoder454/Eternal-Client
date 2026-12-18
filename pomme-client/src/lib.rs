@@ -271,6 +271,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         std::process::exit(headless::run(rd, play, user, version, &data_dirs, &rt));
     }
 
+    let window_size = winit::dpi::LogicalSize::new(args.width(), args.height());
     let preferred_account = args.account.clone();
     let (user, require_account) = UserData::for_launch(
         args.username,
@@ -293,7 +294,7 @@ pub fn run(args: LaunchArgs, platform: Platform) {
         presence,
         user,
         quick_play,
-        winit::dpi::LogicalSize::new(args.width, args.height),
+        window_size,
     )
     .with_chunk_bench(args.chunk_bench);
     // Eternal: one window updates; two replaced the same files at once.

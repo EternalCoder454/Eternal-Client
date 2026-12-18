@@ -266,8 +266,8 @@ Done, each with its test or switch:
   restore); F11 toggles Windowed and the last full-screen mode; the
   cursor lock is redone after a mode switch; focus loss minimises
   exclusive fullscreen (GLFW auto-iconify). Wayland is now read from winit's
-  backend (`display_mode::set_wayland`). Not done from that audit:
-  `--width`/`--height` are logical pixels (vanilla's are physical).
+  backend (`display_mode::set_wayland`). Given `--width`/`--height` are
+  pixels as vanilla's (the default 854x480 stays logical).
   Open: on Wayland winit reports neither minimised nor occluded, so a
   hidden window keeps rendering (VSync Off) or may block in present
   (FIFO). `window.pre_present_notify()` before present would let winit
