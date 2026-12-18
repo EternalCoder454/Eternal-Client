@@ -22,10 +22,9 @@ that measure it. GPU and drawing work is in [rendering.md](rendering.md) and
   moving the main thread onto E-cores. Background workers that lower their
   priority (meshers, distant terrain) and the built-in server go back to
   every core, and pools are sized from every core
-  (`cores::available_parallelism`). Busy lobby 944 -> 1,925 fps (1% low
-  222 -> 1,222), flying 3,890 -> 5,030; singleplayer standing still at
-  2,400 fps loses about a quarter, where it waits on a compositor left on
-  the E-cores. The log says "Kept on the CPU's performance cores".
+  (`cores::available_parallelism`). With the game on Wayland: busy lobby
+  1,090 -> 2,190 fps (1% low 275 -> 1,400), flying 7,200 -> 7,610 (1% low
+  1,600 -> 2,020), singleplayer level with a better 1% low. The log says "Kept on the CPU's performance cores".
   `ETERNAL_PERF_OFF=core_pin` turns it off. Windows and non-hybrid CPUs:
   nothing changes.
 

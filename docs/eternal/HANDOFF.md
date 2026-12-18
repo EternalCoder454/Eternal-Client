@@ -63,6 +63,11 @@ Helper scripts live in `~/.cache/eternal-dev/helpers/` (outside the repo):
   for per-pass GPU times (pack passes, and distant terrain's `d_bound`,
   `d_setup`, `d_draw`, `d_hiz`, `d_trav`, `d_cull`, `d_cmd`; its blit is
   `distant`).
+  - With `RES`, gamescope runs with `--expose-wayland` (set `GS_ARGS=` to
+    turn it off), so the game presents over Wayland as on a desktop. On
+    X11 inside gamescope, its Vulkan layer makes X11 round trips on every
+    present: singleplayer measured about 2,000 fps there against 5,900 on
+    Wayland (2026-12-18). Compare numbers only within one mode.
   - The build compiles the work tree: don't edit source while it builds.
   - Don't compile anything while runs go; it skews CPU numbers.
   - The desktop shares the GPU, so compare GPU ms per pass, not fps.

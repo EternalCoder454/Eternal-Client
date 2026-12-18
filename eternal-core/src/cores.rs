@@ -14,16 +14,15 @@
 //! choose) both do nothing. `ETERNAL_PERF_OFF=core_pin` turns it off, to
 //! compare.
 //!
-//! Measured (2026-12-18, 8P+16E, Linux, gamescope headless; the PC ran at
-//! about half its afternoon speed, so compare pairs only): busy lobby 944
-//! -> 1,925 fps, 1% low 222 -> 1,222; flying over new terrain 3,890 ->
-//! 5,030, 1% low 710 -> 1,000. The one loss: singleplayer standing still at
-//! 2,400 fps, 1% low 450, fell to about 1,800 (1% low up to 540). There the
-//! game waits each frame for the compositor to hand back an image, and the
-//! compositor, which the game can't move, ran on the E-cores; with the
-//! compositor on the P-cores too it ran at 3,600 fps, 1% low 830. Sending
-//! the background workers to the E-cores only did no better than letting
-//! them use every core, and crowds the compositor, so they use every core.
+//! Measured (2026-12-18, 8P+16E, Linux, gamescope headless with the game
+//! on Wayland, interleaved pairs): busy lobby 1,090 -> 2,190 fps, 1% low
+//! 275 -> 1,400; flying over new terrain 7,200 -> 7,610, 1% low 1,600 ->
+//! 2,020; singleplayer standing still 5,860 -> 5,910, 1% low 1,980 ->
+//! 2,220. (With the game on X11 inside gamescope, singleplayer lost a
+//! quarter: gamescope's Vulkan layer makes X11 round trips to its XWayland
+//! on every present, and that server sat on the E-cores.) Sending the
+//! background workers to the E-cores only did no better than letting them
+//! use every core, so they use every core.
 
 /// The CPUs the kernel lists as performance cores on a hybrid CPU.
 #[cfg(target_os = "linux")]
