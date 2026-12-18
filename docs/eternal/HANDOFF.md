@@ -255,6 +255,16 @@ Done, each with its test or switch:
   block entity coordinates wrap, network threads 8 MiB stacks. Checked
   safe: frame and decompression caps, Reader lengths, palettes, maps,
   containers, merchants, chat signatures.
+- Window and display (after 0.1.15): 0x0 surfaces skip frames (Windows
+  minimise), SURFACE_LOST rebuilds the surface (`App::recover_surface`,
+  5 tries then a message), Fullscreen takes the native resolution and
+  is borderless on Wayland, refused cursor grabs retry each second, the
+  splash rebuilds on out-of-date, window failures show a message box.
+  Open: on Wayland winit reports neither minimised nor occluded, so a
+  hidden window keeps rendering (VSync Off) or may block in present
+  (FIFO). `window.pre_present_notify()` before present would let winit
+  pace redraws by frame callbacks; untested on a real compositor, so not
+  done.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
