@@ -873,6 +873,26 @@ larger left-over cost the patch found is the 20 or so blocking submits in
 `create_target_mips` and the pack's built-in textures, which could go
 through the frame's own commands instead.
 
+## Terrain video memory: smaller quad records (measured, not done, 2026-12-18)
+
+Singleplayer at render distance 16 holds 420 MB of video memory, 224 MB of
+it the terrain arenas (eight of 28 MB). Logged fill: 92-96% used standing
+still, about 85% after flying, so there is no empty room to hand back; the
+last arena is the only part not full, and smaller arenas would save at most
+a few MB for more draw calls.
+
+The 56-byte `PackedQuad` keeps per corner a 48-bit position, a 24-bit UV,
+sky, block light and ambient occlusion (12 bytes). Ways to shrink it, and
+why they were not done:
+- Two corners plus derived ones: fluid tops are not parallelograms (four
+  heights), so every quad still needs four positions.
+- A UV rectangle and a per-corner pick: water's flowing UVs are rotated by
+  the flow angle, not a rectangle.
+- Fewer bits everywhere (positions at 1/512 block, UVs at 10 bits, 6-bit
+  smooth light): 48 bytes, 14% (about 32 MB) saved, with precision loss
+  in rotated models and HD water. Not worth a format change that every
+  shader pack path reads.
+
 ## Where to look next
 
 These are the remaining real costs, measured in the GPU-heavy scenes:

@@ -21,3 +21,5 @@
 - **Busy lobbies much steadier:** the slowest 1% of frames are about 50% faster (lobby 1% low 655 → 980 fps) and average fps is about 10% higher; held items are posed on worker threads and mob data goes straight to the graphics card.
 - **Faster with many items, name tags and mobs:** item lookups, name tag placement and mob data writes cost less each frame (busy lobby about 1,645 → 1,700 fps).
 - **Walls of framed maps about 2.8× faster:** a wall of item frames holding maps went from 422 to 1,198 fps; the map quads are laid out once and kept while nothing changes.
+- **Smoother flying over new terrain:** terrain lists that are already in order aren't re-sorted and re-uploaded, and the water's order is patched in place; the slowest 1% of frames while flying are about 9% faster.
+- **Walls of item frames and paintings about 5% faster:** each one's drawing is kept while nothing about it changes, and its light is sampled once a tick instead of every frame.
