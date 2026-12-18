@@ -399,9 +399,6 @@ impl EntityRenderer {
         })
     }
 
-    /// `ModelPart.translateAndRotate` for each of `names`, posed as `info`
-    /// draws: where a layer attached to that part starts, relative to
-    /// `anchor`, in vanilla's frame.
     /// Eternal: forgets the last frame's [`Self::anim_memo`].
     pub fn begin_frame(&self) {
         self.frame_serial
@@ -412,48 +409,109 @@ impl EntityRenderer {
             .clear();
     }
 
-    /// Eternal: works out, across [`pose_pool`]'s threads, the poses of
-    /// this frame's drawn mobs with pack animations not yet in the memo,
-    /// once there are enough to pay for the threads: a Fresh Animations
-    /// crowd spent half its frame evaluating them one by one.
-    pub(super) fn pose_crowd(
-        &self,
+    /// Eternal: poses this frame's camera crowd across [`pose_pool`]'s
+    /// threads, before the held items, worn heads and block layers ask for
+    /// their holders' part frames: a lobby of armour stands and players
+    /// holding items spent a quarter of its frame posing them one by one.
+    /// Every mob the camera draws is posed, with its part transforms, and
+    /// every one whose layers draw ([`camera_may_draw`], the test
+    /// `with_mob_layers` culls them by). Call after [`Self::begin_frame`]
+    /// with the camera draw's frustum, eye and cull distance.
+    pub fn pre_pose(
+        &mut self,
         entities: &[EntityRenderInfo],
         frustum: &[[f32; 4]; 6],
         eye: glam::DVec3,
         cull_dist: f32,
-        target: DrawTarget,
+    ) {
+        if entities.is_empty() {
+            return;
+        }
+        // The draw's own sync comes after these poses, which must be of the
+        // models it shows.
+        self.sync_custom_models();
+        let mut pool = std::mem::take(&mut self.transform_pool);
+        self.pose_crowd(
+            entities,
+            |info, entry| {
+                if info.pack_shadow == PackShadow::FirstPersonPlayer
+                    || !draw::camera_may_draw(info, frustum, eye, cull_dist)
+                {
+                    return None;
+                }
+                let drawn =
+                    draw::drawn_in(info, entry, DrawTarget::Camera, frustum, eye, cull_dist);
+                let layered = info.held_items.iter().any(Option::is_some)
+                    || info.head_item.is_some()
+                    || info.layer_block.is_some();
+                (drawn || layered).then_some(drawn)
+            },
+            &mut pool,
+        );
+        self.transform_pool = pool;
+        self.pre_posed = true;
+    }
+
+    /// Eternal: works out, across [`pose_pool`]'s threads, the poses of the
+    /// mobs `wanted` picks that aren't in the memo yet, once they cost
+    /// enough to pay for the threads. `wanted` says whether the mob's part
+    /// transforms are worked out too, in a list from `pool`, for the
+    /// camera's draw to take ([`Self::take_memo_pose`]).
+    pub(super) fn pose_crowd(
+        &self,
+        entities: &[EntityRenderInfo],
+        wanted: impl Fn(&EntityRenderInfo, &MobEntry) -> Option<bool>,
+        pool: &mut Vec<Vec<glam::Mat4>>,
     ) {
         use rayon::prelude::*;
-        let mut todo: Vec<(usize, AnimationType, &MobVariant, &EntityRenderInfo)> = Vec::new();
+        let mut todo: Vec<PoseJob<'_>> = Vec::new();
+        let mut cost = 0;
         {
             let memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
             for info in entities {
                 let Some(entry) = self.mobs.get(&info.entity_kind) else {
                     continue;
                 };
-                let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
-                if variant.cem_anim.is_none()
-                    || !draw::drawn_in(info, entry, target, frustum, eye, cull_dist)
-                {
+                let Some(with_transforms) = wanted(info, entry) else {
+                    continue;
+                };
+                let key = std::ptr::from_ref(info) as usize;
+                if memo.binary_search_by_key(&key, |(k, _)| *k).is_ok() {
                     continue;
                 }
-                let key = std::ptr::from_ref(info) as usize;
-                if memo.binary_search_by_key(&key, |(k, _)| *k).is_err() {
-                    todo.push((key, entry.anim, variant, info));
-                }
+                let variant = entry.base_variant(info.is_baby, self.effective_variant_index(info));
+                cost += if variant.cem_anim.is_some() {
+                    PACK_POSE_COST
+                } else {
+                    1
+                };
+                todo.push(PoseJob {
+                    key,
+                    anim_type: entry.anim,
+                    variant,
+                    info,
+                    transforms: with_transforms.then(Vec::new),
+                });
             }
         }
-        if todo.len() < PARALLEL_POSES {
+        if cost < PARALLEL_POSES {
             return;
         }
-        let posed: Vec<(usize, Option<entity_model::PartAnim>)> = pose_pool().install(|| {
-            todo.par_iter()
-                .map(|&(key, anim_type, variant, info)| {
-                    (
-                        key,
-                        Some(self.compute_variant_anim(anim_type, variant, info)),
-                    )
+        for transforms in todo.iter_mut().filter_map(|job| job.transforms.as_mut()) {
+            if let Some(pooled) = pool.pop() {
+                *transforms = pooled;
+            }
+        }
+        let posed: Vec<(usize, Option<Posed>)> = pose_pool().install(|| {
+            todo.into_par_iter()
+                .map(|job| {
+                    let anim = self.compute_variant_anim(job.anim_type, job.variant, job.info);
+                    let model = &job.variant.mesh.model;
+                    let transforms = job.transforms.map(|mut transforms| {
+                        model.compute_part_transforms_into(&anim, &mut transforms);
+                        (std::ptr::from_ref(job.variant) as usize, transforms)
+                    });
+                    (job.key, Some(Posed { anim, transforms }))
                 })
                 .collect()
         });
@@ -478,26 +536,32 @@ impl EntityRenderer {
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
         match memo.binary_search_by_key(&key, |(k, _)| *k) {
             Ok(at) => match &memo[at].1 {
-                Some(anim) => f(anim),
+                Some(posed) => f(&posed.anim),
                 None => f(&self.compute_variant_anim(anim_type, variant, info)),
             },
             Err(at) => {
                 let anim = self.compute_variant_anim(anim_type, variant, info);
                 let out = f(&anim);
-                memo.insert(at, (key, Some(anim)));
+                let posed = Posed {
+                    anim,
+                    transforms: None,
+                };
+                memo.insert(at, (key, Some(posed)));
                 out
             }
         }
     }
 
-    /// The body's draw, the anim's last user in a frame: takes it from the
-    /// memo (Eternal: lookups copied it, three lists a mob a frame).
-    pub(super) fn take_memo_anim(
+    /// The body's draw, the pose's last user in a frame: takes it from the
+    /// memo (Eternal: lookups copied it, three lists a mob a frame), with
+    /// its part transforms if [`Self::pose_crowd`] worked them out for
+    /// `variant`'s model.
+    pub(super) fn take_memo_pose(
         &self,
         anim_type: AnimationType,
         variant: &MobVariant,
         info: &EntityRenderInfo,
-    ) -> entity_model::PartAnim {
+    ) -> (entity_model::PartAnim, Option<Vec<glam::Mat4>>) {
         let key = std::ptr::from_ref(info) as usize;
         let mut memo = self.anim_memo.lock().unwrap_or_else(|e| e.into_inner());
         let taken = match memo.binary_search_by_key(&key, |(k, _)| *k) {
@@ -505,9 +569,22 @@ impl EntityRenderer {
             Err(_) => None,
         };
         drop(memo);
-        taken.unwrap_or_else(|| self.compute_variant_anim(anim_type, variant, info))
+        match taken {
+            Some(Posed { anim, transforms }) => {
+                // A player's skin that arrived since changes its model.
+                let variant = std::ptr::from_ref(variant) as usize;
+                let transforms = transforms
+                    .filter(|(posed_for, _)| *posed_for == variant)
+                    .map(|(_, transforms)| transforms);
+                (anim, transforms)
+            }
+            None => (self.compute_variant_anim(anim_type, variant, info), None),
+        }
     }
 
+    /// `ModelPart.translateAndRotate` for each of `names`, posed as `info`
+    /// draws: where a layer attached to that part starts, relative to
+    /// `anchor`, in vanilla's frame.
     pub(super) fn part_frames<const N: usize>(
         &self,
         info: &EntityRenderInfo,
@@ -652,9 +729,35 @@ impl EntityRenderer {
     }
 }
 
-/// Eternal: the fewest pack-animated mobs in a frame worth handing to
+/// Eternal: a mob's pose for the frame, kept in [`EntityRenderer::anim_memo`]
+/// between its layers and its body's draw.
+pub(super) struct Posed {
+    pub(super) anim: entity_model::PartAnim,
+    /// The base model's part transforms, worked out with the pose on
+    /// [`pose_pool`]'s threads, and the address of the variant whose model
+    /// they are of.
+    pub(super) transforms: Option<(usize, Vec<glam::Mat4>)>,
+}
+
+/// Eternal: one mob [`EntityRenderer::pose_crowd`] hands to a thread.
+struct PoseJob<'a> {
+    key: usize,
+    anim_type: AnimationType,
+    variant: &'a MobVariant,
+    info: &'a EntityRenderInfo,
+    /// The list to fill with its part transforms, for the camera's draw.
+    transforms: Option<Vec<glam::Mat4>>,
+}
+
+/// Eternal: the least work, in vanilla rig poses, worth handing to
 /// [`pose_pool`]; below it the threads' start costs more than they save.
-const PARALLEL_POSES: usize = 16;
+/// 16 pack-animated mobs, as before vanilla poses were handed over too.
+// TODO: re-measure with a crowd of vanilla mobs only.
+const PARALLEL_POSES: usize = 32;
+
+/// Eternal: a pack-animated mob's pose against a vanilla one: its rig
+/// runs, then the pack's expressions on top.
+const PACK_POSE_COST: usize = 2;
 
 /// Eternal: posing's own threads, kept apart from the pool that meshes
 /// chunks so a frame never waits behind a chunk: half the cores, 2 to 8.

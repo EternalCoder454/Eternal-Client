@@ -331,12 +331,24 @@ impl EntityRenderer {
     /// per change.
     pub fn sync_entity_features(&mut self) {
         tick_frame();
+        self.sync_custom_models();
+    }
+
+    /// Eternal: [`Self::sync_entity_features`]'s model swap alone, for
+    /// [`Self::pre_pose`], whose poses must be of the models the draw shows;
+    /// the frame clock still ticks with the draw.
+    pub(super) fn sync_custom_models(&mut self) {
         if self.features.cem_shown != features::custom_models_enabled() {
             self.swap_custom_models();
         }
     }
 
     fn swap_custom_models(&mut self) {
+        // Eternal: the poses so far are of the other models' parts.
+        self.anim_memo
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.features.cem_shown = !self.features.cem_shown;
         for entry in self.mobs.values_mut() {
             for (v, _) in variants_mut(entry) {

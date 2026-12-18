@@ -595,11 +595,14 @@ pub struct EntityRenderer {
     /// their allocations.
     scratch_instances: Instances,
     transform_pool: Vec<Vec<glam::Mat4>>,
-    /// Eternal: this frame's mob animations, by `EntityRenderInfo` address,
-    /// for the mobs whose held or worn items were posed first
-    /// (`part_frames`), so the body's draw doesn't evaluate the rig again.
-    /// Cleared by [`Self::begin_frame`].
-    anim_memo: std::sync::Mutex<Vec<(usize, Option<entity_model::PartAnim>)>>,
+    /// Eternal: this frame's mob poses, by `EntityRenderInfo` address, worked
+    /// out once by [`Self::pre_pose`] or the first of `part_frames` and the
+    /// draws to ask, so nothing evaluates a rig twice. Cleared by
+    /// [`Self::begin_frame`].
+    anim_memo: std::sync::Mutex<Vec<(usize, Option<poses::Posed>)>>,
+    /// Eternal: [`Self::pre_pose`] posed this frame's camera crowd, so the
+    /// camera's draw needn't look for one.
+    pre_posed: bool,
     pipeline: rhi::backend::RenderPipeline,
     /// Opaque with backface culling — bat wings.
     culled_pipeline: rhi::backend::RenderPipeline,

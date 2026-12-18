@@ -154,6 +154,7 @@ impl EntityRenderer {
             scratch_instances: Instances::default(),
             transform_pool: Vec::new(),
             anim_memo: Default::default(),
+            pre_posed: false,
             instance_count: 0,
             pipeline_layout,
             camera_layout,

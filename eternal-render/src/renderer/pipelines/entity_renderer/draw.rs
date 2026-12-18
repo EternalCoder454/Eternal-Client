@@ -19,6 +19,9 @@ impl EntityRenderer {
         cull_dist: f32,
         target: DrawTarget,
     ) {
+        // Eternal: taken whether or not the draw goes on, so it never
+        // outlives its frame.
+        let pre_posed = target == DrawTarget::Camera && std::mem::take(&mut self.pre_posed);
         if target == DrawTarget::Camera {
             self.outline_records = Default::default();
             self.pack_layers = Default::default();
@@ -44,12 +47,20 @@ impl EntityRenderer {
         let mut instances = std::mem::take(&mut self.scratch_instances);
         instances.data.clear();
         instances.owners.clear();
-        // Eternal: a crowd of pack-animated mobs is posed on several
-        // threads first; the loop below finds each pose in the memo.
-        if target != DrawTarget::Gui {
-            self.pose_crowd(entities, frustum, eye, cull_dist, target);
-        }
         let mut pool = std::mem::take(&mut self.transform_pool);
+        // Eternal: a crowd is posed on several threads first, the camera's
+        // by `pre_pose` before its layers; the loop below finds each pose
+        // in the memo, and the camera's part transforms with it.
+        if target != DrawTarget::Gui && !pre_posed {
+            self.pose_crowd(
+                entities,
+                |info, entry| {
+                    drawn_in(info, entry, target, frustum, eye, cull_dist)
+                        .then_some(target == DrawTarget::Camera)
+                },
+                &mut pool,
+            );
+        }
         let (opaque, armor, culled, translucent, body, eyes, swirl, water_mask, outline) = {
             let mut vis: Vec<VisEntity> = Vec::with_capacity(pool.len());
             for info in entities {
@@ -63,17 +74,21 @@ impl EntityRenderer {
                 let entity_mat = Self::entity_matrix(info, anchor);
                 // A pack's shadow pass draws before the camera's, the last
                 // user.
-                let anim = if target == DrawTarget::Camera {
-                    self.take_memo_anim(entry.anim, variant, info)
+                let (anim, posed) = if target == DrawTarget::Camera {
+                    self.take_memo_pose(entry.anim, variant, info)
                 } else {
-                    self.with_memo_anim(entry.anim, variant, info, Clone::clone)
+                    let anim = self.with_memo_anim(entry.anim, variant, info, Clone::clone);
+                    (anim, None)
                 };
                 // Shared with every overlay that isn't `own_pivots`.
-                let mut part_transforms = pool.pop().unwrap_or_default();
-                variant
-                    .mesh
-                    .model
-                    .compute_part_transforms_into(&anim, &mut part_transforms);
+                let part_transforms = posed.unwrap_or_else(|| {
+                    let mut part_transforms = pool.pop().unwrap_or_default();
+                    variant
+                        .mesh
+                        .model
+                        .compute_part_transforms_into(&anim, &mut part_transforms);
+                    part_transforms
+                });
                 vis.push(VisEntity {
                     info,
                     entry,

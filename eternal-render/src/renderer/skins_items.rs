@@ -255,6 +255,10 @@ impl Renderer {
         let frustum = self.camera.frustum_planes();
         let eye = self.camera_render_position();
         let cull_dist = super::entity_cull_distance(render_distance);
+        // Eternal: every holder posed at once, on the posing threads, with
+        // the camera's crowd; the layers below find each pose in the memo.
+        self.entity_renderer
+            .pre_pose(entities, &frustum, eye, cull_dist);
         // Eternal: the player seen from their own eyes is passed for a shader
         // pack's shadow only; their body isn't drawn, so neither is what
         // they hold (the first-person hand draws that).
