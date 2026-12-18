@@ -42,6 +42,9 @@ repo=$(git rev-parse --show-toplevel)
 target=${CARGO_TARGET_DIR:-$repo/target}
 out="$target/eternal-release/$tag"
 [ -s "$token_file" ] || { echo "No Forgejo token in $token_file"; exit 1; }
+# Every release says what changed: docs/eternal/releases/README.md.
+changelog="$repo/docs/eternal/releases/$version.md"
+[ -s "$changelog" ] || { echo "Write $changelog first (what changed, for players): rename docs/eternal/releases/unreleased.md and commit it."; exit 1; }
 [ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] \
     || { echo "Commit or stash your changes first: the release is built from HEAD."; exit 1; }
 if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -185,12 +188,17 @@ if [ "${ETERNAL_RELEASE_DRY_RUN:-}" = 1 ]; then
 fi
 
 echo "== Publishing $tag"
+changes=$(cat "$changelog")
 header=$(mktemp); trap 'rm -f "$header"' EXIT
 chmod 600 "$header"
 printf 'Authorization: token %s\n' "$(tr -d '[:space:]' <"$token_file")" >"$header"
 git -C "$repo" tag -a "$tag" -m "Eternal Client $version (Minecraft $minecraft)" "$commit"
 git -C "$repo" push "$remote" "refs/tags/$tag"
 notes="Eternal Client $version for Minecraft $minecraft.
+
+## What's new
+
+$changes
 
 **Windows:** download and run \`EternalClient-Setup.msi\`.
 
