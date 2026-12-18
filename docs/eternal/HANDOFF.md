@@ -265,6 +265,22 @@ Done, each with its test or switch:
   (FIFO). `window.pre_present_notify()` before present would let winit
   pace redraws by frame callbacks; untested on a real compositor, so not
   done.
+- GPU compatibility (after 0.1.15): Vulkan 1.1 devices accepted (packs
+  compile for SPIR-V 1.3 there; test with `ETERNAL_TEST_VULKAN_1_1`);
+  Rgba16Unorm and Rg11b10Float checked before packs use them; a warning
+  names GPUs passed over for the CPU driver. Open: Intel Haswell and
+  older on Windows have no Vulkan driver (CPU only; needs another
+  backend); GCN1/2 on Linux kernels binding `radeon` land on lavapipe
+  (could suggest `amdgpu.si_support=1`); D32 depth has no D24 fallback
+  (mobile only).
+- System differences (after 0.1.15): non-ASCII world names go through
+  server.properties (Windows code page), servers outliving the game are
+  closed (Windows job) or stopped at the next start (Linux pid file),
+  cached Java re-checked, `JAVA_TOOL_OPTIONS` parse, antivirus-safe
+  renames for downloads, unwritable game folder says so, local time via
+  `eternal_world::local_time`, Modrinth names Windows refuses made safe.
+  Open: a symlinked world folder resolves `../..` through the link (the
+  server opens the link target's sibling); Temurin's tar on exFAT/FAT.
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
