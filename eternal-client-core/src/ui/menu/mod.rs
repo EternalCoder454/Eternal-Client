@@ -640,9 +640,21 @@ fn load_settings(game_dir: &Path) -> Settings {
         return settings;
     }
     let path = game_dir.join("options.json");
-    let mut settings = match std::fs::read_to_string(&path) {
-        Ok(text) => parse_settings(&text, &path),
-        Err(_) => Settings::default(),
+    // Eternal: read as bytes, so a file saved by an editor with a BOM or in
+    // a non-UTF-8 encoding keeps its settings instead of resetting all of
+    // them; a file that can't be read at all is copied aside before the
+    // next save writes the defaults over it.
+    let mut settings = match std::fs::read(&path) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            parse_settings(text.trim_start_matches('\u{feff}'), &path)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) => {
+            tracing::warn!("Couldn't read {}: {e}; using the defaults", path.display());
+            let _ = std::fs::copy(&path, path.with_extension("json.unreadable"));
+            Settings::default()
+        }
     };
     move_to_eternal_friends(&mut settings);
     settings

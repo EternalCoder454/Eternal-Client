@@ -140,7 +140,10 @@ fn remove_leftovers(dir: &Path) {
     let _ = std::fs::remove_dir_all(dir.join(STAGING));
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        if path.extension().is_some_and(|ext| ext == REPLACED) {
+        // Eternal: only what an update renamed aside (`<file>.old` beside a
+        // `<file>`): a release unpacked into Downloads or ~/bin removed the
+        // player's own .old files there.
+        if path.extension().is_some_and(|ext| ext == REPLACED) && path.with_extension("").exists() {
             let _ = std::fs::remove_file(path);
         }
     }

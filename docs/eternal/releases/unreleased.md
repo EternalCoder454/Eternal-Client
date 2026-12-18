@@ -16,3 +16,6 @@
 - **Disk space:** saved distant terrain for servers is now kept under 2 GB, removing the worlds you visited longest ago (minigame servers made a new folder for every map).
 - **Singleplayer on a slow or offline connection:** opening a world no longer asks Mojang which Java it needs every time (it's remembered), and a broken Java install can no longer hang the world's start.
 - **Cancelling a world while it starts:** its Java or server download now stops instead of carrying on in the background, and reopening the world right away no longer clashes with the cancelled download.
+- **Settings and the server list** saved by a text editor with a BOM (or in another encoding) no longer reset; a settings file that can't be read is copied aside before anything is written over it.
+- **First start:** a failed download now says why (wrong date and time, full disk, a blocked folder, or the connection) instead of always blaming the connection.
+- **Updates** no longer delete your own `.old` files when the game was unpacked into a shared folder like Downloads.

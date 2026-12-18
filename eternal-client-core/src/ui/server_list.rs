@@ -181,7 +181,9 @@ fn read_entries(path: &Path) -> (Vec<ServerEntry>, Vec<serde_json::Value>) {
             return Default::default();
         }
     };
-    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) else {
+    // Eternal: a BOM from a text editor isn't JSON.
+    let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(json) else {
         if !bytes.iter().all(u8::is_ascii_whitespace) {
             tracing::warn!(
                 "The server list {} isn't readable; keeping a copy",

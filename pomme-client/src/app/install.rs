@@ -17,7 +17,8 @@ enum State {
     /// The window isn't up yet, so the job hasn't started.
     Waiting,
     Running(pomme_install::Progress),
-    Failed,
+    /// Eternal: with the likely cause, for the player to act on.
+    Failed(&'static str),
     Done,
     /// The update is in; this binary hands over to it.
     Updated(PathBuf),
@@ -124,7 +125,7 @@ impl Install {
                     result.map_or_else(
                         |reason| {
                             tracing::warn!("Asset download failed: {reason}");
-                            State::Failed
+                            State::Failed(failure_hint(&reason.to_string()))
                         },
                         |()| State::Done,
                     )
@@ -147,7 +148,8 @@ impl Install {
             if task.await.is_err() {
                 *state
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = State::Failed;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    State::Failed("something went wrong (see the log)");
             }
         });
     }
@@ -232,7 +234,7 @@ impl Install {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-            State::Waiting | State::Failed
+            State::Waiting | State::Failed(_)
         ) {
             self.start(core);
         }
@@ -257,9 +259,9 @@ impl Install {
                     Job::Assets => format!("Minecraft {}: {}", core.version, p.status),
                 },
             ),
-            State::Failed => (
+            State::Failed(hint) => (
                 0.0,
-                "Download failed. Check your connection, then tap or click to retry.".to_owned(),
+                format!("Download failed: {hint}. Tap or click to retry."),
             ),
             State::Updated(exe) => match eternal_client_services::update::relaunch(&exe) {
                 Ok(()) => return Step::Relaunched,
@@ -297,5 +299,36 @@ impl Install {
             window.request_redraw();
         }
         Step::Running
+    }
+}
+
+/// Eternal: the likely cause of a failed download, from its error text:
+/// every failure said "check your connection", which sent players with a
+/// wrong clock or a full disk looking in the wrong place.
+fn failure_hint(reason: &str) -> &'static str {
+    let r = reason.to_ascii_lowercase();
+    if r.contains("certificate")
+        && (r.contains("not valid") || r.contains("expired") || r.contains("notvalidyet"))
+    {
+        "your computer's date and time look wrong; set them correctly"
+    } else if r.contains("no space") || r.contains("os error 28") || r.contains("os error 112") {
+        "the disk is full; free some space"
+    } else if r.contains("denied") || r.contains("os error 13") || r.contains("os error 5)") {
+        "the game folder can't be written (an antivirus or permissions)"
+    } else {
+        "check your internet connection"
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::failure_hint;
+
+    #[test]
+    fn names_the_cause() {
+        assert!(failure_hint("invalid peer certificate: Expired").contains("date"));
+        assert!(failure_hint("write: No space left on device (os error 28)").contains("disk"));
+        assert!(failure_hint("Access is denied. (os error 5)").contains("written"));
+        assert!(failure_hint("dns error").contains("internet"));
     }
 }
