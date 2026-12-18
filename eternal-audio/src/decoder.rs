@@ -46,6 +46,10 @@ pub struct StreamDecoder {
 
 impl StreamDecoder {
     pub fn open(content: &ResourceContent) -> Result<Self, String> {
+        guarded(&content.id().to_string(), || Self::open_unguarded(content))
+    }
+
+    fn open_unguarded(content: &ResourceContent) -> Result<Self, String> {
         let label = format!("{} from {:?}", content.id(), content.origin());
         let reader = content
             .open()
@@ -83,6 +87,13 @@ impl StreamDecoder {
             .codec_params
             .sample_rate
             .ok_or_else(|| format!("{label} has no sample-rate metadata"))?;
+        // Eternal: a crafted rate (up to 2^32) sized a one-second read
+        // buffer of gigabytes, and the failed allocation ended the game.
+        if !(1_000..=384_000).contains(&sample_rate) {
+            return Err(format!(
+                "{label} has an unsupported sample rate ({sample_rate} Hz)"
+            ));
+        }
         let track_id = track.id;
         let decoder = symphonia::default::get_codecs()
             .make(&track.codec_params, &DecoderOptions::default())
@@ -107,6 +118,11 @@ impl StreamDecoder {
     }
 
     pub fn read_samples(&mut self, max_samples: usize) -> Result<Vec<i16>, String> {
+        let label = self.label.clone();
+        guarded(&label, || self.read_samples_unguarded(max_samples))
+    }
+
+    fn read_samples_unguarded(&mut self, max_samples: usize) -> Result<Vec<i16>, String> {
         let mut output = Vec::with_capacity(max_samples);
         self.drain_pending(&mut output, max_samples);
 
@@ -177,12 +193,35 @@ impl StreamDecoder {
     }
 }
 
+/// Eternal: the longest sound decoded whole (vanilla's longest unstreamed
+/// sounds are a few seconds; music and discs stream).
+pub const MAX_STATIC_SECONDS: usize = 120;
+
+/// Eternal: [`decode_all`]'s error for a sound past [`MAX_STATIC_SECONDS`].
+pub const TOO_LONG: &str = "too long to decode whole";
+
+/// Eternal: a panic decoding one file (a malformed `.ogg` from a server
+/// pack) is that file's error; it ended the sound thread, and every sound
+/// with it, for the rest of the session.
+pub(crate) fn guarded<T>(label: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|_| Err(format!("decoding {label} panicked")))
+}
+
 pub fn decode_all(content: &ResourceContent) -> Result<DecodedSound, String> {
+    guarded(&content.id().to_string(), || decode_all_unguarded(content))
+}
+
+fn decode_all_unguarded(content: &ResourceContent) -> Result<DecodedSound, String> {
     let mut decoder = StreamDecoder::open(content)?;
     let format = decoder.format();
     let chunk_samples = usize::try_from(format.sample_rate)
         .unwrap_or(usize::MAX)
         .saturating_mul(usize::from(format.channels));
+    // Eternal: a sound decoded whole is at most this long; a server pack's
+    // hour-long track not marked `stream` took over a gigabyte and stalled
+    // every other sound while it decoded. Longer ones are streamed.
+    let limit = chunk_samples.saturating_mul(MAX_STATIC_SECONDS);
     let mut samples = Vec::new();
     loop {
         let chunk = decoder.read_samples(chunk_samples)?;
@@ -190,6 +229,9 @@ pub fn decode_all(content: &ResourceContent) -> Result<DecodedSound, String> {
             break;
         }
         samples.extend(chunk);
+        if samples.len() >= limit {
+            return Err(TOO_LONG.to_owned());
+        }
     }
     Ok(DecodedSound { format, samples })
 }

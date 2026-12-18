@@ -48,7 +48,9 @@ impl SpeakerBank {
             if seq <= last {
                 return None;
             }
-            let gap = seq - last - 1;
+            // Eternal: a server's sequence numbers are any i64; a jump from
+            // a negative one overflowed (a debug-build panic).
+            let gap = seq.saturating_sub(last).saturating_sub(1);
             if (1..=MAX_CONCEAL).contains(&gap) {
                 for _ in 0..gap {
                     if let Ok(frame) = sp.decoder.decode(&[]) {

@@ -307,16 +307,52 @@ impl AudioEngine {
         let worker = std::thread::Builder::new()
             .name("Pomme Sound engine".to_string())
             .spawn(move || {
-                let context = match Context::open_default(false) {
-                    Ok(context) => context,
-                    Err(e) => {
-                        let _ = init_tx.send(Err(e));
-                        return;
+                let mut volumes = volumes;
+                let mut reported = false;
+                // Eternal: no device at start (headphones paired later, sound
+                // starting late, every output off) is tried again every 5 s
+                // instead of muting the session; sounds meanwhile are refused
+                // as a full pool refuses them.
+                let context = loop {
+                    match Context::open_default(false) {
+                        Ok(context) => break context,
+                        Err(e) => {
+                            if !reported {
+                                let _ = init_tx.send(Err(e));
+                                reported = true;
+                            }
+                            let retry = std::time::Instant::now() + Duration::from_secs(5);
+                            loop {
+                                match command_rx.recv_deadline(retry) {
+                                    Ok(AudioCommand::Shutdown)
+                                    | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                                        return;
+                                    }
+                                    Ok(AudioCommand::Play(play)) => {
+                                        if play.report_completion {
+                                            let _ =
+                                                event_tx.try_send(AudioEvent::Finished(play.id));
+                                        }
+                                        if let Some(entity) = play.entity_id {
+                                            let _ = event_tx
+                                                .try_send(AudioEvent::EntitySoundEnded(entity));
+                                        }
+                                    }
+                                    Ok(AudioCommand::SetVolumes(v)) => volumes = v,
+                                    Ok(_) => {}
+                                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => break,
+                                }
+                            }
+                        }
                     }
                 };
                 let version = context.version().unwrap_or_else(|| "unknown".to_string());
-                let limits = (context.static_source_limit, context.streaming_source_limit);
-                let _ = init_tx.send(Ok((version, limits)));
+                if reported {
+                    tracing::info!("A sound device opened ({version}); sound is on");
+                } else {
+                    let limits = (context.static_source_limit, context.streaming_source_limit);
+                    let _ = init_tx.send(Ok((version, limits)));
+                }
                 AudioWorker::new(context, volumes, command_rx, event_tx).run();
             });
 
@@ -334,12 +370,11 @@ impl AudioEngine {
                 }
                 Ok(Err(e)) => {
                     tracing::warn!(
-                        "audio disabled: failed to initialize OpenAL ({e}). \
-                         Releases carry the library; for a dev build run \
+                        "no sound yet: failed to initialize OpenAL ({e}); trying again every \
+                         5 seconds. Releases carry the library; for a dev build run \
                          `just openal` to stage it."
                     );
-                    let _ = handle.join();
-                    (None, None)
+                    (Some(command_tx), Some(handle))
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
                     tracing::warn!(
@@ -953,6 +988,9 @@ struct AudioWorker {
     // view.
     // Eternal: an LRU under a byte budget (`pcm_cache`), not unbounded.
     static_buffers: pcm_cache::PcmCache<ResourceId, Buffer>,
+    /// Eternal: sounds that failed to decode since the last reload, not
+    /// decoded (and warned about) again on every play.
+    failed: std::collections::HashSet<ResourceId>,
     active: HashMap<u64, ActiveSound>,
     // Eternal: voice-chat speakers.
     voice: voice_out::VoiceOut,
@@ -1011,6 +1049,7 @@ impl AudioWorker {
             commands,
             events,
             static_buffers: pcm_cache::PcmCache::new(pcm_cache::BUDGET_BYTES),
+            failed: Default::default(),
             active: HashMap::new(),
             voice: Default::default(),
             next_device_check: std::time::Instant::now(),
@@ -1142,6 +1181,7 @@ impl AudioWorker {
             AudioCommand::ReloadAssets => {
                 self.clear_active();
                 self.static_buffers.clear();
+                self.failed.clear();
             }
             AudioCommand::Shutdown => return true,
         }
@@ -1175,10 +1215,16 @@ impl AudioWorker {
     }
 
     fn play(&mut self, play: PlayCommand) -> bool {
+        if self.failed.contains(play.content.id()) {
+            return false;
+        }
         // Frees the sources finished sounds still hold before the pool check.
         self.tick();
         let gain = source_gain(&self.volumes, play.category, play.volume);
-        if gain == 0.0 && play.category != SoundCategory::Music {
+        // Vanilla `SoundEngine.play` refuses a silent sound unless it
+        // `canStartSilent`, which the ticking loops (a minecart's rumble
+        // starts at 0 and rises with speed) do; looping stands for that.
+        if gain == 0.0 && play.category != SoundCategory::Music && !play.looping {
             return false;
         }
         let pitch = clamped_source_pitch(play.pitch);
@@ -1222,7 +1268,14 @@ impl AudioWorker {
             return false;
         }
 
-        let (source, kind) = if play.stream {
+        // Eternal: too long to decode whole: streamed instead, where a stream
+        // is free and it doesn't loop.
+        let static_buffer = (!play.stream).then(|| self.static_buffer(&play.content));
+        let stream = play.stream
+            || matches!(&static_buffer, Some(Err(e)) if e == decoder::TOO_LONG)
+                && !play.looping
+                && stream_count < self.context.streaming_source_limit;
+        let (source, kind) = if stream {
             match self.start_stream(source, &play.content) {
                 Ok((source, stream)) => (source, ActiveKind::Stream(stream)),
                 Err(e) => {
@@ -1231,18 +1284,25 @@ impl AudioWorker {
                         play.content.id(),
                         play.content.origin()
                     );
+                    self.failed.insert(play.content.id().clone());
                     return false;
                 }
             }
         } else {
-            let buffer = match self.static_buffer(&play.content) {
+            let buffer = match static_buffer.expect("decoded unless streamed") {
                 Ok(buffer) => buffer,
+                Err(e) if e == decoder::TOO_LONG => {
+                    // Looping, or every stream busy: dropped as a full pool is.
+                    tracing::debug!("{} is too long to play now", play.content.id());
+                    return false;
+                }
                 Err(e) => {
                     tracing::warn!(
                         "failed to decode sound {} from {:?}: {e}",
                         play.content.id(),
                         play.content.origin()
                     );
+                    self.failed.insert(play.content.id().clone());
                     return false;
                 }
             };
