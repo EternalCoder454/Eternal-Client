@@ -193,17 +193,22 @@ The owner's plan is `docs/eternal/FRIENDS_PLAN.md` (gitignored, theirs).
   the owner's to deploy from `docs/eternal/TELEMETRY_SERVER_PROMPT.md`.
 - **Next:** pin the services' proto dependency to a git revision.
 
-## Stability and compatibility (2026-12-18; 0.1.12 and 0.1.13)
+## Stability and compatibility (2026-12-18; 0.1.12 to 0.1.14)
 
 The owner moved the focus from frame rate to stability on many machines.
 Done, each with its test or switch:
 - Failure paths you can trigger: `ETERNAL_VK_MINIMAL=1` (the weakest
   driver limits), `ETERNAL_TEST_MAX_ALLOC_MB`, `ETERNAL_TEST_FAIL_ALLOC`
   (fail GPU allocations by label), `ETERNAL_TEST_DEVICE_LOST_SECS`,
-  `ETERNAL_VULKAN_DRIVER=cpu` ([tests/ingame/README.md](../../tests/ingame/README.md)).
+  `ETERNAL_VULKAN_DRIVER=cpu`, `ETERNAL_TEST_NO_COPY_OUT=1` (a driver that
+  can't copy from the window) ([tests/ingame/README.md](../../tests/ingame/README.md)).
 - GPU: out of video memory (atlas, distant terrain, shader packs give way
   with a message), storage buffers within `maxStorageBufferRange`, a lost
-  device saves and closes, no Vulkan loader starts on Mesa's lavapipe.
+  device saves and closes, no Vulkan loader starts on Mesa's lavapipe;
+  shader pack programs the driver rejects (compute included) are skipped,
+  pack features and storage formats are checked against the card, programs
+  past its color-target or sampler limits are refused; swapchain copies
+  only where supported; the graphics queue must run compute.
 - Servers: packets fuzzed per version; values clamped to vanilla's ranges
   (health, painting size, effect level), Java-style wrapping math, images
   capped, 30 s read timeout as vanilla's.
@@ -215,6 +220,10 @@ Done, each with its test or switch:
   device reopened, Windows renames retried past antivirus scans; checked on
   an old CPU without AVX (Nehalem VM), X11 through Xwayland, Windows in a VM
   on lavapipe.
+- Frame thread: a read-only audit of what the loop can wait on; leaving a
+  server with a pack, a pack pop, world deletion, links and closing the mic
+  no longer block. The reload's reading half stays (145 ms on MineTanki;
+  see PERF_DECISIONS).
 
 Left: placed copper golem statues don't draw (models exist, statue poses
 need `tools/model-gen`); full recovery from a lost GPU device (it closes
