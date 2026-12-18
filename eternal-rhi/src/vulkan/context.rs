@@ -44,6 +44,15 @@ pub enum ContextError {
         error: vk::Error,
     },
 
+    /// Eternal: the system's driver failed its check in a child process
+    /// ([`start_system_check`]), so this process never loaded it.
+    #[error(
+        "the system's Vulkan driver failed its check ({0}). Windows Sandbox, \
+         Remote Desktop sessions and most virtual machines don't provide a \
+         working one"
+    )]
+    SystemDriver(String),
+
     #[error("allocator error: {0}")]
     Allocator(#[from] pomme_gpu_allocator::AllocationError),
 
@@ -105,15 +114,26 @@ pub struct Context {
 
 impl Context {
     pub fn new(window: &Window) -> Result<Self, ContextError> {
-        #[cfg(vulkan_loaded)]
-        pyronyx::load()?;
-        // Eternal: any failure of the system's driver falls back, not only
-        // a missing one: in Windows Sandbox with a virtual GPU, NVIDIA's
-        // driver makes an instance and then fails at the device.
-        let error = match Self::create(window) {
-            Err(error @ ContextError::HandleError(_)) => return Err(error),
-            Err(error) => error,
-            ok => return ok,
+        // Eternal: on Windows the system's driver is checked in a child
+        // first, and one that fails is never loaded here: in Windows Sandbox
+        // NVIDIA's driver failed instance creation with an error, stayed
+        // loaded, and crashed the game moments later inside `nvoglv64.dll`
+        // while lavapipe ran (2026-12-17).
+        let error = match system_check_result() {
+            Err(why) => ContextError::SystemDriver(why),
+            Ok(()) => {
+                #[cfg(vulkan_loaded)]
+                pyronyx::load()?;
+                // Eternal: any failure of the system's driver falls back, not
+                // only a missing one: in Windows Sandbox with a virtual GPU,
+                // NVIDIA's driver makes an instance and then fails at the
+                // device.
+                match Self::create(window) {
+                    Err(error @ ContextError::HandleError(_)) => return Err(error),
+                    Err(error) => error,
+                    ok => return ok,
+                }
+            }
         };
         // Each bundled driver alone, in [`fallback_drivers`]' order: one
         // that can't run the renderer here gives way to the next.
@@ -123,6 +143,14 @@ impl Context {
             // A driver can crash the process rather than fail (Dozen does
             // in Windows Sandbox), and a crash can't be caught: the game
             // first runs itself with only this driver to see it survive.
+            if untested(&driver).exists() {
+                tracing::warn!(
+                    "Skipping the bundled {}: the game stopped with it last time \
+                     before the renderer was ready",
+                    driver.display()
+                );
+                continue;
+            }
             if let Err(why) = probe_in_child(&driver) {
                 tracing::warn!("The bundled {} failed its check: {why}", driver.display());
                 continue;
@@ -137,9 +165,16 @@ impl Context {
                 tracing::warn!("Loading the bundled {} failed: {error}", driver.display());
                 continue;
             }
+            // Until the renderer is built (`fallback_driver_works`): a
+            // driver can pass the check and still crash on a shader.
+            let _ = std::fs::write(untested(&driver), "");
+            *IN_USE.lock().unwrap_or_else(|e| e.into_inner()) = Some(driver.clone());
             match Self::create(window) {
                 Ok(context) => return Ok(context),
-                Err(error) => last = error,
+                Err(error) => {
+                    let _ = std::fs::remove_file(untested(&driver));
+                    last = error;
+                }
             }
         }
         Err(last)
@@ -551,13 +586,14 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
             Err(_) => return Vec::new(),
         },
     };
-    // Lavapipe first: in a Windows VM with no GPU driver, Dozen got as far
-    // as the device on the software Direct3D 12 adapter, then couldn't build
-    // the chunk culling shader; lavapipe ran the game.
+    // Dozen first: on a real GPU it draws far faster than lavapipe, which
+    // draws on the CPU. Its check turns down Windows' software Direct3D 12
+    // adapter, which couldn't build the chunk culling shader (Windows VM,
+    // 2026-12-17); lavapipe runs there.
     #[cfg(windows)]
-    let names = ["vulkan_lvp.dll", "vulkan_dzn.dll"];
+    let names = ["vulkan_dzn.dll", "vulkan_lvp.dll"];
     #[cfg(not(windows))]
-    let names = ["libvulkan_lvp.so", "libvulkan_dzn.so"];
+    let names = ["libvulkan_dzn.so", "libvulkan_lvp.so"];
     names
         .iter()
         .map(|name| folder.join(name))
@@ -565,22 +601,89 @@ fn fallback_drivers() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// Eternal: the bundled driver this run uses, until the renderer is built.
+static IN_USE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Eternal: the marker of a bundled driver in use whose renderer isn't built
+/// yet. Still there at the next start, the driver crashed the game, and is
+/// skipped. In the temporary folder: the game's own may be read-only
+/// (Program Files).
+fn untested(driver: &std::path::Path) -> std::path::PathBuf {
+    let name = driver.file_name().unwrap_or_default().to_string_lossy();
+    std::env::temp_dir().join(format!("eternal-client-{name}.untested"))
+}
+
+/// Eternal: the renderer is built, so the bundled driver in use (if any)
+/// runs the game: it isn't skipped at the next start.
+pub fn fallback_driver_works() {
+    if let Some(driver) = IN_USE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = std::fs::remove_file(untested(&driver));
+    }
+}
+
 /// Eternal: the argument the game runs itself with to check one driver
 /// ([`probe_driver`]); `main` looks for it before anything else.
 pub const PROBE_ARG: &str = "--probe-vulkan-driver";
 
-/// Eternal: runs this executable with [`PROBE_ARG`] and only `driver`, and
-/// waits up to 30 seconds for it to exit cleanly.
-fn probe_in_child(driver: &std::path::Path) -> Result<(), String> {
+/// Eternal: the system driver's check, started at launch
+/// ([`start_system_check`]) and read when the renderer starts.
+#[cfg(windows)]
+static SYSTEM_CHECK: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+/// Eternal: starts checking the system's Vulkan driver in a child process, so
+/// the check runs while the game loads and is done by the time the renderer
+/// needs it. Windows only: elsewhere no driver has been seen to crash a
+/// process after failing, and the system's is used straight away.
+pub fn start_system_check() {
+    #[cfg(windows)]
+    if let Ok(child) = spawn_probe(None) {
+        *SYSTEM_CHECK.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+    }
+}
+
+/// Eternal: the system driver's check result: `Ok` where there is none.
+fn system_check_result() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let started = SYSTEM_CHECK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let child = match started {
+            Some(child) => child,
+            None => spawn_probe(None)?,
+        };
+        wait_probe(child)
+    }
+    #[cfg(not(windows))]
+    Ok(())
+}
+
+/// Eternal: this executable with [`PROBE_ARG`], and `driver` when it checks a
+/// bundled one (none: the system's, through the Vulkan loader).
+fn spawn_probe(driver: Option<&std::path::Path>) -> Result<std::process::Child, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = std::process::Command::new(exe)
-        .arg(PROBE_ARG)
-        .arg(driver)
+    let mut command = std::process::Command::new(exe);
+    command.arg(PROBE_ARG);
+    if let Some(driver) = driver {
+        command.arg(driver);
+    }
+    command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("couldn't start the check: {e}"))?;
+        .map_err(|e| format!("couldn't start the check: {e}"))
+}
+
+/// Eternal: runs this executable with [`PROBE_ARG`] and only `driver`, and
+/// waits up to 30 seconds for it to exit cleanly.
+fn probe_in_child(driver: &std::path::Path) -> Result<(), String> {
+    wait_probe(spawn_probe(Some(driver))?)
+}
+
+/// Eternal: waits up to 30 seconds for a check to exit cleanly.
+fn wait_probe(mut child: std::process::Child) -> Result<(), String> {
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
@@ -619,7 +722,11 @@ pub fn probe_driver() -> i32 {
     }
 }
 
+/// Microsoft's PCI vendor id: Windows' software Direct3D adapter, WARP.
+const MICROSOFT_VENDOR: u32 = 0x1414;
+
 fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
+    let dozen = driver.is_some_and(|d| d.to_string_lossy().contains("dzn"));
     #[cfg(vulkan_loaded)]
     match driver {
         // SAFETY: one of the game's bundled drivers.
@@ -655,8 +762,13 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
         let (device, family) = devices
             .into_iter()
             .find_map(|pd| {
-                if pd.get_properties().api_version < VK_API_VERSION
+                let properties = pd.get_properties();
+                if properties.api_version < VK_API_VERSION
                     || !supports_extensions(&pd, DEVICE_EXTENSIONS)
+                    // Dozen on Windows' software Direct3D 12 adapter
+                    // (Microsoft's vendor id) fails later, on a shader;
+                    // lavapipe draws there instead.
+                    || (dozen && properties.vendor_id == MICROSOFT_VENDOR)
                 {
                     return None;
                 }
@@ -666,7 +778,7 @@ fn probe(driver: Option<&std::path::Path>) -> Result<(), String> {
                     .position(|f| f.queue_flags.contains(vk::QueueFlags::Graphics))?;
                 Some((pd, family as u32))
             })
-            .ok_or("no GPU with Vulkan 1.2 and a swapchain")?;
+            .ok_or("no GPU with Vulkan 1.2 and a swapchain (Dozen: on a real GPU)")?;
         let priority = 1.0f32;
         let queue = vk::DeviceQueueCreateInfo {
             queue_family_index: family,

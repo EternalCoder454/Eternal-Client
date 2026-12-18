@@ -508,7 +508,12 @@ impl App {
                     self.core.font_sources(),
                     &self.core.data_dirs.game_dir,
                 ) {
-                    Ok(r) => r,
+                    Ok(r) => {
+                        // Eternal: a bundled Vulkan driver got this far, so
+                        // it isn't skipped next time.
+                        eternal_rhi::vulkan::fallback_driver_works();
+                        r
+                    }
                     Err(e) => {
                         report_renderer_failure(&e);
                         event_loop.exit();

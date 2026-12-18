@@ -10,6 +10,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(eternal_rhi::vulkan::PROBE_ARG) {
         std::process::exit(eternal_rhi::vulkan::probe_driver());
     }
+    // Eternal: the system's Vulkan driver is checked while the game loads
+    // (Windows; a driver that fails there may crash the game later).
+    eternal_rhi::vulkan::start_system_check();
     // Eternal: the published version, read here so a release recompiles
     // only this file (`eternal_client_services::update::set_release`).
     eternal_client_services::update::set_release(option_env!("POMME_RELEASE"));
