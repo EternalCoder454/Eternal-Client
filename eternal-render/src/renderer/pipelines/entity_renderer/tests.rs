@@ -356,6 +356,46 @@ fn all_mob_meshes_bake() {
     super::mob_definitions();
 }
 
+/// Eternal: texture variants share one mesh per distinct model
+/// (`MeshCache`); prints the vertex bytes uploaded a copy per variant
+/// against once per mesh (`-- --nocapture`).
+#[test]
+fn texture_variants_share_meshes() {
+    use eternal_models::entity_model::{BakedEntityModel, EntityVertex};
+    let bytes = |m: &BakedEntityModel| m.vertices.len() * size_of::<EntityVertex>();
+    let (mut variants, mut copied) = (0, 0);
+    let mut meshes: std::collections::HashMap<u64, Vec<BakedEntityModel>> = Default::default();
+    for def in super::mob_definitions() {
+        let defs = def
+            .adult
+            .into_iter()
+            .chain(def.baby)
+            .chain(def.adult_overlays)
+            .chain(def.baby_overlays);
+        for v in defs {
+            variants += v.tex_variants.len();
+            copied += v.tex_variants.len() * bytes(&v.model);
+            let bucket = meshes.entry(super::mesh_hash(&v.model)).or_default();
+            if !bucket.iter().any(|m| super::same_mesh(m, &v.model)) {
+                bucket.push(v.model);
+            }
+        }
+    }
+    let distinct: Vec<&BakedEntityModel> = meshes.values().flatten().collect();
+    let shared: usize = distinct.iter().map(|&m| bytes(m)).sum();
+    eprintln!(
+        "entity meshes: {variants} variants, {copied} vertex bytes a copy each; \
+         {} meshes, {shared} bytes shared",
+        distinct.len()
+    );
+    assert!(distinct.len() < variants && shared < copied);
+    // A model is the same as itself, and not as another of other vertices.
+    let wide = super::entity_model::bake_player_model(false);
+    let slim = super::entity_model::bake_player_model(true);
+    assert!(super::same_mesh(&wide, &wide.clone()));
+    assert!(!super::same_mesh(&wide, &slim));
+}
+
 #[test]
 fn a_glide_ramps_in_over_ten_ticks() {
     let pose =

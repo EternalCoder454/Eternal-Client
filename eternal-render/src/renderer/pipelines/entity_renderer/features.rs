@@ -7,13 +7,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use eternal_models::entity_model::{BakedEntityModel, EntityVertex};
+use eternal_models::entity_model::BakedEntityModel;
 use eternal_models::optifine_entity::anim::{Animations, Inputs, Param};
 use eternal_resources::ResourceId;
 use eternal_resources::managers::ResourceManager;
 use pomme_registry::builtin::EntityKind;
 
-use super::{EntityRenderInfo, EntityRenderer, ItemKind, MobVariant, OverlayKind};
+use super::{
+    EntityMesh, EntityRenderInfo, EntityRenderer, ItemKind, MeshCache, MobVariant, OverlayKind,
+    release_mesh,
+};
 use crate::renderer::optifine_entity::{self as features, KindRules, PackFiles};
 use crate::renderer::{rhi, util};
 
@@ -50,8 +53,9 @@ impl VariantEtf {
 /// The model a variant isn't drawing now: vanilla's while its custom one
 /// draws, and the other way round. Swapped in whole.
 pub struct VariantCem {
-    model: BakedEntityModel,
-    vertex_buffer: rhi::backend::Buffer,
+    /// Eternal: shared, as [`MobVariant::mesh`] is, with the variants whose
+    /// custom model came out the same.
+    mesh: Arc<EntityMesh>,
     /// The jem's own texture; `None` keeps the variant's.
     texture: Option<(rhi::backend::Texture, rhi::backend::BindGroup)>,
     /// The random and emissive textures that go with `texture`.
@@ -141,6 +145,8 @@ impl EntityRenderer {
             return;
         }
         let mut mobs = std::mem::take(&mut self.mobs);
+        // Eternal: one upload per distinct custom mesh.
+        let mut meshes = MeshCache::default();
         let mut kinds: HashMap<EntityKind, Vec<Arc<features::RandomTexture>>> = HashMap::new();
         let mut any_emissive = false;
         let (mut models, mut textures) = (0, 0);
@@ -153,6 +159,13 @@ impl EntityRenderer {
             // Eternal: the layers drawn on the body's own mesh (see
             // `body_mesh_layer`), in `variants_mut`'s order after the bases.
             let layer_plans = body_mesh_layers(entry);
+            // Eternal: what a (vanilla mesh, jem, hidden parts) made, so
+            // the variants sharing a vanilla mesh apply the jem once; and
+            // the animations of a (custom mesh, vanilla mesh, jem).
+            let mut applied: HashMap<(usize, usize, Vec<String>), Option<Arc<EntityMesh>>> =
+                HashMap::new();
+            let mut compiled: HashMap<(usize, usize, usize), Option<Arc<Animations>>> =
+                HashMap::new();
             for (i, (variant, baby)) in variants_mut(entry).enumerate() {
                 if variant.overlay_kind == OverlayKind::SwirlAdditive
                     || variant.overlay_kind == OverlayKind::WaterMask
@@ -197,24 +210,28 @@ impl EntityRenderer {
                 let Some((jem, jem_texture)) = jem else {
                     continue;
                 };
-                let vanilla = layer.map_or(&variant.model, |plan| &plan.body);
                 // Eternal: warnings name the model.
                 let _model = tracing::warn_span!("cem", model = %name, baby).entered();
-                let Some(mut model) = features::cem::apply(jem, vanilla) else {
+                let vanilla = layer.map_or(&variant.mesh, |plan| &plan.body);
+                let hidden = layer.map(|plan| plan.hidden.clone()).unwrap_or_default();
+                let cem_key = (
+                    Arc::as_ptr(vanilla) as usize,
+                    std::ptr::from_ref(jem) as usize,
+                    hidden,
+                );
+                let mesh = applied.entry(cem_key).or_insert_with(|| {
+                    let mut model = features::cem::apply(jem, &vanilla.model)?;
+                    if let Some(plan) = layer {
+                        hide_parts(&mut model, &plan.hidden);
+                    }
+                    Some(meshes.get(device, model))
+                });
+                let Some(mesh) = mesh.clone() else {
                     continue;
                 };
                 // A layer keeps its own texture and the body's animation.
                 let jem_texture = if layer.is_some() { &None } else { jem_texture };
-                if let Some(plan) = layer {
-                    hide_parts(&mut model, &plan.hidden);
-                }
                 models += 1;
-                let vertex_buffer = rhi::backend::Buffer::with_data(
-                    device,
-                    "entity_vertices",
-                    bytemuck::cast_slice::<EntityVertex, u8>(&model.vertices),
-                    rhi::BufferUsages::VERTEX,
-                );
                 let texture = jem_texture
                     .as_ref()
                     .and_then(|t| load_gpu(self, device, resources, t, sampler))
@@ -226,13 +243,26 @@ impl EntityRenderer {
                 let anim = if layer.is_some() {
                     None
                 } else {
-                    // Eternal: `variant.model` is still vanilla's here.
-                    features::anim::compile_over(jem, &model, Some(&variant.model))
+                    // Eternal: `variant.mesh` is still vanilla's here.
+                    let anim_key = (
+                        Arc::as_ptr(&mesh) as usize,
+                        Arc::as_ptr(&variant.mesh) as usize,
+                        std::ptr::from_ref(jem) as usize,
+                    );
+                    compiled
+                        .entry(anim_key)
+                        .or_insert_with(|| {
+                            features::anim::compile_over(
+                                jem,
+                                &mesh.model,
+                                Some(&variant.mesh.model),
+                            )
+                        })
+                        .clone()
                 };
                 variant.cem = Some(Box::new(VariantCem {
                     anim,
-                    model,
-                    vertex_buffer,
+                    mesh,
                     texture,
                     etf,
                 }));
@@ -254,6 +284,7 @@ impl EntityRenderer {
                 }
             }
         }
+        meshes.release(device);
         self.mobs = mobs;
         self.features = FeatureState {
             rules: Arc::new(KindRules { generation, kinds }),
@@ -280,12 +311,9 @@ impl EntityRenderer {
                 }
                 if let Some(cem) = variant.cem.take() {
                     let VariantCem {
-                        vertex_buffer,
-                        texture,
-                        etf,
-                        ..
+                        mesh, texture, etf, ..
                     } = *cem;
-                    vertex_buffer.destroy(device);
+                    release_mesh(device, mesh);
                     if let Some((texture, set)) = texture {
                         texture.destroy(device);
                         set.destroy(device);
@@ -315,8 +343,7 @@ impl EntityRenderer {
                 let Some(cem) = v.cem.as_deref_mut() else {
                     continue;
                 };
-                std::mem::swap(&mut v.model, &mut cem.model);
-                std::mem::swap(&mut v.vertex_buffer, &mut cem.vertex_buffer);
+                std::mem::swap(&mut v.mesh, &mut cem.mesh);
                 std::mem::swap(&mut v.cem_anim, &mut cem.anim);
                 if let Some((texture, set)) = &mut cem.texture {
                     std::mem::swap(&mut v.texture, texture);
@@ -339,27 +366,28 @@ impl EntityRenderer {
         // animations, built only if either runs.
         let inputs = PoseInputs::new(info);
         let mut anim = match variant.cem.as_deref() {
-            // The custom model is drawn, and `cem.model` is vanilla's: pose
+            // The custom model is drawn, and `cem.mesh` is vanilla's: pose
             // that, and move each part by how far vanilla turned it from its
             // rest, as EMF does. Vanilla's code sets some parts' angles whole
             // (a cat's body to a quarter turn), which would undo a custom
             // part's own rest rotation.
             Some(cem) if self.features.cem_shown => {
-                let vanilla = &cem.model;
+                let vanilla = &cem.mesh.model;
                 let mut anim = self.compute_anim(anim_type, vanilla, info, &inputs);
                 hide_missing_chests(vanilla, &mut anim);
                 for (i, r) in &mut anim.rotation {
-                    if let (Some(v), Some(c)) = (vanilla.parts.get(*i), variant.model.parts.get(*i))
+                    if let (Some(v), Some(c)) =
+                        (vanilla.parts.get(*i), variant.mesh.model.parts.get(*i))
                     {
                         *r = c.default_rotation + (*r - v.default_rotation);
                     }
                 }
                 anim
             }
-            _ => self.compute_anim(anim_type, &variant.model, info, &inputs),
+            _ => self.compute_anim(anim_type, &variant.mesh.model, info, &inputs),
         };
         if let Some(animations) = &variant.cem_anim {
-            animations.apply(&variant.model, &mut anim, inputs.get());
+            animations.apply(&variant.mesh.model, &mut anim, inputs.get());
         }
         anim
     }
@@ -396,8 +424,9 @@ fn hide_missing_chests(
 /// model), so a custom body model must carry it too, as OptiFine does.
 struct BodyMeshLayer {
     baby: bool,
-    /// The body's vanilla model, which the custom model is applied to.
-    body: BakedEntityModel,
+    /// The body's vanilla model, which the custom model is applied to
+    /// (Eternal: its mesh, shared rather than copied per layer texture).
+    body: Arc<EntityMesh>,
     /// Vanilla parts the layer leaves out (the no-hat outfit's hat).
     hidden: Vec<String>,
 }
@@ -407,10 +436,10 @@ struct BodyMeshLayer {
 fn body_mesh_layers(entry: &super::MobEntry) -> Vec<Option<BodyMeshLayer>> {
     let plan = |body: Option<&MobVariant>, layer: &MobVariant, baby: bool| {
         let body = body?;
-        let hidden = body_mesh_layer(&body.model, &layer.model)?;
+        let hidden = body_mesh_layer(&body.mesh.model, &layer.mesh.model)?;
         Some(BodyMeshLayer {
             baby,
-            body: body.model.clone(),
+            body: Arc::clone(&body.mesh),
             hidden,
         })
     };

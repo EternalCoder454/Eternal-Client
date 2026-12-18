@@ -6,8 +6,10 @@ use super::*;
 pub(crate) struct MobVariant {
     pub(super) texture_keys: &'static [ResourceId],
     pub(super) fallback_size: u32,
-    pub(super) model: BakedEntityModel,
-    pub(super) vertex_buffer: rhi::backend::Buffer,
+    /// Eternal: the model and its vertex buffer, shared with every other
+    /// variant whose mesh is the same ([`MeshCache`]); the texture below is
+    /// the variant's own.
+    pub(super) mesh: Arc<EntityMesh>,
     pub(super) texture: rhi::backend::Texture,
     pub(super) texture_set: rhi::backend::BindGroup,
     /// Eternal: the resource pack's LabPBR `_n` and `_s` maps of its
@@ -27,6 +29,97 @@ pub(crate) struct MobVariant {
     pub(super) cem: Option<Box<features::VariantCem>>,
     /// Eternal: the animations of the custom model it draws now.
     pub(super) cem_anim: Option<std::sync::Arc<eternal_models::optifine_entity::anim::Animations>>,
+}
+
+/// Eternal: a baked model and its vertex buffer. Texture variants used to
+/// upload a copy each (a villager's 49 textures, a boat's 22 woods); now every
+/// variant whose mesh is the same holds one of these.
+pub(crate) struct EntityMesh {
+    pub(super) model: BakedEntityModel,
+    pub(super) vertex_buffer: rhi::backend::Buffer,
+}
+
+/// Eternal: the meshes uploaded so far, by a hash of their vertices, so a
+/// mesh built again (another variant list of the same model, or a custom
+/// model applied to variants that share a vanilla mesh) takes the first
+/// upload. Lives only while variants are built ([`Self::release`]); the
+/// variants' `Arc`s are then the meshes' only owners, freed through
+/// [`release_mesh`].
+#[derive(Default)]
+pub(super) struct MeshCache {
+    meshes: HashMap<u64, Vec<Arc<EntityMesh>>>,
+}
+
+impl MeshCache {
+    pub(super) fn get(
+        &mut self,
+        device: &rhi::backend::Device,
+        model: BakedEntityModel,
+    ) -> Arc<EntityMesh> {
+        let bucket = self.meshes.entry(mesh_hash(&model)).or_default();
+        if let Some(mesh) = bucket.iter().find(|m| same_mesh(&m.model, &model)) {
+            return Arc::clone(mesh);
+        }
+        let vertex_buffer = rhi::backend::Buffer::with_data(
+            device,
+            "entity_vertices",
+            bytemuck::cast_slice::<EntityVertex, u8>(&model.vertices),
+            rhi::BufferUsages::VERTEX,
+        );
+        let mesh = Arc::new(EntityMesh {
+            model,
+            vertex_buffer,
+        });
+        bucket.push(Arc::clone(&mesh));
+        mesh
+    }
+
+    /// Lets go of the cache's shares once the variants hold theirs; a mesh
+    /// no variant took is freed here.
+    pub(super) fn release(self, device: &rhi::backend::Device) {
+        for mesh in self.meshes.into_values().flatten() {
+            release_mesh(device, mesh);
+        }
+    }
+}
+
+/// Eternal: hashes what [`same_mesh`] compares that varies most, the
+/// vertices.
+pub(super) fn mesh_hash(model: &BakedEntityModel) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    bytemuck::cast_slice::<EntityVertex, u8>(&model.vertices).hash(&mut hasher);
+    model.part_ranges.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Eternal: whether two models draw and pose alike everywhere: the same
+/// vertices (positions, UVs as the texture size made them, normals), part
+/// ranges and skeleton, and the same cubes, which a custom model reads.
+/// Anything less and the two keep their own meshes.
+pub(super) fn same_mesh(a: &BakedEntityModel, b: &BakedEntityModel) -> bool {
+    let cube = |x: &entity_model::ModelCube, y: &entity_model::ModelCube| {
+        x.origin == y.origin
+            && x.size == y.size
+            && x.tex_offset == y.tex_offset
+            && x.deformation == y.deformation
+            && x.mirror == y.mirror
+    };
+    bytemuck::cast_slice::<EntityVertex, u8>(&a.vertices)
+        == bytemuck::cast_slice::<EntityVertex, u8>(&b.vertices)
+        && a.part_ranges == b.part_ranges
+        && a.same_part_poses(b)
+        && a.parts.iter().zip(&b.parts).all(|(p, q)| {
+            p.cubes.len() == q.cubes.len() && p.cubes.iter().zip(&q.cubes).all(|(x, y)| cube(x, y))
+        })
+}
+
+/// Eternal: drops one holder's share of `mesh`; the last frees its buffer.
+/// Every holder lets go through here, so the last one is always seen.
+pub(super) fn release_mesh(device: &rhi::backend::Device, mesh: Arc<EntityMesh>) {
+    if let Ok(mesh) = Arc::try_unwrap(mesh) {
+        mesh.vertex_buffer.destroy(device);
+    }
 }
 
 pub(super) struct MobEntry {

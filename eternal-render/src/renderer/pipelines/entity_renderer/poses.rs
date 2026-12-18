@@ -523,9 +523,14 @@ impl EntityRenderer {
         let frames = |anim: &entity_model::PartAnim| {
             let mut frames = [glam::Mat4::IDENTITY; N];
             for (frame, name) in frames.iter_mut().zip(names) {
-                let part = variant.model.parts.iter().position(|p| p.name == name)?;
+                let part = variant
+                    .mesh
+                    .model
+                    .parts
+                    .iter()
+                    .position(|p| p.name == name)?;
                 // Eternal: only the parts asked for, not the whole model.
-                *frame = entity * variant.model.compute_part_transform(anim, part) * y_mirror;
+                *frame = entity * variant.mesh.model.compute_part_transform(anim, part) * y_mirror;
             }
             Some(frames)
         };
@@ -544,7 +549,8 @@ impl EntityRenderer {
             // `SkeletonModel.translateToHand` moves each thin arm a pixel in.
             if skeleton {
                 for (name, x) in [("right_arm", 1.0), ("left_arm", -1.0)] {
-                    let Some(part) = variant.model.parts.iter().position(|p| p.name == name) else {
+                    let Some(part) = variant.mesh.model.parts.iter().position(|p| p.name == name)
+                    else {
                         continue;
                     };
                     let shift = glam::Vec3::new(x, 0.0, 0.0);

@@ -67,13 +67,14 @@ impl EntityRenderer {
                 // Shared with every overlay that isn't `own_pivots`.
                 let mut part_transforms = pool.pop().unwrap_or_default();
                 variant
+                    .mesh
                     .model
                     .compute_part_transforms_into(&anim, &mut part_transforms);
                 vis.push(VisEntity {
                     info,
                     entry,
                     variant,
-                    model: &variant.model,
+                    model: &variant.mesh.model,
                     entity_mat,
                     anim,
                     part_transforms,
@@ -557,19 +558,25 @@ impl EntityRenderer {
         self.texture_sampler.destroy(device);
         self.texture_sampler_repeat.destroy(device);
 
-        for entry in self.mobs.values_mut() {
-            let variants: Vec<&mut MobVariant> = entry
-                .adult_variants
-                .iter_mut()
-                .chain(entry.baby_variants.iter_mut().flatten())
-                .chain(entry.adult_overlays.iter_mut().flatten())
-                .chain(entry.baby_overlays.iter_mut().flatten())
-                .collect();
+        // Eternal: taken by value, as a mesh is freed by its last holder.
+        for (_, entry) in self.mobs.drain() {
+            let MobEntry {
+                adult_variants,
+                baby_variants,
+                adult_overlays,
+                baby_overlays,
+                ..
+            } = entry;
+            let variants = adult_variants
+                .into_iter()
+                .chain(baby_variants.into_iter().flatten())
+                .chain(adult_overlays.into_iter().flatten())
+                .chain(baby_overlays.into_iter().flatten());
             for v in variants {
-                std::mem::take(&mut v.vertex_buffer).destroy(device);
-                std::mem::take(&mut v.texture).destroy(device);
+                release_mesh(device, v.mesh);
+                v.texture.destroy(device);
                 v.texture_set.destroy(device);
-                for map in v.pbr.take().into_iter().flatten() {
+                for map in v.pbr.into_iter().flatten() {
                     map.destroy(device);
                 }
             }

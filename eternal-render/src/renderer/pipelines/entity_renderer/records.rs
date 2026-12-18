@@ -119,8 +119,9 @@ pub(super) fn outline_records(
 /// (visible-entity index, tint, overlay color, uv scroll) for one instance.
 pub(super) type Member = (usize, [f32; 4], [f32; 4], [f32; 2]);
 
-/// Visible entities grouped by variant (geometry), so each variant's parts emit
-/// one instanced draw covering all its entities.
+/// Visible entities grouped by variant (its texture; Eternal: variants may
+/// share a mesh), so each variant's parts emit one instanced draw covering
+/// all its entities. Variants on one mesh stay apart, as their textures do.
 #[derive(Default)]
 pub(super) struct VariantGroups<'a> {
     groups: Vec<(&'a MobVariant, rhi::backend::BindGroup, Vec<Member>)>,
@@ -169,7 +170,7 @@ impl<'a> VariantGroups<'a> {
         let mut records = Vec::new();
         for (variant, texture_set, members) in &self.groups {
             // Eternal: one buffer for the group, `parts` per member.
-            let parts = variant.model.parts.len();
+            let parts = variant.mesh.model.parts.len();
             let own: Option<Vec<glam::Mat4>> = variant.own_pivots.then(|| {
                 let mut own = Vec::with_capacity(members.len() * parts);
                 let mut one = Vec::with_capacity(parts);
@@ -178,8 +179,9 @@ impl<'a> VariantGroups<'a> {
                     // rest rotations, a custom base's among them; this layer
                     // is vanilla's mesh, so carry them over to its own.
                     let base = vis[*vi].model;
-                    let adjusted = (!std::ptr::eq(base, &variant.model)
+                    let adjusted = (!std::ptr::eq(base, &variant.mesh.model)
                         && variant
+                            .mesh
                             .model
                             .parts
                             .iter()
@@ -189,14 +191,14 @@ impl<'a> VariantGroups<'a> {
                         let mut a = vis[*vi].anim.clone();
                         for (i, r) in &mut a.rotation {
                             if let (Some(o), Some(b)) =
-                                (variant.model.parts.get(*i), base.parts.get(*i))
+                                (variant.mesh.model.parts.get(*i), base.parts.get(*i))
                             {
                                 *r = o.default_rotation + (*r - b.default_rotation);
                             }
                         }
                         a
                     });
-                    variant.model.compute_part_transforms_into(
+                    variant.mesh.model.compute_part_transforms_into(
                         adjusted.as_ref().unwrap_or(&vis[*vi].anim),
                         &mut one,
                     );
@@ -204,7 +206,7 @@ impl<'a> VariantGroups<'a> {
                 }
                 own
             });
-            for (p, (start, part_count)) in variant.model.part_ranges.iter().enumerate() {
+            for (p, (start, part_count)) in variant.mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
                     continue;
                 }
@@ -238,7 +240,7 @@ impl<'a> VariantGroups<'a> {
                         .as_ref()
                         .filter(|_| *texture_set == variant.texture_set)
                         .map(|[normal, _]| normal.handle()),
-                    vertex_buffer: variant.vertex_buffer.handle(),
+                    vertex_buffer: variant.mesh.vertex_buffer.handle(),
                     part_start: *start,
                     part_count: *part_count,
                     first_instance,

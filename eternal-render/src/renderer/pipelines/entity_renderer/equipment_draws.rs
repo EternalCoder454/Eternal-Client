@@ -267,14 +267,14 @@ impl EntityRenderer {
             let Some(mob) = variant.and_then(|i| entry.adult_variants.get(usize::from(i))) else {
                 continue;
             };
-            let anim = self.compute_anim(entry.anim, &mob.model, &info, &inputs);
-            let part_transforms = mob.model.compute_part_transforms(&anim);
+            let anim = self.compute_anim(entry.anim, &mob.mesh.model, &info, &inputs);
+            let part_transforms = mob.mesh.model.compute_part_transforms(&anim);
             // The pose stack's (left ? 0.4 : -0.4, crouching ? -1.3 : -1.5,
             // 0), un-flipped.
             let x = if side == 0 { -0.4 } else { 0.4 };
             let y = if v.info.is_crouching { 1.3 } else { 1.5 };
             let base = v.entity_mat * glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0));
-            for (part, (start, part_count)) in mob.model.part_ranges.iter().enumerate() {
+            for (part, (start, part_count)) in mob.mesh.model.part_ranges.iter().enumerate() {
                 if *part_count == 0 {
                     continue;
                 }
@@ -291,7 +291,7 @@ impl EntityRenderer {
                 records.push(DrawRecord {
                     texture_set: mob.texture_set,
                     pbr: mob.pbr.as_ref().map(|maps| maps[0].handle()),
-                    vertex_buffer: mob.vertex_buffer.handle(),
+                    vertex_buffer: mob.mesh.vertex_buffer.handle(),
                     part_start: *start,
                     part_count: *part_count,
                     first_instance,

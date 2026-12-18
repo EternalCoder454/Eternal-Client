@@ -89,6 +89,7 @@ pub(super) fn link_overlays(base: &[MobVariant], overlays: &mut [Vec<MobVariant>
         return;
     };
     let base_names: Vec<&str> = base_first
+        .mesh
         .model
         .parts
         .iter()
@@ -96,6 +97,7 @@ pub(super) fn link_overlays(base: &[MobVariant], overlays: &mut [Vec<MobVariant>
         .collect();
     for overlay in overlays.iter_mut().flatten() {
         let overlay_names: Vec<&str> = overlay
+            .mesh
             .model
             .parts
             .iter()
@@ -105,13 +107,13 @@ pub(super) fn link_overlays(base: &[MobVariant], overlays: &mut [Vec<MobVariant>
             base_names, overlay_names,
             "overlay part order must match base; anim indices are shared across both"
         );
-        overlay.own_pivots = !base_first.model.same_part_poses(&overlay.model);
+        overlay.own_pivots = !base_first.mesh.model.same_part_poses(&overlay.mesh.model);
     }
 }
 
-// TODO: share one vertex buffer + model per distinct mesh across texture
-// variants (a zombie villager's 33 texture variants clone 2 meshes), and
-// batch the per-texture one-time upload submits into one fence wait.
+// TODO: batch the per-texture one-time upload submits into one fence wait.
+/// The variants of one texture list, all on one mesh from `meshes` (Eternal:
+/// a zombie villager's 33 layer textures draw 2 meshes, once uploaded each).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_variants(
     device: &rhi::backend::Device,
@@ -119,6 +121,7 @@ pub(super) fn build_variants(
     texture_sampler: rhi::backend::Sampler,
     texture_sampler_repeat: rhi::backend::Sampler,
     resources: &dyn ResourceManager,
+    meshes: &mut MeshCache,
     variant: VariantDef,
 ) -> Vec<MobVariant> {
     let VariantDef {
@@ -133,18 +136,11 @@ pub(super) fn build_variants(
         OverlayKind::SwirlAdditive => texture_sampler_repeat,
         _ => texture_sampler,
     };
-    let vert_bytes = bytemuck::cast_slice::<EntityVertex, u8>(&model.vertices);
+    let mesh = meshes.get(device, model);
 
     tex_variants
         .iter()
         .map(|tex_keys| {
-            let vertex_buffer = rhi::backend::Buffer::with_data(
-                device,
-                "entity_vertices",
-                vert_bytes,
-                rhi::BufferUsages::VERTEX,
-            );
-
             let texture = load_entity_texture(device, resources, tex_keys, tex_size);
             let pbr = load_entity_pbr(device, resources, tex_keys);
 
@@ -154,8 +150,7 @@ pub(super) fn build_variants(
             MobVariant {
                 texture_keys: tex_keys,
                 fallback_size: tex_size,
-                model: model.clone(),
-                vertex_buffer,
+                mesh: Arc::clone(&mesh),
                 texture,
                 texture_set,
                 pbr,

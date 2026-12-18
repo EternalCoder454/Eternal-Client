@@ -87,6 +87,8 @@ impl EntityRenderer {
         let armor_meshes = build_armor_meshes(device);
 
         let mut mobs = eternal_world::light::fast_hash::Map::default();
+        // Eternal: one upload per distinct mesh, across every mob.
+        let mut meshes = MeshCache::default();
 
         for def in defs {
             let mut build = |v: VariantDef| {
@@ -96,12 +98,13 @@ impl EntityRenderer {
                     texture_sampler,
                     texture_sampler_repeat,
                     resources,
+                    &mut meshes,
                     v,
                 )
             };
             let adult_variants: Vec<MobVariant> =
                 def.adult.into_iter().flat_map(&mut build).collect();
-            let baby_variants = def.baby.map(build);
+            let baby_variants = def.baby.map(&mut build);
             let mut adult_overlays: Vec<Vec<MobVariant>> =
                 def.adult_overlays.into_iter().map(&mut build).collect();
             let mut baby_overlays: Vec<Vec<MobVariant>> =
@@ -140,6 +143,7 @@ impl EntityRenderer {
                 },
             );
         }
+        meshes.release(device);
 
         let mut renderer = Self {
             pipeline,
