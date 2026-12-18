@@ -7,3 +7,5 @@
 - **Name tags, holograms and signs cost less per frame:** their letters are laid out once and only moved each frame.
 - **Less work per mob each frame:** held items and armour are shared, not copied, and items held by mobs you can't see aren't posed.
 - **Item and block models take about 11% less memory.**
+- **Steadier frames while chunks load:** lighting results are handed out a little each frame, as vanilla does, and block changes from the server no longer wait behind chunk lighting.
+- **About 20 MB less memory for fonts.**
