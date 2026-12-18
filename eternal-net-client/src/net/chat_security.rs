@@ -541,6 +541,25 @@ impl ProfileKeyServices {
         });
     }
 
+    /// Eternal: before a join, the keys loaded, so every player's chat
+    /// session is checked against the same answer. Vanilla loads them during
+    /// startup; here they load in the background, and a session read while
+    /// they were loading was dropped while later ones were kept, leaving only
+    /// some players' messages acknowledged (a checksum kick). A failed fetch
+    /// (offline at start) is tried again. Waits at most `max`.
+    pub async fn wait_loaded(max: std::time::Duration) {
+        if matches!(*SERVICES.lock(), ServicesState::Loaded(None)) {
+            *SERVICES.lock() = ServicesState::NotStarted;
+        }
+        Self::prefetch();
+        let deadline = tokio::time::Instant::now() + max;
+        while matches!(*SERVICES.lock(), ServicesState::Loading)
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }
+
     /// The services keys, once loaded (vanilla
     /// `getProfileKeySignatureValidator`).
     pub fn get() -> Option<Arc<Self>> {

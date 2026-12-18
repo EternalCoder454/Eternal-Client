@@ -200,6 +200,8 @@ pub async fn connect_to_server(
     } else {
         ClientIntent::Login
     };
+    // Signed chat needs Mojang's keys settled before the first player list.
+    super::chat_security::ProfileKeyServices::wait_loaded(std::time::Duration::from_secs(5)).await;
 
     // Eternal: a local server's port, once it's up, is a remote address
     // like any other.

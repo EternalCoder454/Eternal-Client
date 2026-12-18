@@ -273,9 +273,8 @@ Done, each with its test or switch:
   reconfiguration flushes the delay queue and drops the last session's
   marks; F3+D flushes rather than clears; an undecodable player_chat tail
   is counted and shown as a validation error; plugin chat goes through
-  ChatState::plugin_line. Left: ProfileKeyServices is fetched once at start
-  with no retry (chat_security.rs), so a slow fetch can validate some
-  sessions and not others.
+  ChatState::plugin_line. A join waits up to 5 s for ProfileKeyServices
+  (`wait_loaded`), refetching after a failed start.
   Open: on Wayland winit reports neither minimised nor occluded, so a
   hidden window keeps rendering (VSync Off) or may block in present
   (FIFO). `window.pre_present_notify()` before present would let winit
