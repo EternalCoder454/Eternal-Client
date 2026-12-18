@@ -9,3 +9,4 @@
 - **Item and block models take about 11% less memory.**
 - **Steadier frames while chunks load:** lighting results are handed out a little each frame, as vanilla does, and block changes from the server no longer wait behind chunk lighting.
 - **About 20 MB less memory for fonts.**
+- **Mobs are posed on several CPU cores at once:** busy lobbies run about 7% faster.
