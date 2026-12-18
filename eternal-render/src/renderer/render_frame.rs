@@ -14,10 +14,14 @@ impl Renderer {
         if self.suspended {
             return Ok(());
         }
+        // Eternal: the slow-frame log's steps; what the caller did since its
+        // last checkpoint (`render_world`'s preparation) goes first.
+        eternal_core::slow_frames::lap_render("prepare");
         self.apply_fetched_skin();
         if self.swapchain_dirty {
             self.recreate_swapchain()?;
         }
+        eternal_core::slow_frames::lap_render("skin_swapchain");
 
         let frame = self.frames.index();
         // Eternal: a frame that failed halfway left Render Scale's image in.
@@ -26,6 +30,7 @@ impl Renderer {
         let t_fence = std::time::Instant::now();
         self.frames.wait(&self.ctx.device)?;
         let fence_ms = t_fence.elapsed().as_secs_f32() * 1000.0;
+        eternal_core::slow_frames::lap_render("frames.wait");
 
         // Eternal: the title panorama only takes video memory in the menus.
         match mode {
@@ -59,6 +64,7 @@ impl Renderer {
             distant.buffers.begin_frame(&self.ctx.device, frame);
         }
         self.screenshot.collect_ready(frame, &self.ctx.device);
+        eternal_core::slow_frames::lap_render("reclaim");
 
         let t_acquire = std::time::Instant::now();
         let (image_index, suboptimal) =
@@ -71,6 +77,7 @@ impl Renderer {
             };
         self.swapchain_dirty |= suboptimal && self.swapchain.surface_resized(&self.ctx);
         let acquire_ms = t_acquire.elapsed().as_secs_f32() * 1000.0;
+        eternal_core::slow_frames::lap_render("acquire");
 
         if let RenderMode::World {
             ref sky,
@@ -459,6 +466,9 @@ impl Renderer {
             self.gui_item_atlas.end_bake_pass(&encoder, bake);
         }
 
+        // Eternal: the GUI's item icons and the menu mesh, for the slow-frame
+        // log.
+        eternal_core::slow_frames::lap_render("gui_prepare");
         let frame_start = std::time::Instant::now();
         if let RenderMode::World {
             particles,
@@ -583,7 +593,10 @@ impl Renderer {
                 &mut self.retired,
             );
         }
+        eternal_core::slow_frames::lap_render("world_prepare");
         let pack_drawn = self.render_pack_world(&encoder, frame, &mode);
+        // Eternal: a shader pack's passes stamp no GPU time of their own.
+        eternal_core::slow_frames::lap_render("pack_world");
         // Eternal: the pack's scene depth, for what draws over its final
         // pass; a full-screen copy, so only on frames something late will
         // test against it.
@@ -1315,6 +1328,7 @@ impl Renderer {
         );
 
         self.gui_item_atlas.end_frame();
+        eternal_core::slow_frames::lap_render("screenshot_end");
 
         let t_present = std::time::Instant::now();
         let presented =
@@ -1336,6 +1350,7 @@ impl Renderer {
             }
         }
         let present_ms = t_present.elapsed().as_secs_f32() * 1000.0;
+        eternal_core::slow_frames::lap_render("submit_present");
         self.last_timings.fence_ms = fence_ms;
         self.last_timings.acquire_ms = acquire_ms;
         self.last_timings.present_ms = present_ms;

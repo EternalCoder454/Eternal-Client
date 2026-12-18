@@ -88,6 +88,12 @@ impl AppCore {
                     | NetworkEvent::ChunkBiomes { .. }
             )
             .then(std::time::Instant::now);
+            // Eternal: the slow-frame log's counts.
+            eternal_core::slow_frames::count("packets", 1);
+            if eternal_core::slow_frames::on() && matches!(event, NetworkEvent::ChunkLoaded { .. })
+            {
+                eternal_core::slow_frames::count("chunks_received", 1);
+            }
             match event {
                 NetworkEvent::ProtocolSelected { protocol } => game.select_protocol(protocol),
                 NetworkEvent::LoggedIn => {
@@ -2190,10 +2196,15 @@ impl AppCore {
         let loads_happened = std::mem::take(&mut game.pending_load_rescan);
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f32() * 1000.0;
         game.last_update_phases.net_decode_ms = ms(t_net);
+        // Eternal: the slow-frame log's phases; the chunk packets' share
+        // (load, unload, light, biomes) of the packets applied.
+        eternal_core::slow_frames::add("net/chunk_packets", chunk_work);
+        eternal_core::slow_frames::lap("net");
 
         let t_vis = std::time::Instant::now();
         game.update_visibility(renderer, player_chunk, loads_happened);
         game.last_update_phases.visibility_ms = ms(t_vis);
+        eternal_core::slow_frames::lap("visibility");
 
         let t_rescan = std::time::Instant::now();
         game.apply_leaf_culling(self.menu.leaf_culling);
@@ -2238,6 +2249,7 @@ impl AppCore {
         );
         game.rescan_mesh_jobs(self.menu.chunk_detail, renderer.camera_render_position());
         game.last_update_phases.rescan_ms = ms(t_rescan);
+        eternal_core::slow_frames::lap("mesh_rescan");
 
         disconnect_reason
     }

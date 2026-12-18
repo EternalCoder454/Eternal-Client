@@ -1576,6 +1576,9 @@ impl GameState {
     pub fn update_light(&mut self) {
         let mut dirty = eternal_world::light::LightDirty::default();
         self.light_engine.poll(&mut self.chunk_store, &mut dirty);
+        // Eternal: the slow-frame log's counts of what the light changed.
+        eternal_core::slow_frames::count("lit_columns", dirty.columns.len() as u64);
+        eternal_core::slow_frames::count("lit_sections", dirty.sections.len() as u64);
         if dirty.columns.is_empty() && dirty.sections.is_empty() {
             return;
         }
@@ -1657,16 +1660,22 @@ impl GameState {
     /// in before the game phase takes over.
     pub fn drain_and_upload_meshes(&mut self, renderer: &mut Renderer) {
         let mut batch = self.drain_meshes();
+        // Eternal: the slow-frame log's phases, and the meshes the workers
+        // had ready (the ones held back from last frame included).
+        eternal_core::slow_frames::count("meshes_ready", batch.len() as u64);
+        eternal_core::slow_frames::lap("mesh_drain");
         let upload_start = std::time::Instant::now();
         renderer.upload_distant(self.distant.drain());
         let (wanted, gone) = renderer.take_distant_requests();
         self.distant.request(wanted, gone);
+        eternal_core::slow_frames::lap("distant_upload");
         let uploads = renderer.upload_chunk_meshes(&batch);
         self.pending_upload = batch.split_off(uploads.taken);
         for mesh in &mut batch {
             self.apply_mesh_bookkeeping(mesh);
         }
         self.last_update_phases.upload_ms = upload_start.elapsed().as_secs_f32() * 1000.0;
+        eternal_core::slow_frames::lap("mesh_upload");
         self.apply_uploads(uploads);
         // Distant terrain gives way once a column's sections draw, not once
         // they load: the ring loaded around the view waits on its
@@ -1676,6 +1685,7 @@ impl GameState {
             let sections = self.compiled.get(&mesh.pos).copied().unwrap_or(0);
             renderer.set_distant_column_sections(mesh.pos, sections, min_section);
         }
+        eternal_core::slow_frames::lap("mesh_apply");
     }
 
     /// The meshes still waiting to upload and then the frame's ready ones,

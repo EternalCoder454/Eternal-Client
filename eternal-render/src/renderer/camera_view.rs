@@ -134,6 +134,9 @@ impl Renderer {
         frame: usize,
         what: &'static str,
     ) {
+        // Eternal: the CPU time recording the pass took, for the slow-frame
+        // log, at the same points as the GPU's.
+        eternal_core::slow_frames::lap_render(what);
         if let Some(timer) = &mut self.gpu_timer {
             timer.stamp(encoder, frame, what);
         }

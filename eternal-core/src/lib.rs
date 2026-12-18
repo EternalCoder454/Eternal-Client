@@ -6,5 +6,6 @@ pub mod components;
 pub mod entity_kinds;
 pub mod mob_effect;
 pub mod shrink;
+pub mod slow_frames;
 pub mod util;
 pub mod version;

@@ -57,6 +57,9 @@ pub fn update_game(
         });
     }
 
+    // Eternal: the slow-frame log's phases (`ETERNAL_SLOW_FRAMES`); each
+    // names the work since the last.
+    eternal_core::slow_frames::lap("audio_voice");
     gfx.renderer.set_vsync(core.menu.vsync);
     // Eternal: Render Scale and Upscale Sharpening.
     gfx.renderer
@@ -140,6 +143,7 @@ pub fn update_game(
         game.on_key_released(code, &core.input, connection);
     }
 
+    eternal_core::slow_frames::lap("input_plugins");
     // The ticks the loading screen handed over finish before any packet is
     // handled, as vanilla's join tick does.
     let carried = std::mem::take(&mut core.carried_ticks);
@@ -147,12 +151,14 @@ pub fn update_game(
     let ticks_start = std::time::Instant::now();
     run_ticks(core, gfx, connection, game, carried);
     let mut tick_time = ticks_start.elapsed();
+    eternal_core::slow_frames::lap("ticks");
 
     // Added before the drain, which takes every packet when a tick is owed.
     core.tick_accumulator += dt;
     let disconnect_reason =
         core.drain_network_events(connection, None, &mut gfx.renderer, &gfx.window, game);
     crate::app::pack_options::sync_resource_packs(core);
+    eternal_core::slow_frames::lap("packs");
     if let Some(reason) = disconnect_reason.or_else(|| game.dialog_disconnect.take()) {
         return GameUpdateResult::Disconnected { reason };
     }
@@ -166,6 +172,7 @@ pub fn update_game(
         connection.packet_tx.mark_chat(mark);
     }
 
+    eternal_core::slow_frames::lap("chat");
     game.drain_and_upload_meshes(&mut gfx.renderer);
 
     // Sky time ticks unconditionally so it keeps flowing in menus.
@@ -206,9 +213,11 @@ pub fn update_game(
     // Menus never pause the simulation; tick_physics substitutes neutral input.
     let ticks = ticks_to_run(&mut core.tick_accumulator);
     ticked |= ticks > 0;
+    eternal_core::slow_frames::lap("time_camera");
     let ticks_start = std::time::Instant::now();
     run_ticks(core, gfx, connection, game, ticks);
     tick_time += ticks_start.elapsed();
+    eternal_core::slow_frames::lap("ticks");
     // Eternal: 0 on a frame no tick ran, which the benchmark counts.
     game.last_update_phases.tick_ms = if ticked {
         tick_time.as_secs_f32() * 1000.0
@@ -221,6 +230,7 @@ pub fn update_game(
     let light_start = std::time::Instant::now();
     game.update_light();
     game.last_update_phases.light_ms = light_start.elapsed().as_secs_f32() * 1000.0;
+    eternal_core::slow_frames::lap("light");
 
     // F1 (vanilla keyToggleGui); only while no screen or chat is open.
     if core.input.action_input_just_pressed(Action::ToggleGui) && game.input_live() {
@@ -471,6 +481,7 @@ pub fn update_game(
     gfx.renderer
         .set_core_gui(gs, game.sky_state.game_time as i64);
 
+    eternal_core::slow_frames::lap("view_input");
     let mut elements: Vec<MenuElement> = Vec::new();
     // Eternal: the frame's surfaces start here (`eternal-gui`).
     {
@@ -1082,6 +1093,7 @@ pub fn update_game(
         core.input.clear_just_pressed_actions();
     }
 
+    eternal_core::slow_frames::lap("gui");
     let swing_progress = HANDS.map(|hand| game.interaction.swing_progress(hand, partial_tick));
     let use_anim = HANDS.map(|hand| game.interaction.use_animation(hand, partial_tick));
     // Eternal: the compass item model's view of the spawn and the player.
@@ -1169,6 +1181,7 @@ pub fn update_game(
         None => Some(*player_eye),
     };
 
+    eternal_core::slow_frames::lap("hand_outline");
     let mut entity_renders: Vec<EntityRenderInfo> = if benchmark_running {
         Vec::new()
     } else {
@@ -1599,6 +1612,7 @@ pub fn update_game(
         });
     }
 
+    eternal_core::slow_frames::lap("entities");
     let clock_partial_tick = sky_partial_tick(core);
     let min_y = game.chunk_store.min_y();
     // `ClientLevelData.getHorizonHeight`.
@@ -1668,6 +1682,7 @@ pub fn update_game(
         ));
         std::fs::write(path, summary).ok();
     }
+    eternal_core::slow_frames::lap("sky_state");
     let mut item_renders = if benchmark_running {
         Vec::new()
     } else {
@@ -1740,6 +1755,7 @@ pub fn update_game(
     // Eternal: maps new or changed since the last frame, before framed ones
     // ask whether theirs is loaded.
     gfx.renderer.sync_maps(&game.maps);
+    eternal_core::slow_frames::lap("item_entities");
     let non_living = if benchmark_running {
         crate::app::phases::non_living::NonLivingRenders::default()
     } else {
@@ -1865,6 +1881,7 @@ pub fn update_game(
             );
         }
     }
+    eternal_core::slow_frames::lap("non_living_entity_cull");
     let mut shadow_casters = if core.menu.entity_shadows && !benchmark_running {
         shadow_casters(
             &entity_renders,
@@ -1879,6 +1896,7 @@ pub fn update_game(
         shadow_casters.extend(non_living.shadows);
     }
 
+    eternal_core::slow_frames::lap("shadows");
     // `BlockEntityRenderer.shouldRender` at the default view distance, 64.
     let sign_renders: Vec<SignRenderInfo> = if benchmark_running {
         Vec::new()
@@ -1966,6 +1984,7 @@ pub fn update_game(
         signs
     };
 
+    eternal_core::slow_frames::lap("signs");
     // Vanilla `BlockEntityRenderer.shouldRender` keeps those within their
     // view distance of the camera, and `LevelExtractor` takes them from
     // compiled sections; of those, the camera's pass draws the ones in
@@ -2126,6 +2145,7 @@ pub fn update_game(
             );
         }
     }
+    eternal_core::slow_frames::lap("block_entities");
     gfx.renderer.set_custom_geometry(
         custom_quads,
         ((game.sky_state.game_time % 24000) as f32 + partial_tick) / 24000.0,
@@ -2152,6 +2172,7 @@ pub fn update_game(
         )
     };
 
+    eternal_core::slow_frames::lap("weather");
     if game.deterministic {
         game.particle_store.clear();
     }
@@ -2176,6 +2197,7 @@ pub fn update_game(
     };
 
     eternal_render::particle_probe::frame(particle_quads.len());
+    eternal_core::slow_frames::lap("particles");
     let effective_rd = if game.server_render_distance > 0 {
         core.menu.render_distance.min(game.server_render_distance)
     } else {
@@ -2307,6 +2329,7 @@ pub fn update_game(
         }
         list
     };
+    eternal_core::slow_frames::lap("nameplates");
     // Off without sky light (see `renderer::distant`'s TODO) or under a
     // shader pack; capturing stops with it.
     let distant_terrain = if game.light_engine.has_sky() && gfx.renderer.distant_terrain_path() {
@@ -2395,6 +2418,7 @@ pub fn update_game(
             gfx.renderer.set_pack_block_states(states);
         }
     }
+    eternal_core::slow_frames::lap("held_shader_pack");
     gfx.renderer.set_skin_parts(game.player.skin_parts);
     {
         let r = &gfx.renderer;
@@ -2410,6 +2434,9 @@ pub fn update_game(
             },
         );
     }
+    eternal_core::slow_frames::count("entities_drawn", entity_renders.len() as u64);
+    eternal_core::slow_frames::count("particles_drawn", particle_quads.len() as u64);
+    eternal_core::slow_frames::lap("gui_finish");
     if let Err(e) = gfx.renderer.render_world(
         game.block_registry.render_view(),
         &gfx.window,

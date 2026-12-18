@@ -23,6 +23,7 @@ pub mod level_load;
 pub mod online_host; // Eternal
 pub(crate) mod phantom;
 pub mod phases;
+mod slow_frames; // Eternal: `ETERNAL_SLOW_FRAMES`
 mod sniffer;
 pub mod state_slot;
 mod telemetry_hooks; // Eternal: opt-in telemetry's feeds
@@ -1511,6 +1512,9 @@ impl ApplicationHandler for App {
                     self.finish_loading(event_loop);
                     return;
                 }
+                // Eternal: the slow-frame log's frame starts here and ends
+                // before the frame pacing's sleep.
+                eternal_core::slow_frames::begin_frame();
 
                 // `dt` is clamped for physics; `raw_dt` is the unclamped
                 // interval the benchmarks need.
@@ -1545,6 +1549,7 @@ impl ApplicationHandler for App {
                 {
                     core.apply_cursor_grab(&gfx.window, Some(game));
                 }
+                eternal_core::slow_frames::lap("loop_input");
 
                 self.phase.transition(|app| match app {
                     AppPhase::Setup { .. } => unreachable!(
@@ -1686,6 +1691,7 @@ impl ApplicationHandler for App {
                                 .and_then(World::terrain_source),
                             u32::from(core.view_distance()).saturating_sub(1),
                         );
+                        eternal_core::slow_frames::lap("loop_world");
                         let update_result = match world.as_mut().map(World::poll) {
                             Some(Err(reason)) => GameUpdateResult::Disconnected { reason },
                             _ => update_game(core, dt, raw_dt, &mut gfx, &connection, &mut game),
@@ -1764,9 +1770,11 @@ impl ApplicationHandler for App {
                     }
                 });
 
+                eternal_core::slow_frames::lap("after_update");
                 #[cfg(feature = "test-harness")]
                 if let Some(harness) = &mut self.harness {
                     harness.tick(core, self.phase.get_mut());
+                    eternal_core::slow_frames::lap("harness");
                     if harness.exit_code().is_some() {
                         event_loop.exit();
                     }
@@ -1788,6 +1796,10 @@ impl ApplicationHandler for App {
                     }
                 }
 
+                if eternal_core::slow_frames::on() {
+                    let in_game = matches!(self.phase.get(), AppPhase::InGame { .. });
+                    slow_frames::end(in_game, self.phase.gfx_mut().map(|gfx| &**gfx.renderer));
+                }
                 let limit = self.effective_framerate_limit();
                 if let Some(gfx) = self.phase.gfx_mut() {
                     if !gfx.window.is_visible().unwrap_or(true) {

@@ -182,6 +182,10 @@ pub fn run(args: LaunchArgs, platform: Platform) {
     let log_dir = data_dirs.game_dir.join("logs");
     std::fs::create_dir_all(&log_dir).unwrap();
     let _guard = logging::init(&log_dir, extras.instance.as_deref());
+    // Eternal: `ETERNAL_SLOW_FRAMES=<ms>` logs what each slower frame did.
+    if let Some(threshold) = eternal_core::slow_frames::init() {
+        tracing::info!("Logging frames slower than {threshold:?} (ETERNAL_SLOW_FRAMES)");
+    }
     if extras.instance.is_some() {
         eternal_client_services::disk_writer::set_read_only();
     }

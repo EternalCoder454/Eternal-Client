@@ -91,11 +91,14 @@ pub(super) fn run_ticks(
     if ticks == 0 {
         return;
     }
+    let started = eternal_core::slow_frames::start();
     if game.deterministic {
         gfx.renderer.hold_texture_animations();
     } else {
         gfx.renderer.tick_texture_animations();
     }
+    // Eternal: the slow-frame log's parts of the ticks.
+    eternal_core::slow_frames::add_since("ticks/texture_animations", started);
     for _ in 0..ticks {
         game.tick_count = game.tick_count.wrapping_add(1);
         game.server.tick(game.tick_count); // Eternal
@@ -127,7 +130,9 @@ pub(super) fn run_ticks(
             }
         }
         let local_player_was_removed = game.dead && game.player.death_animation_finished();
+        let started = eternal_core::slow_frames::start();
         core.tick_physics(&mut gfx.renderer, connection, game);
+        eternal_core::slow_frames::add_since("ticks/physics_entities", started);
         // `LocalPlayer.tick` returns before `super.tick()` until the client has
         // loaded, so the player's own baseTick state waits with it.
         if game.client_loaded && !local_player_was_removed {
@@ -138,12 +143,14 @@ pub(super) fn run_ticks(
             game.player.effects.tick();
             game.player.tick_sleep();
         }
+        let started = eternal_core::slow_frames::start();
         game.item_entity_store
             .tick(&game.chunk_store, game.block_registry.block_state_table());
         game.drop_non_living_rider_motion();
         let discarded = tick_non_living(game, core.user.uuid);
         core.remove_entities(&mut gfx.renderer, game, &discarded);
         game.position_non_living_riders();
+        eternal_core::slow_frames::add_since("ticks/items_non_living", started);
         let camera_pos = gfx.renderer.camera_render_position();
         // `PrimedTnt.tick`'s `SMOKE`, added during `tickEntities`.
         for pos in game.non_living_store.take_smoke() {
@@ -231,10 +238,13 @@ pub(super) fn run_ticks(
                     .add_server_particle(kind, false, pos, vel, camera_pos);
             }
         }
+        let started = eternal_core::slow_frames::start();
         eternal_render::particle_probe::time(eternal_render::particle_probe::Phase::Tick, || {
             game.particle_store
                 .tick(&game.chunk_store, game.block_registry.block_state_table())
         });
+        eternal_core::slow_frames::add_since("ticks/particles", started);
+        let started = eternal_core::slow_frames::start();
         game.block_entity_anim.tick();
         game.chunk_store.block_entities.tick_client();
         tick_spawners(game, gfx.renderer.camera_render_position());
@@ -266,6 +276,7 @@ pub(super) fn run_ticks(
                 camera,
             );
         }
+        eternal_core::slow_frames::add_since("ticks/block_entities", started);
         crate::app::core::tick_moving_pistons(game);
         crate::app::core::play_movement_sounds(&core.audio, game);
         core.audio.tick_in_game();
