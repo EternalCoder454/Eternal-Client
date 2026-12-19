@@ -1170,6 +1170,7 @@ pub(super) fn game_menus(
                         open: eternal_client_core::online::lan_port() != 0,
                     }
                 },
+                !game.server_links.is_empty(),
             );
         }
         core.input.clear_just_pressed_actions();

@@ -11,3 +11,6 @@
   - Add Server and Edit Server accept invite codes, as Direct Connection does.
   - The Delete confirmation wraps long names instead of running off the screen.
 - **Kick messages** from plugins no longer show raw `§` colour codes.
+- **Server list keyboard:** clicking a server gives the list the keyboard, so Up and Down move the selection (the list scrolls to follow) and Enter joins, as in vanilla.
+- **Server Links in the pause menu:** on a server that sends links (Discord, rules, store), the pause menu has vanilla's "Server Links..." button beside Friends.
+- **Joining:** once you're logged in, the connecting screen says "Joining world..." instead of "Connecting to the server..." for the whole time.

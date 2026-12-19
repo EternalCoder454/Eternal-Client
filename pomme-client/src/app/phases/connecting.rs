@@ -103,10 +103,10 @@ pub fn update_connecting(
         ConnectionPhase::StartingWorld
         | ConnectionPhase::Configuring { world: true }
         | ConnectionPhase::Loading => "Loading terrain...",
-        // TODO: vanilla's `connect.joining` "Joining world..." once logged in.
-        ConnectionPhase::Connecting | ConnectionPhase::Configuring { world: false } => {
-            "Connecting to the server..."
-        }
+        ConnectionPhase::Connecting => "Connecting to the server...",
+        // Vanilla `connect.joining`: logged in, the server is sending its
+        // registries and packs.
+        ConnectionPhase::Configuring { world: false } => "Joining world...",
     };
 
     super::in_game::announce_screenshots(gfx, game);

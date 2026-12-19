@@ -132,6 +132,28 @@ impl MainMenu {
         let entries_h = visible.len() as f32 * entry_h;
         let total_content = list_pad + entries_h + list_pad + fs * 3.0;
         let max_scroll = (total_content - list_h).max(0.0);
+        // Vanilla `ServerSelectionList` keys: Up and Down move the selection
+        // (the search box keeps its arrows while typing), and the list
+        // scrolls to keep it in view.
+        let steps = input.vertical_steps();
+        if steps != 0 && self.focused_field.is_none() && !visible.is_empty() {
+            let at = self
+                .selected_server
+                .and_then(|sel| visible.iter().position(|&i| i == sel));
+            let next = match at {
+                Some(p) => (p as i32 + steps).clamp(0, visible.len() as i32 - 1) as usize,
+                None if steps > 0 => 0,
+                None => visible.len() - 1,
+            };
+            self.selected_server = Some(visible[next]);
+            self.glide.clear();
+            let row_top = list_pad + next as f32 * entry_h;
+            if row_top < self.scroll_offset {
+                self.scroll_offset = row_top.clamp(0.0, max_scroll);
+            } else if row_top + entry_h > self.scroll_offset + list_h {
+                self.scroll_offset = (row_top + entry_h - list_h).clamp(0.0, max_scroll);
+            }
+        }
         self.glide_list(
             common::hit_test(cursor, [0.0, list_top, screen_w, list_h]),
             -input.scroll_delta * 20.0 * gs,
@@ -360,6 +382,10 @@ impl MainMenu {
                         };
                     } else {
                         self.selected_server = Some(i);
+                        // Vanilla: a click on the list gives it the keyboard,
+                        // so the arrows then move the selection.
+                        self.unfocus_current_field();
+                        self.focused_field = None;
                         self.last_click_time = now;
                         self.last_click_index = Some(i);
                     }
@@ -492,6 +518,21 @@ impl MainMenu {
             "Join Server",
             has_sel,
         ) && let Some(idx) = self.selected_server
+            && let Some(server) = self.server_list.servers.get(idx)
+        {
+            action = MenuAction::Connect {
+                server: JoinedServer::from_entry(server),
+                username: self.username.clone(),
+                protocol: join_protocol(&ping_results, &server.address, server.protocol),
+            };
+        }
+        // Vanilla: Enter on the selected entry joins it, when no button or
+        // text box has the keyboard.
+        if input.enter
+            && matches!(action, MenuAction::None)
+            && ctx.focus.is_none()
+            && self.focused_field.is_none()
+            && let Some(idx) = self.selected_server
             && let Some(server) = self.server_list.servers.get(idx)
         {
             action = MenuAction::Connect {

@@ -373,3 +373,35 @@ expect = { button = "Unpin" }
 
 [[step]]
 screenshot = "space_in_search"
+
+# Clicking a row gives the list the keyboard: Down moves the selection, and
+# Enter joins it (nothing answers here, so the failed screen opens).
+[[step]]
+cursor = [240, 71]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+press = { key = "key.keyboard.down" }
+
+[[step]]
+wait_ms = 100
+
+[[step]]
+screenshot = "keyboard_select"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+wait_ms = 5000
+
+[[step]]
+cursor_to_button = "Back to Server List"
+
+[[step]]
+screenshot = "keyboard_join"

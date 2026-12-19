@@ -2879,6 +2879,18 @@ mod tests {
         ])
     }
 
+    /// The dialog the pause menu's "Server Links..." opens.
+    #[test]
+    fn the_pause_menus_server_links_dialog_parses() {
+        let value = serde_json::json!({
+            "type": "minecraft:server_links",
+            "title": {"translate": "menu.server_links.title", "fallback": "Links"},
+            "exit_action": {"label": {"translate": "gui.back", "fallback": "Back"}},
+        });
+        let dialog = json_dialog(&value).unwrap();
+        assert!(matches!(dialog.kind, DialogKind::ServerLinks { .. }));
+    }
+
     #[test]
     fn parses_notice_and_dynamic_action_inputs() {
         let value = serde_json::json!({

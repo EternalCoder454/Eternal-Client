@@ -53,6 +53,8 @@ pub enum PauseAction {
     ToggleLan,
     /// Eternal: Share to Friends (`friends::sharing`).
     ToggleShare,
+    /// Vanilla `menu.server_links`: the links the server sent.
+    OpenServerLinks,
 }
 
 /// Eternal: the singleplayer button beside Friends: Open to LAN for a world
@@ -94,6 +96,7 @@ pub fn build_pause_menu(
     singleplayer: bool,
     dev_tools: bool,
     host: HostButton,
+    server_links: bool,
 ) -> PauseAction {
     match screen {
         // The F3+Esc pause renders nothing; update_game skips building it.
@@ -110,6 +113,7 @@ pub fn build_pause_menu(
             singleplayer,
             dev_tools,
             host,
+            server_links,
         ),
         PauseScreen::Benchmark => build_submenu(
             elements,
@@ -164,6 +168,7 @@ fn build_main(
     singleplayer: bool,
     dev_tools: bool,
     host: HostButton,
+    server_links: bool,
 ) -> PauseAction {
     let mut action = PauseAction::None;
     let fs = common::FONT_SIZE * gs;
@@ -284,8 +289,36 @@ fn build_main(
 
     // Eternal: Friends, and in singleplayer Open to LAN (vanilla's
     // `menu.shareToLan`, here also for friends on the network).
-    let friends_w = if singleplayer { half_w } else { full_w };
-    let friends_x = if singleplayer { col2_x } else { col1_x };
+    // Vanilla `PauseScreen`: "Server Links..." beside it when the server
+    // sent links.
+    let links = !singleplayer && server_links;
+    let friends_w = if singleplayer || links {
+        half_w
+    } else {
+        full_w
+    };
+    let friends_x = if singleplayer || links {
+        col2_x
+    } else {
+        col1_x
+    };
+    if links
+        && common::push_button(
+            elements,
+            cursor,
+            col1_x,
+            row_y(3),
+            half_w,
+            btn_h,
+            gs,
+            fs,
+            "Server Links...",
+            true,
+        )
+        && clicked
+    {
+        action = PauseAction::OpenServerLinks;
+    }
     if singleplayer
         && common::push_button(
             elements,
@@ -403,4 +436,42 @@ fn build_submenu(
     }
 
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(server_links: bool, singleplayer: bool) -> Vec<String> {
+        let mut elements = Vec::new();
+        build_pause_menu(
+            &mut elements,
+            854.0,
+            480.0,
+            (-1.0, -1.0),
+            false,
+            2.0,
+            PauseScreen::Main,
+            12,
+            singleplayer,
+            false,
+            HostButton::Lan { open: false },
+            server_links,
+        );
+        elements
+            .iter()
+            .filter_map(|e| match e {
+                MenuElement::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn server_links_show_only_in_multiplayer_when_sent() {
+        assert!(labels(true, false).iter().any(|l| l == "Server Links..."));
+        assert!(!labels(false, false).iter().any(|l| l == "Server Links..."));
+        assert!(!labels(true, true).iter().any(|l| l == "Server Links..."));
+        assert!(labels(true, false).iter().any(|l| l == "Friends"));
+    }
 }

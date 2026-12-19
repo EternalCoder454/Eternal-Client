@@ -2608,6 +2608,19 @@ pub fn update_game(
             game.options_from_game = true;
             core.apply_cursor_grab(&gfx.window, Some(game));
         }
+        // Vanilla `PauseScreen` opens the `server_links` dialog type.
+        PauseAction::OpenServerLinks => {
+            let links = serde_json::json!({
+                "type": "minecraft:server_links",
+                "title": {"translate": "menu.server_links.title", "fallback": "Links"},
+                "exit_action": {"label": {"translate": "gui.back", "fallback": "Back"}},
+            });
+            // The pause menu shows again when the dialog closes, as its
+            // `previousScreen`.
+            game.open_server_dialog(eternal_game::dialog::DialogReference::Holder(
+                pomme_text::DialogHolder::Json(links),
+            ));
+        }
         PauseAction::ToggleLan => eternal_client_core::online::request_lan_toggle(),
         PauseAction::ToggleShare => eternal_client_core::online::request_share_toggle(),
         PauseAction::Back => {
