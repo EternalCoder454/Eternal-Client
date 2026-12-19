@@ -1,0 +1,167 @@
+# Eternal: a new world's Server Mods open the same Modrinth browser as
+# resource packs, narrowed to server-side Fabric mods for the world's
+# version (the harness's `modrinth_api = "fixture"`; nothing reaches
+# modrinth.com). A mod is added from its row and from its page, and Done
+# returns to the world with the pick counted. Shots: the mod list, the
+# project page, and the Server tab after.
+pomme_only = true
+
+[[step]]
+option = { modrinth_api = "fixture", gui_scale = 2 }
+
+[[step]]
+expect = { synced = true }
+timeout_ms = 30000
+
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+cursor_to_button = "Disconnect"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "server_list" }
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { screen = "title" }
+
+[[step]]
+cursor_to_button = "Singleplayer"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+# With no worlds yet, Singleplayer opens Create World itself.
+[[step]]
+expect = { screen = "create_world" }
+
+[[step]]
+cursor_to_button = "Server"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Server: Fabric" }
+
+[[step]]
+cursor_to_button = "Mods..."
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Project: Fixture Speed" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "server_mods"
+
+[[step]]
+cursor_to_button = "Add"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Remove" }
+
+[[step]]
+cursor_to_button = "Project: Fixture Speed"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Remove from World" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "server_mod_page"
+
+[[step]]
+cursor_to_button = "Remove from World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Add to World" }
+
+[[step]]
+cursor_to_button = "Add to World"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Back"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Done" }
+
+[[step]]
+cursor_to_button = "Done"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Mods (1)..." }
+
+[[step]]
+screenshot = "server_tab_after"

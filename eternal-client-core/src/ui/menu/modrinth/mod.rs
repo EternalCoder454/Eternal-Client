@@ -32,6 +32,11 @@ impl super::MainMenu {
         match self.modrinth.kind() {
             Kind::ResourcePack => super::Screen::OptionsResourcePacks,
             Kind::Shader => super::Screen::OptionsVideo,
+            Kind::ServerMod | Kind::ServerPlugin => self
+                .world_server
+                .back
+                .as_ref()
+                .map_or(super::Screen::CreateWorld, super::Screen::clone_screen),
         }
     }
 

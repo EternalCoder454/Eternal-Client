@@ -26,6 +26,16 @@ pub fn fit(text: &str, width: f32, fs: f32, measure: common::TextWidthFn) -> Str
 
 /// A small toggle button: a filled box with centred text. True when hovered.
 #[allow(clippy::too_many_arguments)]
+/// Eternal: the size project icons are fetched at, about the size they
+/// are drawn on screen (the project page's 40 GUI px), so the menu's
+/// nearest-filtered picture atlas shows them sharp at any GUI scale
+/// instead of a 64 px picture blown up.
+pub fn icon_cell(gs: f32) -> u32 {
+    ((40.0 * gs).ceil() as u32)
+        .next_multiple_of(16)
+        .clamp(64, 256)
+}
+
 pub fn chip(
     elements: &mut Vec<MenuElement>,
     cursor: (f32, f32),

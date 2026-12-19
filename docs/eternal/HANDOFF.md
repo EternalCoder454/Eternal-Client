@@ -478,3 +478,21 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   `world/data_scoreboard_singleplayer` still fail, on SteelMC (dropped
   scope).
 
+
+## Modrinth browser for server add-ons (2026-12-18)
+
+- `eternal_modrinth::api::Kind` has `ServerMod` and `ServerPlugin`.
+  `extra_facets()` adds the loader category and, for mods, the
+  server_side/client_side facets the old picker used; `versions_of` filters
+  by loader.
+- World settings' Mods.../Plugins... open the shared browser
+  (`open_modrinth`) with `game_version` set to the world's version. Add and
+  Remove go through `toggle_addon` (queued for a new world, installed through
+  `eternal_localserver::addons` for an existing one). No folder hash scan for
+  these kinds. Done returns through `leave_server_subpage`.
+- Left over: the old `Screen::WorldAddons` / `build_world_addons` picker,
+  `addon_search` and `TextTarget::AddonSearch` are unreachable now and can
+  be deleted.
+- Known: in-game, Esc doesn't reach the Modrinth browser (so it neither
+  closes the Filters panel nor leaves); the main-menu path works. Not traced.
+- Test: `world/server_mods_browser` (fixture server mod `fixspeed`).

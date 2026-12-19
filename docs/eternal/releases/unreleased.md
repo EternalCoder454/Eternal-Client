@@ -14,3 +14,11 @@
 - **Server list keyboard:** clicking a server gives the list the keyboard, so Up and Down move the selection (the list scrolls to follow) and Enter joins, as in vanilla.
 - **Server Links in the pause menu:** on a server that sends links (Discord, rules, store), the pause menu has vanilla's "Server Links..." button beside Friends.
 - **Joining:** once you're logged in, the connecting screen says "Joining world..." instead of "Connecting to the server..." for the whole time.
+- **One Modrinth browser for everything:** a world's Server Mods and Server Plugins now open the same browser as resource and shader packs, with icons, descriptions, project pages and versions. It lists only server-side Fabric mods (or Paper plugins) for the world's version, and Add/Remove sit on each row and on the project page.
+- **Cleaner Modrinth browser:**
+  - Categories moved into a Filters panel, grouped under Modrinth's own headings (Categories, Features, Resolutions, Performance impact).
+  - Chosen categories show as chips beside the Filters, Sort and version buttons; click one to take it off.
+  - The search box spans the full width, and the title says what you're browsing.
+- **Sharper Modrinth icons:** icons are fetched at the size they're drawn instead of 64 px blown up, and small pixel-art icons grow without blurring.
+- **Pinned servers** have a proper pushpin icon.
+- **Long server MOTD words** wrap inside the row instead of running past it.

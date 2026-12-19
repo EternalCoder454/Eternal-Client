@@ -15,6 +15,10 @@ pub const PAGE_SIZE: u32 = 20;
 pub enum Kind {
     ResourcePack,
     Shader,
+    /// Eternal: server-side Fabric mods for a singleplayer world's server.
+    ServerMod,
+    /// Eternal: Paper plugins for a singleplayer world's server.
+    ServerPlugin,
 }
 
 impl Kind {
@@ -23,6 +27,31 @@ impl Kind {
         match self {
             Self::ResourcePack => "resourcepack",
             Self::Shader => "shader",
+            Self::ServerMod => "mod",
+            Self::ServerPlugin => "plugin",
+        }
+    }
+
+    /// Eternal: a world server's add-ons, not the game's own packs.
+    pub fn is_server(self) -> bool {
+        matches!(self, Self::ServerMod | Self::ServerPlugin)
+    }
+
+    /// Eternal: what a search of this kind always narrows to besides the
+    /// type: the loader, and for mods, ones that run on a server and that a
+    /// vanilla client can join without.
+    pub fn extra_facets(self) -> Vec<Vec<String>> {
+        match self {
+            Self::ResourcePack | Self::Shader => Vec::new(),
+            Self::ServerMod => vec![
+                vec!["categories:fabric".into()],
+                vec!["server_side:required".into(), "server_side:optional".into()],
+                vec![
+                    "client_side:optional".into(),
+                    "client_side:unsupported".into(),
+                ],
+            ],
+            Self::ServerPlugin => vec![vec!["categories:paper".into()]],
         }
     }
 
@@ -30,6 +59,8 @@ impl Kind {
         match self {
             Self::ResourcePack => "Resource Packs",
             Self::Shader => "Shader Packs",
+            Self::ServerMod => "Server Mods",
+            Self::ServerPlugin => "Server Plugins",
         }
     }
 
@@ -38,6 +69,8 @@ impl Kind {
         match self {
             Self::ResourcePack => &["minecraft"],
             Self::Shader => &["optifine", "iris", "canvas", "vanilla"],
+            Self::ServerMod => &["fabric"],
+            Self::ServerPlugin => &["paper"],
         }
     }
 }
@@ -105,6 +138,7 @@ impl SearchQuery {
     pub fn facets(&self) -> String {
         let mut groups: Vec<Vec<String>> =
             vec![vec![format!("project_type:{}", self.kind.project_type())]];
+        groups.extend(self.kind.extra_facets());
         if let Some(version) = &self.game_version {
             groups.push(vec![format!("versions:{version}")]);
         }
@@ -275,6 +309,11 @@ impl Version {
 pub struct Category {
     pub name: String,
     pub project_type: String,
+    /// Eternal: the group Modrinth files it under (`categories`,
+    /// `features`, `resolutions`, `performance impact`); the filter panel
+    /// shows each group under its own heading.
+    #[serde(default)]
+    pub header: String,
 }
 
 /// `POST /v2/version_files/update` answers with the newest version for each

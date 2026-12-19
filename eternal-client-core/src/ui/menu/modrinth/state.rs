@@ -146,7 +146,10 @@ pub struct ModrinthUi {
     search: Option<(SearchQuery, Net<SearchResponse>)>,
     cache: HashMap<SearchQuery, SearchResponse>,
     pub error: Option<String>,
-    categories: HashMap<Kind, Vec<String>>,
+    /// Each kind's categories as (Modrinth's group header, name).
+    categories: HashMap<Kind, Vec<(String, String)>>,
+    /// Eternal: the Filters panel is open over the results.
+    pub filters_open: bool,
     category_load: Option<(Kind, Net<Vec<Category>>)>,
     images: HashMap<String, Img>,
     image_queue: VecDeque<(String, u32)>,
@@ -195,6 +198,7 @@ impl ModrinthUi {
             cache: HashMap::new(),
             error: None,
             categories: HashMap::new(),
+            filters_open: false,
             category_load: None,
             images: HashMap::new(),
             image_queue: VecDeque::new(),
@@ -223,6 +227,7 @@ impl ModrinthUi {
 
     /// Opens the browser for `kind`, keeping the session's caches.
     pub fn open(&mut self, kind: Kind) {
+        self.filters_open = false;
         if self.kind != kind {
             self.selected.clear();
             self.base = None;
@@ -306,8 +311,24 @@ impl ModrinthUi {
         }
     }
 
-    pub fn category_names(&self) -> &[String] {
-        self.categories.get(&self.kind).map_or(&[], Vec::as_slice)
+    /// Eternal: the open kind's categories by group, in Modrinth's order
+    /// of first appearance, each group's names sorted.
+    pub fn category_groups(&self) -> Vec<(String, Vec<String>)> {
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for (header, name) in self
+            .categories
+            .get(&self.kind)
+            .map_or(&[][..], Vec::as_slice)
+        {
+            match groups.iter_mut().find(|(h, _)| h == header) {
+                Some((_, names)) => names.push(name.clone()),
+                None => groups.push((header.clone(), vec![name.clone()])),
+            }
+        }
+        for (_, names) in &mut groups {
+            names.sort();
+        }
+        groups
     }
 
     pub fn toggle_category(&mut self, name: &str) {
@@ -614,13 +635,16 @@ impl ModrinthUi {
             // A failure keeps the list empty for the session; chips are a
             // nicety.
             let names = result
-                .map(|c| c.into_iter().map(|c| c.name).collect())
+                .map(|c| c.into_iter().map(|c| (c.header, c.name)).collect())
                 .unwrap_or_default();
             self.categories.insert(kind, names);
         }
 
         // Which local packs are Modrinth's.
+        // Eternal: a world server's add-ons are known from the world's own
+        // record, not by hashing a folder.
         if self.active
+            && !self.kind.is_server()
             && self.installed_load.is_none()
             && (self.installed_stale || self.installed_for != Some(self.kind))
         {
@@ -748,12 +772,17 @@ impl ModrinthUi {
                         .unwrap_or_else(|| DEFAULT_GAME_VERSION.to_owned())
                 }),
             );
+            // Eternal: a server's add-on lists only builds for its loader.
+            let loaders: &'static [&'static str] = if kind.is_server() {
+                kind.loaders()
+            } else {
+                &[]
+            };
             p.versions_load = Some((
                 all,
-                BgLoad::spawn(move || client::versions(&id, filter.as_deref())),
+                BgLoad::spawn(move || client::versions_of(&id, filter.as_deref(), loaders)),
             ));
         }
-        let _ = kind;
     }
 }
 
@@ -854,7 +883,7 @@ mod tests {
         ui.open(Kind::ResourcePack);
         pump_until(&mut ui, &dir, |ui| !ui.results.is_empty());
         assert_eq!(ui.total, 5);
-        pump_until(&mut ui, &dir, |ui| !ui.category_names().is_empty());
+        pump_until(&mut ui, &dir, |ui| !ui.category_groups().is_empty());
 
         // Typing waits out the debounce, then the results narrow.
         ui.typed_text("gothic");

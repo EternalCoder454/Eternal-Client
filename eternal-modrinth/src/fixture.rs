@@ -104,6 +104,18 @@ const CATALOG: &[Proj] = &[
         downloads: 700_000,
         color: [90, 140, 200],
     },
+    // Eternal: a server-side Fabric mod, for a world's Server Mods.
+    Proj {
+        id: "fixspeed",
+        slug: "fixture-speed",
+        title: "Fixture Speed",
+        author: "Tick Tam",
+        description: "Faster ticks on the server.",
+        kind: Kind::ServerMod,
+        categories: &["fabric", "optimization"],
+        downloads: 5_000_000,
+        color: [120, 200, 120],
+    },
 ];
 
 fn proj(id: &str) -> Option<&'static Proj> {
@@ -404,8 +416,15 @@ fn route(
                 ("realistic", "shader"),
                 ("low", "shader"),
                 ("high", "shader"),
+                ("optimization", "mod"),
+                ("utility", "mod"),
             ] {
                 out.push(json!({"icon": "<svg/>", "name": name, "project_type": ty, "header": "categories"}));
+            }
+            // Modrinth files resolutions under their own heading.
+            for name in ["16x", "32x"] {
+                out.retain(|c| !(c["name"] == name && c["project_type"] == "resourcepack"));
+                out.push(json!({"icon": "<svg/>", "name": name, "project_type": "resourcepack", "header": "resolutions"}));
             }
             json_ok(&Value::Array(out))
         }

@@ -2,7 +2,7 @@
 // with the install and update buttons. GPL-3.0-or-later.
 
 use eternal_input::input::key_bindings::KeyBindings;
-use eternal_modrinth::api::{Kind, Version};
+use eternal_modrinth::api::Version;
 use eternal_modrinth::markdown;
 use eternal_render::renderer::pipelines::menu_overlay::MenuElement;
 use eternal_text::text_span::TextSpan;
@@ -58,7 +58,12 @@ impl MainMenu {
         let top = 6.0 * gs;
         let icon = 40.0 * gs;
         match p.hit.icon_url.clone() {
-            Some(url) if matches!(self.modrinth.image(&url, 64), Some(Img::Ready(..))) => {
+            Some(url)
+                if matches!(
+                    self.modrinth.image(&url, widgets::icon_cell(gs)),
+                    Some(Img::Ready(..))
+                ) =>
+            {
                 elements.push(MenuElement::Favicon {
                     x: col_x,
                     y: top,
@@ -134,7 +139,33 @@ impl MainMenu {
             .or_else(|| p.versions_all.as_ref().and_then(|v| v.first().cloned()));
         let main_w = 110.0 * gs;
         let mut start: Option<(Version, Option<String>)> = None;
-        if let Some(fraction) = job_progress {
+        // Eternal: a world server's add-on goes in through the world, which
+        // keeps the record and picks the build for its server.
+        let mut toggle_addon = None;
+        if kind.is_server() {
+            let added = self.addon_added(&p.id);
+            let label = if added {
+                "Remove from World"
+            } else {
+                "Add to World"
+            };
+            let h = common::push_button(
+                &mut elements,
+                cursor,
+                col_x,
+                btn_y,
+                main_w,
+                btn_h,
+                gs,
+                fs,
+                label,
+                true,
+            );
+            hovered_any |= h;
+            if h && clicked {
+                toggle_addon = Some(added);
+            }
+        } else if let Some(fraction) = job_progress {
             let label = format!("Installing {}%", (fraction * 100.0) as u32);
             common::push_button(
                 &mut elements,
@@ -238,6 +269,9 @@ impl MainMenu {
         if let Some((version, replaces)) = start {
             self.modrinth
                 .start_install(&p.id, &p.hit.title, &version, dir.clone(), replaces);
+        }
+        if let Some(added) = toggle_addon {
+            self.toggle_addon(&p.id, &p.hit.title, added);
         }
 
         // Tabs.
@@ -567,6 +601,11 @@ impl MainMenu {
                         DIM,
                         widgets::fit(&detail, inner_w - btn_w - 6.0 * gs, fs, measure),
                     );
+                    // Eternal: a server's add-on is added from the header,
+                    // which picks the build for the world's server.
+                    if kind.is_server() {
+                        continue;
+                    }
                     let have = self.modrinth.has_version(&p.id, v);
                     let other = installed.as_ref().filter(|_| !have);
                     let label = if have {
@@ -662,7 +701,6 @@ impl MainMenu {
         if back {
             return self.close_modrinth_project(key_bindings);
         }
-        let _ = kind == Kind::Shader;
         MainMenuResult {
             elements,
             action: MenuAction::None,

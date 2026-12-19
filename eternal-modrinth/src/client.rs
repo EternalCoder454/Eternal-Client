@@ -270,9 +270,21 @@ pub fn project(id: &str) -> Result<Project> {
 
 /// A project's versions, newest first; `game_version` limits them to one.
 pub fn versions(id: &str, game_version: Option<&str>) -> Result<Vec<Version>> {
+    versions_of(id, game_version, &[])
+}
+
+/// Eternal: [`versions`] limited to `loaders` too when it names any, so a
+/// server mod lists only its Fabric builds.
+pub fn versions_of(id: &str, game_version: Option<&str>, loaders: &[&str]) -> Result<Vec<Version>> {
     let mut params = Vec::new();
     if let Some(v) = game_version {
         params.push(("game_versions", game_versions_param(v)));
+    }
+    if !loaders.is_empty() {
+        params.push((
+            "loaders",
+            serde_json::to_string(loaders).unwrap_or_default(),
+        ));
     }
     get_json(
         &format!("/v2/project/{}/version", path_segment(id)),
@@ -284,7 +296,11 @@ pub fn categories(kind: Kind) -> Result<Vec<Category>> {
     let all: Vec<Category> = get_json("/v2/tag/category", &[])?;
     Ok(all
         .into_iter()
-        .filter(|c| c.project_type == kind.project_type())
+        // Eternal: plugins share the mod categories on Modrinth.
+        .filter(|c| {
+            c.project_type == kind.project_type()
+                || (kind == Kind::ServerPlugin && c.project_type == "mod")
+        })
         .collect())
 }
 
@@ -333,9 +349,14 @@ pub fn decode_thumbnail(bytes: &[u8], cell: u32) -> Result<(Vec<u8>, u32)> {
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     let img = reader.decode().map_err(|e| format!("bad image: {e}"))?;
-    let small = img
-        .resize(cell, cell, image::imageops::FilterType::Triangle)
-        .to_rgba8();
+    // Eternal: a small pixel-art icon grows with whole pixels, not blurred;
+    // a large picture shrinks with a sharp filter.
+    let filter = if img.width().max(img.height()) < cell {
+        image::imageops::FilterType::Nearest
+    } else {
+        image::imageops::FilterType::CatmullRom
+    };
+    let small = img.resize(cell, cell, filter).to_rgba8();
     let mut canvas = image::RgbaImage::new(cell, cell);
     let dx = (cell - small.width()) / 2;
     let dy = (cell - small.height()) / 2;

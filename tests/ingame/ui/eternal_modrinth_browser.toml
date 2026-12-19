@@ -78,6 +78,65 @@ wait_ms = 1000
 [[step]]
 screenshot = "search"
 
+# Categories sit in the Filters panel, under Modrinth's group headings; a
+# chosen one shows as a chip beside the buttons, and the Filters button
+# closes the panel again.
+
+[[step]]
+cursor_to_button = "Filters"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "32x" }
+
+[[step]]
+screenshot = "filters"
+
+[[step]]
+cursor_to_button = "32x"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor_to_button = "Filters (1)"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Project: Fixture Gothic" }
+timeout_ms = 10000
+
+[[step]]
+wait_ms = 1000
+
+[[step]]
+screenshot = "filtered"
+
+[[step]]
+cursor_to_button = "32x x"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+expect = { button = "Filters" }
+
 [[step]]
 cursor_to_button = "Project: Fixture Gothic"
 

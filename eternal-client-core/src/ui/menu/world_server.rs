@@ -55,7 +55,7 @@ pub struct WorldServerUi {
     file_page: usize,
     editing: Option<ConfigEdit>,
     /// Where the add-on and config screens go back to.
-    back: Option<Screen>,
+    pub(super) back: Option<Screen>,
 }
 
 impl WorldServerUi {
@@ -356,9 +356,16 @@ impl MainMenu {
         {
             self.world_server.back = Some(back.clone_screen());
             self.world_server.page = 0;
-            self.set_screen(Screen::WorldAddons, key_bindings);
-            self.focused_field = Some(0);
-            self.addon_search.set_focused(true);
+            // Eternal: the same Modrinth browser as resource and shader
+            // packs, filtered to this server's loader and version.
+            let browser_kind = if kind == ServerKind::Fabric {
+                eternal_modrinth::api::Kind::ServerMod
+            } else {
+                eternal_modrinth::api::Kind::ServerPlugin
+            };
+            let version = self.world_server.server.version.clone();
+            self.open_modrinth(browser_kind, key_bindings);
+            self.modrinth.game_version = Some(version);
         }
         let configs_dir = self
             .world_server
@@ -489,7 +496,7 @@ impl MainMenu {
         self.world_name.set_value(&name, f32::MAX, &|_| 0.0);
     }
 
-    fn leave_server_subpage(&mut self, key_bindings: &KeyBindings) {
+    pub(super) fn leave_server_subpage(&mut self, key_bindings: &KeyBindings) {
         self.save_world_server();
         let back = self.world_server.back.take().unwrap_or(Screen::CreateWorld);
         self.set_screen(back, key_bindings);
@@ -739,7 +746,21 @@ impl MainMenu {
         }
     }
 
-    fn toggle_addon(&mut self, project: &str, title: &str, installed: bool) {
+    /// Eternal: whether the world's server has `project` (or a new world
+    /// has it picked).
+    /// Eternal: how the world's add-on installs are going, for the
+    /// Modrinth browser's status line.
+    pub(super) fn world_server_install_status(&self) -> Option<String> {
+        self.world_server.install_status()
+    }
+
+    pub(super) fn addon_added(&self, project: &str) -> bool {
+        let ui = &self.world_server;
+        ui.server.addons.iter().any(|a| a.project_id == project)
+            || ui.queued.iter().any(|(p, _)| p == project)
+    }
+
+    pub(super) fn toggle_addon(&mut self, project: &str, title: &str, installed: bool) {
         let ui = &mut self.world_server;
         match (&ui.folder, installed) {
             // A new world: picked now, installed once it exists.
