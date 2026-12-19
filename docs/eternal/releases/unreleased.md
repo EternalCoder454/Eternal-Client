@@ -4,3 +4,10 @@
 - Create World's More tab: "Server Mods..." and "Server Plugins..." instead of "Fabric Mods: Server tab".
 - **Friends with the keyboard:** Up and Down pick a friend (outlined, the list scrolls to them), and Enter opens your chat with them or accepts their request. A message that failed to send is sent again with a click on it.
 - **Typing no longer presses buttons:** after clicking a button such as Pin or Refresh, clicking a search or text box and typing a space or pressing Enter used to press that button again. A text box and a button can no longer both have the keyboard, as in vanilla: clicking one takes it from the other, and Tab onto a button leaves the text box.
+- **Server list:**
+  - A server that can't be reached always says "Can't connect to server", as in vanilla, instead of short technical errors like "Pong failed: early eof". The cause goes to the log, and the red icon's tooltip says "(no connection)".
+  - A server that answers but then drops the ping keeps its MOTD and player count.
+  - Long server names are cut with "..." before they reach the player count and ms.
+  - Add Server and Edit Server accept invite codes, as Direct Connection does.
+  - The Delete confirmation wraps long names instead of running off the screen.
+- **Kick messages** from plugins no longer show raw `§` colour codes.

@@ -278,25 +278,8 @@ impl MainMenu {
                     }
                 }
             }
-            elements.push(MenuElement::Text {
-                x: text_x,
-                y: name_y,
-                text: server.name.clone(),
-                scale: fs,
-                color: WHITE,
-                centered: false,
-            });
-            if pinned_rows[row] {
-                push_pin_mark(
-                    &mut elements,
-                    text_x + text_width_fn(&server.name, fs) + 4.0 * gs,
-                    name_y,
-                    gs,
-                );
-            }
-
             let motd_y = icon_y + 12.0 * gs;
-            push_server_status(
+            let name_edge = push_server_status(
                 &mut elements,
                 &ping_results,
                 &server.address,
@@ -310,6 +293,30 @@ impl MainMenu {
                 screen_h,
                 text_width_fn,
             );
+            // Eternal: a long name stops short of the player count and ms,
+            // and of the pin mark when pinned.
+            let pin_room = if pinned_rows[row] { 12.0 * gs } else { 0.0 };
+            let name = super::friends_layout::ellipsize(
+                &server.name,
+                name_edge - text_x - 6.0 * gs - pin_room,
+                &|s: &str| text_width_fn(s, fs),
+            );
+            if pinned_rows[row] {
+                push_pin_mark(
+                    &mut elements,
+                    text_x + text_width_fn(&name, fs) + 4.0 * gs,
+                    name_y,
+                    gs,
+                );
+            }
+            elements.push(MenuElement::Text {
+                x: text_x,
+                y: name_y,
+                text: name,
+                scale: fs,
+                color: WHITE,
+                centered: false,
+            });
 
             if clicked && hovered {
                 if on_icon && right_half {
@@ -936,7 +943,9 @@ impl MainMenu {
         }
 
         let name_val = self.edit_name.value().to_string();
-        let address = self.edit_address.value().to_string();
+        // Eternal: an invite code saves as the address it stands for, as
+        // Direct Connection takes one.
+        let address = crate::online::resolve_address(self.edit_address.value());
         let valid = is_valid_address(&address);
         if push_button(
             &mut elements,

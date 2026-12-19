@@ -64,10 +64,12 @@ fn read_native(raw: &[u8], name: &str) -> Option<DecodeResult<LifecyclePacket>> 
     super::read_raw_packet(id, &raw[r.pos()..], lifecycle::read)
 }
 
-/// A disconnect reason, a text component as NBT, as plain text.
+/// A disconnect reason, a text component as NBT, as plain text. Legacy `§`
+/// codes inside its text (common in plugin kicks) are taken out too, as the
+/// login-phase reason's are, rather than drawn as characters.
 pub fn disconnect_reason(nbt: &[u8]) -> String {
     super::chat::read_component(nbt, &mut 0)
-        .map(|reason| reason.plain_text())
+        .map(|reason| eternal_text::text::strip_formatting(&reason.plain_text()))
         .unwrap_or_default()
 }
 

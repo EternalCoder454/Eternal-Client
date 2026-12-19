@@ -397,6 +397,7 @@ async fn ping_server_within(
     let result = tokio::time::timeout(timeout, async {
         let server_addr = eternal_net_client::net::address::ServerAddr::parse(&address)
             .ok_or_else(|| format!("Invalid address: {address}"))?;
+        let status_start = Instant::now();
         let (status, mut conn) = eternal_net_client::net::resolve::request_status(&server_addr)
             .await
             .map_err(|e| format!("{address}: {e}"))?;
@@ -407,15 +408,27 @@ async fn ping_server_within(
             .unwrap_or_default()
             .as_millis() as u64;
 
-        conn.writer
+        // Vanilla `ServerStatusPinger`: the status answer is the success; a
+        // server that then drops the ping still shows its MOTD. Its latency
+        // is then the status round trip.
+        let pong = match conn
+            .writer
             .write(&pomme_protocol::status::encode_ping_request(time as i64))
             .await
-            .map_err(|e| format!("Ping request failed: {e}"))?;
-
-        eternal_net_client::net::resolve::read_status(&mut conn)
-            .await
-            .map_err(|e| format!("Pong failed: {e}"))?;
-        let latency_ms = ping_start.elapsed().as_millis() as u64;
+        {
+            Ok(()) => eternal_net_client::net::resolve::read_status(&mut conn)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let latency_ms = match pong {
+            Ok(()) => ping_start.elapsed().as_millis() as u64,
+            Err(e) => {
+                tracing::debug!("{address}: no pong after the status ({e})");
+                status_start.elapsed().as_millis() as u64
+            }
+        };
 
         let motd = motd_spans(&status.description);
         // Vanilla `ServerStatusPinger`: a status without a version is "Old",
@@ -456,9 +469,16 @@ async fn ping_server_within(
     .await
     .unwrap_or_else(|_| Err(TIMED_OUT.to_owned()));
 
+    // Vanilla shows "Can't connect to server" whatever went wrong; the
+    // cause (refused, unknown host, a bad answer) goes to the log.
     let state = match result {
         Ok(s) => s,
-        Err(e) => PingState::Failed(e),
+        Err(e) => {
+            if e != TIMED_OUT {
+                tracing::debug!("Server list ping failed: {e}");
+            }
+            PingState::Failed(TIMED_OUT.to_owned())
+        }
     };
     if generation.load(Ordering::Acquire) == spawned_gen {
         results.write().insert(address, state);

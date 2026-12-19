@@ -318,7 +318,7 @@ pub fn push_server_status(
     screen_w: f32,
     screen_h: f32,
     text_width_fn: &dyn Fn(&str, f32) -> f32,
-) {
+) -> f32 {
     let Some(state) = ping_results.get(address) else {
         elements.push(MenuElement::Text {
             x: text_x,
@@ -328,7 +328,7 @@ pub fn push_server_status(
             color: COL_DARK_DIM,
             centered: false,
         });
-        return;
+        return entry_rect[0] + entry_rect[2];
     };
 
     let content_pad = SERVER_ENTRY_PAD * gs;
@@ -336,6 +336,9 @@ pub fn push_server_status(
     let icon_h = 8.0 * gs;
     let icon_x = entry_rect[0] + entry_rect[2] - content_pad - icon_w - 5.0 * gs;
     let icon_y = entry_rect[1] + content_pad;
+    // Eternal: where the name's line must stop (the left of the player
+    // count and ms), returned so a long name is cut short of them.
+    let mut name_edge = icon_x;
 
     match state {
         PingState::Pinging => {
@@ -423,6 +426,7 @@ pub fn push_server_status(
             let status_color = if incompatible { COL_RED } else { COL_DARK_DIM };
             let pw = text_width_fn(&status_text, fs);
             let status_x = icon_x - pw - 5.0 * gs;
+            name_edge = status_x;
             elements.push(MenuElement::Text {
                 x: status_x,
                 y: icon_y + 1.0 * gs,
@@ -435,6 +439,7 @@ pub fn push_server_status(
             if !incompatible {
                 let ms = format!("{latency_ms} ms");
                 let ms_x = status_x - text_width_fn(&ms, fs) - 8.0 * gs;
+                name_edge = ms_x;
                 elements.push(MenuElement::Text {
                     x: ms_x,
                     y: icon_y + 1.0 * gs,
@@ -477,12 +482,7 @@ pub fn push_server_status(
                 common::push_tooltip(elements, cursor, screen_w, screen_h, gs, &tip);
             }
         }
-        PingState::Failed(err) => {
-            let display = if err.len() > 40 {
-                "Can't connect to server"
-            } else {
-                err
-            };
+        PingState::Failed(display) => {
             elements.push(MenuElement::Text {
                 x: text_x,
                 y: motd_y,
@@ -499,8 +499,13 @@ pub fn push_server_status(
                 sprite: SpriteId::Unreachable,
                 tint: WHITE,
             });
+            // Vanilla `multiplayer.status.no_connection`.
+            if common::hit_test(cursor, [icon_x, icon_y, icon_w, icon_h]) {
+                common::push_tooltip(elements, cursor, screen_w, screen_h, gs, "(no connection)");
+            }
         }
     }
+    name_edge
 }
 
 fn wrap_motd_spans(
@@ -1572,12 +1577,21 @@ impl MainMenu {
         // `FrameLayout.centerInRectangle`.
         let row_x = common::gui_centered(screen_w, 2.0 * CONFIRM_BTN_W + BTN_GAP, gs);
 
-        let column_h = (fs + spacing) * 2.0 + row_pad + btn_h;
+        // Vanilla `ConfirmScreen`: the message wraps to the screen less 50.
+        let max_w = (common::gui_size(screen_w, gs) - 50.0) * gs;
+        let line_h = fs + 1.0 * gs;
+        let warning_lines = eternal_text::text::wrap_plain(warning, max_w, |ch| {
+            text_width_fn(ch.encode_utf8(&mut [0; 4]), fs)
+        });
+        let column_h = (fs + spacing) * 2.0
+            + warning_lines.len().saturating_sub(1) as f32 * line_h
+            + row_pad
+            + btn_h;
         let mut y = common::gui_centered(screen_h, column_h / gs, gs);
 
         let mut elements = vec![MenuElement::BlurBackground];
         let mut any_hovered = false;
-        for text in [question, warning] {
+        let push_line = |elements: &mut Vec<MenuElement>, text: &str, y: f32| {
             elements.push(MenuElement::Text {
                 x: cx,
                 y,
@@ -1586,8 +1600,16 @@ impl MainMenu {
                 color: WHITE,
                 centered: true,
             });
-            y += fs + spacing;
+        };
+        push_line(&mut elements, question, y);
+        y += fs + spacing;
+        for (i, line) in warning_lines.iter().enumerate() {
+            if i > 0 {
+                y += line_h;
+            }
+            push_line(&mut elements, line, y);
         }
+        y += fs + spacing;
         y += row_pad;
 
         self.focus_advance(input);
