@@ -633,11 +633,14 @@ impl MainMenu {
                             .queued
                             .iter()
                             .any(|(p, _)| *p == hit.project_id);
-                    let title = clip(&hit.title, 34);
+                    // Eternal: cut at the Add button by width, not by a
+                    // character count (wide letters overran it).
+                    let room = w - add_w - 6.0 * gs;
+                    let tw = |t: &str| text_width_fn(t, fs);
                     elements.push(MenuElement::Text {
                         x,
                         y: y + 1.0 * gs,
-                        text: format!("{title}  by {}", clip(&hit.author, 18)),
+                        text: clip(&format!("{}  by {}", hit.title, hit.author), room, &tw),
                         scale: fs,
                         color: WHITE,
                         centered: false,
@@ -645,7 +648,7 @@ impl MainMenu {
                     elements.push(MenuElement::Text {
                         x,
                         y: y + fs + 3.0 * gs,
-                        text: clip(&hit.description, 60),
+                        text: clip(&hit.description, room, &tw),
                         scale: fs,
                         color: COL_DIM,
                         centered: false,
@@ -848,7 +851,7 @@ impl MainMenu {
                 w,
                 btn_h,
                 gs,
-                &clip(&name, 46),
+                &clip(&name, w - 8.0 * gs, &|t: &str| text_width_fn(t, fs)),
                 true,
             ) && clicked
             {
@@ -1142,11 +1145,6 @@ impl MainMenu {
     }
 }
 
-fn clip(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_owned();
-    }
-    let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
-    out.push_str("...");
-    out
+fn clip(text: &str, max_w: f32, width: &dyn Fn(&str) -> f32) -> String {
+    super::friends_layout::ellipsize(text, max_w, width)
 }

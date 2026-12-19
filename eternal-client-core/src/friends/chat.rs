@@ -521,6 +521,30 @@ pub fn send_message(key: &ChatKey, name: &str, text: &str) -> Result<(), String>
     }
 }
 
+/// Eternal: a message of ours that failed to send, sent again (clicked in
+/// the chat): taken out where it was, and sent as new.
+pub fn resend(key: &ChatKey, name: &str, sent_at: u64) -> Result<(), String> {
+    let text = {
+        let mut s = STATE.lock();
+        let Some(chat) = s.chats.get_mut(key) else {
+            return Ok(());
+        };
+        let Some(at) = chat
+            .lines
+            .iter()
+            .position(|l| l.mine && l.state == LineState::Failed && l.sent_at == sent_at)
+        else {
+            return Ok(());
+        };
+        let Some(line) = chat.lines.remove(at) else {
+            return Ok(());
+        };
+        s.generation += 1;
+        line.text
+    };
+    send_message(key, name, &text)
+}
+
 fn request_keys(uuids: Vec<String>) {
     for chunk in uuids.chunks(MAX_KEY_REQUEST) {
         send(ClientMessage::RequestIdentityKeys {

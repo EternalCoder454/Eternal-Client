@@ -468,9 +468,9 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   Matters most for long translations.
 - Friends: keyboard/controller reach for row actions (arrow-key
   selection), click-to-resend a failed message.
-- Singleplayer (review 2026-12-18, not done): Re-Create / Data Packs
-  still greyed out, server crash text on the disconnect screen still
-  carries log lines.
+- Singleplayer (review 2026-12-18): Game Rules, Experiments and Data Packs
+  in Create World's More tab are still greyed out; Create World's buttons
+  take no keyboard focus (its Tab cycles the text fields).
 - Local servers are ready once they answer a status ping
   (`eternal_localserver::process::answers_status`), not at "Done": a vanilla
   server closes status requests until its first tick, and joins made in

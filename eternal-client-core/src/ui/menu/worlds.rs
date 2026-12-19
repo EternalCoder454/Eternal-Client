@@ -299,12 +299,15 @@ impl MainMenu {
                 incompatible_tooltip |= world.incompatible && on_icon;
             }
 
-            // TODO: clip the three lines to the row's text width with an
-            // ellipsis (vanilla `StringWidget::setMaxWidth`).
+            // Vanilla `WorldSelectionList.WorldListEntry`: the name and folder
+            // lines stop at the row's edge with an ellipsis.
+            let text_w = rect[0] + rect[2] - text_x - SERVER_ENTRY_PAD * gs;
+            let fit =
+                |t: &str| super::friends_layout::ellipsize(t, text_w, &|s| text_width_fn(s, fs));
             elements.push(MenuElement::Text {
                 x: text_x,
                 y: icon_y + 1.0 * gs,
-                text: world.name.clone(),
+                text: fit(&world.name),
                 scale: fs,
                 color: WHITE,
                 centered: false,
@@ -312,10 +315,10 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: text_x,
                 y: icon_y + 12.0 * gs,
-                text: match world.last_played {
+                text: fit(&match world.last_played {
                     0 => world.folder.clone(),
                     millis => format!("{} ({})", world.folder, format_last_played(millis)),
-                },
+                }),
                 scale: fs,
                 color: COL_GREY,
                 centered: false,
@@ -476,15 +479,26 @@ impl MainMenu {
         {
             self.set_screen(Screen::ConfirmDeleteWorld(folder), key_bindings);
         }
-        tipped(
+        // Vanilla `WorldSelectionList.recreateWorld`: Create World with the
+        // selected world's settings.
+        if push_button_f(
             &mut elements,
             &mut ctx,
             &mut any_hovered,
-            [col(2.0), row2_y, narrow_w, btn_h],
+            cursor,
+            clicked,
+            col(2.0),
+            row2_y,
+            narrow_w,
+            btn_h,
+            gs,
             "Re-Create",
-            false,
-            Some("Not available yet"),
-        );
+            can_open,
+        ) && let Some(folder) = self.selected_world.clone()
+        {
+            self.open_recreate_world(&folder, gs, &|t: &str| text_width_fn(t, fs), key_bindings);
+            return empty_result();
+        }
         if push_button_f(
             &mut elements,
             &mut ctx,
@@ -734,6 +748,50 @@ impl MainMenu {
         self.set_screen(Screen::CreateWorld, key_bindings);
         self.focused_field = Some(0);
         self.world_name.set_focused(true);
+    }
+
+    /// Vanilla `CreateWorldScreen.createFromExisting`: the world's name,
+    /// seed (its real one, a random seed included), modes, generator options
+    /// and server, for a fresh copy in a new folder.
+    fn open_recreate_world(
+        &mut self,
+        folder: &str,
+        gs: f32,
+        wf: &dyn Fn(&str) -> f32,
+        key_bindings: &KeyBindings,
+    ) {
+        let Some(summary) = self.world_list.get(folder).cloned() else {
+            return;
+        };
+        self.open_create_world(gs, wf, key_bindings);
+        let dir = self.saves_dir.join(folder);
+        self.create.mode = if summary.hardcore {
+            SelectedMode::Hardcore
+        } else {
+            match summary.game_mode {
+                GameMode::Survival => SelectedMode::Survival,
+                GameMode::Creative => SelectedMode::Creative,
+            }
+        };
+        self.create.difficulty = summary.difficulty;
+        self.create.allow_commands = Some(summary.allow_commands);
+        self.create.opts = summary.opts;
+        self.world_name
+            .set_value(&summary.name, (NAME_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
+        let seed = crate::ui::world_list::saved_seed(&dir)
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| summary.seed.clone());
+        self.world_seed
+            .set_value(&seed, (SEED_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
+        // The same server and version; its add-ons are chosen again.
+        let server = eternal_localserver::world::WorldServer::load(&dir);
+        self.world_server.server.kind = server.kind;
+        self.world_server.server.version = server.version;
+        self.java_args.set_value(
+            &server.java_args,
+            (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs,
+            wf,
+        );
     }
 
     pub fn build_create_world(
@@ -1101,12 +1159,9 @@ impl MainMenu {
                 let kind = self.world_server.server.kind;
                 let steel = kind == eternal_localserver::ServerKind::Steel;
                 let label = match (kind, self.create.plugins.len()) {
-                    (eternal_localserver::ServerKind::Paper, _) => {
-                        "Paper Plugins: Server tab".to_owned()
-                    }
-                    (eternal_localserver::ServerKind::Fabric, _) => {
-                        "Fabric Mods: Server tab".to_owned()
-                    }
+                    // Vanilla's "..." for a button that opens a page.
+                    (eternal_localserver::ServerKind::Paper, _) => "Server Plugins...".to_owned(),
+                    (eternal_localserver::ServerKind::Fabric, _) => "Server Mods...".to_owned(),
                     (eternal_localserver::ServerKind::Pumpkin, _) => {
                         "Plugins (not on Pumpkin)".to_owned()
                     }

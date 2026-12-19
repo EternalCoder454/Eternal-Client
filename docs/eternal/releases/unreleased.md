@@ -1,0 +1,4 @@
+- **Re-Create** in the world list works, as in vanilla: Create World opens with the selected world's name, seed (its real one, even if it was random), modes, world type and server.
+- **When a singleplayer server stops**, the screen says why in plain words: a server mod that doesn't fit the version, the world open in another program, too little memory, or a crash with its report in the world's folder. Before, it showed the server's last log lines. The details still go to the game's log.
+- **Long names fit:** world names in the list and mod names and descriptions in the server add-on search are cut at the row's edge with "...", by width rather than by a character count that let wide letters overflow.
+- Create World's More tab: "Server Mods..." and "Server Plugins..." instead of "Fabric Mods: Server tab".

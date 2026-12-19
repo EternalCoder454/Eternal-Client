@@ -97,6 +97,36 @@ pub fn saves_dir(game_dir: &Path) -> PathBuf {
 /// one, otherwise Java's string hash. `None` means the caller should pick a
 /// random seed.
 #[allow(dead_code, reason = "only a singleplayer build opens a world")]
+/// Eternal: the seed a world was made with, from the server's own save:
+/// 26.x keeps it in `data/minecraft/world_gen_settings.dat` (`data.seed`),
+/// older versions in `level.dat` (`Data.WorldGenSettings.seed`). For
+/// Re-Create, as vanilla copies it.
+pub fn saved_seed(world: &Path) -> Option<i64> {
+    fn read(path: &Path) -> Option<simdnbt::owned::NbtCompound> {
+        use std::io::Read as _;
+        let file = std::fs::File::open(path).ok()?;
+        let mut bytes = Vec::new();
+        // Save files are gzipped NBT; a few MB at most.
+        flate2::read::GzDecoder::new(file)
+            .take(16 << 20)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        match simdnbt::owned::read(&mut std::io::Cursor::new(&bytes[..])).ok()? {
+            simdnbt::owned::Nbt::Some(base) => Some(base.as_compound()),
+            simdnbt::owned::Nbt::None => None,
+        }
+    }
+    read(&world.join("data/minecraft/world_gen_settings.dat"))
+        .and_then(|root| root.compound("data")?.long("seed"))
+        .or_else(|| {
+            read(&world.join("level.dat")).and_then(|root| {
+                root.compound("Data")?
+                    .compound("WorldGenSettings")?
+                    .long("seed")
+            })
+        })
+}
+
 pub fn parse_seed(seed: &str) -> Option<i64> {
     let seed = seed.trim();
     if seed.is_empty() {
@@ -594,6 +624,28 @@ mod tests {
         assert!(!old.contains("tectonic"));
         let old: WorldSummary = serde_json::from_str(&old).unwrap();
         assert!(old.server_plugins.is_empty());
+    }
+
+    #[test]
+    fn reads_a_26_4_worlds_seed() {
+        use std::io::Write as _;
+        let world = std::env::temp_dir().join(format!("eternal-seed-{}", std::process::id()));
+        let data = world.join("data/minecraft");
+        std::fs::create_dir_all(&data).unwrap();
+        // The root compound, `data` in it, and `seed` there, as a 26.4
+        // server writes it.
+        let mut nbt = vec![0x0a, 0, 0, 0x0a, 0, 4];
+        nbt.extend_from_slice(b"data");
+        nbt.extend_from_slice(&[0x04, 0, 4]);
+        nbt.extend_from_slice(b"seed");
+        nbt.extend_from_slice(&1_232_778_306_233_204_855_i64.to_be_bytes());
+        nbt.extend_from_slice(&[0, 0]);
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&nbt).unwrap();
+        std::fs::write(data.join("world_gen_settings.dat"), gz.finish().unwrap()).unwrap();
+        assert_eq!(saved_seed(&world), Some(1_232_778_306_233_204_855));
+        assert_eq!(saved_seed(&world.join("missing")), None);
+        let _ = std::fs::remove_dir_all(&world);
     }
 
     #[test]

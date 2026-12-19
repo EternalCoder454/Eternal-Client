@@ -114,15 +114,28 @@ pub fn ellipsize(text: &str, max_w: f32, width: &dyn Fn(&str) -> f32) -> String 
     if width(text) <= max_w {
         return text.to_owned();
     }
-    let mut cut = text.to_owned();
-    while !cut.is_empty() {
-        cut.pop();
-        let candidate = format!("{cut}...");
-        if width(&candidate) <= max_w {
-            return candidate;
+    // The longest prefix that fits with the dots, found by halving: long
+    // descriptions are cut every frame, and dropping one character at a
+    // time measured each prefix again.
+    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    let fits = |n: usize| {
+        let end = if n == 0 { 0 } else { ends[n - 1] };
+        width(&format!("{}...", &text[..end])) <= max_w
+    };
+    if !fits(0) {
+        return String::new();
+    }
+    let (mut lo, mut hi) = (0, ends.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
     }
-    String::new()
+    let end = if lo == 0 { 0 } else { ends[lo - 1] };
+    format!("{}...", &text[..end])
 }
 
 #[cfg(test)]
@@ -224,5 +237,33 @@ mod tests {
         assert_eq!(cut, "Playing...");
         assert!(width(&cut) <= 60.0);
         assert_eq!(ellipsize("abc", 1.0, &width), "");
+    }
+
+    #[test]
+    fn ellipsize_keeps_the_longest_prefix_that_fits() {
+        // Each prefix length checked against a one-at-a-time cut.
+        let text = "Lithium: a mod that optimizes the game's physics, mob AI and chunks";
+        for max in 0..(text.len() * 6 + 10) {
+            let max = max as f32;
+            let slow = {
+                let mut cut = text.to_owned();
+                if width(&cut) <= max {
+                    cut
+                } else {
+                    loop {
+                        if cut.pop().is_none() {
+                            break String::new();
+                        }
+                        let c = format!("{cut}...");
+                        if width(&c) <= max {
+                            break c;
+                        }
+                    }
+                }
+            };
+            assert_eq!(ellipsize(text, max, &width), slow, "at {max}");
+        }
+        // Not cut between a character's bytes.
+        assert_eq!(ellipsize("ééééé", 24.0, &width), "é...");
     }
 }

@@ -571,6 +571,7 @@ impl MainMenu {
         // Newest at the bottom; scrolling up moves the rows down.
         let mut y = bottom - total + scroll;
         let mut hovered_at = None;
+        let mut hovered_failed = false;
         for (row, color, indent, sent_at) in rows {
             if y + line_h > top && y < bottom {
                 if common::hit_test(input.cursor, [area_x, y, area_w, line_h])
@@ -578,6 +579,7 @@ impl MainMenu {
                     && input.cursor.1 < bottom
                 {
                     hovered_at = Some(*sent_at);
+                    hovered_failed = *color == COL_ERROR;
                 }
                 elements.push(MenuElement::Text {
                     x: area_x + f.px(4.0) + indent,
@@ -591,16 +593,18 @@ impl MainMenu {
             y += line_h;
         }
         elements.push(MenuElement::ScissorPop);
-        // Eternal: when a message was sent, on hover.
+        // Eternal: when a message was sent, on hover; one that failed is
+        // sent again on a click.
         if let Some(at) = hovered_at.filter(|at| *at > 0) {
-            common::push_tooltip(
-                elements,
-                input.cursor,
-                f.screen_w,
-                f.screen_h,
-                gs,
-                &sent_label(at),
-            );
+            let label = if hovered_failed {
+                "Not sent: click to send again".to_owned()
+            } else {
+                sent_label(at)
+            };
+            common::push_tooltip(elements, input.cursor, f.screen_w, f.screen_h, gs, &label);
+            if hovered_failed && input.clicked {
+                *self.action_error.write() = chat::resend(key, name, at).err();
+            }
         }
         let ui = &mut self.friends_ui.chats;
         ui.scroll = scroll;

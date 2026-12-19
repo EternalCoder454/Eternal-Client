@@ -701,6 +701,31 @@ mod tests {
     }
 
     #[test]
+    fn exit_messages_are_plain_and_name_no_files() {
+        let dir = std::env::temp_dir().join(format!("eternal-exit-{}", std::process::id()));
+        let say = |lines: &[&str]| {
+            exit_message(
+                "exit status: 1",
+                &lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>(),
+                &dir,
+            )
+        };
+        assert!(say(&["[main/ERROR]: Incompatible mods found!"]).contains("server mod"));
+        assert!(say(&["java.lang.OutOfMemoryError: Java heap space"]).contains("memory"));
+        assert!(say(&["/w/session.lock: already locked"]).contains("another program"));
+        let other = say(&["at net.minecraft.server.Main.main(Main.java:1)"]);
+        assert!(other.contains("stopped unexpectedly"));
+        for text in [other, say(&["/a/b/c"])] {
+            assert!(
+                !text.contains('/') && !text.contains("exit status"),
+                "{text}"
+            );
+            // The start path's plain_error lets it through as written.
+            assert_eq!(crate::plain_error(&text), text);
+        }
+    }
+
+    #[test]
     fn status_ping_reads_a_status_answer_and_not_a_close() {
         use std::io::Read as _;
         // A listener that answers like a vanilla server.
@@ -993,38 +1018,65 @@ fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
     cmd.spawn()
 }
 
-/// Eternal: why the server stopped, for the player: the line that names
-/// the cause when there is one (Fabric's incompatible mods, a mixin that
-/// failed, a world in use, a Java too old), the last lines, and where the
-/// crash report is. The last 12 lines alone were mostly a stack trace.
+/// A crash report written in the last two minutes: this stop's, not an
+/// earlier one's.
+fn fresh_crash_report(reports: &Path) -> bool {
+    std::fs::read_dir(reports).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(120))
+        })
+    })
+}
+
+/// Eternal: why the server stopped, said for the player. The usual causes
+/// (a server mod built for another version, the world open elsewhere, too
+/// little memory, a Java too old) in plain words; the server's last lines
+/// and where its crash report is go to the game's log, not the screen.
 fn exit_message(status: &str, log: &[String], dir: &Path) -> String {
-    const CAUSES: [&str; 6] = [
-        "Incompatible mods found",
-        "Mixin apply",
-        "requires version",
-        "session.lock",
-        "UnsupportedClassVersionError",
-        "Could not reserve enough space",
-    ];
-    let cause = log
+    let tail: Vec<&str> = log
         .iter()
-        .find(|line| CAUSES.iter().any(|c| line.contains(c)));
-    let mut message = format!("The server stopped ({status}).");
-    if let Some(cause) = cause {
-        message.push('\n');
-        message.push_str(cause.trim());
-        if cause.contains("Incompatible mods") || cause.contains("Mixin") {
-            message.push_str(
-                "\nA server mod doesn't work with this version; remove it in the world's settings.",
-            );
-        }
-    }
-    let tail: Vec<_> = log.iter().rev().take(8).rev().cloned().collect();
-    message.push('\n');
-    message.push_str(&tail.join("\n"));
+        .rev()
+        .take(12)
+        .rev()
+        .map(String::as_str)
+        .collect();
     let reports = dir.join("crash-reports");
-    if reports.is_dir() {
-        message.push_str(&format!("\nCrash report: {}", reports.display()));
+    tracing::warn!(
+        "The local server stopped ({status}); its last lines:\n{}{}",
+        tail.join("\n"),
+        if reports.is_dir() {
+            format!("\nCrash reports: {}", reports.display())
+        } else {
+            String::new()
+        }
+    );
+    let has = |needles: &[&str]| log.iter().any(|l| needles.iter().any(|n| l.contains(n)));
+    if has(&["Incompatible mods found", "Mixin apply", "requires version"]) {
+        "A server mod doesn't work with this version of Minecraft. Remove it in the world's \
+         Server Settings."
+            .into()
+    } else if has(&["session.lock"]) {
+        // Vanilla `selectWorld.access_failure`'s cause.
+        "The world is open in another program. Close it and try again.".into()
+    } else if has(&[
+        "Could not reserve enough space",
+        "OutOfMemoryError",
+        "Cannot allocate memory",
+    ]) {
+        "The server ran out of memory. Give it more with -Xmx in the world's Server Settings \
+         (Java Arguments), or close other programs."
+            .into()
+    } else if has(&["UnsupportedClassVersionError"]) {
+        "The server needs a newer Java than the one it was started with.".into()
+    } else if fresh_crash_report(&reports) {
+        "The server crashed. Its crash report is in the world's folder, and the details are \
+         in the game's log."
+            .into()
+    } else {
+        "The server stopped unexpectedly. The details are in the game's log.".into()
     }
-    message
 }
