@@ -466,8 +466,8 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   Doing it everywhere needs text width without a closure: publish the
   menu pipeline's `GlyphMap` (Arc) and measure in `push_widget_label`.
   Matters most for long translations.
-- Friends: keyboard/controller reach for row actions (arrow-key
-  selection), click-to-resend a failed message.
+- Friends: controller reach for row actions (arrow keys and Enter work;
+  the DPad does not pick rows yet).
 - Singleplayer (review 2026-12-18): Game Rules, Experiments and Data Packs
   in Create World's More tab are still greyed out; Create World's buttons
   take no keyboard focus (its Tab cycles the text fields).

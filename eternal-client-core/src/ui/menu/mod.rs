@@ -928,6 +928,25 @@ impl MenuInput {
             })
     }
 
+    /// Eternal: net Down minus Up this frame, the arrow keys with their OS
+    /// repeats, for picking a row in a list.
+    pub fn vertical_steps(&self) -> i32 {
+        self.events
+            .iter()
+            .map(|e| match e {
+                TextInputEvent::Key {
+                    code: KeyCode::ArrowDown,
+                    ..
+                } => 1,
+                TextInputEvent::Key {
+                    code: KeyCode::ArrowUp,
+                    ..
+                } => -1,
+                _ => 0,
+            })
+            .sum()
+    }
+
     /// Net Right minus Left this frame: arrow-key presses with their OS
     /// repeats, plus the DPad's edge-and-repeat steps
     /// (`AbstractSliderButton.keyPressed`).

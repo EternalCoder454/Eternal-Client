@@ -50,6 +50,9 @@ pub struct FriendsUi {
     /// Eternal: the friend row last clicked and when, for a double-click
     /// that opens your chat with them (as a server row's double-click joins).
     last_row_click: Option<(String, std::time::Instant)>,
+    /// Eternal: the row picked with the arrow keys (by uuid); Enter opens
+    /// your chat with them, or accepts their request.
+    keyboard_row: Option<String>,
 }
 
 impl FriendsUi {
@@ -61,6 +64,7 @@ impl FriendsUi {
             note: None,
             pending_leave: None,
             last_row_click: None,
+            keyboard_row: None,
         }
     }
 
@@ -71,6 +75,7 @@ impl FriendsUi {
         self.note = None;
         self.pending_leave = None;
         self.last_row_click = None;
+        self.keyboard_row = None;
         self.chats.reset();
     }
 }
@@ -779,6 +784,46 @@ impl MainMenu {
         let clicked = input.clicked && in_list;
         let sharing = crate::friends::sharing::hosted().is_some();
 
+        // Eternal: Up and Down pick a row, as in vanilla's lists; the list
+        // scrolls to keep it in view.
+        let steps = input.vertical_steps();
+        if steps != 0 {
+            let rows: Vec<(&str, f32, f32)> = {
+                let mut at = f.px(LIST_PAD);
+                let mut out = Vec::new();
+                for item in items {
+                    let item_h = f.px(item.height());
+                    if let Item::Row(person, _) = item {
+                        out.push((person.uuid.as_str(), at, item_h));
+                    }
+                    at += item_h;
+                }
+                out
+            };
+            if !rows.is_empty() {
+                let now = self
+                    .friends_ui
+                    .keyboard_row
+                    .as_deref()
+                    .and_then(|u| rows.iter().position(|(uuid, ..)| *uuid == u));
+                let next = match now {
+                    Some(i) => (i as i32 + steps).clamp(0, rows.len() as i32 - 1) as usize,
+                    None if steps > 0 => 0,
+                    None => rows.len() - 1,
+                };
+                let (uuid, row_top, row_h) = rows[next];
+                self.friends_ui.keyboard_row = Some(uuid.to_owned());
+                self.glide.clear();
+                let max = (total - h).max(0.0);
+                if row_top < self.scroll_offset {
+                    self.scroll_offset = row_top.clamp(0.0, max);
+                } else if row_top + row_h > self.scroll_offset + h {
+                    self.scroll_offset = (row_top + row_h - h).clamp(0.0, max);
+                }
+            }
+        }
+        let enter = input.enter && self.focused_field.is_none();
+
         elements.push(MenuElement::ScissorPush {
             x: 0.0,
             y: top,
@@ -800,7 +845,12 @@ impl MainMenu {
                 Item::Row(person, kind) => {
                     let rect = [row_x, y, row_w, item_h];
                     let hovered = in_list && common::hit_test(cursor, rect);
-                    if hovered {
+                    let picked =
+                        self.friends_ui.keyboard_row.as_deref() == Some(person.uuid.as_str());
+                    if picked {
+                        push_outline(elements, rect[0], rect[1], rect[2], rect[3], gs);
+                    }
+                    if hovered || picked {
                         elements.push(MenuElement::Rect {
                             x: rect[0],
                             y: rect[1],
@@ -814,6 +864,14 @@ impl MainMenu {
                     crate::ui::harness_buttons::note(&person.name, rect);
                     let actions = RowAction::for_row(*kind, person, sharing);
                     push_person(elements, f, rect, person, *kind, actions.len(), &wf);
+                    if picked
+                        && enter
+                        && let Some(a) = [RowAction::Message, RowAction::Accept]
+                            .into_iter()
+                            .find(|a| actions.contains(a))
+                    {
+                        act = Some((a, *person));
+                    }
                     if !hovered {
                         y += item_h;
                         continue;

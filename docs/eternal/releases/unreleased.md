@@ -2,3 +2,4 @@
 - **When a singleplayer server stops**, the screen says why in plain words: a server mod that doesn't fit the version, the world open in another program, too little memory, or a crash with its report in the world's folder. Before, it showed the server's last log lines. The details still go to the game's log.
 - **Long names fit:** world names in the list and mod names and descriptions in the server add-on search are cut at the row's edge with "...", by width rather than by a character count that let wide letters overflow.
 - Create World's More tab: "Server Mods..." and "Server Plugins..." instead of "Fabric Mods: Server tab".
+- **Friends with the keyboard:** Up and Down pick a friend (outlined, the list scrolls to them), and Enter opens your chat with them or accepts their request. A message that failed to send is sent again with a click on it.

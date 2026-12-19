@@ -296,6 +296,43 @@ press = { key = "key.keyboard.escape" }
 [[step]]
 screenshot = "friend_double_click_back"
 
+# Up and Down pick a row (outlined); Enter opens your chat with them.
+[[step]]
+cursor_to_button = "Friends (12)"
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+cursor = [5, 5]
+
+[[step]]
+press = { key = "key.keyboard.down" }
+
+[[step]]
+press = { key = "key.keyboard.down" }
+
+[[step]]
+screenshot = "keyboard_pick"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+screenshot = "keyboard_enter"
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
+[[step]]
+press = { key = "key.keyboard.escape" }
+
 # Eternal: the Chats tab, a direct chat, a group chat and its roster
 # tooltip, and Esc backing out of a chat rather than leaving the screen.
 [[step]]
