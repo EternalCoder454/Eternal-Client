@@ -79,8 +79,8 @@ wait_ms = 1000
 screenshot = "search"
 
 # Categories sit in the Filters panel, under Modrinth's group headings; a
-# chosen one shows as a chip beside the buttons, and the Filters button
-# closes the panel again.
+# chosen one shows as a chip beside the buttons, and Esc closes the panel
+# (not the browser).
 
 [[step]]
 cursor_to_button = "Filters"
@@ -107,13 +107,7 @@ mouse_down = "left"
 mouse_up = "left"
 
 [[step]]
-cursor_to_button = "Filters (1)"
-
-[[step]]
-mouse_down = "left"
-
-[[step]]
-mouse_up = "left"
+press = { key = "key.keyboard.escape" }
 
 [[step]]
 expect = { button = "Project: Fixture Gothic" }

@@ -226,7 +226,11 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
             // On the menu every key goes to the open screen.
             let to_screen = match phase {
                 // The chat box takes typing as a screen's field does.
-                AppPhase::InGame { game, .. } => game.wants_text_input() || game.chat.is_open(),
+                // Eternal: and Settings opened from the game, as
+                // `App::window_event` hands them every key.
+                AppPhase::InGame { game, .. } => {
+                    game.wants_text_input() || game.chat.is_open() || game.options_from_game
+                }
                 _ => true,
             };
             // Eternal: F2 goes with the window's key events, which a press

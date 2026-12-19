@@ -493,6 +493,4 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
 - Left over: the old `Screen::WorldAddons` / `build_world_addons` picker,
   `addon_search` and `TextTarget::AddonSearch` are unreachable now and can
   be deleted.
-- Known: in-game, Esc doesn't reach the Modrinth browser (so it neither
-  closes the Filters panel nor leaves); the main-menu path works. Not traced.
 - Test: `world/server_mods_browser` (fixture server mod `fixspeed`).
