@@ -646,7 +646,11 @@ impl MainMenu {
                 status_y,
                 fs,
                 DIM,
-                format!("{} {}", self.modrinth.total, noun(kind)),
+                format!(
+                    "{} {}",
+                    self.modrinth.total,
+                    noun(kind, self.modrinth.total)
+                ),
             );
         }
         let done_w = 150.0 * gs;
@@ -721,10 +725,13 @@ impl MainMenu {
 }
 
 /// Eternal: what the results are called in the count under the list.
-fn noun(kind: Kind) -> &'static str {
-    match kind {
-        Kind::ResourcePack | Kind::Shader => "packs",
-        Kind::ServerMod => "mods",
-        Kind::ServerPlugin => "plugins",
+fn noun(kind: Kind, n: u32) -> &'static str {
+    match (kind, n == 1) {
+        (Kind::ResourcePack | Kind::Shader, true) => "pack",
+        (Kind::ResourcePack | Kind::Shader, false) => "packs",
+        (Kind::ServerMod, true) => "mod",
+        (Kind::ServerMod, false) => "mods",
+        (Kind::ServerPlugin, true) => "plugin",
+        (Kind::ServerPlugin, false) => "plugins",
     }
 }

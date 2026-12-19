@@ -465,6 +465,9 @@ pub struct ChatState {
     /// Eternal: while Ctrl+F searches the backlog, the draft the search
     /// replaced in the input.
     search_draft: Option<String>,
+    /// Eternal: Esc ended a search; the draft comes back on the next
+    /// input pass, which knows the field's width.
+    end_search: bool,
     /// Eternal: who counts as a mention, and the ping owed.
     mentions: chat_mention::Mentions,
     /// Eternal: the next pushed line is one the local player sent.

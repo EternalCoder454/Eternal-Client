@@ -22,6 +22,9 @@ impl ChatState {
         if !self.open {
             return None;
         }
+        if std::mem::take(&mut self.end_search) && self.search_draft.is_some() {
+            self.toggle_search(inner_w, width_fn);
+        }
 
         // Up/Down cycle the suggestion list when it's showing, else recall
         // sent-message history (vanilla CommandSuggestions gets keys first).
@@ -30,7 +33,8 @@ impl ChatState {
             if !self.suggestions.is_empty() {
                 self.cycle_suggestion(direction);
                 self.tab_cycles = false;
-            } else {
+            } else if self.search_draft.is_none() {
+                // Eternal: sent messages don't fill a search.
                 self.move_in_history(direction as i32, inner_w, width_fn, tree);
             }
         }

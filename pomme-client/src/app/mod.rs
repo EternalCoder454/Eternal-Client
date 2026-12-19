@@ -1510,6 +1510,19 @@ impl ApplicationHandler for App {
                                         self.core.input.on_menu_key_event(&event);
                                     }
                                 } else {
+                                    // Eternal: the pause menu takes Tab and
+                                    // Enter through the menus' key flags,
+                                    // read once per update.
+                                    if game.paused
+                                        && matches!(
+                                            code,
+                                            winit::keyboard::KeyCode::Tab
+                                                | winit::keyboard::KeyCode::Enter
+                                                | winit::keyboard::KeyCode::NumpadEnter
+                                        )
+                                    {
+                                        self.core.input.on_menu_key_event(&event);
+                                    }
                                     match code {
                                         // F3+Esc pauses without opening the
                                         // menu (vanilla pauseGame(true)).

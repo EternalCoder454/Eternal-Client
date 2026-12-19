@@ -890,7 +890,8 @@ impl MainMenu {
             gs,
             label,
             ready,
-        ) {
+        ) || (ready && input.enter && self.focused_field == Some(3))
+        {
             let picked = self
                 .friends_ui
                 .chats

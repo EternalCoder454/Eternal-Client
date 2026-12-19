@@ -568,6 +568,8 @@ pub struct GameState {
     pub benchmark_upload: Option<UploadHandle>,
     /// Which pause screen is showing (main / benchmark submenu / chunk loader).
     pub pause_screen: PauseScreen,
+    /// Eternal: the pause menu's keyboard focus.
+    pub pause_focus: eternal_client_core::ui::pause::PauseFocus,
     pub chunk_load_bench: Option<ChunkLoadBench>,
     pub chunk_load_result: Option<ChunkLoadResult>,
     /// Set by Esc while a chunk-load benchmark runs; consumed next frame to

@@ -1,0 +1,9 @@
+- **Keyboard in the multiplayer forms and pause menu:**
+  - Tab goes from Direct Connection's and Add/Edit Server's text fields on to their buttons, and Enter or Space presses the focused button.
+  - The pause menu takes Tab and Enter too.
+- **Add Server** starts with vanilla's "Minecraft Server" name, selected so typing replaces it.
+- **Create World**: Tab reaches Create and Cancel, and Enter creates the world, as in vanilla.
+- **World config editor**: Esc with unsaved changes warns first; a second Esc discards them.
+- **Chat**: Esc ends a Ctrl+F search instead of closing chat, and Up/Down no longer put sent messages into a search.
+- **Friends**: one Esc leaves a conversation; Enter in the group name creates the group; "No player named …" replaces "Unknown player name (…)".
+- Long server notes on the world's Server page end in "..." instead of running off it; the Java arguments field shows its start; "1 mod" instead of "1 mods".

@@ -281,11 +281,16 @@ impl MainMenu {
         // Esc lets go of a focused field first, then backs out of the
         // friend picker or an open chat, then leaves.
         if input.escape {
-            if self.focused_field.is_some() {
+            let inside = self.friend_tab == FriendTab::Chats && self.friends_ui.chats.is_inside();
+            // Eternal: one Esc leaves a conversation even though its
+            // message box has the keyboard, as vanilla's chat closes on one.
+            if inside {
                 self.unfocus_current_field();
                 self.focused_field = None;
-            } else if self.friend_tab == FriendTab::Chats && self.friends_ui.chats.is_inside() {
                 self.friends_ui.chats.back();
+            } else if self.focused_field.is_some() {
+                self.unfocus_current_field();
+                self.focused_field = None;
             } else {
                 self.set_screen(Screen::Main, key_bindings);
                 return empty_result();
@@ -1066,7 +1071,11 @@ impl MainMenu {
 
         let error = self.action_error.read().clone();
         let note = match (error, &self.friends_ui.sent_to) {
-            (Some(error), Some(sent)) => Some((format!("{error} ({sent})"), COL_ERROR)),
+            // Eternal: name the player in words, not as "(name)".
+            (Some(error), Some(sent)) if error.starts_with("Unknown player") => {
+                Some((format!("No player named \"{sent}\""), COL_ERROR))
+            }
+            (Some(error), Some(sent)) => Some((format!("{error} (for {sent})"), COL_ERROR)),
             (Some(error), None) => Some((error, COL_ERROR)),
             (None, Some(sent)) => {
                 let (text, color) = sent_note(sent, lists);

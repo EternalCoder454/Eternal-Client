@@ -118,3 +118,20 @@ text = "x"
 
 [[step]]
 expect = { screen = "direct_connect", address = "second.example.netx" }
+
+# Eternal: Tab goes on from the field to Join Server and then Cancel, and
+# Enter presses the focused button instead of joining.
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+screenshot = "cancel_focused"
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+expect = { screen = "server_list" }

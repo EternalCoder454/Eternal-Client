@@ -176,6 +176,11 @@ impl ChatState {
             self.hide_suggestions();
             return ChatEscape::Handled;
         }
+        // Eternal: Esc ends a Ctrl+F search before it closes the chat.
+        if self.search_draft.is_some() {
+            self.end_search = true;
+            return ChatEscape::Handled;
+        }
         if self.in_bed {
             return ChatEscape::WakeUp;
         }

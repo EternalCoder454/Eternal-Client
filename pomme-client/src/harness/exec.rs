@@ -229,7 +229,18 @@ fn run_anywhere(command: &Command, core: &mut AppCore, phase: &mut AppPhase) -> 
                 // Eternal: and Settings opened from the game, as
                 // `App::window_event` hands them every key.
                 AppPhase::InGame { game, .. } => {
-                    game.wants_text_input() || game.chat.is_open() || game.options_from_game
+                    game.wants_text_input()
+                        || game.chat.is_open()
+                        || game.options_from_game
+                        // Eternal: as `App::window_event` hands the pause
+                        // menu Tab and Enter.
+                        || (game.paused
+                            && matches!(
+                                code,
+                                winit::keyboard::KeyCode::Tab
+                                    | winit::keyboard::KeyCode::Enter
+                                    | winit::keyboard::KeyCode::NumpadEnter
+                            ))
                 }
                 _ => true,
             };

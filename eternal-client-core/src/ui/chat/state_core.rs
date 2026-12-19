@@ -54,6 +54,7 @@ impl ChatState {
             is_restored_draft: false,
             settings_parent: None,
             search_draft: None,
+            end_search: false,
             mentions: chat_mention::Mentions::new(),
             next_own: false,
             copied: None,

@@ -390,6 +390,8 @@ impl InputState {
                         } else {
                             game.paused = true;
                             game.pause_screen = PauseScreen::Main;
+                            // Eternal: a fresh pause starts unfocused.
+                            game.pause_focus.focus = None;
                         }
 
                         should_apply_cursor_grab = true;

@@ -268,6 +268,12 @@ impl TextFieldState {
         self.scroll_to(self.cursor_pos, inner_w, width_fn);
     }
 
+    /// Eternal: the whole text selected, so typing replaces it.
+    pub fn select_all(&mut self, inner_w: f32, width_fn: &dyn Fn(&str) -> f32) {
+        self.move_cursor_to_end(false, inner_w, width_fn);
+        self.set_highlight_pos(0, inner_w, width_fn);
+    }
+
     fn set_highlight_pos(&mut self, pos: usize, inner_w: f32, width_fn: &dyn Fn(&str) -> f32) {
         self.highlight_pos = pos.min(self.value.len());
         self.scroll_to(self.highlight_pos, inner_w, width_fn);

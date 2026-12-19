@@ -596,7 +596,12 @@ impl MainMenu {
             "Add Server",
             true,
         ) {
-            self.edit_name.clear();
+            // Vanilla `JoinMultiplayerScreen`: a new entry is named
+            // `selectServer.defaultName` until changed.
+            self.edit_name
+                .set_value(default_server_name(), form_inner, &wf);
+            // Eternal: selected, so typing a name replaces it.
+            self.edit_name.select_all(form_inner, &wf);
             self.edit_address.clear();
             self.edit_pack_status = ServerPackStatus::default();
             self.set_screen(Screen::AddServer, key_bindings);
@@ -803,7 +808,8 @@ impl MainMenu {
             return empty_result();
         }
 
-        self.cycle_fields(input, 1);
+        self.form_tab(input, 1);
+        let mut ctx = self.make_focus_ctx(input);
 
         let mut elements = vec![MenuElement::BlurBackground];
         let mut action = MenuAction::None;
@@ -849,12 +855,15 @@ impl MainMenu {
         // Eternal: an invite code (`EC-...`) stands for its address.
         let address = crate::online::resolve_address(self.edit_address.value());
         let valid = is_valid_address(&address);
-        let enter_submit = input.enter && valid;
+        // Enter in the field joins; on a button it presses that button.
+        let enter_submit = input.enter && valid && self.focus.is_none();
 
-        if (push_button(
+        if push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             form_x,
             quarter + 108.0 * gs,
             form_w,
@@ -862,8 +871,7 @@ impl MainMenu {
             gs,
             "Join Server",
             valid,
-        ) && clicked)
-            || enter_submit
+        ) || enter_submit
         {
             self.close_direct_connect(key_bindings);
             let saved = self.saved_entry(&address);
@@ -877,10 +885,12 @@ impl MainMenu {
                 ),
             };
         }
-        if push_button(
+        if push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             form_x,
             quarter + 132.0 * gs,
             form_w,
@@ -888,11 +898,11 @@ impl MainMenu {
             gs,
             "Cancel",
             true,
-        ) && clicked
-        {
+        ) {
             self.close_direct_connect(key_bindings);
             self.set_screen(Screen::ServerList, key_bindings);
         }
+        self.finish_focus(&ctx);
 
         MainMenuResult {
             elements,
@@ -923,7 +933,8 @@ impl MainMenu {
             return empty_result();
         }
 
-        self.cycle_fields(input, 2);
+        self.form_tab(input, 2);
+        let mut ctx = self.make_focus_ctx(input);
 
         let mut elements = vec![MenuElement::BlurBackground];
         let mut any_hovered = false;
@@ -982,26 +993,26 @@ impl MainMenu {
             tr("manageServer.resourcePack"),
             tr(self.edit_pack_status.lang_key())
         );
-        let pack_hovered = push_button(
+        let pack_rect = [form_x, quarter + 72.0 * gs, form_w, btn_h];
+        let pack_pressed = push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
-            form_x,
-            quarter + 72.0 * gs,
-            form_w,
-            btn_h,
+            clicked,
+            pack_rect[0],
+            pack_rect[1],
+            pack_rect[2],
+            pack_rect[3],
             gs,
             &pack_label,
             true,
         );
         // `CycleButton`: shift-click and scrolling up cycle backwards.
-        if pack_hovered && (clicked || input.scroll_delta != 0.0) {
-            let forward = if clicked {
-                !input.shift
-            } else {
-                input.scroll_delta < 0.0
-            };
-            self.edit_pack_status = self.edit_pack_status.cycle(forward);
+        if pack_pressed {
+            self.edit_pack_status = self.edit_pack_status.cycle(!input.shift);
+        } else if input.scroll_delta != 0.0 && common::hit_test(cursor, pack_rect) {
+            self.edit_pack_status = self.edit_pack_status.cycle(input.scroll_delta < 0.0);
         }
 
         let name_val = self.edit_name.value().to_string();
@@ -1009,10 +1020,12 @@ impl MainMenu {
         // Direct Connection takes one.
         let address = crate::online::resolve_address(self.edit_address.value());
         let valid = is_valid_address(&address);
-        if push_button(
+        if push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             form_x,
             quarter + (96.0 + 18.0) * gs,
             form_w,
@@ -1020,8 +1033,7 @@ impl MainMenu {
             gs,
             tr("gui.done"),
             valid,
-        ) && clicked
-        {
+        ) {
             let name = if name_val.is_empty() {
                 default_server_name().to_owned()
             } else {
@@ -1054,10 +1066,12 @@ impl MainMenu {
             // list.
             self.set_screen(Screen::ServerList, key_bindings);
         }
-        if push_button(
+        if push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             form_x,
             quarter + (120.0 + 18.0) * gs,
             form_w,
@@ -1065,10 +1079,10 @@ impl MainMenu {
             gs,
             tr("gui.cancel"),
             true,
-        ) && clicked
-        {
+        ) {
             self.set_screen(Screen::ServerList, key_bindings);
         }
+        self.finish_focus(&ctx);
 
         push_bottom_text(
             &mut elements,
@@ -1178,6 +1192,34 @@ impl MainMenu {
         self.last_field_click = None;
         if let Some(t) = self.focus_target(next) {
             self.field_mut(t).set_focused(true);
+        }
+    }
+
+    /// Eternal: Tab through a form's text fields and then its buttons, as
+    /// vanilla's single focus does, instead of only between the fields.
+    pub fn form_tab(&mut self, input: &MenuInput, field_count: u8) {
+        if !input.tab {
+            return;
+        }
+        let fields = usize::from(field_count);
+        let total = fields + self.focusable_count;
+        let at = match (self.focused_field, self.focus) {
+            (Some(f), _) => Some(usize::from(f)),
+            (None, Some(b)) => Some(fields + b),
+            (None, None) => None,
+        };
+        let next = helpers::step_ring(at, total.max(1), input.shift);
+        self.unfocus_current_field();
+        self.last_field_click = None;
+        if next < fields {
+            self.focused_field = Some(next as u8);
+            self.focus = None;
+            if let Some(t) = self.focus_target(next as u8) {
+                self.field_mut(t).set_focused(true);
+            }
+        } else {
+            self.focused_field = None;
+            self.focus = Some(next - fields);
         }
     }
 

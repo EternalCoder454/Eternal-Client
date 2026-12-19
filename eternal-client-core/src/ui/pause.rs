@@ -34,7 +34,7 @@ pub enum PauseScreen {
     Hidden,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PauseAction {
     None,
     Resume,
@@ -83,6 +83,69 @@ impl HostButton {
     }
 }
 
+/// Eternal: the pause menu's keyboard focus, kept between frames: Tab and
+/// Shift+Tab step through its buttons and Enter presses the focused
+/// one, as in vanilla's `PauseScreen`.
+#[derive(Default)]
+pub struct PauseFocus {
+    pub focus: Option<usize>,
+    count: usize,
+    next: usize,
+    clicked: bool,
+    activate: bool,
+}
+
+impl PauseFocus {
+    /// Takes this frame's keys before the menu is built. Wrapping uses last
+    /// frame's button count, which is stable while the menu shows.
+    pub fn begin(&mut self, tab: bool, shift: bool, activate: bool, clicked: bool) {
+        if tab && self.count > 0 {
+            self.focus = Some(crate::ui::menu::helpers::step_ring(
+                self.focus, self.count, shift,
+            ));
+        }
+        self.next = 0;
+        self.clicked = clicked;
+        self.activate = activate;
+    }
+
+    fn end(&mut self) {
+        self.count = self.next;
+        if self.focus.is_some_and(|f| f >= self.count) {
+            self.focus = None;
+        }
+    }
+
+    /// A pause button: pressed by a click on it, or by Enter while
+    /// it has the focus, which draws it hovered.
+    #[allow(clippy::too_many_arguments)]
+    fn button(
+        &mut self,
+        elements: &mut Vec<MenuElement>,
+        cursor: (f32, f32),
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        gs: f32,
+        fs: f32,
+        label: &str,
+        enabled: bool,
+    ) -> bool {
+        let index = self.next;
+        self.next += 1;
+        let focused = self.focus == Some(index);
+        let over = common::hit_test(cursor, [x, y, w, h]);
+        let at = if focused && !over {
+            (x + w / 2.0, y + h / 2.0)
+        } else {
+            cursor
+        };
+        let hovered = common::push_button(elements, at, x, y, w, h, gs, fs, label, enabled);
+        (over && hovered && self.clicked) || (focused && self.activate && enabled)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_pause_menu(
     elements: &mut Vec<MenuElement>,
@@ -97,6 +160,7 @@ pub fn build_pause_menu(
     dev_tools: bool,
     host: HostButton,
     server_links: bool,
+    focus: &mut PauseFocus,
 ) -> PauseAction {
     match screen {
         // The F3+Esc pause renders nothing; update_game skips building it.
@@ -108,12 +172,12 @@ pub fn build_pause_menu(
             screen_w,
             screen_h,
             cursor,
-            clicked,
             gs,
             singleplayer,
             dev_tools,
             host,
             server_links,
+            focus,
         ),
         PauseScreen::Benchmark => build_submenu(
             elements,
@@ -163,12 +227,12 @@ fn build_main(
     screen_w: f32,
     screen_h: f32,
     cursor: (f32, f32),
-    clicked: bool,
     gs: f32,
     singleplayer: bool,
     dev_tools: bool,
     host: HostButton,
     server_links: bool,
+    focus: &mut PauseFocus,
 ) -> PauseAction {
     let mut action = PauseAction::None;
     let fs = common::FONT_SIZE * gs;
@@ -203,7 +267,7 @@ fn build_main(
         centered: true,
     });
 
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         full_x,
@@ -214,13 +278,12 @@ fn build_main(
         fs,
         "Back to Game",
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::Resume;
     }
 
     // Eternal: both open their screens (`ui/progress.rs`).
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         col1_x,
@@ -231,11 +294,10 @@ fn build_main(
         fs,
         "Advancements",
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::OpenAdvancements;
     }
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         col2_x,
@@ -246,15 +308,14 @@ fn build_main(
         fs,
         "Statistics",
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::OpenStatistics;
     }
 
     // Eternal: Options takes the whole row unless developer tools put
     // Benchmark beside it.
     let options_w = if dev_tools { half_w } else { full_w };
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         col1_x,
@@ -265,12 +326,11 @@ fn build_main(
         fs,
         "Settings...",
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::Options;
     }
     if dev_tools
-        && common::push_button(
+        && focus.button(
             elements,
             cursor,
             col2_x,
@@ -282,7 +342,6 @@ fn build_main(
             "Benchmark",
             true,
         )
-        && clicked
     {
         action = PauseAction::OpenBenchmark;
     }
@@ -303,7 +362,7 @@ fn build_main(
         col1_x
     };
     if links
-        && common::push_button(
+        && focus.button(
             elements,
             cursor,
             col1_x,
@@ -315,12 +374,11 @@ fn build_main(
             "Server Links...",
             true,
         )
-        && clicked
     {
         action = PauseAction::OpenServerLinks;
     }
     if singleplayer
-        && common::push_button(
+        && focus.button(
             elements,
             cursor,
             col1_x,
@@ -332,11 +390,10 @@ fn build_main(
             host.label(),
             true,
         )
-        && clicked
     {
         action = host.action();
     }
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         friends_x,
@@ -347,8 +404,7 @@ fn build_main(
         fs,
         "Friends",
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::OpenFriends;
     }
 
@@ -358,7 +414,7 @@ fn build_main(
     } else {
         "Disconnect"
     };
-    if common::push_button(
+    if focus.button(
         elements,
         cursor,
         full_x,
@@ -369,11 +425,11 @@ fn build_main(
         fs,
         leave_label,
         true,
-    ) && clicked
-    {
+    ) {
         action = PauseAction::Disconnect;
     }
 
+    focus.end();
     action
 }
 
@@ -457,6 +513,7 @@ mod tests {
             false,
             HostButton::Lan { open: false },
             server_links,
+            &mut PauseFocus::default(),
         );
         elements
             .iter()
@@ -465,6 +522,43 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn frame(focus: &mut PauseFocus, tab: bool, activate: bool) -> PauseAction {
+        focus.begin(tab, false, activate, false);
+        build_pause_menu(
+            &mut Vec::new(),
+            854.0,
+            480.0,
+            (-1.0, -1.0),
+            false,
+            2.0,
+            PauseScreen::Main,
+            12,
+            false,
+            false,
+            HostButton::Lan { open: false },
+            false,
+            focus,
+        )
+    }
+
+    #[test]
+    fn tab_and_enter_press_the_focused_button() {
+        let mut focus = PauseFocus::default();
+        // The first frame counts the buttons; Tab then steps through them.
+        assert_eq!(frame(&mut focus, false, false), PauseAction::None);
+        assert_eq!(frame(&mut focus, true, false), PauseAction::None);
+        assert_eq!(focus.focus, Some(0));
+        assert_eq!(frame(&mut focus, true, false), PauseAction::None);
+        assert_eq!(
+            frame(&mut focus, false, true),
+            PauseAction::OpenAdvancements
+        );
+        // Enter with nothing focused presses nothing.
+        let mut idle = PauseFocus::default();
+        assert_eq!(frame(&mut idle, false, false), PauseAction::None);
+        assert_eq!(frame(&mut idle, false, true), PauseAction::None);
     }
 
     #[test]

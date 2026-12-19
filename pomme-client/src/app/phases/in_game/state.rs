@@ -279,6 +279,7 @@ impl GameState {
             benchmark_result: None,
             benchmark_upload: None,
             pause_screen: PauseScreen::Main,
+            pause_focus: Default::default(),
             chunk_load_bench: None,
             chunk_load_result: None,
             chunk_load_abort: false,

@@ -286,10 +286,7 @@ wait_ms = 200
 [[step]]
 screenshot = "friend_double_click"
 
-# The first Esc leaves the message field, the second the chat.
-[[step]]
-press = { key = "key.keyboard.escape" }
-
+# One Esc leaves the chat, its message field and all.
 [[step]]
 press = { key = "key.keyboard.escape" }
 
@@ -330,9 +327,6 @@ screenshot = "keyboard_enter"
 [[step]]
 press = { key = "key.keyboard.escape" }
 
-[[step]]
-press = { key = "key.keyboard.escape" }
-
 # Eternal: the Chats tab, a direct chat, a group chat and its roster
 # tooltip, and Esc backing out of a chat rather than leaving the screen.
 [[step]]
@@ -365,9 +359,6 @@ cursor = [560, 586]
 
 [[step]]
 screenshot = "chat_sent_time"
-
-[[step]]
-press = { key = "key.keyboard.escape" }
 
 [[step]]
 press = { key = "key.keyboard.escape" }

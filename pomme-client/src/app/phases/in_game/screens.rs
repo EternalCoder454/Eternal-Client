@@ -1149,6 +1149,10 @@ pub(super) fn game_menus(
                 *pause_action = PauseAction::Back;
             }
         } else {
+            // Eternal: Tab and Enter, which the window hands the pause menu
+            // (`App::window_event`).
+            game.pause_focus
+                .begin(tab, core.input.shift_held(), enter, clicked);
             *pause_action = pause::build_pause_menu(
                 elements,
                 sw,
@@ -1171,7 +1175,11 @@ pub(super) fn game_menus(
                     }
                 },
                 !game.server_links.is_empty(),
+                &mut game.pause_focus,
             );
+            if *pause_action != PauseAction::None {
+                game.pause_focus.focus = None;
+            }
         }
         core.input.clear_just_pressed_actions();
     }

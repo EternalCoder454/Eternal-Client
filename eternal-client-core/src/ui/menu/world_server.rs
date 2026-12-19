@@ -27,6 +27,9 @@ struct ConfigEdit {
     path: PathBuf,
     field: MultilineField,
     original: String,
+    /// Eternal: Esc was pressed once with unsaved edits; the next one
+    /// throws them away.
+    discard_armed: bool,
 }
 
 /// The state behind the server pages.
@@ -284,7 +287,9 @@ impl MainMenu {
         elements.push(MenuElement::Text {
             x: cx,
             y,
-            text: note,
+            // Eternal: long notes end in "..." instead of running off the
+            // panel.
+            text: clip(&note, w, &|t| text_width_fn(t, fs)),
             scale: fs,
             color: COL_DIM,
             centered: true,
@@ -398,7 +403,7 @@ impl MainMenu {
             elements.push(MenuElement::Text {
                 x: cx,
                 y,
-                text: status,
+                text: clip(&status, w, &|t| text_width_fn(t, fs)),
                 scale: fs,
                 color: COL_DIM,
                 centered: true,
@@ -713,6 +718,7 @@ impl MainMenu {
             path: path.to_path_buf(),
             field,
             original: text,
+            discard_armed: false,
         });
     }
 
@@ -857,6 +863,22 @@ impl MainMenu {
         );
 
         let bottom = screen_h - btn_h - 6.0 * gs;
+        if dirty
+            && self
+                .world_server
+                .editing
+                .as_ref()
+                .is_some_and(|e| e.discard_armed)
+        {
+            elements.push(MenuElement::Text {
+                x: cx,
+                y: bottom - fs - 3.0 * gs,
+                text: "Unsaved changes: press Esc again to discard them".into(),
+                scale: fs,
+                color: [1.0, 0.4, 0.4, 1.0],
+                centered: true,
+            });
+        }
         let half = 100.0 * gs;
         let save = push_button(
             &mut elements,
@@ -893,8 +915,15 @@ impl MainMenu {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(message);
-        } else if cancel || escape {
+        } else if cancel {
             self.world_server.editing = None;
+        } else if escape {
+            // Eternal: Esc keeps unsaved edits once, saying so; a second Esc
+            // (or Discard) throws them away.
+            match self.world_server.editing.as_mut() {
+                Some(edit) if dirty && !edit.discard_armed => edit.discard_armed = true,
+                _ => self.world_server.editing = None,
+            }
         }
         MainMenuResult {
             elements,

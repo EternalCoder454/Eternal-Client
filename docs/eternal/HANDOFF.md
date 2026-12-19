@@ -496,3 +496,5 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   fit (`servers.rs` `cols`); at vanilla's auto GUI scale most windows still
   get one column.
 - Test: `world/server_mods_browser` (fixture server mod `fixspeed`).
+
+- 2026-12-19 keyboard polish: the pause menu has Tab/Enter focus (`ui::pause::PauseFocus`). While paused, `App::window_event` hands Tab and Enter to the menu key flags, because raw in-game keys can be read on more than one update. Direct Connect, Add/Edit Server and Create World use `form_tab` (text fields, then buttons); Enter creates the world. The config editor's Esc warns once before discarding edits. Esc ends a chat search before closing chat. One Esc leaves a Friends conversation.

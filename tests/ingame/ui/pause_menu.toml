@@ -16,3 +16,19 @@ press = { action = "key.menu" }
 
 [[step]]
 expect = { menu = "none" }
+
+# Eternal: Tab focuses "Back to Game" and Enter presses it.
+[[step]]
+press = { action = "key.menu" }
+
+[[step]]
+expect = { menu = "pause" }
+
+[[step]]
+press = { key = "key.keyboard.tab" }
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+expect = { menu = "none" }

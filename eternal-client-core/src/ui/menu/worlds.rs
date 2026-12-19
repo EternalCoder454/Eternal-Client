@@ -741,6 +741,9 @@ impl MainMenu {
             (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs,
             wf,
         );
+        // Eternal: show the arguments from their start, not their tail.
+        self.java_args
+            .move_cursor_to_start(false, (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs, wf);
         self.world_name
             .set_value("New World", (NAME_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
         self.world_seed.clear();
@@ -791,6 +794,9 @@ impl MainMenu {
             (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs,
             wf,
         );
+        // Eternal: show the arguments from their start, not their tail.
+        self.java_args
+            .move_cursor_to_start(false, (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs, wf);
     }
 
     pub fn build_create_world(
@@ -815,9 +821,10 @@ impl MainMenu {
             return empty_result();
         }
 
-        if self.create.field_target().is_some() {
-            self.cycle_fields(input, 1);
-        }
+        // Eternal: Tab runs through the name field, then Create and Cancel.
+        let fields = u8::from(self.create.field_target().is_some());
+        self.form_tab(input, fields);
+        let mut ctx = self.make_focus_ctx(input);
 
         let mut elements = vec![MenuElement::BlurBackground];
         let mut any_hovered = false;
@@ -1216,10 +1223,14 @@ impl MainMenu {
 
         let footer_y = screen_h - footer_h + (footer_h - btn_h) / 2.0;
         let mut action = MenuAction::None;
-        if push_button(
+        // Vanilla `CreateWorldScreen.keyPressed`: Enter creates the world.
+        let enter_create = input.enter && self.focus.is_none();
+        if (push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             cx - half - row_gap / 2.0,
             footer_y,
             half,
@@ -1227,17 +1238,19 @@ impl MainMenu {
             gs,
             "Create New World",
             true,
-        ) && clicked
+        ) || enter_create)
             && let Some(folder) = self.create_world(key_bindings)
         {
             // Vanilla `CreateWorldScreen.onCreate`: straight into the new
             // world, not back to the list.
             action = MenuAction::PlayWorld { folder };
         }
-        if push_button(
+        if push_button_f(
             &mut elements,
+            &mut ctx,
             &mut any_hovered,
             cursor,
+            clicked,
             cx + row_gap / 2.0,
             footer_y,
             half,
@@ -1245,10 +1258,11 @@ impl MainMenu {
             gs,
             "Cancel",
             true,
-        ) && clicked
-        {
+        ) {
             self.leave_create_world(key_bindings);
+            return empty_result();
         }
+        self.finish_focus(&ctx);
 
         MainMenuResult {
             elements,
