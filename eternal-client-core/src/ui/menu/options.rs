@@ -3202,6 +3202,8 @@ mod tests {
             screen_gen: 0,
             activate: false,
             fired: false,
+            clicked_focus: false,
+            field_at_start: None,
         };
         let mut elements = Vec::new();
         let mut any_hovered = false;

@@ -2058,6 +2058,8 @@ impl DialogFocus {
                 screen_gen: 0,
                 activate: input.activate,
                 fired: false,
+                clicked_focus: false,
+                field_at_start: None,
             },
             ring: Vec::new(),
         }

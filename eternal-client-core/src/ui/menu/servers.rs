@@ -1100,6 +1100,7 @@ impl MainMenu {
             return;
         }
         self.unfocus_current_field();
+        self.tab_cycled_fields = true;
         let next = helpers::step_ring(
             self.focused_field.map(usize::from),
             field_count as usize,
@@ -1153,6 +1154,8 @@ impl MainMenu {
                 self.unfocus_current_field();
             }
             self.focused_field = Some(field_idx);
+            self.focus = None;
+            self.field_clicked = true;
             self.last_field_click = Some(field_idx);
             self.last_field_click_time = now;
             let f = self.field_mut(target);

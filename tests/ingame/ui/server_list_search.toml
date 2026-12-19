@@ -347,3 +347,29 @@ screenshot = "two_pinned"
 
 [[step]]
 expect = { screen = "server_list" }
+
+# Pin was the last button clicked; clicking the search box takes the
+# keyboard from it, so typing a space and Enter there leave the pin alone.
+[[step]]
+cursor = [240, 31]
+
+[[step]]
+mouse_down = "left"
+
+[[step]]
+mouse_up = "left"
+
+[[step]]
+text = " "
+
+[[step]]
+press = { key = "key.keyboard.enter" }
+
+[[step]]
+wait_ms = 200
+
+[[step]]
+expect = { button = "Unpin" }
+
+[[step]]
+screenshot = "space_in_search"

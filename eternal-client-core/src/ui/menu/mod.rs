@@ -1349,6 +1349,13 @@ pub struct MainMenu {
     /// Which text field of the current form has keyboard focus (index within
     /// the form). Separate from `focus` (button/widget focus ring).
     focused_field: Option<u8>,
+    /// Eternal: a text field took a click this frame, so no button keeps
+    /// focus (vanilla `ContainerEventHandler.setFocused`); a Space typed
+    /// there then can't fire the button clicked before.
+    field_clicked: bool,
+    /// Eternal: Tab moved a form's text field this frame (`cycle_fields`),
+    /// so `focus_advance` leaves it focused.
+    tab_cycled_fields: bool,
     last_field_click_time: Instant,
     last_field_click: Option<u8>,
     /// Ctrl+Z history per field index (pomme extra; vanilla EditBox has none).
@@ -1686,6 +1693,8 @@ impl MainMenu {
             #[cfg(feature = "test-harness")]
             scroll_max: 0.0,
             focused_field: None,
+            field_clicked: false,
+            tab_cycled_fields: false,
             last_field_click_time: Instant::now(),
             last_field_click: None,
             field_undo_stack: Vec::new(),
@@ -1900,6 +1909,8 @@ impl MainMenu {
     }
 
     fn set_screen(&mut self, screen: Screen, key_bindings: &KeyBindings) {
+        self.field_clicked = false;
+        self.tab_cycled_fields = false;
         // Eternal: Controls, Mouse Settings, Chat Settings, Accessibility
         // Settings and Plugins are tabs of Settings now; whatever opens one
         // opens Settings on its tab.
@@ -2655,6 +2666,12 @@ impl MainMenu {
         if !input.tab {
             return;
         }
+        // Eternal: Tab onto a button takes the keyboard from a text field,
+        // as vanilla's single focus does, unless Tab just moved the field.
+        if !std::mem::take(&mut self.tab_cycled_fields) && self.focused_field.is_some() {
+            self.unfocus_current_field();
+            self.focused_field = None;
+        }
         let n = self.focusable_count;
         self.focus = (n != 0).then(|| helpers::step_ring(self.focus, n, input.shift));
         // `setFocused` from a Tab arms keyboard editing on a slider.
@@ -2669,6 +2686,8 @@ impl MainMenu {
             screen_gen: self.screen_gen,
             activate: input.activate(),
             fired: false,
+            clicked_focus: false,
+            field_at_start: self.focused_field,
         }
     }
 
@@ -2680,6 +2699,14 @@ impl MainMenu {
         }
         self.focus = ctx.focus;
         self.focusable_count = ctx.next_index;
+        // Eternal: one focus, as in vanilla: a clicked text field takes it
+        // from the buttons, and a clicked button from an untouched field.
+        if std::mem::take(&mut self.field_clicked) {
+            self.focus = None;
+        } else if ctx.clicked_focus && self.focused_field == ctx.field_at_start {
+            self.unfocus_current_field();
+            self.focused_field = None;
+        }
         if self.focus.is_some_and(|f| f >= ctx.next_index) {
             self.focus = None;
         }

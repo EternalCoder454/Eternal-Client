@@ -3,3 +3,4 @@
 - **Long names fit:** world names in the list and mod names and descriptions in the server add-on search are cut at the row's edge with "...", by width rather than by a character count that let wide letters overflow.
 - Create World's More tab: "Server Mods..." and "Server Plugins..." instead of "Fabric Mods: Server tab".
 - **Friends with the keyboard:** Up and Down pick a friend (outlined, the list scrolls to them), and Enter opens your chat with them or accepts their request. A message that failed to send is sent again with a click on it.
+- **Typing no longer presses buttons:** after clicking a button such as Pin or Refresh, clicking a search or text box and typing a space or pressing Enter used to press that button again. A text box and a button can no longer both have the keyboard, as in vanilla: clicking one takes it from the other, and Tab onto a button leaves the text box.

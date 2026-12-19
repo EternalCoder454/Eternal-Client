@@ -172,6 +172,11 @@ pub struct FocusCtx {
     pub activate: bool,
     /// Set once a keyboard activation fires, so the click sound still plays.
     pub fired: bool,
+    /// Eternal: a click gave a widget focus this frame.
+    pub clicked_focus: bool,
+    /// Eternal: the focused text field when the frame began, so a button
+    /// that takes focus by click only clears a field nothing else just set.
+    pub field_at_start: Option<u8>,
 }
 
 impl FocusCtx {
@@ -187,6 +192,7 @@ impl FocusCtx {
         self.next_index += 1;
         if self.clicked && hovered {
             self.focus = Some(idx);
+            self.clicked_focus = true;
         }
         self.focus == Some(idx)
     }
