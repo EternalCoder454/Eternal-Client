@@ -741,7 +741,6 @@ impl MainMenu {
             (OPTION_W * 1.5 - FIELD_TEXT_PAD) * gs,
             wf,
         );
-        self.addon_search.clear();
         self.world_name
             .set_value("New World", (NAME_FIELD_W - FIELD_TEXT_PAD) * gs, wf);
         self.world_seed.clear();

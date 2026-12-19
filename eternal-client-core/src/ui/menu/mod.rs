@@ -1122,7 +1122,6 @@ pub enum Screen {
     /// Eternal: a singleplayer world's server: Edit World's Server
     /// Settings, the Modrinth add-on picker, and the config editor.
     WorldServer(String),
-    WorldAddons,
     WorldConfigs,
     /// Eternal: the selected shader pack's settings.
     ShaderSettings,
@@ -1171,7 +1170,6 @@ impl Screen {
             Self::CreateWorld => Self::CreateWorld,
             Self::EditWorld(f) => Self::EditWorld(f.clone()),
             Self::WorldServer(f) => Self::WorldServer(f.clone()),
-            Self::WorldAddons => Self::WorldAddons,
             Self::WorldConfigs => Self::WorldConfigs,
             Self::ConfirmDeleteWorld(f) => Self::ConfirmDeleteWorld(f.clone()),
             Self::DirectConnect => Self::DirectConnect,
@@ -1587,7 +1585,6 @@ pub struct MainMenu {
     /// add-on search fields.
     pub world_server: world_server::WorldServerUi,
     java_args: TextFieldState,
-    addon_search: TextFieldState,
 }
 
 /// Vanilla EditBox max lengths (UTF-16 units): server name uses the EditBox
@@ -1871,7 +1868,6 @@ impl MainMenu {
             profile_name: TextFieldState::new(profiles::MAX_NAME), // Eternal
             world_server: Default::default(),
             java_args: TextFieldState::new(512),
-            addon_search: TextFieldState::new(64),
         };
         // Saved on Bedrock but its files are gone: start on Default and pick
         // Bedrock again, which downloads them and then switches.
@@ -2768,9 +2764,6 @@ impl MainMenu {
             }
             Screen::WorldServer(_) => {
                 self.build_world_server(screen_w, screen_h, input, &text_width_fn, key_bindings)
-            }
-            Screen::WorldAddons => {
-                self.build_world_addons(screen_w, screen_h, input, &text_width_fn, key_bindings)
             }
             Screen::WorldConfigs => {
                 self.build_world_configs(screen_w, screen_h, input, &text_width_fn, key_bindings)

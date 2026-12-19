@@ -490,7 +490,9 @@ Bedrock asset lists use GitHub's unauthenticated API (60 an hour per IP);
   Remove go through `toggle_addon` (queued for a new world, installed through
   `eternal_localserver::addons` for an existing one). No folder hash scan for
   these kinds. Done returns through `leave_server_subpage`.
-- Left over: the old `Screen::WorldAddons` / `build_world_addons` picker,
-  `addon_search` and `TextTarget::AddonSearch` are unreachable now and can
-  be deleted.
+- The old `Screen::WorldAddons` picker is deleted;
+  `eternal_localserver::addons::search` has no caller in the client now.
+- Server list: two columns of `ROW_W` rows when `2*ROW_W + 4 + 16` GUI px
+  fit (`servers.rs` `cols`); at vanilla's auto GUI scale most windows still
+  get one column.
 - Test: `world/server_mods_browser` (fixture server mod `fixspeed`).

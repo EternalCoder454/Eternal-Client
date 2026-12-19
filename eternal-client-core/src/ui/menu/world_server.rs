@@ -14,8 +14,6 @@ use super::*;
 use crate::ui::text_edit::{MultilineField, SystemClipboard};
 
 const PANEL_W: f32 = 310.0;
-/// Add-on rows per page.
-const ADDON_ROWS: usize = 8;
 /// Config files per page.
 const FILE_ROWS: usize = 9;
 const LINE_H: f32 = 10.0;
@@ -24,13 +22,6 @@ const TEXT_PAD: f32 = 4.0;
 const MAX_CONFIG_BYTES: usize = 512 * 1024;
 
 type Slot<T> = Arc<Mutex<Option<T>>>;
-
-/// One page of add-on search results, or why there isn't one.
-#[derive(Default)]
-struct Search {
-    key: Option<(ServerKind, String, String, u32)>,
-    result: Slot<Result<Vec<eternal_modrinth::api::Hit>, String>>,
-}
 
 struct ConfigEdit {
     path: PathBuf,
@@ -45,8 +36,6 @@ pub struct WorldServerUi {
     pub folder: Option<String>,
     pub server: WorldServer,
     versions: Vec<(ServerKind, Slot<Result<Vec<String>, String>>)>,
-    search: Search,
-    page: u32,
     /// Add-ons picked while creating, installed once the world exists.
     pub queued: Vec<(String, String)>,
     /// What background installs are doing, newest last.
@@ -113,8 +102,6 @@ impl WorldServerUi {
         } else if self.server.version == "latest" {
             self.server.version = eternal_localserver::world::STEEL_VERSION.to_owned();
         }
-        self.search = Search::default();
-        self.page = 0;
     }
 
     fn addon_word(&self) -> &'static str {
@@ -281,7 +268,6 @@ impl MainMenu {
                 None => list[0].clone(),
             };
             self.world_server.server.version = next;
-            self.world_server.search = Search::default();
         }
         y += btn_h + 3.0 * gs;
         let note = match (kind, &versions) {
@@ -355,7 +341,6 @@ impl MainMenu {
         ) && clicked
         {
             self.world_server.back = Some(back.clone_screen());
-            self.world_server.page = 0;
             // Eternal: the same Modrinth browser as resource and shader
             // packs, filtered to this server's loader and version.
             let browser_kind = if kind == ServerKind::Fabric {
@@ -502,252 +487,6 @@ impl MainMenu {
         self.set_screen(back, key_bindings);
     }
 
-    /// The Modrinth add-on picker: search, results, and what's installed.
-    pub fn build_world_addons(
-        &mut self,
-        screen_w: f32,
-        screen_h: f32,
-        input: &MenuInput,
-        text_width_fn: &dyn Fn(&str, f32) -> f32,
-        key_bindings: &KeyBindings,
-    ) -> MainMenuResult {
-        let gs = self.gui_scale(screen_w, screen_h);
-        let fs = common::FONT_SIZE * gs;
-        let btn_h = common::BTN_H * gs;
-        let field_h = FIELD_H * gs;
-        let cx = common::gui_half_width(screen_w, gs);
-        let w = (PANEL_W + 60.0) * gs;
-        let x = cx - w / 2.0;
-        let cursor = input.cursor;
-        let clicked = input.clicked;
-        let mut elements = vec![MenuElement::BlurBackground];
-        let mut any_hovered = false;
-        if input.escape {
-            self.leave_server_subpage(key_bindings);
-            return empty_result();
-        }
-        let kind = self.world_server.server.kind;
-        let version = self.world_server.server.version.clone();
-        let word = self.world_server.addon_word();
-        elements.push(MenuElement::Text {
-            x: cx,
-            y: 8.0 * gs,
-            text: format!("{word} for {} {version}", kind.label()),
-            scale: fs,
-            color: WHITE,
-            centered: true,
-        });
-        elements.push(MenuElement::Text {
-            x: cx,
-            y: 8.0 * gs + fs + 2.0 * gs,
-            text: if kind == ServerKind::Fabric {
-                "Server-side mods only: Eternal Client runs no client mods.".into()
-            } else {
-                "Paper plugins run on the server only.".into()
-            },
-            scale: fs,
-            color: COL_DIM,
-            centered: true,
-        });
-        let mut y = 8.0 * gs + 2.0 * fs + 8.0 * gs;
-        self.text_field(
-            &mut elements,
-            TextTarget::AddonSearch,
-            0,
-            input,
-            x,
-            y,
-            w,
-            field_h,
-            fs,
-            gs,
-            text_width_fn,
-        );
-        y += field_h + 6.0 * gs;
-
-        // Search when the query, version or page changes.
-        let query = self.addon_search.value().trim().to_owned();
-        let key = (kind, version.clone(), query.clone(), self.world_server.page);
-        if self.world_server.search.key.as_ref() != Some(&key) {
-            let slot: Slot<_> = Arc::default();
-            let out = slot.clone();
-            // Eternal: pages step by the rows shown; a search brings back more
-            // than fit, and the rest were skipped by the next page.
-            let offset = self.world_server.page * ADDON_ROWS as u32;
-            let (k, v, q) = (kind, version.clone(), query.clone());
-            std::thread::spawn(move || {
-                let result = eternal_localserver::addons::search(k, &v, &q, offset);
-                *out.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
-            });
-            self.world_server.search = Search {
-                key: Some(key),
-                result: slot,
-            };
-        }
-        let result = self
-            .world_server
-            .search
-            .result
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let row_h = btn_h + 2.0 * gs;
-        let add_w = 60.0 * gs;
-        // More results past this page's rows: Next has somewhere to go.
-        let more = matches!(&result, Some(Ok(hits)) if hits.len() > ADDON_ROWS);
-        match result {
-            None => {
-                elements.push(MenuElement::Text {
-                    x: cx,
-                    y,
-                    text: "Searching Modrinth...".into(),
-                    scale: fs,
-                    color: COL_DIM,
-                    centered: true,
-                });
-            }
-            Some(Err(e)) => {
-                elements.push(MenuElement::Text {
-                    x: cx,
-                    y,
-                    text: e,
-                    scale: fs,
-                    color: COL_DIM,
-                    centered: true,
-                });
-            }
-            Some(Ok(hits)) if hits.is_empty() => {
-                elements.push(MenuElement::Text {
-                    x: cx,
-                    y,
-                    text: format!("No {} found.", word.to_lowercase()),
-                    scale: fs,
-                    color: COL_DIM,
-                    centered: true,
-                });
-            }
-            Some(Ok(hits)) => {
-                for hit in hits.iter().take(ADDON_ROWS) {
-                    let installed = self
-                        .world_server
-                        .server
-                        .addons
-                        .iter()
-                        .any(|a| a.project_id == hit.project_id)
-                        || self
-                            .world_server
-                            .queued
-                            .iter()
-                            .any(|(p, _)| *p == hit.project_id);
-                    // Eternal: cut at the Add button by width, not by a
-                    // character count (wide letters overran it).
-                    let room = w - add_w - 6.0 * gs;
-                    let tw = |t: &str| text_width_fn(t, fs);
-                    elements.push(MenuElement::Text {
-                        x,
-                        y: y + 1.0 * gs,
-                        text: clip(&format!("{}  by {}", hit.title, hit.author), room, &tw),
-                        scale: fs,
-                        color: WHITE,
-                        centered: false,
-                    });
-                    elements.push(MenuElement::Text {
-                        x,
-                        y: y + fs + 3.0 * gs,
-                        text: clip(&hit.description, room, &tw),
-                        scale: fs,
-                        color: COL_DIM,
-                        centered: false,
-                    });
-                    if push_button(
-                        &mut elements,
-                        &mut any_hovered,
-                        cursor,
-                        x + w - add_w,
-                        y,
-                        add_w,
-                        btn_h,
-                        gs,
-                        if installed { "Remove" } else { "Add" },
-                        true,
-                    ) && clicked
-                    {
-                        self.toggle_addon(&hit.project_id, &hit.title, installed);
-                    }
-                    y += row_h.max(2.0 * fs + 6.0 * gs);
-                }
-            }
-        }
-
-        // Pages, status and Done along the bottom.
-        let bottom = screen_h - btn_h - 6.0 * gs;
-        if let Some(status) = self.world_server.install_status() {
-            elements.push(MenuElement::Text {
-                x: cx,
-                y: bottom - fs - 4.0 * gs,
-                text: status,
-                scale: fs,
-                color: COL_DIM,
-                centered: true,
-            });
-        }
-        let small = 60.0 * gs;
-        if push_button(
-            &mut elements,
-            &mut any_hovered,
-            cursor,
-            x,
-            bottom,
-            small,
-            btn_h,
-            gs,
-            "< Prev",
-            self.world_server.page > 0,
-        ) && clicked
-        {
-            self.world_server.page -= 1;
-        }
-        if push_button(
-            &mut elements,
-            &mut any_hovered,
-            cursor,
-            x + w - small,
-            bottom,
-            small,
-            btn_h,
-            gs,
-            "Next >",
-            more,
-        ) && clicked
-        {
-            self.world_server.page += 1;
-        }
-        if push_button(
-            &mut elements,
-            &mut any_hovered,
-            cursor,
-            cx - 50.0 * gs,
-            bottom,
-            100.0 * gs,
-            btn_h,
-            gs,
-            "Done",
-            true,
-        ) && clicked
-        {
-            self.leave_server_subpage(key_bindings);
-        }
-        MainMenuResult {
-            elements,
-            action: MenuAction::None,
-            cursor_pointer: any_hovered,
-            clicked_button: clicked && any_hovered,
-        }
-    }
-
-    /// Eternal: whether the world's server has `project` (or a new world
-    /// has it picked).
     /// Eternal: how the world's add-on installs are going, for the
     /// Modrinth browser's status line.
     pub(super) fn world_server_install_status(&self) -> Option<String> {

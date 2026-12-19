@@ -22,3 +22,4 @@
 - **Sharper Modrinth icons:** icons are fetched at the size they're drawn instead of 64 px blown up, and small pixel-art icons grow without blurring.
 - **Pinned servers** have a proper pushpin icon.
 - **Long server MOTD words** wrap inside the row instead of running past it.
+- **Two-column server list:** when the window is wide enough, servers are listed in two columns of vanilla-sized rows (one column on narrower windows or larger GUI scales). Left and Right move along a line, Up and Down a whole line.

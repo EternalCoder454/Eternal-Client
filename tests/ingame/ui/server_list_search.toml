@@ -314,7 +314,7 @@ wait_ms = 200
 screenshot = "pinned"
 
 [[step]]
-cursor = [240, 179]
+cursor = [470, 107]
 
 [[step]]
 mouse_down = "left"

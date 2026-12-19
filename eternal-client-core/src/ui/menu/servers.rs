@@ -129,13 +129,29 @@ impl MainMenu {
             .iter()
             .map(|&i| self.server_pins.is_pinned(&self.server_list.servers[i]))
             .collect();
-        let entries_h = visible.len() as f32 * entry_h;
+        // Eternal: two columns of vanilla-sized rows when the window has
+        // room for both and the scrollbar; one otherwise.
+        let col_gap = 4.0 * gs;
+        let cols: usize = if 2.0 * row_w + col_gap + 16.0 * gs <= screen_w {
+            2
+        } else {
+            1
+        };
+        let lines = visible.len().div_ceil(cols);
+        let entries_h = lines as f32 * entry_h;
         let total_content = list_pad + entries_h + list_pad + fs * 3.0;
         let max_scroll = (total_content - list_h).max(0.0);
         // Vanilla `ServerSelectionList` keys: Up and Down move the selection
         // (the search box keeps its arrows while typing), and the list
         // scrolls to keep it in view.
-        let steps = input.vertical_steps();
+        // In two columns Left and Right step along a line and Up and Down
+        // jump a whole line.
+        let steps = input.vertical_steps() * cols as i32
+            + if cols > 1 && self.focused_field.is_none() {
+                input.arrow_steps()
+            } else {
+                0
+            };
         if steps != 0 && self.focused_field.is_none() && !visible.is_empty() {
             let at = self
                 .selected_server
@@ -147,7 +163,7 @@ impl MainMenu {
             };
             self.selected_server = Some(visible[next]);
             self.glide.clear();
-            let row_top = list_pad + next as f32 * entry_h;
+            let row_top = list_pad + (next / cols) as f32 * entry_h;
             if row_top < self.scroll_offset {
                 self.scroll_offset = row_top.clamp(0.0, max_scroll);
             } else if row_top + entry_h > self.scroll_offset + list_h {
@@ -160,7 +176,11 @@ impl MainMenu {
             max_scroll,
         );
 
-        let list_left = common::gui_row_left(screen_w, ROW_W, gs);
+        let list_left = if cols > 1 {
+            ((screen_w - (2.0 * row_w + col_gap)) / 2.0).floor()
+        } else {
+            common::gui_row_left(screen_w, ROW_W, gs)
+        };
         // Eternal: read in place; cloning the map copied every server's
         // favicon each frame. Let go before pinging, which writes it.
         let ping_lock = Arc::clone(&self.ping_results);
@@ -204,7 +224,8 @@ impl MainMenu {
                 .get(row + 1)
                 .copied()
                 .filter(|_| pinned_rows[row + 1] == pinned_rows[row]);
-            let ey = list_top + list_pad + row as f32 * entry_h - self.scroll_offset;
+            let ey = list_top + list_pad + (row / cols) as f32 * entry_h - self.scroll_offset;
+            let list_left = list_left + (row % cols) as f32 * (row_w + col_gap);
             if ey + entry_h < list_top || ey > list_bottom {
                 continue;
             }
@@ -1085,7 +1106,6 @@ impl MainMenu {
             TextTarget::SettingsSearch => &mut self.settings_search.field, // Eternal
             TextTarget::ProfileName => &mut self.profile_name,             // Eternal
             TextTarget::JavaArgs => &mut self.java_args,
-            TextTarget::AddonSearch => &mut self.addon_search,
         }
     }
 
@@ -1109,7 +1129,6 @@ impl MainMenu {
             TextTarget::SettingsSearch => &self.settings_search.field, // Eternal
             TextTarget::ProfileName => &self.profile_name,             // Eternal
             TextTarget::JavaArgs => &self.java_args,
-            TextTarget::AddonSearch => &self.addon_search,
         }
     }
 
@@ -1135,7 +1154,6 @@ impl MainMenu {
             (Screen::CreateWorld, 0) => Some(self.create.field_target()?),
             (Screen::EditWorld(_), 0) => Some(TextTarget::WorldName),
             (Screen::WorldServer(_), 0) => Some(TextTarget::JavaArgs),
-            (Screen::WorldAddons, 0) => Some(TextTarget::AddonSearch),
             _ => None,
         }
     }
@@ -1491,7 +1509,6 @@ pub enum TextTarget {
     ProfileName,
     /// Eternal: a world server's Java arguments and add-on search.
     JavaArgs,
-    AddonSearch,
 }
 
 fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {
