@@ -530,10 +530,34 @@ fn wrap_motd_spans(
                 continue;
             }
 
-            let part_w = text_width_fn(part, fs);
+            let mut part = part;
+            let mut part_w = text_width_fn(part, fs);
             if current_w + part_w > max_w && !current_line.is_empty() {
                 lines.push(std::mem::take(&mut current_line));
                 current_w = 0.0;
+            }
+            // Vanilla `StringSplitter.splitLines`: a word wider than the
+            // whole line breaks mid-word (banners of `▬`, long colour runs)
+            // instead of running past the row.
+            while part_w > max_w {
+                let mut w = 0.0;
+                let mut cut = 0;
+                for (i, ch) in part.char_indices() {
+                    let cw = text_width_fn(ch.encode_utf8(&mut [0; 4]), fs);
+                    if w + cw > max_w && i > 0 {
+                        break;
+                    }
+                    w += cw;
+                    cut = i + ch.len_utf8();
+                }
+                let (head, rest) = part.split_at(cut);
+                current_line.push(span.with_text(head.to_string()));
+                lines.push(std::mem::take(&mut current_line));
+                part = rest;
+                part_w = text_width_fn(part, fs);
+            }
+            if part.is_empty() {
+                continue;
             }
             current_w += part_w;
             if let Some(last) = current_line.last_mut()
@@ -1661,6 +1685,20 @@ impl MainMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_motd_word_wider_than_the_row_breaks_mid_word() {
+        let banner = TextSpan::new("abcdefghij ok".into(), [1.0; 4]);
+        let lines = wrap_motd_spans(&[banner.clone()], 4.0, 8.0, &|text, _| {
+            text.chars().count() as f32
+        });
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| l.iter().map(|s| s.text.as_str()).collect())
+            .collect();
+        assert_eq!(text, ["abcd", "efgh", "ij ", "ok"]);
+        assert!(lines.iter().flatten().all(|s| s.text.chars().count() <= 4));
+    }
 
     #[test]
     fn motd_text_joins_only_where_its_whole_style_matches() {

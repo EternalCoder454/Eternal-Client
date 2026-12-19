@@ -1501,22 +1501,48 @@ fn push_undo(stack: &mut Vec<(u8, String)>, field_idx: u8, prev: String) {
     stack.push((field_idx, prev));
 }
 
-/// Eternal: the pinned mark, a small gold tack drawn in GUI pixels.
+/// Eternal: the pinned mark, a small pixel-art pushpin (red head with a
+/// highlight and a darker rim, a grey needle) drawn in GUI pixels, with a
+/// shadow one pixel down and right as Minecraft's text has.
 fn push_pin_mark(elements: &mut Vec<MenuElement>, x: f32, y: f32, gs: f32) {
-    let color = [1.0, 0.82, 0.25, 0.9];
-    let mut rect = |dx: f32, dy: f32, w: f32, h: f32| {
-        elements.push(MenuElement::Rect {
-            x: x + dx * gs,
-            y: y + dy * gs,
-            w: w * gs,
-            h: h * gs,
-            corner_radius: 0.0,
-            color,
-        });
+    const PIN: [&str; 9] = [
+        ".rrrrr.", //
+        "..rlr..", //
+        "..rlr..", //
+        "..rlr..", //
+        ".rrrrr.", //
+        "ddddddd", //
+        "...n...", //
+        "...n...", //
+        "...n...", //
+    ];
+    let color = |c: u8| match c {
+        b'r' => [0.85, 0.22, 0.22, 1.0],
+        b'l' => [1.0, 0.55, 0.5, 1.0],
+        b'd' => [0.55, 0.1, 0.12, 1.0],
+        _ => [0.78, 0.78, 0.8, 1.0],
     };
-    rect(0.0, 0.0, 5.0, 1.0);
-    rect(1.0, 1.0, 3.0, 4.0);
-    rect(2.0, 5.0, 1.0, 3.0);
+    for (shadow, offset) in [(true, 1.0), (false, 0.0)] {
+        for (row, line) in PIN.iter().enumerate() {
+            for (col, c) in line.bytes().enumerate() {
+                if c == b'.' {
+                    continue;
+                }
+                elements.push(MenuElement::Rect {
+                    x: x + (col as f32 + offset) * gs,
+                    y: y + (row as f32 + offset - 1.0) * gs,
+                    w: gs,
+                    h: gs,
+                    corner_radius: 0.0,
+                    color: if shadow {
+                        [0.0, 0.0, 0.0, 0.45]
+                    } else {
+                        color(c)
+                    },
+                });
+            }
+        }
+    }
 }
 
 /// Eternal: the Multiplayer search sits under the title, as Select World's.
