@@ -546,6 +546,17 @@ toggle!(
     |_| {}
 );
 toggle!(
+    INSTA_PLACE,
+    super::INSTA_PLACE,
+    controls.insta_place,
+    "Removes the 4-tick cooldown when holding Use to place blocks. Always \
+     disabled on Hypixel and minigame servers.",
+    None,
+    on_off,
+    true,
+    |_| {}
+);
+toggle!(
     ALWAYS_SPRINT,
     super::ALWAYS_SPRINT,
     controls.always_sprint,
@@ -779,6 +790,7 @@ pub(crate) const ALL: &[&Toggle] = &[
     &TOGGLE_USE,
     &AUTO_JUMP,
     &OPERATOR_ITEMS_TAB,
+    &INSTA_PLACE,
     &ALWAYS_SPRINT,
     &INV_MOVE,
     &INV_MOVE_SNEAK,

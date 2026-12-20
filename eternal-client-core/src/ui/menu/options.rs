@@ -314,6 +314,7 @@ const SPRINT_WINDOW: &str = "Sprint Window:";
 const SORT_DELAY: &str = "Sort Delay Min:";
 const SORT_DELAY_TOP: &str = "Sort Delay Max:";
 const OPERATOR_ITEMS_TAB: &str = "Operator Items Tab:";
+const INSTA_PLACE: &str = "Insta-Place:";
 const INVERT_MOUSE_Y: &str = "Invert Mouse Y:";
 
 /// The `chatDelay` slider's `IntRange(0, 60)`, in tenths of a second.

@@ -57,6 +57,9 @@ pub struct ControlOptions {
     /// Eternal: the tooltip of the book at the crosshair on a lectern or a
     /// chiseled bookshelf (`ui/book_tooltip.rs`).
     pub book_tooltip: bool,
+    /// Eternal: Insta-Place removes the 4-tick right-click delay when holding
+    /// Use to place blocks. Always disabled on Hypixel and minigame servers.
+    pub insta_place: bool,
 }
 
 /// Eternal: Sort Click Delay's range and step, in milliseconds.
@@ -91,6 +94,7 @@ impl Default for ControlOptions {
             mt_alt_drop: true,
             mt_hypixel: false,
             book_tooltip: true,
+            insta_place: false,
         }
     }
 }

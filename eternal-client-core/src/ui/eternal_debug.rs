@@ -383,7 +383,16 @@ impl Painter<'_, '_> {
         let (cx, cz) = (block.x.div_euclid(16), block.z.div_euclid(16));
         let mut lines: Vec<Vec<(String, u32)>> = Vec::new();
         if shows(entries::CLIENT_NAME) {
-            lines.push(vec![(crate::APP_NAME.to_owned(), ACCENT_GPU)]);
+            let ver = eternal_client_services::update::version();
+            let tag = if ver == "dev" {
+                " dev".to_owned()
+            } else {
+                format!(" v{ver}")
+            };
+            lines.push(vec![
+                (crate::APP_NAME.to_owned(), ACCENT_GPU),
+                (tag, LABEL),
+            ]);
         }
         if shows(entries::POSITION) {
             lines.push(kv("XYZ", format!("{:.3} / {:.3} / {:.3}", p.x, p.y, p.z)));

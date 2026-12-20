@@ -516,6 +516,13 @@ impl AppCore {
         game.interaction.world_border = game.world_border;
         // Eternal: a water bucket evaporates in the nether.
         game.interaction.ultra_warm = game.dimension.ends_with("the_nether");
+        // Eternal: Insta-Place removes the 4-tick block-place cooldown, but is
+        // always disabled on Hypixel and minigame servers.
+        game.interaction.insta_place = self.menu.controls.insta_place
+            && (game.singleplayer
+                || !crate::app::input::inv_move::is_minigame_server(
+                    &eternal_net_client::net::connection::last_server(),
+                ));
         let dirty = game.interaction.tick_actions(
             &game.block_registry,
             input,

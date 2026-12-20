@@ -697,11 +697,31 @@ pub fn resolve_gesture(
         input.left_pressed && double_click(last_click, slot) && kind.can_take_for_pick_all(slot);
 
     if input.shift {
-        super::shift_sweep::start(click_kind, slot);
-        ops.push(ClickOperation::QuickMove(match click_kind {
-            QuickCraftKind::Left => QuickMoveClick::Left { slot },
-            _ => QuickMoveClick::Right { slot },
-        }));
+        // Vanilla `AbstractContainerScreen.mouseReleased`: holding Shift and
+        // double-clicking a slot while carrying an item moves every matching
+        // stack across the inventory (e.g., pick up a potato, hover another
+        // potato, Shift + double-click to send all potatoes to the other side).
+        if double && carrying {
+            for (idx, stack) in slots.iter().enumerate() {
+                let target = idx as u16;
+                if target != slot
+                    && stack.is_present()
+                    && super::item_extras::same_item(stack, cursor_item)
+                    && !super::item_extras::slot_locked(target)
+                    && kind.can_take_for_pick_all(target)
+                {
+                    ops.push(ClickOperation::QuickMove(QuickMoveClick::Left {
+                        slot: target,
+                    }));
+                }
+            }
+        } else {
+            super::shift_sweep::start(click_kind, slot);
+            ops.push(ClickOperation::QuickMove(match click_kind {
+                QuickCraftKind::Left => QuickMoveClick::Left { slot },
+                _ => QuickMoveClick::Right { slot },
+            }));
+        }
     } else if double {
         // Vanilla `mouseClicked` still sends the press's PICKUP when nothing is
         // carried (the crafter toggles a slot on it), then `mouseReleased`
@@ -904,6 +924,63 @@ mod tests {
         // Released: done.
         assert_eq!(moved(frame(false, false, 3)), [] as [u16; 0]);
         assert!(frame(false, true, 1).is_empty());
+    }
+
+    #[test]
+    fn shift_double_click_while_carrying_quick_moves_all_matching_stacks() {
+        let kind = ContainerKind::Chest { rows: 3 };
+        let mut slots = vec![ItemStack::Empty; kind.slot_count()];
+        let potato = ItemStack::new(ItemKind::Potato, 64);
+        let carrot = ItemStack::new(ItemKind::Carrot, 64);
+        // Chest slots 0, 2, 5 have potatoes; slot 1 has carrots; player inv slot 30 has potatoes.
+        slots[0] = potato.clone();
+        slots[1] = carrot;
+        slots[2] = potato.clone();
+        slots[5] = potato.clone();
+        slots[30] = potato.clone();
+        let mut drag = None;
+        let mut last_click = None;
+        let mut shift_left = left(true, true, false);
+        shift_left.shift = true;
+        // First Shift+click on slot 0 quick-moves slot 0.
+        let first = resolve_gesture(
+            &shift_left,
+            Some(0),
+            &PANEL,
+            (10.0, 10.0),
+            kind,
+            &slots,
+            &potato,
+            &mut drag,
+            &mut last_click,
+        )
+        .0;
+        assert!(matches!(
+            first.as_slice(),
+            [ClickOperation::QuickMove(QuickMoveClick::Left { slot: 0 })]
+        ));
+        // Second Shift+click on slot 0 within DOUBLE_CLICK_MS quick-moves every
+        // other matching potato stack (skipping carrots and already-moved slot 0).
+        let second = resolve_gesture(
+            &shift_left,
+            Some(0),
+            &PANEL,
+            (10.0, 10.0),
+            kind,
+            &slots,
+            &potato,
+            &mut drag,
+            &mut last_click,
+        )
+        .0;
+        let moved: Vec<u16> = second
+            .into_iter()
+            .map(|op| match op {
+                ClickOperation::QuickMove(QuickMoveClick::Left { slot }) => slot,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(moved, vec![2, 5, 30]);
     }
 
     #[test]

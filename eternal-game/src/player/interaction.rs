@@ -301,6 +301,9 @@ pub struct InteractionState {
     /// Eternal: `LocalPlayer.openItemGui`: the hand whose book and quill the
     /// click just used, for the editor the game opens.
     pub pending_book_edit: Option<InteractionHand>,
+    /// Eternal: when true (setting enabled and not on Hypixel/minigame servers),
+    /// skips the 4-tick `use_delay` cooldown after placing a block.
+    pub insta_place: bool,
 }
 
 impl InteractionState {
@@ -344,6 +347,7 @@ impl InteractionState {
             place_watches: Default::default(),
             predicted_place_sound: false,
             pending_book_edit: None,
+            insta_place: false,
         }
     }
 
@@ -1133,6 +1137,9 @@ impl InteractionState {
                 // Eternal: see above.
                 if item_used {
                     self.hand_heights.item_used(hand);
+                }
+                if self.insta_place && self.placed_on_use {
+                    self.use_delay = 0;
                 }
                 return true;
             }

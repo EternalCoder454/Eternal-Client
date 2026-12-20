@@ -159,6 +159,14 @@ pub(super) fn container_screens(
             throw: keys_live && core.input.action_input_just_pressed(Action::DropItem),
             throw_all: core.input.ctrl_held(),
         };
+        // Eternal: middle-click sorting/locking should always respond to the
+        // physical middle mouse button even if the player rebound or unbound
+        // Pick Block, while still honouring the Pick Block bind too.
+        let sort_middle_pressed = (input.middle_pressed
+            || core
+                .input
+                .input_just_pressed(&InputKey::Mouse(winit::event::MouseButton::Middle)))
+            && !book_blocks_pointer;
         // The anvil rename field consumes this frame's typing; a changed
         // accepted name goes to the server (vanilla `onNameChanged`).
         if let Some(c) = &mut game.open_container
@@ -681,7 +689,7 @@ pub(super) fn container_screens(
                 ops.clear();
                 clicked_outside = false;
             }
-            if input.middle_pressed
+            if sort_middle_pressed
                 && !eternal_game::player::is_creative(game.player.game_mode)
                 && let Some(slot) = hovered
             {

@@ -201,6 +201,7 @@ impl MainMenu {
                 header("Actions"),
                 self.toggle_row(&toggles::TOGGLE_ATTACK),
                 self.toggle_row(&toggles::TOGGLE_USE),
+                self.toggle_row(&toggles::INSTA_PLACE),
                 self.toggle_row(&toggles::OPERATOR_ITEMS_TAB),
             ],
             vec![

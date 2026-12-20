@@ -116,6 +116,12 @@ pub fn allows_movement(options: &ControlOptions, situation: Situation) -> bool {
 /// Whether `address` (as typed, with or without a port) is hypixel.net or
 /// one of its subdomains, such as mc.hypixel.net.
 pub fn is_hypixel(address: &str) -> bool {
+    let host = normalized_host(address);
+    host == "hypixel.net" || host.ends_with(".hypixel.net")
+}
+
+/// Eternal: strip port / trailing dot and lowercase a server address host.
+fn normalized_host(address: &str) -> String {
     let address = address.trim();
     // A port, unless the colon is an IPv6 address's.
     let host = match address.rsplit_once(':') {
@@ -124,8 +130,46 @@ pub fn is_hypixel(address: &str) -> bool {
         }
         _ => address,
     };
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    host == "hypixel.net" || host.ends_with(".hypixel.net")
+    host.trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// Eternal: competitive / minigame server networks where fast block-placement
+/// tweaks (Insta-Place) are always disabled with no override.
+const MINIGAME_HOSTS: &[&str] = &[
+    "hypixel.net",
+    "mccisland.net",
+    "cubecraft.net",
+    "gommehd.net",
+    "minemen.club",
+    "hoplite.gg",
+    "tubnet.gg",
+    "pika-network.net",
+    "pikanetwork.net",
+    "jartexnetwork.com",
+    "jartex.fun",
+    "mineplex.com",
+    "lunar.gg",
+    "pvplegacy.net",
+    "bedwarspractice.club",
+    "antiac.net",
+    "blocksmc.com",
+    "cytooxien.de",
+    "pvpland.net",
+    "coldpvp.com",
+    "stray.gg",
+    "mcpvp.club",
+    "mineberry.org",
+    "herobrine.org",
+    "universocraft.com",
+];
+
+/// Eternal: whether `address` belongs to Hypixel or another known competitive /
+/// minigame network where Insta-Place must stay disabled.
+pub fn is_minigame_server(address: &str) -> bool {
+    let host = normalized_host(address);
+    MINIGAME_HOSTS
+        .iter()
+        .any(|&domain| host == domain || host.ends_with(&format!(".{domain}")))
 }
 
 /// The keys InvMove keeps working.
@@ -459,5 +503,17 @@ mod tests {
         let input = movement_input(&source);
         assert!(input.action_held(Action::Forward));
         assert!(input.performing_action(Action::Sprint));
+    }
+
+    #[test]
+    fn minigame_server_matches_hypixel_and_networks() {
+        assert!(is_minigame_server("mc.hypixel.net"));
+        assert!(is_minigame_server("HYPIXEL.NET:25565"));
+        assert!(is_minigame_server("play.mccisland.net."));
+        assert!(is_minigame_server("play.cubecraft.net:25565"));
+        assert!(is_minigame_server("hoplite.gg"));
+        assert!(!is_minigame_server("play.my-smp.example"));
+        assert!(!is_minigame_server("not-hypixel.net"));
+        assert!(!is_minigame_server("127.0.0.1:25565"));
     }
 }
