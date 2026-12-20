@@ -124,7 +124,7 @@ impl EntityRenderer {
             // 1, ...) — interleaving per entity would let a shared group
             // created by an earlier entity draw a later entity's lower layer
             // after its upper one.
-            let mut opaque = VariantGroups::default();
+            let mut opaque = VariantGroups::with_capacity(vis.len().min(64));
             let mut culled = VariantGroups::default();
             let mut translucent = VariantGroups::default();
             // An invisible glowing mob's parts that only leave their outline.

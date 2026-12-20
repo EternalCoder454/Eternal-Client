@@ -633,6 +633,11 @@ pub struct PackRenderer {
     depth: rhi::backend::Texture,
     /// `depthtex1`: `depthtex0` copied before translucents.
     depth_opaque: rhi::backend::Texture,
+    /// Eternal: whether any program in this pack actually samples `depthtex1`/
+    /// `depthtex2` (or `depthtex0` from a geometry pass) or `shadowtex1`. When
+    /// false, the full-resolution depth copy before translucents is skipped.
+    needs_opaque_depth: bool,
+    needs_shadow_opaque_depth: bool,
     /// Eternal: distant terrain's depth (`dhDepthTex`), drawn by
     /// [`PackGeometry::Distant`]: made by [`Self::use_distant_depth`] only
     /// once the pack has `dh_terrain` and distant terrain is on; without it
@@ -1150,6 +1155,8 @@ impl PackRenderer {
             buffers: BTreeMap::new(),
             depth: create_depth(device, &mut first_use, extent),
             depth_opaque: create_depth(device, &mut first_use, extent),
+            needs_opaque_depth: false,
+            needs_shadow_opaque_depth: false,
             dh_depth: None,
             distant_depth_wanted: false,
             depth_key: next_depth_key(),
@@ -1268,6 +1275,57 @@ impl PackRenderer {
                     "Shader pack programs built; {} KB of SPIR-V and source freed",
                     FREED_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed) / 1024
                 );
+                // Eternal: check which opaque depth copies any program actually
+                // reads, so packs that don't sample `depthtex1`/`shadowtex1`
+                // skip the full-resolution depth blit every frame.
+                let mut needs_depth = false;
+                let mut needs_shadow_depth = false;
+                let scan = |samplers: &[eternal_shaderpack::glsl::translate::Sampler],
+                            full_screen: bool,
+                            nd: &mut bool,
+                            nsd: &mut bool| {
+                    let watershadow = samplers.iter().any(|s| s.name == "watershadow");
+                    for s in samplers {
+                        match s.name.as_str() {
+                            "depthtex1" | "depthtex2" => *nd = true,
+                            "depthtex0" | "gdepthtex" if !full_screen => *nd = true,
+                            "shadowtex1" | "shadowtex1HW" => *nsd = true,
+                            "shadow" if watershadow => *nsd = true,
+                            _ => {}
+                        }
+                    }
+                };
+                for program in this.geometry.values() {
+                    scan(
+                        &program.compiled.interface.samplers,
+                        false,
+                        &mut needs_depth,
+                        &mut needs_shadow_depth,
+                    );
+                }
+                for program in this
+                    .full_screen
+                    .iter()
+                    .flatten()
+                    .chain(this.final_pass.iter())
+                {
+                    scan(
+                        &program.compiled.interface.samplers,
+                        true,
+                        &mut needs_depth,
+                        &mut needs_shadow_depth,
+                    );
+                }
+                for program in this.compute.values().flatten() {
+                    scan(
+                        &program.compiled.interface.samplers,
+                        true,
+                        &mut needs_depth,
+                        &mut needs_shadow_depth,
+                    );
+                }
+                this.needs_opaque_depth = needs_depth;
+                this.needs_shadow_opaque_depth = needs_shadow_depth;
                 // Eternal: `scale.<program>` for the full-screen programs.
                 for program in this.full_screen.iter_mut().flatten() {
                     let name = program.compiled.path.rsplit('/').next().unwrap_or_default();
@@ -2368,6 +2426,12 @@ impl PackRenderer {
     /// Copies `depthtex0` into `depthtex1`, or `shadowtex0` into `shadowtex1`,
     /// as Iris does before the translucent geometry.
     pub fn copy_opaque_depth(&self, encoder: &rhi::backend::CommandEncoder, shadow: bool) {
+        if shadow && !self.needs_shadow_opaque_depth {
+            return;
+        }
+        if !shadow && !self.needs_opaque_depth {
+            return;
+        }
         let (depth, opaque, extent) = self.depths(shadow);
         let transitions = [
             TextureTransition::color(depth, TextureUse::DepthRead, TextureUse::DepthCopySrc),

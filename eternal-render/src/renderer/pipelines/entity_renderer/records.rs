@@ -190,6 +190,13 @@ pub(super) struct VariantGroups<'a> {
 }
 
 impl<'a> VariantGroups<'a> {
+    pub(super) fn with_capacity(groups: usize) -> Self {
+        Self {
+            groups: Vec::with_capacity(groups),
+            index: foldhash::HashMap::with_capacity_and_hasher(groups, Default::default()),
+        }
+    }
+
     pub(super) fn add(
         &mut self,
         variant: &'a MobVariant,
@@ -199,7 +206,7 @@ impl<'a> VariantGroups<'a> {
         let key = (std::ptr::from_ref(variant) as usize, texture_set);
         let groups = &mut self.groups;
         let gi = *self.index.entry(key).or_insert_with(|| {
-            groups.push((variant, texture_set, Vec::new()));
+            groups.push((variant, texture_set, Vec::with_capacity(4)));
             groups.len() - 1
         });
         self.groups[gi].2.push(member);
@@ -225,6 +232,9 @@ impl<'a> VariantGroups<'a> {
         instances: &mut Instances<'_>,
         unlit: bool,
     ) -> Vec<DrawRecord> {
+        if self.groups.is_empty() {
+            return Vec::new();
+        }
         // Eternal: the stray's and bogged's clothing poses its own parts,
         // worked out first so each member's list can be borrowed below.
         let own: Vec<Option<Vec<glam::Mat4>>> = self
@@ -266,8 +276,14 @@ impl<'a> VariantGroups<'a> {
             }
             group_members.push(first..packed.len());
         }
-        let mut records = Vec::new();
-        let mut runs: Vec<(usize, (usize, &[PackedMember<'_>]))> = Vec::new();
+        let mut records = Vec::with_capacity(
+            self.groups
+                .iter()
+                .map(|(v, _, _)| v.mesh.model.part_ranges.len())
+                .sum(),
+        );
+        let mut runs: Vec<(usize, (usize, &[PackedMember<'_>]))> =
+            Vec::with_capacity(records.capacity());
         let mut next = instances.len();
         for ((variant, texture_set, members), range) in self.groups.iter().zip(group_members) {
             let members_packed = &packed[range];

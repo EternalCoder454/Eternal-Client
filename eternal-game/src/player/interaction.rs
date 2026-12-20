@@ -1138,7 +1138,7 @@ impl InteractionState {
                 if item_used {
                     self.hand_heights.item_used(hand);
                 }
-                if self.insta_place && self.placed_on_use {
+                if self.insta_place && placed {
                     self.use_delay = 0;
                 }
                 return true;

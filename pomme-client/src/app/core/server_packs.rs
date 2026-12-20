@@ -62,14 +62,21 @@ impl AppCore {
         game.title.clear(true);
         game.subtitles.clear();
         self.requested_player_skins.clear();
+        self.requested_player_skins.shrink_to_fit();
         self.player_faces.clear();
+        self.player_faces.shrink_to_fit();
         self.player_faces_dirty = false;
         self.inline_objects.clear();
+        self.inline_objects.shrink_to_fit();
         self.player_heads.clear();
+        self.player_heads.shrink_to_fit();
         self.asset_head_skins.clear();
+        self.asset_head_skins.shrink_to_fit();
         self.head_skins_dirty = true;
         self.game_dynamic_atlas_keys.clear();
+        self.game_dynamic_atlas_keys.shrink_to_fit();
         renderer.clear_player_entity_skins();
+        trim_c_heap(std::time::Duration::from_millis(200));
     }
 
     /// Eternal: the packs left behind rebuild on the reload worker, as a
@@ -476,19 +483,25 @@ impl AppCore {
 /// or the call doesn't exist. `after`: how long to wait first, for frees
 /// that land after the caller returns.
 pub(crate) fn trim_c_heap(after: std::time::Duration) {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    {
-        unsafe extern "C" {
-            fn malloc_trim(pad: usize) -> std::ffi::c_int;
-        }
-        let _ = std::thread::Builder::new()
-            .name("malloc-trim".to_owned())
-            // SAFETY (below): glibc's malloc_trim takes no pointers and is
-            // safe to call from any thread at any time.
-            .spawn(move || {
+    let _ = std::thread::Builder::new()
+        .name("heap-trim".to_owned())
+        .spawn(move || {
+            if !after.is_zero() {
                 std::thread::sleep(after);
-                // SAFETY: as above.
+            }
+            // Eternal: force mimalloc to purge abandoned/freed segments back
+            // to the OS on both Linux and Windows (reduces post-reload and
+            // post-disconnect RSS spikes).
+            // SAFETY: `mi_collect` is thread-safe and takes only a bool.
+            unsafe { libmimalloc_sys::mi_collect(true) };
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            {
+                unsafe extern "C" {
+                    fn malloc_trim(pad: usize) -> std::ffi::c_int;
+                }
+                // SAFETY: glibc's malloc_trim takes no pointers and is safe
+                // to call from any thread at any time.
                 unsafe { malloc_trim(0) };
-            });
-    }
+            }
+        });
 }

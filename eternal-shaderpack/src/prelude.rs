@@ -359,7 +359,7 @@ impl Preludes {
                     ("mc_Entity", "pomme_mc_Entity"),
                     ("at_tangent", "pomme_at_tangent"),
                     ("mc_midTexCoord", "pomme_mc_midTexCoord"),
-                    ("at_midBlock", "pomme_at_midBlock"),
+                    ("at_midBlock", "pomme_calc_mid_block()"),
                     // Iris's `IRIS_FEATURE_FADE_VARIABLE`: how far the
                     // section has faded in (0-1).
                     ("mc_chunkFade", "pomme_mc_chunkFade"),
@@ -500,6 +500,14 @@ vec3 pomme_mid_block(vec3 local, vec3 normal, bool faced) {{
     return (block - local) * 64.0;
 }}
 
+vec4 pomme_calc_mid_block() {{
+    vec3 local = vec3(pomme_in_pos_xy, pomme_in_pos_z) * POMME_POS_RANGE - POMME_POS_BIAS;
+    uint pomme_block_entry = pomme_block_states[pomme_in_block >> 16u];
+    return vec4(
+        pomme_mid_block(local, pomme_Normal, (pomme_in_sprite >> POMME_SPRITE_BITS) != 0u),
+        float(pomme_block_entry >> 28u));
+}}
+
 // `Direction` order (down, up, north, south, west, east), after 0 = none.
 const vec3 POMME_FACE_NORMALS[7] = vec3[7](
     vec3(0.0, 1.0, 0.0),
@@ -544,11 +552,9 @@ const TERRAIN_SETUP: &str = "
     uint pomme_block_entry = pomme_block_states[pomme_in_block >> 16u];
     uint pomme_entity = pomme_block_entry & 0x0FFFFFFFu;
     bool pomme_fluid = (pomme_entity & 1u) != 0u;
-    // Iris's `at_midBlock`: to the block's centre in 64ths, then the light
-    // it emits (0-15).
-    pomme_at_midBlock = vec4(
-        pomme_mid_block(local, pomme_Normal, (pomme_in_sprite >> POMME_SPRITE_BITS) != 0u),
-        float(pomme_block_entry >> 28u));
+    // Eternal: `at_midBlock` is computed lazily inside `pomme_attributes()` via
+    // `pomme_calc_mid_block()` so terrain/shadow programs that don't declare it
+    // skip the 4-corner SSBO loop entirely.
     pomme_mc_chunkFade = pomme_in_visibility;
     pomme_mc_Entity = vec4(float(int(pomme_entity >> 1u) - 1), float(pomme_entity & 1u), 0.0, 1.0);
     // Iris's face shade with directional shading off: the up face's, or 1 for
